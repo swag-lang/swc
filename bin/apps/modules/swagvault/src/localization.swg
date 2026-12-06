@@ -257,12 +257,12 @@ private const FrenchStrings     = #include("../datas/lang/fr/vault.tweak")
 private var g_AppStrings: AppStrings
 
 // Returns the visible strings of Swag Vault in the active language.
-func appStrings()->const *AppStrings => &g_AppStrings
+func appStrings()->*const AppStrings => ref g_AppStrings
 
 // Registers the Swag Vault string table and its embedded translations.
 func registerAppStrings(bundle: *Core.Resources.Bundle)
 {
-    Gui.registerStrings!{AppStrings}(&g_AppStrings, "vault")
+    Gui.registerStrings!{AppStrings}(ref g_AppStrings, "vault")
     bundle.addEmbedded(FrenchStringsName, FrenchStrings)
 }
 

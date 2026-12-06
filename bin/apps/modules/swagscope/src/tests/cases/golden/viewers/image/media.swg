@@ -28,13 +28,13 @@ using Core, Pixel, Gui, Viewers
     host.theme.setDark()
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*Picture.Panel, window.currentView)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     window.toggleInformation()
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     window.information.entry.modified = "2026-01-01 12:00"
     window.refreshInformation()
     window.infoSheet.setTitle("scope-metadata.png")
@@ -46,8 +46,8 @@ using Core, Pixel, Gui, Viewers
     Swag.require(Utf8.contains(information, "96 × 64 px"))
     Swag.require(window.informationCaptionButton.isLocallyVisible())
     host.settleAnimations(window)
-    var image = host.render(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.media.information")
+    var image = host.render(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.media.information")
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)

@@ -63,7 +63,7 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
                     let start     = first + (amplitude << fill)
                     for entry in 1_u32 << fill
                     {
-                        table[][start + entry] = value
+                        (deref table)[start + entry] = value
                     }
                 }
             }
@@ -72,7 +72,7 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
                 let value = (symbol << 8) | width
                 for entry in 1_u32 << extra
                 {
-                    table[][first + entry] = value
+                    (deref table)[first + entry] = value
                 }
             }
         }
@@ -83,7 +83,7 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
 
 private struct NikonBits
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     next:  u64
     bits:  u64     // The next unread bit is at the most significant end.
     left:  u32
@@ -101,7 +101,7 @@ private impl NikonBits
 
         if .bytes.count - .next >= 8
         {
-            let source = cast(const [*] u64, .bytes.buffer + .next)[0]
+            let source = cast([*] const u64, .bytes.buffer + .next)[0]
             .bits |= (Math.bigEndianToNative(source) & 0xFFFF_FFFF_FFFF_0000_u64) >> .left
             .left += 48
             .next += 6
@@ -117,11 +117,11 @@ private impl NikonBits
     }
 
     #[Swag.Inline]
-    mtd difference(table: const *NikonLookup)->s32 fail
+    mtd difference(table: *const NikonLookup)->s32 fail
     {
         .fill(NikonLookahead)
         let prefix = cast(u32, .bits >> (64 - NikonLookahead))
-        let entry  = table[][prefix]
+        let entry  = (deref table)[prefix]
         let width  = entry & 31
         if not width or width > .left
         {
@@ -161,7 +161,7 @@ private struct NikonCurve
     split:      u32
 }
 
-private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: bool)->NikonCurve fail
+private func parseNikonCurve(metadata: [..] const u8, bits: u32, littleEndian: bool)->NikonCurve fail
 {
     if metadata.count < 2
     {
@@ -253,18 +253,18 @@ private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: b
     return #move result
 }
 
-private func(ApplyCurve: bool) decodeNikonHuffmanRows(samples: [..] u16, bytes: const [..] u8, width, height: u32, curve: *NikonCurve) fail
+private func decodeNikonHuffmanRows!{ApplyCurve: bool}(samples: [..] u16, bytes: [..] const u8, width, height: u32, curve: *NikonCurve) fail
 {
     var entropy = NikonBits{bytes: bytes}
     var first, second: NikonLookup
-    buildNikonLookup(&first, curve.table)
-    var table = &first
+    buildNikonLookup(ref first, curve.table)
+    var table = ref first
     let split = curve.split
     #static if ApplyCurve
     {
         if split and split < height
         {
-            buildNikonLookup(&second, curve.table + 1)
+            buildNikonLookup(ref second, curve.table + 1)
         }
     }
 
@@ -282,7 +282,7 @@ private func(ApplyCurve: bool) decodeNikonHuffmanRows(samples: [..] u16, bytes: 
         {
             if split and y == split
             {
-                table   = &second
+                table   = ref second
                 minimum = -NikonSplitMargin
                 limit   += NikonSplitMargin
             }
@@ -327,15 +327,15 @@ private func(ApplyCurve: bool) decodeNikonHuffmanRows(samples: [..] u16, bytes: 
     }
 }
 
-internal func decodeNikonHuffman(samples: [..] u16, bytes, metadata: const [..] u8, width, height, bits: u32, littleEndian: bool) fail
+internal func decodeNikonHuffman(samples: [..] u16, bytes, metadata: [..] const u8, width, height, bits: u32, littleEndian: bool) fail
 {
     var curve = try parseNikonCurve(metadata, bits, littleEndian)
     if curve.values.isEmpty()
     {
-        try decodeNikonHuffmanRows!{false}(samples, bytes, width, height, &curve)
+        try decodeNikonHuffmanRows!{false}(samples, bytes, width, height, ref curve)
     }
     else
     {
-        try decodeNikonHuffmanRows!{true}(samples, bytes, width, height, &curve)
+        try decodeNikonHuffmanRows!{true}(samples, bytes, width, height, ref curve)
     }
 }

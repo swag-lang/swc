@@ -60,7 +60,7 @@ using StaticApi
 
 #test
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(OpaqueUnionLifecycleOwner))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(OpaqueUnionLifecycleOwner))
     Swag.require(info.opDrop != null)
     Swag.require(info.opPostCopy != null)
     Swag.require(info.opPostMove != null)

@@ -6,12 +6,12 @@
     {
         var x: s32 = 42
         var y: s32 = 7
-        var a: any = Swag.makeAny(&x, s32)
-        var b: any = Swag.makeAny(&y, s32)
+        var a: any = Swag.makeAny(ref x, s32)
+        var b: any = Swag.makeAny(ref y, s32)
         b = a
         // Swag.print("boxed", b)
         let p = cast(*s32, b.buffer)
-        return p[]
+        return deref p
     }
 
     const V = #run printAnyFromMkAny()

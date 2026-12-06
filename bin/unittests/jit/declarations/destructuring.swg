@@ -260,7 +260,7 @@ func jitMakeAssignDestructRet(first, second: u32)->JitAssignDestructRet
 {
     let data: [16] u32 = [2, 3, 0, 3, 10, 11, 12, 1, 1, 0, 1, 99, 2, 1, 1, 2]
 
-    func read(n: const [..] u32, s: u32)->{ next, sum: u32 }
+    func read(n: [..] const u32, s: u32)->{ next, sum: u32 }
     {
         var start    = s
         let (nc, nm) = (n[start], n[start + 1])

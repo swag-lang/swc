@@ -23,7 +23,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font   = makeShapingTestFont(&cache)
+    let font   = makeShapingTestFont(ref cache)
     let text   = "A\u00E9"
     var shaped = Painter.shapeRun(text, font)
 
@@ -65,13 +65,13 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     Swag.require(tab8.metrics.width > tab.metrics.width)
 
     let msdfFont = font.owner.createFont(font.cache.typeFace, 32, .Msdf)
-    let reshaped = Painter.shapeRunForFont(&shaped, msdfFont)
+    let reshaped = Painter.shapeRunForFont(ref shaped, msdfFont)
     Swag.require(reshaped.font == msdfFont)
     Swag.require(reshaped.glyphs.count == shaped.glyphs.count)
     Swag.require(reshaped.glyphs[0].glyphIndex == shaped.glyphs[0].glyphIndex)
     Swag.require(reshaped.glyphs[1].cluster == shaped.glyphs[1].cluster)
 
-    let reshapedTab = Painter.shapeRunForFont(&tab8, msdfFont)
+    let reshapedTab = Painter.shapeRunForFont(ref tab8, msdfFont)
     Swag.require(reshapedTab.tabSize == 8)
     Swag.require(reshapedTab.glyphs[0].isTab)
 
@@ -83,7 +83,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     format.lineGap      = 3
 
     richText.compute()
-    Painter.computeLayout({0, 0, 300, 300}, &richText, format)
+    Painter.computeLayout({0, 0, 300, 300}, ref richText, format)
     Swag.require(richText.boundRect.height >= largeFont.height + font.height + format.lineGap)
     Swag.require(richText.chunks[0].pos.y < richText.chunks[richText.chunks.count - 1].pos.y)
 
@@ -96,11 +96,11 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     paragraphFormat.maxLines      = 2
 
     paragraphText.compute()
-    Painter.computeLayout({0, 0, 300, 300}, &paragraphText, paragraphFormat)
+    Painter.computeLayout({0, 0, 300, 300}, ref paragraphText, paragraphFormat)
     Swag.require(paragraphText.boundRect.height >= paragraphFormat.minLineHeight * 2 + cast(f32, paragraphFormat.lineGap) + cast(f32, paragraphFormat.paragraphGap))
 
     var visibleChunks = 0
-    for &chunk in paragraphText.chunks
+    for ref chunk in paragraphText.chunks
     {
         if chunk.visible and not chunk.isEol
         {
@@ -122,7 +122,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     lineBreaks.compute()
     var eolCount   = 0
     var spaceCount = 0
-    for &chunk in lineBreaks.chunks
+    for ref chunk in lineBreaks.chunks
     {
         if chunk.isEol
         {
@@ -152,7 +152,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     var urlFormat: RichStringFormat
     urlFormat.font.regular = font
     urlFormat.font.bold    = largeFont
-    Painter.computeLayout({0, 0, 300, 100}, &styledUrl, urlFormat)
+    Painter.computeLayout({0, 0, 300, 100}, ref styledUrl, urlFormat)
     let hotChunk = styledUrl.getUrlChunkAt(Math.Point{styledUrl.chunks[1].pos.x + styledUrl.chunks[1].boundRect.width * 0.5, styledUrl.chunks[1].pos.y + styledUrl.chunks[1].boundRect.height * 0.5})
     Swag.require(hotChunk != null)
 }
@@ -166,7 +166,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
 
     var format: RichStringFormat
     format.font.regular  = font
@@ -177,10 +177,10 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     text.compute()
 
     // Narrow enough that the middle run has to take a line of its own, and too narrow for it.
-    Painter.computeLayout({0, 0, 120, 400}, &text, format)
+    Painter.computeLayout({0, 0, 120, 400}, ref text, format)
 
-    var longChunk: *RichChunk?
-    for &c in text.chunks where c.slice.count > 20
+    var longChunk: maybe *RichChunk
+    for ref c in text.chunks where c.slice.count > 20
     {
         longChunk = c
     }
@@ -190,7 +190,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 
     // Every word survives the wrap, not only the one that could not break.
     var visibleWords = 0
-    for &c in text.chunks where c.visible and not c.isSpace and not c.isEol
+    for ref c in text.chunks where c.visible and not c.isSpace and not c.isEol
     {
         visibleWords += 1
     }
@@ -206,7 +206,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
 
     var format: RichStringFormat
     format.font.regular  = font
@@ -222,7 +222,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     Swag.require(text.chunks.count == 1)
 
     let room = full * 0.4
-    Painter.computeLayout(Math.Rectangle{0, 0, room, 200}, &text, format)
+    Painter.computeLayout(Math.Rectangle{0, 0, room, 200}, ref text, format)
     Swag.require(text.boundRect.width <= room)
     Swag.require(text.chunks[0].shaped.glyphs.count < long.count)
 
@@ -233,13 +233,13 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     Swag.require(text.chunks[0].slice == long)
 
     // The same run in a rectangle that holds it keeps every glyph and gains no mark.
-    Painter.computeLayout(Math.Rectangle{0, 0, full + 10, 200}, &text, format)
+    Painter.computeLayout(Math.Rectangle{0, 0, full + 10, 200}, ref text, format)
     Swag.require(text.chunks[0].shaped.glyphs.count == long.count)
 
     // Without the flag the line still overflows, which is what the flag exists to change.
     var plainFormat = format
     plainFormat.flags.remove(.Ellipsis)
-    Painter.computeLayout(Math.Rectangle{0, 0, room, 200}, &text, plainFormat)
+    Painter.computeLayout(Math.Rectangle{0, 0, room, 200}, ref text, plainFormat)
     Swag.require(text.boundRect.width > room)
 }
 
@@ -250,7 +250,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
 
     var format: RichStringFormat
     format.font.regular  = font
@@ -262,7 +262,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     // shorten the first one.
     var text: RichString = "alpha\nbeta"
     text.compute()
-    Painter.computeLayout({0, 0, 400, 200}, &text, format)
+    Painter.computeLayout({0, 0, 400, 200}, ref text, format)
 
     let kept = text.chunks[0]
     Swag.require(kept.slice == "alpha")
@@ -274,7 +274,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 
     // A budget the text stays under leaves every line alone.
     format.maxLines = 2
-    Painter.computeLayout({0, 0, 400, 200}, &text, format)
+    Painter.computeLayout({0, 0, 400, 200}, ref text, format)
     Swag.require(text.chunks[0].shaped.glyphs.count == ("alpha").count)
     Swag.require(text.chunks[text.chunks.count - 1].visible)
 }
@@ -284,7 +284,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
 
     let text  = "alpha beta gamma"
     let whole = Painter.measureString(text, font).width
@@ -308,7 +308,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
 
     var format: RichStringFormat
     format.font.regular  = font
@@ -320,10 +320,10 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 
     // Room for 'alpha beta' and not for the period after it, which is where the break used to go.
     let room = Painter.measureStringSnapped("alpha ", font) + Painter.measureStringSnapped("beta", font) + 1
-    Painter.computeLayout(Math.Rectangle{0, 0, room, 400}, &text, format)
+    Painter.computeLayout(Math.Rectangle{0, 0, room, 400}, ref text, format)
 
-    var alphaChunk, betaChunk, dotChunk: *RichChunk?
-    for &c in text.chunks
+    var alphaChunk, betaChunk, dotChunk: maybe *RichChunk
+    for ref c in text.chunks
     {
         switch c.slice
         {
@@ -347,7 +347,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
 
     var format: RichStringFormat
     format.font.regular  = font
@@ -359,7 +359,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     var text = RichString.fromMarkup("<b>alpha</b><i>beta</i>")
     text.compute()
     let room = Painter.measureStringSnapped("alpha", font) + 1
-    Painter.computeLayout({0, 0, room, 200}, &text, format)
+    Painter.computeLayout({0, 0, room, 200}, ref text, format)
 
     Swag.require(text.chunks.count == 2)
     Swag.require(text.chunks[0].visible and text.chunks[1].visible)
@@ -370,13 +370,13 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache:  FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
     var format: RichStringFormat
     format.font.regular = font
 
     var text = RichString.fromMarkup("<a>old</a>")
     text.compute()
-    Painter.computeLayout({0, 0, 200, 80}, &text, format)
+    Painter.computeLayout({0, 0, 200, 80}, ref text, format)
     let chunk = text.chunks[0]
     let point = Math.Point{chunk.pos.x + chunk.boundRect.width * 0.5,
                            chunk.pos.y + chunk.boundRect.height * 0.5}
@@ -393,7 +393,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
     var text: RichString = "A\u00A0B C"
     text.compute()
     var spaceCount = 0
-    for &chunk in text.chunks where chunk.isSpace
+    for ref chunk in text.chunks where chunk.isSpace
     {
         spaceCount += 1
     }
@@ -406,7 +406,7 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 #test
 {
     var cache: FontCache
-    let font = makeShapingTestFont(&cache)
+    let font = makeShapingTestFont(ref cache)
 
     var format: RichStringFormat
     format.font.regular  = font
@@ -416,9 +416,9 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 
     var text: RichString = "IN THIS FILE · 3"
     text.compute()
-    Painter.computeLayout({0, 0, 1000, 80}, &text, format)
+    Painter.computeLayout({0, 0, 1000, 80}, ref text, format)
 
-    for &chunk, index in text.chunks
+    for ref chunk, index in text.chunks
     {
         Swag.require(chunk.visible)
         if not index
@@ -426,17 +426,17 @@ func makeShapingTestFont(cache: *FontCache)->*Font
             continue
         }
 
-        let previous = &text.chunks[index - 1]
+        let previous = ref text.chunks[index - 1]
         let gap      = chunk.pos.x - previous.pos.x - previous.boundRect.width
         Swag.require(Math.isEqualEpsilon(gap, format.letterSpacing, 0.01))
     }
 
     const NarrowWidth = 120.0_f32
-    Painter.computeLayout({0, 0, NarrowWidth, 80}, &text, format)
+    Painter.computeLayout({0, 0, NarrowWidth, 80}, ref text, format)
     Swag.require(text.boundRect.width <= NarrowWidth)
 
     var endsWithEllipsis = false
-    for &chunk in text.chunks where chunk.visible
+    for ref chunk in text.chunks where chunk.visible
     {
         endsWithEllipsis = chunk.shaped.glyphs.back().glyphIndex == font.glyphIndex('\u2026'_rune)
     }
@@ -445,9 +445,9 @@ func makeShapingTestFont(cache: *FontCache)->*Font
 
     const WrapWidth = 100.0_f32
     format.flags = .WordWrap
-    Painter.computeLayout({0, 0, WrapWidth, 400}, &text, format)
+    Painter.computeLayout({0, 0, WrapWidth, 400}, ref text, format)
     Swag.require(text.boundRect.width <= WrapWidth)
-    for &chunk in text.chunks where not chunk.isSpace
+    for ref chunk in text.chunks where not chunk.isSpace
     {
         Swag.require(chunk.visible)
     }

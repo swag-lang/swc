@@ -228,7 +228,7 @@ using Swag, Core
     var libraryItem: LibraryItem
     libraryItem.kind        = .Capture
     libraryItem.fi.fullName = path
-    libraryView.loadOne(&libraryItem)
+    libraryView.loadOne(ref libraryItem)
     Swag.require(libraryItem.loaded)
     Swag.require(libraryItem.capture != null)
     Swag.require(not libraryItem.capture.preview.isValid())

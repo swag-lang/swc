@@ -19,7 +19,7 @@ struct NestedHolder
 
 struct SliceHolder
 {
-    data: const [..] u8
+    data: [..] const u8
     tag:  s64
 }
 
@@ -42,7 +42,7 @@ struct OverloadHolder
     tag:   s64
 }
 
-struct(T) GenericHolder
+struct GenericHolder!{T}
 {
     value: T
     tag:   s64
@@ -104,7 +104,7 @@ impl Counted
 {
     // An 'opEquals' declared against another type adds a comparison beside the built-in one
     // instead of replacing it, so two 'Counted' values still compare as the storage they are.
-    mtd const opEquals(other: string?)->bool
+    mtd const opEquals(other: maybe string)->bool
     {
         return .length == other.count
     }
@@ -143,13 +143,13 @@ struct PaddedHolder
 }
 
 #[Swag.Optimize(false)]
-func viewText(buffer: const [*] u8)->string
+func viewText(buffer: [*] const u8)->string
 {
     return cast(string, Swag.makeSlice(buffer, 3_u64))
 }
 
 #[Swag.Optimize(false)]
-func viewBytes(buffer: const [*] u8)->const [..] u8
+func viewBytes(buffer: [*] const u8)->[..] const u8
 {
     return Swag.makeSlice(buffer, 3_u64)
 }
@@ -159,8 +159,8 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
     var left:  [3] u8 = ['a', 'b', 'c']
     var right: [3] u8 = ['a', 'b', 'c']
 
-    let leftText  = viewText(cast(const [*] u8, &left[0]))
-    let rightText = viewText(cast(const [*] u8, &right[0]))
+    let leftText  = viewText(cast([*] const u8, ref left[0]))
+    let rightText = viewText(cast([*] const u8, ref right[0]))
     Swag.require(leftText == rightText)
 
     let a = StringHolder{text: leftText, tag: 7}
@@ -176,9 +176,9 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
     var left:  [3] u8 = ['a', 'b', 'c']
     var right: [3] u8 = ['a', 'b', 'c']
 
-    let a = NestedHolder{holder: StringHolder{text: viewText(cast(const [*] u8, &left[0])), tag: 7}, extra: 3}
-    let b = NestedHolder{holder: StringHolder{text: viewText(cast(const [*] u8, &right[0])), tag: 7}, extra: 3}
-    let c = NestedHolder{holder: StringHolder{text: viewText(cast(const [*] u8, &right[0])), tag: 7}, extra: 4}
+    let a = NestedHolder{holder: StringHolder{text: viewText(cast([*] const u8, ref left[0])), tag: 7}, extra: 3}
+    let b = NestedHolder{holder: StringHolder{text: viewText(cast([*] const u8, ref right[0])), tag: 7}, extra: 3}
+    let c = NestedHolder{holder: StringHolder{text: viewText(cast([*] const u8, ref right[0])), tag: 7}, extra: 4}
     Swag.require(a == b)
     Swag.require(a != c)
 }
@@ -188,9 +188,9 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
     var left:  [3] u8 = ['a', 'b', 'c']
     var right: [3] u8 = ['a', 'b', 'c']
 
-    let a = SliceHolder{data: viewBytes(cast(const [*] u8, &left[0])), tag: 1}
-    let b = SliceHolder{data: viewBytes(cast(const [*] u8, &right[0])), tag: 1}
-    let c = SliceHolder{data: viewBytes(cast(const [*] u8, &right[0])), tag: 2}
+    let a = SliceHolder{data: viewBytes(cast([*] const u8, ref left[0])), tag: 1}
+    let b = SliceHolder{data: viewBytes(cast([*] const u8, ref right[0])), tag: 1}
+    let c = SliceHolder{data: viewBytes(cast([*] const u8, ref right[0])), tag: 2}
     Swag.require(a == b)
     Swag.require(a != c)
 }
@@ -212,15 +212,15 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
 
     // A struct declared in a function body has no name reachable from where its generic instance
     // is completed, and the generated comparison names its type through the block it lives in.
-    struct(T) LocalHolder
+    struct LocalHolder!{T}
     {
         value: T
         tag:   s64
     }
 
-    let a = LocalHolder!{string}{value: viewText(cast(const [*] u8, &left[0])), tag: 1}
-    let b = LocalHolder!{string}{value: viewText(cast(const [*] u8, &right[0])), tag: 1}
-    let c = LocalHolder!{string}{value: viewText(cast(const [*] u8, &right[0])), tag: 2}
+    let a = LocalHolder!{string}{value: viewText(cast([*] const u8, ref left[0])), tag: 1}
+    let b = LocalHolder!{string}{value: viewText(cast([*] const u8, ref right[0])), tag: 1}
+    let c = LocalHolder!{string}{value: viewText(cast([*] const u8, ref right[0])), tag: 2}
     Swag.require(a == b)
     Swag.require(a != c)
 
@@ -230,8 +230,8 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
         tag:  s64
     }
 
-    let d = LocalPlainHolder{text: viewText(cast(const [*] u8, &left[0])), tag: 1}
-    let e = LocalPlainHolder{text: viewText(cast(const [*] u8, &right[0])), tag: 1}
+    let d = LocalPlainHolder{text: viewText(cast([*] const u8, ref left[0])), tag: 1}
+    let e = LocalPlainHolder{text: viewText(cast([*] const u8, ref right[0])), tag: 1}
     Swag.require(d == e)
 }
 
@@ -241,9 +241,9 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
     var right: [3] u8 = ['a', 'b', 'c']
 
     // Each generic instance decides on its own members.
-    let a = GenericHolder!{string}{value: viewText(cast(const [*] u8, &left[0])), tag: 4}
-    let b = GenericHolder!{string}{value: viewText(cast(const [*] u8, &right[0])), tag: 4}
-    let c = GenericHolder!{string}{value: viewText(cast(const [*] u8, &right[0])), tag: 5}
+    let a = GenericHolder!{string}{value: viewText(cast([*] const u8, ref left[0])), tag: 4}
+    let b = GenericHolder!{string}{value: viewText(cast([*] const u8, ref right[0])), tag: 4}
+    let c = GenericHolder!{string}{value: viewText(cast([*] const u8, ref right[0])), tag: 5}
     Swag.require(a == b)
     Swag.require(a != c)
 
@@ -270,8 +270,8 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
     var right: [3] u8 = ['a', 'b', 'c']
 
     // An explicit '#[Swag.Operators]' still owns the comparison.
-    let a = ExplicitStringHolder{text: viewText(cast(const [*] u8, &left[0])), tag: 9}
-    let b = ExplicitStringHolder{text: viewText(cast(const [*] u8, &right[0])), tag: 9}
+    let a = ExplicitStringHolder{text: viewText(cast([*] const u8, ref left[0])), tag: 9}
+    let b = ExplicitStringHolder{text: viewText(cast([*] const u8, ref right[0])), tag: 9}
     Swag.require(a == b)
 }
 
@@ -304,9 +304,9 @@ func viewBytes(buffer: const [*] u8)->const [..] u8
 
     // The overload against another type is additive: two 'Counted' values still compare, and
     // the holder still gets its member-wise comparison.
-    let a = CountedHolder{counted: Counted{length: 3}, text: viewText(cast(const [*] u8, &left[0]))}
-    let b = CountedHolder{counted: Counted{length: 3}, text: viewText(cast(const [*] u8, &right[0]))}
-    let c = CountedHolder{counted: Counted{length: 4}, text: viewText(cast(const [*] u8, &right[0]))}
+    let a = CountedHolder{counted: Counted{length: 3}, text: viewText(cast([*] const u8, ref left[0]))}
+    let b = CountedHolder{counted: Counted{length: 3}, text: viewText(cast([*] const u8, ref right[0]))}
+    let c = CountedHolder{counted: Counted{length: 4}, text: viewText(cast([*] const u8, ref right[0]))}
     Swag.require(a == b)
     Swag.require(a != c)
 
@@ -345,8 +345,8 @@ func eqPaddedArray(a, b: [3] Padded)->bool => a == b
     // the bytes between them hold. A defaulted value zeroes its storage.
     var a: Padded
     var b: Padded
-    Swag.memset(&a, 0xAA, #sizeof(Padded))
-    Swag.memset(&b, 0x55, #sizeof(Padded))
+    Swag.memset(ref a, 0xAA, #sizeof(Padded))
+    Swag.memset(ref b, 0x55, #sizeof(Padded))
     a.small = 1
     a.wide  = 2
     b.small = 1
@@ -362,8 +362,8 @@ func eqPaddedArray(a, b: [3] Padded)->bool => a == b
     // The same holds through a nested member and through an array element.
     var a: PaddedHolder
     var b: PaddedHolder
-    Swag.memset(&a, 0xAA, #sizeof(PaddedHolder))
-    Swag.memset(&b, 0x55, #sizeof(PaddedHolder))
+    Swag.memset(ref a, 0xAA, #sizeof(PaddedHolder))
+    Swag.memset(ref b, 0x55, #sizeof(PaddedHolder))
     a.first.small  = 1
     a.first.wide   = 2
     a.second.small = 3
@@ -379,8 +379,8 @@ func eqPaddedArray(a, b: [3] Padded)->bool => a == b
 
     var c: [3] Padded
     var d: [3] Padded
-    Swag.memset(&c, 0xAA, #sizeof([3] Padded))
-    Swag.memset(&d, 0x55, #sizeof([3] Padded))
+    Swag.memset(ref c, 0xAA, #sizeof([3] Padded))
+    Swag.memset(ref d, 0x55, #sizeof([3] Padded))
     for i in 3
     {
         c[i].small = 1

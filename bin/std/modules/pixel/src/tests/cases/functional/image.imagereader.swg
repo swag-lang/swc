@@ -9,7 +9,7 @@ impl IImageDecoder for ImageReaderMismatchDecoder
 {
     mtd impl format()->ImageFormat => {"Reader mismatch", ".readermismatch"}
 
-    mtd impl decode(_: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(_: [..] const u8, options: DecodeOptions)->Image fail
     {
         if options.decodePixels
         {
@@ -25,12 +25,12 @@ struct ImageReaderMixedDepthDecoder {}
 impl IImageDecoder for ImageReaderMixedDepthDecoder
 {
     mtd impl format()->ImageFormat => {"Mixed-depth animation", ".mixeddepthanimation"}
-    mtd impl decode(_: const [..] u8, _: DecodeOptions)->Image fail => Image.create(1, 1, .RGBA8)
+    mtd impl decode(_: [..] const u8, _: DecodeOptions)->Image fail => Image.create(1, 1, .RGBA8)
 }
 
 impl IImageSetDecoder for ImageReaderMixedDepthDecoder
 {
-    mtd impl open(_: const [..] u8, _: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(_: [..] const u8, _: DecodeOptions)->ImageSetInfo fail
     {
         var result: #returntype
         result.canvasWidth  = 1
@@ -64,12 +64,12 @@ struct ImageReaderRgba8OverDecoder {}
 impl IImageDecoder for ImageReaderRgba8OverDecoder
 {
     mtd impl format()->ImageFormat => {"RGBA8 animation blend", ".rgba8animationblend"}
-    mtd impl decode(_: const [..] u8, _: DecodeOptions)->Image fail => Image.create(9, 1, .RGBA8)
+    mtd impl decode(_: [..] const u8, _: DecodeOptions)->Image fail => Image.create(9, 1, .RGBA8)
 }
 
 impl IImageSetDecoder for ImageReaderRgba8OverDecoder
 {
-    mtd impl open(_: const [..] u8, _: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(_: [..] const u8, _: DecodeOptions)->ImageSetInfo fail
     {
         var result: #returntype
         result.canvasWidth  = 9
@@ -94,7 +94,7 @@ impl IImageSetDecoder for ImageReaderRgba8OverDecoder
 struct ImageReaderDecoderAllocatorProbe
 {
     upstream:        IAllocator
-    decoder:         *void?
+    decoder:         maybe *void
     ownsDecoder:     bool
     releasedDecoder: bool
     releasedForeign: bool
@@ -164,7 +164,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     webp.add("EXIF")
     webp.add([26_u8, 0, 0, 0])
     webp.add(ExifBytes)
-    cast(*u32, (webp.storage() + 4))[] = cast(u32, webp.count) - 8
+    deref cast(*u32, (webp.storage() + 4)) = cast(u32, webp.count) - 8
     for enabled in [false, true]
     {
         var reader = expect ImageReader.decode("metadata.webp", webp.toSlice(), {decodeMetadata: enabled})
@@ -181,18 +181,18 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 #test
 {
     var tiff    = expect File.readAllBytes(getTestDataPath("imageset-pages-raw.tiff"))
-    let first   = cast(const *u32, (tiff.storage() + 4))[]
-    let entries = cast(const *u16, (tiff.storage() + first))[]
-    cast(*u32, (tiff.storage() + first + 2 + cast(u64, entries) * 12))[] = first
+    let first   = deref cast(*const u32, (tiff.storage() + 4))
+    let entries = deref cast(*const u16, (tiff.storage() + first))
+    deref cast(*u32, (tiff.storage() + first + 2 + cast(u64, entries) * 12)) = first
     var cycleErrorOutcome: Swag.Error
     var reader: #decltype(expect ImageReader.decode("cycle.tiff", tiff.toSlice()))
-    catch { reader = try ImageReader.decode("cycle.tiff", tiff.toSlice()) } as cycleErrorOutcome
+    catch { reader = try ImageReader.decode("cycle.tiff", tiff.toSlice()) } into cycleErrorOutcome
     let cycleError = cycleErrorOutcome.value()
     Swag.require(cycleError != null)
     var dds = expect File.readAllBytes(getTestDataPath("imageset-array.dds"))
-    cast(*u32, (dds.storage() + 140))[] = Swag.U32.Max
+    deref cast(*u32, (dds.storage() + 140)) = Swag.U32.Max
     var arrayErrorOutcome: Swag.Error
-    catch { reader = try ImageReader.decode("oversized.dds", dds.toSlice()) } as arrayErrorOutcome
+    catch { reader = try ImageReader.decode("oversized.dds", dds.toSlice()) } into arrayErrorOutcome
     let arrayError = arrayErrorOutcome.value()
     Swag.require(arrayError != null)
 }
@@ -224,7 +224,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         Swag.require(not reader.isOpen() and retained.isValid())
         var errorOutcome: Swag.Error
         var invalid:      #decltype(expect reader.read(0))
-        catch { invalid = try reader.read(0) } as errorOutcome
+        catch { invalid = try reader.read(0) } into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error != null)
     }
@@ -267,7 +267,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
             Swag.require(reader.info.frames.count == count)
             for index in range(0_u64, count).reversed()
             {
-                let info  = &reader.info.frames[index]
+                let info  = ref reader.info.frames[index]
                 let image = expect reader.read(cast(u32, index))
                 Swag.require(info.kind == .Texture and image.width == cast(s32, (2 >> info.level)))
                 Swag.require(image.pixelColor(0, 0).r == 20 + index * 10)
@@ -291,7 +291,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     {
         let image = expect reader.read(index)
         Swag.require(image.width == (index ? 3 : 2) and image.pixelFormat == .RGBF32)
-        let samples = cast(const [*] f32, image.pixels.storage())
+        let samples = cast([*] const f32, image.pixels.storage())
         Swag.require(samples[0] == 1.0 + index and samples[1] == 0.5 and samples[2] == 0.25)
     }
 }
@@ -324,7 +324,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
     var rangeErrorOutcome: Swag.Error
     var missing: #decltype(expect reader.read(1))
-    catch { missing = try reader.read(1) } as rangeErrorOutcome
+    catch { missing = try reader.read(1) } into rangeErrorOutcome
     let rangeError = rangeErrorOutcome.value()
     Swag.require(rangeError != null)
 
@@ -335,22 +335,22 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         Swag.require(image.width > 0 and image.height > 0 and image.pixels.isEmpty())
         var frameErrorOutcome: Swag.Error
         var limited: #decltype(expect ImageReader.load(getTestDataPath(name), {maxFrames: 1}))
-        catch { limited = try ImageReader.load(getTestDataPath(name), {maxFrames: 1}) } as frameErrorOutcome
+        catch { limited = try ImageReader.load(getTestDataPath(name), {maxFrames: 1}) } into frameErrorOutcome
         let frameError = frameErrorOutcome.value()
         Swag.require(frameError != null)
         var pixelErrorOutcome: Swag.Error
-        catch { limited = try ImageReader.load(getTestDataPath(name), {maxPixels: 1}) } as pixelErrorOutcome
+        catch { limited = try ImageReader.load(getTestDataPath(name), {maxPixels: 1}) } into pixelErrorOutcome
         let pixelError = pixelErrorOutcome.value()
         Swag.require(pixelError != null)
         var inputErrorOutcome: Swag.Error
-        catch { limited = try ImageReader.load(getTestDataPath(name), {maxInputBytes: 4}) } as inputErrorOutcome
+        catch { limited = try ImageReader.load(getTestDataPath(name), {maxInputBytes: 4}) } into inputErrorOutcome
         let inputError = inputErrorOutcome.value()
         Swag.require(inputError != null)
         let bytes = expect File.readAllBytes(getTestDataPath(name))
         for length in [0_u64, 4, 12]
         {
             var truncatedErrorOutcome: Swag.Error
-            catch { limited = try ImageReader.decode(name, Swag.makeSlice(bytes.storage(), length)) } as truncatedErrorOutcome
+            catch { limited = try ImageReader.decode(name, Swag.makeSlice(bytes.storage(), length)) } into truncatedErrorOutcome
             let truncatedError = truncatedErrorOutcome.value()
             Swag.require(truncatedError != null)
         }
@@ -364,7 +364,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     var reader = expect ImageReader.decode("image.readermismatch", "input")
     var errorOutcome: Swag.Error
     var image:        #decltype(expect reader.read(0))
-    catch { image = try reader.read(0) } as errorOutcome
+    catch { image = try reader.read(0) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -389,7 +389,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Image.registerDecoder!{ImageReaderMixedDepthDecoder}()
     var reader   = expect ImageReader.decode("image.mixeddepthanimation", "input")
     let image    = expect reader.read(1)
-    let channels = cast(const [*] u16, image.pixels.storage())
+    let channels = cast([*] const u16, image.pixels.storage())
     Swag.require(image.pixelFormat == .RGBA16)
     Swag.require(channels[0] == 0x1234 and
                  channels[1] == 0x5678 and
@@ -415,14 +415,14 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     currentBacking.setup()
     defer ownerBacking.releaseAll()
     defer currentBacking.releaseAll()
-    var ownerProbe   = ImageReaderDecoderAllocatorProbe{upstream: &ownerBacking}
-    var currentProbe = ImageReaderDecoderAllocatorProbe{upstream: &currentBacking}
+    var ownerProbe   = ImageReaderDecoderAllocatorProbe{upstream: ref ownerBacking}
+    var currentProbe = ImageReaderDecoderAllocatorProbe{upstream: ref currentBacking}
 
     let context = Swag.getContext()
     let previousAllocator = context.allocator
     defer context.allocator = previousAllocator
-    let owner:   IAllocator = &ownerProbe
-    let current: IAllocator = &currentProbe
+    let owner:   IAllocator = ref ownerProbe
+    let current: IAllocator = ref currentProbe
     context.allocator = owner
 
     let ownerBaseline   = ownerBacking.stats().countAlloc
@@ -457,7 +457,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         behind[x] = Behind
     }
 
-    ImageReader.blendRgba8Row(cast(const [*] u8, source.buffer), cast([*] u8, behind.buffer), Width)
+    ImageReader.blendRgba8Row(cast([*] const u8, source.buffer), cast([*] u8, behind.buffer), Width)
     for x in Width
     {
         Swag.require(behind[x] == Result)
@@ -483,7 +483,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
                 behind[x] = (cast(u32, b) << 24) | ((state >> 3) & 0xFFFFFF)
             }
 
-            let input  = cast(const [*] u8, source.buffer)
+            let input  = cast([*] const u8, source.buffer)
             let canvas = cast([*] u8, behind.buffer)
             let output = cast([*] u8, expected.buffer)
             for x in Width

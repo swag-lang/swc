@@ -12,8 +12,8 @@ using Core, Core.Math, Pixel, Pdf
         """
     const Content    = "q 25 0 95 100 re W n 2 0 0 2 20 10 cm /R sh Q"
     var extra: Array!{u8}
-    addObject(&extra, 5, Definition)
-    let bytes    = singlePagePdf("/Shading << /R 5 0 R >>", cast(const [..] u8, Content), extra.toSlice())
+    addObject(ref extra, 5, Definition)
+    let bytes    = singlePagePdf("/Shading << /R 5 0 R >>", cast([..] const u8, Content), extra.toSlice())
     let document = expect Document.decode(bytes.toSlice())
     let page     = document.editPage(0)
     Swag.require(page.items.count == 1)
@@ -40,10 +40,10 @@ using Core, Core.Math, Pixel, Pdf
     const Form       = "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /I true /CS /DeviceGray >> /Resources << /Shading << /R 7 0 R >> >>"
     const Content    = "/M gs 0 g 0 0 100 100 re f"
     var extra: Array!{u8}
-    addObject(&extra, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /BC [0] /G 6 0 R >> >>")
-    addStreamObject(&extra, 6, Form, cast(const [..] u8, "/R sh"))
-    addObject(&extra, 7, Definition)
-    let bytes    = singlePagePdf("/ExtGState << /M 5 0 R >>", cast(const [..] u8, Content), extra.toSlice())
+    addObject(ref extra, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /BC [0] /G 6 0 R >> >>")
+    addStreamObject(ref extra, 6, Form, cast([..] const u8, "/R sh"))
+    addObject(ref extra, 7, Definition)
+    let bytes    = singlePagePdf("/ExtGState << /M 5 0 R >>", cast([..] const u8, Content), extra.toSlice())
     let document = expect Document.decode(bytes.toSlice())
     let page     = document.editPage(0)
     Swag.require(page.items.count == 1 and page.items[0].hasMask)
@@ -71,11 +71,11 @@ using Core, Core.Math, Pixel, Pdf
     const Reversed = "<< /ShadingType 3 /ColorSpace /DeviceGray /Coords [50 50 50 50 50 5] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /N 1 >> >>"
     const Content  = "/Shifted sh /Clipped sh /Reversed sh q 2 0 0 1 0 0 cm /Valid sh Q"
     var extra: Array!{u8}
-    addObject(&extra, 5, Shifted)
-    addObject(&extra, 6, Clipped)
-    addObject(&extra, 7, Valid)
-    addObject(&extra, 8, Reversed)
-    let bytes    = singlePagePdf("/Shading << /Shifted 5 0 R /Clipped 6 0 R /Valid 7 0 R /Reversed 8 0 R >>", cast(const [..] u8, Content), extra.toSlice())
+    addObject(ref extra, 5, Shifted)
+    addObject(ref extra, 6, Clipped)
+    addObject(ref extra, 7, Valid)
+    addObject(ref extra, 8, Reversed)
+    let bytes    = singlePagePdf("/Shading << /Shifted 5 0 R /Clipped 6 0 R /Valid 7 0 R /Reversed 8 0 R >>", cast([..] const u8, Content), extra.toSlice())
     let document = expect Document.decode(bytes.toSlice())
     Swag.require(not document.pages[0].items.count)
 }

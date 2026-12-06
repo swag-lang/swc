@@ -12,7 +12,7 @@ func backdropMaterialSheet(light: bool)->Image
         for radius, column in [2.0_f32, 3.5, 4.0]
         {
             var host: Testing.HeadlessHost
-            let lens = backdropLens(&host, light, 0.5)
+            let lens = backdropLens(ref host, light, 0.5)
             lens.open()
             lens.backdrop = BackdropEffect{algorithm: .Gaussian, radius: radius * 3, saturation: 1,
                                            tint: host.theme.colors.floating_Shadow.withAlphaF32(tint)}
@@ -29,14 +29,14 @@ func backdropMaterialSheet(light: bool)->Image
 #test
 {
     let image = backdropMaterialSheet(false)
-    Pixel.Testing.assertImageGolden(&image, "backdrop.materials.ink")
+    Pixel.Testing.assertImageGolden(ref image, "backdrop.materials.ink")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     let image = backdropMaterialSheet(true)
-    Pixel.Testing.assertImageGolden(&image, "backdrop.materials.paper")
+    Pixel.Testing.assertImageGolden(ref image, "backdrop.materials.paper")
 }
 
 #[Swag.TestTag("golden")]
@@ -44,8 +44,8 @@ func backdropMaterialSheet(light: bool)->Image
 {
     let light = false
     var host: Testing.HeadlessHost
-    let lens  = backdropLens(&host, light)
+    let lens  = backdropLens(ref host, light)
     lens.open()
     let image = host.renderSettled()
-    Pixel.Testing.assertImageGolden(&image, light ? "backdrop.lens.paper" : "backdrop.lens.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "backdrop.lens.paper" : "backdrop.lens.ink")
 }

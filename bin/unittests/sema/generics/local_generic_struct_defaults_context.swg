@@ -1,8 +1,8 @@
 #global private
 
-func(U) localGenericStructDefaultType()->bool
+func localGenericStructDefaultType!{U}()->bool
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -11,9 +11,9 @@ func(U) localGenericStructDefaultType()->bool
     return #typeof(data.value) == U
 }
 
-func(U) localGenericStructExplicitType()->bool
+func localGenericStructExplicitType!{U}()->bool
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -22,9 +22,9 @@ func(U) localGenericStructExplicitType()->bool
     return #typeof(data.value) == u16
 }
 
-func(U) localGenericUnionExplicitType()->bool
+func localGenericUnionExplicitType!{U}()->bool
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32
@@ -34,9 +34,9 @@ func(U) localGenericUnionExplicitType()->bool
     return #typeof(data.value) == u16
 }
 
-func(U) localGenericUnionDefaultType()->bool
+func localGenericUnionDefaultType!{U}()->bool
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32

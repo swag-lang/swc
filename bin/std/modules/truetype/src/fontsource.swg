@@ -2,21 +2,21 @@ using Core, Swag
 
 private struct CMapCacheEntry
 {
-    bytes:      const [..] u8
+    bytes:      [..] const u8
     glyphCount: u32
     selection:  CMapSelection
 }
 
 private struct PostNamesCacheEntry
 {
-    late table: const [..] u8
+    late table: [..] const u8
     glyphCount: u32
     late names: *GlyphNames
 }
 
 private struct GlyphLocationCacheEntry
 {
-    late bytes: const [..] u8
+    late bytes: [..] const u8
     longFormat: bool
     end:        u64
 }
@@ -27,9 +27,9 @@ private struct FontSourceStorage
     references:      s64 = 1
     bytes:           Array!{u8}
     woffSfnt:        Array!{u8}
-    type1Program:    *Type1Font?
+    type1Program:    maybe *Type1Font
     cffPrograms:     Array!{*CffFont}
-    programTables:   *ProgramTables?
+    programTables:   maybe *ProgramTables
     cmapSelections:  Array!{CMapCacheEntry}
     verticalMetrics: Array!{*VerticalMetricTable}
     postNames:       Array!{PostNamesCacheEntry}
@@ -77,7 +77,7 @@ impl FontSourceStorage
 #[Swag.Opaque]
 public struct FontSource
 {
-    private storage: *FontSourceStorage?
+    private storage: maybe *FontSourceStorage
 }
 
 impl FontSource
@@ -86,7 +86,7 @@ impl FontSource
     {
         if let storage = .storage
         {
-            discard Atomic.add(&storage.references, 1)
+            discard Atomic.add(ref storage.references, 1)
         }
     }
 
@@ -95,7 +95,7 @@ impl FontSource
         if let storage = .storage
         {
             .storage = null
-            if Atomic.add(&storage.references, -1) == 1
+            if Atomic.add(ref storage.references, -1) == 1
             {
                 let allocator = storage.allocator
                 Memory.delete(storage, allocator)
@@ -104,7 +104,7 @@ impl FontSource
     }
 
     // Face views use the reconstructed sfnt once prepareBytes has published it.
-    mtd const faceBytes()->const [..] u8
+    mtd const faceBytes()->[..] const u8
     {
         if let storage = .storage
         {
@@ -114,7 +114,7 @@ impl FontSource
         return ""
     }
 
-    private mtd const prepareBytes(faceIndex: u32)->const [..] u8 fail
+    private mtd const prepareBytes(faceIndex: u32)->[..] const u8 fail
     {
         let input = .bytes()
         if input.count < 4 or (try readU32(input, 0)) != TAG_WOFF
@@ -128,7 +128,7 @@ impl FontSource
         }
 
         let storage = unwrap .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
         if not storage.woffSfnt.count
         {
             let context        = Swag.getContext()
@@ -141,7 +141,7 @@ impl FontSource
         return storage.woffSfnt.toSlice()
     }
 
-    mtd const cachedType1(bytes: const [..] u8)->const *Type1Font? fail
+    mtd const cachedType1(bytes: [..] const u8)->maybe *const Type1Font fail
     {
         if not .storage
         {
@@ -149,7 +149,7 @@ impl FontSource
         }
 
         let storage = .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
         if let program = storage.type1Program
         {
             return program
@@ -162,13 +162,13 @@ impl FontSource
 
         var program = try parseType1Font(bytes)
         let cached  = Memory.new!{Type1Font}(storage.allocator)
-        cached[] = #move program
+        deref cached = #move program
         storage.type1Program = cached
         return cached
     }
 
     // Different faces of a collection can reference the same CFF byte range.
-    mtd const cachedCff(bytes: const [..] u8, cff2: bool)->*CffFont? fail
+    mtd const cachedCff(bytes: [..] const u8, cff2: bool)->maybe *CffFont fail
     {
         if not .storage
         {
@@ -176,7 +176,7 @@ impl FontSource
         }
 
         let storage = .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
         for program in storage.cffPrograms
         {
             if program.block.buffer == bytes.buffer and
@@ -194,13 +194,13 @@ impl FontSource
 
         var parsed  = try parseCffProgram(bytes, cff2)
         let program = Memory.new!{CffFont}(storage.allocator)
-        program[] = #move parsed
+        deref program = #move parsed
         storage.cffPrograms.add(program)
         return program
     }
 
     // Only a bare program uses these tables. It occupies the entire source.
-    mtd const cachedProgramTables(face: *FaceImpl)->const *ProgramTables? fail
+    mtd const cachedProgramTables(face: *FaceImpl)->maybe *const ProgramTables fail
     {
         if not .storage
         {
@@ -208,7 +208,7 @@ impl FontSource
         }
 
         let storage = .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
         if let tables = storage.programTables
         {
             return tables
@@ -222,14 +222,14 @@ impl FontSource
         let previousAllocator = context.allocator
         context.allocator = allocator
         defer context.allocator = previousAllocator
-        try buildCharstringMetrics(face, &tables.advances)
-        buildSyntheticCMap(face, &tables.cmap)
+        try buildCharstringMetrics(face, ref tables.advances)
+        buildSyntheticCMap(face, ref tables.cmap)
         storage.programTables = tables
         return tables
     }
 
     // A shared table can occur on faces with different glyph bounds.
-    mtd const cachedCMap(bytes: const [..] u8, glyphCount: u32)->CMapSelection fail
+    mtd const cachedCMap(bytes: [..] const u8, glyphCount: u32)->CMapSelection fail
     {
         if not .storage
         {
@@ -237,7 +237,7 @@ impl FontSource
         }
 
         let storage = .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.cmapSelections
         {
             if entry.bytes.buffer == bytes.buffer and
@@ -253,7 +253,7 @@ impl FontSource
         return selection
     }
 
-    mtd const cachedVerticalMetrics(bytes: const [..] u8, glyphCount, longMetricCount: u32)->*VerticalMetricTable?
+    mtd const cachedVerticalMetrics(bytes: [..] const u8, glyphCount, longMetricCount: u32)->maybe *VerticalMetricTable
     {
         if not .storage
         {
@@ -261,7 +261,7 @@ impl FontSource
         }
 
         let storage = .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.verticalMetrics
         {
             if entry.bytes.buffer == bytes.buffer and
@@ -278,7 +278,7 @@ impl FontSource
         return table
     }
 
-    mtd const cachedPostNames(table: const [..] u8, glyphCount, format: u32)->*GlyphNames? fail
+    mtd const cachedPostNames(table: [..] const u8, glyphCount, format: u32)->maybe *GlyphNames fail
     {
         if not .storage
         {
@@ -286,7 +286,7 @@ impl FontSource
         }
 
         let storage = .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.postNames
         {
             if entry.table.buffer == table.buffer and
@@ -311,7 +311,7 @@ impl FontSource
         return names
     }
 
-    mtd const validatedGlyphEnd(bytes: const [..] u8, glyphCount: u32, longFormat: bool)->u64 fail
+    mtd const validatedGlyphEnd(bytes: [..] const u8, glyphCount: u32, longFormat: bool)->u64 fail
     {
         if not .storage
         {
@@ -319,7 +319,7 @@ impl FontSource
         }
 
         let storage = .storage
-        Sync.scopedLock(&storage.parseMutex)
+        Sync.scopedLock(ref storage.parseMutex)
 
         // The bounded slice size and format identify the glyph count.
         for entry in storage.glyphLocations
@@ -358,7 +358,7 @@ public impl FontSource
     // Decoding is deferred until [[TrueType.FontSource.loadFace]]. Later writes to or removal
     // of the file do not affect the snapshot. The supplied allocator, or the allocator active
     // at the start of the call, must remain alive until all source copies and faces are gone.
-    func loadFile(fileName: string, allocator: IAllocator? = null)->FontSource fail
+    func loadFile(fileName: string, allocator: maybe IAllocator = null)->FontSource fail
     {
         let context = Swag.getContext()
         let previousAllocator = context.allocator
@@ -374,7 +374,7 @@ public impl FontSource
     //
     // The caller can overwrite or release the input after this call. Allocator lifetime and font
     // decoding follow [[TrueType.FontSource.loadFile]].
-    func copy(bytes: const [..] u8, allocator: IAllocator? = null)->FontSource
+    func copy(bytes: [..] const u8, allocator: maybe IAllocator = null)->FontSource
     {
         let resolvedAllocator = unwrap (allocator orelse Swag.getContext().allocator)
         var owned = Array!{u8}{allocator: resolvedAllocator}
@@ -386,7 +386,7 @@ public impl FontSource
     //
     // The slice stays valid while this source is alive and retains the same snapshot.
     // A default source answers an empty slice.
-    mtd const bytes()->const [..] u8
+    mtd const bytes()->[..] const u8
     {
         if let storage = .storage
         {
@@ -411,6 +411,6 @@ public impl FontSource
     // reconstruction.
     // A default source or invalid input fails.
     // Destroy the face with [[TrueType.Face.destroy]]. It can outlive this source value.
-    mtd const loadFace(faceIndex: u32 = 0, allocator: IAllocator? = null)->*Face fail =>
+    mtd const loadFace(faceIndex: u32 = 0, allocator: maybe IAllocator = null)->*Face fail =>
         try loadFaceBytes(try .prepareBytes(faceIndex), faceIndex, "", allocator, source: me)
 }

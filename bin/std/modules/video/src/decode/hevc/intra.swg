@@ -53,9 +53,9 @@ impl IntraReference
 // Four columns fit in the low lanes; the reference array owns the wider
 // load, and each row writes exactly four samples to the prediction buffer.
 #[Swag.NoInline]
-func predictPlanar4(reference: const *IntraReference, destination: [*] u16)
+func predictPlanar4(reference: *const IntraReference, destination: [*] u16)
 {
-    let top          = Simd.load(&reference.samples[9])
+    let top          = Simd.load(ref reference.samples[9])
     let leftWeights  = cast(Simd.U16x8, [3_u16, 2, 1, 0, 0, 0, 0, 0])
     let rightWeights = cast(Simd.U16x8, [1_u16, 2, 3, 4, 0, 0, 0, 0])
     let right        = Simd.splat(reference.top(4))
@@ -73,7 +73,7 @@ func predictPlanar4(reference: const *IntraReference, destination: [*] u16)
 // The planar numerator is at most 2 * 32 * 1023 + 32, so unsigned
 // 16-bit lanes hold every intermediate for the supported 8/10-bit profiles.
 #[Swag.NoInline]
-func predictPlanarPacked(reference: const *IntraReference, destination: [*] u16, size, log2Size: u32)
+func predictPlanarPacked(reference: *const IntraReference, destination: [*] u16, size, log2Size: u32)
 {
     let indices = cast(Simd.U16x8, [0_u16, 1, 2, 3, 4, 5, 6, 7])
     let right   = Simd.splat(reference.top(size))
@@ -90,7 +90,7 @@ func predictPlanarPacked(reference: const *IntraReference, destination: [*] u16,
         {
             let rightWeight = indices + Simd.splat(cast(u16, x)) + one
             let leftWeight  = size8 - rightWeight
-            let top         = Simd.load(&reference.samples[2 * size + 1 + x])
+            let top         = Simd.load(ref reference.samples[2 * size + 1 + x])
             let values      = leftWeight * left + rightWeight * right + topWeight * top + bias
             Simd.store(destination + y * size + x, values >> (log2Size + 1))
             x += 8
@@ -102,7 +102,7 @@ func predictPlanarPacked(reference: const *IntraReference, destination: [*] u16,
 // 32 * 1023 + 16 for Main10, so unsigned 16-bit lanes are sufficient. The
 // reference points into a 160-sample buffer, including for four-wide loads.
 #[Swag.NoInline]
-func predictAngularVertical(main: const [*] u16, destination: [*] u16, size: u32, angle: s32)
+func predictAngularVertical(main: [*] const u16, destination: [*] u16, size: u32, angle: s32)
 {
     for row in size
     {
@@ -115,7 +115,7 @@ func predictAngularVertical(main: const [*] u16, destination: [*] u16, size: u32
         {
             if size == 4
             {
-                cast([*] u64, out)[0] = cast(const [*] u64, source)[0]
+                cast([*] u64, out)[0] = cast([*] const u64, source)[0]
             }
             else
             {
@@ -154,7 +154,7 @@ func predictAngularVertical(main: const [*] u16, destination: [*] u16, size: u32
 // Compute up to eight samples of one horizontal column. The source points
 // into the same padded angular reference used by vertical prediction.
 #[Swag.Inline]
-private func angularColumn(main: const [*] u16, position: u32, angle: s32)->Simd.U16x8
+private func angularColumn(main: [*] const u16, position: u32, angle: s32)->Simd.U16x8
 {
     let step         = cast(s32, (position + 1)) * angle
     let blend        = step & 31
@@ -166,7 +166,7 @@ private func angularColumn(main: const [*] u16, position: u32, angle: s32)->Simd
 
 // Transpose four predicted columns into four consecutive four-sample rows.
 #[Swag.NoInline]
-func predictAngularHorizontal4(main: const [*] u16, destination: [*] u16, angle: s32)
+func predictAngularHorizontal4(main: [*] const u16, destination: [*] u16, angle: s32)
 {
     let c0 = angularColumn(main, 0, angle)
     let c1 = angularColumn(main, 1, angle)
@@ -180,7 +180,7 @@ func predictAngularHorizontal4(main: const [*] u16, destination: [*] u16, angle:
 
 // A zero-angle horizontal prediction repeats one reference sample per row.
 #[Swag.NoInline]
-func predictAngularHorizontalZero(main: const [*] u16, destination: [*] u16, size: u32)
+func predictAngularHorizontalZero(main: [*] const u16, destination: [*] u16, size: u32)
 {
     for y in size
     {
@@ -205,7 +205,7 @@ func predictAngularHorizontalZero(main: const [*] u16, destination: [*] u16, siz
 // Predict an 8x8 tile as eight columns, then transpose it into destination
 // rows without a temporary tile. All supported larger sizes are multiples of eight.
 #[Swag.NoInline]
-func predictAngularHorizontalPacked(main: const [*] u16, destination: [*] u16, size: u32, angle: s32)
+func predictAngularHorizontalPacked(main: [*] const u16, destination: [*] u16, size: u32, angle: s32)
 {
     var y = 0_u32
     while y < size
@@ -275,8 +275,8 @@ func smoothStrongReference(reference: *IntraReference, corner, lastTop, lastLeft
             let leftWeight = base + descending
             let top        = ((full - topWeight) * corner8 + topWeight * top8 + rounding) >> 6
             let left       = ((full - leftWeight) * corner8 + leftWeight * left8 + rounding) >> 6
-            Simd.store(&reference.samples[65 + index], top)
-            Simd.store(&reference.samples[56 - index], left)
+            Simd.store(ref reference.samples[65 + index], top)
+            Simd.store(ref reference.samples[56 - index], left)
             index += 8
         }
     }
@@ -297,7 +297,7 @@ const ReverseIntraFour  = cast(Simd.U8x16, [6_u8, 7, 4, 5, 2, 3, 0, 1, 0x80, 0x8
 // stored in reverse, so reverse eight words per step. The only shorter case
 // is a four-sample negative-angle block and uses an exact eight-byte load.
 #[Swag.NoInline]
-func prepareAngularMain(reference: const *IntraReference, main: [*] u16, size: u32, vertical, extended: bool)
+func prepareAngularMain(reference: *const IntraReference, main: [*] u16, size: u32, vertical, extended: bool)
 {
     main[0] = reference.corner()
     let count = extended ? 2 * size : size
@@ -305,11 +305,11 @@ func prepareAngularMain(reference: const *IntraReference, main: [*] u16, size: u
     {
         if vertical
         {
-            cast([*] u64, (main + 1))[0] = cast(const [*] u64, &reference.samples[2 * size + 1])[0]
+            cast([*] u64, (main + 1))[0] = cast([*] const u64, ref reference.samples[2 * size + 1])[0]
         }
         else
         {
-            let input    = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, &reference.samples[2 * size - 4])[0]))
+            let input    = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, ref reference.samples[2 * size - 4])[0]))
             let reversed = Simd.shuffle(input, ReverseIntraFour)
             cast([*] u64, (main + 1))[0] = cast #bit(Simd.U64x2, reversed)[0]
         }
@@ -322,11 +322,11 @@ func prepareAngularMain(reference: const *IntraReference, main: [*] u16, size: u
     {
         if vertical
         {
-            Simd.store(main + 1 + index, Simd.load(&reference.samples[2 * size + 1 + index]))
+            Simd.store(main + 1 + index, Simd.load(ref reference.samples[2 * size + 1 + index]))
         }
         else
         {
-            let input = cast #bit(Simd.U8x16, Simd.load(&reference.samples[2 * size - index - 8]))
+            let input = cast #bit(Simd.U8x16, Simd.load(ref reference.samples[2 * size - index - 8]))
             Simd.store(main + 1 + index, cast #bit(Simd.U16x8, Simd.shuffle(input, ReverseIntraWords)))
         }
 
@@ -337,7 +337,7 @@ func prepareAngularMain(reference: const *IntraReference, main: [*] u16, size: u
 // The corresponding vertical edge is strided in the output block. Reverse
 // the contiguous reference lanes, then scatter only the corrected column.
 #[Swag.NoInline]
-func blendAngularLeftEdge(reference: const *IntraReference, destination: [*] u16, size: u32, maximum: s32)
+func blendAngularLeftEdge(reference: *const IntraReference, destination: [*] u16, size: u32, maximum: s32)
 {
     let top    = Simd.splat(cast(s16, reference.top(0)))
     let corner = Simd.splat(cast(s16, reference.corner()))
@@ -345,7 +345,7 @@ func blendAngularLeftEdge(reference: const *IntraReference, destination: [*] u16
     let max    = Simd.splat(cast(s16, maximum))
     if size == 4
     {
-        let input  = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u64, &reference.samples[2 * size - 4])[0]))
+        let input  = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, ref reference.samples[2 * size - 4])[0]))
         let left   = cast #bit(Simd.S16x8, Simd.shuffle(input, ReverseIntraFour))
         let values = cast #bit(Simd.U16x8, Math.max(Math.min(top + ((left - corner) >> 1), max), zero))
         let packed = cast #bit(Simd.U64x2, values)[0]
@@ -359,7 +359,7 @@ func blendAngularLeftEdge(reference: const *IntraReference, destination: [*] u16
     var y = 0_u32
     while y < size
     {
-        let input  = cast #bit(Simd.U8x16, Simd.load(&reference.samples[2 * size - y - 8]))
+        let input  = cast #bit(Simd.U8x16, Simd.load(ref reference.samples[2 * size - y - 8]))
         let left   = cast #bit(Simd.S16x8, Simd.shuffle(input, ReverseIntraWords))
         let values = cast #bit(Simd.U16x8, Math.max(Math.min(top + ((left - corner) >> 1), max), zero))
         let packed = cast #bit(Simd.U64x2, values)
@@ -381,16 +381,16 @@ func blendAngularLeftEdge(reference: const *IntraReference, destination: [*] u16
 // The pure horizontal mode corrects its top row from the opposite reference.
 // Samples and differences stay within signed 16-bit lanes at ten bits.
 #[Swag.NoInline]
-func blendAngularTopEdge(reference: const *IntraReference, destination: [*] u16, size: u32, maximum: s32)
+func blendAngularTopEdge(reference: *const IntraReference, destination: [*] u16, size: u32, maximum: s32)
 {
     let left   = Simd.splat(cast(s16, reference.left(0)))
     let corner = Simd.splat(cast(s16, reference.corner()))
     let zero   = Simd.splat(0_s16)
     let max    = Simd.splat(cast(s16, maximum))
-    let source = cast(const [*] u16, &reference.samples[2 * size + 1])
+    let source = cast([*] const u16, ref reference.samples[2 * size + 1])
     if size == 4
     {
-        let top    = cast #bit(Simd.S16x8, Simd.splat(cast(const [*] u64, source)[0]))
+        let top    = cast #bit(Simd.S16x8, Simd.splat(cast([*] const u64, source)[0]))
         let values = Math.max(Math.min(left + ((top - corner) >> 1), max), zero)
         cast([*] u64, destination)[0] = cast #bit(Simd.U64x2, values)[0]
         return
@@ -409,7 +409,7 @@ func blendAngularTopEdge(reference: const *IntraReference, destination: [*] u16,
 impl Decoder
 {
     // Twelve-bit planar numerators can exceed an unsigned sixteen-bit lane.
-    private mtd predictPlanar12(reference: const *IntraReference, size, log2Size: u32)
+    private mtd predictPlanar12(reference: *const IntraReference, size, log2Size: u32)
     {
         let right  = cast(u32, reference.top(size))
         let bottom = cast(u32, reference.left(size))
@@ -426,9 +426,9 @@ impl Decoder
         }
     }
 
-    private mtd predictAngular12(main: const [*] u16, size: u32, angle: s32, vertical: bool)
+    private mtd predictAngular12(main: [*] const u16, size: u32, angle: s32, vertical: bool)
     {
-        let destination = cast([*] u16, &.predSamples[0])
+        let destination = cast([*] u16, ref .predSamples[0])
         if vertical
         {
             for y in size
@@ -483,7 +483,7 @@ impl Decoder
                     angularColumn12(source, x + 5, angle),
                     angularColumn12(source, x + 6, angle),
                     angularColumn12(source, x + 7, angle)]
-                Simd.transpose8x8(&columns)
+                Simd.transpose8x8(ref columns)
                 Simd.store(destination + y * size + x, columns[0])
                 Simd.store(destination + (y + 1) * size + x, columns[1])
                 Simd.store(destination + (y + 2) * size + x, columns[2])
@@ -509,7 +509,7 @@ impl Decoder
         let size     = 1_u32 << log2Size
         let bitDepth = component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
 
-        let reference = cast(*IntraReference, &.residual[0])
+        let reference = cast(*IntraReference, ref .residual[0])
         .gatherReference(reference, x, y, xLuma, yLuma, size, component, bitDepth)
         .filterReference(reference, size, log2Size, component, mode, bitDepth)
 
@@ -522,11 +522,11 @@ impl Decoder
             }
             else if size >= 8
             {
-                predictPlanarPacked(reference, &.predSamples[0], size, log2Size)
+                predictPlanarPacked(reference, ref .predSamples[0], size, log2Size)
             }
             else
             {
-                predictPlanar4(reference, &.predSamples[0])
+                predictPlanar4(reference, ref .predSamples[0])
             }
 
         case mode == IntraDc:
@@ -576,23 +576,23 @@ impl Decoder
             let index = size * 2 - offset - stepY
             if stepY == 4
             {
-                cast([*] u32, &reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
+                cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
                 if available
                 {
                     let samples = left + cast(u64, offset) * stride
                     let values  = (cast(u64, samples[0]) << 48) | (cast(u64, samples[stride]) << 32) |
                                   (cast(u64, samples[2 * stride]) << 16) | cast(u64, samples[3 * stride])
-                    cast([*] u64, &reference.samples[index])[0] = values
+                    cast([*] u64, ref reference.samples[index])[0] = values
                 }
             }
             else
             {
-                cast([*] u16, &reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
+                cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
                 if available
                 {
                     let samples = left + cast(u64, offset) * stride
                     let values  = (cast(u32, samples[0]) << 16) | cast(u32, samples[stride])
-                    cast([*] u32, &reference.samples[index])[0] = values
+                    cast([*] u32, ref reference.samples[index])[0] = values
                 }
             }
 
@@ -611,18 +611,18 @@ impl Decoder
             let index = size * 2 + 1 + offset
             if component == 0
             {
-                cast([*] u32, &reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
+                cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
                 if available
                 {
-                    cast([*] u64, &reference.samples[index])[0] = cast(const [*] u64, top + offset)[0]
+                    cast([*] u64, ref reference.samples[index])[0] = cast([*] const u64, top + offset)[0]
                 }
             }
             else
             {
-                cast([*] u16, &reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
+                cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
                 if available
                 {
-                    cast([*] u32, &reference.samples[index])[0] = cast(const [*] u32, top + offset)[0]
+                    cast([*] u32, ref reference.samples[index])[0] = cast([*] const u32, top + offset)[0]
                 }
             }
 
@@ -729,16 +729,16 @@ impl Decoder
 
         // The left edge is stored in reverse order and the top edge in forward
         // order, but the three-tap kernel is symmetric on the whole sequence.
-        let filtered = cast([*] u16, &.residual[IntraScratchOffset])
+        let filtered = cast([*] u16, ref .residual[IntraScratchOffset])
         filtered[0] = reference.samples[0]
         var index    = 1_u32
         let end      = reference.count - 1
         let rounding = Simd.splat(2_u16)
         while index + 8 <= end
         {
-            let previous = Simd.load(&reference.samples[index - 1])
-            let current  = Simd.load(&reference.samples[index])
-            let next     = Simd.load(&reference.samples[index + 1])
+            let previous = Simd.load(ref reference.samples[index - 1])
+            let current  = Simd.load(ref reference.samples[index])
+            let next     = Simd.load(ref reference.samples[index + 1])
             Simd.store(filtered + index, (previous + current + current + next + rounding) >> 2)
             index += 8
         }
@@ -751,11 +751,11 @@ impl Decoder
         }
 
         filtered[end] = reference.samples[end]
-        Memory.copy(&reference.samples, filtered, cast(u64, reference.count) * #sizeof(u16))
+        Memory.copy(ref reference.samples, filtered, cast(u64, reference.count) * #sizeof(u16))
     }
 
     // Predicts a flat block, clause 8.4.4.2.5.
-    mtd predictDc(reference: const *IntraReference, size, log2Size, component: u32, bitDepth = 10_u32)
+    mtd predictDc(reference: *const IntraReference, size, log2Size, component: u32, bitDepth = 10_u32)
     {
         // The left samples run in reverse order, but their sum is unchanged.
         // Eight 10-bit top/left pairs accumulated over a 32-wide block sum
@@ -773,8 +773,8 @@ impl Decoder
             var sums = Simd.splat(0_u16)
             if size == 4
             {
-                let top  = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, &reference.samples[2 * size + 1])[0]))
-                let left = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, &reference.samples[size])[0]))
+                let top  = cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, ref reference.samples[2 * size + 1])[0]))
+                let left = cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, ref reference.samples[size])[0]))
                 sums = top + left
             }
             else
@@ -782,7 +782,7 @@ impl Decoder
                 var index = 0_u32
                 while index < size
                 {
-                    sums  += Simd.load(&reference.samples[2 * size + 1 + index]) + Simd.load(&reference.samples[size + index])
+                    sums  += Simd.load(ref reference.samples[2 * size + 1 + index]) + Simd.load(ref reference.samples[size + index])
                     index += 8
                 }
             }
@@ -801,7 +801,7 @@ impl Decoder
         var index  = 0_u32
         while index < size * size
         {
-            Simd.store(&.predSamples[index], values)
+            Simd.store(ref .predSamples[index], values)
             index += 8
         }
 
@@ -817,8 +817,8 @@ impl Decoder
         if size == 16
         {
             let bias = Simd.splat(cast(u16, (3 * dc + 2)))
-            let top  = Simd.load(&reference.samples[2 * size + 2])
-            Simd.store(&.predSamples[1], (top + bias) >> 2)
+            let top  = Simd.load(ref reference.samples[2 * size + 2])
+            Simd.store(ref .predSamples[1], (top + bias) >> 2)
             x = 9
         }
 
@@ -835,7 +835,7 @@ impl Decoder
     }
 
     // Predicts a directional block, clause 8.4.4.2.6.
-    mtd predictAngular(reference: const *IntraReference, size, component, mode, bitDepth: u32)
+    mtd predictAngular(reference: *const IntraReference, size, component, mode, bitDepth: u32)
     {
         let angle    = cast(s32, IntraPredAngle[mode])
         let vertical = mode >= 18
@@ -846,10 +846,10 @@ impl Decoder
         // Residual samples are consumed before the next prediction and are
         // reconstructed again afterwards. Reuse their storage for this reference
         // rather than clearing a fresh 160-sample temporary for every block.
-        let main   = cast([*] u16, &.residual[IntraScratchOffset])
+        let main   = cast([*] u16, ref .residual[IntraScratchOffset])
         let origin = 64_u32     // Index of ref[0] inside the array, leaving room for ref[-32..-1].
 
-        prepareAngularMain(reference, &main[origin], size, vertical, angle >= 0)
+        prepareAngularMain(reference, ref main[origin], size, vertical, angle >= 0)
 
         if angle < 0
         {
@@ -879,23 +879,23 @@ impl Decoder
 
         if bitDepth == 12 and angle != 0
         {
-            .predictAngular12(&main[origin], size, angle, vertical)
+            .predictAngular12(ref main[origin], size, angle, vertical)
         }
         else if vertical
         {
-            predictAngularVertical(&main[origin], &.predSamples[0], size, angle)
+            predictAngularVertical(ref main[origin], ref .predSamples[0], size, angle)
         }
         else if angle == 0
         {
-            predictAngularHorizontalZero(&main[origin], &.predSamples[0], size)
+            predictAngularHorizontalZero(ref main[origin], ref .predSamples[0], size)
         }
         else if size == 4
         {
-            predictAngularHorizontal4(&main[origin], &.predSamples[0], angle)
+            predictAngularHorizontal4(ref main[origin], ref .predSamples[0], angle)
         }
         else
         {
-            predictAngularHorizontalPacked(&main[origin], &.predSamples[0], size, angle)
+            predictAngularHorizontalPacked(ref main[origin], ref .predSamples[0], size, angle)
         }
 
         // The edge next to the reference the prediction did not read is blended with it, which is
@@ -907,11 +907,11 @@ impl Decoder
 
         if mode == IntraAngular26
         {
-            blendAngularLeftEdge(reference, &.predSamples[0], size, maximum)
+            blendAngularLeftEdge(reference, ref .predSamples[0], size, maximum)
         }
         else if mode == IntraAngular10
         {
-            blendAngularTopEdge(reference, &.predSamples[0], size, maximum)
+            blendAngularTopEdge(reference, ref .predSamples[0], size, maximum)
         }
     }
 }
@@ -920,7 +920,7 @@ impl Decoder
 // difference weighted by blend / 16 and rounded down. Then round its
 // division by two. The four-times difference fits a signed 16-bit lane.
 #[Swag.Inline]
-private func angularSamples12(source: const [*] u16, blend: s32)->Simd.U16x8
+private func angularSamples12(source: [*] const u16, blend: s32)->Simd.U16x8
 {
     let samples = Simd.load(source)
     if not blend
@@ -936,7 +936,7 @@ private func angularSamples12(source: const [*] u16, blend: s32)->Simd.U16x8
 }
 
 #[Swag.Inline]
-private func angularColumn12(main: const [*] u16, position: u32, angle: s32)->Simd.U16x8
+private func angularColumn12(main: [*] const u16, position: u32, angle: s32)->Simd.U16x8
 {
     let step = cast(s32, (position + 1)) * angle
     return angularSamples12(main + cast(s64, ((step >> 5) + 1)), step & 31)

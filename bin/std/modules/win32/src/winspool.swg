@@ -112,19 +112,19 @@ struct PRINTER_DEFAULTSW
     public
     {
         pDatatype:     LPWSTR
-        pDevMode:      *DEVMODEW?
+        pDevMode:      maybe *DEVMODEW
         DesiredAccess: DWORD
     }
 }
 
 #[Swag.Foreign("winspool.drv", callconv: Swag.CallConv.C), Swag.Discardable]
 {
-    func EnumPrintersW(flags: DWORD, name: LPWSTR, level: DWORD, printers: [*] BYTE?, size: DWORD, needed, returned: *DWORD)->BOOL
+    func EnumPrintersW(flags: DWORD, name: LPWSTR, level: DWORD, printers: maybe [*] BYTE, size: DWORD, needed, returned: *DWORD)->BOOL
     func GetDefaultPrinterW(name: LPWSTR, length: *DWORD)->BOOL
-    func OpenPrinterW(name: LPWSTR, printer: *HANDLE, defaults: *PRINTER_DEFAULTSW?)->BOOL
-    func GetPrinterW(printer: HANDLE, level: DWORD, info: [*] BYTE?, size: DWORD, needed: *DWORD)->BOOL
+    func OpenPrinterW(name: LPWSTR, printer: *HANDLE, defaults: maybe *PRINTER_DEFAULTSW)->BOOL
+    func GetPrinterW(printer: HANDLE, level: DWORD, info: maybe [*] BYTE, size: DWORD, needed: *DWORD)->BOOL
     func ClosePrinter(printer: HANDLE)->BOOL
-    func DocumentPropertiesW(wnd: HWND, printer: HANDLE, name: LPWSTR, output, input: *DEVMODEW?, mode: DWORD)->LONG
+    func DocumentPropertiesW(wnd: HWND, printer: HANDLE, name: LPWSTR, output, input: maybe *DEVMODEW, mode: DWORD)->LONG
 }
 
 #assert(#sizeof(DEVMODEW) == 220)

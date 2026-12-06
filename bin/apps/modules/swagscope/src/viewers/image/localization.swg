@@ -57,7 +57,7 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.image.t
 private var g_Texts: Texts
 
 // Returns the visible strings of the image viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Returns `count` followed by the noun in the form that count calls for.
 func frameCountText(count: s32)->String => Format.toString("% %", count, count == 1 ? texts().word_Frame : texts().word_Frames)
@@ -69,7 +69,7 @@ func frameCountText(count: s32)->String => Format.toString("% %", count, count =
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.image")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.image")
 }
 
 #run

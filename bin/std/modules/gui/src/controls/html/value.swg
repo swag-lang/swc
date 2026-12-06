@@ -127,7 +127,7 @@ impl HtmlValuePool
             return 0
         }
 
-        let node = &.calc[index]
+        let node = ref .calc[index]
         switch node.op
         {
         case .Value:
@@ -174,7 +174,7 @@ impl HtmlValuePool
             return false
         }
 
-        let node = &.calc[index]
+        let node = ref .calc[index]
         if node.op == .Value
         {
             return node.percent != 0
@@ -207,7 +207,7 @@ impl HtmlLength
     mtd const isIntrinsic()->bool => .kind == .MinContent or .kind == .MaxContent or .kind == .FitContent
 
     // Returns the used pixel value, or `fallback` when the length has no definite answer.
-    mtd const resolve(pool: const *HtmlValuePool, context: HtmlLengthContext, fallback = 0.0_f32)->f32
+    mtd const resolve(pool: *const HtmlValuePool, context: HtmlLengthContext, fallback = 0.0_f32)->f32
     {
         switch .kind
         {
@@ -221,7 +221,7 @@ impl HtmlLength
     }
 
     // Reports whether the length produces a pixel value without measuring anything.
-    mtd const isDefinite(pool: const *HtmlValuePool, hasBasis: bool)->bool
+    mtd const isDefinite(pool: *const HtmlValuePool, hasBasis: bool)->bool
     {
         switch .kind
         {
@@ -437,14 +437,14 @@ private func htmlParseCalcTerm(text: string, context: HtmlLengthContext)->{ node
 private func htmlParseCalcExpression(pool: *HtmlValuePool, text: string, context: HtmlLengthContext)->u32
 {
     var scan = 0_u64
-    return htmlParseCalcSum(pool, text, &scan, context)
+    return htmlParseCalcSum(pool, text, ref scan, context)
 }
 
 private func htmlSkipCalcSpace(text: string, scan: *u64)
 {
-    while scan[] < text.count and Latin1.isSpace(text[scan[]])
+    while deref scan < text.count and Latin1.isSpace(text[deref scan])
     {
-        scan[] += 1
+        deref scan += 1
     }
 }
 
@@ -454,18 +454,18 @@ private func htmlParseCalcSum(pool: *HtmlValuePool, text: string, scan: *u64, co
     while left != HtmlNoNode
     {
         htmlSkipCalcSpace(text, scan)
-        if scan[] >= text.count
+        if deref scan >= text.count
         {
             break
         }
 
-        let operator = text[scan[]]
+        let operator = text[deref scan]
         if operator != '+' and operator != '-'
         {
             break
         }
 
-        scan[] += 1
+        deref scan += 1
         let right = htmlParseCalcProduct(pool, text, scan, context)
         if right == HtmlNoNode
         {
@@ -488,18 +488,18 @@ private func htmlParseCalcProduct(pool: *HtmlValuePool, text: string, scan: *u64
     while left != HtmlNoNode
     {
         htmlSkipCalcSpace(text, scan)
-        if scan[] >= text.count
+        if deref scan >= text.count
         {
             break
         }
 
-        let operator = text[scan[]]
+        let operator = text[deref scan]
         if operator != '*' and operator != '/'
         {
             break
         }
 
-        scan[] += 1
+        deref scan += 1
         let right = htmlParseCalcPrimary(pool, text, scan, context)
         if right == HtmlNoNode
         {
@@ -519,7 +519,7 @@ private func htmlParseCalcProduct(pool: *HtmlValuePool, text: string, scan: *u64
 // Reads the balanced text of a call whose opening parenthesis `scan` addresses.
 func htmlReadBalanced(text: string, scan: *u64)->string
 {
-    let start = scan[] + 1
+    let start = deref scan + 1
     var depth = 1_u32
     var index = start
     while index < text.count and depth
@@ -539,26 +539,26 @@ func htmlReadBalanced(text: string, scan: *u64)->string
         }
     }
 
-    scan[] = Math.min(index + 1, text.count)
+    deref scan = Math.min(index + 1, text.count)
     return text[start until Math.min(index, text.count)]
 }
 
 private func htmlParseCalcPrimary(pool: *HtmlValuePool, text: string, scan: *u64, context: HtmlLengthContext)->u32
 {
     htmlSkipCalcSpace(text, scan)
-    if scan[] >= text.count
+    if deref scan >= text.count
     {
         return HtmlNoNode
     }
 
-    if text[scan[]] == '('
+    if text[deref scan] == '('
     {
         let inner = htmlReadBalanced(text, scan)
         return htmlParseCalcExpression(pool, inner, context)
     }
 
-    let nameStart = scan[]
-    var nameEnd   = scan[]
+    let nameStart = deref scan
+    var nameEnd   = deref scan
     while nameEnd < text.count and (Latin1.isLetter(text[nameEnd]) or text[nameEnd] == '-')
     {
         nameEnd += 1
@@ -567,7 +567,7 @@ private func htmlParseCalcPrimary(pool: *HtmlValuePool, text: string, scan: *u64
     if nameEnd > nameStart and nameEnd < text.count and text[nameEnd] == '('
     {
         let name = String.from(text[nameStart until nameEnd]).toLower()
-        scan[] = nameEnd
+        deref scan = nameEnd
         let inner     = htmlReadBalanced(text, scan)
         let arguments = htmlSplitValue(inner, ','_u8)
         switch name.toString()
@@ -600,7 +600,7 @@ private func htmlParseCalcPrimary(pool: *HtmlValuePool, text: string, scan: *u64
         return HtmlNoNode
     }
 
-    var termEnd = scan[]
+    var termEnd = deref scan
     while termEnd < text.count and
           text[termEnd] != '+' and
           text[termEnd] != '-' and
@@ -612,7 +612,7 @@ private func htmlParseCalcPrimary(pool: *HtmlValuePool, text: string, scan: *u64
     }
 
     // A sign belongs to the number when nothing readable precedes it.
-    if termEnd == scan[] and (text[termEnd] == '+' or text[termEnd] == '-')
+    if termEnd == deref scan and (text[termEnd] == '+' or text[termEnd] == '-')
     {
         termEnd += 1
         while termEnd < text.count and
@@ -626,8 +626,8 @@ private func htmlParseCalcPrimary(pool: *HtmlValuePool, text: string, scan: *u64
         }
     }
 
-    let term = htmlParseCalcTerm(text[scan[] until termEnd], context)
-    scan[] = termEnd
+    let term = htmlParseCalcTerm(text[deref scan until termEnd], context)
+    deref scan = termEnd
     if not term.matched
     {
         return HtmlNoNode
@@ -636,7 +636,7 @@ private func htmlParseCalcPrimary(pool: *HtmlValuePool, text: string, scan: *u64
     return pool.addCalc(term.node)
 }
 
-private func htmlFoldCalcArguments(pool: *HtmlValuePool, arguments: const [..] String, op: HtmlCalcOp, context: HtmlLengthContext)->u32
+private func htmlFoldCalcArguments(pool: *HtmlValuePool, arguments: [..] const String, op: HtmlCalcOp, context: HtmlLengthContext)->u32
 {
     if not arguments.count
     {
@@ -754,13 +754,13 @@ func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthCont
     // Anything left is a math expression; a single node that only carries pixels is folded so a
     // trivial `calc()` costs nothing at layout.
     var scan = 0_u64
-    let root = htmlParseCalcPrimary(pool, lower.toString(), &scan, context)
+    let root = htmlParseCalcPrimary(pool, lower.toString(), ref scan, context)
     if root == HtmlNoNode
     {
         return result
     }
 
-    let node = &pool.calc[root]
+    let node = ref pool.calc[root]
     if node.op == .Value and not node.percent and not node.vw and not node.vh
     {
         result.length  = HtmlLength.pixels(node.pixels)

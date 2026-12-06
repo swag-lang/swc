@@ -13,7 +13,7 @@ func assumedOperation(value: s32)->s32 fail
 #[Swag.NoInline]
 func assumedPointer(value: *s32)->*s32 fail
 {
-    if value[] < 0
+    if deref value < 0
     {
         fail Swag.BaseError{"negative input"}
     }
@@ -26,13 +26,13 @@ func uncheckedAssumedCall(value: s32)->s32 => assume assumedOperation(value)
 #[Swag.Safety(.Assume, true), Swag.NoInline]
 func guardedAssumedCall(value: s32)->s32 => assume assumedOperation(value)
 
-func assumedVoid(value: *s32) fail { value[] += 1 }
+func assumedVoid(value: *s32) fail { deref value += 1 }
 
 func internallyHandledOperation()->s32 fail
 {
     var errorOutcome: Swag.Error
     var result:       #decltype(expect assumedOperation(-1))
-    catch { result = try assumedOperation(-1) } as errorOutcome
+    catch { result = try assumedOperation(-1) } into errorOutcome
     let error = errorOutcome.value()
     Swag.assert(result == 0 and error != null)
     return 42
@@ -42,7 +42,7 @@ func internallyHandledOperation()->s32 fail
 func assumedCastAndCall(value: *s32)->*s32 => assume cast(*s32, assumedPointer(value))
 
 #[Swag.Safety(.Assume, false), Swag.NoInline]
-func parenthesizedAssumedCast(value: *s32?)->*s32 => assume (cast(*s32, value))
+func parenthesizedAssumedCast(value: maybe *s32)->*s32 => assume (cast(*s32, value))
 
 func assumedAnyCast(value: any)->s32 => assume cast(s32, value)
 
@@ -54,7 +54,7 @@ func assumedBlock(value: *s32)
 {
     assume
     {
-        defer value[] += 1
+        defer deref value += 1
         try assumedVoid(value)
     }
 }
@@ -64,15 +64,15 @@ func assumedBlock(value: *s32)
     Swag.require(uncheckedAssumedCall(41) == 42)
     Swag.require(guardedAssumedCall(41) == 42)
     var value: s32 = 12
-    let pointer    = assume assumedPointer(&value)
-    Swag.require(pointer == &value)
-    Swag.require(assumedCastAndCall(&value) == &value)
-    Swag.require(parenthesizedAssumedCast(&value) == &value)
+    let pointer    = assume assumedPointer(ref value)
+    Swag.require(pointer == ref value)
+    Swag.require(assumedCastAndCall(ref value) == ref value)
+    Swag.require(parenthesizedAssumedCast(ref value) == ref value)
     Swag.require(assumedAnyCast(value) == 12)
     Swag.require(assumedAnyCastFromCall(value) == 12)
-    assume assumedVoid(&value)
+    assume assumedVoid(ref value)
     Swag.require(value == 13)
-    assumedBlock(&value)
+    assumedBlock(ref value)
     Swag.require(value == 15)
     #[Swag.Safety(.Assume, false)]
     {
@@ -80,7 +80,7 @@ func assumedBlock(value: *s32)
         // A later checked operation still owns its failure.
         var errorOutcome: Swag.Error
         var failed:       #decltype(expect assumedOperation(-1))
-        catch { failed = try assumedOperation(-1) } as errorOutcome
+        catch { failed = try assumedOperation(-1) } into errorOutcome
         let error = errorOutcome.value()
         Swag.require(failed == 0 and error != null)
     }

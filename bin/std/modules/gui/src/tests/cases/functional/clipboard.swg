@@ -45,18 +45,18 @@ using Swag, Core, Pixel
     Swag.require(back.width == 3 and back.height == 2)
 
     var v = 42_s32
-    Clipboard.addTypedValue(&v, s32)
+    Clipboard.addTypedValue(ref v, s32)
     var got: s32
     Swag.require(Clipboard.hasTypedValue(s32))
-    var found = Clipboard.getTypedValue(&got, s32)
+    var found = Clipboard.getTypedValue(ref got, s32)
     Swag.require(found)
     Swag.require(got == 42)
     Swag.require(Clipboard.hasImage())
 
     // Adding a value of a format already present replaces its payload.
     v = 1664
-    Clipboard.addTypedValue(&v, s32)
-    found = Clipboard.getTypedValue(&got, s32)
+    Clipboard.addTypedValue(ref v, s32)
+    found = Clipboard.getTypedValue(ref got, s32)
     Swag.require(found)
     Swag.require(got == 1664)
 
@@ -77,7 +77,7 @@ using Swag, Core, Pixel
     img.clear()
     Clipboard.addImage(img)
     var value = 42_s32
-    Clipboard.addTypedValue(&value, s32)
+    Clipboard.addTypedValue(ref value, s32)
     Clipboard.addString("old text")
     Swag.require(Clipboard.hasImage() and Clipboard.hasTypedValue(s32))
 

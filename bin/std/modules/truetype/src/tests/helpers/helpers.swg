@@ -43,7 +43,7 @@ func readBigU32(buffer: *Array!{u8}, offset: u64)->u32 => cast(u32, buffer[offse
                                                           buffer[offset + 3]
 
 // Replaces the sfnt `post` table with a small synthetic name map for parser tests.
-func buildPostFormat2Font(sfnt: const [..] u8, firstGlyph, firstNameIndex: u16, secondGlyph, secondNameIndex: u16, customNames: const [..] string, truncate: bool = false)->Array!{u8} fail
+func buildPostFormat2Font(sfnt: [..] const u8, firstGlyph, firstNameIndex: u16, secondGlyph, secondNameIndex: u16, customNames: [..] const string, truncate: bool = false)->Array!{u8} fail
 {
     var glyphCount = 0_u16
     var postRecord = 0_u64
@@ -68,14 +68,14 @@ func buildPostFormat2Font(sfnt: const [..] u8, firstGlyph, firstNameIndex: u16, 
 
     var post: Array!{u8}
     post.resize(34 + cast(u64, glyphCount) * 2)
-    writeBigU32(&post, 0, 0x00020000)
-    writeBigU16(&post, 32, glyphCount)
-    writeBigU16(&post, 34 + cast(u64, firstGlyph) * 2, firstNameIndex)
-    writeBigU16(&post, 34 + cast(u64, secondGlyph) * 2, secondNameIndex)
+    writeBigU32(ref post, 0, 0x00020000)
+    writeBigU16(ref post, 32, glyphCount)
+    writeBigU16(ref post, 34 + cast(u64, firstGlyph) * 2, firstNameIndex)
+    writeBigU16(ref post, 34 + cast(u64, secondGlyph) * 2, secondNameIndex)
     for name in customNames
     {
         post.add(cast(u8, name.count))
-        post.add(cast(const [..] u8, name))
+        post.add(cast([..] const u8, name))
     }
 
     if truncate and post.count
@@ -92,12 +92,12 @@ func buildPostFormat2Font(sfnt: const [..] u8, firstGlyph, firstNameIndex: u16, 
 
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
-    writeBigU32(&result, postRecord + 8, postOffset)
-    writeBigU32(&result, postRecord + 12, cast(u32, post.count))
+    writeBigU32(ref result, postRecord + 8, postOffset)
+    writeBigU32(ref result, postRecord + 12, cast(u32, post.count))
     return result
 }
 
-func buildPostFormat25Font(sfnt: const [..] u8, glyphIndex: u16, standardNameIndex: u8)->Array!{u8} fail
+func buildPostFormat25Font(sfnt: [..] const u8, glyphIndex: u16, standardNameIndex: u8)->Array!{u8} fail
 {
     var postRecord = 0_u64
     var maxpOffset = Swag.U32.Max
@@ -126,14 +126,14 @@ func buildPostFormat25Font(sfnt: const [..] u8, glyphIndex: u16, standardNameInd
 
     var post: Array!{u8}
     post.resize(34 + 258)
-    writeBigU32(&post, 0, 0x00025000)
-    writeBigU16(&post, 32, 258)
+    writeBigU32(ref post, 0, 0x00025000)
+    writeBigU16(ref post, 32, 258)
     post[34 + glyphIndex] = cast(u8, cast(s16, standardNameIndex) - cast(s16, glyphIndex))
 
     var result: Array!{u8}
     result.add(sfnt)
-    writeBigU16(&result, maxpOffset + 4, 258)
-    writeBigU16(&result, hheaOffset + 34, 258)
+    writeBigU16(ref result, maxpOffset + 4, 258)
+    writeBigU16(ref result, hheaOffset + 34, 258)
     while (result.count & 3) != 0
     {
         result.add(0)
@@ -141,12 +141,12 @@ func buildPostFormat25Font(sfnt: const [..] u8, glyphIndex: u16, standardNameInd
 
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
-    writeBigU32(&result, postRecord + 8, postOffset)
-    writeBigU32(&result, postRecord + 12, cast(u32, post.count))
+    writeBigU32(ref result, postRecord + 8, postOffset)
+    writeBigU32(ref result, postRecord + 12, cast(u32, post.count))
     return result
 }
 
-func buildPostFormat3Font(sfnt: const [..] u8)->Array!{u8} fail
+func buildPostFormat3Font(sfnt: [..] const u8)->Array!{u8} fail
 {
     var postRecord = 0_u64
     let tableCount = try readU16(sfnt, 4)
@@ -163,7 +163,7 @@ func buildPostFormat3Font(sfnt: const [..] u8)->Array!{u8} fail
 
     var post: Array!{u8}
     post.resize(32)
-    writeBigU32(&post, 0, 0x00030000)
+    writeBigU32(ref post, 0, 0x00030000)
     var result: Array!{u8}
     result.add(sfnt)
     while (result.count & 3) != 0
@@ -173,8 +173,8 @@ func buildPostFormat3Font(sfnt: const [..] u8)->Array!{u8} fail
 
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
-    writeBigU32(&result, postRecord + 8, postOffset)
-    writeBigU32(&result, postRecord + 12, cast(u32, post.count))
+    writeBigU32(ref result, postRecord + 8, postOffset)
+    writeBigU32(ref result, postRecord + 12, cast(u32, post.count))
     return result
 }
 
@@ -193,7 +193,7 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
     Swag.panic("post table missing from test font", #curlocation)
 }
 
-func buildPostFormat1Font(sfnt: const [..] u8)->Array!{u8} fail
+func buildPostFormat1Font(sfnt: [..] const u8)->Array!{u8} fail
 {
     var maxpOffset = Swag.U32.Max
     var hheaOffset = Swag.U32.Max
@@ -221,12 +221,12 @@ func buildPostFormat1Font(sfnt: const [..] u8)->Array!{u8} fail
 
     var result: Array!{u8}
     result.add(sfnt)
-    writeBigU16(&result, maxpOffset + 4, 258)
-    writeBigU16(&result, hheaOffset + 34, 258)
+    writeBigU16(ref result, maxpOffset + 4, 258)
+    writeBigU16(ref result, hheaOffset + 34, 258)
 
     var post: Array!{u8}
     post.resize(32)
-    writeBigU32(&post, 0, 0x00010000)
+    writeBigU32(ref post, 0, 0x00010000)
     while (result.count & 3) != 0
     {
         result.add(0)
@@ -234,21 +234,21 @@ func buildPostFormat1Font(sfnt: const [..] u8)->Array!{u8} fail
 
     let postOffset = cast(u32, result.count)
     result.add(post.toSlice())
-    writeBigU32(&result, postRecord + 8, postOffset)
-    writeBigU32(&result, postRecord + 12, cast(u32, post.count))
+    writeBigU32(ref result, postRecord + 8, postOffset)
+    writeBigU32(ref result, postRecord + 12, cast(u32, post.count))
     return result
 }
 
 // Wraps an sfnt font in WOFF1, compressing tables where zlib saves space.
-func buildWoffFont(sfnt: const [..] u8, reverseBlocks = false)->Array!{u8} fail
+func buildWoffFont(sfnt: [..] const u8, reverseBlocks = false)->Array!{u8} fail
 {
     let numTables = try readU16(sfnt, 4)
     var result: Array!{u8}
     result.resize(44 + cast(u64, numTables) * 20)
-    writeBigU32(&result, 0, TAG_WOFF)
-    writeBigU32(&result, 4, try readU32(sfnt, 0))
-    writeBigU16(&result, 12, numTables)
-    writeBigU32(&result, 16, cast(u32, sfnt.count))
+    writeBigU32(ref result, 0, TAG_WOFF)
+    writeBigU32(ref result, 4, try readU32(sfnt, 0))
+    writeBigU16(ref result, 12, numTables)
+    writeBigU32(ref result, 16, cast(u32, sfnt.count))
 
     var zlib: Compress.ZLib
     for position in numTables
@@ -273,14 +273,14 @@ func buildWoffFont(sfnt: const [..] u8, reverseBlocks = false)->Array!{u8} fail
         result.add(payload)
 
         let woffRecord = 44_u64 + cast(u64, index) * 20
-        writeBigU32(&result, woffRecord, tag)
-        writeBigU32(&result, woffRecord + 4, woffOffset)
-        writeBigU32(&result, woffRecord + 8, cast(u32, payload.count))
-        writeBigU32(&result, woffRecord + 12, length)
-        writeBigU32(&result, woffRecord + 16, checksum)
+        writeBigU32(ref result, woffRecord, tag)
+        writeBigU32(ref result, woffRecord + 4, woffOffset)
+        writeBigU32(ref result, woffRecord + 8, cast(u32, payload.count))
+        writeBigU32(ref result, woffRecord + 12, length)
+        writeBigU32(ref result, woffRecord + 16, checksum)
     }
 
-    writeBigU32(&result, 8, cast(u32, result.count))
+    writeBigU32(ref result, 8, cast(u32, result.count))
     return result
 }
 
@@ -289,7 +289,7 @@ func buildWoffFont(sfnt: const [..] u8, reverseBlocks = false)->Array!{u8} fail
 //
 // Every table record addresses the whole file rather than its own offset table, so
 // each font's records are shifted by wherever that font landed after the header.
-func buildFontCollection(fileNames: const [..] string)->Array!{u8}
+func buildFontCollection(fileNames: [..] const string)->Array!{u8}
 {
     var result: #returntype
 
@@ -307,20 +307,20 @@ func buildFontCollection(fileNames: const [..] string)->Array!{u8}
         let font = loadFontBytes(name)
         result.add(font.toSlice())
 
-        let tableCount = readBigU16(&result, cast(u64, fontOffset) + 4)
+        let tableCount = readBigU16(ref result, cast(u64, fontOffset) + 4)
         for index in tableCount
         {
             let record = cast(u64, fontOffset) + 12 + cast(u64, index) * 16
-            writeBigU32(&result, record + 8, readBigU32(&result, record + 8) + fontOffset)
+            writeBigU32(ref result, record + 8, readBigU32(ref result, record + 8) + fontOffset)
         }
     }
 
-    writeBigU32(&result, 0, imageTag('t'_u32, 't'_u32, 'c'_u32, 'f'_u32))
-    writeBigU32(&result, 4, 0x0001_0000)
-    writeBigU32(&result, 8, cast(u32, fileNames.count))
+    writeBigU32(ref result, 0, imageTag('t'_u32, 't'_u32, 'c'_u32, 'f'_u32))
+    writeBigU32(ref result, 4, 0x0001_0000)
+    writeBigU32(ref result, 8, cast(u32, fileNames.count))
     for offset, index in fontOffsets
     {
-        writeBigU32(&result, 12 + cast(u64, index) * 4, offset)
+        writeBigU32(ref result, 12 + cast(u64, index) * 4, offset)
     }
 
     return result
@@ -329,7 +329,7 @@ func buildFontCollection(fileNames: const [..] string)->Array!{u8}
 struct FaceScope
 {
     bytes: Array!{u8}
-    face:  *Face?
+    face:  maybe *Face
 }
 
 impl FaceScope
@@ -352,13 +352,13 @@ impl FaceScope
     }
 }
 
-func getFaceData(face: *Face?)->*FaceImpl
+func getFaceData(face: maybe *Face)->*FaceImpl
 {
     let safeFace = unwrap face
     return cast(*FaceImpl, cast(*void, safeFace))
 }
 
-func countBitmapCoverage(bitmap: const *Bitmap)->u32
+func countBitmapCoverage(bitmap: *const Bitmap)->u32
 {
     if not bitmap.buffer
     {
@@ -377,7 +377,7 @@ func countBitmapCoverage(bitmap: const *Bitmap)->u32
     return count
 }
 
-func findPointWithNonZeroY(outline: const *Outline)->u32
+func findPointWithNonZeroY(outline: *const Outline)->u32
 {
     Swag.require(outline != null)
     let pts = unwrap outline.points
@@ -473,8 +473,8 @@ const WoffBytes:        [12] u8 = ['w'_u8, 'O'_u8, 'F'_u8, 'F'_u8, 0x00, 0x01, 0
 const Woff2Bytes:       [12] u8 = ['w'_u8, 'O'_u8, 'F'_u8, '2'_u8, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
 
 // Rejected loads are caught by tests without weakening the successful face type.
-func checkFaceLoad(bytes: const [..] u8) fail { (try Face.load(bytes)).destroy() }
-func checkFaceLoadAt(bytes: const [..] u8, index: u32) fail { (try Face.loadAt(bytes, index)).destroy() }
+func checkFaceLoad(bytes: [..] const u8) fail { (try Face.load(bytes)).destroy() }
+func checkFaceLoadAt(bytes: [..] const u8, index: u32) fail { (try Face.loadAt(bytes, index)).destroy() }
 
 // Returns the module's test root for test cases and shared helpers.
 func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String

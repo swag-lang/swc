@@ -26,7 +26,7 @@ struct JitWithDockWidget
 struct JitWithDockOwner
 {
     using base: JitWithDockBase
-    widgetPtr:  *JitWithDockWidget?
+    widgetPtr:  maybe *JitWithDockWidget
 }
 
 func jitWithVarMakePoint(x, y: s32)->JitWithVarPoint
@@ -84,7 +84,7 @@ func jitWithRetvalUndefined()->{ a, b: s32 }
 func jitWithLetPointer()->s32
 {
     var point    = jitWithVarMakePoint(10, 20)
-    with let ptr = &point
+    with let ptr = ref point
     {
         .x += 3
         .y += 4
@@ -98,12 +98,12 @@ var JitWithDockGlobalOwner:  JitWithDockOwner
 
 func jitWithMakeDockWidgetPtr()->*JitWithDockWidget
 {
-    return &JitWithDockGlobalWidget
+    return ref JitWithDockGlobalWidget
 }
 
 func jitWithMakeDockOwnerPtr()->*JitWithDockOwner
 {
-    return &JitWithDockGlobalOwner
+    return ref JitWithDockGlobalOwner
 }
 
 func jitWithAutoUsingMemberReturnBindingConflict()->*JitWithDockOwner

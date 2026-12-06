@@ -5,7 +5,7 @@ using Swag
 
 alias HRESULT  = s32
 alias SHSTDAPI = HRESULT
-alias HDROP    = const *void?
+alias HDROP    = maybe *const void
 
 const S_OK    = 0_s32
 const S_FALSE = 1_s32
@@ -366,13 +366,13 @@ struct IDropTargetHelperVtbl
 {
     public
     {
-        QueryInterface: func(*IDropTargetHelper, const *GUID, *LPVOID)->HRESULT
+        QueryInterface: func(*IDropTargetHelper, *const GUID, *LPVOID)->HRESULT
         AddRef:         func(*IDropTargetHelper)->ULONG
         Release:        func(*IDropTargetHelper)->ULONG
-        DragEnter:      func(*IDropTargetHelper, HWND, *IDataObject?, *POINT, DWORD)->HRESULT
+        DragEnter:      func(*IDropTargetHelper, HWND, maybe *IDataObject, *POINT, DWORD)->HRESULT
         DragLeave:      func(*IDropTargetHelper)->HRESULT
         DragOver:       func(*IDropTargetHelper, *POINT, DWORD)->HRESULT
-        Drop:           func(*IDropTargetHelper, *IDataObject?, *POINT, DWORD)->HRESULT
+        Drop:           func(*IDropTargetHelper, maybe *IDataObject, *POINT, DWORD)->HRESULT
     }
 }
 
@@ -386,7 +386,7 @@ struct IDragSourceHelperVtbl
 {
     public
     {
-        QueryInterface:       func(*IDragSourceHelper, const *GUID, *LPVOID)->HRESULT
+        QueryInterface:       func(*IDragSourceHelper, *const GUID, *LPVOID)->HRESULT
         AddRef:               func(*IDragSourceHelper)->ULONG
         Release:              func(*IDragSourceHelper)->ULONG
         InitializeFromBitmap: func(*IDragSourceHelper, *SHDRAGIMAGE, *IDataObject)->HRESULT
@@ -487,12 +487,12 @@ internal namespace Shell32Priv
     {
         func SHGetSpecialFolderPathA(hwnd: HWND, pszPath: LPSTR, csidl: s32, fCreate: BOOL)->BOOL
         func SHGetSpecialFolderPathW(hwnd: HWND, pszPath: LPWSTR, csidl: s32, fCreate: BOOL)->BOOL
-        func ExtractIconExA(lpszFile: LPCSTR, nIconIndex: s32, phiconLarge: *HICON?, phiconSmall: *HICON?, nIcons: UINT)->UINT
-        func ExtractIconExW(lpszFile: LPCWSTR, nIconIndex: s32, phiconLarge: *HICON?, phiconSmall: *HICON?, nIcons: UINT)->UINT
+        func ExtractIconExA(lpszFile: LPCSTR, nIconIndex: s32, phiconLarge: maybe *HICON, phiconSmall: maybe *HICON, nIcons: UINT)->UINT
+        func ExtractIconExW(lpszFile: LPCWSTR, nIconIndex: s32, phiconLarge: maybe *HICON, phiconSmall: maybe *HICON, nIcons: UINT)->UINT
         func SHGetStockIconInfo(siid: SHSTOCKICONID, uFlags: UINT, psii: *SHSTOCKICONINFO)->SHSTDAPI
         func Shell_NotifyIconA(dwMessage: DWORD, lpData: *NOTIFYICONDATAA)->BOOL
         func Shell_NotifyIconW(dwMessage: DWORD, lpData: *NOTIFYICONDATAW)->BOOL
-        func Shell_NotifyIconGetRect(identifier: const *NOTIFYICONIDENTIFIER, iconLocation: *RECT)->SHSTDAPI
+        func Shell_NotifyIconGetRect(identifier: *const NOTIFYICONIDENTIFIER, iconLocation: *RECT)->SHSTDAPI
         func ShellExecuteA(hwnd: HWND, lpOperation: LPCSTR, lpFile: LPCSTR, lpParameters: LPCSTR, lpDirectory: LPCSTR, nShowCmd: INT)->HINSTANCE
         func ShellExecuteW(hwnd: HWND, lpOperation: LPCWSTR, lpFile: LPCWSTR, lpParameters: LPCWSTR, lpDirectory: LPCWSTR, nShowCmd: INT)->HINSTANCE
     }
@@ -501,18 +501,18 @@ internal namespace Shell32Priv
 #[Foreign("shell32", callconv: Swag.CallConv.C)]
 {
     func IsUserAnAdmin()->BOOL
-    func SHParseDisplayName(pszName: PCWSTR, pbc: *IBindCtx?, ppidl: *PIDLIST_ABSOLUTE, sfgaoIn: SFGAOF, psfgaoOut: *SFGAOF?)->HRESULT
-    func SHCreateShellItemArrayFromIDLists(cidl: UINT, rgpidl: const [*] PCIDLIST_ABSOLUTE, ppsiItemArray: *(*IShellItemArray?))->HRESULT
+    func SHParseDisplayName(pszName: PCWSTR, pbc: maybe *IBindCtx, ppidl: *PIDLIST_ABSOLUTE, sfgaoIn: SFGAOF, psfgaoOut: maybe *SFGAOF)->HRESULT
+    func SHCreateShellItemArrayFromIDLists(cidl: UINT, rgpidl: [*] const PCIDLIST_ABSOLUTE, ppsiItemArray: *maybe *IShellItemArray)->HRESULT
     func SHGetFileInfoA(pszPath: LPCSTR, dwFileAttributes: DWORD, psfi: *SHFILEINFOA, cbFileInfo: UINT, uFlags: UINT)->DWORD_PTR
     func SHGetFileInfoW(pszPath: LPCWSTR, dwFileAttributes: DWORD, psfi: *SHFILEINFOW, cbFileInfo: UINT, uFlags: UINT)->DWORD_PTR
 
     // Allocates the returned UTF-16 path with CoTaskMemAlloc; callers release it with CoTaskMemFree, even on failure.
-    func SHGetKnownFolderPath(rfid: const *GUID, dwFlags: DWORD, hToken: HANDLE, ppszPath: *LPWSTR?)->HRESULT
+    func SHGetKnownFolderPath(rfid: *const GUID, dwFlags: DWORD, hToken: HANDLE, ppszPath: maybe *LPWSTR)->HRESULT
     func DragAcceptFiles(hWnd: HWND, fAccept: BOOL)
-    func DragQueryFileW(hDrop: HDROP, iFile: UINT, lpszFile: LPWSTR?, cch: UINT)->UINT
+    func DragQueryFileW(hDrop: HDROP, iFile: UINT, lpszFile: maybe LPWSTR, cch: UINT)->UINT
     func DragQueryPoint(hDrop: HDROP, ppt: *POINT)->BOOL
     func DragFinish(hDrop: HDROP)
-    func SHChangeNotify(wEventId: LONG, uFlags: UINT, dwItem1: const *void?, dwItem2: const *void?)
+    func SHChangeNotify(wEventId: LONG, uFlags: UINT, dwItem1: maybe *const void, dwItem2: maybe *const void)
 }
 
 const SHCNE_ASSOCCHANGED = 0x08000000_s32
@@ -537,7 +537,7 @@ const SHCNF_IDLIST       = 0x0000_u32
     }
 
     #[Swag.Discardable]
-    func ExtractIconExA(lpszFile: LPCSTR, nIconIndex: s32, phiconLarge: *HICON?, phiconSmall: *HICON?, nIcons: UINT)->UINT fail
+    func ExtractIconExA(lpszFile: LPCSTR, nIconIndex: s32, phiconLarge: maybe *HICON, phiconSmall: maybe *HICON, nIcons: UINT)->UINT fail
     {
         let res = Shell32Priv.ExtractIconExA(lpszFile, nIconIndex, phiconLarge, phiconSmall, nIcons)
         if res == Swag.U32.Max
@@ -549,7 +549,7 @@ const SHCNF_IDLIST       = 0x0000_u32
     }
 
     #[Swag.Discardable]
-    func ExtractIconExW(lpszFile: LPCWSTR, nIconIndex: s32, phiconLarge: *HICON?, phiconSmall: *HICON?, nIcons: UINT)->UINT fail
+    func ExtractIconExW(lpszFile: LPCWSTR, nIconIndex: s32, phiconLarge: maybe *HICON, phiconSmall: maybe *HICON, nIcons: UINT)->UINT fail
     {
         let res = Shell32Priv.ExtractIconExW(lpszFile, nIconIndex, phiconLarge, phiconSmall, nIcons)
         if res == Swag.U32.Max
@@ -585,7 +585,7 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
     }
 
-    func Shell_NotifyIconGetRect(identifier: const *NOTIFYICONIDENTIFIER, iconLocation: *RECT)->SHSTDAPI =>
+    func Shell_NotifyIconGetRect(identifier: *const NOTIFYICONIDENTIFIER, iconLocation: *RECT)->SHSTDAPI =>
         Shell32Priv.Shell_NotifyIconGetRect(identifier, iconLocation)
 
     func ShellExecuteA(hwnd: HWND, lpOperation: LPCSTR, lpFile: LPCSTR, lpParameters: LPCSTR, lpDirectory: LPCSTR, nShowCmd: INT)->HINSTANCE fail

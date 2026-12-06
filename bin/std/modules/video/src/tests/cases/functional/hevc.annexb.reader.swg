@@ -9,7 +9,7 @@ const Luma         = Width * Height
 const Chroma       = Luma / 4
 const PictureBytes = Luma + 2 * Chroma
 
-func expectReferencePlane(actual: const [..] u8, reference: const [*] u8, bytesPerSample: u64)
+func expectReferencePlane(actual: [..] const u8, reference: [*] const u8, bytesPerSample: u64)
 {
     if bytesPerSample == 1
     {
@@ -26,7 +26,7 @@ func expectReferencePlane(actual: const [..] u8, reference: const [*] u8, bytesP
     }
 }
 
-func expectReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: const [..] u8, index: u64, bytesPerSample: u64)
+func expectReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: [..] const u8, index: u64, bytesPerSample: u64)
 {
     expect reader.decodeFramePlanesInto(picture, index)
     let offset = index * PictureBytes * bytesPerSample
@@ -55,7 +55,7 @@ func expectReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: const
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expectReferencePicture(&reader, &picture, expected.toSlice(), index, 2)
+        expectReferencePicture(ref reader, ref picture, expected.toSlice(), index, 2)
     }
 }
 
@@ -67,11 +67,11 @@ func expectReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: const
     var picture: PlanarFrame
     for index in [8_u64, 0, 11, 6, 5, 1]
     {
-        expectReferencePicture(&reader, &picture, expected.toSlice(), index, 2)
+        expectReferencePicture(ref reader, ref picture, expected.toSlice(), index, 2)
     }
 
     var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(&picture, 12) as rejected
+    discard catch reader.decodeFramePlanesInto(ref picture, 12) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
@@ -87,13 +87,13 @@ func expectReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: const
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expectReferencePicture(&reader, &picture, expected.toSlice(), index, 1)
+        expectReferencePicture(ref reader, ref picture, expected.toSlice(), index, 1)
     }
 }
 
 const DigestSize = 32_u64
 
-func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8, index: u64)
+func requireReferenceDigest(picture: *const PlanarFrame, digests: [..] const u8, index: u64)
 {
     Swag.require(picture.width == Width and picture.height == Height)
     Swag.require(picture.luma.count == Luma and
@@ -131,14 +131,14 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index)
     }
 
     for index in [16_u64, 1, 7, 0, 13, 5]
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index)
     }
 }
 
@@ -151,18 +151,18 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     {
         var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  Hevc.AnnexBReader
-        let decoder: IDecoder       = &reader
-        let planar:  IPlanarDecoder = &reader
-        discard expect decoder.open(&source)
+        let decoder: IDecoder       = ref reader
+        let planar:  IPlanarDecoder = ref reader
+        discard expect decoder.open(ref source)
         Swag.require(reader.stream.laneCount == Math.clamp(Swag.workerCount(), 1_u32, 2_u32))
-        expect decoder.seekFrame(&source, start)
+        expect decoder.seekFrame(ref source, start)
         Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
 
         var picture: PlanarFrame
         for index in start until start + 6
         {
-            expect planar.decodeFramePlanes(&source, &picture)
-            requireReferenceDigest(&picture, hashes.toSlice(), index)
+            expect planar.decodeFramePlanes(ref source, ref picture)
+            requireReferenceDigest(ref picture, hashes.toSlice(), index)
         }
     }
 }
@@ -179,8 +179,8 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     var picture: PlanarFrame
     for index in [18_u64, 22, 8, 1, 15, 23]
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index % 18)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index % 18)
     }
 }
 
@@ -197,7 +197,7 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     midGop.add(bytes.toSlice()[LastFirstGopSlice until FirstGopEnd])
 
     var rejected: Swag.Error
-    discard catch Reader.openMemory("mid-gop-pps.hevc", midGop.toSlice()) as rejected
+    discard catch Reader.openMemory("mid-gop-pps.hevc", midGop.toSlice()) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     Swag.require(Core.Errors.message(rejected.value()) == "H.265 Annex B stream changes its parameter sets")
 }
@@ -214,8 +214,8 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index)
     }
 }
 
@@ -226,24 +226,24 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     let hashes                  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
     var source                  = ByteSource.openMemory(bytes.toSlice())
     var reader:  Hevc.AnnexBReader
-    let decoder: IDecoder       = &reader
-    let planar:  IPlanarDecoder = &reader
-    discard expect decoder.open(&source)
+    let decoder: IDecoder       = ref reader
+    let planar:  IPlanarDecoder = ref reader
+    discard expect decoder.open(ref source)
 
-    expect decoder.seekFrame(&source, 66)
+    expect decoder.seekFrame(ref source, 66)
     Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[66])
 
     var picture: PlanarFrame
     for index in [66_u64, 67, 69, 71, 65, 66, 67, 68, 64, 6, 4, 0]
     {
-        expect decoder.seekFrame(&source, index)
+        expect decoder.seekFrame(ref source, index)
         if index == 65
         {
             Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[60])
         }
 
-        expect planar.decodeFramePlanes(&source, &picture)
-        requireReferenceDigest(&picture, hashes.toSlice(), index)
+        expect planar.decodeFramePlanes(ref source, ref picture)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index)
     }
 }
 
@@ -262,8 +262,8 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
         var picture: PlanarFrame
         for index in reader.frameCount()
         {
-            expect reader.decodeFramePlanesInto(&picture, index)
-            requireReferenceDigest(&picture, hashes.toSlice(), cut.rank + index)
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            requireReferenceDigest(ref picture, hashes.toSlice(), cut.rank + index)
         }
     }
 }
@@ -279,16 +279,16 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     var picture: PlanarFrame
     for index in [0_u64, 4, 5, 6, 8, 12, 11, 10, 3]
     {
-        expect full.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index)
+        expect full.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index)
     }
 
     var cut = expect Reader.openMemory("radl-cut.h265", bytes.toSlice()[1633 to])
     Swag.require(cut.frameCount() == 10 and cut.syncFrameAt(0) == 2)
     for index in cut.frameCount()
     {
-        expect cut.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), 4 + index)
+        expect cut.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), 4 + index)
     }
 }
 
@@ -308,14 +308,14 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
         var picture: PlanarFrame
         for index in reader.frameCount()
         {
-            expect reader.decodeFramePlanesInto(&picture, index)
-            requireReferenceDigest(&picture, hashes.toSlice(), index < 64 ? index : index + 2)
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            requireReferenceDigest(ref picture, hashes.toSlice(), index < 64 ? index : index + 2)
         }
 
         for index in [64_u64, 69, 63, 64, 65, 66, 7, 0]
         {
-            expect reader.decodeFramePlanesInto(&picture, index)
-            requireReferenceDigest(&picture, hashes.toSlice(), index < 64 ? index : index + 2)
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            requireReferenceDigest(ref picture, hashes.toSlice(), index < 64 ? index : index + 2)
         }
     }
 
@@ -326,8 +326,8 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
         var picture: PlanarFrame
         for index in cut.frameCount()
         {
-            expect cut.decodeFramePlanesInto(&picture, index)
-            requireReferenceDigest(&picture, hashes.toSlice(), 66 + index)
+            expect cut.decodeFramePlanesInto(ref picture, index)
+            requireReferenceDigest(ref picture, hashes.toSlice(), 66 + index)
         }
     }
 }
@@ -344,14 +344,14 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
         var picture: PlanarFrame
         for index in reader.frameCount()
         {
-            expect reader.decodeFramePlanesInto(&picture, index)
-            requireReferenceDigest(&picture, hashes.toSlice(), index)
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            requireReferenceDigest(ref picture, hashes.toSlice(), index)
         }
 
         for index in [6_u64, 5, 6, 9, 4, 3, 10, 9]
         {
-            expect reader.decodeFramePlanesInto(&picture, index)
-            requireReferenceDigest(&picture, hashes.toSlice(), index)
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            requireReferenceDigest(ref picture, hashes.toSlice(), index)
         }
     }
 
@@ -362,8 +362,8 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
         var picture: PlanarFrame
         for index in cut.frameCount()
         {
-            expect cut.decodeFramePlanesInto(&picture, index)
-            requireReferenceDigest(&picture, hashes.toSlice(), 4 + index)
+            expect cut.decodeFramePlanesInto(ref picture, index)
+            requireReferenceDigest(ref picture, hashes.toSlice(), 4 + index)
         }
     }
 }
@@ -377,16 +377,16 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index < 4 ? index : index + 2)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index < 4 ? index : index + 2)
     }
 
     var cut = expect Reader.openMemory("bla-no-leading-entry.hevc", bytes.toSlice()[1633 to])
     Swag.require(cut.frameCount() == 8 and cut.syncFrameAt(0) == 0)
     for index in [0_u64, 4, 7, 5, 1]
     {
-        expect cut.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index + 6)
+        expect cut.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index + 6)
     }
 }
 
@@ -398,7 +398,7 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     var rejected:   Swag.Error
     for bytes in [incomplete[until incomplete.count], forbidden[until forbidden.count], temporal[until temporal.count]]
     {
-        discard catch Reader.openMemory("invalid.hevc", bytes) as rejected
+        discard catch Reader.openMemory("invalid.hevc", bytes) into rejected
         Swag.require(rejected.value() is InvalidFormatError)
     }
 }
@@ -410,9 +410,9 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     let alternate = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-main.hevc"))
     var source    = ByteSource.openMemory(alternate.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
     var unit: AnnexBNal
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         if alternate[unit.payload] >> 1 == Hevc.NalSps
         {
@@ -422,12 +422,12 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     }
 
     var rejected: Swag.Error
-    discard catch Reader.openMemory("changing.hevc", bytes.toSlice()) as rejected
+    discard catch Reader.openMemory("changing.hevc", bytes.toSlice()) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     Swag.require(Core.Errors.message(rejected.value()) == "H.265 Annex B stream changes its parameter sets")
 }
 
-func expectNativePicture(picture: *Hevc.Frame, reference: const [..] u8, rank: u64)
+func expectNativePicture(picture: *Hevc.Frame, reference: [..] const u8, rank: u64)
 {
     Swag.require(picture.bitDepth == 10)
     var offset = rank * PictureBytes * 2
@@ -461,13 +461,13 @@ func expectNativePicture(picture: *Hevc.Frame, reference: const [..] u8, rank: u
     let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-main10.yuv"))
     var source    = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var decoder: Hevc.Decoder
     var unit:    AnnexBNal
     var count = 0_u64
     var first = 0_u64
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         let started = expect decoder.readNalUnit(bytes.toSlice()[unit.payload until unit.payload + unit.size])
         if started and decoder.finishedFrame
@@ -494,7 +494,7 @@ const EosMarker: [6] u8 = [0, 0, 1, 0x48, 1, 0x80]
 const FirstEosOffset    = 15_894_u64
 const SecondEosOffset   = 25_311_u64
 
-func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8}
+func withEosMarkers(bytes: [..] const u8, boundaries: [..] const u64)->Array!{u8}
 {
     var result: Array!{u8}
     var begin = 0_u64
@@ -519,22 +519,22 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index < 38 ? index : index + 4)
     }
 
     for index in [38_u64, 37, 38, 39, 67, 0]
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index < 38 ? index : index + 4)
     }
 
     var cut = expect Reader.openMemory("eos-entry.hevc", bytes.toSlice()[FirstEosOffset to])
     Swag.require(cut.frameCount() == 30 and cut.syncFrameAt(0) == 0)
     for index in cut.frameCount()
     {
-        expect cut.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), 42 + index)
+        expect cut.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), 42 + index)
     }
 }
 
@@ -555,22 +555,22 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index < 38 ? index : index + 4)
     }
 
     for index in [38_u64, 37, 39, 61, 62, 67, 0]
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index < 38 ? index : index + 4)
     }
 
     var cut = expect Reader.openMemory("eos-cra-pps-entry.hevc", tail.toSlice())
     Swag.require(cut.frameCount() == 30 and cut.syncFrameAt(0) == 0)
     for index in cut.frameCount()
     {
-        expect cut.decodeFramePlanesInto(&picture, index)
-        requireReferenceDigest(&picture, hashes.toSlice(), index + 42)
+        expect cut.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index + 42)
     }
 }
 
@@ -587,17 +587,17 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     {
         var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  Hevc.AnnexBReader
-        let decoder: IDecoder       = &reader
-        let planar:  IPlanarDecoder = &reader
-        discard expect decoder.open(&source)
-        expect decoder.seekFrame(&source, entry)
+        let decoder: IDecoder       = ref reader
+        let planar:  IPlanarDecoder = ref reader
+        discard expect decoder.open(ref source)
+        expect decoder.seekFrame(ref source, entry)
         Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[entry])
 
         var picture: PlanarFrame
         for index in entry until entry + 6
         {
-            expect planar.decodeFramePlanes(&source, &picture)
-            requireReferenceDigest(&picture, hashes.toSlice(), index + 4)
+            expect planar.decodeFramePlanes(ref source, ref picture)
+            requireReferenceDigest(ref picture, hashes.toSlice(), index + 4)
         }
     }
 }
@@ -613,16 +613,16 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
         let original = index + (index >= 38 ? 4 : 0) + (index >= 58 ? 4 : 0)
-        requireReferenceDigest(&picture, hashes.toSlice(), original)
+        requireReferenceDigest(ref picture, hashes.toSlice(), original)
     }
 
     for index in [58_u64, 57, 58, 38, 37, 38, 63, 0]
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
         let original = index + (index >= 38 ? 4 : 0) + (index >= 58 ? 4 : 0)
-        requireReferenceDigest(&picture, hashes.toSlice(), original)
+        requireReferenceDigest(ref picture, hashes.toSlice(), original)
     }
 }
 
@@ -638,16 +638,16 @@ func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8
     var picture: PlanarFrame
     for rank in [4_u64, 0, 1, 2, 3, 4, 5, 6, 7, 3, 1, 5, 0, 4, 6]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(picture.width == 96 and picture.height == 64 and picture.isValid())
         Swag.require(picture.chromaShift == 1 and not picture.fullHeightChroma)
-        requireReferenceDigest(&picture, hashes.toSlice(), rank)
+        requireReferenceDigest(ref picture, hashes.toSlice(), rank)
     }
 }
 
 // EOS followed by BLA honors no_output_of_prior_pics_flag. The fixtures have
 // two preceding pictures still pending when the BLA resets the picture order.
-func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, referenceStart, leading: u64)
+func checkBlaAfterEos(input, hashes: [..] const u8, boundary, nal, preceding, referenceStart, leading: u64)
 {
     let following = hashes.count / DigestSize - referenceStart
     for suppress in [false, true]
@@ -666,22 +666,22 @@ func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, re
         Swag.require(reader.frameCount() == prefix + following and reader.syncFrameAt(prefix) == prefix + leading)
         for rank in reader.frameCount()
         {
-            expect reader.decodeFramePlanesInto(&picture, rank)
-            requireReferenceDigest(&picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            requireReferenceDigest(ref picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
         }
 
         for rank in [prefix + leading, prefix - 1, prefix, reader.frameCount() - 1, 0_u64]
         {
-            expect reader.decodeFramePlanesInto(&picture, rank)
-            requireReferenceDigest(&picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            requireReferenceDigest(ref picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
         }
 
         var cut = expect Reader.openMemory("eos-bla-entry.hevc", bytes.toSlice()[boundary to])
         Swag.require(cut.frameCount() == following and cut.syncFrameAt(0) == leading)
         for rank in cut.frameCount()
         {
-            expect cut.decodeFramePlanesInto(&picture, rank)
-            requireReferenceDigest(&picture, hashes, referenceStart + rank)
+            expect cut.decodeFramePlanesInto(ref picture, rank)
+            requireReferenceDigest(ref picture, hashes, referenceStart + rank)
         }
     }
 }

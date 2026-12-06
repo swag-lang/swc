@@ -66,24 +66,24 @@ func semaTest006()
 
 struct PointerCastPayload
 {
-    address: *void?
+    address: maybe *void
     size:    u64
 }
 
 struct SinglePointerCastPayload
 {
-    address: *void?
+    address: maybe *void
 }
 
 func semaTest007()
 {
-    let payload = PointerCastPayload{address: cast(*void?, 0x1234_u64), size: 16}
+    let payload = PointerCastPayload{address: cast(maybe *void, 0x1234_u64), size: 16}
     let address = payload.address
     discard address
     let size = payload.size
     discard size
 
-    let single: SinglePointerCastPayload = cast(*void?, 0x5678_u64)
+    let single: SinglePointerCastPayload = cast(maybe *void, 0x5678_u64)
     let singleAddress = single.address
     discard singleAddress
 }
@@ -116,7 +116,7 @@ func writeThroughField(pair: PointerIntegerPair)
 func semaTest008()
 {
     var words: [2] u64
-    writeSecondWord(cast(u64, &words[0]))
-    writeFirstField(cast(u64, &words[0]))
-    writeThroughField(PointerIntegerPair{first: cast(u64, &words[0])})
+    writeSecondWord(cast(u64, ref words[0]))
+    writeFirstField(cast(u64, ref words[0]))
+    writeThroughField(PointerIntegerPair{first: cast(u64, ref words[0])})
 }

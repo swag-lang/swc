@@ -15,8 +15,8 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
         }
 
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        assertScopeImageGolden(&image, golden)
+        var image = host.render(ref host.surfaceWnd)
+        assertScopeImageGolden(ref image, golden)
         Swag.require(host.dismissPopupMenu())
     }
 }
@@ -25,16 +25,16 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 900, height: 565)
+    let workspace = testWorkspace(ref host, width: 900, height: 565)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("sample.cpp"), newTab: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
-    host.surface.surfaceToScreen(&point)
-    captureScopeContextMenu(&host, "menus.tab.file.encre")
+    host.surface.surfaceToScreen(ref point)
+    captureScopeContextMenu(ref host, "menus.tab.file.encre")
     host.click(point, .Right)
     host.app.sigFrame.clear()
 }
@@ -47,17 +47,17 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 900, height: 520)
+    let workspace = testWorkspace(ref host, light: true, width: 900, height: 520)
     defer host.shutdown()
     workspace.openDocument(folder, newTab: true)
-    openViews(&host, workspace)
-    completeExplorer(&host, unwrap workspace.activeDocument().explorer)
+    openViews(ref host, workspace)
+    completeExplorer(ref host, unwrap workspace.activeDocument().explorer)
     workspace.openDocument(scopeTestDataPath("viewer.txt"), newTab: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
-    host.surface.surfaceToScreen(&point)
-    captureScopeContextMenu(&host, "menus.tab.folder.paper")
+    host.surface.surfaceToScreen(ref point)
+    captureScopeContextMenu(ref host, "menus.tab.folder.paper")
     host.click(point, .Right)
     host.app.sigFrame.clear()
 }
@@ -66,9 +66,9 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.console.exe"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.console.exe"), true)
     let view   = assume cast(*Binary.Panel, window.currentView)
-    captureScopeContextMenu(&host, "menus.binary.context.paper")
+    captureScopeContextMenu(ref host, "menus.binary.context.paper")
     view.showContextMenu({350, 240})
     host.app.sigFrame.clear()
     host.pump()
@@ -78,16 +78,16 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("title.png"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), false)
     for choice, index in window.choices where choice.key == "hex"
     {
         window.selectViewer(cast(u32, index))
         break
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*Hex.Panel, window.currentView)
-    captureScopeContextMenu(&host, "menus.hex.context")
+    captureScopeContextMenu(ref host, "menus.hex.context")
     view.grid.showContextMenu({350, 240})
     host.app.sigFrame.clear()
     host.pump()
@@ -99,25 +99,25 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 900, height: 565)
+    let workspace = testWorkspace(ref host, width: 900, height: 565)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     host.finishAnimations()
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[] or not host.capturedPopupMenu()
+        if deref captured or not host.capturedPopupMenu()
         {
             return
         }
 
-        captured[] = true
+        deref captured = true
         Swag.require(host.openPopupSubMenu(appStrings().lens_File))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        assertScopeImageGolden(&image, "menus.commands.file.encre")
+        var image = host.render(ref host.surfaceWnd)
+        assertScopeImageGolden(ref image, "menus.commands.file.encre")
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -135,9 +135,9 @@ internal func assertScopeAnchoredMenuWith(host: *Testing.HeadlessHost, window: *
     window.applyLayout()
     host.finishAnimations()
     var captured: bool
-    host.app.sigFrame += func|host, golden, captured = &captured|(_)
+    host.app.sigFrame += func|host, golden, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -157,16 +157,16 @@ internal func assertScopeAnchoredMenuWith(host: *Testing.HeadlessHost, window: *
 
         if sheet
         {
-            for &row in sheet.page.rows where row.kind == .Action or row.kind == .Link or row.kind == .Toggle
+            for ref row in sheet.page.rows where row.kind == .Action or row.kind == .Link or row.kind == .Toggle
             {
                 Swag.require(row.icon.isValid(), row.label.text)
             }
         }
 
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        assertScopeImageGolden(&image, golden)
-        captured[] = true
+        var image = host.render(ref host.surfaceWnd)
+        assertScopeImageGolden(ref image, golden)
+        deref captured = true
         if menu
         {
             Swag.require(host.dismissPopupMenu())
@@ -201,28 +201,28 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
-    let window = createFramedViewerWindow(&host, false)
+    let window = createFramedViewerWindow(ref host, false)
     window.applyTheme(cast(u32, AppearanceTheme.Document))
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     host.surface.setTitle("Reading a web page.html")
     window.applyLayout()
     Swag.require(host.app.appearance == .Light)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if captured[] or not sheet
+        if deref captured or not sheet
         {
             return
         }
 
         Swag.require(sheet.activateRow(Gui.strings().appearance_Theme))
         host.finishAnimations()
-        var image = host.render(&host.surfaceWnd)
-        assertScopeImageGolden(&image, "appearance.document.papier")
-        captured[] = true
+        var image = host.render(ref host.surfaceWnd)
+        assertScopeImageGolden(ref image, "appearance.document.papier")
+        deref captured = true
         sheet.close()
     }
 
@@ -235,12 +235,12 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: true, width: 960, height: 600)
+    let window   = boardWindow(ref host, false, films: true, width: 960, height: 600)
     let explorer = unwrap window.explorer
     explorer.entries.add({name: "Illustrations", path: "Illustrations", directory: true, attempted: true})
     explorer.entries.add({name: "Notes.txt", path: "Notes.txt", attempted: true})
-    showBoard(&host, window, "Projects", "Documents")
-    assertScopeAnchoredMenu(&host, window, explorer.modeMenu, "menus.explorer.mode")
+    showBoard(ref host, window, "Projects", "Documents")
+    assertScopeAnchoredMenu(ref host, window, explorer.modeMenu, "menus.explorer.mode")
 }
 
 #[Swag.TestTag("golden")]
@@ -252,25 +252,25 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     defer discardIsolatedScopeFixture(file)
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, false)
+    let window = framedViewerWindow(ref host, file, false)
     let view   = assume cast(*Picture.Panel, window.currentView)
-    assertScopeAnchoredMenu(&host, window, view.transformButton, "menus.image.transform")
-    assertScopeAnchoredMenu(&host, window, view.zoomLabel, "menus.image.zoom")
-    assertScopeAnchoredMenu(&host, window, &view.playModeButton.button, "menus.image.playback")
+    assertScopeAnchoredMenu(ref host, window, view.transformButton, "menus.image.transform")
+    assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.image.zoom")
+    assertScopeAnchoredMenu(ref host, window, ref view.playModeButton.button, "menus.image.playback")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host:    Testing.HeadlessHost
-    let window  = framedViewerWindow(&host, scopeTestDataPath("viewer.arabic.ttf"), true)
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.arabic.ttf"), true)
     let view    = assume cast(*Typeface.Panel, window.currentView)
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Font", host.theme)
-    view.describeLens(&entries)
-    for &entry in results.sections[0]!.entries where entry.title == Typeface.texts().ui_CharacterRange
+    var entries = Viewer.LensEntries.create(ref results, "Font", host.theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == Typeface.texts().ui_CharacterRange
     {
-        assertScopeAnchoredMenuWith(&host, window, "menus.font.range.paper", unwrap entry.run)
+        assertScopeAnchoredMenuWith(ref host, window, "menus.font.range.paper", unwrap entry.run)
         return
     }
 
@@ -281,13 +281,13 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.groove.mid"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.groove.mid"), true)
     let view   = assume cast(*Midi.Panel, window.currentView)
 
     // Earlier MIDI tests exercise the persistent toggle; pin its value for this golden.
     view.setScaleHighlight(false)
-    assertScopeAnchoredMenu(&host, window, view.zoomLabel, "menus.midi.zoom.paper")
-    assertScopeAnchoredMenu(&host, window, view.optionsButton, "menus.midi.options.paper")
+    assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.midi.zoom.paper")
+    assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.midi.options.paper")
 }
 
 #[Swag.TestTag("golden")]
@@ -296,19 +296,19 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     let file = createPdfFixture("scope-pdf.pdf")
     defer discard catch File.delete(file)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, false)
+    let window = framedViewerWindow(ref host, file, false)
     host.surface.setTitle("viewer.pdf")
     let view = assume cast(*PdfDocument.Panel, window.currentView)
-    assertScopeAnchoredMenu(&host, window, view.zoomLabel, "menus.pdf.zoom")
+    assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.pdf.zoom")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.page.html"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.page.html"), true)
     let view   = assume cast(*Html.Panel, window.currentView)
-    assertScopeAnchoredMenu(&host, window, view.zoomLabel, "menus.html.zoom.paper")
+    assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.html.zoom.paper")
 }
 
 // A packaged document's archive alternative keeps the reader selector beside Information.
@@ -316,76 +316,76 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.epub"), false)
     for choice, index in window.choices where choice.key == "archive"
     {
         window.selectViewer(cast(u32, index))
         break
     }
 
-    completeExplorer(&host, unwrap window.explorer)
-    assertScopeAnchoredMenu(&host, window, &window.viewerCaptionButton.button, "menus.viewer.choices.archive")
+    completeExplorer(ref host, unwrap window.explorer)
+    assertScopeAnchoredMenu(ref host, window, ref window.viewerCaptionButton.button, "menus.viewer.choices.archive")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("comprehensive.txt"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), false)
     let view   = assume cast(*PlainText.Panel, window.currentView)
-    assertScopeAnchoredMenu(&host, window, view.zoomLabel, "menus.text.zoom")
-    assertScopeAnchoredMenu(&host, window, view.optionsButton, "menus.text.options")
+    assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.text.zoom")
+    assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.text.options")
     window.showSearch()
-    assertScopeAnchoredMenu(&host, window, window.searchOptionsButton, "menus.search.options")
+    assertScopeAnchoredMenu(ref host, window, window.searchOptionsButton, "menus.search.options")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("sample.cpp"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("sample.cpp"), true)
     let view   = assume cast(*Code.Panel, window.currentView)
-    assertScopeAnchoredMenu(&host, window, unwrap view.zoomLabel, "menus.code.zoom.paper")
+    assertScopeAnchoredMenu(ref host, window, unwrap view.zoomLabel, "menus.code.zoom.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("title.png"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), false)
     for choice, index in window.choices where choice.key == "hex"
     {
         window.selectViewer(cast(u32, index))
         break
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*Hex.Panel, window.currentView)
-    assertScopeAnchoredMenu(&host, window, unwrap view.zoomLabel, "menus.hex.zoom")
-    assertScopeAnchoredMenu(&host, window, view.optionsButton, "menus.hex.options")
+    assertScopeAnchoredMenu(ref host, window, unwrap view.zoomLabel, "menus.hex.zoom")
+    assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.hex.options")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, true, films: true)
+    let window   = boardWindow(ref host, true, films: true)
     let explorer = unwrap window.explorer
     for name in ["Alien.mkv", "Arrival.mkv", "Heat.mkv"]
     {
         explorer.entries.add({name: name, path: name, attempted: true})
     }
 
-    showBoard(&host, window, "Projects", "Films")
+    showBoard(ref host, window, "Projects", "Films")
     explorer.forceBoard(true, .Posters)
     Swag.require(explorer.showsMedia())
-    assertScopeAnchoredMenu(&host, window, explorer.modeMenu, "menus.explorer.mode.films.paper")
+    assertScopeAnchoredMenu(ref host, window, explorer.modeMenu, "menus.explorer.mode.films.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false, fixedVideoPreview: true)
-    assertScopeAnchoredMenu(&host, window, window.home.clearButton, "menus.home.clear")
+    let window = homeWindow(ref host, false, fixedVideoPreview: true)
+    assertScopeAnchoredMenu(ref host, window, window.home.clearButton, "menus.home.clear")
 }

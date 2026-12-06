@@ -2,7 +2,7 @@
 using Swag
 
 #[Swag.Optimize(true)]
-func hashBytes(data: const [*] u8, len: u64)->u64
+func hashBytes(data: [*] const u8, len: u64)->u64
 {
     var hash = 2166136261_u64
     for i in len
@@ -14,7 +14,7 @@ func hashBytes(data: const [*] u8, len: u64)->u64
 }
 
 #[Swag.Optimize(true)]
-func hashBytesStrided(data: const [*] u8, len, stride: u64)->u64
+func hashBytesStrided(data: [*] const u8, len, stride: u64)->u64
 {
     var hash = 2166136261_u64
     for i in len
@@ -31,13 +31,13 @@ func hashBytesStrided(data: const [*] u8, len, stride: u64)->u64
     // The inline calls must keep the parameter's block-pointer type when &data[0] is substituted.
     for len in 17_u64
     {
-        Swag.require(hashBytes(&data[0], len) == hashBytesStrided(&data[0], len, 1))
+        Swag.require(hashBytes(ref data[0], len) == hashBytesStrided(ref data[0], len, 1))
     }
-    Swag.require(hashBytes(&data[0], 0) == 2166136261)
-    Swag.require(hashBytes(&data[0], 1) == 84696351)
-    Swag.require(hashBytes(&data[0], 4) == 3282719153)
-    Swag.require(hashBytes(&data[0], 5) == 3122569199)
-    Swag.require(hashBytes(&data[0], 8) == 1811325981)
-    Swag.require(hashBytes(&data[0], 9) == 172248335)
-    Swag.require(hashBytes(&data[0], 16) == 3372216853)
+    Swag.require(hashBytes(ref data[0], 0) == 2166136261)
+    Swag.require(hashBytes(ref data[0], 1) == 84696351)
+    Swag.require(hashBytes(ref data[0], 4) == 3282719153)
+    Swag.require(hashBytes(ref data[0], 5) == 3122569199)
+    Swag.require(hashBytes(ref data[0], 8) == 1811325981)
+    Swag.require(hashBytes(ref data[0], 9) == 172248335)
+    Swag.require(hashBytes(ref data[0], 16) == 3372216853)
 }

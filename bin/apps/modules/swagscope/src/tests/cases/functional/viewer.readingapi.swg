@@ -8,7 +8,7 @@ using Core, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(360, 260)
-    let outer = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 300, 200})
+    let outer = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 300, 200})
     outer.createView!{Wnd}()
     outer.setScrollSize(900, 900)
     let inner = Wnd.create!{ScrollWnd}(outer.view, "", {500, 500, 200, 140})
@@ -21,7 +21,7 @@ using Core, Gui
     var session: ViewerSession
     session.view = outer
     var reading: ViewerReadingState
-    reading.capture(&session, "fixture", "")
+    reading.capture(ref session, "fixture", "")
 
     Swag.require(reading.scrolls.count == 2)
     Swag.require(reading.scrolls[0].path.count == 0 and reading.scrolls[0].position.y == outer.scrollPosition().y)
@@ -115,25 +115,25 @@ using Core, Gui
 
     var back    = pressed(.Left, .Alt)
     var forward = pressed(.Right, .Alt)
-    Swag.require(Viewer.historyKeyDirection(&back) == -1 and Viewer.historyKeyDirection(&forward) == 1)
+    Swag.require(Viewer.historyKeyDirection(ref back) == -1 and Viewer.historyKeyDirection(ref forward) == 1)
 
     var plain   = pressed(.Left, .None)
     var chord   = pressed(.Left, Input.KeyModifiers.Alt | .Shift)
     var other   = pressed(.Up, .Alt)
     var release = KeyEvent{kind: .Released, key: .Left, modifiers: .Alt}
-    for evt in [&plain, &chord, &other, &release]
+    for evt in [ref plain, ref chord, ref other, ref release]
     {
         Swag.require(Viewer.historyKeyDirection(evt) == 0)
     }
 
     var previous = pressed(.PageUp, .Control)
     var next     = pressed(.PageDown, .Control)
-    Swag.require(Viewer.pageKeyDirection(&previous) == -1 and Viewer.pageKeyDirection(&next) == 1)
+    Swag.require(Viewer.pageKeyDirection(ref previous) == -1 and Viewer.pageKeyDirection(ref next) == 1)
 
     var bare   = pressed(.PageDown, .None)
     var arrow  = pressed(.Down, .Control)
     var lifted = KeyEvent{kind: .Released, key: .PageDown, modifiers: .Control}
-    for evt in [&bare, &arrow, &lifted]
+    for evt in [ref bare, ref arrow, ref lifted]
     {
         Swag.require(Viewer.pageKeyDirection(evt) == 0)
     }
@@ -147,27 +147,27 @@ using Core, Gui
     for key in [Input.Key.Add, .OemPlus]
     {
         var evt = control(key)
-        Swag.require(Viewer.isZoomKey(&evt))
-        Swag.require(Viewer.zoomAfterKey(&evt, 100) == 100 + Viewer.ZoomStep)
-        Swag.require(Viewer.zoomAfterKey(&evt, Viewer.MaxZoom) == Viewer.MaxZoom)
+        Swag.require(Viewer.isZoomKey(ref evt))
+        Swag.require(Viewer.zoomAfterKey(ref evt, 100) == 100 + Viewer.ZoomStep)
+        Swag.require(Viewer.zoomAfterKey(ref evt, Viewer.MaxZoom) == Viewer.MaxZoom)
     }
 
     for key in [Input.Key.Subtract, .OemMinus]
     {
         var evt = control(key)
-        Swag.require(Viewer.isZoomKey(&evt))
-        Swag.require(Viewer.zoomAfterKey(&evt, 100) == 100 - Viewer.ZoomStep)
-        Swag.require(Viewer.zoomAfterKey(&evt, Viewer.MinZoom) == Viewer.MinZoom)
+        Swag.require(Viewer.isZoomKey(ref evt))
+        Swag.require(Viewer.zoomAfterKey(ref evt, 100) == 100 - Viewer.ZoomStep)
+        Swag.require(Viewer.zoomAfterKey(ref evt, Viewer.MinZoom) == Viewer.MinZoom)
     }
 
     var reset = control(.D0)
-    Swag.require(Viewer.isZoomKey(&reset) and Viewer.zoomAfterKey(&reset, 275) == 100)
+    Swag.require(Viewer.isZoomKey(ref reset) and Viewer.zoomAfterKey(ref reset, 275) == 100)
 
     var unbound  = control(.D1)
     var bare     = KeyEvent{kind: .Pressed, key: .Add}
     var released = KeyEvent{kind: .Released, key: .Add, modifiers: .Control}
     var shifted  = KeyEvent{kind: .Pressed, key: .Add, modifiers: .Control | .Shift}
-    for evt in [&unbound, &bare, &released, &shifted]
+    for evt in [ref unbound, ref bare, ref released, ref shifted]
     {
         Swag.require(not Viewer.isZoomKey(evt))
     }
@@ -175,15 +175,15 @@ using Core, Gui
     // The wheel zooms under the same chord as the keys, one notch per turn of the wheel.
     var wheelUp   = MouseEvent{kind: .Wheel, delta: Math.Point{0, 120}, modifiers: .Control}
     var wheelDown = MouseEvent{kind: .Wheel, delta: Math.Point{0, -120}, modifiers: .Control}
-    Swag.require(Viewer.isZoomWheel(&wheelUp) and Viewer.zoomAfterWheel(&wheelUp, 100) == 100 + Viewer.ZoomStep)
-    Swag.require(Viewer.isZoomWheel(&wheelDown) and Viewer.zoomAfterWheel(&wheelDown, 100) == 100 - Viewer.ZoomStep)
-    Swag.require(Viewer.zoomAfterWheel(&wheelUp, Viewer.MaxZoom) == Viewer.MaxZoom)
+    Swag.require(Viewer.isZoomWheel(ref wheelUp) and Viewer.zoomAfterWheel(ref wheelUp, 100) == 100 + Viewer.ZoomStep)
+    Swag.require(Viewer.isZoomWheel(ref wheelDown) and Viewer.zoomAfterWheel(ref wheelDown, 100) == 100 - Viewer.ZoomStep)
+    Swag.require(Viewer.zoomAfterWheel(ref wheelUp, Viewer.MaxZoom) == Viewer.MaxZoom)
 
     var plainWheel   = MouseEvent{kind: .Wheel, delta: Math.Point{0, 120}}
     var shiftedWheel = MouseEvent{kind: .Wheel, delta: Math.Point{0, 120}, modifiers: .Control | .Shift}
     var altWheel     = MouseEvent{kind: .Wheel, delta: Math.Point{0, 120}, modifiers: .Control | .Alt}
     var click        = MouseEvent{kind: .Pressed, button: .Left, modifiers: .Control}
-    for evt in [&plainWheel, &shiftedWheel, &altWheel, &click]
+    for evt in [ref plainWheel, ref shiftedWheel, ref altWheel, ref click]
     {
         Swag.require(not Viewer.isZoomWheel(evt))
     }

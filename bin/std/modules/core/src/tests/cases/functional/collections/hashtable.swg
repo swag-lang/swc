@@ -38,36 +38,36 @@ struct HashTableNonCopyKey
 
 func assertHashTableBorrowTypes(table: *HashTable!{s32, s32})
 {
-    for &key, value in table[]
+    for ref key, value in deref table
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *s32)
     }
 
-    for &key, value in table[].reversed()
+    for ref key, value in (deref table).reversed()
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *s32)
     }
 }
 
-func assertConstHashTableBorrowTypes(table: const *HashTable!{s32, s32})
+func assertConstHashTableBorrowTypes(table: *const HashTable!{s32, s32})
 {
-    Swag.require(table[].tryFind(1) != null)
-    Swag.require(table[].tryFind(99) == null)
+    Swag.require((deref table).tryFind(1) != null)
+    Swag.require((deref table).tryFind(99) == null)
 
-    for &key, value in table[]
+    for ref key, value in deref table
     {
-        #assert(#typeof(key) == const *s32)
-        #assert(#typeof(value) == const *s32)
-        Swag.require(table[].find(key[]).value == value[])
+        #assert(#typeof(key) == *const s32)
+        #assert(#typeof(value) == *const s32)
+        Swag.require((deref table).find(deref key).value == deref value)
     }
 
-    for &key, value in table[].reversed()
+    for ref key, value in (deref table).reversed()
     {
-        #assert(#typeof(key) == const *s32)
-        #assert(#typeof(value) == const *s32)
-        Swag.require(table[].find(key[]).value == value[])
+        #assert(#typeof(key) == *const s32)
+        #assert(#typeof(value) == *const s32)
+        Swag.require((deref table).find(deref key).value == deref value)
     }
 }
 
@@ -139,8 +139,8 @@ func assertReverseIntTableIteration(table: HashTable!{s32, s32})->bool
     table[1] = 11
     table[3] = 30
 
-    assertHashTableBorrowTypes(&table)
-    assertConstHashTableBorrowTypes(&table)
+    assertHashTableBorrowTypes(ref table)
+    assertConstHashTableBorrowTypes(ref table)
 
     Swag.require(table.count == 2)
     Swag.require(table.contains(1))
@@ -396,8 +396,8 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
     table.add(-1, -10)
 
     let oldAllocator = table.allocator
-    table.allocator = &reject
-    let failed = Swag.catchPanic(func|&table|()
+    table.allocator = ref reject
+    let failed = Swag.catchPanic(func|ref table|()
     {
         table.opSet([
             struct { k: s32, v: s32 }{k: 0, v: 100},
@@ -445,7 +445,7 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
 #test
 {
     var table: HashTable!{s32, s32}
-    let result = Swag.catchPanic(func|&table|() { table.reserve(Swag.U64.Max) })
+    let result = Swag.catchPanic(func|ref table|() { table.reserve(Swag.U64.Max) })
     Swag.require(result.raised)
     Swag.require(result.message() == "HashTable capacity exceeds addressable memory")
 }
@@ -458,9 +458,9 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
 
     let oldCapacity  = table.capacity
     let oldAllocator = table.allocator
-    table.allocator = &reject
+    table.allocator = ref reject
 
-    let failed = Swag.catchPanic(func|&table, oldCapacity|() { table.reserve(oldCapacity + 1) })
+    let failed = Swag.catchPanic(func|ref table, oldCapacity|() { table.reserve(oldCapacity + 1) })
     table.allocator = oldAllocator
 
     Swag.require(failed.raised)
@@ -478,18 +478,18 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
 
     let oldCapacity  = table.capacity
     let oldAllocator = table.allocator
-    table.allocator = &reject
+    table.allocator = ref reject
 
-    let updateFailed       = Swag.catchPanic(func|&table|() { table.add(7, 700) })
-    let preserveFailed     = Swag.catchPanic(func|&table|() { table.add(7, 777, updateValue: false) })
-    let findFailed         = Swag.catchPanic(func|&table|() { discard table.findOrAdd(7) })
-    let borrowedFindFailed = Swag.catchPanic(func|&table|()
+    let updateFailed       = Swag.catchPanic(func|ref table|() { table.add(7, 700) })
+    let preserveFailed     = Swag.catchPanic(func|ref table|() { table.add(7, 777, updateValue: false) })
+    let findFailed         = Swag.catchPanic(func|ref table|() { discard table.findOrAdd(7) })
+    let borrowedFindFailed = Swag.catchPanic(func|ref table|()
     {
-        discard table.findOrAddBorrowed(&table.find(7).key)
+        discard table.findOrAddBorrowed(ref table.find(7).key)
     })
-    let borrowedUpdateFailed = Swag.catchPanic(func|&table|()
+    let borrowedUpdateFailed = Swag.catchPanic(func|ref table|()
     {
-        discard table.addBorrowed(&table.find(7).key, &table.find(8).value)
+        discard table.addBorrowed(ref table.find(7).key, ref table.find(8).value)
     })
     table.allocator = oldAllocator
 
@@ -510,13 +510,13 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
     for i in 200
     {
         let key = Format.toString("k%", i)
-        discard h.addBorrowed(&key, &h.find("seed").value)
+        discard h.addBorrowed(ref key, ref h.find("seed").value)
     }
 
     Swag.require(h.count == 201)
     for _, v in h
     {
-        Swag.require(v[] == "a value long enough to live outside the inline storage")
+        Swag.require(deref v == "a value long enough to live outside the inline storage")
     }
 
     var keys: HashTable!{String, s32}
@@ -524,7 +524,7 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
     for i in 100
     {
         discard keys.findOrAdd(Format.toString("%", i))
-        discard keys.findOrAddBorrowed(&keys.find("first key that is long enough to allocate").key)
+        discard keys.findOrAddBorrowed(ref keys.find("first key that is long enough to allocate").key)
     }
 
     Swag.require(keys.count == 101 and keys.getOrDefault("first key that is long enough to allocate", 0) == 1)

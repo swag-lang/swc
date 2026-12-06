@@ -268,14 +268,14 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatFile_WhereClauseIndent)
 {
     static constexpr std::string_view SOURCE =
-        "func(T) foo(x: T)\n"
+        "func foo!{T}(x: T)\n"
         "        where T == s32\n"
         "{\n"
         "    return\n"
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        "func(T) foo(x: T)\n"
+        "func foo!{T}(x: T)\n"
         "    where T == s32\n"
         "{\n"
         "    return\n"
@@ -291,7 +291,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatFile_WhereBlockIndent)
 {
     static constexpr std::string_view SOURCE =
-        "func(T) foo(x: T)\n"
+        "func foo!{T}(x: T)\n"
         "    where\n"
         "{\n"
         "    return T == s32\n"
@@ -301,7 +301,7 @@ SWC_TEST_BEGIN(FormatFile_WhereBlockIndent)
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        "func(T) foo(x: T)\n"
+        "func foo!{T}(x: T)\n"
         "    where\n"
         "    {\n"
         "        return T == s32\n"

@@ -247,13 +247,13 @@ impl VaultList
         var previous = #move .rows
         for vault in .window.vaults where .window.isMounted(vault.path)
         {
-            .rows.add(.takeRow(&previous, vault.path))
+            .rows.add(.takeRow(ref previous, vault.path))
         }
 
         .mountedCount = .rows.count
         for vault in .window.vaults where not .window.isMounted(vault.path)
         {
-            .rows.add(.takeRow(&previous, vault.path))
+            .rows.add(.takeRow(ref previous, vault.path))
         }
 
         for removed in previous
@@ -308,7 +308,7 @@ impl VaultList
 
         let opacity  = chosen.count == 0 ? 1_f32 : RecedeOpacity
         let channel  = AnimationChannel.from(RecedeChannel)
-        let animator = &.app().animator
+        let animator = ref .app().animator
         for row in .rows
         {
             if not row.isLocallyVisible()
@@ -335,7 +335,7 @@ impl VaultList
 
     private mtd takeRow(previous: *Array!{*VaultRow}, path: string)->*VaultRow
     {
-        for old, index in previous[] where old.path == path
+        for old, index in deref previous where old.path == path
         {
             let row = old
             previous.removeAtOrdered(index)
@@ -365,7 +365,7 @@ impl VaultList
         }
 
         // Both slots use one clock owned by the list. The row under the card is hidden.
-        let animator = &.app().animator
+        let animator = ref .app().animator
         animator.cancel(.unfolding)
         for row in .rows
         {
@@ -637,7 +637,7 @@ impl VaultList
     }
 
     // Returns the row showing the vault at `path`, or null.
-    mtd rowOf(path: string)->*VaultRow?
+    mtd rowOf(path: string)->maybe *VaultRow
     {
         for row in .rows where row.path == path
         {

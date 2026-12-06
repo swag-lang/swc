@@ -10,7 +10,7 @@ const Format: ImageFormat = {"JPEG XL", ".jxl"}
 
 struct BitInput
 {
-    source: const [..] u8
+    source: [..] const u8
     offset: u64
 }
 
@@ -30,7 +30,7 @@ impl BitInput
         var word: u64
         if available >= 8
         {
-            word = Math.littleEndianToNative(cast(const [*] u64, input)[0])
+            word = Math.littleEndianToNative(cast([*] const u64, input)[0])
         }
         else
         {
@@ -91,7 +91,7 @@ impl BitInput
         return (1_u32 << width) + try .read(width)
     }
 
-    internal mtd tier(tiers: const [..] Tier)->u32 fail
+    internal mtd tier(tiers: [..] const Tier)->u32 fail
     {
         let selection = tiers[try .read(2)]
         return selection.offset + try .read(selection.width)
@@ -314,15 +314,15 @@ func groupLanes(pixels, groups: u64)->u32
 struct GroupReadWork
 {
     image:      *Image
-    plan:       const *ResidualPlan
+    plan:       *const ResidualPlan
     transforms: GroupTransforms
-    palette:    const [..] s32
-    groups:     const [..] (const [..] u8)
+    palette:    [..] const s32
+    groups:     [..] const ([..] const u8)
     layout:     SampleLayout
     width, height, groupSide, columns, firstStream: u32
 }
 
-func readGroupLane(work: const *GroupReadWork, lane, lanes: u32) fail
+func readGroupLane(work: *const GroupReadWork, lane, lanes: u32) fail
 {
     var index = lane
     while index < work.groups.count
@@ -330,20 +330,20 @@ func readGroupLane(work: const *GroupReadWork, lane, lanes: u32) fail
         let x                = (index % work.columns) * work.groupSide
         let y                = (index / work.columns) * work.groupSide
         var group            = BitInput{source: work.groups[index]}
-        let sharedTransforms = &work.transforms
+        let sharedTransforms = ref work.transforms
         let channels         = sharedTransforms.palette.kind == .Palette ? work.layout.channels + 1 - sharedTransforms.palette.count : work.layout.channels
-        let local            = try readGroupHeader(&group, channels)
-        let transforms       = try combineTransforms(sharedTransforms, &local)
+        let local            = try readGroupHeader(ref group, channels)
+        let transforms       = try combineTransforms(sharedTransforms, ref local)
         let w                = Math.min(work.width - x, work.groupSide)
         let h                = Math.min(work.height - y, work.groupSide)
         var localPlan: ResidualPlan
-        let plan             = try selectGroupTree(&group, work.plan, &localPlan, local.sharedTree, w * h >= 16_384)
-        try readGroup(&group, plan, work.image, &transforms, x, y, w, h, work.layout, work.firstStream + index, work.palette)
+        let plan             = try selectGroupTree(ref group, work.plan, ref localPlan, local.sharedTree, w * h >= 16_384)
+        try readGroup(ref group, plan, work.image, ref transforms, x, y, w, h, work.layout, work.firstStream + index, work.palette)
         index += lanes
     }
 }
 
-func readGroups(work: const *GroupReadWork) fail
+func readGroups(work: *const GroupReadWork) fail
 {
     // Each lane owns its entropy window and component planes. Groups write to disjoint rectangles.
     let samples   = cast(u64, work.groupSide) * work.groupSide * work.layout.channels
@@ -363,10 +363,10 @@ func readGroups(work: const *GroupReadWork) fail
     try jobs.join()
 }
 
-func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
+func decodeImage(bytes, exif: [..] const u8, options: DecodeOptions)->Image fail
 {
     var input = BitInput{source: bytes}
-    let shape = try readImageHeader(&input)
+    let shape = try readImageHeader(ref input)
     if not shape.width or not shape.height
     {
         fail InvalidFormatError{"JPEG XL image dimensions must be positive"}
@@ -387,11 +387,11 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     var profile: Array!{u8}
     if shape.hasIcc
     {
-        profile = try readIcc(&input, options.decodeMetadata)
+        profile = try readIcc(ref input, options.decodeMetadata)
     }
 
     try input.align()
-    let groupSide = try readFrameHeader(&input, layout.alphaDepth != 0)
+    let groupSide = try readFrameHeader(ref input, layout.alphaDepth != 0)
 
     let columns      = (width + groupSide - 1) / groupSide
     let rows         = (height + groupSide - 1) / groupSide
@@ -462,7 +462,7 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
         image.metadata.add(#move entry)
 
         // The codestream orientation defines the upright raster.
-        Exif.resetOrientation(&image.metadata)
+        Exif.resetOrientation(ref image.metadata)
     }
 
     if options.decodeMetadata and shape.gamma
@@ -471,7 +471,7 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
         let gamma = Math.nativeToBigEndian((shape.gamma + 50) / 100)
         var entry: ImageMetadata
         entry.tag = "gAMA"
-        entry.value.add(Swag.makeSlice(cast(const [*] u8, &gamma), 4))
+        entry.value.add(Swag.makeSlice(cast([*] const u8, ref gamma), 4))
         image.metadata.add(#move entry)
     }
 
@@ -482,20 +482,20 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
 
     var globalGroup = BitInput{source: bytes[start until start + sectionSize[0]]}
     let large       = cast(u64, width) * height >= 16_384
-    let globalPlan  = try readGlobalTree(&globalGroup, large)
-    let transforms  = try readGroupHeader(&globalGroup, channels, groupCount == 1 ? width : 0_u32, height)
+    let globalPlan  = try readGlobalTree(ref globalGroup, large)
+    let transforms  = try readGroupHeader(ref globalGroup, channels, groupCount == 1 ? width : 0_u32, height)
     var localPlan: ResidualPlan
-    let plan        = try selectGroupTree(&globalGroup, &globalPlan, &localPlan, transforms.sharedTree, large)
+    let plan        = try selectGroupTree(ref globalGroup, ref globalPlan, ref localPlan, transforms.sharedTree, large)
 
     if groupCount == 1
     {
         if transforms.squeezes.count
         {
-            try readSqueezed(&globalGroup, plan, &image, &transforms, width, height, layout)
+            try readSqueezed(ref globalGroup, plan, ref image, ref transforms, width, height, layout)
         }
         else
         {
-            try readGroup(&globalGroup, plan, &image, &transforms, 0, 0, width, height, layout, 0)
+            try readGroup(ref globalGroup, plan, ref image, ref transforms, 0, 0, width, height, layout, 0)
         }
 
         image.orient(shape.orientation, keepWorkingBuffer: false)
@@ -510,12 +510,12 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
             fail UnsupportedFormatError{"JPEG XL uses a predictive palette across multiple groups"}
         }
 
-        palette = try readGlobalPalette(&globalGroup, plan, &transforms)
+        palette = try readGlobalPalette(ref globalGroup, plan, ref transforms)
     }
     else if not plan.coding.prefix and globalGroup.remaining() > 7
     {
-        let state = try beginEntropy(&globalGroup, &plan.coding)
-        try finishEntropy(state, &plan.coding)
+        let state = try beginEntropy(ref globalGroup, ref plan.coding)
+        try finishEntropy(state, ref plan.coding)
     }
 
     try globalGroup.align()
@@ -534,7 +534,7 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     }
 
     let firstSection = cast(u32, dcCount + 2)
-    var groups: Array!{const [..] u8}
+    var groups: Array!{[..] const u8}
     groups.reserve(groupCount)
     for size in sectionSize.toSlice()[firstSection to]
     {
@@ -545,9 +545,9 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     // Prediction trees address modular streams independently of the TOC order.
     // DC streams use three IDs per DC group and dequantization uses seventeen IDs.
     let firstStream = cast(u32, 1 + 3 * dcCount + 17)
-    let work        = GroupReadWork{&image, &globalPlan, transforms, palette.toSlice(), groups.toSlice(), layout, width, height,
+    let work        = GroupReadWork{ref image, ref globalPlan, transforms, palette.toSlice(), groups.toSlice(), layout, width, height,
                                     groupSide, columns, firstStream}
-    try readGroups(&work)
+    try readGroups(ref work)
     image.orient(shape.orientation, keepWorkingBuffer: false)
 
     return #move image
@@ -559,7 +559,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => Format
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         if options.maxInputBytes and buffer.count > options.maxInputBytes
         {
@@ -567,7 +567,7 @@ internal impl IImageDecoder for Decoder
         }
 
         var joined: Array!{u8}
-        let data = try openContainer(buffer, &joined)
+        let data = try openContainer(buffer, ref joined)
         return try decodeImage(data.bytes, data.exif, options)
     }
 }

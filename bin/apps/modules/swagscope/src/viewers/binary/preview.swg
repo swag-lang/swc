@@ -83,7 +83,7 @@ func reportIconContainer(image: *BinaryImage, report: *Report, previews: *Array!
         one[2] = cast(u8, kind)
         one[4] = 1
         Memory.copy(one.storage() + 6, image.bytes.buffer + at, 16)
-        writePreviewU32(&one, 18, 22)
+        writePreviewU32(ref one, 18, 22)
         Memory.copy(one.storage() + 22, image.bytes.buffer + offset, size)
         let decoded = catch Image.decode(kind == 1 ? "entry.ico" : "entry.cur", one.toSlice()) { continue }
         var preview: Preview
@@ -99,7 +99,7 @@ func reportIconContainer(image: *BinaryImage, report: *Report, previews: *Array!
 private func previewGuid(text: string)->Guid128
 {
     var result: Guid128
-    discard Guid128.tryParse(text, &result)
+    discard Guid128.tryParse(text, ref result)
     return result
 }
 
@@ -109,7 +109,7 @@ private func captureBackgroundRole()->Guid128 => previewGuid("648e64f2-ca4b-43ef
 private func captureOriginalRole()->Guid128   => previewGuid("7206ea20-cd74-4832-afa9-0ce33c7699cd")
 
 // Adds the image a TagBin payload serializes as one preview labelled `label`.
-private func addTagBinImage(bytes: const [..] u8, label: string, previews: *Array!{Preview})
+private func addTagBinImage(bytes: [..] const u8, label: string, previews: *Array!{Preview})
 {
     var decoder: Decoder!{Read.TagBin}
     catch
@@ -118,7 +118,7 @@ private func addTagBinImage(bytes: const [..] u8, label: string, previews: *Arra
         defer Memory.delete(image)
 
         var preview: Preview
-        preview.image = #move image[]
+        preview.image = #move deref image
         preview.label = label
         previews.add(#move preview)
     }
@@ -133,7 +133,7 @@ func loadSccImagePreviews(fileName: string, previews: *Array!{Preview})
 {
     var reader: Scc.Reader
     var openErrorOutcome: Swag.Error
-    catch reader.initialize(fileName) as openErrorOutcome
+    catch reader.initialize(fileName) into openErrorOutcome
     let openError = openErrorOutcome.value()
     if openError != null or reader.kind() != captureContainerKind()
     {

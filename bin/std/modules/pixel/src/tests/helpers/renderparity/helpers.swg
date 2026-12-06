@@ -41,7 +41,7 @@ alias RenderParityScene = func||(IRenderer)->Image
 func renderCpu(scene: RenderParityScene)->Image
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     return scene(renderer)
 }
@@ -77,11 +77,11 @@ func makeRenderParityTexture(renderer: IRenderer)->Texture
 func renderStrokeParityScene(renderer: IRenderer, pixelOffset = 0.0_f32)->Image
 {
     var target = renderer.createRenderTarget(RenderParityWidth, RenderParityHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(255_u8, 16_u8, 18_u8, 24_u8))
@@ -115,21 +115,21 @@ func renderStrokeParityScene(renderer: IRenderer, pixelOffset = 0.0_f32)->Image
         pen.joinStyle   = j
         pen.begCapStyle = .Round
         pen.endCapStyle = .Square
-        painter.drawPath(&path, pen)
+        painter.drawPath(ref path, pen)
     }
 
     // A closed contour, a curve, and a dashed pen, which keeps its own per-segment caps.
     var curve: LinePath
     curve.start(10, 96)
     curve.bezierTo(180, 112, 60, 132, 120, 78)
-    painter.drawPath(&curve, Color.fromArgb(Argb.DodgerBlue), 3)
+    painter.drawPath(ref curve, Color.fromArgb(Argb.DodgerBlue), 3)
 
     var closed: LinePath
     closed.start(12, 106)
     closed.lineTo(44, 106)
     closed.lineTo(28, 124)
     closed.close()
-    painter.drawPath(&closed, Color.fromArgb(Argb.LimeGreen), 2)
+    painter.drawPath(ref closed, Color.fromArgb(Argb.LimeGreen), 2)
 
     var dashed = Pen.createSolid(Color.fromArgb(Argb.Crimson), 2)
     dashed.dashStyle = .Dash
@@ -145,21 +145,21 @@ func renderStrokeParityScene(renderer: IRenderer, pixelOffset = 0.0_f32)->Image
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    return renderer.readRenderTarget(&target, 0, 0, RenderParityWidth, RenderParityHeight)
+    return renderer.readRenderTarget(ref target, 0, 0, RenderParityWidth, RenderParityHeight)
 }
 
 func renderParityScene(renderer: IRenderer)->Image
 {
     var texture = makeRenderParityTexture(renderer)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var target = renderer.createRenderTarget(RenderParityWidth, RenderParityHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(255_u8, 18_u8, 22_u8, 30_u8))
@@ -231,9 +231,9 @@ func renderParityScene(renderer: IRenderer)->Image
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    return renderer.readRenderTarget(&target, 0, 0, RenderParityWidth, RenderParityHeight)
+    return renderer.readRenderTarget(ref target, 0, 0, RenderParityWidth, RenderParityHeight)
 }
 
 func makeRenderParityFont(renderer: IRenderer, size: u32, mode: FontRenderMode)->*Font
@@ -248,7 +248,7 @@ func renderTextParityScene(renderer: IRenderer)->Image
     let bitmap = makeRenderParityFont(renderer, 20, .Bitmap)
     let msdf   = makeRenderParityFont(renderer, 40, .Msdf)
     var target = renderer.createRenderTarget(RenderTextWidth, RenderTextHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var outlineGlow: TextEffect
     outlineGlow.outlineWidth = 0.16
@@ -271,7 +271,7 @@ func renderTextParityScene(renderer: IRenderer)->Image
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(Argb.White))
@@ -284,26 +284,26 @@ func renderTextParityScene(renderer: IRenderer)->Image
     painter.drawString(196, 126, "Shadow", msdf, Color.fromArgb(Argb.SeaGreen), shadow)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    return renderer.readRenderTarget(&target, 0, 0, RenderTextWidth, RenderTextHeight)
+    return renderer.readRenderTarget(ref target, 0, 0, RenderTextWidth, RenderTextHeight)
 }
 
 // Runs nested targets, paint-alpha replay, supersampling resolve and both blur axes.
 func renderLayerParityScene(renderer: IRenderer)->Image
 {
     var target = renderer.createRenderTarget(RenderLayerWidth, RenderLayerHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
     var painter = Painter.create(renderer)
     var layer: Layer
 
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(255_u8, 24_u8, 30_u8, 42_u8))
 
-    layer.begin(&painter, {width: 72, height: 48, renderScale: 2})
+    layer.begin(ref painter, {width: 72, height: 48, renderScale: 2})
     painter.fillRoundRect({7, 7, 58, 34}, 9, 9, Brush.createLinearGradient(7, 7, 65, 41, Color.fromArgb(Argb.DeepPink), Color.fromArgb(Argb.DodgerBlue)))
     painter.fillCircle(36, 24, 10, Color.fromArgb(190_u8, Argb.White))
     layer.end()
@@ -313,9 +313,9 @@ func renderLayerParityScene(renderer: IRenderer)->Image
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    return renderer.readRenderTarget(&target, 0, 0, RenderLayerWidth, RenderLayerHeight)
+    return renderer.readRenderTarget(ref target, 0, 0, RenderLayerWidth, RenderLayerHeight)
 }
 
 // Rasterizing a vector document is a complete renderer round trip: an alpha-preserving
@@ -329,7 +329,7 @@ func renderSvgParityScene(renderer: IRenderer)->Image
 
 // Coverage accumulated through the supersampled pass leaves a couple of levels of drift on
 // a flat interior, so an authored color is compared with the tolerance the goldens use.
-func assertSvgPixel(image: const *Image, x, y: s32, expected: Color)
+func assertSvgPixel(image: *const Image, x, y: s32, expected: Color)
 {
     const Tolerance = 3
     let got = image.pixelColor(x, y)
@@ -394,31 +394,31 @@ func makeRenderPlanarPicture(storage: *Array!{u8})->YuvPlanarView
 func renderPlanarParityScene(renderer: IRenderer)->Image
 {
     var storage: Array!{u8}
-    let picture = makeRenderPlanarPicture(&storage)
-    var texture = renderer.addImage(&picture)
-    defer renderer.removeTexture(&texture)
+    let picture = makeRenderPlanarPicture(ref storage)
+    var texture = renderer.addImage(ref picture)
+    defer renderer.removeTexture(ref texture)
 
     var target = renderer.createRenderTarget(RenderPlanarWidth, RenderPlanarHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.drawTexture({0, 0, RenderPlanarWidth, RenderPlanarHeight}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    return renderer.readRenderTarget(&target, 0, 0, RenderPlanarWidth, RenderPlanarHeight)
+    return renderer.readRenderTarget(ref target, 0, 0, RenderPlanarWidth, RenderPlanarHeight)
 }
 
 // Checks the four corners of a drawn picture against the conversion of the corner samples of the
 // planes it came from. Orientation is the whole point: a flipped picture still matches everywhere
 // a test uses one flat colour, and only a corner states which way round the rows went.
-func assertPlanarCornersUpright(image: const *Image, view: const *YuvPlanarView)
+func assertPlanarCornersUpright(image: *const Image, view: *const YuvPlanarView)
 {
     for corner in 4_s32
     {
@@ -441,13 +441,13 @@ func assertPlanarCornersUpright(image: const *Image, view: const *YuvPlanarView)
 func renderClipRegionParityScene(renderer: IRenderer)->Image
 {
     var texture = makeRenderParityTexture(renderer)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var target = renderer.createRenderTarget(RenderParityWidth, RenderParityHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(Argb.White))
@@ -472,13 +472,13 @@ func renderClipRegionParityScene(renderer: IRenderer)->Image
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, RenderParityWidth, RenderParityHeight)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, RenderParityWidth, RenderParityHeight)
 }
 
 // Reports whether a pixel of the window around `(x, y)` is neither white nor the fill: the
 // mark of an antialiased edge, which a one-bit region can never produce.
-func hasSoftEdge(image: const *Image, x, y: s32, fill: Color)->bool
+func hasSoftEdge(image: *const Image, x, y: s32, fill: Color)->bool
 {
     for dy in -1 to 1
     {
@@ -503,7 +503,7 @@ func hasSoftEdge(image: const *Image, x, y: s32, fill: Color)->bool
 func renderOpaqueBackdropParityScene(renderer: IRenderer)->Image
 {
     var target = renderer.createRenderTarget(RenderBlendWidth, RenderBlendHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     const ClearDst  = Color.fromArgb(0_u8, 64_u8, 128_u8, 192_u8)
     const OpaqueDst = Color.fromArgb(255_u8, 64_u8, 128_u8, 192_u8)
@@ -511,7 +511,7 @@ func renderOpaqueBackdropParityScene(renderer: IRenderer)->Image
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(ClearDst)
@@ -529,8 +529,8 @@ func renderOpaqueBackdropParityScene(renderer: IRenderer)->Image
     painter.setBlendingMode(.Alpha)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, RenderBlendWidth, RenderBlendHeight)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, RenderBlendWidth, RenderBlendHeight)
 }
 
 // A backdrop whose alpha is not written is opaque: the effect reads its stored colour.

@@ -38,7 +38,7 @@ using Core, Gui, Pixel
             return false
         }
 
-        let instance = &window.instances[window.activeChoiceIndex]
+        let instance = ref window.instances[window.activeChoiceIndex]
         Swag.require(instance.failureReason.isEmpty())
         return instance.isLoading == null or not instance.isLoading()
     })

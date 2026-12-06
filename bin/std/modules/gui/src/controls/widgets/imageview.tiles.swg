@@ -5,7 +5,7 @@ using Core, Pixel
 #[Swag.NoCopy]
 struct ViewportImageTile
 {
-    renderer: IRenderer?
+    renderer: maybe IRenderer
     texture:  Texture
 }
 
@@ -15,7 +15,7 @@ impl ViewportImageTile
     {
         if .renderer and .texture.isValid()
         {
-            .renderer.removeTexture(&.texture)
+            .renderer.removeTexture(ref .texture)
         }
     }
 }
@@ -73,13 +73,13 @@ impl ImageViewTileRender
         .requested.clear()
     }
 
-    mtd upload(renderer: IRenderer, bounds: Math.Rectangle, image: const *Image)->Texture
+    mtd upload(renderer: IRenderer, bounds: Math.Rectangle, image: *const Image)->Texture
     {
-        let texture  = image.isValid() ? renderer.addImage(image[]) : Texture{}
+        let texture  = image.isValid() ? renderer.addImage(deref image) : Texture{}
         var retained = ViewportImageTile{renderer, texture}
         if let tile = .current.tiles.find(bounds)
         {
-            tile[] = #move retained
+            deref tile = #move retained
         }
         else
         {
@@ -92,7 +92,7 @@ impl ImageViewTileRender
 
 private alias PaintImageRegion = func||(bounds: Math.Rectangle)->Image
 
-private func rasterizeTiles(rasterize: PaintImageRegion, requested: const [..] Math.Rectangle)->Array!{ImageViewTilePixels}
+private func rasterizeTiles(rasterize: PaintImageRegion, requested: [..] const Math.Rectangle)->Array!{ImageViewTilePixels}
 {
     var completed: #returntype
     if Swag.isCancelled()
@@ -152,7 +152,7 @@ private func imageSampleStep(deviceZoom: f32)->s32
     return step
 }
 
-private func sampleImageRegion(image: const *Image, bounds: Math.Rectangle, step: s32)->Image
+private func sampleImageRegion(image: *const Image, bounds: Math.Rectangle, step: s32)->Image
 {
     let width  = cast(s32, bounds.width)
     let height = cast(s32, bounds.height)
@@ -242,9 +242,9 @@ private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, b
     }
 }
 
-private func readImageTile(reader: const *ImageReader, index: u32, bounds: Math.Rectangle, step: s32)->Image
+private func readImageTile(reader: *const ImageReader, index: u32, bounds: Math.Rectangle, step: s32)->Image
 {
-    let frame  = &reader.info.frames[index]
+    let frame  = ref reader.info.frames[index]
     let x      = cast(s32, bounds.x * step)
     let y      = cast(s32, bounds.y * step)
     let width  = cast(s32, Math.min(cast(s64, bounds.width) * step, frame.width - x))
@@ -259,8 +259,8 @@ impl ImageView
         .tileRender.clear()
         .tiledImage = false
         .regionReader.close()
-        Swag.drop(&.drawing, 1)
-        Swag.init(&.drawing, 1)
+        Swag.drop(ref .drawing, 1)
+        Swag.init(ref .drawing, 1)
     }
 
     mtd paintTiledContent(painter: *Painter, client: Math.Rectangle)
@@ -320,7 +320,7 @@ impl ImageView
         var size:        Math.Point
         if vector
         {
-            let drawing = &.drawing
+            let drawing = ref .drawing
             scale       = zoom * density
             tileDensity = {density, density}
             size        = {source.width * density, source.height * density}
@@ -329,7 +329,7 @@ impl ImageView
         }
         else
         {
-            let image  = &.image
+            let image  = ref .image
             let width  = frame ? frame.width : image.width
             let height = frame ? frame.height : image.height
             let step   = imageSampleStep(Math.max(source.width / width, source.height / height) * density)
@@ -338,7 +338,7 @@ impl ImageView
             tileDensity = {size.x / source.width, size.y / source.height}
             if frame
             {
-                let reader = &.regionReader
+                let reader = ref .regionReader
                 let index  = .regionIndex
                 rasterize = func|reader, index, step|(bounds: Math.Rectangle)->Image => readImageTile(reader, index, bounds, step)
             }
@@ -361,14 +361,14 @@ impl ImageView
 
     private mtd paintTiles(painter: *Painter, source, pixels, viewport: Math.Rectangle, size, density: Math.Point, scale: f32, rasterize: PaintImageRegion, retainPrevious: bool)
     {
-        let render   = &.tileRender
+        let render   = ref .tileRender
         let renderer = painter.renderer()
         let capacity = ViewportTileGrid.capacity({viewport.width, viewport.height})
         if scale != render.current.scale
         {
             if retainPrevious and scale == render.previous.scale
             {
-                swap(&render.current, &render.previous)
+                swap(ref render.current, ref render.previous)
             }
             else if retainPrevious and not render.current.coverage.isEmpty()
             {
@@ -399,9 +399,9 @@ impl ImageView
             let completed = catch render.task.take() orelse {}
             if render.taskScale == scale
             {
-                for &tile in completed
+                for ref tile in completed
                 {
-                    discard render.upload(renderer, tile.bounds, &tile.image)
+                    discard render.upload(renderer, tile.bounds, ref tile.image)
                 }
             }
         }
@@ -436,7 +436,7 @@ impl ImageView
                     else
                     {
                         let image = rasterize(bounds)
-                        texture = render.upload(renderer, bounds, &image)
+                        texture = render.upload(renderer, bounds, ref image)
                     }
                 }
 
@@ -459,7 +459,7 @@ impl ImageView
                 else if usePrevious
                 {
                     usedFallback = true
-                    paintPreviousTiles(painter, &render.previous, bounds, source, density, render.previous.scale / scale, fallback)
+                    paintPreviousTiles(painter, ref render.previous, bounds, source, density, render.previous.scale / scale, fallback)
                 }
                 else if overview.isValid()
                 {
@@ -490,7 +490,7 @@ impl ImageView
             render.rasterize    = rasterize
             render.task.submit(func|render|()->Array!{ImageViewTilePixels} =>
                                rasterizeTiles(render.rasterize, render.requested.toSlice()),
-                               .taskNotifier(&render.task))
+                               .taskNotifier(ref render.task))
         }
     }
 }

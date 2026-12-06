@@ -15,7 +15,7 @@ private struct WatcherNative
     cancelled:     Swag.AtomicValue!{u32}
 }
 
-private func watcherNative(value: *void?)->*WatcherNative => cast(*WatcherNative, unwrap value)
+private func watcherNative(value: maybe *void)->*WatcherNative => cast(*WatcherNative, unwrap value)
 
 private func watchFilterNative(filter: WatchFilter)->DWORD
 {
@@ -63,7 +63,7 @@ private func watchFilterNative(filter: WatchFilter)->DWORD
     return result
 }
 
-private func appendChange(changes: *Array!{Change}, kind: ChangeKind, root, relative: string, oldPath: string? = null)
+private func appendChange(changes: *Array!{Change}, kind: ChangeKind, root, relative: string, oldPath: maybe string = null)
 {
     with var change: Change
     {
@@ -130,7 +130,7 @@ internal impl Watcher
         {
             discard catch WaitForSingleObject(state.event, Swag.U32.Max)
             var transferred: DWORD
-            discard catch GetOverlappedResult(state.directory, &state.overlapped, &transferred, FALSE)
+            discard catch GetOverlappedResult(state.directory, ref state.overlapped, ref transferred, FALSE)
             state.pending = false
         }
 
@@ -149,7 +149,7 @@ internal impl Watcher
             return
         }
 
-        discard catch CancelIoEx(state.directory, &state.overlapped)
+        discard catch CancelIoEx(state.directory, ref state.overlapped)
     }
 
     private mtd issueRead(state: *WatcherNative) fail
@@ -174,7 +174,7 @@ internal impl Watcher
                                           .options.recurse ? TRUE : FALSE,
                                           watchFilterNative(.options.filter),
                                           null,
-                                          &state.overlapped,
+                                          ref state.overlapped,
                                           null)
         state.pending = true
 
@@ -182,7 +182,7 @@ internal impl Watcher
         // Rechecking after publication closes that gap without serializing the common path.
         if state.cancelled.load()
         {
-            discard catch CancelIoEx(state.directory, &state.overlapped)
+            discard catch CancelIoEx(state.directory, ref state.overlapped)
         }
     }
 
@@ -194,8 +194,8 @@ internal impl Watcher
         var offset = 0_u32
         for
         {
-            let info      = cast(const *FILE_NOTIFY_INFORMATION, (state.buffer.storage() + offset))
-            let nameData  = cast(const [*] u16, &info.FileName[0])
+            let info      = cast(*const FILE_NOTIFY_INFORMATION, (state.buffer.storage() + offset))
+            let nameData  = cast([*] const u16, ref info.FileName[0])
             let nameUnits = cast(u64, info.FileNameLength) / #sizeof(u16)
             var name      = Utf8.fromUtf16(Swag.makeSlice(nameData, nameUnits))
             let relative  = name.toString()
@@ -204,25 +204,25 @@ internal impl Watcher
                info.Action != FILE_ACTION_RENAMED_OLD_NAME and
                not state.pendingRename.isEmpty()
             {
-                appendChange(&result.changes, .Removed, .root.toString(), state.pendingRename.toString())
+                appendChange(ref result.changes, .Removed, .root.toString(), state.pendingRename.toString())
                 state.pendingRename.clear()
             }
 
             switch info.Action
             {
             case FILE_ACTION_ADDED:
-                appendChange(&result.changes, .Added, .root.toString(), relative)
+                appendChange(ref result.changes, .Added, .root.toString(), relative)
 
             case FILE_ACTION_REMOVED:
-                appendChange(&result.changes, .Removed, .root.toString(), relative)
+                appendChange(ref result.changes, .Removed, .root.toString(), relative)
 
             case FILE_ACTION_MODIFIED:
-                appendChange(&result.changes, .Modified, .root.toString(), relative)
+                appendChange(ref result.changes, .Modified, .root.toString(), relative)
 
             case FILE_ACTION_RENAMED_OLD_NAME:
                 if not state.pendingRename.isEmpty()
                 {
-                    appendChange(&result.changes, .Removed, .root.toString(), state.pendingRename.toString())
+                    appendChange(ref result.changes, .Removed, .root.toString(), state.pendingRename.toString())
                 }
 
                 state.pendingRename = #move name
@@ -231,16 +231,16 @@ internal impl Watcher
                 if not state.pendingRename.isEmpty()
                 {
                     let oldPath = Path.combine(.root.toString(), state.pendingRename.toString())
-                    appendChange(&result.changes, .Renamed, .root.toString(), relative, oldPath.toString())
+                    appendChange(ref result.changes, .Renamed, .root.toString(), relative, oldPath.toString())
                     state.pendingRename.clear()
                 }
                 else
                 {
-                    appendChange(&result.changes, .Added, .root.toString(), relative)
+                    appendChange(ref result.changes, .Added, .root.toString(), relative)
                 }
 
             default:
-                appendChange(&result.changes, .Modified, .root.toString(), relative)
+                appendChange(ref result.changes, .Modified, .root.toString(), relative)
             }
 
             if not info.NextEntryOffset
@@ -275,12 +275,12 @@ internal impl Watcher
 
         var transferred: DWORD
         var errOutcome:  Swag.Error
-        catch GetOverlappedResult(state.directory, &state.overlapped, &transferred, FALSE) as errOutcome
+        catch GetOverlappedResult(state.directory, ref state.overlapped, ref transferred, FALSE) into errOutcome
         let err = errOutcome.value()
         state.pending = false
         if err != null
         {
-            let systemError = assume cast (const *Swag.SystemError, err)
+            let systemError = assume cast (*const Swag.SystemError, err)
             if systemError.errorID == ERROR_OPERATION_ABORTED and state.cancelled.load()
             {
                 return {status: .Cancelled}

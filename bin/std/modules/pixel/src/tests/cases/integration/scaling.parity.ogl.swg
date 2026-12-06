@@ -62,11 +62,11 @@ func makeScaledPicture()->Image
 func drawScaledTexture(renderer: IRenderer, texture: Texture, scale: f32, mode: InterpolationMode)->Image
 {
     var target = renderer.createRenderTarget(ScaledTargetWidth, ScaledTargetHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(255_u8, 18_u8, 22_u8, 30_u8))
@@ -74,14 +74,14 @@ func drawScaledTexture(renderer: IRenderer, texture: Texture, scale: f32, mode: 
     painter.drawTexture({3, 2, ScaledPictureWidth * scale, ScaledPictureHeight * scale}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, ScaledTargetWidth, ScaledTargetHeight)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, ScaledTargetWidth, ScaledTargetHeight)
 }
 
 func renderScaledPicture(renderer: IRenderer, scale: f32, mode: InterpolationMode)->Image
 {
     var texture = renderer.addImage(makeScaledPicture())
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     return drawScaledTexture(renderer, texture, scale, mode)
 }
 
@@ -124,8 +124,8 @@ func renderScaledFrame(renderer: IRenderer, scale: f32, mode: InterpolationMode)
         width: ScaledPictureWidth,
         height: ScaledPictureHeight,
         matrix: .Bt709}
-    var texture = renderer.addImage(&picture)
-    defer renderer.removeTexture(&texture)
+    var texture = renderer.addImage(ref picture)
+    defer renderer.removeTexture(ref texture)
     return drawScaledTexture(renderer, texture, scale, mode)
 }
 
@@ -137,14 +137,14 @@ func assertScalingParity(scene: ScaledScene, name: string)
     var window = expect Env.createWindow({identifier: name, title: "Pixel scaling parity", width: ScaledTargetWidth, height: ScaledTargetHeight})
     expect window.showOffScreen()
     var ogl: RenderOgl
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(window.nativeRenderHandle(), ScaledTargetWidth, ScaledTargetHeight)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
 
     for mode in [InterpolationMode.Linear, .Pixel]
@@ -154,18 +154,18 @@ func assertScalingParity(scene: ScaledScene, name: string)
             let expected = scene(reference, scale, mode)
             let actual   = scene(gpu, scale, mode)
             let label    = Format.toString("%.%.%", name, mode == .Linear ? "linear" : "pixel", cast(s32, (scale * 100)))
-            Testing.assertRenderersAgree(&expected, &actual, label.toString())
+            Testing.assertRenderersAgree(ref expected, ref actual, label.toString())
         }
     }
 }
 
 // A picture scaled by a ratio that is not whole keeps the same filter footprint on both renderers.
 #[Swag.TestTag("integration.renderer.opengl")]
-#test { assertScalingParity(&renderScaledPicture, "scaling.parity.picture") }
+#test { assertScalingParity(ref renderScaledPicture, "scaling.parity.picture") }
 
 // A video frame is sampled plane by plane, and scales like the picture it carries.
 #[Swag.TestTag("integration.renderer.opengl")]
-#test { assertScalingParity(&renderScaledFrame, "scaling.parity.frame") }
+#test { assertScalingParity(ref renderScaledFrame, "scaling.parity.frame") }
 
 const PhotoWidth  = 301
 const PhotoHeight = 201
@@ -196,14 +196,14 @@ func makePhoto()->Image
 func renderReducedPhoto(renderer: IRenderer, scale: f32)->Image
 {
     var texture = renderer.addImage(makePhoto())
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
     var target = renderer.createRenderTarget(ScaledTargetWidth, ScaledTargetHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(255_u8, 18_u8, 22_u8, 30_u8))
@@ -211,8 +211,8 @@ func renderReducedPhoto(renderer: IRenderer, scale: f32)->Image
     painter.drawTexture({3, 2, PhotoWidth * scale, PhotoHeight * scale}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, ScaledTargetWidth, ScaledTargetHeight)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, ScaledTargetWidth, ScaledTargetHeight)
 }
 
 // A photograph reduced several times over is filtered from the same texels on both renderers.

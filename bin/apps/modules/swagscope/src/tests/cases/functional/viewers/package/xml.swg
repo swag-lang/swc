@@ -18,21 +18,21 @@ func packageWithRelationships(source: string)->String
 {
     var scan = Package.Scanner.create("<?xml version='1.0'?><root><!-- note --><x:item id='a&amp;b' href=\"a&gt;b\"/><x:text>One &#xE9; &lt; two</x:text></root>")
     var token: Package.Token
-    Swag.require(scan.next(&token) and token.isElement("root") and token.kind == .Start)
-    Swag.require(scan.next(&token) and token.isElement("item") and token.empty)
+    Swag.require(scan.next(ref token) and token.isElement("root") and token.kind == .Start)
+    Swag.require(scan.next(ref token) and token.isElement("item") and token.empty)
     Swag.require(token.attribute("id") == "a&b" and token.attribute("href") == "a>b")
-    Swag.require(scan.next(&token) and token.isElement("text") and token.kind == .Start)
-    Swag.require(scan.next(&token) and token.kind == .Text and token.text == "One é < two")
-    Swag.require(scan.next(&token) and token.isElement("text") and token.kind == .End)
-    Swag.require(scan.next(&token) and token.isElement("root") and token.kind == .End)
-    Swag.require(not scan.next(&token) and not scan.damaged)
+    Swag.require(scan.next(ref token) and token.isElement("text") and token.kind == .Start)
+    Swag.require(scan.next(ref token) and token.kind == .Text and token.text == "One é < two")
+    Swag.require(scan.next(ref token) and token.isElement("text") and token.kind == .End)
+    Swag.require(scan.next(ref token) and token.isElement("root") and token.kind == .End)
+    Swag.require(not scan.next(ref token) and not scan.damaged)
 }
 
 #test
 {
     var scan = Package.Scanner.create("<p:sldId id='256' r:id='rId2'/>")
     var token: Package.Token
-    Swag.require(scan.next(&token) and token.isElement("sldId"))
+    Swag.require(scan.next(ref token) and token.isElement("sldId"))
     Swag.require(token.attribute("id") == "256")
     Swag.require(token.attribute("r:id") == "rId2")
 }
@@ -41,7 +41,7 @@ func packageWithRelationships(source: string)->String
 {
     var scan = Package.Scanner.create("<!DOCTYPE root [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><root/>")
     var token: Package.Token
-    Swag.require(not scan.next(&token) and scan.damaged)
+    Swag.require(not scan.next(ref token) and scan.damaged)
 }
 
 #test
@@ -59,7 +59,7 @@ func packageWithRelationships(source: string)->String
 {
     let fileName = scopeTestDataPath("viewer.image.docx")
     let archive  = expect Archive.Zip.load(fileName)
-    let reader   = Package.PartReader{fileName, &archive, "Invalid XML", "XML too large"}
+    let reader   = Package.PartReader{fileName, ref archive, "Invalid XML", "XML too large"}
     let external = expect reader.externalRelationships("word/document.xml")
     let local    = expect reader.relationships("word/document.xml")
     Swag.require(external.count == 1 and local.count == 1)
@@ -74,7 +74,7 @@ func packageWithRelationships(source: string)->String
 {
     let fileName = scopeTestDataPath("viewer.docx")
     let archive  = expect Archive.Zip.load(fileName)
-    let reader   = Package.PartReader{fileName, &archive, "Invalid XML", "XML too large"}
+    let reader   = Package.PartReader{fileName, ref archive, "Invalid XML", "XML too large"}
     let external = expect reader.externalRelationships("word/document.xml")
     Swag.require(external.isEmpty())
 }
@@ -99,7 +99,7 @@ func packageWithRelationships(source: string)->String
     let fileName = packageWithRelationships(source)
     defer discard catch File.delete(fileName)
     let archive  = expect Archive.Zip.load(fileName)
-    let reader   = Package.PartReader{fileName, &archive, "Invalid XML", "XML too large"}
+    let reader   = Package.PartReader{fileName, ref archive, "Invalid XML", "XML too large"}
     let external = expect reader.externalRelationships("word/document.xml")
     Swag.require(external.count == 3)
     Swag.require(external[0].id == "web" and external[0].target == "https://example.invalid/page")
@@ -118,9 +118,9 @@ func packageWithRelationships(source: string)->String
         let fileName = packageWithRelationships(source)
         defer discard catch File.delete(fileName)
         let archive = expect Archive.Zip.load(fileName)
-        let reader  = Package.PartReader{fileName, &archive, "Invalid XML", "XML too large"}
+        let reader  = Package.PartReader{fileName, ref archive, "Invalid XML", "XML too large"}
         var error: Swag.Error
-        discard catch reader.externalRelationships("word/document.xml") as error
+        discard catch reader.externalRelationships("word/document.xml") into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }

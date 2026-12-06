@@ -20,10 +20,10 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    var session = openTestViewer(Table.viewerPlugin(), &host.root, file, commandParent: &host.root)
+    var session = openTestViewer(Table.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
     Swag.require(session.view != null and session.collectMatches != null and session.revealMatch != null)
     let view = assume cast(*Table.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.document.rows.count == 20_001 and view.list.isVirtual)
     Swag.require(view.list.lineCount() == 20_001)
 
@@ -33,9 +33,9 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.descending and view.order[0] == 20_000)
 
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(session.collectMatches, "target-final", &matches)
+    collectViewerMatches(session.collectMatches, "target-final", ref matches)
     Swag.require(matches.count == 1 and session.revealMatch(matches[0], "target-final"))
     Swag.require(view.searchRow == 20_000 and view.list.focusIndex == 0)
-    var image = host.render(&host.root)
+    var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }

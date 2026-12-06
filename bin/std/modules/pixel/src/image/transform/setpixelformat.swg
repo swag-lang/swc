@@ -5,7 +5,7 @@ private const DropSwap   = [2_u8, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 128, 128,
 private const ExpandKeep = [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128]
 private const ExpandSwap = [2_u8, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128]
 
-internal func expandRgb8Alpha(source: const [*] u8, target: [*] u8, count: u64, swapColors: bool)
+internal func expandRgb8Alpha(source: [*] const u8, target: [*] u8, count: u64, swapColors: bool)
 {
     using Math.Simd
     let table    = swapColors ? ExpandSwap.buffer : ExpandKeep.buffer
@@ -30,7 +30,7 @@ internal func expandRgb8Alpha(source: const [*] u8, target: [*] u8, count: u64, 
     }
 }
 
-internal func(HALF: bool) expandRgb16Alpha(source: const [*] u8, target: [*] u8, count: u64)
+internal func expandRgb16Alpha!{HALF: bool}(source: [*] const u8, target: [*] u8, count: u64)
 {
     using Math.Simd
     const Alpha  = HALF ? 0x3C00_u16 : 0xFFFF_u16
@@ -53,7 +53,7 @@ internal func(HALF: bool) expandRgb16Alpha(source: const [*] u8, target: [*] u8,
 
     for i in x until count
     {
-        let input  = cast(const [*] u16, source + i * 6)
+        let input  = cast([*] const u16, source + i * 6)
         let output = cast([*] u16, target + i * 8)
         for channel in 3
         {
@@ -70,12 +70,12 @@ internal func(HALF: bool) expandRgb16Alpha(source: const [*] u8, target: [*] u8,
     }
 }
 
-internal func expandRgb32Alpha(source: const [*] u8, target: [*] u8, count: u64)
+internal func expandRgb32Alpha(source: [*] const u8, target: [*] u8, count: u64)
 {
     using Math.Simd
     const Color  = cast(U32x4, [0xFFFF_FFFF_u32, 0xFFFF_FFFF, 0xFFFF_FFFF, 0])
     const Opaque = cast(U32x4, [0_u32, 0, 0, 0x3F80_0000])
-    let input  = cast(const [*] u32, source)
+    let input  = cast([*] const u32, source)
     let output = cast([*] u32, target)
     var x      = 0_u64
     while count - x >= 2
@@ -134,11 +134,11 @@ impl Image
         if not srcLegacy or not dstLegacy or .alphaMode != dstImage.alphaMode
         {
             var genericContext = {src: me, dst: dstImage}
-            parallel for |&genericContext| parIndex in cast(u64, .height)
+            parallel for |ref genericContext| parIndex in cast(u64, .height)
             {
                 let row    = cast(u32, parIndex)
-                let params = &genericContext
-                let src    = cast(const *Image, params.src)
+                let params = ref genericContext
+                let src    = cast(*const Image, params.src)
                 let dst    = cast(*Image, params.dst)
                 let srcRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
                 let dstRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
@@ -154,11 +154,11 @@ impl Image
         }
 
         var context = {src: me, dst: dstImage}
-        parallel for |&context| parIndex in cast(u64, .height)
+        parallel for |ref context| parIndex in cast(u64, .height)
         {
             let row          = cast(u32, parIndex)
-            let params       = &context
-            let src          = cast(const *Image, params.src)
+            let params       = ref context
+            let src          = cast(*const Image, params.src)
             let dst          = cast(*Image, params.dst)
             let srcRow       = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
             let dstRow       = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
@@ -259,7 +259,7 @@ impl Image
 
         let targetAlphaMode     = newPf.hasAlpha() and .pixelFormat.hasAlpha() ? .alphaMode : AlphaMode.Straight
         var result: #returntype = create(.width, .height, newPf, alphaMode: targetAlphaMode)
-        .doChangePf(&result)
+        .doChangePf(ref result)
         result.metadata = .metadata
         return result
     }

@@ -51,17 +51,17 @@ private func fastVarintWidth(value: u64)->u64
 }
 
 // Returns the first element of an array field and stores its element count in `count`.
-private func fastArrayView(field: const *FastField, source: const [*]u8, count: *u64)->const [*]u8
+private func fastArrayView(field: *const FastField, source: [*] const u8, count: *u64)->[*] const u8
 {
     if field.fixedCount
     {
-        count[] = field.fixedCount
+        deref count = field.fixedCount
         return source
     }
 
-    let array = cast(const *Array!{u8}, source)
-    count[] = array.count
-    return cast(const [*]u8?, array.buffer) orelse source
+    let array = cast(*const Array!{u8}, source)
+    deref count = array.count
+    return cast(maybe [*] const u8, array.buffer) orelse source
 }
 
 private func fastZigzag(value: s64)->u64
@@ -134,14 +134,14 @@ impl FastWriter
         discard fastPutVarint(.bytes.storage() + offset, length)
     }
 
-    private mtd writeId(field: const *FastField)
+    private mtd writeId(field: *const FastField)
     {
-        cast(*u64, .cursor())[] = field.idBytes
+        deref cast(*u64, .cursor()) = field.idBytes
         .bytes.count            += field.idWidth
     }
 
     // Writes the signed ZigZag node of a scalar: kind 3, payload length, varint.
-    private mtd writeSignedField(field: const *FastField, value: s64)
+    private mtd writeSignedField(field: *const FastField, value: s64)
     {
         .room(32)
         .writeId(field)
@@ -154,7 +154,7 @@ impl FastWriter
         .bytes.count += 3 + fastPutVarint(dst + 3, code)
     }
 
-    private mtd writeUnsignedField(field: const *FastField, value: u64)
+    private mtd writeUnsignedField(field: *const FastField, value: u64)
     {
         .room(32)
         .writeId(field)
@@ -166,7 +166,7 @@ impl FastWriter
         .bytes.count += 3 + fastPutVarint(dst + 3, value)
     }
 
-    private mtd writePackedField(field: const *FastField, buffer: const [*]u8, count: u64)
+    private mtd writePackedField(field: *const FastField, buffer: [*] const u8, count: u64)
     {
         if count > Serialization.TagBin2.MaxItems
         {
@@ -228,21 +228,21 @@ impl FastWriter
         switch field.kind
         {
         case .PackedS8:
-            let values = cast(const [*]s8, source)
+            let values = cast([*] const s8, source)
             for index in count
             {
                 used += fastPutVarint(dst + used, fastZigzag(values[index]))
             }
 
         case .PackedS16:
-            let values = cast(const [*]s16, source)
+            let values = cast([*] const s16, source)
             for index in count
             {
                 used += fastPutVarint(dst + used, fastZigzag(values[index]))
             }
 
         case .PackedS32:
-            let values = cast(const [*]s32, source)
+            let values = cast([*] const s32, source)
             for index in count
             {
                 // ZigZag in u32 is enough for every s32 and keeps the loop narrow.
@@ -278,7 +278,7 @@ impl FastWriter
             }
 
         case .PackedS64:
-            let values = cast(const [*]s64, source)
+            let values = cast([*] const s64, source)
             for index in count
             {
                 used += fastPutVarint(dst + used, fastZigzag(values[index]))
@@ -291,14 +291,14 @@ impl FastWriter
             }
 
         case .PackedU16:
-            let values = cast(const [*]u16, source)
+            let values = cast([*] const u16, source)
             for index in count
             {
                 used += fastPutVarint(dst + used, values[index])
             }
 
         case .PackedU32:
-            let values = cast(const [*]u32, source)
+            let values = cast([*] const u32, source)
             if field.isRune
             {
                 for index in count
@@ -317,7 +317,7 @@ impl FastWriter
             }
 
         case .PackedU64:
-            let values = cast(const [*]u64, source)
+            let values = cast([*] const u64, source)
             for index in count
             {
                 used += fastPutVarint(dst + used, values[index])
@@ -343,7 +343,7 @@ impl FastWriter
     }
 
     // Writes a packed array of booleans (LSB-first bits) or of strings (length + bytes).
-    private mtd writeBoolOrTextArray(field: const *FastField, buffer: const [*]u8, count: u64)
+    private mtd writeBoolOrTextArray(field: *const FastField, buffer: [*] const u8, count: u64)
     {
         if count > Serialization.TagBin2.MaxItems
         {
@@ -380,8 +380,8 @@ impl FastWriter
             payloadBytes = 0
             for index in count
             {
-                let text = cast(const *Core.String, source + index * strideSize).toString()
-                let item = cast(const [..]u8, text)
+                let text = cast(*const Core.String, source + index * strideSize).toString()
+                let item = cast([..] const u8, text)
                 if item.count > Serialization.TagBin2.MaxStringBytes or not fastIsValidText(item)
                 {
                     .invalid = true
@@ -410,8 +410,8 @@ impl FastWriter
         {
             for index in count
             {
-                let text = cast(const *Core.String, source + index * strideSize).toString()
-                let item = cast(const [..]u8, text)
+                let text = cast(*const Core.String, source + index * strideSize).toString()
+                let item = cast([..] const u8, text)
                 used += fastPutVarint(dst + used, item.count)
                 if item.count
                 {
@@ -445,9 +445,9 @@ impl FastWriter
         .closeLength(wireOffset, field.hintIndex)
     }
 
-    private mtd writeText(field: const *FastField, text: string)
+    private mtd writeText(field: *const FastField, text: string)
     {
-        let bytes = cast(const [..]u8, text)
+        let bytes = cast([..] const u8, text)
         if bytes.count > Serialization.TagBin2.MaxStringBytes or not fastIsValidText(bytes)
         {
             .invalid = true
@@ -476,7 +476,7 @@ impl FastWriter
         .nodes       += 1
     }
 
-    private mtd writeBytes(field: const *FastField, buffer: const [*]u8, count: u64)
+    private mtd writeBytes(field: *const FastField, buffer: [*] const u8, count: u64)
     {
         if count > Serialization.TagBin2.MaxValueBytes
         {
@@ -506,12 +506,12 @@ impl FastWriter
     }
 
     // Writes the retained unknown fields whose ID is below `id`, in ascending order.
-    private mtd emitUnknownBefore(list: const *Array!{Serialization.UnknownField}, order: *Array!{u64},
+    private mtd emitUnknownBefore(list: *const Array!{Serialization.UnknownField}, order: *Array!{u64},
                                   next: *u64, id, depth: u64)
     {
-        while next[] < order.count
+        while deref next < order.count
         {
-            let entry = list.storage() + order[next[]]
+            let entry = list.storage() + order[deref next]
             if entry.id == id
             {
                 .invalid  = true
@@ -524,8 +524,8 @@ impl FastWriter
                 return
             }
 
-            next[] += 1
-            let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&entry.value, &.nodes, depth)
+            deref next += 1
+            let raw = Serialization.TagBin2.encodeValueBytesWithBudget(ref entry.value, ref .nodes, depth)
             if raw.isEmpty()
             {
                 .invalid = true
@@ -547,17 +547,17 @@ impl FastWriter
     }
 
     // Writes a tuple field through the generic `Value` writer, which decides its exact node shape.
-    private mtd writeValueNode(field: const *FastField, source: const [*]u8, depth: u64)
+    private mtd writeValueNode(field: *const FastField, source: [*] const u8, depth: u64)
     {
         var value: Value
-        catch Serialization.TagBin2.encodeTypedValueInto(&value, source, field.element, depth + 1)
+        catch Serialization.TagBin2.encodeTypedValueInto(ref value, source, field.element, depth + 1)
         {
             .invalid  = true
             .fallback = true
             return
         }
 
-        let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&value, &.nodes, depth)
+        let raw = Serialization.TagBin2.encodeValueBytesWithBudget(ref value, ref .nodes, depth)
         if raw.isEmpty()
         {
             .invalid = true
@@ -578,14 +578,14 @@ impl FastWriter
     }
 
     // Writes the count and the fields of one record body, merging in the retained unknown fields.
-    private mtd writeFields(record: const *FastRecord, data: const [*]u8, depth: u64)
+    private mtd writeFields(record: *const FastRecord, data: [*] const u8, depth: u64)
     {
         var order:   Array!{u64}
         var next     = 0_u64
-        var sidecar: const *Array!{Serialization.UnknownField}?
+        var sidecar: maybe *const Array!{Serialization.UnknownField}
         if record.hasSidecar
         {
-            let list = cast(const *Array!{Serialization.UnknownField}, data + record.sidecarOffset)
+            let list = cast(*const Array!{Serialization.UnknownField}, data + record.sidecarOffset)
             sidecar = list
             for entry, index in list.toSlice()
             {
@@ -623,7 +623,7 @@ impl FastWriter
 
         .room(32)
         .bytes.count += fastPutVarint(.cursor(), record.fields.count + order.count)
-        for &field in record.fields
+        for ref field in record.fields
         {
             if .invalid
             {
@@ -632,7 +632,7 @@ impl FastWriter
 
             if sidecar
             {
-                .emitUnknownBefore(sidecar, &order, &next, field.id, depth)
+                .emitUnknownBefore(sidecar, ref order, ref next, field.id, depth)
             }
 
             let source = data + field.offset
@@ -646,19 +646,19 @@ impl FastWriter
                 .writeId(field)
                 var dst = .cursor()
                 dst[0] = 2
-                dst[1] = cast(const *bool, source)[] ? 2 : 1
+                dst[1] = deref cast(*const bool, source) ? 2 : 1
                 dst[2] = 0
                 .bytes.count += 3
                 .nodes       += 1
 
-            case .S8:  .writeSignedField(field, cast(const *s8, source)[])
-            case .S16: .writeSignedField(field, cast(const *s16, source)[])
-            case .S32: .writeSignedField(field, cast(const *s32, source)[])
-            case .S64: .writeSignedField(field, cast(const *s64, source)[])
-            case .U8:  .writeUnsignedField(field, cast(const *u8, source)[])
-            case .U16: .writeUnsignedField(field, cast(const *u16, source)[])
+            case .S8:  .writeSignedField(field, deref cast(*const s8, source))
+            case .S16: .writeSignedField(field, deref cast(*const s16, source))
+            case .S32: .writeSignedField(field, deref cast(*const s32, source))
+            case .S64: .writeSignedField(field, deref cast(*const s64, source))
+            case .U8:  .writeUnsignedField(field, deref cast(*const u8, source))
+            case .U16: .writeUnsignedField(field, deref cast(*const u16, source))
             case .U32:
-                let value = cast(const *u32, source)[]
+                let value = deref cast(*const u32, source)
                 if field.isRune and not Utf8.isValidRune(cast(rune, value))
                 {
                     .invalid = true
@@ -666,7 +666,7 @@ impl FastWriter
                 }
 
                 .writeUnsignedField(field, value)
-            case .U64: .writeUnsignedField(field, cast(const *u64, source)[])
+            case .U64: .writeUnsignedField(field, deref cast(*const u64, source))
 
             case .F32:
                 .room(16)
@@ -691,16 +691,16 @@ impl FastWriter
                 .nodes       += 1
 
             case .Text:
-                .writeText(field, cast(const *Core.String, source).toString())
+                .writeText(field, cast(*const Core.String, source).toString())
 
             case .BorrowedText:
                 if not field.nullable
                 {
-                    .writeText(field, cast(const *string, source)[])
+                    .writeText(field, deref cast(*const string, source))
                 }
                 else
                 {
-                    let text = cast(const *(string?), source)[]
+                    let text = deref cast(*const maybe string, source)
                     if text
                     {
                         .writeText(field, text)
@@ -721,18 +721,18 @@ impl FastWriter
 
             case .Bytes:
                 var count: u64
-                let buffer = fastArrayView(field, source, &count)
+                let buffer = fastArrayView(field, source, ref count)
                 .writeBytes(field, buffer, count)
 
             case .PackedS8, .PackedS16, .PackedS32, .PackedS64,
                  .PackedU8, .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
                 var count: u64
-                let buffer = fastArrayView(field, source, &count)
+                let buffer = fastArrayView(field, source, ref count)
                 .writePackedField(field, buffer, count)
 
             case .PackedBool, .PackedText:
                 var count: u64
-                let buffer = fastArrayView(field, source, &count)
+                let buffer = fastArrayView(field, source, ref count)
                 .writeBoolOrTextArray(field, buffer, count)
 
             case .Record:
@@ -744,7 +744,7 @@ impl FastWriter
 
             case .RecordArray:
                 var count: u64
-                let buffer = fastArrayView(field, source, &count)
+                let buffer = fastArrayView(field, source, ref count)
                 if count > Serialization.TagBin2.MaxItems
                 {
                     .invalid = true
@@ -783,12 +783,12 @@ impl FastWriter
 
         if sidecar and not .invalid
         {
-            .emitUnknownBefore(sidecar, &order, &next, Swag.U64.Max, depth)
+            .emitUnknownBefore(sidecar, ref order, ref next, Swag.U64.Max, depth)
         }
     }
 
     // Writes a nested record node: kind 11, length, type ID, version, field count, fields.
-    private mtd writeRecordNode(record: const *FastRecord, data: const [*]u8, slot: u64, depth: u64)
+    private mtd writeRecordNode(record: *const FastRecord, data: [*] const u8, slot: u64, depth: u64)
     {
         .nodes += 1
         if .nodes > Serialization.TagBin2.MaxNodes
@@ -815,7 +815,7 @@ impl FastWriter
     }
 
     // Encodes `data` as a complete document of the record described by `root`.
-    mtd encode(root: const *FastRecord, data: const [*]u8)->Array!{u8} fail
+    mtd encode(root: *const FastRecord, data: [*] const u8)->Array!{u8} fail
     {
         .hints.resize(root.hintCount + 1)
         for index in .hints.count
@@ -824,13 +824,13 @@ impl FastWriter
         }
 
         .bytes.add("SWAGTB2\0")
-        var header = ByteStream.openWrite(&.bytes)
+        var header = ByteStream.openWrite(ref .bytes)
         header.setPosition(.bytes.count)
         header.writeLittleEndian(2_u16)
         header.writeLittleEndian(0_u16)
         header.writeLittleEndian(0_u32)
         .bytes.add(root.typeId.bytes)
-        header = ByteStream.openWrite(&.bytes)
+        header = ByteStream.openWrite(ref .bytes)
         header.setPosition(.bytes.count)
         header.writeLittleEndian(root.version)
         header.writeLittleEndian(0_u64)
@@ -852,7 +852,7 @@ impl FastWriter
             fail SerializationError{"TagBin v2 document contains an unsupported or invalid value"}
         }
 
-        header = ByteStream.openWrite(&.bytes)
+        header = ByteStream.openWrite(ref .bytes)
         header.setPosition(36)
         header.writeLittleEndian(.bytes.count - Serialization.TagBin2.HeaderSize)
         header.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin2.HeaderSize to]))

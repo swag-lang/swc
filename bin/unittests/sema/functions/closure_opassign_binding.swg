@@ -4,12 +4,12 @@ alias OpAssignClosure = func||(s32)->s32
 
 struct CallbackList
 {
-    cb: OpAssignClosure?
+    cb: maybe OpAssignClosure
 }
 
 impl CallbackList
 {
-    mtd(op: Swag.Operator) opAssign(fn: OpAssignClosure)
+    mtd opAssign!{op: Swag.Operator}(fn: OpAssignClosure)
     {
         #assert(op == .AddAssign)
         .cb = fn
@@ -37,5 +37,5 @@ func semaTest001()
     var owner: CallbackOwner
     owner.bind()
 
-    #assert(#typeof(owner.callbacks.cb) == OpAssignClosure?)
+    #assert(#typeof(owner.callbacks.cb) == maybe OpAssignClosure)
 }

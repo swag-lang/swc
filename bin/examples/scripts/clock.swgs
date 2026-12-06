@@ -50,5 +50,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(466, 481, title: "Clock", hook: &onEvent)
+    try runExample(466, 481, title: "Clock", hook: ref onEvent)
 }

@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-func findFieldItem(prop: *Properties, name: string)->*PropertiesItem?
+func findFieldItem(prop: *Properties, name: string)->maybe *PropertiesItem
 {
     for it in prop.items
     {

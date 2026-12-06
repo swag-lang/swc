@@ -16,7 +16,7 @@ using Core, Gui, Pixel
 
     input.shortcut(.R, .None)
     journey.waitFor("native Shape shortcut", func|main|()->bool => main.editMode == .Shape)
-    input.drag(&main.editWnd.editView.wnd, journey.surfacePoint({25, 25}), journey.surfacePoint({110, 80}))
+    input.drag(ref main.editWnd.editView.wnd, journey.surfacePoint({25, 25}), journey.surfacePoint({110, 80}))
     journey.waitFor("native mark drawn", func|capture|()->bool => capture.forms.count == 1)
 
     input.shortcut(.A, .Control)

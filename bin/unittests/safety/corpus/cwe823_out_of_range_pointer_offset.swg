@@ -62,7 +62,7 @@ using Corpus
 func walkInsideBuffer()->s32
 {
     var values = [10, 20, 30]
-    var cursor = cast([*] s32, &values[0])
+    var cursor = cast([*] s32, ref values[0])
     cursor = cursor + 2
     return cursor[0]
 }
@@ -77,9 +77,9 @@ func walkInsideBuffer()->s32
 func elementAddressIsSingleObject()->s32
 {
     var values  = [10, 20, 30]
-    let pointer = &values[1]
+    let pointer = ref values[1]
     #assert(#typeof(pointer) == *s32)
-    return pointer[]
+    return deref pointer
 }
 
 #test

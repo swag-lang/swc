@@ -86,7 +86,7 @@ private impl SonySrfPad
     }
 }
 
-internal func readSonySrfKey(bytes: const [..] u8)->u32 fail
+internal func readSonySrfKey(bytes: [..] const u8)->u32 fail
 {
     const Control: u64 = 200_896
     const Header:  u64 = 164_600
@@ -96,8 +96,8 @@ internal func readSonySrfKey(bytes: const [..] u8)->u32 fail
     }
 
     let keyAt = Control + cast(u64, bytes[Control]) * 4
-    let seed  = Math.bigEndianToNative(cast(const [*] u32, bytes.buffer + keyAt)[0])
-    let input = cast(const [*] u32, bytes.buffer + Header)
+    let seed  = Math.bigEndianToNative(cast([*] const u32, bytes.buffer + keyAt)[0])
+    let input = cast([*] const u32, bytes.buffer + Header)
     var pad: SonySrfPad
     pad.reset(seed)
     var header: [10] u32
@@ -107,7 +107,7 @@ internal func readSonySrfKey(bytes: const [..] u8)->u32 fail
     }
 
     // The independently scrambled header records the strip's seed in little-endian order.
-    let key = cast(const [*] u32, cast(const [*] u8, header.buffer) + 22)[0]
+    let key = cast([*] const u32, cast([*] const u8, header.buffer) + 22)[0]
     return Math.littleEndianToNative(key)
 }
 
@@ -129,11 +129,11 @@ private func unswapSonySrfWords(value: u32)->u32 fail
     return words
 }
 
-internal func unpackSonySrfWords(bytes: const [..] u8, seed: u32, target: [*] u16) fail
+internal func unpackSonySrfWords(bytes: [..] const u8, seed: u32, target: [*] u16) fail
 {
     using Math.Simd
     let count = bytes.count / 4
-    let input = cast(const [*] u32, bytes.buffer)
+    let input = cast([*] const u32, bytes.buffer)
     let out   = cast([*] u32, target)
     var pad: SonySrfPad
     pad.reset(seed)
@@ -174,11 +174,11 @@ internal func unpackSonySrfWords(bytes: const [..] u8, seed: u32, target: [*] u1
     }
 }
 
-internal func descrambleSonyMetadata(bytes: const [..] u8, seed: u32)->Array!{u8}
+internal func descrambleSonyMetadata(bytes: [..] const u8, seed: u32)->Array!{u8}
 {
     var result: #returntype
     result.resize(bytes.count)
-    let input  = cast(const [*] u32, bytes.buffer)
+    let input  = cast([*] const u32, bytes.buffer)
     let target = cast([*] u32, result.storage())
     let words  = bytes.count / 4
     var pad: SonySrfPad

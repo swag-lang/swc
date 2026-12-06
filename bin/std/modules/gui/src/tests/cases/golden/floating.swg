@@ -9,9 +9,9 @@ using Swag, Core, Pixel
 {
     let light = false
     var host: Testing.HeadlessHost
-    floatingHost(&host, 560, 360, light)
+    floatingHost(ref host, 560, 360, light)
 
-    with let dock = ToolDock.create(&host.root)
+    with let dock = ToolDock.create(ref host.root)
     {
         discard .addTool(host.theme.icon(.Edit, 18), toolTip: "Select")
         .setActiveTool(.addTool(host.theme.icon(.Plus, 18), toolTip: "Rectangle"))
@@ -19,7 +19,7 @@ using Swag, Core, Pixel
         discard .addTool(host.theme.icon(.Picker, 18), toolTip: "Pick")
     }
 
-    with let bar = MiniBar.create(&host.root)
+    with let bar = MiniBar.create(ref host.root)
     {
         discard .addButton(host.theme.icon(.Copy, 16), toolTip: "Copy")
         discard .addButton(host.theme.icon(.Duplicate, 16), toolTip: "Duplicate")
@@ -28,7 +28,7 @@ using Swag, Core, Pixel
         discard .addButton(host.theme.icon(.More, 16), toolTip: "Properties")
     }
 
-    with let hint = HintLine.create(&host.root)
+    with let hint = HintLine.create(ref host.root)
     {
         .setReading("880 × 550 · 100 %")
         .addHint(strings().key_Space, "capture, open, library")
@@ -38,7 +38,7 @@ using Swag, Core, Pixel
     bar.showNear({240, 190, 120, 50})
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, light ? "floating.tools.paper" : "floating.tools.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "floating.tools.paper" : "floating.tools.ink")
 }
 
 // The information sheet, open over the work, in Papier.
@@ -47,9 +47,9 @@ using Swag, Core, Pixel
 {
     let light = true
     var host: Testing.HeadlessHost
-    floatingHost(&host, 560, 400, light)
+    floatingHost(ref host, 560, 400, light)
 
-    with let sheet = InfoSheet.create(&host.root)
+    with let sheet = InfoSheet.create(ref host.root)
     {
         .setTitle("viewerchrome.swg")
         .setIdentity("swagscope / src · 24.1 KB")
@@ -64,7 +64,7 @@ using Swag, Core, Pixel
     }
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, light ? "floating.sheet.paper" : "floating.sheet.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "floating.sheet.paper" : "floating.sheet.ink")
 }
 
 // The technical page keeps its own quiet hierarchy beside the page arrow, in Encre.
@@ -72,8 +72,8 @@ using Swag, Core, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 560, 400, false)
-    let sheet = InfoSheet.create(&host.root)
+    floatingHost(ref host, 560, 400, false)
+    let sheet = InfoSheet.create(ref host.root)
     sheet.setTitle("Northbound.mp4")
     sheet.setIdentity("Films / Northbound")
     sheet.beginPage("Media")
@@ -90,7 +90,7 @@ using Swag, Core, Pixel
     sheet.selectPage(1)
     sheet.open()
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "floating.sheet.technical.ink")
+    Pixel.Testing.assertImageGolden(ref image, "floating.sheet.technical.ink")
 }
 
 // The inspector, unfolded and folded, in Encre.
@@ -99,29 +99,29 @@ using Swag, Core, Pixel
 {
     let light = false
     var host: Testing.HeadlessHost
-    floatingHost(&host, 560, 400, light)
+    floatingHost(ref host, 560, 400, light)
 
-    let inspector = Inspector.create(&host.root)
+    let inspector = Inspector.create(ref host.root)
     inspector.setTitle("Arrow", "1 object")
     discard inspector.addAction("Delete")
     inspector.addSection("Stroke")
-    with let thickness = Slider.create(&host.root, {})
+    with let thickness = Slider.create(ref host.root, {})
     {
         .setValue(0.3)
     }
 
     inspector.addRow("Thickness", thickness)
-    inspector.addRow("Dashes", Stepper.create(&host.root, {}))
+    inspector.addRow("Dashes", Stepper.create(ref host.root, {}))
     inspector.addSection("Effects")
-    inspector.addRow("Shadow", ToggleButton.create(&host.root, {}), fill: false)
+    inspector.addRow("Shadow", ToggleButton.create(ref host.root, {}), fill: false)
     host.root.applyLayout()
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, light ? "floating.inspector.paper" : "floating.inspector.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "floating.inspector.paper" : "floating.inspector.ink")
 
     inspector.setFolded(true)
     var folded = host.render()
-    Pixel.Testing.assertImageGolden(&folded, light ? "floating.inspector.folded.paper" : "floating.inspector.folded.ink")
+    Pixel.Testing.assertImageGolden(ref folded, light ? "floating.inspector.folded.paper" : "floating.inspector.folded.ink")
 }
 
 // A toast stands centred above the foot of its parent, stays while the pointer is over it, leaves
@@ -131,19 +131,19 @@ using Swag, Core, Pixel
 {
     let light = true
     var host: Testing.HeadlessHost
-    floatingHost(&host, 900, 400, light)
+    floatingHost(ref host, 900, 400, light)
     let metrics = host.theme.metrics
 
-    let toast  = Toast.create(&host.root)
+    let toast  = Toast.create(ref host.root)
     var undone = 0
-    toast.sigAction += func|&undone|(_) { undone += 1 }
+    toast.sigAction += func|ref undone|(_) { undone += 1 }
     toast.show("Removed from the history", "design.silence.md", .Done, "Undo")
     Swag.require(toast.isLocallyVisible())
     Swag.require(Math.abs(toast.position.horzCenter() - 450) <= 1)
     Swag.require(toast.position.bottom() == 400 - metrics.toast_Bottom and toast.position.height == metrics.toast_Height)
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, light ? "toast.paper" : "toast.ink")
+    Pixel.Testing.assertImageGolden(ref image, light ? "toast.paper" : "toast.ink")
 
     // The timer takes it away; the action is answered once and takes it away too.
     host.fireTimers()

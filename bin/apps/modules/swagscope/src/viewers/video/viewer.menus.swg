@@ -48,7 +48,7 @@ impl Panel
             return
         }
 
-        .subtitleLoad.start(fileName, &LoadedSubtitle.load, me)
+        .subtitleLoad.start(fileName, ref LoadedSubtitle.load, me)
     }
 
     mtd finishSubtitleLoad()
@@ -59,7 +59,7 @@ impl Panel
         }
 
         var loaded: LoadedSubtitle
-        let failure = .subtitleLoad.finish(&loaded)
+        let failure = .subtitleLoad.finish(ref loaded)
         if not failure.isEmpty()
         {
             if not .subtitleToast
@@ -189,7 +189,7 @@ impl Panel
 
         .transportInset = inset
         let overlay  = .subtitleOverlay
-        let animator = &.app().animator
+        let animator = ref .app().animator
         if .subtitleSource == .Off
         {
             animator.cancel(.subtitleInsetMotion)
@@ -298,7 +298,7 @@ impl Panel
         .refreshControls()
     }
 
-    mtd const subtitleTrack()->const *Subtitle.Track?
+    mtd const subtitleTrack()->maybe *const Subtitle.Track
     {
         switch #complete .subtitleSource
         {
@@ -339,7 +339,7 @@ impl Panel
 
         var text: String
         .subtitleLastSeconds = seconds
-        .subtitleNextChange  = subtitlePresentationAt(track, seconds, &text)
+        .subtitleNextChange  = subtitlePresentationAt(track, seconds, ref text)
         .subtitleOverlay.setSubtitle(text)
     }
 
@@ -352,14 +352,14 @@ impl Panel
     }
 
     // Opens playback options above their button: play mode and speed.
-    mtd showOptions(anchor: *IconButton? = null)
+    mtd showOptions(anchor: maybe *IconButton = null)
     {
         .pointerMoved()
         .showChoices(anchor orelse .optionsButton, func|view = me|(page) { view.describeOptions(page) })
     }
 
     // Opens the sound and subtitle choices above their button.
-    mtd showTracks(anchor: *IconButton? = null)
+    mtd showTracks(anchor: maybe *IconButton = null)
     {
         .pointerMoved()
         .showChoices(anchor orelse .tracksButton, func|view = me|(page) { view.describeTracks(page) })
@@ -413,7 +413,7 @@ impl Panel
                            index == .audioTrackIndex,
                            func|view = me, index|()
                            {
-                               catch view.selectAudioTrack(index) { view.services.failed(view, Viewer.failureText(Swag.err)) }
+                               catch view.selectAudioTrack(index) as e { view.services.failed(view, Viewer.failureText(e)) }
                            },
                            detail: audioDetailsText(sound),
                            note: audioTrackLanguage(sound))
@@ -486,7 +486,7 @@ impl Panel
     mtd describeSubtitleAppearance(page: *OptionSheet.Page)
     {
         let strings = texts()
-        let style   = &g_SubtitleSettings
+        let style   = ref g_SubtitleSettings
         page.addLink(strings.ui_SubtitleFont,
                      subtitleFontText(style.font),
                      func|view = me|(fonts)

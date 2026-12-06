@@ -9,14 +9,14 @@ using Swag, Core, Ogl
 {
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 32, 24)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var target = gpu.createRenderTarget(32, 24)
-    defer gpu.deleteRenderTarget(&target)
+    defer gpu.deleteRenderTarget(ref target)
 
     var transparent = Image.create(1, 1, .BGRA8)
     transparent.pixels[0] = 0
@@ -24,11 +24,11 @@ using Swag, Core, Ogl
     transparent.pixels[2] = 0
     transparent.pixels[3] = 0
     var texture = gpu.addImage(transparent)
-    defer gpu.removeTexture(&texture)
+    defer gpu.removeTexture(ref texture)
 
     var painter = Painter.create(gpu)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setBlendingMode(.Copy)
     painter.clear(Argb.Blue)
     painter.setBlendingMode(.Alpha)
@@ -83,8 +83,8 @@ using Swag, Core, Ogl
     Swag.require(drawIndex == totalDrawBatches,
                  "draw batch count changed while preparing the reference render")
 
-    expect gpu.draw(&painter)
-    let reference = gpu.readRenderTarget(&target, 0, 0, 32, 24)
+    expect gpu.draw(ref painter)
+    let reference = gpu.readRenderTarget(ref target, 0, 0, 32, 24)
 
     drawIndex = 0
     for commandIndex in painter.commandBuffer.count
@@ -97,8 +97,8 @@ using Swag, Core, Ogl
         }
     }
 
-    expect gpu.draw(&painter)
-    let optimized = gpu.readRenderTarget(&target, 0, 0, 32, 24)
+    expect gpu.draw(ref painter)
+    let optimized = gpu.readRenderTarget(ref target, 0, 0, 32, 24)
     Swag.require(optimized.pixels.count == reference.pixels.count, "the render target readback size changed")
     for index in reference.pixels.count
     {

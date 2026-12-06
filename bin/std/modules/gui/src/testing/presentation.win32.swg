@@ -31,7 +31,7 @@ func verifyNativePresentation(surface: *Surface)->bool fail
 
     surface.app.renderer.setCurrentContext(surface.renderingContext())
     let tinted   = surface.hasDisabledTint() or surface.opacity < 1
-    let target   = tinted ? &surface.presentationTarget : &surface.rt
+    let target   = tinted ? ref surface.presentationTarget : ref surface.rt
     let width    = surface.rc.width
     let height   = surface.rc.height
     let expected = surface.app.renderer.readRenderTarget(target, 0, 0, width, height)
@@ -40,7 +40,7 @@ func verifyNativePresentation(surface: *Surface)->bool fail
         fail Errors.InvalidFormatError{Errors.mkString("cannot read the GPU target for presentation verification")}
     }
 
-    let pixels    = cast(const [*] u8, unwrap surface.presentationPixels)
+    let pixels    = cast([*] const u8, unwrap surface.presentationPixels)
     let stride    = cast(u64, surface.presentationWidth) * 4
     let rowBytes  = cast(u64, width) * 4
     let firstRow  = cast(u64, surface.presentationHeight - height)

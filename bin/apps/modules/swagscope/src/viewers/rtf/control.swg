@@ -15,7 +15,7 @@ struct Control
 
 impl Control
 {
-    func parse(source: const [..] u8, start: u64)->Control fail
+    func parse(source: [..] const u8, start: u64)->Control fail
     {
         var result: #returntype
         var at = start + 1

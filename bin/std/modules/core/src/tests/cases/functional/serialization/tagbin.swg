@@ -49,14 +49,14 @@ impl Swag.IAllocator for TagBinArrayReallocProbe
 {
     mtd impl alloc(request: *Swag.AllocatorRequest)
     {
-        request.address = &.storage[0]
+        request.address = ref .storage[0]
     }
 
     mtd impl realloc(request: *Swag.AllocatorRequest)
     {
         .oldSize        = request.oldSize
         .newSize        = request.size
-        request.address = .rejectGrowth ? null : &.storage[0]
+        request.address = .rejectGrowth ? null : ref .storage[0]
     }
 
     mtd impl free(_: *Swag.AllocatorRequest) {}
@@ -231,9 +231,9 @@ struct TagBinConversionTarget
 
 struct TagBinTypeInfoPayload
 {
-    primitive:   typeinfo?
-    staticArray: typeinfo?
-    payload:     typeinfo?
+    primitive:   maybe typeinfo
+    staticArray: maybe typeinfo
+    payload:     maybe typeinfo
 }
 
 enum TagBinModeU8: u8
@@ -291,11 +291,11 @@ struct TagBinInterruptedField
 impl Serialization.ISerialize for TagBinInterruptedField
 {
     mtd impl write(_: Serialization.IEncoder)->bool fail => false
-    mtd impl writeElement(_: TypeValue, _: const *void?, _: Serialization.IEncoder)->bool fail => false
+    mtd impl writeElement(_: TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
     mtd impl read(_: Serialization.IDecoder)->bool fail  => false
-    mtd impl postRead(_: *void?, _: Serialization.IDecoder) fail {}
+    mtd impl postRead(_: maybe *void, _: Serialization.IDecoder) fail {}
 
-    mtd impl readElement(field: TypeValue, _: *void?, decoder: Serialization.IDecoder)->bool fail
+    mtd impl readElement(field: TypeValue, _: maybe *void, decoder: Serialization.IDecoder)->bool fail
     {
         if field.name == "value" and (try decoder.beginField(field))
         {
@@ -381,22 +381,22 @@ public impl Serialization.ISerialize for TagBinFailingInterfaceProbe
 
     mtd impl write(_: Serialization.IEncoder)->bool fail => false
 
-    mtd impl readElement(_: TypeValue, _: *void?, _: Serialization.IDecoder)->bool fail => false
+    mtd impl readElement(_: TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool fail => false
 
-    mtd impl writeElement(_: TypeValue, _: const *void?, _: Serialization.IEncoder)->bool fail => false
+    mtd impl writeElement(_: TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
 
-    mtd impl postRead(_: *void?, _: Serialization.IDecoder) fail {}
+    mtd impl postRead(_: maybe *void, _: Serialization.IDecoder) fail {}
 }
 
 struct TagBinFailingInterfacePayload
 {
-    value: ITagBinFailingScore?
+    value: maybe ITagBinFailingScore
 }
 
 struct TagBinLaterFailurePayload
 {
-    earlier: ITagBinFailingScore?
-    failing: ITagBinFailingScore?
+    earlier: maybe ITagBinFailingScore
+    failing: maybe ITagBinFailingScore
 }
 
 public impl ITagBinScore for TagBinInterfaceProbe
@@ -407,7 +407,7 @@ public impl ITagBinScore for TagBinInterfaceProbe
 
 struct TagBinInterfacePayload
 {
-    score: ITagBinScore?
+    score: maybe ITagBinScore
     other: s32
 }
 
@@ -430,7 +430,7 @@ public impl Serialization.ISerialize for TagBinHookPayload
     mtd impl read(_: Serialization.IDecoder)->bool fail  => false
     mtd impl write(_: Serialization.IEncoder)->bool fail => false
 
-    mtd impl readElement(type: TypeValue, data: *void?, decoder: Serialization.IDecoder)->bool fail
+    mtd impl readElement(type: TypeValue, data: maybe *void, decoder: Serialization.IDecoder)->bool fail
     {
         if type.name == "customEnum"
         {
@@ -444,7 +444,7 @@ public impl Serialization.ISerialize for TagBinHookPayload
             let value = try decoder.readU8()
 
             // Exercise the post-hook validation path with a forged closed enum.
-            cast(*u8, unwrap data)[] = value == cast(u8, TagBinModeU8.Precise) ? 0xFF_u8 : value
+            deref cast(*u8, unwrap data) = value == cast(u8, TagBinModeU8.Precise) ? 0xFF_u8 : value
             return true
         }
 
@@ -457,7 +457,7 @@ public impl Serialization.ISerialize for TagBinHookPayload
 
             defer #nofail try decoder.endField(type)
 
-            cast(*s32, unwrap data)[] = try decoder.readS32() - 6
+            deref cast(*s32, unwrap data) = try decoder.readS32() - 6
             return true
         }
 
@@ -487,14 +487,14 @@ public impl Serialization.ISerialize for TagBinHookPayload
         return false
     }
 
-    mtd impl writeElement(type: TypeValue, data: const *void?, encoder: Serialization.IEncoder)->bool fail
+    mtd impl writeElement(type: TypeValue, data: maybe *const void, encoder: Serialization.IEncoder)->bool fail
     {
         if type.name == "remapped"
         {
             try encoder.beginField(type)
             defer #nofail try encoder.endField(type)
 
-            encoder.writeS32(cast(const *s32, unwrap data)[] + 10)
+            encoder.writeS32(deref cast(*const s32, unwrap data) + 10)
             return true
         }
 
@@ -503,7 +503,7 @@ public impl Serialization.ISerialize for TagBinHookPayload
             try encoder.beginField(type)
             defer #nofail try encoder.endField(type)
 
-            let values = cast(const *Array!{u8}, unwrap data)
+            let values = cast(*const Array!{u8}, unwrap data)
             try encoder.writeBufferU8(values.buffer, values.count)
             return true
         }
@@ -511,7 +511,7 @@ public impl Serialization.ISerialize for TagBinHookPayload
         return false
     }
 
-    mtd impl postRead(data: *void?, _: Serialization.IDecoder) fail
+    mtd impl postRead(data: maybe *void, _: Serialization.IDecoder) fail
     {
         let value = cast(*TagBinHookPayload, unwrap data)
         value.postReadSeen = true
@@ -538,11 +538,11 @@ public impl Serialization.ISerialize for TagBinVersionProbe
     mtd impl read(_: Serialization.IDecoder)->bool fail  => false
     mtd impl write(_: Serialization.IEncoder)->bool fail => false
 
-    mtd impl readElement(_: TypeValue, _: *void?, _: Serialization.IDecoder)->bool fail => false
+    mtd impl readElement(_: TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool fail => false
 
-    mtd impl writeElement(_: TypeValue, _: const *void?, _: Serialization.IEncoder)->bool fail => false
+    mtd impl writeElement(_: TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
 
-    mtd impl postRead(data: *void?, decoder: Serialization.IDecoder) fail
+    mtd impl postRead(data: maybe *void, decoder: Serialization.IDecoder) fail
     {
         let value = cast(*TagBinVersionProbe, unwrap data)
         value.seenVersion = decoder.version()
@@ -571,21 +571,21 @@ func makeTagBinPayload()->TagBinPayload
     return result
 }
 
-func(T) encodeTagBin(value: T)->String
+func encodeTagBin!{T}(value: T)->String
 {
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
 
-    expect encoder.writeAll(&buffer, value)
+    expect encoder.writeAll(ref buffer, value)
     return buffer.toString()
 }
 
-func(T) encodeCompressedTagBin(value: T)->String
+func encodeCompressedTagBin!{T}(value: T)->String
 {
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     encoder.serializer.compressStream = true
-    expect encoder.writeAll(&buffer, value)
+    expect encoder.writeAll(ref buffer, value)
     return buffer.toString()
 }
 
@@ -608,17 +608,17 @@ func insertTagBinBodyByteBeforeShapeDir(bytes: String)->Array!{u8}
     result.add(0xEE_u8)
     result.add(data[insertAt until data.count])
 
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(shapeOffsetSeek)
     writer.writeNative(shapeDirOffset + 1)
     return result
 }
 
-func requireTagBinRejected(input: const [..] u8)
+func requireTagBinRejected(input: [..] const u8)
 {
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errorOutcome: Swag.Error
-    discard catch decoder.readAll!{TagBinPayload}(input) as errorOutcome
+    discard catch decoder.readAll!{TagBinPayload}(input) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.SerializationError)
 }
 
@@ -636,7 +636,7 @@ struct TagBinV1Field
 
 // Walks the version 1 header, the root section header, its fat and the shape
 // directory to locate one field of the root struct.
-func findTagBinV1Field(bytes: const [..] u8, fieldName: string)->TagBinV1Field
+func findTagBinV1Field(bytes: [..] const u8, fieldName: string)->TagBinV1Field
 {
     var result: #returntype
     var stream = ByteStream.openRead(bytes)
@@ -704,7 +704,7 @@ func corruptTagBinShapeFlags(bytes: String, fieldName: string, flags: u8)->Array
     result.add(bytes.toSlice())
 
     let field  = findTagBinV1Field(result.toSlice(), fieldName)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(field.shapeFlagsSeek)
     writer.writeNative(flags)
     return result
@@ -721,7 +721,7 @@ func corruptTagBinHeaderFlags(bytes: String, flags: u32)->Array!{u8}
     reader.advance(schemaLength)
     let flagsSeek = reader.position()
 
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(flagsSeek)
     writer.writeNative(flags)
     return result
@@ -733,7 +733,7 @@ func corruptTagBinFieldType(bytes: String, fieldName: string, typeCrc: u32)->Arr
     result.add(bytes.toSlice())
 
     let field  = findTagBinV1Field(result.toSlice(), fieldName)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(field.shapeTypeSeek)
     writer.writeNative(typeCrc)
     return result
@@ -751,9 +751,9 @@ func corruptTagBinInterfaceObjectKey(bytes: String, fieldName, replacement: stri
     let keyLength = expect reader.readVarint()
     Swag.require(keyLength == replacement.count)
 
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(reader.position())
-    writer.writeBytes(cast(const [..] u8, replacement))
+    writer.writeBytes(cast([..] const u8, replacement))
     return result
 }
 
@@ -764,7 +764,7 @@ func corruptTagBinRawLen(bytes: String, fieldName: string, newLen: u64)->Array!{
     result.add(bytes.toSlice())
 
     let field  = findTagBinV1Field(result.toSlice(), fieldName)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(field.seek + #sizeof(u32))
     writer.writeNative(newLen)
     return result
@@ -788,7 +788,7 @@ func corruptTagBinRootFatSeek(bytes: String, fatSeek: u64)->Array!{u8}
     discard expect stream.readNative!{u32}()     // Shape id.
     let fatSeekPosition = stream.position()
 
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(fatSeekPosition)
     writer.writeNative(fatSeek)
     return result
@@ -800,7 +800,7 @@ func corruptTagBinFieldOffset(bytes: String, fieldName: string, offset: u32)->Ar
     result.add(bytes.toSlice())
 
     let field  = findTagBinV1Field(result.toSlice(), fieldName)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(field.fatEntrySeek)
     writer.writeNative(offset)
     return result
@@ -824,7 +824,7 @@ func corruptTagBinBoolean(bytes: String, fieldName: string)->Array!{u8}
         valueSeek = reader.position()
     }
 
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(valueSeek)
     writer.writeNative(2_u8)
     return result
@@ -878,7 +878,7 @@ func corruptTagBinAdHocFlags(bytes: String, fieldName: string, flags: u8)->Array
     discard expect reader.readNative!{u32}()
     let flagsSeek = reader.position()
 
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(flagsSeek)
     writer.writeNative(flags)
     return result
@@ -902,7 +902,7 @@ func assertCompressedBlob(values: Array!{u8})->bool
     return true
 }
 
-func releaseTagBinInterface(value: *(ITagBinScore?))
+func releaseTagBinInterface(value: *maybe ITagBinScore)
 {
     let runtime = cast(*Swag.Interface, value)
     if runtime.obj
@@ -947,7 +947,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var fieldWiseDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var errfwOutcome:     Swag.Error
-    catch CoreTests.readAndDelete!{TagBinFieldWisePoint, Serialization.Read.TagBin}(&fieldWiseDecoder, rawBytes.toSlice()) as errfwOutcome
+    catch CoreTests.readAndDelete!{TagBinFieldWisePoint, Serialization.Read.TagBin}(ref fieldWiseDecoder, rawBytes.toSlice()) into errfwOutcome
     let errfw = errfwOutcome.value()
     Swag.require(errfw != null)
 }
@@ -960,7 +960,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, payload)
+    expect encoder.writeAll(ref buffer, payload)
     let bytes     = buffer.toString()
     let byteSlice = bytes.toSlice()
 
@@ -1006,7 +1006,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     for 2
     {
-        expect encoder.writeAll(&output, payload)
+        expect encoder.writeAll(ref output, payload)
     }
 
     let bytes = output.moveToArray()
@@ -1065,13 +1065,13 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
         fixed:  [2] PaddedRow
     }
 
-    func writePaddedRow(encoder: *Serialization.Encoder!{Serialization.Write.TagBin}, row: const *PaddedRow)
+    func writePaddedRow(encoder: *Serialization.Encoder!{Serialization.Write.TagBin}, row: *const PaddedRow)
     {
-        let rowType = assume cast(const *TypeInfoStruct, PaddedRow)
+        let rowType = assume cast(*const TypeInfoStruct, PaddedRow)
         Swag.require(not (expect encoder.serializer.beginStruct(rowType, null)))
-        for &member in rowType.fields
+        for ref member in rowType.fields
         {
-            expect encoder.writeTypeValue(member, cast(const [*] u8, row) + member.offset)
+            expect encoder.writeTypeValue(member, cast([*] const u8, row) + member.offset)
         }
 
         encoder.serializer.endStruct()
@@ -1089,23 +1089,23 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     // Omit the bulk data pointer so the reference writes each field through the same shape.
     var reference: ConcatBuffer
     var encoder:   Serialization.Encoder!{Serialization.Write.TagBin}
-    let rootType = assume cast(const *TypeInfoStruct, PaddedRows)
-    expect encoder.start(&reference, rootType)
+    let rootType = assume cast(*const TypeInfoStruct, PaddedRows)
+    expect encoder.start(ref reference, rootType)
     Swag.require(not (expect encoder.serializer.beginStruct(rootType, null)))
 
     let single = rootType.fields[0]
     expect encoder.serializer.beginElement(single)
-    writePaddedRow(&encoder, &payload.single)
+    writePaddedRow(ref encoder, ref payload.single)
     encoder.serializer.endElement(single)
-    for &field, index in rootType.fields[1 to]
+    for ref field, index in rootType.fields[1 to]
     {
         let rows         = index ? payload.fixed[until payload.fixed.count] : payload.values.toSlice()
         let sequenceType = index ? #typeof(PaddedRow) : #typeof(payload.values)
         expect encoder.serializer.beginElement(field)
         Swag.require(not encoder.serializer.beginSequence(sequenceType, null, rows.count))
-        for &row in rows
+        for ref row in rows
         {
-            writePaddedRow(&encoder, row)
+            writePaddedRow(ref encoder, row)
         }
 
         encoder.serializer.endSequence()
@@ -1122,9 +1122,9 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     Swag.require(decoded.single.tag == 17 and decoded.single.wide == 99)
     Swag.require(decoded.single.narrow == -19 and decoded.single.weight == 0.5)
     Swag.require(decoded.values.count == payload.values.count)
-    for &expected, index in payload.fixed
+    for ref expected, index in payload.fixed
     {
-        for &actual in [decoded.fixed[index], decoded.values[payload.fixed.count - 1 - index]]
+        for ref actual in [decoded.fixed[index], decoded.values[payload.fixed.count - 1 - index]]
         {
             Swag.require(actual.tag == expected.tag and actual.wide == expected.wide)
             Swag.require(actual.narrow == expected.narrow and actual.weight == expected.weight)
@@ -1162,7 +1162,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
         let decoded = expect decoder.readAll!{TagBinNumberRows}(bytes.toSlice())
         defer Memory.delete(decoded)
         Swag.require(decoded.values.count == 66 and decoded.tail == 97)
-        for &row, index in decoded.values
+        for ref row, index in decoded.values
         {
             let expected = index % 2 ? second : first
             Swag.require(row.signed == expected.signed and row.unsigned == expected.unsigned)
@@ -1198,13 +1198,13 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     let secondVersion = stream.position() + RowBytes + #sizeof(u32)
     var updated: Array!{u8}
     updated.add(bytes.toSlice())
-    var patch = ByteStream.openWrite(&updated)
+    var patch = ByteStream.openWrite(ref updated)
     patch.setPosition(secondVersion)
     patch.writeNative(2_u32)
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinNumberRows, Serialization.Read.TagBin}(&decoder, updated.toSlice()) as outcome
+    catch CoreTests.readAndDelete!{TagBinNumberRows, Serialization.Read.TagBin}(ref decoder, updated.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidVersion)
 
     decoder.serializer.options.tryForward = true
@@ -1230,7 +1230,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     expect decoder.start(bytes.toSlice())
-    expect decoder.readTypedContent(&target, TagBinOwnedNumbers)
+    expect decoder.readTypedContent(ref target, TagBinOwnedNumbers)
     expect decoder.end()
     Swag.require(g_TagBinNumericDrops == previousDrops + 1)
     Swag.require(target.values.count == 2)
@@ -1246,7 +1246,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
     var errOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinSchemaB, Serialization.Read.TagBin}(&decoder, bytes.toSlice()) as errOutcome
+    catch CoreTests.readAndDelete!{TagBinSchemaB, Serialization.Read.TagBin}(ref decoder, bytes.toSlice()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "document schema"))
@@ -1270,7 +1270,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var error:   Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as error
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into error
     Swag.require(error.value() != null)
 
     decoder.flags |= .IgnoreStructFieldError
@@ -1299,7 +1299,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     encoder.serializer.compressionLevel = .NoCompression
-    expect encoder.writeAll(&output, payload)
+    expect encoder.writeAll(ref output, payload)
 
     let bytes = output.moveToArray()
     let sizes = readTagBinCompressedSizes(bytes.toSlice(), "pair")
@@ -1340,7 +1340,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
             }
 
             var error: Swag.Error
-            catch CoreTests.readAndDelete!{TagBinFieldBounds, Serialization.Read.TagBin}(&decoder, damaged.toSlice()) as error
+            catch CoreTests.readAndDelete!{TagBinFieldBounds, Serialization.Read.TagBin}(ref decoder, damaged.toSlice()) into error
             Swag.require(error.value() != null)
 
             decoder.flags |= .IgnoreStructFieldError
@@ -1365,7 +1365,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     let bytes = encodeTagBin(Stored{value: 41, tail: 83})
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var failure: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinInterruptedField, Serialization.Read.TagBin}(&decoder, bytes.toSlice()) as failure
+    catch CoreTests.readAndDelete!{TagBinInterruptedField, Serialization.Read.TagBin}(ref decoder, bytes.toSlice()) into failure
     Swag.require(failure.value() is Errors.SerializationError)
     Swag.require(decoder.serializer.diag.corruptPayloads == 1)
 
@@ -1380,7 +1380,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 {
     struct WithSkippedPointer
     {
-        pointer: *u32?
+        pointer: maybe *u32
         marker:  u8
     }
 
@@ -1396,20 +1396,20 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 {
     struct Written
     {
-        leading:  *u32?
+        leading:  maybe *u32
         first:    u32
-        middle:   *u32?
+        middle:   maybe *u32
         second:   u32
-        trailing: *u32?
+        trailing: maybe *u32
     }
 
     struct Reordered
     {
         second:   u32
-        trailing: *u32?
-        middle:   *u32?
+        trailing: maybe *u32
+        middle:   maybe *u32
         first:    u32
-        leading:  *u32?
+        leading:  maybe *u32
     }
 
     let bytes    = encodeTagBin(Written{first: 41, second: 73})
@@ -1452,7 +1452,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var strictDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var errstOutcome:  Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&strictDecoder, patched.toSlice()) as errstOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref strictDecoder, patched.toSlice()) into errstOutcome
     let errst = errstOutcome.value()
     Swag.require(errst != null)
 
@@ -1603,7 +1603,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var strictDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var errsvOutcome:  Swag.Error
-    catch CoreTests.readAndDelete!{TagBinOlderPayload, Serialization.Read.TagBin}(&strictDecoder, bytes.toSlice()) as errsvOutcome
+    catch CoreTests.readAndDelete!{TagBinOlderPayload, Serialization.Read.TagBin}(ref strictDecoder, bytes.toSlice()) into errsvOutcome
     let errsv = errsvOutcome.value()
     Swag.require(errsv != null)
 
@@ -1653,7 +1653,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     let decoded = expect decoder.readAll!{TagBinInterfacePayload}(bytes.toSlice())
     defer
     {
-        releaseTagBinInterface(&decoded.score)
+        releaseTagBinInterface(ref decoded.score)
         Memory.delete(decoded)
     }
 
@@ -1676,7 +1676,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
     var errOutcome: Swag.Error
-    discard catch decoder.readAll!{TagBinFailingInterfacePayload}(bytes.toSlice()) as errOutcome
+    discard catch decoder.readAll!{TagBinFailingInterfacePayload}(bytes.toSlice()) into errOutcome
     let err = errOutcome.value()
 
     Swag.require(err != null)
@@ -1700,7 +1700,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
     var errOutcome: Swag.Error
-    discard catch decoder.readAll!{TagBinLaterFailurePayload}(bytes.toSlice()) as errOutcome
+    discard catch decoder.readAll!{TagBinLaterFailurePayload}(bytes.toSlice()) into errOutcome
     let err = errOutcome.value()
 
     Swag.require(err != null)
@@ -1721,7 +1721,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
     var errOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinInterfacePayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errOutcome
+    catch CoreTests.readAndDelete!{TagBinInterfacePayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "cannot resolve interface object key"))
@@ -1737,7 +1737,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
     defer Memory.delete(decoded)
     Swag.require(decoded.other == 19)
 
-    let runtime = cast(*Swag.Interface, &decoded.score)
+    let runtime = cast(*Swag.Interface, ref decoded.score)
     Swag.require(runtime.obj == null)
     Swag.require(runtime.itable == null)
 }
@@ -1753,7 +1753,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     Reflection.registerType(#typeof(TagBinHookPayload))
     Swag.require(Reflection.hasInterface(#typeof(TagBinHookPayload), Serialization.ISerialize))
-    let hookItf: Serialization.ISerialize = &payload
+    let hookItf: Serialization.ISerialize = ref payload
     Swag.require(hookItf != null)
 
     let bytes = encodeTagBin(payload)
@@ -1782,7 +1782,7 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
 
     var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
     var errOutcome: Swag.Error
-    discard catch decoder.readAll!{TagBinHookPayload}(bytes.toSlice()) as errOutcome
+    discard catch decoder.readAll!{TagBinHookPayload}(bytes.toSlice()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "not a member of the requested enum"))
@@ -1875,13 +1875,13 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
         discard expect reader.readVarint()
         let valuesSeek = reader.position()
 
-        var writer = ByteStream.openWrite(&patched)
+        var writer = ByteStream.openWrite(ref patched)
         writer.setPosition(valuesSeek + 1)
         writer.writeNative(0x7F_u8)
 
         var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
         var errorOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{TagBinEnumArrays, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errorOutcome
+        catch CoreTests.readAndDelete!{TagBinEnumArrays, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errorOutcome
         Swag.require(errorOutcome.value() != null)
     }
 }
@@ -1900,12 +1900,12 @@ func releaseTagBinInterface(value: *(ITagBinScore?))
         let patched = corruptTagBinBoolean(bytes, fieldName)
         var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
         var error:   Swag.Error
-        discard catch decoder.readAll!{TagBinBooleanPayload}(patched.toSlice()) as error
+        discard catch decoder.readAll!{TagBinBooleanPayload}(patched.toSlice()) into error
         Swag.require(error.value() is Errors.SerializationError)
     }
 }
 
-func locateTagBinRawSequence(input: const [..] u8, fieldName: string)->{start: u64, body: u64, length: u64}
+func locateTagBinRawSequence(input: [..] const u8, fieldName: string)->{start: u64, body: u64, length: u64}
 {
     let field  = findTagBinV1Field(input, fieldName)
     var stream = ByteStream.openRead(input)
@@ -1917,7 +1917,7 @@ func locateTagBinRawSequence(input: const [..] u8, fieldName: string)->{start: u
     return {start: field.seek, body: stream.position(), length: length}
 }
 
-func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: typeinfo, destination: *u8, originalCount, retainedBytes: u64, message: string)
+func rejectTagBinRawLoad(input: [..] const u8, fieldName: string, elementType: typeinfo, destination: *u8, originalCount, retainedBytes: u64, message: string)
 {
     let range = locateTagBinRawSequence(input, fieldName)
     Swag.require(retainedBytes <= range.length)
@@ -1926,7 +1926,7 @@ func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: t
     reader.stream.setPosition(range.start)
     var count = originalCount
     var outcome: Swag.Error
-    discard catch reader.beginSequence(elementType, destination, &count) as outcome
+    discard catch reader.beginSequence(elementType, destination, ref count) into outcome
     let error = outcome.value()
     Swag.require(error is Errors.SerializationError and Errors.message(error) == message)
     Swag.check(count == originalCount)
@@ -1938,7 +1938,7 @@ func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: t
 {
     const Initial: [3] bool = [false, true, true]
     const BooleanError      = "serialized boolean is not 0 or 1"
-    let before = cast(const [*] u8, Initial.buffer)
+    let before = cast([*] const u8, Initial.buffer)
     var source: TagBinBooleanPayload
     source.values.add([true, false])
     let invalid = corruptTagBinBoolean(encodeTagBin(source), "values")
@@ -1946,18 +1946,18 @@ func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: t
 
     // Compare storage, since a regression puts an invalid bool representation there.
     var fixed = Initial
-    rejectTagBinRawLoad(input, "values", #typeof(bool), cast(*u8, &fixed[0]), fixed.count, 2 * #sizeof(bool), BooleanError)
-    Swag.check(Memory.compare(cast(const [*] u8, fixed.buffer), before, #sizeof(Initial)) == 0)
+    rejectTagBinRawLoad(input, "values", #typeof(bool), cast(*u8, ref fixed[0]), fixed.count, 2 * #sizeof(bool), BooleanError)
+    Swag.check(Memory.compare(cast([*] const u8, fixed.buffer), before, #sizeof(Initial)) == 0)
 
     var short: [1] bool = [Initial[0]]
-    rejectTagBinRawLoad(input, "values", #typeof(bool), cast(*u8, &short[0]), short.count, #sizeof(short), BooleanError)
-    Swag.check(Memory.compare(cast(const [*] u8, short.buffer), before, #sizeof(short)) == 0)
+    rejectTagBinRawLoad(input, "values", #typeof(bool), cast(*u8, ref short[0]), short.count, #sizeof(short), BooleanError)
+    Swag.check(Memory.compare(cast([*] const u8, short.buffer), before, #sizeof(short)) == 0)
 
     var dynamic: Array!{bool}
     dynamic.add(Initial)
-    rejectTagBinRawLoad(input, "values", #typeof(dynamic), cast(*u8, &dynamic), dynamic.count, 2 * #sizeof(bool), BooleanError)
+    rejectTagBinRawLoad(input, "values", #typeof(dynamic), cast(*u8, ref dynamic), dynamic.count, 2 * #sizeof(bool), BooleanError)
     Swag.require(dynamic.count == Initial.count)
-    Swag.check(Memory.compare(cast(const [*] u8, dynamic.storage()), before, #sizeof(Initial)) == 0)
+    Swag.check(Memory.compare(cast([*] const u8, dynamic.storage()), before, #sizeof(Initial)) == 0)
 
     const InitialModes: [4] TagBinModeU8 = [.Precise, .Fast, .Off, .Precise]
     var enumSource: TagBinEnumArrays
@@ -1971,11 +1971,11 @@ func rejectTagBinRawLoad(input: const [..] u8, fieldName: string, elementType: t
     rejectTagBinRawLoad(invalidEnum.toSlice(),
                         "fixed",
                         #typeof(TagBinModeU8),
-                        cast(*u8, &modes[0]),
+                        cast(*u8, ref modes[0]),
                         modes.count,
                         enumRange.length,
                         "serialized value is not a member of the requested enum")
-    Swag.check(Memory.compare(cast(const [*] u8, modes.buffer), cast(const [*] u8, InitialModes.buffer), #sizeof(InitialModes)) == 0)
+    Swag.check(Memory.compare(cast([*] const u8, modes.buffer), cast([*] const u8, InitialModes.buffer), #sizeof(InitialModes)) == 0)
 }
 
 enum TagBinByteEnumRange: u8
@@ -2007,12 +2007,12 @@ enum TagBinByteEnumLargeSet: u8
     Last = 255
 }
 
-struct(E) TagBinByteEnumSequence
+struct TagBinByteEnumSequence!{E}
 {
     values: Array!{E}
 }
 
-func(E) checkTagBinByteEnumSequence(cases: const [..] E, invalid: u8)
+func checkTagBinByteEnumSequence!{E}(cases: [..] const E, invalid: u8)
 {
     for length in [31_u64, 32, 33, 65]
     {
@@ -2035,7 +2035,7 @@ func(E) checkTagBinByteEnumSequence(cases: const [..] E, invalid: u8)
             patched.add(input.toSlice())
             patched[range.body + invalidIndex] = invalid
             var error: Swag.Error
-            discard catch CoreTests.readAndDelete!{TagBinByteEnumSequence!{E}, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as error
+            discard catch CoreTests.readAndDelete!{TagBinByteEnumSequence!{E}, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into error
             Swag.require(error.value() is Errors.SerializationError)
             Swag.require(Errors.message(error.value()) == "serialized value is not a member of the requested enum")
         }
@@ -2066,7 +2066,7 @@ struct TagBinByteEnumRecord
     }
 
     var source: Payload
-    for &row, index in source.rows
+    for ref row, index in source.rows
     {
         row.stamp = index * 257
         row.mode  = index & 1 ? .Forward : .Last
@@ -2083,7 +2083,7 @@ struct TagBinByteEnumRecord
     invalid.add(input.toSlice())
     invalid[range.body + 32 * #sizeof(TagBinByteEnumRecord) + #offsetof(TagBinByteEnumRecord.mode)] = 127
     var error: Swag.Error
-    discard catch CoreTests.readAndDelete!{Payload, Serialization.Read.TagBin}(&decoder, invalid.toSlice()) as error
+    discard catch CoreTests.readAndDelete!{Payload, Serialization.Read.TagBin}(ref decoder, invalid.toSlice()) into error
     Swag.require(error.value() is Errors.SerializationError)
     Swag.require(Errors.message(error.value()) == "serialized value is not a member of the requested enum")
 }
@@ -2139,7 +2139,7 @@ struct TagBinFinalLabel
     var requested = 1_u64
     var target    = TagBinFinalLabel{91, .Done}
     var outcome: Swag.Error
-    discard catch direct.beginSequence(#typeof(TagBinFinalLabel), cast(*u8, &target), &requested) as outcome
+    discard catch direct.beginSequence(#typeof(TagBinFinalLabel), cast(*u8, ref target), ref requested) into outcome
     let error = outcome.value()
     Swag.require(error is Errors.SerializationError)
     Swag.require(Errors.message(error) == "raw array element has no self-contained byte layout")
@@ -2170,7 +2170,7 @@ struct TagBinRawNestedRecord
     }
 
     var source: Payload
-    for &record, index in source.records
+    for ref record, index in source.records
     {
         record.serial = cast(u32, 71 + index)
         record.marker = 0xDEAD_BEEF_F00D_9870_u64 + index
@@ -2193,9 +2193,9 @@ struct TagBinRawNestedRecord
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let decoded = expect decoder.readAll!{Payload}(encoded.toSlice())
     defer Memory.delete(decoded)
-    for &record, index in source.records
+    for ref record, index in source.records
     {
-        let actual = &decoded.records[index]
+        let actual = ref decoded.records[index]
         Swag.require(actual.serial == record.serial and actual.marker == record.marker)
         for row in record.fields.flags.count
         {
@@ -2220,7 +2220,7 @@ struct TagBinRawNestedRecord
     const Corruptions = [Corruption{BadFlag, 2, "serialized boolean is not 0 or 1"},
                          Corruption{BadMode, 0x7F, "serialized value is not a member of the requested enum"}]
     var destination = source.records
-    let storage     = Swag.makeSlice(cast(const [*] u8, destination.buffer), #sizeof(destination))
+    let storage     = Swag.makeSlice(cast([*] const u8, destination.buffer), #sizeof(destination))
     var snapshot: Array!{u8}
     snapshot.add(storage)
     for item in Corruptions
@@ -2231,7 +2231,7 @@ struct TagBinRawNestedRecord
         rejectTagBinRawLoad(invalid.toSlice(),
                             "records",
                             #typeof(TagBinRawNestedRecord),
-                            cast(*u8, &destination[0]),
+                            cast(*u8, ref destination[0]),
                             destination.count,
                             range.length,
                             item.message)
@@ -2264,7 +2264,7 @@ struct TagBinRawNestedRecord
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     encoder.serializer.compressStream = true
-    expect encoder.writeAll(&buffer, payload)
+    expect encoder.writeAll(ref buffer, payload)
     let bytes = buffer.toString()
 
     var stream = ByteStream.openRead(bytes.toSlice())
@@ -2307,7 +2307,7 @@ struct TagBinRawNestedRecord
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.SerializationError)
 }
 
@@ -2319,7 +2319,7 @@ struct TagBinRawNestedRecord
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.SerializationError)
 }
 
@@ -2330,7 +2330,7 @@ struct TagBinRawNestedRecord
     let bytes   = encodeTagBin(payload)
 
     var trailingInput: Array!{u8}
-    trailingInput.add(cast(const [..] u8, bytes))
+    trailingInput.add(cast([..] const u8, bytes))
     trailingInput.add(0xEE_u8)
     let bodyGap = insertTagBinBodyByteBeforeShapeDir(bytes)
 
@@ -2339,7 +2339,7 @@ struct TagBinRawNestedRecord
 
     let compressed = encodeCompressedTagBin(payload)
     var trailingCompressed: Array!{u8}
-    trailingCompressed.add(cast(const [..] u8, compressed))
+    trailingCompressed.add(cast([..] const u8, compressed))
     trailingCompressed.add(0xEE_u8)
     requireTagBinRejected(trailingCompressed.toSlice())
 }
@@ -2356,7 +2356,7 @@ struct TagBinRawNestedRecord
         let patched = corruptTagBinAdHocFlags(bytes, "direct", flags)
         var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
         var errorOutcome: Swag.Error
-        discard catch decoder.readAll!{TagBinHookPayload}(patched.toSlice()) as errorOutcome
+        discard catch decoder.readAll!{TagBinHookPayload}(patched.toSlice()) into errorOutcome
         Swag.require(errorOutcome.value() is Errors.SerializationError)
     }
 }
@@ -2368,13 +2368,13 @@ struct TagBinRawNestedRecord
     var patched: Array!{u8}
     patched.add(bytes.toSlice())
 
-    var writer = ByteStream.openWrite(&patched)
+    var writer = ByteStream.openWrite(ref patched)
     writer.setPosition(#sizeof(u32))
     writer.writeNative(0xFAFAFAFA_u32)
 
     var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
     var errOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "unsupported TagBin format version"))
@@ -2387,13 +2387,13 @@ struct TagBinRawNestedRecord
     var patched: Array!{u8}
     patched.add(bytes.toSlice())
 
-    var writer = ByteStream.openWrite(&patched)
+    var writer = ByteStream.openWrite(ref patched)
     writer.setPosition(0)
     writer.writeNative(0_u32)
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is Errors.SerializationError)
     Swag.require(Errors.message(error) == "invalid root signature")
@@ -2431,7 +2431,7 @@ struct TagBinRawNestedRecord
     var reader = ByteStream.openRead(bytes.toSlice())
     reader.setPosition(first.fatEntrySeek)
     let duplicateOffset = expect reader.readNative!{u32}()
-    var writer = ByteStream.openWrite(&patched)
+    var writer = ByteStream.openWrite(ref patched)
     writer.setPosition(second.fatEntrySeek)
     writer.writeNative(duplicateOffset)
 
@@ -2439,7 +2439,7 @@ struct TagBinRawNestedRecord
     decoder.serializer.ignoreElements.add("doesNotExist")
     var errorOutcome: Swag.Error
     catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(
-        &decoder, patched.toSlice()) as errorOutcome
+        ref decoder, patched.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -2467,7 +2467,7 @@ struct TagBinRawNestedRecord
     // Exchange both the payload words and their offsets, keeping each key's original value.
     var patched: Array!{u8}
     patched.add(bytes.toSlice())
-    var writer = ByteStream.openWrite(&patched)
+    var writer = ByteStream.openWrite(ref patched)
     writer.setPosition(first.seek)
     writer.writeNative(values.last)
     writer.setPosition(last.seek)
@@ -2492,7 +2492,7 @@ struct TagBinRawNestedRecord
 {
     struct WithEmptyField
     {
-        first:  *u32?
+        first:  maybe *u32
         second: u32
     }
 
@@ -2516,7 +2516,7 @@ struct TagBinRawNestedRecord
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     decoder.serializer.ignoreElements.add("first")
     var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{Scalars, Serialization.Read.TagBin}(&decoder, damaged.toSlice()) as outcome
+    catch CoreTests.readAndDelete!{Scalars, Serialization.Read.TagBin}(ref decoder, damaged.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.SerializationError)
 }
 
@@ -2533,7 +2533,7 @@ struct TagBinRawNestedRecord
     Swag.require(decoded.values.count == 128)
 }
 
-func readTagBinCompressedSizes(bytes: const [..] u8, fieldName: string)->{ uncompressed: u64, compressed: u64 }
+func readTagBinCompressedSizes(bytes: [..] const u8, fieldName: string)->{ uncompressed: u64, compressed: u64 }
 {
     let field  = findTagBinV1Field(bytes, fieldName)
     var stream = ByteStream.openRead(bytes)
@@ -2551,7 +2551,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
     result.add(bytes.toSlice())
 
     let field  = findTagBinV1Field(result.toSlice(), fieldName)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.setPosition(field.seek)
     writer.writeNative(uncompressed)
     writer.writeNative(compressed)
@@ -2569,7 +2569,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var err24Outcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as err24Outcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into err24Outcome
     let err24 = err24Outcome.value()
     Swag.require(err24 != null)
 }
@@ -2585,7 +2585,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errszOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errszOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errszOutcome
     let errsz = errszOutcome.value()
     Swag.require(errsz != null)
 }
@@ -2600,7 +2600,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -2636,7 +2636,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
 
     var strictDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var errrlOutcome:  Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&strictDecoder, patched.toSlice()) as errrlOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref strictDecoder, patched.toSlice()) into errrlOutcome
     let errrl = errrlOutcome.value()
     Swag.require(errrl != null)
 
@@ -2655,8 +2655,8 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
 {
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    let writer:  Serialization.IEncoder = &encoder
-    expect writer.start(&output)
+    let writer:  Serialization.IEncoder = ref encoder
+    expect writer.start(ref output)
     expect writer.beginSection(.Raw)
     writer.writeU8(11)
     writer.writeU8(42)
@@ -2672,7 +2672,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
             decoder.flags |= .IgnoreStructFieldError
         }
 
-        let reader: Serialization.IDecoder = &decoder
+        let reader: Serialization.IDecoder = ref decoder
         expect reader.start(bytes.toSlice())
         expect reader.beginSection(.Raw)
         let first = expect reader.readU8()
@@ -2680,7 +2680,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
         Swag.require(first == 11 and decoder.serializer.diag.corruptPayloads == 1)
 
         var outcome: Swag.Error
-        catch reader.end() as outcome
+        catch reader.end() into outcome
         if tolerant
         {
             Swag.require(outcome.isEmpty())
@@ -2711,13 +2711,13 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
     var patched: Array!{u8}
     patched.add(bytes.toSlice())
     let field  = findTagBinV1Field(patched.toSlice(), "counts")
-    var writer = ByteStream.openWrite(&patched)
+    var writer = ByteStream.openWrite(ref patched)
     writer.setPosition(field.seek + #sizeof(u32))
     writer.writeNative(0x7F_u8)
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errsqOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errsqOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errsqOutcome
     let errsq = errsqOutcome.value()
     Swag.require(errsq != null)
 }
@@ -2732,18 +2732,18 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
     var bytes = encodeTagBin(source)
     var probe:  TagBinArrayReallocProbe
     var target: TagBinRawArrayPayload
-    target.values.allocator = &probe
+    target.values.allocator = ref probe
     target.values.add([1_u32, 2, 3])
     let oldCount    = target.values.count
     let oldCapacity = target.values.capacity
     probe.rejectGrowth = true
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let reader:  Serialization.IDecoder = &decoder
-    let failed = Swag.catchPanic(func|reader, &bytes, &target|()
+    let reader:  Serialization.IDecoder = ref decoder
+    let failed = Swag.catchPanic(func|reader, ref bytes, ref target|()
     {
         expect reader.start(bytes.toSlice())
-        expect reader.read(&target, #typeof(target))
+        expect reader.read(ref target, #typeof(target))
         expect reader.end()
     })
 
@@ -2767,14 +2767,14 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
     var patched: Array!{u8}
     patched.add(bytes.toSlice())
     let field  = findTagBinV1Field(patched.toSlice(), "name")
-    var writer = ByteStream.openWrite(&patched)
+    var writer = ByteStream.openWrite(ref patched)
     writer.setPosition(field.seek)
     writer.writeNative(0xFF_u8)
     writer.writeNative(0x7F_u8)
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errlnOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinLongText, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errlnOutcome
+    catch CoreTests.readAndDelete!{TagBinLongText, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errlnOutcome
     let errln = errlnOutcome.value()
     Swag.require(errln != null)
 }
@@ -2806,8 +2806,8 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
 {
     var writer: Serialization.Write.TagBin
     var output: ConcatBuffer
-    writer.writeVarintTo(&output, 127)
-    writer.writeVarintTo(&output, 128)
+    writer.writeVarintTo(ref output, 127)
+    writer.writeVarintTo(ref output, 128)
 
     const Expected: [3] u8 = [0x7F, 0x80, 0x01]
     Swag.require(Slice.equals(unwrap output.toSlice(), Expected))
@@ -2822,7 +2822,7 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
 
     var decoder:      Serialization.Decoder!{Serialization.Read.TagBin}
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -2837,6 +2837,6 @@ func corruptTagBinCompressedSizes(bytes: String, fieldName: string, uncompressed
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     decoder.serializer.ignoreElements.add("name")
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(&decoder, patched.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{TagBinPayload, Serialization.Read.TagBin}(ref decoder, patched.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }

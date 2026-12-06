@@ -6,12 +6,12 @@ struct GenericFlagPlain
     value: s32
 }
 
-struct(T, N: s32) GenericFlagBox
+struct GenericFlagBox!{T, N: s32}
 {
     values: [N] T
 }
 
-func(T, N: s32) genericFlagRepeat(value: T)->[N] T
+func genericFlagRepeat!{T, N: s32}(value: T)->[N] T
 {
     var result: [N] T
     for i in N

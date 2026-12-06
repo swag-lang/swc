@@ -41,7 +41,7 @@ internal func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name
         .attempted = true
     }
 
-    entry.texture = host.app.renderer.addImage(&picture)
+    entry.texture = host.app.renderer.addImage(ref picture)
     explorer.entries.add(#move entry)
 }
 
@@ -60,13 +60,13 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     // What the listing reads of each file, as it would of the real ones.
     let at = explorer.entries.count
     explorer.entries[at - 4].pages = 12
-    with let code = &explorer.entries[at - 3]
+    with let code = ref explorer.entries[at - 3]
     {
         .lines   = 214
         .excerpt = "impl Explorer\n{\n    mtd layout()\n    {\n        let cells = .cells\n        for c in cells\n        {\n            c.fit()\n"
     }
 
-    with let markdown = &explorer.entries[at - 1]
+    with let markdown = ref explorer.entries[at - 1]
     {
         .sections = 3
         .excerpt  = "# Silence\nThe window shows the document and nothing else.\nEvery command is an entry of the lens.\n\n## Motion\nWhat floats arrives and leaves.\n"
@@ -110,7 +110,7 @@ internal func fillFilmFolder(host: *Testing.HeadlessHost, window: *ViewerWindow,
         explorer.entries[last].movie.date  = years[index]
     }
 
-    with let first = &explorer.entries[0]
+    with let first = ref explorer.entries[0]
     {
         .movie.imdbRating = "8.1/10"
         .movie.director   = "Ridley Scott"
@@ -193,20 +193,20 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false, width: 880, height: 568)
+    let window   = boardWindow(ref host, false, films: false, width: 880, height: 568)
     let explorer = unwrap window.explorer
     const Widths:  [3] s32 = [192, 252, 108]
     const Heights: [3] s32 = [108, 108, 192]
     for name, index in ["Landscape.mp4", "Cinema.mkv", "Portrait.webm", "Landscape.jpg", "Panorama.png", "Portrait.jpg"]
     {
-        addPictured(&host, explorer, name, boardPicture(Widths[index % 3], Heights[index % 3], 0x24456E, 0x7FA36A), 1024, index < 3 ? 120 : 0)
+        addPictured(ref host, explorer, name, boardPicture(Widths[index % 3], Heights[index % 3], 0x24456E, 0x7FA36A), 1024, index < 3 ? 120 : 0)
     }
 
     explorer.forceBoard(true, .Grid)
-    showBoard(&host, window, "Pictures", "Framing")
+    showBoard(ref host, window, "Pictures", "Framing")
     let grid   = explorer.grid
     let origin = grid.localToSurface(Math.Point{})
-    let image  = host.renderSettled(&host.surfaceWnd)
+    let image  = host.renderSettled(ref host.surfaceWnd)
     for row in explorer.shown.count
     {
         let tile   = grid.tileRect(row)
@@ -214,7 +214,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
         Swag.require(image.pixelColor(cast(s32, sample.x), cast(s32, sample.y)) != host.theme.colors.raised)
     }
 
-    Pixel.Testing.assertImageGolden(&image, "explorer.grid.framing.encre")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.grid.framing.encre")
 }
 
 // A narrow explorer keeps its title, actions and filter apart in both languages and at 150%.
@@ -225,7 +225,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     for language in [ReferenceLanguage, "fr"]
     {
         var host: Testing.HeadlessHost
-        let window   = boardWindow(&host, light, films: false, scale: language == "fr" ? 1.5 : 1.0, width: ViewerWindow.MinWidth, height: 680)
+        let window   = boardWindow(ref host, light, films: false, scale: language == "fr" ? 1.5 : 1.0, width: ViewerWindow.MinWidth, height: 680)
         let explorer = unwrap window.explorer
         expect host.app.setLanguage(language)
         host.notify(.LanguageChanged)
@@ -234,7 +234,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
             explorer.entries.add({name: name, path: name, attempted: true, directory: name == "Documents"})
         }
 
-        showBoard(&host, window, "Documents", "Project reference documents")
+        showBoard(ref host, window, "Documents", "Project reference documents")
         window.resize(ViewerWindow.MinWidth, 680)
         explorer.selected = 1
         window.updateCommandState()
@@ -252,13 +252,13 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
         window.searchBox.setText("missing")
         Swag.require(explorer.shown.isEmpty())
         host.settleAnimations(window)
-        var empty = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&empty, Format.toString("explorer.empty.encre.%", language == "fr" ? "fr" : "en"))
+        var empty = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref empty, Format.toString("explorer.empty.encre.%", language == "fr" ? "fr" : "en"))
         window.searchBox.setText("")
         Swag.require(explorer.shown.count == 4)
         host.settleAnimations(window)
-        var image = host.render(&host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(&image, Format.toString("explorer.narrow.encre.%", language == "fr" ? "fr" : "en"))
+        var image = host.render(ref host.surfaceWnd)
+        Pixel.Testing.assertImageGolden(ref image, Format.toString("explorer.narrow.encre.%", language == "fr" ? "fr" : "en"))
     }
 }
 
@@ -268,7 +268,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     let light    = true
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, light, films: false, width: ViewerWindow.MinWidth, height: 680)
+    let window   = boardWindow(ref host, light, films: false, width: ViewerWindow.MinWidth, height: 680)
     let explorer = unwrap window.explorer
     for name in ["01 - First track.flac", "02 - Second track.flac"]
     {
@@ -276,7 +276,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
                               music: {title: "Discovery", artist: "Daft Punk", date: "2001", source: "tags"}})
     }
 
-    showBoard(&host, window, "Music", "Discovery")
+    showBoard(ref host, window, "Music", "Discovery")
     window.resize(ViewerWindow.MinWidth, 680)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -296,8 +296,8 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(grid.playButton!.text() == appStrings().explore_Play)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.AlbumPlay).hidden)
     host.settleAnimations(window)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.album.narrow.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.album.narrow.paper")
 }
 
 // A mixed folder: every cell the same shape, a picture filling its cell, a film with its length
@@ -308,18 +308,18 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     let light    = true
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, light, films: false)
+    let window   = boardWindow(ref host, light, films: false)
     let explorer = unwrap window.explorer
-    fillMixedFolder(&host, explorer)
-    showBoard(&host, window, "Documents", "Projects")
+    fillMixedFolder(ref host, explorer)
+    showBoard(ref host, window, "Documents", "Projects")
 
     // Every tile has the same size and the grid fills the page between its margins.
     let grid = explorer.grid
     Swag.require(not grid.posters and grid.columns == 6)
     Swag.require(grid.tileRect(1).x - grid.tileRect(0).right() == ExplorerGrid.Gap)
     Swag.require(not window.searchBar.isLocallyVisible())
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.mixed.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.mixed.paper")
 
     // A forced presentation does not turn a mixed folder's total into the number of films,
     // albums or photos found among its files.
@@ -343,10 +343,10 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, true, films: true)
+    let window   = boardWindow(ref host, true, films: true)
     let explorer = unwrap window.explorer
-    fillFilmFolder(&host, window, explorer)
-    showBoard(&host, window, "Videos", "Films")
+    fillFilmFolder(ref host, window, explorer)
+    showBoard(ref host, window, "Videos", "Films")
     window.applyLayout()
     let grid       = explorer.grid
     let columns    = grid.columns
@@ -362,9 +362,9 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
                  Utf8.contains(window.infoSheet.text(), "1 h 57") and
                  Utf8.contains(window.infoSheet.text(), Format.toString(appStrings().home_ResumeAt, "1:12:12").toString()))
     Swag.require(grid.tileRect(0).right() < window.infoSheet.surfaceRect().x)
-    var image = host.render(&host.surfaceWnd)
+    var image = host.render(ref host.surfaceWnd)
     Swag.require(grid.columns == columns and explorer.scroll.scrollSize == scrollSize)
-    Pixel.Testing.assertImageGolden(&image, "explorer.films.paper")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.films.paper")
 }
 
 // A music library: square covers, the album, then who made it and when in mono.
@@ -372,15 +372,15 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false)
+    let window   = boardWindow(ref host, false, films: false)
     let explorer = unwrap window.explorer
-    fillMusicLibrary(&host, explorer)
-    showBoard(&host, window, "Music", "Albums")
+    fillMusicLibrary(ref host, explorer)
+    showBoard(ref host, window, "Music", "Albums")
     let grid = explorer.grid
     Swag.require(grid.board == .Covers and grid.tile.x == grid.tile.y)
     Swag.require(Utf8.startsWith(explorer.status.text(), Format.toString("% · %", Format.toString(appStrings().explore_Albums, 8), Format.toString(appStrings().explore_Tracks, 8))))
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.music")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.music")
 }
 
 #[Swag.TestTag("golden")]
@@ -388,7 +388,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     let light               = true
     var host:    Testing.HeadlessHost
-    let window              = boardWindow(&host, light, films: false)
+    let window              = boardWindow(ref host, light, films: false)
     let explorer            = unwrap window.explorer
     let names:   [6] string = ["Discovery", "Random Access Memories", "In Rainbows", "Kid A", "Moon Safari", "Homework"]
     let artists: [6] string = ["Daft Punk", "Daft Punk", "Radiohead", "Radiohead", "Air", "Daft Punk"]
@@ -401,15 +401,15 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
                       boardPicture(120, 120, tops[index], bottoms[index])
         var entry = ExplorerEntry{name: name, path: name, directory: true, albumTrack: "01.flac",
                                   attempted: true, music: {title: name, artist: artists[index], date: years[index], source: "tags"}}
-        entry.texture = host.app.renderer.addImage(&picture)
+        entry.texture = host.app.renderer.addImage(ref picture)
         explorer.entries.add(#move entry)
     }
 
     explorer.selected = 0
-    showBoard(&host, window, "Music", "Albums")
+    showBoard(ref host, window, "Music", "Albums")
     Swag.require(explorer.grid.board == .Covers)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.albumfolders.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.albumfolders.paper")
 }
 
 // One album: its cover large with Play and Shuffle, then its kind and year, its title, who made
@@ -419,17 +419,17 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     let light    = false
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, light, films: false)
+    let window   = boardWindow(ref host, light, films: false)
     let explorer = unwrap window.explorer
-    fillAlbum(&host, explorer)
-    showBoard(&host, window, "Music / Daft Punk", "Discovery")
+    fillAlbum(ref host, explorer)
+    showBoard(ref host, window, "Music / Daft Punk", "Discovery")
     let grid = explorer.grid
     Swag.require(grid.board == .Album and
                  grid.playButton!.isLocallyVisible() and
                  not explorer.title.isLocallyVisible())
     Swag.require(trackTitle("03 - Digital Love.flac") == "Digital Love")
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.album")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.album")
 }
 
 // Photographs use the same grid as other files, with their names and readings visible.
@@ -437,17 +437,17 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, true, films: false)
+    let window   = boardWindow(ref host, true, films: false)
     let explorer = unwrap window.explorer
-    fillPhotoFolder(&host, explorer)
-    showBoard(&host, window, "Pictures", "Brittany 2026")
+    fillPhotoFolder(ref host, explorer)
+    showBoard(ref host, window, "Pictures", "Brittany 2026")
     let grid = explorer.grid
 
     grid.hovered = 5
     grid.invalidate()
     Swag.require(grid.board == .Grid and grid.columns > 1)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.photos.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.photos.paper")
 }
 
 // Artwork source stays independent from board organization in either theme.
@@ -456,14 +456,14 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     let light    = true
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, light, films: true)
+    let window   = boardWindow(ref host, light, films: true)
     let explorer = unwrap window.explorer
     explorer.setArtworkSource(.Local)
     let names:  [4] string = ["One.mkv", "Two.mkv", "Three.mkv", "Four.mkv"]
     let colors: [4] u32    = [0x24385A, 0xA04030, 0x306040, 0x8A6A28]
     for name, index in names
     {
-        addPictured(&host,
+        addPictured(ref host,
                     explorer,
                     name,
                     boardPicture(192, 108, colors[index], colors[index] + 0x202020),
@@ -473,13 +473,13 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     explorer.setKindFilter(.Videos)
     explorer.forceBoard(true, .Grid)
-    showBoard(&host, window, "Videos", "Films")
+    showBoard(ref host, window, "Videos", "Films")
     Swag.require(explorer.grid.board == .Grid and explorer.previewAspect == ExplorerFilmPreviewAspect)
     Swag.require(explorer.grid.tile.x > explorer.grid.tile.y)
     let settings = expect ThumbnailSettings.decode(explorer.previewSettings)
     Swag.require(settings.localArtworkOnly)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "explorer.artwork.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.artwork.paper")
 }
 
 // The view options name the selected thumbnail size, and their choices keep that size checked.
@@ -487,39 +487,39 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false, width: 960, height: 600)
+    let window   = boardWindow(ref host, false, films: false, width: 960, height: 600)
     let explorer = unwrap window.explorer
     explorer.entries.add({name: "notes.txt", path: "notes.txt", attempted: true})
-    showBoard(&host, window, "Documents", "Projects")
+    showBoard(ref host, window, "Documents", "Projects")
     explorer.setMode(.Small)
     host.settleAnimations(window)
 
     var rendered: u32
-    host.app.sigFrame += func|host = &host, rendered = &rendered, explorer|(_)
+    host.app.sigFrame += func|host = ref host, rendered = ref rendered, explorer|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if not sheet or rendered[] == 3
+        if not sheet or deref rendered == 3
         {
             return
         }
 
         host.finishAnimations()
 
-        if rendered[] == 0
+        if deref rendered == 0
         {
             Swag.require(sheet.page.rows[0].label.text == appStrings().explore_View)
             Swag.require(sheet.page.rows[0].value == appStrings().explore_Small)
-            var image = host.render(&host.surfaceWnd)
-            Pixel.Testing.assertImageGolden(&image, "explorer.view.options.encre")
+            var image = host.render(ref host.surfaceWnd)
+            Pixel.Testing.assertImageGolden(ref image, "explorer.view.options.encre")
             Swag.require(sheet.activateRow(appStrings().explore_View))
             host.finishAnimations()
         }
         else
         {
-            if rendered[] == 1
+            if deref rendered == 1
             {
                 var checked = false
-                for &row in sheet.page.rows where row.label.text == appStrings().explore_Small
+                for ref row in sheet.page.rows where row.label.text == appStrings().explore_Small
                 {
                     Swag.require(row.checked)
                     checked = true
@@ -529,8 +529,8 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
                 host.theme.setLight()
                 host.notify(.ThemeChanged)
                 host.finishAnimations()
-                var modes = host.render(&host.surfaceWnd)
-                Pixel.Testing.assertImageGolden(&modes, "explorer.view.options.mode.paper")
+                var modes = host.render(ref host.surfaceWnd)
+                Pixel.Testing.assertImageGolden(ref modes, "explorer.view.options.mode.paper")
                 sheet.back()
                 host.finishAnimations()
                 Swag.require(sheet.activateRow(appStrings().explore_ShowTileCaption))
@@ -539,13 +539,13 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
             else
             {
                 Swag.require(not explorer.showTileCaption)
-                var options = host.render(&host.surfaceWnd)
-                Pixel.Testing.assertImageGolden(&options, "explorer.view.options.display.paper")
+                var options = host.render(ref host.surfaceWnd)
+                Pixel.Testing.assertImageGolden(ref options, "explorer.view.options.display.paper")
                 sheet.close()
             }
         }
 
-        rendered[] += 1
+        deref rendered += 1
     }
 
     explorer.showModeMenu()
@@ -559,11 +559,11 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     let picturePath = isolatedScopeFixture("viewer.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let codePath = scopeTestDataPath("sample.cpp")
     workspace.openScene([picturePath, codePath], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.selectView(1)
     let window   = workspace.activeDocument()
     let explorer = Explorer.create(window.documentPanel, window)
@@ -571,12 +571,12 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     window.explorerActive = true
     explorer.setShown(true)
     explorer.entries.add({name: "Notes.txt", path: "Notes.txt", size: 864, attempted: true})
-    addPictured(&host, explorer, "Estuary.png", boardPicture(192, 108, 0x294263, 0x52816A), 1600)
-    showBoard(&host, window, "Research", "Field notes")
+    addPictured(ref host, explorer, "Estuary.png", boardPicture(192, 108, 0x294263, 0x52816A), 1600)
+    showBoard(ref host, window, "Research", "Field notes")
     explorer.listing.path = "/Research/Field notes"
     explorer.updateBreadcrumb()
     workspace.updateDocumentPath(window, explorer.listing.path)
     window.refreshTitle()
-    let rendered = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&rendered, "explorer.cell.encre")
+    let rendered = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref rendered, "explorer.cell.encre")
 }

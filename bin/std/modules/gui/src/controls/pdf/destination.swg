@@ -31,7 +31,7 @@ internal struct DestinationResolver
 
 impl DestinationResolver
 {
-    mtd resolve(parser: *PdfParser, sources: const [..] PageSource, node: u32)->{pageIndex: u64, position: Math.Point}
+    mtd resolve(parser: *PdfParser, sources: [..] const PageSource, node: u32)->{pageIndex: u64, position: Math.Point}
     {
         var result:  #returntype = {pageIndex: Swag.U64.Max, position: {}}
         var destination = node
@@ -91,7 +91,7 @@ impl DestinationResolver
         let source = sources[page.value]
         var outcome: Swag.Error
         var region:  PageRegion
-        catch { region = try pageBox(parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate) } as outcome
+        catch { region = try pageBox(parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate) } into outcome
         if outcome.value() != null
         {
             return result

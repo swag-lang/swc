@@ -81,7 +81,7 @@ func day4BWithExplicitChecks()
     var validPassportCount, validFields: u32
     for line, lineIndex in lines
     {
-        for field in Tokenize.split(line[], ' '_u8)
+        for field in Tokenize.split(deref line, ' '_u8)
         {
             let fieldParts = Tokenize.split(field, ':'_u8)
             let fieldValue = fieldParts[1]
@@ -137,7 +137,7 @@ func day4BWithExplicitChecks()
                 }
 
                 var errOutcome: Swag.Error
-                discard catch StrConv.parseX64(fieldValue[1 to]) as errOutcome
+                discard catch StrConv.parseX64(fieldValue[1 to]) into errOutcome
                 let err = errOutcome.value()
                 if err == null
                 {
@@ -152,7 +152,7 @@ func day4BWithExplicitChecks()
 
             case "pid":
                 var errOutcome: Swag.Error
-                discard catch StrConv.toS32(fieldValue) as errOutcome
+                discard catch StrConv.toS32(fieldValue) into errOutcome
                 let err = errOutcome.value()
                 if err == null and fieldValue.count == 9
                 {
@@ -210,7 +210,7 @@ func day4BWithRegexRules()
     var validPassportCount, validFields: u32
     for line, lineIndex in lines
     {
-        for field in Tokenize.split(line[], ' '_u8)
+        for field in Tokenize.split(deref line, ' '_u8)
         {
             let fieldParts = Tokenize.split(field, ':'_u8)
             let fieldRule  = rulesByField.tryFind(fieldParts[0])

@@ -3,31 +3,31 @@
 var runtimeFlag: bool
 alias Real32 = f32
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
 }
 
-func(T) kind(value: T)->u8
+func kind!{T}(value: T)->u8
     where T == f32 or T == f64
 {
     return 1
 }
 
-func(T) kind(value: T)->u8
+func kind!{T}(value: T)->u8
     where T == s32 or T == s64
 {
     return 2
 }
 
-func(T) onlyFloat(value: T)->T
+func onlyFloat!{T}(value: T)->T
     where T == f32 or T == f64
 {
     return value
 }
 
-func(T) onlyIntegersBlock(value: T)->T
+func onlyIntegersBlock!{T}(value: T)->T
     where
     {
         if T == s32 or T == s64
@@ -40,32 +40,32 @@ func(T) onlyIntegersBlock(value: T)->T
     return value
 }
 
-func(T, N: s32) head(values: [N] T)->T
+func head!{T, N: s32}(values: [N] T)->T
     where N > 0
     where T == s32 or T == s64
 {
     return values[0]
 }
 
-func(N: s32) mustBePositive()->s32
+func mustBePositive!{N: s32}()->s32
     where N > 0
 {
     return N
 }
 
-func(T = Real32) defaultFloatValue()->T
+func defaultFloatValue!{T = Real32}()->T
     where T == f32 or T == f64
 {
     return cast(T, 2)
 }
 
-func(T, U = T) sameTypePair(left: T, right: U)->U
+func sameTypePair!{T, U = T}(left: T, right: U)->U
     where T == U
 {
     return right
 }
 
-func(T, U = T) sameTypeBlock(left: T, right: U)->bool
+func sameTypeBlock!{T, U = T}(left: T, right: U)->bool
     where
     {
         if T == U
@@ -78,32 +78,32 @@ func(T, U = T) sameTypeBlock(left: T, right: U)->bool
     return true
 }
 
-func(T, U = T) interpolateWithWhere(left: T, right: U, ratio: T)->T
+func interpolateWithWhere!{T, U = T}(left: T, right: U, ratio: T)->T
     where T == U
     where T == f32 or T == f64
 {
     return left + (right - left) * ratio
 }
 
-func(T, U) secondIfLeftIsSigned(pair: Pair!{T, U})->U
+func secondIfLeftIsSigned!{T, U}(pair: Pair!{T, U})->U
     where T == s32 or T == s64
 {
     return pair.second
 }
 
-func(T, N: s32 = 4) fixedTail(values: [N] T)->T
+func fixedTail!{T, N: s32 = 4}(values: [N] T)->T
     where N >= 2
 {
     return values[N - 1]
 }
 
-func(T) badTypeExpr(value: T)->T
+func badTypeExpr!{T}(value: T)->T
     where 1
 {
     return value
 }
 
-func(T) badTypeBlock(value: T)->T
+func badTypeBlock!{T}(value: T)->T
     where
     {
         return 1
@@ -112,26 +112,26 @@ func(T) badTypeBlock(value: T)->T
     return value
 }
 
-func(T) badConstExpr(value: T)->T
+func badConstExpr!{T}(value: T)->T
     where runtimeFlag
 {
     return value
 }
 
-struct(T) Wrapper
+struct Wrapper!{T}
 {
     value: T
 }
 
 impl Wrapper
 {
-    func(U) pairValue(const me, other: U)->U
+    func pairValue!{U}(const me, other: U)->U
         where T == f32 and U == s32
     {
         return other
     }
 
-    func(U, Count: s32) repeatValue(const me, other: U)->U
+    func repeatValue!{U, Count: s32}(const me, other: U)->U
         where
         {
             if T == f32 and U == s32 and Count > 0
@@ -144,7 +144,7 @@ impl Wrapper
         return other
     }
 
-    func(U = T) mirrorType(const me, other: U)->U
+    func mirrorType!{U = T}(const me, other: U)->U
         where T == U
     {
         return other
@@ -157,12 +157,12 @@ impl Wrapper
     }
 }
 
-struct(T, Count: s32) Window
+struct Window!{T, Count: s32}
 {
     values: [Count] T
 }
 
-struct(T, Count: s32) InterpolationWindow
+struct InterpolationWindow!{T, Count: s32}
     where Count >= 3
     where T == f32 or T == f64
 {
@@ -171,14 +171,14 @@ struct(T, Count: s32) InterpolationWindow
 
 impl Window
 {
-    func(const Index: s32) at(const me)->T
+    func at!{Index: s32}(const me)->T
         where Index >= 0
         where Index < Count
     {
         return me.values[Index]
     }
 
-    func(U = T) sameSample(const me, other: U)->U
+    func sameSample!{U = T}(const me, other: U)->U
         where Count > 0
         where T == U
     {

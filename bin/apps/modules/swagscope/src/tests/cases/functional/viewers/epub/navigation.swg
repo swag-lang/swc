@@ -75,7 +75,7 @@ using Core, Gui, Gui.Testing, Viewers
     for source in ["<nav epub:type=\"toc\"><ol>", "<html><body></div></html>", "<!DOCTYPE html [<!ENTITY x SYSTEM 'file:///tmp/secret'>]><html/>"]
     {
         var error: Swag.Error
-        discard catch Epub.Navigation.parse(source, "OPS/nav.xhtml", false) as error
+        discard catch Epub.Navigation.parse(source, "OPS/nav.xhtml", false) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
@@ -86,7 +86,7 @@ using Core, Gui, Gui.Testing, Viewers
     }
 
     var error: Swag.Error
-    discard catch Epub.Navigation.parse(nested, "OPS/nav.xhtml", false) as error
+    discard catch Epub.Navigation.parse(nested, "OPS/nav.xhtml", false) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -94,15 +94,15 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let view   = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.contents.count == 3 and view.outline.headings.count == 3)
     view.selectContents(2)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 1 and view.chapterLabel.text() == Viewer.pageReading(.Chapter, 1, 2))
     Swag.require(view.view != null)
     view.selectContents(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 0)
     Swag.require(view.outline.headings[1].level == 2)
     view.outline.setFilter("second")
@@ -116,26 +116,26 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
     let view   = assume cast(*Epub.Panel, window.currentView)
     var chosen = 0
-    view.outline.sigSelected += func|&chosen|(_, _) { chosen += 1 }
+    view.outline.sigSelected += func|ref chosen|(_, _) { chosen += 1 }
     Swag.require(view.outline.markedTarget() == 0)
 
     view.followLink("one.xhtml#passage")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 0 and view.outline.markedTarget() == 1)
 
     // The second chapter's only entry is a passage further down: its start still reads the first.
     view.turn(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 1 and view.outline.markedTarget() == 1)
     view.followLink("two.xhtml#arrival")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.outline.markedTarget() == 2)
 
     view.turn(-1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 0 and view.outline.markedTarget() == 0 and chosen == 0)
 }
 
@@ -144,11 +144,11 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window  = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window  = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let view    = assume cast(*Epub.Panel, window.currentView)
     let outline = view.outline
     view.followLink("one.xhtml#passage")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(outline.markedTarget() == 1)
 
     let chapter = unwrap view.view
@@ -166,13 +166,13 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
     let view   = assume cast(*Epub.Panel, window.currentView)
     view.followLink("two.xhtml#arrival")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 1)
     view.followLink("one.xhtml#passage")
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 0)
     for url in ["https://example.org", "../../secret.html", "missing.xhtml"]
     {
@@ -195,7 +195,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let view   = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.chapter == 0 and view.book.chapters.count == 2)
 
@@ -212,7 +212,7 @@ using Core, Gui, Gui.Testing, Viewers
 
         for section in window.lens.results.sections
         {
-            for &entry in section!.entries
+            for ref entry in section!.entries
             {
                 if entry.title == Epub.texts().ui_Previous
                 {
@@ -228,7 +228,7 @@ using Core, Gui, Gui.Testing, Viewers
         return result
     }
 
-    let first = chapterRows(window, &host)
+    let first = chapterRows(window, ref host)
     Swag.require(not first.previous and first.next)
 
     window.lens.open(":2")
@@ -238,10 +238,10 @@ using Core, Gui, Gui.Testing, Viewers
     section.entries[0].run!()
     window.lens.close()
     host.finishAnimations()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 1)
 
-    let last = chapterRows(window, &host)
+    let last = chapterRows(window, ref host)
     Swag.require(last.previous and not last.next)
 
     window.lens.open(":3")

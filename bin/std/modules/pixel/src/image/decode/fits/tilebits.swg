@@ -7,7 +7,7 @@ using Swag, Core, Core.Errors
 
 internal struct TileBits
 {
-    source, end: const [*] u8
+    source, end: [*] const u8
     window:      u64
     available:   u32
 }
@@ -25,7 +25,7 @@ internal impl TileBits
         // Unread bits occupy the high end of the window, with zeros below.
         if .end - .source >= 4
         {
-            let word = Math.bigEndianToNative(cast(const [*] u32, .source)[0])
+            let word = Math.bigEndianToNative(cast([*] const u32, .source)[0])
             .window    |= cast(u64, word) << (32 - .available)
             .available += 32
             .source    += 4

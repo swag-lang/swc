@@ -8,7 +8,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     for index in 160
     {

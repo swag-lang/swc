@@ -117,16 +117,16 @@ private func checkColorValue(color: *Color, text: string) fail { discard try Str
 #test
 {
     var packed: Color
-    discard expect StrConv.parseValue(&packed, Color, " 0xFF102030")
+    discard expect StrConv.parseValue(ref packed, Color, " 0xFF102030")
     Swag.require(packed.argb == 0xFF102030)
 
     var bytes: Color
-    discard expect StrConv.parseValue(&bytes, Color, " 255 16 32 48")
+    discard expect StrConv.parseValue(ref bytes, Color, " 255 16 32 48")
     Swag.require(bytes.a == 255 and bytes.r == 16 and bytes.g == 32 and bytes.b == 48)
 
     var single: Color
     var incompleteOutcome: Swag.Error
-    catch checkColorValue(&single, "0") as incompleteOutcome
+    catch checkColorValue(ref single, "0") into incompleteOutcome
     let incomplete = incompleteOutcome.value()
     Swag.require(incomplete != null)
 }

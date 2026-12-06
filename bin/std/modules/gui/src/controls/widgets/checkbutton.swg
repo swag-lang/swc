@@ -102,14 +102,14 @@ impl IWnd for CheckButton
         // A disabled box shows its state as it is; an enabled one at the share its mark has reached.
         let presence                       = bc.isDisabled ? (checked ? 1_f32 : 0) : .markPresence
         let shown                          = checked ? .state : .markState
-        var subRectBk:     *ThemeImageRect = &rects.btnCheck_Checked
-        var subRectBorder: *ThemeImageRect = &rects.btnCheck_CheckedBorder
-        var subRectMark:   *ThemeImageRect = &rects.btnCheck_CheckedMark
+        var subRectBk:     *ThemeImageRect = ref rects.btnCheck_Checked
+        var subRectBorder: *ThemeImageRect = ref rects.btnCheck_CheckedBorder
+        var subRectMark:   *ThemeImageRect = ref rects.btnCheck_CheckedMark
         if shown == .Indeterminate
         {
-            subRectBk     = &rects.btnCheck_Undefined
-            subRectBorder = &rects.btnCheck_UndefinedBorder
-            subRectMark   = &rects.btnCheck_UndefinedMark
+            subRectBk     = ref rects.btnCheck_Undefined
+            subRectBorder = ref rects.btnCheck_UndefinedBorder
+            subRectMark   = ref rects.btnCheck_UndefinedMark
         }
 
         // Box
@@ -145,8 +145,8 @@ impl IWnd for CheckButton
 
         if presence < 1
         {
-            theme.drawSubRect(painter, posBox, &rects.btnCheck_Normal, fadeColor(restBk, 1 - presence))
-            theme.drawSubRect(painter, posBox, &rects.btnCheck_NormalBorder, fadeColor(restBorder, 1 - presence))
+            theme.drawSubRect(painter, posBox, ref rects.btnCheck_Normal, fadeColor(restBk, 1 - presence))
+            theme.drawSubRect(painter, posBox, ref rects.btnCheck_NormalBorder, fadeColor(restBorder, 1 - presence))
         }
 
         // The mark grows into its box as the box fills.
@@ -161,7 +161,7 @@ impl IWnd for CheckButton
 
         // Content
         var format: RichStringFormat
-        theme.setTextColors(&format, colorText)
+        theme.setTextColors(ref format, colorText)
         if .flags.has(.RightAligned)
         {
             format.horzAlignment = .Right
@@ -182,7 +182,7 @@ impl IWnd for CheckButton
         }
 
         labelPos.width -= markerAndGap
-        Theme.drawIconText(painter, labelPos, .icon, &.name, format, metrics.iconText_Margin, accessKey: me.accessKey, showAccessKey: .surface?.accessKeysVisible orelse false)
+        Theme.drawIconText(painter, labelPos, .icon, ref .name, format, metrics.iconText_Margin, accessKey: me.accessKey, showAccessKey: .surface?.accessKeysVisible orelse false)
 
         // The box and the wording are one target, and the ring is drawn around that rather than
         // around the cell the layout gave the control. See [[Gui.Button.markerFocusRect]].
@@ -244,7 +244,7 @@ impl CheckButton
 
     // Creates a check button with an optional command identifier and initial options.
     #[Swag.Discardable]
-    func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: WndId? = null, flags = CheckButtonFlags.None)->*CheckButton
+    func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, flags = CheckButtonFlags.None)->*CheckButton
     {
         Swag.assert(parent != null)
         var pos = position

@@ -11,14 +11,14 @@ func makeGenericIsolationWide(first: s64, second: u8)->GenericIsolationWide
     return {first: first, second: second}
 }
 
-struct(T, Pad: s32 = #sizeof(T) + 1) GenericIsolationEntry
+struct GenericIsolationEntry!{T, Pad: s32 = #sizeof(T) + 1}
 {
     leading:  [Pad] u8
     value:    T
     trailing: [Pad + 1] u8
 }
 
-struct(T, Pad: s32 = #sizeof(T) + 1) GenericIsolationStore
+struct GenericIsolationStore!{T, Pad: s32 = #sizeof(T) + 1}
 {
     salt:    u64
     entries: [2] GenericIsolationEntry!{T, Pad}
@@ -67,13 +67,13 @@ impl GenericIsolationStore
 }
 
 #[Swag.NoInline]
-func(T, const Pad: s32) cloneEntry(store: const *GenericIsolationStore!{T, Pad}, index: s32)->GenericIsolationEntry!{T, Pad}
+func cloneEntry!{T, Pad: s32}(store: *const GenericIsolationStore!{T, Pad}, index: s32)->GenericIsolationEntry!{T, Pad}
 {
     return store.snapshot(index)
 }
 
 #[Swag.NoInline]
-func(T, const Pad: s32) readValue(store: const *GenericIsolationStore!{T, Pad}, index: s32)->T
+func readValue!{T, Pad: s32}(store: *const GenericIsolationStore!{T, Pad}, index: s32)->T
 {
     let entry = store.snapshot(index)
     return entry.value
@@ -151,15 +151,15 @@ func(T, const Pad: s32) readValue(store: const *GenericIsolationStore!{T, Pad}, 
     wides.write(1, makeGenericIsolationWide(11, 12), 13, 14)
     intsWide.write(1, 88, 17, 18)
 
-    let intEntry     = cloneEntry!{s32, #sizeof(s32) + 1}(&intsDefault, 1)
-    let intWideEntry = cloneEntry!{s32, 9}(&intsWide, 0)
-    let textEntry    = cloneEntry!{string, #sizeof(string) + 1}(&texts, 0)
-    let wideEntry    = cloneEntry!{GenericIsolationWide, #sizeof(GenericIsolationWide) + 1}(&wides, 1)
+    let intEntry     = cloneEntry!{s32, #sizeof(s32) + 1}(ref intsDefault, 1)
+    let intWideEntry = cloneEntry!{s32, 9}(ref intsWide, 0)
+    let textEntry    = cloneEntry!{string, #sizeof(string) + 1}(ref texts, 0)
+    let wideEntry    = cloneEntry!{GenericIsolationWide, #sizeof(GenericIsolationWide) + 1}(ref wides, 1)
 
-    let intValue     = readValue!{s32, #sizeof(s32) + 1}(&intsDefault, 0)
-    let intWideValue = readValue!{s32, 9}(&intsWide, 1)
-    let textValue    = readValue!{string, #sizeof(string) + 1}(&texts, 1)
-    let wideValue    = readValue!{GenericIsolationWide, #sizeof(GenericIsolationWide) + 1}(&wides, 0)
+    let intValue     = readValue!{s32, #sizeof(s32) + 1}(ref intsDefault, 0)
+    let intWideValue = readValue!{s32, 9}(ref intsWide, 1)
+    let textValue    = readValue!{string, #sizeof(string) + 1}(ref texts, 1)
+    let wideValue    = readValue!{GenericIsolationWide, #sizeof(GenericIsolationWide) + 1}(ref wides, 0)
 
     #assert(#typeof(intEntry) == GenericIsolationEntry!{s32})
     #assert(#typeof(intWideEntry) == GenericIsolationEntry!{s32, 9})

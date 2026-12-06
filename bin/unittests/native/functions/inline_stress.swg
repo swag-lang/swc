@@ -95,17 +95,17 @@ func runNestedInlineStress(count: u32)->s32
 {
     var data: [6] u8 = [1, 5, 3, 9, 2, 4]
 
-    Swag.require(hasAnyAbove(&data[0], 6, 0))
-    Swag.require(hasAnyAbove(&data[0], 6, 4))
-    Swag.require(hasAnyAbove(&data[0], 6, 8))
-    Swag.require(not hasAnyAbove(&data[0], 6, 9))
+    Swag.require(hasAnyAbove(ref data[0], 6, 0))
+    Swag.require(hasAnyAbove(ref data[0], 6, 4))
+    Swag.require(hasAnyAbove(ref data[0], 6, 8))
+    Swag.require(not hasAnyAbove(ref data[0], 6, 9))
 
-    Swag.require(firstAboveIndex(&data[0], 6, 0) == 0)
-    Swag.require(firstAboveIndex(&data[0], 6, 4) == 1)
-    Swag.require(firstAboveIndex(&data[0], 6, 8) == 3)
-    Swag.require(firstAboveIndex(&data[0], 6, 9) == -1)
+    Swag.require(firstAboveIndex(ref data[0], 6, 0) == 0)
+    Swag.require(firstAboveIndex(ref data[0], 6, 4) == 1)
+    Swag.require(firstAboveIndex(ref data[0], 6, 8) == 3)
+    Swag.require(firstAboveIndex(ref data[0], 6, 9) == -1)
 
-    Swag.require(runInlineScanStress(&data[0], 6) == 7)
+    Swag.require(runInlineScanStress(ref data[0], 6) == 7)
 }
 
 #test

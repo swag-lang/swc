@@ -11,7 +11,7 @@ using Core
     for x in [9.0_f32, 1, 7, 3, 5]
     {
         let quad: [4] Math.Vector2 = [{x, 0}, {x + 1, 0}, {x + 1, 1}, {x, 1}]
-        Swag.require(addStrokeIntervals(rows, quad, &transform, {}, true, 0, 0, 12))
+        Swag.require(addStrokeIntervals(rows, quad, ref transform, {}, true, 0, 0, 12))
     }
 
     let first = scratch.resolveIntervals(rows, 0, 12)
@@ -23,7 +23,7 @@ using Core
 
     let reused = scratch.startIntervalRows(1)
     let quad: [4] Math.Vector2 = [{4, 0}, {5, 0}, {5, 1}, {4, 1}]
-    Swag.require(addStrokeIntervals(reused, quad, &transform, {}, true, 0, 0, 12))
+    Swag.require(addStrokeIntervals(reused, quad, ref transform, {}, true, 0, 0, 12))
     let second = scratch.resolveIntervals(reused, 0, 12)
     Swag.require(second.first == 4 and second.end == 5 and second.values[4] == VerticalSamples)
 }
@@ -42,7 +42,7 @@ using Core
     let rows         = actual.startIntervalRows(Height)
     let expectedRows = reference.startIntervalRows(Height)
 
-    func compareQuad(quad: const [4] Math.Vector2, rows, expectedRows: [..] StrokeIntervalRow, transform: const *Math.Transform2, width: s32)
+    func compareQuad(quad: [4] const Math.Vector2, rows, expectedRows: [..] StrokeIntervalRow, transform: *const Math.Transform2, width: s32)
     {
         Swag.require(addStrokeIntervals(rows, quad, transform, {}, true, 0, 0, width))
 
@@ -61,7 +61,7 @@ using Core
             let y        = (cast(f64, sample) + 0.5) / VerticalSamples
             let left     = cast(f32, leftX + leftDx * ((y - leftY) * leftInvDy))
             let right    = cast(f32, rightX + rightDx * ((y - rightY) * rightInvDy))
-            let expected = &expectedRows[sample]
+            let expected = ref expectedRows[sample]
             expected.local[expected.count] = {left, right}
             expected.count += 1
         }
@@ -69,8 +69,8 @@ using Core
 
     func pixelAlpha(coverage: f32)->u8 => cast(u8, Math.clamp(Math.round(255.0_f32 * coverage), 0.0, 255.0))
 
-    compareQuad(short, rows, expectedRows, &transform, Width)
-    compareQuad(long, rows, expectedRows, &transform, Width)
+    compareQuad(short, rows, expectedRows, ref transform, Width)
+    compareQuad(long, rows, expectedRows, ref transform, Width)
     for row in Height
     {
         let actualCoverage   = actual.resolveIntervals(rows, row, Width)
@@ -91,9 +91,9 @@ using Core
 {
     var cpu: RenderCpu
     cpu.begin(32, 24)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
-    var painter = Painter.createScanline(&cpu)
+    var painter = Painter.createScanline(ref cpu)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.White))
@@ -104,18 +104,18 @@ using Core
     contours.newPath().setRectRaw(6.25, 0, 18, 20)
     contours.newPath().setRect(10, 5, 5, 5)
     painter.startClippingRegion()
-    painter.fillPath(&contours, Color.fromArgb(Argb.White), .EvenOdd)
+    painter.fillPath(ref contours, Color.fromArgb(Argb.White), .EvenOdd)
     painter.endClippingRegion()
     contours.clear()
 
     contours.newPath().setRect(0, 0, 32, 24)
-    painter.fillPath(&contours, Color.fromArgb(Argb.Black), .NonZero)
+    painter.fillPath(ref contours, Color.fromArgb(Argb.Black), .NonZero)
     contours.clear()
     painter.resetClippingRegion()
     painter.resetClippingRect()
     painter.fillRect({17, 5, 4, 4}, Color.fromArgb(Argb.Red))
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     let image = cpu.surfaceImage()
 
     Swag.require(image.pixelColor(3, 7).argb == 0xFFFF_FFFF)
@@ -132,9 +132,9 @@ using Core
 {
     var cpu: RenderCpu
     cpu.begin(16, 10)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
-    var painter = Painter.createScanline(&cpu)
+    var painter = Painter.createScanline(ref cpu)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.White))
@@ -145,9 +145,9 @@ using Core
     path.lineTo(12.75, 4.5)
     var pen = Pen.createSolid(Color.fromArgb(Argb.Black))
     pen.begCapStyle, pen.endCapStyle = .None
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     let image = cpu.surfaceImage()
 
     Swag.require(image.pixelColor(2, 4).argb == 0xFFFF_FFFF)
@@ -163,9 +163,9 @@ using Core
 {
     var cpu: RenderCpu
     cpu.begin(8, 8)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
-    var painter = Painter.createScanline(&cpu)
+    var painter = Painter.createScanline(ref cpu)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.White))
@@ -179,14 +179,14 @@ using Core
     b.newPath().setRectRaw(1.5, 0, 0.5, 8)
     b.newPath().setRectRaw(3.5, 0, 0.25, 8)
     b.newPath().setRectRaw(4, 0, 3, 8)
-    let recorded = painter.trySetClippingPathIntersection([ClippingPath{&a, .EvenOdd}, ClippingPath{&b, .NonZero}])
+    let recorded = painter.trySetClippingPathIntersection([ClippingPath{ref a, .EvenOdd}, ClippingPath{ref b, .NonZero}])
     Swag.require(recorded)
     a.clear()
     b.clear()
     a.newPath().setRectRaw(0, 0, 8, 8)
-    painter.fillPath(&a, Color.fromArgb(Argb.Black), .NonZero)
+    painter.fillPath(ref a, Color.fromArgb(Argb.Black), .NonZero)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     let image = cpu.surfaceImage()
     Swag.require(image.pixelColor(1, 4).argb == 0xFFBF_BFBF)
     Swag.require(image.pixelColor(3, 4).argb == 0xFFFF_FFFF)
@@ -199,9 +199,9 @@ using Core
 {
     var cpu: RenderCpu
     cpu.begin(30, 28)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
-    var painter = Painter.createScanline(&cpu)
+    var painter = Painter.createScanline(ref cpu)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.White))
@@ -215,7 +215,7 @@ using Core
     crossed.lineTo(8, 3)
     var pen = Pen.createSolid(Color.fromArgb(0x8000_0000_u32), 4)
     pen.begCapStyle, pen.endCapStyle = .None
-    painter.drawPath(&crossed, pen)
+    painter.drawPath(ref crossed, pen)
 
     var dashed: LinePath
     dashed.start(3, 21)
@@ -227,10 +227,10 @@ using Core
     pen.dashEndCapStyle = .Round
     pen.pattern.add(2)
     pen.pattern.add(2)
-    painter.drawPath(&dashed, pen)
+    painter.drawPath(ref dashed, pen)
 
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     let image = cpu.surfaceImage()
     Swag.require(image.pixelColor(5, 6).argb == 0xFF7F_7F7F)
     Swag.require(image.pixelColor(8, 6).argb == 0xFF7F_7F7F)
@@ -251,9 +251,9 @@ using Core
     {
         var cpu: RenderCpu
         cpu.begin(Width, Height)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
-        var painter = Painter.createScanline(&cpu)
+        var painter = Painter.createScanline(ref cpu)
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.White))
@@ -265,7 +265,7 @@ using Core
         contours.newPath().setRectRaw(22, 0, 1.5, Height)
         if draw
         {
-            painter.fillPath(&contours, ink, .EvenOdd)
+            painter.fillPath(ref contours, ink, .EvenOdd)
             contours.clear()
         }
 
@@ -276,7 +276,7 @@ using Core
                 contours.newPath().setRectRaw(cast(f32, 4 + column * 5), cast(f32, 2 + row * 4), 2.5, 2.5)
                 if draw
                 {
-                    painter.fillPath(&contours, ink, .EvenOdd)
+                    painter.fillPath(ref contours, ink, .EvenOdd)
                     contours.clear()
                 }
             }
@@ -284,11 +284,11 @@ using Core
 
         if not draw
         {
-            painter.fillPath(&contours, ink, .EvenOdd)
+            painter.fillPath(ref contours, ink, .EvenOdd)
         }
 
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         images[draw] = cpu.surfaceImage()
     }
 
@@ -312,9 +312,9 @@ using Core
     {
         var cpu: RenderCpu
         cpu.begin(Width, Height)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
-        var painter = Painter.createScanline(&cpu)
+        var painter = Painter.createScanline(ref cpu)
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(white)
@@ -328,16 +328,16 @@ using Core
             // Two identical contours cancel without leaving coverage in the larger bounds.
             paths.newPath().setRectRaw(0, 0, Width, Height)
             paths.newPath().setRectRaw(0, 0, Width, Height)
-            painter.fillPath(&paths, white, .EvenOdd)
+            painter.fillPath(ref paths, white, .EvenOdd)
             paths.clear()
         }
 
         paths.newPath().setRectRaw(27.25, 278.375, 31.5, 22.25)
-        painter.fillPath(&paths, white, .NonZero)
+        painter.fillPath(ref paths, white, .NonZero)
         paths.clear()
         painter.setClippingRegionMode(.Clear)
         paths.newPath().setRectRaw(15.125, 287.25, 159.5, 5.5)
-        painter.fillPath(&paths, white, .NonZero)
+        painter.fillPath(ref paths, white, .NonZero)
         paths.clear()
         painter.endClippingRegion()
 
@@ -347,12 +347,12 @@ using Core
         background.lineTo(192.875, 426.625)
         background.lineTo(18.375, 402.875)
         background.close()
-        painter.fillPath(&paths, Color.fromArgb(0xB028_4060_u32), .EvenOdd)
+        painter.fillPath(ref paths, Color.fromArgb(0xB028_4060_u32), .EvenOdd)
         paths.clear()
         paths.newPath().setRectRaw(49.125, 2.5, 105.75, 425.75)
-        painter.fillPath(&paths, Color.fromArgb(0x8050_8030_u32), .NonZero)
+        painter.fillPath(ref paths, Color.fromArgb(0x8050_8030_u32), .NonZero)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         images[draw] = cpu.surfaceImage()
     }
 
@@ -377,10 +377,10 @@ using Core
     var reference, clipped: ScanScratch
     let all     = reference.startRows(Height)
     let visible = clipped.startRows(Height)
-    addScanContour(all, contour, &transform, 1, {}, true, 32)
-    addScanContour(visible, contour, &transform, 1, {}, true, 14, 7, FirstRow)
+    addScanContour(all, contour, ref transform, 1, {}, true, 32)
+    addScanContour(visible, contour, ref transform, 1, {}, true, 14, 7, FirstRow)
 
-    for &line, row in visible
+    for ref line, row in visible
     {
         if row < FirstRow * VerticalSamples
         {
@@ -388,7 +388,7 @@ using Core
             continue
         }
 
-        let expected = &all[row].crossings
+        let expected = ref all[row].crossings
         Swag.require(line.crossings.count == expected.count)
         for crossing, index in line.crossings
         {
@@ -412,9 +412,9 @@ using Core
     {
         var cpu: RenderCpu
         cpu.begin(Width, Height)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
-        var painter = Painter.createScanline(&cpu)
+        var painter = Painter.createScanline(ref cpu)
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.White))
@@ -439,13 +439,13 @@ using Core
                     painter.setTransform(transform)
                 }
 
-                painter.fillPath(&paths, color, .NonZero)
+                painter.fillPath(ref paths, color, .NonZero)
                 paths.clear()
             }
         }
 
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         images[serial] = cpu.surfaceImage()
     }
 
@@ -463,7 +463,7 @@ using Core
     const Width = 8
     var scratch: ScanScratch
     let solid = scratch.startRows(1)
-    for &line in solid
+    for ref line in solid
     {
         line.crossings.add(Crossing{0, 1})
         line.crossings.add(Crossing{Width, -1})
@@ -518,10 +518,10 @@ using Core
         let actualRows   = direct.startRows(16)
         let expectedRows = expected.startRows(16)
         addScanContour(actualRows, Contour, transform, Density, origin, false, 24)
-        addScanContour(expectedRows, mapped, &identity, 1, origin, true, 24)
-        for &row, i in actualRows
+        addScanContour(expectedRows, mapped, ref identity, 1, origin, true, 24)
+        for ref row, i in actualRows
         {
-            let other = &expectedRows[i]
+            let other = ref expectedRows[i]
             Swag.require(row.crossings.count == other.crossings.count)
             for crossing, j in row.crossings
             {
@@ -554,12 +554,12 @@ using Core
     var general, expected: ScanScratch
     let actualRows   = general.startRows(16)
     let expectedRows = expected.startRows(16)
-    addScanContour(actualRows, Contour, &transform, Density, origin, false, 16, 5, FirstRow)
-    addScanContour(expectedRows, projected, &identity, 1, origin, true, 16, 5, FirstRow)
+    addScanContour(actualRows, Contour, ref transform, Density, origin, false, 16, 5, FirstRow)
+    addScanContour(expectedRows, projected, ref identity, 1, origin, true, 16, 5, FirstRow)
     var count: u64
-    for &line, index in actualRows
+    for ref line, index in actualRows
     {
-        let other = &expectedRows[index]
+        let other = ref expectedRows[index]
         Swag.require(line.crossings.count == other.crossings.count)
         count += line.crossings.count
         for crossing, i in line.crossings
@@ -578,7 +578,7 @@ using Core
     let transform = Math.Transform2{1.1, 0, 0, 1.2, -0.5, -0.837}
     var scratch: ScanScratch
     let rows      = scratch.startRows(4)
-    addScanContour(rows, Contour, &transform, 1, Math.Vector2.Zero, false, 4)
+    addScanContour(rows, Contour, ref transform, 1, Math.Vector2.Zero, false, 4)
 
     Swag.require(rows[0].crossings.isEmpty())
     Swag.require(rows[1].crossings.count == 2)

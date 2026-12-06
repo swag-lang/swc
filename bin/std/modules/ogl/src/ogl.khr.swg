@@ -5,7 +5,7 @@ using Swag
 /* ----------------------------- GL_KHR_debug ------------------------------ */
 
 #[Swag.CallingConvention(.C)]
-alias GLDEBUGPROC = func(GLenum, GLenum, GLuint, GLenum, GLsizei, const *GLchar?, const *void?)
+alias GLDEBUGPROC = func(GLenum, GLenum, GLuint, GLenum, GLsizei, maybe *const GLchar, maybe *const void)
 
 const GL_CONTEXT_FLAG_DEBUG_BIT           = 0x00000002
 const GL_DEBUG_OUTPUT_SYNCHRONOUS         = 0x8242
@@ -48,20 +48,20 @@ const GL_DEBUG_OUTPUT                     = 0x92E0
 const GL_KHR_debug                        = 1
 
 #[Swag.CallingConvention(.C)]
-// alias GLDEBUGPROC = func(source: GLenum, type: GLenum, id: GLuint, severity: GLenum, length: GLsizei, message: ? const *GLchar, userParam: ? const *void)
+// alias GLDEBUGPROC = func(source: GLenum, type: GLenum, id: GLuint, severity: GLenum, length: GLsizei, message: ? *const GLchar, userParam: ? *const void)
 
 #[Extension, Swag.PlaceHolder]
 {
-    func glDebugMessageCallback(callback: GLDEBUGPROC, userParam: const *void?)
-    func glDebugMessageControl(source: GLenum, type: GLenum, severity: GLenum, count: GLsizei, ids: const *GLuint?, enabled: GLboolean)
-    func glDebugMessageInsert(source: GLenum, type: GLenum, id: GLuint, severity: GLenum, length: GLsizei, buf: const *GLchar?)
-    func glGetDebugMessageLog(count: GLuint, bufSize: GLsizei, sources: *GLenum?, types: *GLenum?, ids: *GLuint?, severities: *GLenum?, lengths: *GLsizei?, messageLog: *GLchar?)->GLuint
-    func glGetObjectLabel(identifier: GLenum, name: GLuint, bufSize: GLsizei, length: *GLsizei?, label: *GLchar?)
-    func glGetObjectPtrLabel(ptr: const *void?, bufSize: GLsizei, length: *GLsizei?, label: *GLchar?)
-    func glObjectLabel(identifier: GLenum, name: GLuint, length: GLsizei, label: const *GLchar?)
-    func glObjectPtrLabel(ptr: *void?, length: GLsizei, label: const *GLchar?)
+    func glDebugMessageCallback(callback: GLDEBUGPROC, userParam: maybe *const void)
+    func glDebugMessageControl(source: GLenum, type: GLenum, severity: GLenum, count: GLsizei, ids: maybe *const GLuint, enabled: GLboolean)
+    func glDebugMessageInsert(source: GLenum, type: GLenum, id: GLuint, severity: GLenum, length: GLsizei, buf: maybe *const GLchar)
+    func glGetDebugMessageLog(count: GLuint, bufSize: GLsizei, sources: maybe *GLenum, types: maybe *GLenum, ids: maybe *GLuint, severities: maybe *GLenum, lengths: maybe *GLsizei, messageLog: maybe *GLchar)->GLuint
+    func glGetObjectLabel(identifier: GLenum, name: GLuint, bufSize: GLsizei, length: maybe *GLsizei, label: maybe *GLchar)
+    func glGetObjectPtrLabel(ptr: maybe *const void, bufSize: GLsizei, length: maybe *GLsizei, label: maybe *GLchar)
+    func glObjectLabel(identifier: GLenum, name: GLuint, length: GLsizei, label: maybe *const GLchar)
+    func glObjectPtrLabel(ptr: maybe *void, length: GLsizei, label: maybe *const GLchar)
     func glPopDebugGroup()
-    func glPushDebugGroup(source: GLenum, id: GLuint, length: GLsizei, message: const *GLchar?)
+    func glPushDebugGroup(source: GLenum, id: GLuint, length: GLsizei, message: maybe *const GLchar)
 }
 
 /* -------------------- GL_KHR_blend_equation_advanced --------------------- */

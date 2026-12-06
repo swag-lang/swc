@@ -27,7 +27,7 @@ internal struct ViewerTextBookmarkFile
 }
 
 // Returns the application window that hosts `view`.
-func maybeViewerWindowFor(view: *Wnd)->*ViewerWindow?
+func maybeViewerWindowFor(view: *Wnd)->maybe *ViewerWindow
 {
     var ancestor = view.parent
     while ancestor
@@ -96,39 +96,39 @@ struct ViewerWindow
         home:                        *ViewerHome
     }
 
-    workspace:          *ViewerWorkspace?
+    workspace:          maybe *ViewerWorkspace
     thumbnailMode:      bool
     explorerActive:     bool
     explorerTransition: bool     // Keep the folder visible until the file viewer can replace it.
-    explorer:           *Explorer?
+    explorer:           maybe *Explorer
 
     index:                   ViewerPluginRegistry
     pluginIcons:             Array!{ViewerPluginIcons}
-    currentView:             *Wnd?
-    currentActions:          *Wnd?
-    currentInfo:             *Wnd?
-    currentCommands:         *Wnd?
-    currentSidePanelHost:    *Wnd?
-    currentSidePanelButton:  *IconButton?
-    outgoingView:            *Wnd?
-    outgoingActions:         *Wnd?
-    outgoingInfo:            *Wnd?
-    outgoingCommands:        *Wnd?
-    outgoingSidePanelHost:   *Wnd?
-    outgoingSidePanelButton: *IconButton?
+    currentView:             maybe *Wnd
+    currentActions:          maybe *Wnd
+    currentInfo:             maybe *Wnd
+    currentCommands:         maybe *Wnd
+    currentSidePanelHost:    maybe *Wnd
+    currentSidePanelButton:  maybe *IconButton
+    outgoingView:            maybe *Wnd
+    outgoingActions:         maybe *Wnd
+    outgoingInfo:            maybe *Wnd
+    outgoingCommands:        maybe *Wnd
+    outgoingSidePanelHost:   maybe *Wnd
+    outgoingSidePanelButton: maybe *IconButton
     choices:                 Array!{ViewerPluginChoice}
     instances:               Array!{ViewerSession}
     activeChoiceIndex:       u32  = Swag.U32.Max
     pendingViewerChoice:     u32  = Swag.U32.Max
-    startupTimer:            *Timer?
+    startupTimer:            maybe *Timer
     awaitingRetirement:      bool     // A viewer is still retiring; the next task event below the window asks it again.
-    searchTimer:             *Timer?
-    searchBoundsTimer:       *Timer?
-    loadingTimer:            *Timer?
+    searchTimer:             maybe *Timer
+    searchBoundsTimer:       maybe *Timer
+    loadingTimer:            maybe *Timer
     loadingWantedSince:      u64     // Monotonic microseconds at which the current wait began asking for the mark; zero outside a wait.
     loadingShownSince:       u64     // Monotonic microseconds at which the mark was shown; zero while it is hidden.
     choiceLoad:              ViewerChoiceLoad
-    smokeTimer:              *Timer?
+    smokeTimer:              maybe *Timer
     searchEncoding:          Text.Encoding
     searchStream:            File.FileStream
     searchQuery:             String
@@ -161,8 +161,8 @@ struct ViewerWindow
     fileWatch:               ViewerFileWatch
     privacy:                 ViewerPrivacy
     historyCleanup:          ViewerHistoryCleanup
-    privacyTimer:            *Timer?
-    fileWatchTimer:          *Timer?
+    privacyTimer:            maybe *Timer
+    fileWatchTimer:          maybe *Timer
     readingState:            ViewerReadingState
     applyingReadingRestore:  bool
     reloading:               bool
@@ -185,8 +185,8 @@ struct ViewerWindow
     sceneAutoPlay:       bool
     sceneSlidesPaused:   bool
     slideSeconds:        f32 = Viewer.SlideDefaultSeconds
-    slideTimer:          *Timer?
-    stillView:           *Wnd?
+    slideTimer:          maybe *Timer
+    stillView:           maybe *Wnd
     folderReadingMode:   Viewer.PlayMode
     folderReadingFolder: String
     folderReadingFiles:  Array!{String}
@@ -236,10 +236,10 @@ struct ViewerWindow
     lensEncoding:     Text.Encoding
     lensContentStart: u64             // Source bytes skipped before the first decoded character.
     lensLineStarts:   Array!{u64}     // Offset in `lensBytes` of the start of each line.
-    viewerBarTimer:   *Timer?
+    viewerBarTimer:   maybe *Timer
     pointerPosition:  Math.Point
     searchShown:      bool
-    searchComparison: *SceneComparison?
+    searchComparison: maybe *SceneComparison
     smokeDirectory:   String
     smokeSpecIndex:   u64
     smokeWaitSteps:   u32
@@ -252,7 +252,7 @@ struct ViewerWindow
 func reportViewerDetails(view: *Wnd, details: string)
 {
     let window = viewerWindowFor(view)
-    for &instance, index in window.instances where instance.view == view
+    for ref instance, index in window.instances where instance.view == view
     {
         // Pointer probes and timers repeat a summary that has not moved. The line already shows
         // it, and laying the line out or describing an open sheet again would only cost a frame.
@@ -297,14 +297,14 @@ func reportViewerInformationChanged(view: *Wnd)
     }
 }
 
-func readingMarkdownView(view: *Wnd?)->*Markdown.View?
+func readingMarkdownView(view: maybe *Wnd)->maybe *Markdown.View
 {
     if view is Viewers.Notebook.Panel as notebook
     {
         return notebook.markdown
     }
 
-    return catch cast(*Markdown.View?, view) orelse null
+    return catch cast(maybe *Markdown.View, view) orelse null
 }
 
 // Re-measures viewer-owned chrome after a compact value or action group changes shape.
@@ -406,16 +406,16 @@ func viewerHostServices()->Viewer.HostServices
 {
     with var result: #returntype
     {
-        .reportFailure            = &reportViewerFailure
-        .reportDetails            = &reportViewerDetails
-        .reportInformationChanged = &reportViewerInformationChanged
-        .reportChromeChanged      = &reportViewerChromeChanged
-        .reportLoadingChanged     = &reportViewerLoadingChanged
-        .navigateFile             = &navigateViewerFile
-        .reportFinished           = &reportViewerFinished
-        .reportShown              = &reportViewerShown
-        .playback.readSettings    = &readViewerPlayback
-        .playback.writeSettings   = &writeViewerPlayback
+        .reportFailure            = ref reportViewerFailure
+        .reportDetails            = ref reportViewerDetails
+        .reportInformationChanged = ref reportViewerInformationChanged
+        .reportChromeChanged      = ref reportViewerChromeChanged
+        .reportLoadingChanged     = ref reportViewerLoadingChanged
+        .navigateFile             = ref navigateViewerFile
+        .reportFinished           = ref reportViewerFinished
+        .reportShown              = ref reportViewerShown
+        .playback.readSettings    = ref readViewerPlayback
+        .playback.writeSettings   = ref writeViewerPlayback
     }
 
     return result
@@ -574,28 +574,28 @@ impl IWnd for ViewerWindow
 
         if evt.timer == .loadingTimer
         {
-            .stopTimer(&.loadingTimer)
+            .stopTimer(ref .loadingTimer)
             .updateLoadingIndicator()
             return
         }
 
         if evt.timer == .searchTimer
         {
-            .stopTimer(&.searchTimer)
+            .stopTimer(ref .searchTimer)
             .searchStep()
             return
         }
 
         if evt.timer == .searchBoundsTimer
         {
-            .stopTimer(&.searchBoundsTimer)
+            .stopTimer(ref .searchBoundsTimer)
             .refreshSearchHighlight()
             return
         }
 
         if evt.timer == .slideTimer
         {
-            .stopTimer(&.slideTimer)
+            .stopTimer(ref .slideTimer)
             .continueSlide()
             return
         }
@@ -657,20 +657,20 @@ impl IWnd for ViewerWindow
         .stopSearch()
         .stopLoadingIndicator()
         .stopSlide()
-        .stopTimer(&.privacyTimer)
+        .stopTimer(ref .privacyTimer)
         .privacy.flush()
         .historyCleanup.task.cancel()
         .historyCleanup.wait()
         .privacy.destroyIndicator()
-        .stopTimer(&.fileWatchTimer)
-        .stopTimer(&.viewerBarTimer)
+        .stopTimer(ref .fileWatchTimer)
+        .stopTimer(ref .viewerBarTimer)
 
-        for &set in .pluginIcons
+        for ref set in .pluginIcons
         {
             set.icons.free()
         }
 
-        .stopTimer(&.startupTimer)
+        .stopTimer(ref .startupTimer)
     }
 
     mtd impl onStateEvent(evt: *StateEvent)
@@ -739,25 +739,25 @@ impl IWnd for ViewerWindow
         }
 
         .privacy.serializeState(evt.serializer)
-        catch evt.serializer.serialize("ViewerWindow.textTabWidth", &me.textTabWidth)
-        catch evt.serializer.serialize("ViewerWindow.codeTabWidth", &me.codeTabWidth)
-        catch evt.serializer.serialize("ViewerWindow.themeIndex", &me.themeIndex)
-        catch evt.serializer.serialize("ViewerWindow.language", &me.language)
-        catch evt.serializer.serialize("ViewerWindow.onlineMovies", &me.onlineMovies)
-        catch evt.serializer.serialize("ViewerWindow.onlineMusic", &me.onlineMusic)
-        catch evt.serializer.serialize("ViewerWindow.leftPanelWidth", &me.leftPanelWidth)
-        catch evt.serializer.serialize("ViewerWindow.rightPanelWidth", &me.rightPanelWidth)
-        catch evt.serializer.serialize("ViewerWindow.folderSameKind", &me.folderSameKind)
-        catch evt.serializer.serialize("ViewerWindow.playMode", &me.playMode)
-        catch evt.serializer.serialize("ViewerWindow.slideSeconds", &me.slideSeconds)
-        catch evt.serializer.serialize("ViewerWindow.searchMatchCase", &me.searchMatchCaseOption)
-        catch evt.serializer.serialize("ViewerWindow.searchWholeWord", &me.searchWholeWordOption)
-        catch evt.serializer.serialize("ViewerWindow.searchRegularExpression", &me.searchRegexOption)
-        catch evt.serializer.serialize("ViewerWindow.videoSubtitles", &Viewers.Film.g_SubtitleSettings)
-        catch evt.serializer.serialize("ViewerWindow.videoHintUses", &Viewers.Film.g_PlaybackHintUses)
-        catch evt.serializer.serialize("ViewerWindow.movieDetection", &Viewers.Film.g_MovieDetectionSettings)
-        catch evt.serializer.serialize("ViewerWindow.markdown", &Viewers.MarkdownText.g_ViewerSettings)
-        catch evt.serializer.serialize("ViewerWindow.midi", &Viewers.Midi.g_ViewerSettings)
+        catch evt.serializer.serialize("ViewerWindow.textTabWidth", ref me.textTabWidth)
+        catch evt.serializer.serialize("ViewerWindow.codeTabWidth", ref me.codeTabWidth)
+        catch evt.serializer.serialize("ViewerWindow.themeIndex", ref me.themeIndex)
+        catch evt.serializer.serialize("ViewerWindow.language", ref me.language)
+        catch evt.serializer.serialize("ViewerWindow.onlineMovies", ref me.onlineMovies)
+        catch evt.serializer.serialize("ViewerWindow.onlineMusic", ref me.onlineMusic)
+        catch evt.serializer.serialize("ViewerWindow.leftPanelWidth", ref me.leftPanelWidth)
+        catch evt.serializer.serialize("ViewerWindow.rightPanelWidth", ref me.rightPanelWidth)
+        catch evt.serializer.serialize("ViewerWindow.folderSameKind", ref me.folderSameKind)
+        catch evt.serializer.serialize("ViewerWindow.playMode", ref me.playMode)
+        catch evt.serializer.serialize("ViewerWindow.slideSeconds", ref me.slideSeconds)
+        catch evt.serializer.serialize("ViewerWindow.searchMatchCase", ref me.searchMatchCaseOption)
+        catch evt.serializer.serialize("ViewerWindow.searchWholeWord", ref me.searchWholeWordOption)
+        catch evt.serializer.serialize("ViewerWindow.searchRegularExpression", ref me.searchRegexOption)
+        catch evt.serializer.serialize("ViewerWindow.videoSubtitles", ref Viewers.Film.g_SubtitleSettings)
+        catch evt.serializer.serialize("ViewerWindow.videoHintUses", ref Viewers.Film.g_PlaybackHintUses)
+        catch evt.serializer.serialize("ViewerWindow.movieDetection", ref Viewers.Film.g_MovieDetectionSettings)
+        catch evt.serializer.serialize("ViewerWindow.markdown", ref Viewers.MarkdownText.g_ViewerSettings)
+        catch evt.serializer.serialize("ViewerWindow.midi", ref Viewers.Midi.g_ViewerSettings)
         if evt.serializer.isReading()
         {
             Viewers.Film.g_MovieDetectionSettings.sanitize()
@@ -854,7 +854,7 @@ impl IWnd for ViewerWindow
             .dropHighlight.setPrompt(appStrings().ui_DropTitle)
 
         case .ThemeChanged:
-            for &instance in .instances where instance.view and not instance.failureReason.isEmpty()
+            for ref instance in .instances where instance.view and not instance.failureReason.isEmpty()
             {
                 assume cast(*ViewerErrorView, instance.view).refreshTheme()
             }
@@ -956,7 +956,7 @@ impl ViewerWindow
     //
     // A plugin names the document it embeds and the cell it wants; the frame textures belong to
     // the host, which keeps one set per document and releases them with the window.
-    mtd pluginIcon(plugin: const *Viewer.Plugin, size = 0.0)->Icon
+    mtd pluginIcon(plugin: *const Viewer.Plugin, size = 0.0)->Icon
     {
         if not plugin.iconAtlas
         {
@@ -970,7 +970,7 @@ impl ViewerWindow
 
     private mtd atlasIcon(atlas: *IconAtlas, index: s32, size: f32)->Icon
     {
-        for &set in .pluginIcons where set.atlas == atlas
+        for ref set in .pluginIcons where set.atlas == atlas
         {
             return set.icons.icon(index, size, .theme().res.atlasScale)
         }
@@ -989,13 +989,13 @@ impl ViewerWindow
             return {}
         }
 
-        let choice = &.choices[index]
+        let choice = ref .choices[index]
         if choice.pluginIndex >= .index.plugins.count
         {
             return {}
         }
 
-        return .pluginIcon(&.index.plugins[choice.pluginIndex], size)
+        return .pluginIcon(ref .index.plugins[choice.pluginIndex], size)
     }
 
     mtd applyTheme(index: u32)
@@ -1178,7 +1178,7 @@ impl ViewerWindow
     {
         if .usesTimedViewerBar()
         {
-            .stopTimer(&.viewerBarTimer)
+            .stopTimer(ref .viewerBarTimer)
             .viewerBarShown = false
             if .isWorkspaceActive() and not .thumbnailMode
             {
@@ -1228,14 +1228,14 @@ impl ViewerWindow
         .showPointer()
         .viewerBarShown = true
         .layoutViewerBar()
-        .stopTimer(&.viewerBarTimer)
+        .stopTimer(ref .viewerBarTimer)
         .viewerBarTimer = .addTimer(ViewerBarLinger)
     }
 
     // Lets the viewer's commands go when the pointer, keyboard and modal controls have left.
     mtd concealViewerBar()
     {
-        .stopTimer(&.viewerBarTimer)
+        .stopTimer(ref .viewerBarTimer)
         let focused  = .focusedWindow()
         let timed    = .usesTimedViewerBar()
         let hovering = not timed and .viewerBar.surfaceRect().contains(.pointerPosition)
@@ -1604,7 +1604,7 @@ impl ViewerWindow
 
     // Builds the main window around the viewer registry `index`: the document
     // and the parts floating over it, then the lens that reaches every command.
-    func create(parent: *Wnd, index: #move ViewerPluginRegistry, workspace: *ViewerWorkspace? = null)->*ViewerWindow
+    func create(parent: *Wnd, index: #move ViewerPluginRegistry, workspace: maybe *ViewerWorkspace = null)->*ViewerWindow
     {
         let result = Wnd.create!{ViewerWindow}(parent, "scope.main")
         result.workspace = workspace
@@ -1750,7 +1750,7 @@ impl ViewerWindow
 
     // Creates the about box with the product identity and the list of supported viewers. `version`
     // replaces the running compiler's version when given.
-    mtd createAboutDialog(buildDate: Time.DateTime, version: string? = null)->*AboutDlg
+    mtd createAboutDialog(buildDate: Time.DateTime, version: maybe string = null)->*AboutDlg
     {
         let liveVersion = Format.toString("%.%.%", #swcversion, #swcrevision, #swcbuildnum)
 
@@ -1780,7 +1780,7 @@ impl ViewerWindow
     mtd openCommandMenu()
     {
         let document = .captionDocument()
-        document.lens.openCommandMenu(&.commandsCaptionButton.button)
+        document.lens.openCommandMenu(ref .commandsCaptionButton.button)
     }
 
     // Opens the standard product identity and provenance dialog.
@@ -1815,7 +1815,7 @@ impl ViewerWindow
     // Returns the window of the active viewer that owns the keyboard, or the viewer itself when
     // it declares no traversal stop. A composite stop hands out its focus delegate, which is
     // the window that actually reads the keys.
-    mtd viewerFocusTarget()->*Wnd?
+    mtd viewerFocusTarget()->maybe *Wnd
     {
         let view = .currentView
         if not view
@@ -1948,7 +1948,7 @@ impl ViewerWindow
         var copy = KeyEvent{kind: evt.kind, key: evt.key, modifiers: evt.modifiers}
         .forwardingViewerKey = true
         defer .forwardingViewerKey = false
-        target.sendEvent(&copy)
+        target.sendEvent(ref copy)
 
         // A declined key bubbles back here and navigates to another file, which destroys the
         // viewer the key was offered to; only a viewer that is still showing takes the keyboard.
@@ -1979,7 +1979,7 @@ impl ViewerWindow
         .refreshSearchPresentation()
         .refreshSearchReadout()
         .loadingOverlay.retranslate()
-        for &instance in .instances where instance.view and not instance.failureReason.isEmpty()
+        for ref instance in .instances where instance.view and not instance.failureReason.isEmpty()
         {
             assume cast(*ViewerErrorView, instance.view).retranslate(me)
         }
@@ -2091,7 +2091,7 @@ impl ViewerWindow
         {
             .mode          = .SelectFolder
             .initialFolder = initialFolder
-            .state         = &me.fileDlgState
+            .state         = ref me.fileDlgState
         }
 
         let dialog = FileDlg.create(unwrap .surface, options)
@@ -2103,7 +2103,7 @@ impl ViewerWindow
         return dialog.selectedPath()
     }
 
-    mtd openExplorer(path: string, restore: const *ExplorerFolderState? = null, history: const *NavigationHistory? = null)
+    mtd openExplorer(path: string, restore: maybe *const ExplorerFolderState = null, history: maybe *const NavigationHistory = null)
     {
         // Own the path before retiring the viewer whose currentFile may have supplied it.
         let source = String.from(path)
@@ -2120,7 +2120,7 @@ impl ViewerWindow
 
         if history
         {
-            .explorer.history = history[]
+            .explorer.history = deref history
         }
         else
         {

@@ -17,6 +17,6 @@ func sourceDirectory(loc: Swag.SourceCodeLocation = #callerlocation)->String
 
     let outside = Path.combine(unwrap Path.directoryName(Env.corpusRoot()), "corpus-outside.actual.txt")
     var denied: Swag.Error
-    discard catch File.writeAllText(outside, "outside") as denied
+    discard catch File.writeAllText(outside, "outside") into denied
     Swag.require(denied.value() != null)
 }

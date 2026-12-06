@@ -30,7 +30,7 @@ private func checkBmp16Masks(masks: Bmp.Masks)
     }
 
     let decoder = Bmp.prepareRowDecoder16(masks)
-    Bmp.decode16Row(source.storage() + 1, actual.storage() + 3, Pixels, &decoder)
+    Bmp.decode16Row(source.storage() + 1, actual.storage() + 3, Pixels, ref decoder)
     for i in actual.count
     {
         Swag.require(actual[i] == expected[i])
@@ -205,11 +205,11 @@ func addBmpPaletteColor(cb: *ConcatBuffer, b, g, r: u8)
     cb.addNative(0_u8)
 }
 
-private func requireBmpDecodeFails(bytes: const [..] u8)
+private func requireBmpDecodeFails(bytes: [..] const u8)
 {
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-index.bmp", bytes) } as errorOutcome
+    catch { image = try Image.decode("invalid-index.bmp", bytes) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -485,7 +485,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     #static if #os == Swag.TargetOs.Windows
     {
         var denied: Swag.Error
-        discard catch File.open(path.toString(), .Open, .Write, .ReadWrite | .Delete) as denied
+        discard catch File.open(path.toString(), .Open, .Write, .ReadWrite | .Delete) into denied
         Swag.require(not denied.isEmpty())
     }
     else
@@ -521,10 +521,10 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     bh.biClrUsed   = 4_u32
     bh.biSizeImage = 4_u32
     cb.addStruct(bh)
-    addBmpPaletteColor(&cb, 0, 0, 0)
-    addBmpPaletteColor(&cb, 10, 20, 30)
-    addBmpPaletteColor(&cb, 40, 50, 60)
-    addBmpPaletteColor(&cb, 70, 80, 90)
+    addBmpPaletteColor(ref cb, 0, 0, 0)
+    addBmpPaletteColor(ref cb, 10, 20, 30)
+    addBmpPaletteColor(ref cb, 40, 50, 60)
+    addBmpPaletteColor(ref cb, 70, 80, 90)
     cb.addNative(0_u8)
     cb.addNative(1_u8)
     cb.addNative(2_u8)
@@ -563,8 +563,8 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     bh.biClrUsed   = 2_u32
     bh.biSizeImage = 4_u32
     cb.addStruct(bh)
-    addBmpPaletteColor(&cb, 0, 0, 0)
-    addBmpPaletteColor(&cb, 9, 8, 7)
+    addBmpPaletteColor(ref cb, 0, 0, 0)
+    addBmpPaletteColor(ref cb, 9, 8, 7)
     cb.addNative(0b10100000_u8)
     cb.addNative(0_u8)
     cb.addNative(0_u8)
@@ -601,9 +601,9 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     bh.biClrUsed   = 3_u32
     bh.biSizeImage = 4_u32
     cb.addStruct(bh)
-    addBmpPaletteColor(&cb, 0, 0, 0)
-    addBmpPaletteColor(&cb, 11, 12, 13)
-    addBmpPaletteColor(&cb, 21, 22, 23)
+    addBmpPaletteColor(ref cb, 0, 0, 0)
+    addBmpPaletteColor(ref cb, 11, 12, 13)
+    addBmpPaletteColor(ref cb, 21, 22, 23)
     cb.addNative(0x12_u8)
     cb.addNative(0x10_u8)
     cb.addNative(0_u8)
@@ -759,7 +759,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("noncontiguous-mask.bmp", nnBytes(cb.toSlice())) } as errorOutcome
+    catch { image = try Image.decode("noncontiguous-mask.bmp", nnBytes(cb.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -844,8 +844,8 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
                 words[2 * level + 1] = boundary << shift
             }
 
-            let src = cast(const [*] u8, &words[0])
-            expect Bmp.decode32(&image, src, src + #sizeof(#typeof(words)), masks, false)
+            let src = cast([*] const u8, ref words[0])
+            expect Bmp.decode32(ref image, src, src + #sizeof(#typeof(words)), masks, false)
             for i in Samples
             {
                 let color = image.pixelColor(cast(s32, i), 0)
@@ -877,7 +877,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
             for color in paletteCount
             {
                 let index = cast(u8, color)
-                addBmpPaletteColor(&cb, index, index ^ 0xA5, 255 - index)
+                addBmpPaletteColor(ref cb, index, index ^ 0xA5, 255 - index)
             }
 
             for y in Height
@@ -941,8 +941,8 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     cb.addStruct(BmpFH{bfType: 0x4D42, bfSize: 62 + cast(u32, Packed.count), bfOffBits: 62})
     cb.addStruct(Bmp.Header{biSize: 40, biWidth: 13, biHeight: 1, biPlanes: 1,
                             biBitCount: 4, biCompression: Bmp.BI_RLE4, biSizeImage: cast(u32, Packed.count), biClrUsed: 2})
-    addBmpPaletteColor(&cb, 0, 1, 2)
-    addBmpPaletteColor(&cb, 42, 43, 44)
+    addBmpPaletteColor(ref cb, 0, 1, 2)
+    addBmpPaletteColor(ref cb, 42, 43, 44)
     cb.addBytes(Packed)
 
     let image = expect Image.decode("rle4-mixed.bmp", nnBytes(cb.toSlice()))
@@ -974,15 +974,15 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     bh.biClrUsed     = 2_u32
     bh.biSizeImage   = 2_u32
     cb.addStruct(bh)
-    addBmpPaletteColor(&cb, 0, 0, 0)
-    addBmpPaletteColor(&cb, 10, 20, 30)
+    addBmpPaletteColor(ref cb, 0, 0, 0)
+    addBmpPaletteColor(ref cb, 10, 20, 30)
     cb.addNative(1_u8)
     cb.addNative(1_u8)
 
     discard expect File.writeAllBytes(path.toString(), cb)
     var img: Image
     var errorOutcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } as errorOutcome
+    catch { img = try Image.load(path.toString()) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -1008,8 +1008,8 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     bh.biClrUsed     = 2_u32
     bh.biSizeImage   = 4_u32
     cb.addStruct(bh)
-    addBmpPaletteColor(&cb, 0, 0, 0)
-    addBmpPaletteColor(&cb, 40, 50, 60)
+    addBmpPaletteColor(ref cb, 0, 0, 0)
+    addBmpPaletteColor(ref cb, 40, 50, 60)
     cb.addNative(1_u8)
     cb.addNative(0x10_u8)
     cb.addNative(0_u8)
@@ -1018,7 +1018,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     var img: Image
     var errorOutcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } as errorOutcome
+    catch { img = try Image.load(path.toString()) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -1035,8 +1035,8 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
             cb.addStruct(BmpFH{bfType: 0x4D42, bfSize: 62 + size, bfOffBits: 62})
             cb.addStruct(Bmp.Header{biSize: 40, biWidth: 1, biHeight: 1, biPlanes: 1, biBitCount: depth,
                                     biCompression: compression, biSizeImage: size, biClrUsed: 2})
-            addBmpPaletteColor(&cb, 0, 0, 0)
-            addBmpPaletteColor(&cb, 40, 50, 60)
+            addBmpPaletteColor(ref cb, 0, 0, 0)
+            addBmpPaletteColor(ref cb, 40, 50, 60)
             cb.addNative(1_u8)
             if size == 3
             {
@@ -1046,7 +1046,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
 
             var image:   Image
             var outcome: Swag.Error
-            catch { image = try Image.decode("short-rle-command.bmp", nnBytes(cb.toSlice())) } as outcome
+            catch { image = try Image.decode("short-rle-command.bmp", nnBytes(cb.toSlice())) } into outcome
             Swag.require(outcome.value() != null)
         }
     }
@@ -1074,10 +1074,10 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     bh.biClrUsed     = 4_u32
     bh.biSizeImage   = 12_u32
     cb.addStruct(bh)
-    addBmpPaletteColor(&cb, 0, 0, 0)
-    addBmpPaletteColor(&cb, 10, 0, 0)
-    addBmpPaletteColor(&cb, 0, 20, 0)
-    addBmpPaletteColor(&cb, 0, 0, 30)
+    addBmpPaletteColor(ref cb, 0, 0, 0)
+    addBmpPaletteColor(ref cb, 10, 0, 0)
+    addBmpPaletteColor(ref cb, 0, 20, 0)
+    addBmpPaletteColor(ref cb, 0, 0, 30)
     cb.addNative(4_u8)
     cb.addNative(1_u8)
     cb.addNative(0_u8)
@@ -1110,10 +1110,10 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     cb.addStruct(BmpFH{bfType: 0x4D42, bfSize: 70 + cast(u32, Packed.count), bfOffBits: 70})
     cb.addStruct(Bmp.Header{biSize: 40, biWidth: 4, biHeight: 3, biPlanes: 1,
                             biBitCount: 8, biCompression: Bmp.BI_RLE8, biSizeImage: cast(u32, Packed.count), biClrUsed: 4})
-    addBmpPaletteColor(&cb, 5, 6, 7)
-    addBmpPaletteColor(&cb, 10, 0, 0)
-    addBmpPaletteColor(&cb, 0, 20, 0)
-    addBmpPaletteColor(&cb, 0, 0, 30)
+    addBmpPaletteColor(ref cb, 5, 6, 7)
+    addBmpPaletteColor(ref cb, 10, 0, 0)
+    addBmpPaletteColor(ref cb, 0, 20, 0)
+    addBmpPaletteColor(ref cb, 0, 0, 30)
     cb.addBytes(Packed)
 
     let image = expect Image.decode("rle8-delta.bmp", nnBytes(cb.toSlice()))
@@ -1149,10 +1149,10 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     bh.biClrUsed     = 4_u32
     bh.biSizeImage   = 4_u32
     cb.addStruct(bh)
-    addBmpPaletteColor(&cb, 0, 0, 0)
-    addBmpPaletteColor(&cb, 11, 12, 13)
-    addBmpPaletteColor(&cb, 21, 22, 23)
-    addBmpPaletteColor(&cb, 31, 32, 33)
+    addBmpPaletteColor(ref cb, 0, 0, 0)
+    addBmpPaletteColor(ref cb, 11, 12, 13)
+    addBmpPaletteColor(ref cb, 21, 22, 23)
+    addBmpPaletteColor(ref cb, 31, 32, 33)
     cb.addNative(4_u8)
     cb.addNative(0x12_u8)
     cb.addNative(0_u8)
@@ -1211,7 +1211,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     var img: Image
     var err34Outcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } as err34Outcome
+    catch { img = try Image.load(path.toString()) } into err34Outcome
     let err34 = err34Outcome.value()
     Swag.require(err34 != null)
 }
@@ -1234,7 +1234,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     header.biBitCount = 1_u16
     header.biClrUsed  = 1_u32
     packed.addStruct(header)
-    addBmpPaletteColor(&packed, 3, 2, 1)
+    addBmpPaletteColor(ref packed, 3, 2, 1)
     packed.addNative(0x80_u8)     // The first pixel indexes palette entry 1.
     packed.addNative(0_u8)
     packed.addNative(0_u8)
@@ -1248,7 +1248,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     header.biCompression = Bmp.BI_RLE8
     header.biSizeImage   = 4_u32
     rle8.addStruct(header)
-    addBmpPaletteColor(&rle8, 3, 2, 1)
+    addBmpPaletteColor(ref rle8, 3, 2, 1)
     rle8.addNative(1_u8)     // One pixel using undeclared index 1.
     rle8.addNative(1_u8)
     rle8.addNative(0_u8)     // End of bitmap.
@@ -1260,7 +1260,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     header.biBitCount    = 4_u16
     header.biCompression = Bmp.BI_RLE4
     rle4.addStruct(header)
-    addBmpPaletteColor(&rle4, 3, 2, 1)
+    addBmpPaletteColor(ref rle4, 3, 2, 1)
     rle4.addNative(1_u8)     // The high nibble indexes undeclared entry 1.
     rle4.addNative(0x10_u8)
     rle4.addNative(0_u8)
@@ -1275,7 +1275,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     header.biCompression = Bmp.BI_RLE8
     header.biSizeImage   = 8_u32
     rle8Absolute.addStruct(header)
-    addBmpPaletteColor(&rle8Absolute, 3, 2, 1)
+    addBmpPaletteColor(ref rle8Absolute, 3, 2, 1)
     rle8Absolute.addNative(0_u8)     // Absolute packet of three indices.
     rle8Absolute.addNative(3_u8)
     rle8Absolute.addNative(0_u8)
@@ -1293,7 +1293,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     header.biCompression = Bmp.BI_RLE4
     header.biSizeImage   = 6_u32
     rle4Absolute.addStruct(header)
-    addBmpPaletteColor(&rle4Absolute, 3, 2, 1)
+    addBmpPaletteColor(ref rle4Absolute, 3, 2, 1)
     rle4Absolute.addNative(0_u8)     // Absolute packet of three indices.
     rle4Absolute.addNative(3_u8)
     rle4Absolute.addNative(0x10_u8)     // Includes undeclared palette entry 1.
@@ -1322,7 +1322,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     var img: Image
     var err36Outcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } as err36Outcome
+    catch { img = try Image.load(path.toString()) } into err36Outcome
     let err36 = err36Outcome.value()
     Swag.require(err36 != null)
 }
@@ -1355,7 +1355,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     var img: Image
     var err38Outcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } as err38Outcome
+    catch { img = try Image.load(path.toString()) } into err38Outcome
     let err38 = err38Outcome.value()
     Swag.require(err38 != null)
 }
@@ -1593,8 +1593,8 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     cb.makeLinear()
     let bytes = nnBytes(cb.toSlice())
     Swag.require(bytes != null)
-    let fh = cast(const *BmpFH, bytes.buffer)
-    let bh = cast(const *Bmp.Header, (bytes.buffer + #sizeof(BmpFH)))
+    let fh = cast(*const BmpFH, bytes.buffer)
+    let bh = cast(*const Bmp.Header, (bytes.buffer + #sizeof(BmpFH)))
     Swag.require(fh.bfSize == cast(u32, cb.count()))
     Swag.require(fh.bfOffBits == 54_u32)
     Swag.require(bh.biSizeImage == 80_u32)

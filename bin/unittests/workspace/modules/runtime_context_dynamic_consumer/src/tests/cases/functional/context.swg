@@ -2,12 +2,12 @@
 #global private
 
 #[Swag.CallingConvention(.C)]
-func readFreshThreadContext(parameter: *void?)->u32
+func readFreshThreadContext(parameter: maybe *void)->u32
 {
     let result = cast(*bool, unwrap parameter)
     let first  = Swag.getContext()
     let second = Swag.getContext()
-    result[] = first == second and first.allocator != null and first.runtimeTlsIdPlusOne != 0
+    deref result = first == second and first.allocator != null and first.runtimeTlsIdPlusOne != 0
     let memory = Core.Memory.alloc(48)
     Core.Memory.free(memory, 48)
     return 0
@@ -23,7 +23,7 @@ func readFreshThreadContext(parameter: *void?)->u32
     }
     var initialized = false
     var threadId: Win32.DWORD
-    let thread      = expect Win32.CreateThread(null, 0, &readFreshThreadContext, &initialized, 0, &threadId)
+    let thread      = expect Win32.CreateThread(null, 0, ref readFreshThreadContext, ref initialized, 0, ref threadId)
     defer Win32.CloseHandle(thread)
     discard expect Win32.WaitForSingleObject(thread, Win32.INFINITE)
     Swag.require(initialized)

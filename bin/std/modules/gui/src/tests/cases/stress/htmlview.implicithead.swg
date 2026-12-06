@@ -24,7 +24,7 @@ using Core, Pixel
     host.setup(1280, 600)
     var style = HtmlStyle.theme()
     style.maxContentWidth = 680
-    let view = HtmlView.createFile(&host.root, fileName, style)
+    let view = HtmlView.createFile(ref host.root, fileName, style)
     view.resize(1280, 600)
     view.applyLayout()
     Swag.require(view.virtualSource)

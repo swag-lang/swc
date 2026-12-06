@@ -92,7 +92,7 @@ func sandboxTestOutsidePath()->String
     expect Env.guardWrite(inside.toString())
 
     var errOutcome: Swag.Error
-    catch Env.guardWrite(outside.toString()) as errOutcome
+    catch Env.guardWrite(outside.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(not Env.isInsideSandbox(outside.toString()))
@@ -117,7 +117,7 @@ func sandboxTestOutsidePath()->String
     let outside = sandboxTestOutsidePath()
     Swag.require(not Env.isInsideCorpus(outside.toString()))
     var errOutcome: Swag.Error
-    catch Env.guardWrite(outside.toString()) as errOutcome
+    catch Env.guardWrite(outside.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -127,7 +127,7 @@ func sandboxTestOutsidePath()->String
 #test
 {
     var errOutcome: Swag.Error
-    catch Env.grantCorpus("") as errOutcome
+    catch Env.grantCorpus("") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -145,7 +145,7 @@ func sandboxTestOutsidePath()->String
     expect Env.grantCorpus(corpus)
 
     var errOutcome: Swag.Error
-    catch Env.grantCorpus(Env.getSpecialDirectory(.Temp).toString()) as errOutcome
+    catch Env.grantCorpus(Env.getSpecialDirectory(.Temp).toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Env.corpusRoot() == corpus)
@@ -228,7 +228,7 @@ func sandboxTestOutsidePath()->String
     let heldPath = Path.combine(root.toString(), "held.bin")
     var held     = expect File.open(heldPath.toString(), .Create, .Write, .Read)
     var errOutcome: Swag.Error
-    catch Env.clearLeftoverDefaultRoot(root.toString()) as errOutcome
+    catch Env.clearLeftoverDefaultRoot(root.toString()) into errOutcome
     let err = errOutcome.value()
     #static if WINDOWS
     {
@@ -277,7 +277,7 @@ func sandboxTestOutsidePath()->String
     Swag.require(File.exists(path.toString()))
 
     var errOutcome: Swag.Error
-    discard catch File.writeAllBytes(outside.toString(), payload) as errOutcome
+    discard catch File.writeAllBytes(outside.toString(), payload) into errOutcome
     let err = errOutcome.value()
     Swag.require(err is Errors.SandboxError)
     Swag.require(not File.exists(outside.toString()))
@@ -305,7 +305,7 @@ func sandboxTestOutsidePath()->String
     Swag.require(linked)
 
     var errorOutcome: Swag.Error
-    discard catch File.writeAllText(Path.combine(link.toString(), "escaped.txt"), "escape") as errorOutcome
+    discard catch File.writeAllText(Path.combine(link.toString(), "escaped.txt"), "escape") into errorOutcome
     Swag.require(errorOutcome.value() is Errors.SandboxError)
     Swag.require(expect File.readAllText(targetFile.toString()) == "keep")
 
@@ -313,7 +313,7 @@ func sandboxTestOutsidePath()->String
     let targetChild = Path.combine(target.toString(), "child")
     expect Directory.create(targetChild.toString())
     var deleteOutcome: Swag.Error
-    catch Directory.delete(Path.combine(link.toString(), "child"), recurse: true) as deleteOutcome
+    catch Directory.delete(Path.combine(link.toString(), "child"), recurse: true) into deleteOutcome
     Swag.require(deleteOutcome.value() is Errors.SandboxError)
     Swag.require(Directory.exists(targetChild.toString()))
 

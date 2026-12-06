@@ -11,7 +11,7 @@ using Swag, Core, Gui, Pixel, Video
     defer discard catch File.delete(target)
     expect File.writeAllText(target, "previous export")
     var failure: Swag.Error
-    discard catch exportOriginalVideo(missing, target) as failure
+    discard catch exportOriginalVideo(missing, target) into failure
     Swag.require(failure.value() != null)
     Swag.require((expect File.readAllText(target)) == "previous export")
 }
@@ -38,10 +38,10 @@ using Swag, Core, Gui, Pixel, Video
     let picture = Image.create(64, 48, .BGRA8)
     picture.fill(Argb.White)
     let configs: [2] Mp4.SoftwareAudioConfig = [{48_000, 1, .Voice}, {48_000, 2, .Full}]
-    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(source, 64, 48, 1_000_000, Swag.makeSlice(&configs[0], configs.count))
+    var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(source, 64, 48, 1_000_000, Swag.makeSlice(ref configs[0], configs.count))
     for frame in 3_u64
     {
-        expect recorder.addFrame(&picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
+        expect recorder.addFrame(ref picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
     }
 
     var microphone: Array!{s16}
@@ -66,9 +66,9 @@ using Swag, Core, Gui, Pixel, Video
     f.capture.file = String.from(document)
     expect f.capture.adoptVideo()
     var overwrite: Swag.Error
-    discard catch f.capture.exportVideo(source) as overwrite
+    discard catch f.capture.exportVideo(source) into overwrite
     Swag.require(overwrite.value() != null and File.exists(source))
-    let timeline = TimelineBar.create(f.main, &f.gui.root)
+    let timeline = TimelineBar.create(f.main, ref f.gui.root)
     timeline.panel.setPosition({0, 0, 800, TimelineHeight})
     timeline.resize(800, TimelineHeight)
     timeline.zoomAt(timeline.trackRect().horzCenter(), 2)
@@ -122,10 +122,10 @@ using Swag, Core, Gui, Pixel, Video
 
     // Copy offers the rendered video as a file, including sound, rather than a GIF or still.
     var copyState = Gui.Testing.commandState(ActionCopyPaste.CopyAsImage)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.CopyAsImage, &copyState))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCopyPaste}(f.main, ActionCopyPaste.CopyAsImage, ref copyState))
     Swag.require(copyState.name == appStrings().act_CopyVideo)
     copyState = Gui.Testing.commandState(ActionFile.CopyImage)
-    Swag.require(Gui.Testing.actionUpdate!{ActionFile}(f.main, ActionFile.CopyImage, &copyState))
+    Swag.require(Gui.Testing.actionUpdate!{ActionFile}(f.main, ActionFile.CopyImage, ref copyState))
     Swag.require(copyState.name == appStrings().act_CopyVideoToClipboard)
     f.main.copyLibraryImage(document)
     f.main.copyJob!.task.wait()
@@ -166,7 +166,7 @@ using Swag, Core, Gui, Pixel, Video
     var recording = expect Mp4.SoftwareRecording.createVideoOnly(source, 64, 48, 1_000_000)
     for frame in 3_u64
     {
-        expect recording.addFrame(&picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
+        expect recording.addFrame(ref picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
     }
 
     expect recording.end()

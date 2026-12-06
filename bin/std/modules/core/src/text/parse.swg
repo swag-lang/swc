@@ -22,12 +22,12 @@ func parseX64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
     var consumedBytes = 0_u32
     var value         = 0_u64
 
-    if not Latin1.isHexDigit(buffer[])
+    if not Latin1.isHexDigit(deref buffer)
     {
         fail SyntaxError{}
     }
 
-    while consumedBytes < byteCount and Latin1.isHexDigit(buffer[])
+    while consumedBytes < byteCount and Latin1.isHexDigit(deref buffer)
     {
         if consumedBytes == Swag.U32.Max
         {
@@ -41,7 +41,7 @@ func parseX64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
         else
         {
             value <<= 4
-            let character = buffer[]
+            let character = deref buffer
             if Latin1.isDigit(character)
             {
                 value += cast(u64, (character - '0'_u8))
@@ -83,12 +83,12 @@ func parseB64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
     var consumedBytes = 0_u32
     var value         = 0_u64
 
-    if not Latin1.isBinDigit(buffer[])
+    if not Latin1.isBinDigit(deref buffer)
     {
         fail SyntaxError{}
     }
 
-    while consumedBytes < byteCount and Latin1.isBinDigit(buffer[])
+    while consumedBytes < byteCount and Latin1.isBinDigit(deref buffer)
     {
         if consumedBytes == Swag.U32.Max
         {
@@ -102,7 +102,7 @@ func parseB64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
         else
         {
             value <<= 1
-            value += cast(u64, (buffer[] - '0'_u8))
+            value += cast(u64, (deref buffer - '0'_u8))
         }
 
         buffer, consumedBytes += 1
@@ -206,19 +206,19 @@ func parseU64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
     let maxQuotient   = maxValue / 10
     let maxRemainder  = maxValue % 10
 
-    if not Latin1.isDigit(buffer[])
+    if not Latin1.isDigit(deref buffer)
     {
         fail SyntaxError{}
     }
 
-    while consumedBytes < byteCount and Latin1.isDigit(buffer[])
+    while consumedBytes < byteCount and Latin1.isDigit(deref buffer)
     {
         if consumedBytes == Swag.U32.Max
         {
             fail OverflowError{"numeric token exceeds the supported length"}
         }
 
-        let digit = cast(u64, (buffer[] - '0'_u8))
+        let digit = cast(u64, (deref buffer - '0'_u8))
         if value > maxQuotient or (value == maxQuotient and digit > maxRemainder)
         {
             result.ovf = true
@@ -355,21 +355,21 @@ private func parseS64WithSigns(str: string, negativeSign, positiveSign: u8)->{ v
     }
 
     // Accumulate the magnitude, continuing through overflowing digits.
-    if not Latin1.isDigit(buffer[])
+    if not Latin1.isDigit(deref buffer)
     {
         fail SyntaxError{}
     }
 
     let maxQuotient  = maxValue / 10
     let maxRemainder = maxValue % 10
-    while consumedBytes < byteCount and Latin1.isDigit(buffer[])
+    while consumedBytes < byteCount and Latin1.isDigit(deref buffer)
     {
         if consumedBytes == Swag.U32.Max
         {
             fail OverflowError{"numeric token exceeds the supported length"}
         }
 
-        let digit = cast(u64, (buffer[] - '0'_u8))
+        let digit = cast(u64, (deref buffer - '0'_u8))
         if value > maxQuotient or (value == maxQuotient and digit > maxRemainder)
         {
             result.ovf = true
@@ -459,10 +459,10 @@ public func parseF64Invariant(str: string)->{ value: f64, eat: u32, ovf: bool } 
 // Matches the ASCII spelling in a bounded span. Text conversions also accept 0/1 and
 // the capitalized forms. The JSON scanner can ask for null while skipping an untyped value.
 #[Swag.Inline]
-internal func booleanLiteralWidth(start, end: const [*] u8, includeNull = false, legacy = false)->u64
+internal func booleanLiteralWidth(start, end: [*] const u8, includeNull = false, legacy = false)->u64
 {
     let available = end - start
-    if legacy and available and (start[] == '0' or start[] == '1')
+    if legacy and available and (deref start == '0' or deref start == '1')
     {
         return 1
     }
@@ -473,7 +473,7 @@ internal func booleanLiteralWidth(start, end: const [*] u8, includeNull = false,
     }
 
     var word: u32
-    Memory.copy(&word, start, #sizeof(word))
+    Memory.copy(ref word, start, #sizeof(word))
     word = Math.nativeToLittleEndian(word)
     if word == 0x6575_7274 or
        (includeNull and word == 0x6C6C_756E) or
@@ -520,7 +520,7 @@ func parseBool(str: string)->{ value: bool, eat: u32 } fail
     let suffix = start + width
     if suffix != end
     {
-        let first     = suffix[]
+        let first     = deref suffix
         let character = Latin1.isAscii(first) ? cast(rune, first) :
                         Utf8.decodeRune(Swag.makeSlice(suffix, cast(u64, end - suffix))).c
         if Unicode.isLatin1(character) and Latin1.isLetterOrDigit(cast(u8, character))
@@ -529,7 +529,7 @@ func parseBool(str: string)->{ value: bool, eat: u32 } fail
         }
     }
 
-    return {value: width == 4 or (width == 1 and start[] == '1'), eat: cast(u32, width)}
+    return {value: width == 4 or (width == 1 and deref start == '1'), eat: cast(u32, width)}
 }
 
 // Decodes the rune at the start of `str` and returns it with the number of bytes it occupies.
@@ -648,14 +648,14 @@ func parseString(result: *String, str: string)->u32 fail
 
             switch str[consumedBytes]
             {
-            case 't'_u8: result[] += '\t'_u8
-            case 'n'_u8: result[] += '\n'_u8
-            default:     result[] += str[consumedBytes]
+            case 't'_u8: deref result += '\t'_u8
+            case 'n'_u8: deref result += '\n'_u8
+            default:     deref result += str[consumedBytes]
             }
         }
         else
         {
-            result[] += str[consumedBytes]
+            deref result += str[consumedBytes]
         }
 
         consumedBytes += 1
@@ -685,12 +685,12 @@ func parseString(result: *String, str: string)->u32 fail
 func parseString(str: string)->{ value: String, eat: u32 } fail
 {
     var result: #returntype
-    result.eat = try parseString(&result.value, str)
+    result.eat = try parseString(ref result.value, str)
     return result
 }
 
 // Require a complete number, preserving overflow priority over trailing text.
-private func(T) requireCompleteNumber(parsed: {value: T, eat: u32, ovf: bool}, byteCount: u64)->T fail
+private func requireCompleteNumber!{T}(parsed: {value: T, eat: u32, ovf: bool}, byteCount: u64)->T fail
 {
     if parsed.ovf
     {
@@ -773,7 +773,7 @@ func toF64(str: string)->f64 fail
 // The conversion and its failures are those of the matching `toX` function, such as
 // [[Core.StrConv.toS32]] for `s32`.
 #[Swag.Propagate]
-func(T) toNum(str: string)->T fail
+func toNum!{T}(str: string)->T fail
 {
     #static switch T
     {

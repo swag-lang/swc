@@ -30,20 +30,20 @@ impl PtrContainer
 {
     mtd opIndexPtr(index: u64)->*PtrElem
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
-    mtd const opIndexPtr(index: u64)->const *PtrElem
+    mtd const opIndexPtr(index: u64)->*const PtrElem
     {
-        return &.values[index]
+        return ref .values[index]
     }
 
     // A const receiver must select the const overload for both the member read and the
     // escaping element address.
     mtd const constProbe()->s32
     {
-        let p = &me[0]
-        #assert(#typeof(p) == #type const *PtrElem)
+        let p = ref me[0]
+        #assert(#typeof(p) == #type *const PtrElem)
         return me[0].x + p.y
     }
 }
@@ -66,7 +66,7 @@ impl FullContainer
     mtd opIndexPtr(index: u64)->*s32
     {
         g_PtrAccesses += 1
-        return &.values[index]
+        return ref .values[index]
     }
 
     mtd opIndexSet(index: u64, value: s32)
@@ -75,14 +75,14 @@ impl FullContainer
         .values[index] = value
     }
 
-    mtd(op: Swag.Operator) opIndexAssign(index: u64, value: s32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: s32)
     {
         g_AssignCalls += 1
         #ast(".values[index] ", op.symbol(), " value")
     }
 }
 
-struct(T) GenBox
+struct GenBox!{T}
 {
     values: [4] T
 }
@@ -91,7 +91,7 @@ impl GenBox
 {
     mtd opIndexPtr(index: u64)->*T
     {
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
@@ -104,7 +104,7 @@ impl Grid
 {
     mtd opIndexPtr(x, y: u64)->*s32
     {
-        return &.cells[x, y]
+        return ref .cells[x, y]
     }
 }
 
@@ -122,7 +122,7 @@ impl NestedContainer
 {
     mtd opIndexPtr(index: u64)->*NestedElem
     {
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
@@ -152,7 +152,7 @@ impl NestedContainer
 #test
 {
     var c: PtrContainer
-    let p = &c[2]
+    let p = ref c[2]
     #assert(#typeof(p) == #type *PtrElem)
     p.x = 42
     Swag.require(c.values[2].x == 42)
@@ -202,8 +202,8 @@ impl NestedContainer
     Swag.require(v == 15)
     Swag.require(g_ValueReads == 1)
 
-    let p = &c[0]
-    Swag.require(p[] == 15)
+    let p = ref c[0]
+    Swag.require(deref p == 15)
     Swag.require(g_PtrAccesses == 1)
 }
 
@@ -228,8 +228,8 @@ impl NestedContainer
     g[1, 2] += 1
     Swag.require(g.cells[1, 2] == 10)
 
-    let p = &g[0, 1]
-    p[] = 33
+    let p = ref g[0, 1]
+    deref p = 33
     Swag.require(g.cells[0, 1] == 33)
 }
 

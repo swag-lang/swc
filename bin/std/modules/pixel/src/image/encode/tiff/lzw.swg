@@ -37,7 +37,7 @@ impl LzwBitWriter
             .result.grow(end)
         }
 
-        cast(*u64, (.result.storage() + count))[] = Math.byteSwap(word)
+        deref cast(*u64, (.result.storage() + count)) = Math.byteSwap(word)
         .result.count = end
         .pending      = code
         .pendingBits  = extra
@@ -70,7 +70,7 @@ impl LzwBitWriter
 }
 
 // Encode one TIFF strip with MSB-first, early-transition LZW codes.
-private func(DIRECT_KEYS: bool) packLzwStrip(result: *Array!{u8}, src: const [*] u8, count: u64)
+private func packLzwStrip!{DIRECT_KEYS: bool}(result: *Array!{u8}, src: [*] const u8, count: u64)
 {
     var writer: LzwBitWriter
     writer.result      = result
@@ -89,7 +89,7 @@ private func(DIRECT_KEYS: bool) packLzwStrip(result: *Array!{u8}, src: const [*]
     // The dictionary never holds more than 3838 entries at a time.
     const Capacity = 8192
     var dictionary: [Capacity] u32
-    let slots = cast([*] u32, &dictionary[0])
+    let slots = cast([*] u32, ref dictionary[0])
 
     // A one-byte prefix and its next sample form a directly addressable key.
     const ShortKeys     = 1 << 16
@@ -186,7 +186,7 @@ private func(DIRECT_KEYS: bool) packLzwStrip(result: *Array!{u8}, src: const [*]
 }
 
 // A sparse dictionary is cheaper when sampled bytes form few different pairs.
-private func hasVariedPairs(source: const [*] u8, count: u64)->bool
+private func hasVariedPairs(source: [*] const u8, count: u64)->bool
 {
     const ProbeBytes  = 128
     const ProbeBlocks = 4_u64
@@ -202,10 +202,10 @@ private func hasVariedPairs(source: const [*] u8, count: u64)->bool
             let pair = (cast(u32, bytes[i - 1]) << 8) | bytes[i]
             let key  = (pair * #wrap 0x9E37_79B1_u32) >> 24
             let bit  = 1_u64 << (key & 63)
-            let word = &buckets[key >> 6]
-            if not (word[] & bit)
+            let word = ref buckets[key >> 6]
+            if not (deref word & bit)
             {
-                word[]   |= bit
+                deref word   |= bit
                 occupied += 1
                 if occupied == TargetPairs
                 {
@@ -218,7 +218,7 @@ private func hasVariedPairs(source: const [*] u8, count: u64)->bool
     return false
 }
 
-func packLzw(result: *Array!{u8}, src: const [*] u8, count: u64)
+func packLzw(result: *Array!{u8}, src: [*] const u8, count: u64)
 {
     // Leave small strips in the compact hash table and sample large inputs once.
     if count >= 64 * 1024 and hasVariedPairs(src, count)

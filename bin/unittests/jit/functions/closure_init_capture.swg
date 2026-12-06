@@ -63,7 +63,7 @@ impl InitCaptureOwner
 #test
 {
     var value = 10
-    let cb: func||()->s32 = func|&current = value|()->s32
+    let cb: func||()->s32 = func|ref current = value|()->s32
     {
         current += 3
         return current
@@ -78,7 +78,7 @@ impl InitCaptureOwner
 #test
 {
     var pair = InitCapturePair{left: 1, right: 2}
-    let cb: func||()->s32 = func|&left = pair.left, right = pair.right|()->s32
+    let cb: func||()->s32 = func|ref left = pair.left, right = pair.right|()->s32
     {
         left += right
         return left

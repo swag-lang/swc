@@ -30,12 +30,12 @@ using Swag, Core, Core.Errors, Pixel
     var bytes = expect File.readAllBytes(path)
     bytes[bytes.count - 1] ^= 1     // Last byte of the Adler-32 checksum.
     var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) as error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 
     let indexed = Slice.findSubslice(bytes.toSlice(), "icef")
     Swag.require(indexed != U64.Max and bytes[indexed + 13] == 0)
     bytes[indexed + 13] = 0x7F
-    discard catch Image.decode(path, bytes.toSlice()) as error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }

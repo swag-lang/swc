@@ -32,7 +32,7 @@ using Swag, Core
     {
         let options = Jpg.EncodeOptions{quality: 97, chroma: chroma}
         var serial: Array!{u8}
-        Memory.withAllocator(&serialAllocator)
+        Memory.withAllocator(ref serialAllocator)
         {
             serial = expect image.encodeToBytes("fragments.jpg", options)
         }

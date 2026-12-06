@@ -43,7 +43,7 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
     const Height = 1027_u32
     let fixture = makeSensorDng(true)
     var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
-    var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    var layout  = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
     layout.width        = Width
     layout.height       = Height
     layout.rawWidth     = 2 * Width
@@ -54,12 +54,12 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
 
     var bytes: Array!{u8}
     bytes.resize(layout.data.length)
-    for &byte, index in bytes
+    for ref byte, index in bytes
     {
-        byte[] = cast(u8, (index ^ (index / layout.rawWidth)) & 255)
+        deref byte = cast(u8, (index ^ (index / layout.rawWidth)) & 255)
     }
 
-    let partitioned = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
+    let partitioned = expect Raw.decodeDngSensorPreview(bytes.toSlice(), ref layout, {})
     var start: u32
 
     // Each slice stays below the parallel threshold and starts at its original Bayer row.
@@ -67,7 +67,7 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
     {
         layout.cropY  = 2 * start
         layout.height = rows
-        let serial = expect Raw.decodeDngSensorPreview(bytes.toSlice(), &layout, {})
+        let serial = expect Raw.decodeDngSensorPreview(bytes.toSlice(), ref layout, {})
         let offset = cast(u64, Height - start - rows) * cast(u64, partitioned.rowStride)
         Swag.require(Memory.compare(partitioned.pixels.storage() + offset, serial.pixels.storage(), serial.byteCount) == 0)
         start += rows
@@ -92,9 +92,9 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
     source[73] = 0xFF
     source[74] = 0xD0     // Restart markers need an interval and have no place in this scan.
     var rejected = false
-    discard catch Raw.decodeDngLosslessJpeg(source.toSlice(), ExpectedSensor.count, 8)
+    discard catch Raw.decodeDngLosslessJpeg(source.toSlice(), ExpectedSensor.count, 8) as e
     {
-        Swag.require(Swag.err is InvalidFormatError)
+        Swag.require(e is InvalidFormatError)
         rejected = true
     }
 
@@ -123,7 +123,7 @@ func writeSensorField(bytes: [..] u8, index: u32, field: [4] u32, littleEndian: 
     writeSensorValue(bytes, pos + 8, size, field[3], littleEndian)
 }
 
-func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes = false, colorMatrixOnly = false, sampleBits = 16_u32)->Array!{u8}
+func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opcodes = false, colorMatrixOnly = false, sampleBits = 16_u32)->Array!{u8}
 {
     const AsShotNeutral = 456_u32
     const Ifd = 8_u32
@@ -254,9 +254,9 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             // Truncated strips must also be rejected during a geometry-only probe.
             writeSensorValue(bytes, Lengths + 4, 4, rowBytes - 1, littleEndian)
             var rejected = false
-            discard catch Image.decode("separated.dng", bytes, {decodePixels: false})
+            discard catch Image.decode("separated.dng", bytes, {decodePixels: false}) as e
             {
-                Swag.require(Swag.err is InvalidFormatError)
+                Swag.require(e is InvalidFormatError)
                 rejected = true
             }
 
@@ -276,9 +276,9 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
     var small: Image
     var orientation, deliveries: u32
-    let progress = Raw.SensorPreviewProgress{side: 1, onReady: func|&small, &orientation, &deliveries|(image: *Image, sourceOrientation: u32)
+    let progress = Raw.SensorPreviewProgress{side: 1, onReady: func|ref small, ref orientation, ref deliveries|(image: *Image, sourceOrientation: u32)
     {
-        small       = #move image[]
+        small       = #move deref image
         orientation = sourceOrientation
         deliveries  += 1
     }}
@@ -296,7 +296,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     Swag.require(Memory.compare(small.pixels.storage(), reduced.image.pixels.storage(), 3) == 0)
 
     var error: Swag.Error
-    discard catch Raw.loadPreview(fileName, {maxDecodedBytes: 16}, rasterSide: 1) as error
+    discard catch Raw.loadPreview(fileName, {maxDecodedBytes: 16}, rasterSide: 1) into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -309,12 +309,12 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             let fixture = makeSensorDng(littleEndian, colorMatrixOnly: colorOnly)
             let bytes   = fixture.toSlice()
             var reader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
-            let layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+            let layout  = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
             Swag.require(layout.width == 2 and
                          layout.height == 2 and
                          layout.orientation == 6 and
                          layout.data.length == 32)
-            let image = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+            let image = expect Raw.decodeDngSensorPreview(bytes, ref layout, {})
             const BottomUpColors: [12] u8 = [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0]
             Swag.require(image.pixelFormat == .RGB8 and image.pixels.count == BottomUpColors.count)
             Swag.require(Memory.compare(image.pixels.storage(), BottomUpColors.buffer, BottomUpColors.count) == 0)
@@ -354,8 +354,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     writeSensorValue(bytes, StripLengths + 4, 4, LastStrip.count, true)
 
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
-    let layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
-    let words  = expect Raw.decodeDngLosslessBlocks(bytes, &layout, ExpectedSensor.count)
+    let layout = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
+    let words  = expect Raw.decodeDngLosslessBlocks(bytes, ref layout, ExpectedSensor.count)
     Swag.require(layout.blocks.encodedBytes == FirstStrip.count + LastStrip.count)
     Swag.require(Memory.compare(words.storage(), ExpectedSensor.buffer, #sizeof(ExpectedSensor)) == 0)
 
@@ -389,8 +389,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     }
 
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
-    let layout = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
-    let mosaic = expect Raw.decodeDngLosslessBlocks(bytes, &layout, 36)
+    let layout = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
+    let mosaic = expect Raw.decodeDngLosslessBlocks(bytes, ref layout, 36)
     for y in 6
     {
         for x in 6
@@ -406,8 +406,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     writeSensorField(bytes, 1, [256, 4, 1, 4], true)
     writeSensorField(bytes, 10, [324, 4, 2, TileOffsets], true)
     writeSensorField(bytes, 16, [325, 4, 2, TileLengths], true)
-    let fullWidth = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
-    let words     = expect Raw.decodeDngLosslessBlocks(bytes, &fullWidth, 24)
+    let fullWidth = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
+    let words     = expect Raw.decodeDngLosslessBlocks(bytes, ref fullWidth, 24)
     for y in 6
     {
         let expected = ExpectedSensor.buffer + (y % 4) * 4
@@ -473,13 +473,13 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
             var sourceReader = Raw.Reader{bytes: reference.toSlice(), littleEndian: littleEndian}
             var tiledReader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
-            var source       = expect Raw.inspectDngSensorPreview(&sourceReader, 8, 8, 6)
-            var layout       = expect Raw.inspectDngSensorPreview(&tiledReader, 8, 8, 6)
+            var source       = expect Raw.inspectDngSensorPreview(ref sourceReader, 8, 8, 6)
+            var layout       = expect Raw.inspectDngSensorPreview(ref tiledReader, 8, 8, 6)
             Swag.require(layout.blocks.encodedBytes == 4 * tileBytes)
             for side in [0_u32, 1]
             {
-                let expected = expect Raw.decodeDngSensorPreview(reference.toSlice(), &source, {}, rasterSide: side)
-                let actual   = expect Raw.decodeDngSensorPreview(bytes, &layout, {}, rasterSide: side)
+                let expected = expect Raw.decodeDngSensorPreview(reference.toSlice(), ref source, {}, rasterSide: side)
+                let actual   = expect Raw.decodeDngSensorPreview(bytes, ref layout, {}, rasterSide: side)
                 Swag.require(actual.width == expected.width and actual.height == expected.height)
                 Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
             }
@@ -497,8 +497,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
                 source.operations.add(operation)
                 layout.operations.add(operation)
-                let expected = expect Raw.decodeDngSensorPreview(reference.toSlice(), &source, {})
-                let actual   = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+                let expected = expect Raw.decodeDngSensorPreview(reference.toSlice(), ref source, {})
+                let actual   = expect Raw.decodeDngSensorPreview(bytes, ref layout, {})
                 Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
             }
         }
@@ -515,7 +515,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         var fixture = makeSensorDng(littleEndian)
         let bytes   = fixture.toSlice()
         var reader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
-        let single  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        let single  = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
         writeSensorField(bytes, 6, [273, 4, 2, StripOffsets], littleEndian)
         writeSensorField(bytes, 9, [278, 4, 1, 3], littleEndian)
         writeSensorField(bytes, 10, [279, 4, 2, StripLengths], littleEndian)
@@ -524,18 +524,18 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         writeSensorValue(bytes, StripLengths, 4, 24, littleEndian)
         writeSensorValue(bytes, StripLengths + 4, 4, 8, littleEndian)
 
-        let strips = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        let strips = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
         Swag.require(strips.data.offset == single.data.offset and strips.data.length == single.data.length)
-        let expected = expect Raw.decodeDngSensorPreview(bytes, &single, {})
-        let actual   = expect Raw.decodeDngSensorPreview(bytes, &strips, {})
+        let expected = expect Raw.decodeDngSensorPreview(bytes, ref single, {})
+        let actual   = expect Raw.decodeDngSensorPreview(bytes, ref strips, {})
         Swag.require(actual.byteCount == expected.byteCount)
         Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
 
         writeSensorValue(bytes, StripOffsets + 4, 4, SensorData + 25, littleEndian)
         var rejected = false
-        discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
         {
-            Swag.require(Swag.err is InvalidFormatError)
+            Swag.require(e is InvalidFormatError)
             rejected = true
         }
 
@@ -552,9 +552,9 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     writeSensorField(bytes, 9, [278, 4, 1, 1], true)
     var reader   = Raw.Reader{bytes: bytes, littleEndian: true}
     var rejected = false
-    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
     {
-        Swag.require(Swag.err is UnsupportedFormatError)
+        Swag.require(e is UnsupportedFormatError)
         rejected = true
     }
 
@@ -578,15 +578,15 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     }
 
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
-    discard expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    discard expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
 
     // This fraction rounds to 1.0 at f32 precision but is not an identity coefficient.
     writeSensorValue(bytes, Calibration, 4, 2_147_483_646, true)
     writeSensorValue(bytes, Calibration + 4, 4, 2_147_483_647, true)
     var rejected = false
-    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
     {
-        Swag.require(Swag.err is UnsupportedFormatError)
+        Swag.require(e is UnsupportedFormatError)
         rejected = true
     }
 
@@ -603,8 +603,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
             let fixture = makeSensorDng(littleEndian, sampleBits: bits)
             let bytes   = fixture.toSlice()
             var reader  = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
-            let layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
-            let image   = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+            let layout  = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
+            let image   = expect Raw.decodeDngSensorPreview(bytes, ref layout, {})
             const BottomUpColors: [12] u8 = [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0]
             Swag.require(layout.data.length == ((4 * bits + 7) / 8) * 4)
             Swag.require(image.pixelFormat == .RGB8 and image.pixels.count == BottomUpColors.count)
@@ -620,9 +620,9 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     writeSensorValue(fixture.toSlice(), 8 + 2 + 10 * 12 + 8, 4, 18, true)
     var reader   = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
     var rejected = false
-    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
     {
-        Swag.require(Swag.err is InvalidFormatError)
+        Swag.require(e is InvalidFormatError)
         rejected = true
     }
 
@@ -633,7 +633,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 {
     let fixture = makeSensorDng(true)
     var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
-    var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    var layout  = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
     layout.rawWidth  = 24
     layout.rawHeight = 18
     layout.cropX     = 2
@@ -647,8 +647,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         writeSensorValue(mosaic, index * 2, 2, cast(u32, index * 149 + 100), true)
     }
 
-    let full    = expect Raw.decodeDngSensorPreview(mosaic, &layout, {})
-    let reduced = expect Raw.decodeDngSensorPreview(mosaic, &layout, {maxPixels: 6}, rasterSide: 2)
+    let full    = expect Raw.decodeDngSensorPreview(mosaic, ref layout, {})
+    let reduced = expect Raw.decodeDngSensorPreview(mosaic, ref layout, {maxPixels: 6}, rasterSide: 2)
     Swag.require(reduced.width == 3 and reduced.height == 2)
 
     // The full-size Bayer image is bottom-up. The final row and column use partial cells.
@@ -663,7 +663,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     }
 
     layout.width = 1
-    let narrow = expect Raw.decodeDngSensorPreview(mosaic, &layout, {}, rasterSide: 2)
+    let narrow = expect Raw.decodeDngSensorPreview(mosaic, ref layout, {}, rasterSide: 2)
     Swag.require(narrow.width == 1 and narrow.height == 2)
     Swag.require(Memory.compare(narrow.pixels.storage(), full.pixels.storage() + full.rowStride, 3) == 0)
 }
@@ -675,22 +675,22 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     let fixture        = makeSensorDng(true, broken)
     let bytes          = fixture.toSlice()
     var reader         = Raw.Reader{bytes: bytes, littleEndian: true}
-    let layout         = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
-    let geometry       = expect Raw.decodeDngSensorPreview(bytes, &layout, {decodePixels: false})
+    let layout         = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
+    let geometry       = expect Raw.decodeDngSensorPreview(bytes, ref layout, {decodePixels: false})
     Swag.require(geometry.width == 2 and geometry.height == 2 and geometry.pixels.isEmpty())
 
     var bounded = false
-    discard catch Raw.decodeDngSensorPreview(bytes, &layout, {maxPixels: 1})
+    discard catch Raw.decodeDngSensorPreview(bytes, ref layout, {maxPixels: 1}) as e
     {
-        Swag.require(Swag.err is UnsupportedFormatError)
+        Swag.require(e is UnsupportedFormatError)
         bounded = true
     }
 
     Swag.require(bounded)
     var rejected = false
-    discard catch Raw.decodeDngSensorPreview(bytes, &layout, {})
+    discard catch Raw.decodeDngSensorPreview(bytes, ref layout, {}) as e
     {
-        Swag.require(Swag.err is InvalidFormatError)
+        Swag.require(e is InvalidFormatError)
         rejected = true
     }
 
@@ -702,9 +702,9 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     let fixture  = makeSensorDng(true, opcodes: true)
     var reader   = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
     var rejected = false
-    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
     {
-        Swag.require(Swag.err is UnsupportedFormatError)
+        Swag.require(e is UnsupportedFormatError)
         rejected = true
     }
 
@@ -745,9 +745,9 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
 
     var reader   = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
     var rejected = false
-    discard catch Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
     {
-        Swag.require(Swag.err is InvalidFormatError)
+        Swag.require(e is InvalidFormatError)
         rejected = true
     }
 
@@ -766,7 +766,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     {
         let fixture = makeSensorDng(littleEndian)
         var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: littleEndian}
-        var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+        var layout  = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
         layout.width          = 9
         layout.height         = 5
         layout.rawWidth       = RawWidth
@@ -796,9 +796,9 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         {
             layout.channels      = [phase, phase ^ 1, phase ^ 2, phase ^ 3]
             layout.linearization = {}
-            let actual = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+            let actual = expect Raw.decodeDngSensorPreview(bytes, ref layout, {})
             layout.linearization = {2 * Samples, TableBytes}
-            let expected = expect Raw.decodeDngSensorPreview(bytes, &layout, {})
+            let expected = expect Raw.decodeDngSensorPreview(bytes, ref layout, {})
             Swag.require(actual.byteCount == expected.byteCount)
             Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
         }
@@ -813,7 +813,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
     const Samples   = RawWidth * RawHeight
     let fixture = makeSensorDng(true)
     var reader  = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
-    var layout  = expect Raw.inspectDngSensorPreview(&reader, 8, 8, 6)
+    var layout  = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
     layout.rawWidth       = RawWidth
     layout.rawHeight      = RawHeight
     layout.height         = RawHeight / 2
@@ -862,8 +862,8 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
                 // Half-rate previews at side four use complete pairs and one trailing partial cell.
                 for side in [0_u32, 4]
                 {
-                    let actual   = expect Raw.decodeDngSensorPreview(packed, &layout, {}, rasterSide: side)
-                    let expected = expect Raw.decodeDngSensorPreview(words, &reference, {}, rasterSide: side)
+                    let actual   = expect Raw.decodeDngSensorPreview(packed, ref layout, {}, rasterSide: side)
+                    let expected = expect Raw.decodeDngSensorPreview(words, ref reference, {}, rasterSide: side)
                     Swag.require(actual.byteCount == expected.byteCount)
                     Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
                 }
@@ -908,10 +908,10 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         }
 
         var reader   = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
-        let fields   = expect Raw.DngSensorIfd.open(&reader, 8)
+        let fields   = expect Raw.DngSensorIfd.open(ref reader, 8)
         let identity = Math.Matrix3x3.createIdentity()
         var profile: Raw.DngColorProfile
-        expect Raw.prepareDngColorProfile(&fields, &profile, identity, identity, {1, 1, 1}, 0.25, 1, true)
+        expect Raw.prepareDngColorProfile(ref fields, ref profile, identity, identity, {1, 1, 1}, 0.25, 1, true)
         profile.toWorking = identity
         profile.toSrgb    = identity
         let pixel = profile.render({0.5, 0, 0})
@@ -922,7 +922,7 @@ func makeSensorDng(littleEndian: bool, encoded: const [..] u8? = null, opcodes =
         // The middle knot now repeats the first knot's x position.
         writeSensorValue(bytes, Curve + 8, 4, 0, littleEndian)
         var error: Swag.Error
-        catch Raw.prepareDngColorProfile(&fields, &profile, identity, identity, {1, 1, 1}, 0.25, 1, true) as error
+        catch Raw.prepareDngColorProfile(ref fields, ref profile, identity, identity, {1, 1, 1}, 0.25, 1, true) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }

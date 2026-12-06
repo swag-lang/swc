@@ -2,7 +2,7 @@
 using Swag
 
 #[Swag.Strict]
-alias OrelseStrictHandle = const *void?
+alias OrelseStrictHandle = maybe *const void
 
 interface IOrelseProbe
 {
@@ -36,7 +36,7 @@ impl IOrelseProbe for OrelseProbe
     func strictHandleFallback()->bool
     {
         var storage: s32 = 1
-        let fallback     = cast(OrelseStrictHandle, &storage)
+        let fallback     = cast(OrelseStrictHandle, ref storage)
         let resolved     = cast(OrelseStrictHandle, null) orelse fallback
         #assert(#typeof(resolved) == OrelseStrictHandle)
         return resolved == fallback and resolved != null
@@ -50,7 +50,7 @@ impl IOrelseProbe for OrelseProbe
 {
     func typeInfoFallback()->bool
     {
-        let primary:  typeinfo? = null
+        let primary:  maybe typeinfo = null
         let fallback: typeinfo  = s32
         let resolved = primary orelse fallback
         return resolved == s32
@@ -65,7 +65,7 @@ impl IOrelseProbe for OrelseProbe
     func cstringFallback()->bool
     {
         var data: [3] u8 = ['o'_u8, 'k'_u8, 0]
-        let resolved     = cast(cstring?, null) orelse cast(cstring, &data[0])
+        let resolved     = cast(maybe cstring, null) orelse cast(cstring, ref data[0])
         return resolved != null and resolved.count == 2
     }
 
@@ -78,8 +78,8 @@ impl IOrelseProbe for OrelseProbe
     func interfaceFallback()->bool
     {
         var probe    = OrelseProbe{value: 55}
-        var primary: IOrelseProbe? = null
-        let fallback = Swag.makeInterface(&probe, #typeof(probe), IOrelseProbe)
+        var primary: maybe IOrelseProbe = null
+        let fallback = Swag.makeInterface(ref probe, #typeof(probe), IOrelseProbe)
         let resolved = primary orelse fallback
         return resolved.id() == 55
     }
@@ -92,7 +92,7 @@ impl IOrelseProbe for OrelseProbe
 {
     func explicitAnyChecks()->bool
     {
-        let missing:   any? = null
+        let missing:   maybe any = null
         let boolTrue:  any  = true
         let boolFalse: any  = false
         return missing == null and

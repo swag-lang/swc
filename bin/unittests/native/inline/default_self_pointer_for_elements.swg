@@ -13,12 +13,12 @@ struct InlineDefaultSelfCells
 impl InlineDefaultSelfCells
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
 
         #static if ptr
         {
-            #inject(stmt, item = cast(*InlineDefaultSelfCell, &(me.values[0])), index = 0_u64)
+            #inject(stmt, item = cast(*InlineDefaultSelfCell, ref (me.values[0])), index = 0_u64)
         }
         else
         {
@@ -30,9 +30,9 @@ impl InlineDefaultSelfCells
 var InlineDefaultSelfItems: InlineDefaultSelfCells
 
 #[Swag.Inline]
-func inlineDefaultSelfPtr(x, y: s32, self: *InlineDefaultSelfCell? = null)->bool
+func inlineDefaultSelfPtr(x, y: s32, self: maybe *InlineDefaultSelfCell = null)->bool
 {
-    for &c in InlineDefaultSelfItems
+    for ref c in InlineDefaultSelfItems
     {
         if c == self
         {

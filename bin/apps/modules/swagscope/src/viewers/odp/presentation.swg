@@ -6,8 +6,8 @@ using Core
 private struct Reader
 {
     fileName:     string = ""
-    late archive: const *Archive.Zip
-    late styles:  const *Styles
+    late archive: *const Archive.Zip
+    late styles:  *const Styles
     width:        f32    = 960
     height:       f32    = 720
     encodedBytes: u64
@@ -21,7 +21,7 @@ private impl Reader
         var result: Pptx.SlideShape
         var scan = Package.Scanner.create(source)
         var root:   Package.Token
-        if not scan.next(&root) or root.kind != .Start
+        if not scan.next(ref root) or root.kind != .Start
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
@@ -64,17 +64,17 @@ private impl Reader
         base.size  = 36
         base.color = "000000"
         let graphic = .styles.typography.lookup(drawStyle, .Graphic)
-        graphic.applyRun(&base)
+        graphic.applyRun(ref base)
         if presentationStyle.count
         {
             let other = .styles.paint(presentationStyle, "presentation")
-            paint.overlay(&other)
+            paint.overlay(ref other)
             let properties = .styles.typography.lookup(presentationStyle, .Presentation)
-            properties.applyRun(&base)
+            properties.applyRun(ref base)
         }
 
         let textStyle = .styles.typography.lookup(root.attribute("text-style-name") orelse "", .Paragraph)
-        textStyle.applyRun(&base)
+        textStyle.applyRun(ref base)
         result.fontSize    = base.size * 50
         result.textColor   = base.color
         result.fill        = paint.fillEnabled == .Off ? String{} : paint.fill
@@ -87,7 +87,7 @@ private impl Reader
         {
             var kind:  String
             var token: Package.Token
-            while scan.next(&token)
+            while scan.next(ref token)
             {
                 if token.kind == .Start and token.isElement("enhanced-geometry")
                 {
@@ -106,7 +106,7 @@ private impl Reader
             result.unsupported = true
         }
 
-        let text = try readText(source, &.styles.typography, base, .width)
+        let text = try readText(source, ref .styles.typography, base, .width)
         result.html        = text.html
         result.plainText   = text.plain
         result.unsupported = result.unsupported or text.limited
@@ -123,7 +123,7 @@ private impl Reader
         scan = Package.Scanner.create(source)
         var token: Package.Token
         var inDescription = false
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -172,7 +172,7 @@ private impl Reader
             result.html.clear()
             for path in paths
             {
-                let image = Odf.imageHtml(.fileName, .archive, path.toString(), 0, 0, description, &.encodedBytes)
+                let image = Odf.imageHtml(.fileName, .archive, path.toString(), 0, 0, description, ref .encodedBytes)
                 if image.isEmpty()
                 {
                     continue
@@ -213,7 +213,7 @@ private impl Reader
         while true
         {
             let at = scan.offset
-            if not scan.next(&token)
+            if not scan.next(ref token)
             {
                 break
             }
@@ -270,7 +270,7 @@ private impl Reader
                 {
                     if notesAt != Swag.U64.Max
                     {
-                        result.notesHtml += try readSpeakerNotes(source[notesAt until scan.offset], &.styles.typography)
+                        result.notesHtml += try readSpeakerNotes(source[notesAt until scan.offset], ref .styles.typography)
                         .textBytes       += result.notesHtml.count
                         if .textBytes > 32 * 1024 * 1024
                         {
@@ -317,7 +317,7 @@ private impl Reader
 func load(fileName: string)->Pptx.Presentation fail
 {
     let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.presentation", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
-    let parts   = Package.PartReader{fileName, &archive, texts().err_Invalid, texts().err_TooLarge}
+    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
     let content = try parts.text("content.xml")
     var styles: Styles
     try styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
@@ -325,8 +325,8 @@ func load(fileName: string)->Pptx.Presentation fail
     styles.typography.finish()
     var reader: Reader
     reader.fileName = fileName
-    reader.archive  = &archive
-    reader.styles   = &styles
+    reader.archive  = ref archive
+    reader.styles   = ref styles
     var result:     Pptx.Presentation
     var scan         = Package.Scanner.create(content)
     var token:      Package.Token
@@ -341,7 +341,7 @@ func load(fileName: string)->Pptx.Presentation fail
     while true
     {
         let at = scan.offset
-        if not scan.next(&token)
+        if not scan.next(ref token)
         {
             break
         }
@@ -483,6 +483,6 @@ func load(fileName: string)->Pptx.Presentation fail
         fail Errors.InvalidFormatError{texts().err_Invalid}
     }
 
-    result.properties = Package.DocumentProperties.read(fileName, &archive)
+    result.properties = Package.DocumentProperties.read(fileName, ref archive)
     return result
 }

@@ -5,32 +5,32 @@ using Core, Gui
 // One plugin instance and every contribution the host owns with it.
 struct ViewerSession
 {
-    view:                *Wnd?
-    actions:             *Wnd?
-    info:                *Wnd?
-    commands:            *Wnd?
-    sidePanelHost:       *Wnd?
-    sidePanel:           *Wnd?
-    sidePanelButton:     *IconButton?
-    sidePanelItem:       *SplitterItem?
-    revealMatch:         Viewer.RevealSearchMatch?
-    searchBounds:        Viewer.SearchMatchBounds?
-    clearSearch:         Viewer.ClearSearch?
-    collectMatches:      Viewer.CollectSearchMatches?
-    filterSearch:        Viewer.ApplySearchFilter?
-    describeSearch:      Viewer.DescribeSearch?
-    prepareSearch:       Viewer.PrepareSearch?
-    collectFileMatches:  Viewer.CollectFileMatches?
-    fileEncoding:        (func||()->Text.Encoding)?
-    useSearchMatches:    Viewer.UseSearchMatches?
-    explainSearch:       Viewer.ExplainSearch?
-    isLoading:           Viewer.IsLoading?
-    needsLoadingOverlay: Viewer.NeedsLoadingOverlay?
+    view:                maybe *Wnd
+    actions:             maybe *Wnd
+    info:                maybe *Wnd
+    commands:            maybe *Wnd
+    sidePanelHost:       maybe *Wnd
+    sidePanel:           maybe *Wnd
+    sidePanelButton:     maybe *IconButton
+    sidePanelItem:       maybe *SplitterItem
+    revealMatch:         maybe Viewer.RevealSearchMatch
+    searchBounds:        maybe Viewer.SearchMatchBounds
+    clearSearch:         maybe Viewer.ClearSearch
+    collectMatches:      maybe Viewer.CollectSearchMatches
+    filterSearch:        maybe Viewer.ApplySearchFilter
+    describeSearch:      maybe Viewer.DescribeSearch
+    prepareSearch:       maybe Viewer.PrepareSearch
+    collectFileMatches:  maybe Viewer.CollectFileMatches
+    fileEncoding:        maybe func||()->Text.Encoding
+    useSearchMatches:    maybe Viewer.UseSearchMatches
+    explainSearch:       maybe Viewer.ExplainSearch
+    isLoading:           maybe Viewer.IsLoading
+    needsLoadingOverlay: maybe Viewer.NeedsLoadingOverlay
     waitingForReading:   bool
-    retire:              Viewer.Retire?
-    lensSource:          Viewer.LensSource?
-    describeInformation: Viewer.DescribeInformation?
-    localInformation:    Viewer.DescribeInformation?
+    retire:              maybe Viewer.Retire
+    lensSource:          maybe Viewer.LensSource
+    describeInformation: maybe Viewer.DescribeInformation
+    localInformation:    maybe Viewer.DescribeInformation
     details:             String
     failureReason:       String
 }
@@ -54,7 +54,7 @@ impl ViewerSession
     }
 
     // Creates one selected plugin and verifies the common session contract.
-    mtd create(plugin: const *Viewer.Plugin, host: Viewer.Host) fail
+    mtd create(plugin: *const Viewer.Plugin, host: Viewer.Host) fail
     {
         plugin.create(host)
         if .view and not .failureReason.isEmpty()
@@ -98,7 +98,7 @@ impl ViewerSession
     {
         var reason = #move .failureReason
         .destroyWindows()
-        me[]  = {}
+        deref me  = {}
         .failureReason = #move reason
         .view = ViewerErrorView.create(parent, .failureReason)
     }
@@ -126,7 +126,7 @@ struct ViewerPluginHost
     session:         *ViewerSession
     documentParent:  *Wnd
     sidePanelParent: *Wnd
-    sideSplitter:    *SplitterCtrl?
+    sideSplitter:    maybe *SplitterCtrl
     sidePaneIndex:   u32
     actionParent:    *Wnd
     infoParent:      *Wnd
@@ -134,7 +134,7 @@ struct ViewerPluginHost
     sourceFileName:  string
     pluginIcon:      Icon
     hostServices:    Viewer.HostServices
-    window:          *ViewerWindow?
+    window:          maybe *ViewerWindow
 }
 
 // The host clears the title strip. A panel with its own leading space can align to the document.
@@ -184,7 +184,7 @@ struct ViewerInfoGroup
 {
     using wnd: Wnd
 
-    yielding: *Label?
+    yielding: maybe *Label
     yielded:  bool = true
 }
 
@@ -227,7 +227,7 @@ impl IWnd for ViewerInfoGroup
         for child in .children where child.isLocallyVisible()
         {
             // The reading that yields keeps the room it reserved, words or none.
-            if child == cast(*Wnd?, .yielding)
+            if child == cast(maybe *Wnd, .yielding)
             {
                 horizontal += .yieldingWidth()
                 continue
@@ -290,7 +290,7 @@ impl Viewer.Host for ViewerPluginHost
     mtd impl icon()->Icon                    => .pluginIcon
     mtd impl services()->Viewer.HostServices => .hostServices
 
-    mtd impl createEmbedded(parent: *Wnd, readings: *Wnd?)->Viewer.Embedded
+    mtd impl createEmbedded(parent: *Wnd, readings: maybe *Wnd)->Viewer.Embedded
     {
         Swag.assert(.window != null, "embedded viewers need an application window")
         return EmbeddedViewer.create(parent, .window, readings)
@@ -499,7 +499,7 @@ impl Viewer.Host for ViewerPluginHost
 }
 
 // A reader with no visible commands gives the whole command-bar area back to the document.
-func visibleViewerCommands(commands: *Wnd?)->*Wnd?
+func visibleViewerCommands(commands: maybe *Wnd)->maybe *Wnd
 {
     if commands
     {

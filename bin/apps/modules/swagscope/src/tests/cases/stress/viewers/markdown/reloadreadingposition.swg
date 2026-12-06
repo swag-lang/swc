@@ -21,9 +21,9 @@ using Core, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.searchBox.setText("manuscript")
     for 64 where window.searchTimer != null
     {
@@ -49,15 +49,15 @@ using Core, Gui, Viewers
 
     source += "The file now contains another paragraph.\n"
     writeReloadFile(fileName, source)
-    pollFileWatch(&host, window)
+    pollFileWatch(ref host, window)
     Swag.require(window.pendingFile.isEmpty())
     for 8 where window.pendingFile.isEmpty()
     {
-        pollFileWatch(&host, window)
+        pollFileWatch(ref host, window)
     }
 
     Swag.require(not window.pendingFile.isEmpty())
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     for 64 where window.readingState.restoring
     {
         host.fireTimers()
@@ -69,21 +69,21 @@ using Core, Gui, Viewers
     Swag.require(window.searchBox.text() == "manuscript")
     Swag.require(assume cast(*MarkdownText.ZoomButton, window.currentInfo.children[0]).zoomPercent == 150)
     Swag.require(assume cast(*ScrollWnd, window.currentView!.children[0]).scrollPosition() == position)
-    pollFileWatch(&host, window)
+    pollFileWatch(ref host, window)
     Swag.require(window.pendingFile.isEmpty())
 
     // A temporarily missing path leaves the current viewer readable; its return is observed.
     discard expect File.delete(fileName)
-    pollFileWatch(&host, window)
+    pollFileWatch(ref host, window)
     Swag.require(window.currentView != null and window.pendingFile.isEmpty())
     writeReloadFile(fileName, "Short document.\n")
     for 8 where window.pendingFile.isEmpty()
     {
-        pollFileWatch(&host, window)
+        pollFileWatch(ref host, window)
     }
 
     Swag.require(not window.pendingFile.isEmpty())
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     // Advance the loading poll so the assertion reads the replacement view.
     if window.loadingTimer

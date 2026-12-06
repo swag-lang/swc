@@ -412,10 +412,10 @@ struct MaskedPair
 impl MaskedPair
 {
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) const opBinary(_: #simd [2] u64)->MaskedPair
+    mtd const opBinary!{op: Swag.Operator}(_: #simd [2] u64)->MaskedPair
         where op == .BitAnd
     {
-        return me[]
+        return deref me
     }
 
     #[Swag.Implicit, Swag.NoInline]
@@ -434,7 +434,7 @@ impl MaskedPair
 #[Swag.NoInline]
 func replaceProductOperand(value: *#simd [2] u64)->#simd [2] u64
 {
-    value[] = [0xFFF0_0000_0000_0002, 3]
+    deref value = [0xFFF0_0000_0000_0002, 3]
     return [0xF000_0000_0000_000D, 0xE000_0000_0000_0011]
 }
 
@@ -442,7 +442,7 @@ func replaceProductOperand(value: *#simd [2] u64)->#simd [2] u64
 {
     const LowWords: #simd [2] u64 = [0xFFFF_FFFF, 0xFFFF_FFFF]
     var operand = cast(#simd [2] u64, [0xABCD_0123_0000_0007, 0x1122_3344_0000_000B])
-    let product = cast([2] u64, ((operand & LowWords) * (LowWords & replaceProductOperand(&operand))))
+    let product = cast([2] u64, ((operand & LowWords) * (LowWords & replaceProductOperand(ref operand))))
     Swag.require(product[0] == 91 and product[1] == 187)
     Swag.require((cast([2] u64, operand))[1] == 3)
 

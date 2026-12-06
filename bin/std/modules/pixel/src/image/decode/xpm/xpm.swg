@@ -10,7 +10,7 @@ internal struct Decoder {}
 
 private struct Lines
 {
-    source:        const [..] u8
+    source:        [..] const u8
     offset:        u64
     plain:         bool
     readArrayItem: bool
@@ -19,7 +19,7 @@ private struct Lines
 
 private struct Tokens
 {
-    source: const [..] u8
+    source: [..] const u8
     offset: u64
 }
 
@@ -28,7 +28,7 @@ internal func isSpace(value: u8)->bool => value == ' ' or (value >= 9 and value 
 
 impl Tokens
 {
-    mtd read()->const [..] u8
+    mtd read()->[..] const u8
     {
         while .offset < .source.count and isSpace(.source[.offset])
         {
@@ -46,7 +46,7 @@ impl Tokens
 }
 
 // A C string only needs scalar handling at a quote, an escape, or an invalid byte.
-private func findCStringByte(source: const [..] u8, offset: u64)->u64
+private func findCStringByte(source: [..] const u8, offset: u64)->u64
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     var index = offset
@@ -190,7 +190,7 @@ impl Lines
         fail InvalidFormatError{"XPM C initializer was not found"}
     }
 
-    mtd readNaturalLine()->const [..] u8 fail
+    mtd readNaturalLine()->[..] const u8 fail
     {
         if .offset == .source.count
         {
@@ -313,7 +313,7 @@ impl Lines
         }
     }
 
-    mtd readCString()->const [..] u8 fail
+    mtd readCString()->[..] const u8 fail
     {
         if .offset == .source.count or .source[.offset] != '"'
         {
@@ -359,7 +359,7 @@ impl Lines
         fail InvalidFormatError{"XPM C string is unterminated"}
     }
 
-    mtd read()->const [..] u8 fail
+    mtd read()->[..] const u8 fail
     {
         if .plain
         {
@@ -426,7 +426,7 @@ impl Lines
     }
 }
 
-private func readDecimal(token: const [..] u8)->u32 fail
+private func readDecimal(token: [..] const u8)->u32 fail
 {
     if not token.count
     {
@@ -453,7 +453,7 @@ private func readDecimal(token: const [..] u8)->u32 fail
     return value
 }
 
-private func colorPriority(token: const [..] u8)->u32
+private func colorPriority(token: [..] const u8)->u32
 {
     switch cast(string, token)
     {
@@ -466,11 +466,11 @@ private func colorPriority(token: const [..] u8)->u32
     }
 }
 
-private func readPaletteColor(line: const [..] u8)->u32 fail
+private func readPaletteColor(line: [..] const u8)->u32 fail
 {
     var tokens = Tokens{line, 0}
     var best:   u32
-    var chosen: const [..] u8? = null
+    var chosen: maybe [..] const u8 = null
     while tokens.offset < line.count
     {
         let field = tokens.read()
@@ -531,7 +531,7 @@ private func readPaletteColor(line: const [..] u8)->u32 fail
 }
 
 #[Swag.Inline]
-private func packKey(bytes: const [*] u8, count: u64)->u64
+private func packKey(bytes: [*] const u8, count: u64)->u64
 {
     var result: u64
     for i in count
@@ -545,7 +545,7 @@ private func packKey(bytes: const [*] u8, count: u64)->u64
 // Zero means undeclared, and one is the palette marker for transparent black.
 private const TransparentEntry = 1_u32
 
-private func(Symbols: u64) decodeDirectRow(target: [*] u32, line: const [*] u8, width: u64, palette: const [*] u32) fail
+private func decodeDirectRow!{Symbols: u64}(target: [*] u32, line: [*] const u8, width: u64, palette: [*] const u32) fail
 {
     for x in width
     {
@@ -564,7 +564,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"X PixMap and PICON", ".xpm;.picon"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         var lines = Lines{source: buffer}
         try lines.begin()
@@ -578,7 +578,7 @@ internal impl IImageDecoder for Decoder
         var hasExtensions = extra == "XPMEXT"
         if extra.count and not hasExtensions
         {
-            discard try readDecimal(cast(const [..] u8, extra))
+            discard try readDecimal(cast([..] const u8, extra))
             discard try readDecimal(tokens.read())
             let trailer = cast(string, tokens.read())
             if trailer.count and trailer != "XPMEXT"

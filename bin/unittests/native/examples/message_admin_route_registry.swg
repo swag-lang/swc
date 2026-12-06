@@ -70,7 +70,7 @@ public func rebuildSearchCache(indexName: string, full: bool)
 
 struct AdminRouteRegistration
 {
-    type:        typeinfo?
+    type:        maybe typeinfo
     handlerName: string = ""
     method:      string = ""
     path:        string = ""
@@ -168,7 +168,7 @@ func appendBoolLiteral(buffer: [*] u8, start: u64, value: bool)->u64
         return
     }
 
-    let typeFunc = assume cast(const *TypeInfoFunc, msg.type)
+    let typeFunc = assume cast(*const TypeInfoFunc, msg.type)
 
     for attribute in typeFunc.attributes
     {
@@ -201,243 +201,243 @@ func appendBoolLiteral(buffer: [*] u8, start: u64, value: bool)->u64
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route    = g_AdminRoutes[routeIndex]
-        let typeFunc = assume cast (const *TypeInfoFunc, route.type)
+        let typeFunc = assume cast (*const TypeInfoFunc, route.type)
 
-        len = appendAst(&buffer[0], len, "struct AdminRouteRequest_")
-        len = appendAst(&buffer[0], len, route.handlerName)
-        len = appendAst(&buffer[0], len, "\n{\n")
+        len = appendAst(ref buffer[0], len, "struct AdminRouteRequest_")
+        len = appendAst(ref buffer[0], len, route.handlerName)
+        len = appendAst(ref buffer[0], len, "\n{\n")
         for parameter in typeFunc.parameters
         {
-            len = appendAst(&buffer[0], len, "    ")
-            len = appendAst(&buffer[0], len, unwrap parameter.name)
-            len = appendAst(&buffer[0], len, ": ")
-            len = appendAst(&buffer[0], len, unwrap parameter.pointedType!.name)
-            len = appendAst(&buffer[0], len, "\n")
+            len = appendAst(ref buffer[0], len, "    ")
+            len = appendAst(ref buffer[0], len, unwrap parameter.name)
+            len = appendAst(ref buffer[0], len, ": ")
+            len = appendAst(ref buffer[0], len, unwrap parameter.pointedType!.name)
+            len = appendAst(ref buffer[0], len, "\n")
         }
-        len = appendAst(&buffer[0], len, "}\n\n")
+        len = appendAst(ref buffer[0], len, "}\n\n")
 
-        len = appendAst(&buffer[0], len, "func invokeAdminRoute_")
-        len = appendAst(&buffer[0], len, route.handlerName)
-        len = appendAst(&buffer[0], len, "(request: const *AdminRouteRequest_")
-        len = appendAst(&buffer[0], len, route.handlerName)
-        len = appendAst(&buffer[0], len, ")")
+        len = appendAst(ref buffer[0], len, "func invokeAdminRoute_")
+        len = appendAst(ref buffer[0], len, route.handlerName)
+        len = appendAst(ref buffer[0], len, "(request: *const AdminRouteRequest_")
+        len = appendAst(ref buffer[0], len, route.handlerName)
+        len = appendAst(ref buffer[0], len, ")")
         if typeFunc.returnType != null and typeFunc.returnType != void
         {
-            len = appendAst(&buffer[0], len, "->")
-            len = appendAst(&buffer[0], len, unwrap typeFunc.returnType.name)
+            len = appendAst(ref buffer[0], len, "->")
+            len = appendAst(ref buffer[0], len, unwrap typeFunc.returnType.name)
         }
 
-        len = appendAst(&buffer[0], len, "\n{\n    ")
+        len = appendAst(ref buffer[0], len, "\n{\n    ")
         if typeFunc.returnType != null and typeFunc.returnType != void
         {
-            len = appendAst(&buffer[0], len, "return ")
+            len = appendAst(ref buffer[0], len, "return ")
         }
 
-        len = appendAst(&buffer[0], len, route.handlerName)
-        len = appendAst(&buffer[0], len, "(")
+        len = appendAst(ref buffer[0], len, route.handlerName)
+        len = appendAst(ref buffer[0], len, "(")
         for parameter, index in typeFunc.parameters
         {
             if index != 0
             {
-                len = appendAst(&buffer[0], len, ", ")
+                len = appendAst(ref buffer[0], len, ", ")
             }
-            len = appendAst(&buffer[0], len, "request.")
-            len = appendAst(&buffer[0], len, unwrap parameter.name)
+            len = appendAst(ref buffer[0], len, "request.")
+            len = appendAst(ref buffer[0], len, unwrap parameter.name)
         }
-        len = appendAst(&buffer[0], len, ")\n}\n\n")
+        len = appendAst(ref buffer[0], len, ")\n}\n\n")
     }
 
-    len = appendAst(&buffer[0], len, "const GeneratedAdminRouteCount = ")
-    len = appendS32Literal(&buffer[0], len, g_AdminRouteCount)
-    len = appendAst(&buffer[0], len, "\n\n")
+    len = appendAst(ref buffer[0], len, "const GeneratedAdminRouteCount = ")
+    len = appendS32Literal(ref buffer[0], len, g_AdminRouteCount)
+    len = appendAst(ref buffer[0], len, "\n\n")
 
-    len = appendAst(&buffer[0], len, "struct GeneratedAdminRouteDescriptor\n{\n")
-    len = appendAst(&buffer[0], len, "    handler:        string\n")
-    len = appendAst(&buffer[0], len, "    method:         string\n")
-    len = appendAst(&buffer[0], len, "    path:           string\n")
-    len = appendAst(&buffer[0], len, "    permission:     string\n")
-    len = appendAst(&buffer[0], len, "    auditCode:      string\n")
-    len = appendAst(&buffer[0], len, "    pathParamCount: s32\n")
-    len = appendAst(&buffer[0], len, "    paramCount:     s32\n")
-    len = appendAst(&buffer[0], len, "    critical:       bool\n")
-    len = appendAst(&buffer[0], len, "    returnsValue:   bool\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "struct GeneratedAdminRouteDescriptor\n{\n")
+    len = appendAst(ref buffer[0], len, "    handler:        string\n")
+    len = appendAst(ref buffer[0], len, "    method:         string\n")
+    len = appendAst(ref buffer[0], len, "    path:           string\n")
+    len = appendAst(ref buffer[0], len, "    permission:     string\n")
+    len = appendAst(ref buffer[0], len, "    auditCode:      string\n")
+    len = appendAst(ref buffer[0], len, "    pathParamCount: s32\n")
+    len = appendAst(ref buffer[0], len, "    paramCount:     s32\n")
+    len = appendAst(ref buffer[0], len, "    critical:       bool\n")
+    len = appendAst(ref buffer[0], len, "    returnsValue:   bool\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func getGeneratedAdminRoute(index: s32)->GeneratedAdminRouteDescriptor\n{\n")
-    len = appendAst(&buffer[0], len, "    switch index\n    {\n")
+    len = appendAst(ref buffer[0], len, "func getGeneratedAdminRoute(index: s32)->GeneratedAdminRouteDescriptor\n{\n")
+    len = appendAst(ref buffer[0], len, "    switch index\n    {\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route        = g_AdminRoutes[routeIndex]
-        let typeFunc     = assume cast (const *TypeInfoFunc, route.type)
+        let typeFunc     = assume cast (*const TypeInfoFunc, route.type)
         let returnsValue = typeFunc.returnType != null and typeFunc.returnType != void
-        len = appendAst(&buffer[0], len, "        case ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, ": return {\n")
-        len = appendAst(&buffer[0], len, "            handler: \"")
-        len = appendAst(&buffer[0], len, route.handlerName)
-        len = appendAst(&buffer[0], len, "\",\n")
-        len = appendAst(&buffer[0], len, "            method: \"")
-        len = appendAst(&buffer[0], len, route.method)
-        len = appendAst(&buffer[0], len, "\",\n")
-        len = appendAst(&buffer[0], len, "            path: \"")
-        len = appendAst(&buffer[0], len, route.path)
-        len = appendAst(&buffer[0], len, "\",\n")
-        len = appendAst(&buffer[0], len, "            permission: \"")
-        len = appendAst(&buffer[0], len, route.permission)
-        len = appendAst(&buffer[0], len, "\",\n")
-        len = appendAst(&buffer[0], len, "            auditCode: \"")
-        len = appendAst(&buffer[0], len, route.auditCode)
-        len = appendAst(&buffer[0], len, "\",\n")
-        len = appendAst(&buffer[0], len, "            pathParamCount: ")
-        len = appendS32Literal(&buffer[0], len, countPathParams(route.path))
-        len = appendAst(&buffer[0], len, ",\n")
-        len = appendAst(&buffer[0], len, "            paramCount: ")
-        len = appendS32Literal(&buffer[0], len, cast(s32, typeFunc.parameters.count))
-        len = appendAst(&buffer[0], len, ",\n")
-        len = appendAst(&buffer[0], len, "            critical: ")
-        len = appendBoolLiteral(&buffer[0], len, route.critical)
-        len = appendAst(&buffer[0], len, ",\n")
-        len = appendAst(&buffer[0], len, "            returnsValue: ")
-        len = appendBoolLiteral(&buffer[0], len, returnsValue)
-        len = appendAst(&buffer[0], len, ",\n")
-        len = appendAst(&buffer[0], len, "        }\n")
+        len = appendAst(ref buffer[0], len, "        case ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, ": return {\n")
+        len = appendAst(ref buffer[0], len, "            handler: \"")
+        len = appendAst(ref buffer[0], len, route.handlerName)
+        len = appendAst(ref buffer[0], len, "\",\n")
+        len = appendAst(ref buffer[0], len, "            method: \"")
+        len = appendAst(ref buffer[0], len, route.method)
+        len = appendAst(ref buffer[0], len, "\",\n")
+        len = appendAst(ref buffer[0], len, "            path: \"")
+        len = appendAst(ref buffer[0], len, route.path)
+        len = appendAst(ref buffer[0], len, "\",\n")
+        len = appendAst(ref buffer[0], len, "            permission: \"")
+        len = appendAst(ref buffer[0], len, route.permission)
+        len = appendAst(ref buffer[0], len, "\",\n")
+        len = appendAst(ref buffer[0], len, "            auditCode: \"")
+        len = appendAst(ref buffer[0], len, route.auditCode)
+        len = appendAst(ref buffer[0], len, "\",\n")
+        len = appendAst(ref buffer[0], len, "            pathParamCount: ")
+        len = appendS32Literal(ref buffer[0], len, countPathParams(route.path))
+        len = appendAst(ref buffer[0], len, ",\n")
+        len = appendAst(ref buffer[0], len, "            paramCount: ")
+        len = appendS32Literal(ref buffer[0], len, cast(s32, typeFunc.parameters.count))
+        len = appendAst(ref buffer[0], len, ",\n")
+        len = appendAst(ref buffer[0], len, "            critical: ")
+        len = appendBoolLiteral(ref buffer[0], len, route.critical)
+        len = appendAst(ref buffer[0], len, ",\n")
+        len = appendAst(ref buffer[0], len, "            returnsValue: ")
+        len = appendBoolLiteral(ref buffer[0], len, returnsValue)
+        len = appendAst(ref buffer[0], len, ",\n")
+        len = appendAst(ref buffer[0], len, "        }\n")
     }
-    len = appendAst(&buffer[0], len, "    }\n\n")
-    len = appendAst(&buffer[0], len, "    return {\n")
-    len = appendAst(&buffer[0], len, "        handler: \"\",\n")
-    len = appendAst(&buffer[0], len, "        method: \"\",\n")
-    len = appendAst(&buffer[0], len, "        path: \"\",\n")
-    len = appendAst(&buffer[0], len, "        permission: \"\",\n")
-    len = appendAst(&buffer[0], len, "        auditCode: \"\",\n")
-    len = appendAst(&buffer[0], len, "        pathParamCount: 0,\n")
-    len = appendAst(&buffer[0], len, "        paramCount: 0,\n")
-    len = appendAst(&buffer[0], len, "        critical: false,\n")
-    len = appendAst(&buffer[0], len, "        returnsValue: false,\n")
-    len = appendAst(&buffer[0], len, "    }\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    }\n\n")
+    len = appendAst(ref buffer[0], len, "    return {\n")
+    len = appendAst(ref buffer[0], len, "        handler: \"\",\n")
+    len = appendAst(ref buffer[0], len, "        method: \"\",\n")
+    len = appendAst(ref buffer[0], len, "        path: \"\",\n")
+    len = appendAst(ref buffer[0], len, "        permission: \"\",\n")
+    len = appendAst(ref buffer[0], len, "        auditCode: \"\",\n")
+    len = appendAst(ref buffer[0], len, "        pathParamCount: 0,\n")
+    len = appendAst(ref buffer[0], len, "        paramCount: 0,\n")
+    len = appendAst(ref buffer[0], len, "        critical: false,\n")
+    len = appendAst(ref buffer[0], len, "        returnsValue: false,\n")
+    len = appendAst(ref buffer[0], len, "    }\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func getGeneratedAdminRouteHandler(index: s32)->string\n{\n")
-    len = appendAst(&buffer[0], len, "    switch index\n    {\n")
+    len = appendAst(ref buffer[0], len, "func getGeneratedAdminRouteHandler(index: s32)->string\n{\n")
+    len = appendAst(ref buffer[0], len, "    switch index\n    {\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route = g_AdminRoutes[routeIndex]
-        len = appendAst(&buffer[0], len, "        case ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, ": return \"")
-        len = appendAst(&buffer[0], len, route.handlerName)
-        len = appendAst(&buffer[0], len, "\"\n")
+        len = appendAst(ref buffer[0], len, "        case ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, ": return \"")
+        len = appendAst(ref buffer[0], len, route.handlerName)
+        len = appendAst(ref buffer[0], len, "\"\n")
     }
-    len = appendAst(&buffer[0], len, "    }\n\n")
-    len = appendAst(&buffer[0], len, "    return \"\"\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    }\n\n")
+    len = appendAst(ref buffer[0], len, "    return \"\"\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func getGeneratedAdminRouteAuditCode(index: s32)->string\n{\n")
-    len = appendAst(&buffer[0], len, "    switch index\n    {\n")
+    len = appendAst(ref buffer[0], len, "func getGeneratedAdminRouteAuditCode(index: s32)->string\n{\n")
+    len = appendAst(ref buffer[0], len, "    switch index\n    {\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route = g_AdminRoutes[routeIndex]
-        len = appendAst(&buffer[0], len, "        case ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, ": return \"")
-        len = appendAst(&buffer[0], len, route.auditCode)
-        len = appendAst(&buffer[0], len, "\"\n")
+        len = appendAst(ref buffer[0], len, "        case ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, ": return \"")
+        len = appendAst(ref buffer[0], len, route.auditCode)
+        len = appendAst(ref buffer[0], len, "\"\n")
     }
-    len = appendAst(&buffer[0], len, "    }\n\n")
-    len = appendAst(&buffer[0], len, "    return \"\"\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    }\n\n")
+    len = appendAst(ref buffer[0], len, "    return \"\"\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func getGeneratedAdminRoutePathParamCount(index: s32)->s32\n{\n")
-    len = appendAst(&buffer[0], len, "    switch index\n    {\n")
+    len = appendAst(ref buffer[0], len, "func getGeneratedAdminRoutePathParamCount(index: s32)->s32\n{\n")
+    len = appendAst(ref buffer[0], len, "    switch index\n    {\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route = g_AdminRoutes[routeIndex]
-        len = appendAst(&buffer[0], len, "        case ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, ": return ")
-        len = appendS32Literal(&buffer[0], len, countPathParams(route.path))
-        len = appendAst(&buffer[0], len, "\n")
+        len = appendAst(ref buffer[0], len, "        case ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, ": return ")
+        len = appendS32Literal(ref buffer[0], len, countPathParams(route.path))
+        len = appendAst(ref buffer[0], len, "\n")
     }
-    len = appendAst(&buffer[0], len, "    }\n\n")
-    len = appendAst(&buffer[0], len, "    return 0\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    }\n\n")
+    len = appendAst(ref buffer[0], len, "    return 0\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func getGeneratedAdminRouteParamCount(index: s32)->s32\n{\n")
-    len = appendAst(&buffer[0], len, "    switch index\n    {\n")
+    len = appendAst(ref buffer[0], len, "func getGeneratedAdminRouteParamCount(index: s32)->s32\n{\n")
+    len = appendAst(ref buffer[0], len, "    switch index\n    {\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route    = g_AdminRoutes[routeIndex]
-        let typeFunc = assume cast (const *TypeInfoFunc, route.type)
-        len = appendAst(&buffer[0], len, "        case ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, ": return ")
-        len = appendS32Literal(&buffer[0], len, cast(s32, typeFunc.parameters.count))
-        len = appendAst(&buffer[0], len, "\n")
+        let typeFunc = assume cast (*const TypeInfoFunc, route.type)
+        len = appendAst(ref buffer[0], len, "        case ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, ": return ")
+        len = appendS32Literal(ref buffer[0], len, cast(s32, typeFunc.parameters.count))
+        len = appendAst(ref buffer[0], len, "\n")
     }
-    len = appendAst(&buffer[0], len, "    }\n\n")
-    len = appendAst(&buffer[0], len, "    return 0\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    }\n\n")
+    len = appendAst(ref buffer[0], len, "    return 0\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func isGeneratedAdminRouteCritical(index: s32)->bool\n{\n")
-    len = appendAst(&buffer[0], len, "    switch index\n    {\n")
+    len = appendAst(ref buffer[0], len, "func isGeneratedAdminRouteCritical(index: s32)->bool\n{\n")
+    len = appendAst(ref buffer[0], len, "    switch index\n    {\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route = g_AdminRoutes[routeIndex]
-        len = appendAst(&buffer[0], len, "        case ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, ": return ")
-        len = appendBoolLiteral(&buffer[0], len, route.critical)
-        len = appendAst(&buffer[0], len, "\n")
+        len = appendAst(ref buffer[0], len, "        case ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, ": return ")
+        len = appendBoolLiteral(ref buffer[0], len, route.critical)
+        len = appendAst(ref buffer[0], len, "\n")
     }
-    len = appendAst(&buffer[0], len, "    }\n\n")
-    len = appendAst(&buffer[0], len, "    return false\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    }\n\n")
+    len = appendAst(ref buffer[0], len, "    return false\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func generatedAdminRouteReturnsValue(index: s32)->bool\n{\n")
-    len = appendAst(&buffer[0], len, "    switch index\n    {\n")
+    len = appendAst(ref buffer[0], len, "func generatedAdminRouteReturnsValue(index: s32)->bool\n{\n")
+    len = appendAst(ref buffer[0], len, "    switch index\n    {\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route        = g_AdminRoutes[routeIndex]
-        let typeFunc     = assume cast (const *TypeInfoFunc, route.type)
+        let typeFunc     = assume cast (*const TypeInfoFunc, route.type)
         let returnsValue = typeFunc.returnType != null and typeFunc.returnType != void
-        len = appendAst(&buffer[0], len, "        case ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, ": return ")
-        len = appendBoolLiteral(&buffer[0], len, returnsValue)
-        len = appendAst(&buffer[0], len, "\n")
+        len = appendAst(ref buffer[0], len, "        case ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, ": return ")
+        len = appendBoolLiteral(ref buffer[0], len, returnsValue)
+        len = appendAst(ref buffer[0], len, "\n")
     }
-    len = appendAst(&buffer[0], len, "    }\n\n")
-    len = appendAst(&buffer[0], len, "    return false\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    }\n\n")
+    len = appendAst(ref buffer[0], len, "    return false\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func findGeneratedAdminRoute(method: string, path: string)->s32\n{\n")
+    len = appendAst(ref buffer[0], len, "func findGeneratedAdminRoute(method: string, path: string)->s32\n{\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route = g_AdminRoutes[routeIndex]
-        len = appendAst(&buffer[0], len, "    if method == \"")
-        len = appendAst(&buffer[0], len, route.method)
-        len = appendAst(&buffer[0], len, "\" and path == \"")
-        len = appendAst(&buffer[0], len, route.path)
-        len = appendAst(&buffer[0], len, "\" {\n        return ")
-        len = appendS32Literal(&buffer[0], len, routeIndex)
-        len = appendAst(&buffer[0], len, "\n    }\n")
+        len = appendAst(ref buffer[0], len, "    if method == \"")
+        len = appendAst(ref buffer[0], len, route.method)
+        len = appendAst(ref buffer[0], len, "\" and path == \"")
+        len = appendAst(ref buffer[0], len, route.path)
+        len = appendAst(ref buffer[0], len, "\" {\n        return ")
+        len = appendS32Literal(ref buffer[0], len, routeIndex)
+        len = appendAst(ref buffer[0], len, "\n    }\n")
     }
-    len = appendAst(&buffer[0], len, "    return -1\n")
-    len = appendAst(&buffer[0], len, "}\n\n")
+    len = appendAst(ref buffer[0], len, "    return -1\n")
+    len = appendAst(ref buffer[0], len, "}\n\n")
 
-    len = appendAst(&buffer[0], len, "func countCriticalAdminRoutes()->s32\n{\n")
-    len = appendAst(&buffer[0], len, "    var count: s32\n")
+    len = appendAst(ref buffer[0], len, "func countCriticalAdminRoutes()->s32\n{\n")
+    len = appendAst(ref buffer[0], len, "    var count: s32\n")
     for var routeIndex = 0; routeIndex < g_AdminRouteCount; routeIndex += 1
     {
         let route = g_AdminRoutes[routeIndex]
         if route.critical
         {
-            len = appendAst(&buffer[0], len, "    count += 1\n")
+            len = appendAst(ref buffer[0], len, "    count += 1\n")
         }
     }
-    len = appendAst(&buffer[0], len, "    return count\n")
-    len = appendAst(&buffer[0], len, "}\n")
+    len = appendAst(ref buffer[0], len, "    return count\n")
+    len = appendAst(ref buffer[0], len, "}\n")
 
-    let source = cast(string, Swag.makeSlice(&buffer[0], len))
+    let source = cast(string, Swag.makeSlice(ref buffer[0], len))
     itf.compileString(source)
 }
 

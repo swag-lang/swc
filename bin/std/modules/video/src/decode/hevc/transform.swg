@@ -45,9 +45,9 @@ private func coefficientPair(first, second: s16)->Simd.S16x8
 
 // Four predicted samples and their signed residuals fit in one clipped vector.
 #[Swag.Inline]
-private func addResidual4(prediction: const [*] u16, residual: const [*] s32, destination: [*] u16, zeros, maxima: Simd.S32x4)
+private func addResidual4(prediction: [*] const u16, residual: [*] const s32, destination: [*] u16, zeros, maxima: Simd.S32x4)
 {
-    let pixels  = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, prediction)[0]))
+    let pixels  = cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, prediction)[0]))
     let values  = cast #bit(Simd.S32x4, Simd.widenLow(pixels)) + Simd.load(residual)
     let clipped = Math.max(Math.min(values, maxima), zeros)
     let packed  = Simd.packUnsigned(clipped, clipped)
@@ -57,7 +57,7 @@ private func addResidual4(prediction: const [*] u16, residual: const [*] s32, de
 // Transform blocks are at least 4x4, so the coefficient count is a multiple
 // of eight and each packed load stays inside the block.
 #[Swag.NoInline]
-private func bypassResidual(coefficients: const [*] s16, residual: [*] s32, count: u32)
+private func bypassResidual(coefficients: [*] const s16, residual: [*] s32, count: u32)
 {
     var index = 0_u32
     while index < count
@@ -70,7 +70,7 @@ private func bypassResidual(coefficients: const [*] s16, residual: [*] s32, coun
 }
 
 #[Swag.NoInline]
-private func skippedResidual(coefficients: const [*] s16, residual: [*] s32, count: u32, tsShift, bdShift: s32)
+private func skippedResidual(coefficients: [*] const s16, residual: [*] s32, count: u32, tsShift, bdShift: s32)
 {
     let rounding = Simd.splat(1_s32 << (bdShift - 1))
     var index    = 0_u32
@@ -87,7 +87,7 @@ private func skippedResidual(coefficients: const [*] s16, residual: [*] s32, cou
 
 // Higher quantizer offsets can push the scaled level past 32 bits before the 16-bit clamp.
 #[Swag.Inline]
-private func(Wide: bool) scaleCoefficient(level, factor: s32, shift: u32, rounding, bdShift: s32)->s16
+private func scaleCoefficient!{Wide: bool}(level, factor: s32, shift: u32, rounding, bdShift: s32)->s16
 {
     #static if Wide
     {
@@ -140,7 +140,7 @@ impl Decoder
     {
         let sps    = unwrap .activeSps
         let pps    = unwrap .activePps
-        let header = &.header
+        let header = ref .header
         let offset = component == 1 ? pps.cbQpOffset + header.cbQpOffset : pps.crQpOffset + header.crQpOffset
 
         let index = Math.clamp(.currentQp + offset, -sps.qpBdOffsetC, 57)
@@ -163,7 +163,7 @@ impl Decoder
     }
 
     // Adds the residual of one transform block to samples already in the picture, clause 8.6.6.
-    mtd addResidualInPlace(block: const *TransformBlock)
+    mtd addResidualInPlace(block: *const TransformBlock)
     {
         let sps      = unwrap .activeSps
         let frame    = unwrap .current
@@ -192,7 +192,7 @@ impl Decoder
             for row in 4_u32
             {
                 let out = destination + cast(u64, row) * stride
-                addResidual4(out, &.residual[row * 4], out, zeros, maxima)
+                addResidual4(out, ref .residual[row * 4], out, zeros, maxima)
             }
 
             return
@@ -206,8 +206,8 @@ impl Decoder
             while column + 8 <= size
             {
                 let pixels = Simd.load(out + column)
-                let low    = cast #bit(Simd.S32x4, Simd.widenLow(pixels)) + Simd.load(&.residual[base + column])
-                let high   = cast #bit(Simd.S32x4, Simd.widenHigh(pixels)) + Simd.load(&.residual[base + column + 4])
+                let low    = cast #bit(Simd.S32x4, Simd.widenLow(pixels)) + Simd.load(ref .residual[base + column])
+                let high   = cast #bit(Simd.S32x4, Simd.widenHigh(pixels)) + Simd.load(ref .residual[base + column + 4])
                 Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
                 column += 8
             }
@@ -236,7 +236,7 @@ impl Decoder
     // Turns the parsed coefficients of one transform block into residual samples, clause 8.6.2.
     //
     // The coefficients are scaled in place and the result is left in `.residual`, in raster order.
-    mtd reconstructResidual(block: const *TransformBlock)
+    mtd reconstructResidual(block: *const TransformBlock)
     {
         let sps      = unwrap .activeSps
         let size     = block.size
@@ -244,7 +244,7 @@ impl Decoder
 
         if block.bypass
         {
-            bypassResidual(&.coefficients[0], &.residual[0], size * size)
+            bypassResidual(ref .coefficients[0], ref .residual[0], size * size)
             return
         }
 
@@ -262,7 +262,7 @@ impl Decoder
         {
             // A skipped transform only rescales, clause 8-298.
             let tsShift = 5 + cast(s32, block.log2Size)
-            skippedResidual(&.coefficients[0], &.residual[0], size * size, tsShift, bdShift)
+            skippedResidual(ref .coefficients[0], ref .residual[0], size * size, tsShift, bdShift)
             return
         }
 
@@ -277,7 +277,7 @@ impl Decoder
     }
 
     // Scales the parsed coefficients into the coefficient array, clause 8.6.3.
-    private mtd(Wide: bool) scaleCoefficients(block: const *TransformBlock, bitDepth: u32)
+    private mtd scaleCoefficients!{Wide: bool}(block: *const TransformBlock, bitDepth: u32)
     {
         let sps      = unwrap .activeSps
         let pps      = unwrap .activePps
@@ -325,14 +325,14 @@ impl Decoder
                 rowMask &= rowMask - 1
                 let index  = y * size + x
                 let level  = cast(s32, .coefficients[index])
-                let factor = scale * cast(s32, .scalingFactor(&pps.scalingLists, sizeId, matrixId, x, y, size))
+                let factor = scale * cast(s32, .scalingFactor(ref pps.scalingLists, sizeId, matrixId, x, y, size))
                 .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
             }
         }
     }
 
     // Expands one entry of a quantization matrix to the sample grid, equations 7-44 to 7-49.
-    private mtd const scalingFactor(lists: const *ScalingLists, sizeId, matrixId, x, y, _: u32)->u32
+    private mtd const scalingFactor(lists: *const ScalingLists, sizeId, matrixId, x, y, _: u32)->u32
     {
         if not sizeId
         {
@@ -365,7 +365,7 @@ impl Decoder
             let count    = size * size
             while index < count
             {
-                Simd.store(&.residual[index], values)
+                Simd.store(ref .residual[index], values)
                 index += 4
             }
 
@@ -403,7 +403,7 @@ impl Decoder
         // widened multiply covered four. What the pair costs is one interleave of two loads the
         // scalar form was loading anyway.
         let step   = 32 >> log2Size
-        let matrix = cast([*] s16, &.transformMatrix[0])
+        let matrix = cast([*] s16, ref .transformMatrix[0])
         let minima = Simd.splat(CoeffMin)
         let maxima = Simd.splat(CoeffMax)
 
@@ -443,8 +443,8 @@ impl Decoder
                     high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
                 }
 
-                Simd.store(&intermediate[column + sample], Math.max(Math.min((low + 64) >> 7, maxima), minima))
-                Simd.store(&intermediate[column + sample + 4], Math.max(Math.min((high + 64) >> 7, maxima), minima))
+                Simd.store(ref intermediate[column + sample], Math.max(Math.min((low + 64) >> 7, maxima), minima))
+                Simd.store(ref intermediate[column + sample + 4], Math.max(Math.min((high + 64) >> 7, maxima), minima))
 
                 sample += 8
             }
@@ -483,8 +483,8 @@ impl Decoder
 
                 // A row of the residual is contiguous, so the two vectors are written where they
                 // stand instead of being read back lane by lane.
-                Simd.store(&.residual[base + sample], (low + rounding) >> cast(u32, bdShift))
-                Simd.store(&.residual[base + sample + 4], (high + rounding) >> cast(u32, bdShift))
+                Simd.store(ref .residual[base + sample], (low + rounding) >> cast(u32, bdShift))
+                Simd.store(ref .residual[base + sample + 4], (high + rounding) >> cast(u32, bdShift))
 
                 sample += 8
             }
@@ -498,10 +498,10 @@ impl Decoder
         var rows: [4] Simd.U32x4
         for row in 4_u32
         {
-            rows[row] = cast #bit(Simd.U32x4, Simd.widenLow(Simd.load(&.coefficients[row * 4])))
+            rows[row] = cast #bit(Simd.U32x4, Simd.widenLow(Simd.load(ref .coefficients[row * 4])))
         }
 
-        inverseDst4Pass(&rows)
+        inverseDst4Pass(ref rows)
         let minima = Simd.splat(CoeffMin)
         let maxima = Simd.splat(CoeffMax)
         for row in 4_u32
@@ -510,14 +510,14 @@ impl Decoder
             rows[row] = cast #bit(Simd.U32x4, Math.max(Math.min(values, maxima), minima))
         }
 
-        Simd.transpose4x4(&rows)
-        inverseDst4Pass(&rows)
-        Simd.transpose4x4(&rows)
+        Simd.transpose4x4(ref rows)
+        inverseDst4Pass(ref rows)
+        Simd.transpose4x4(ref rows)
         let rounding = 1_s32 << (bdShift - 1)
         for row in 4_u32
         {
             let values = (cast #bit(Simd.S32x4, rows[row]) + rounding) >> cast(u32, bdShift)
-            Simd.store(&.residual[row * 4], values)
+            Simd.store(ref .residual[row * 4], values)
         }
     }
 
@@ -525,18 +525,18 @@ impl Decoder
     #[Swag.Inline]
     private func inverseDst4Pass(rows: *[4] Simd.U32x4)
     {
-        let a      = cast #bit(Simd.S32x4, rows[][0])
-        let b      = cast #bit(Simd.S32x4, rows[][1])
-        let c      = cast #bit(Simd.S32x4, rows[][2])
-        let d      = cast #bit(Simd.S32x4, rows[][3])
+        let a      = cast #bit(Simd.S32x4, (deref rows)[0])
+        let b      = cast #bit(Simd.S32x4, (deref rows)[1])
+        let c      = cast #bit(Simd.S32x4, (deref rows)[2])
+        let d      = cast #bit(Simd.S32x4, (deref rows)[3])
         let ac     = a + c
         let cd     = c + d
         let ad     = a - d
         let scaled = b * 74
-        rows[][0] = cast #bit(Simd.U32x4, ac * 29 + cd * 55 + scaled)
-        rows[][1] = cast #bit(Simd.U32x4, ad * 55 - cd * 29 + scaled)
-        rows[][2] = cast #bit(Simd.U32x4, (a - c + d) * 74)
-        rows[][3] = cast #bit(Simd.U32x4, ac * 55 + ad * 29 - scaled)
+        (deref rows)[0] = cast #bit(Simd.U32x4, ac * 29 + cd * 55 + scaled)
+        (deref rows)[1] = cast #bit(Simd.U32x4, ad * 55 - cd * 29 + scaled)
+        (deref rows)[2] = cast #bit(Simd.U32x4, (a - c + d) * 74)
+        (deref rows)[3] = cast #bit(Simd.U32x4, ac * 55 + ad * 29 - scaled)
     }
 
     // Applies both passes of the HEVC four-point inverse DCT.
@@ -659,7 +659,7 @@ impl Decoder
     }
 
     // Adds the residual of one transform block to the reconstructed picture, clause 8.6.6.
-    mtd addResidual(block: const *TransformBlock, hasResidual: bool)
+    mtd addResidual(block: *const TransformBlock, hasResidual: bool)
     {
         let sps      = unwrap .activeSps
         let frame    = unwrap .current
@@ -685,7 +685,7 @@ impl Decoder
             for row in size
             {
                 let out = destination + cast(u64, row) * stride
-                Memory.copy(out, &.predSamples[row * size], cast(u64, size) * #sizeof(u16))
+                Memory.copy(out, ref .predSamples[row * size], cast(u64, size) * #sizeof(u16))
             }
 
             return
@@ -698,7 +698,7 @@ impl Decoder
             for row in 4_u32
             {
                 let out = destination + cast(u64, row) * stride
-                addResidual4(&.predSamples[row * 4], &.residual[row * 4], out, zeros, maxima)
+                addResidual4(ref .predSamples[row * 4], ref .residual[row * 4], out, zeros, maxima)
             }
 
             return
@@ -711,9 +711,9 @@ impl Decoder
             var column = 0_u32
             while column + 8 <= size
             {
-                let prediction = Simd.load(&.predSamples[base + column])
-                let low        = cast #bit(Simd.S32x4, Simd.widenLow(prediction)) + Simd.load(&.residual[base + column])
-                let high       = cast #bit(Simd.S32x4, Simd.widenHigh(prediction)) + Simd.load(&.residual[base + column + 4])
+                let prediction = Simd.load(ref .predSamples[base + column])
+                let low        = cast #bit(Simd.S32x4, Simd.widenLow(prediction)) + Simd.load(ref .residual[base + column])
+                let high       = cast #bit(Simd.S32x4, Simd.widenHigh(prediction)) + Simd.load(ref .residual[base + column + 4])
                 Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
                 column += 8
             }

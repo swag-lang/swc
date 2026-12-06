@@ -7,23 +7,23 @@ using Swag
 // be the same whether the access holds an address or names the pool.
 
 #[Swag.Optimize(true)]
-func roundRows(dst: [*] s16, src: const [*] s16, rows: u64)
+func roundRows(dst: [*] s16, src: [*] const s16, rows: u64)
 {
     let twos = cast(#simd [8] s16, Swag.vecSplat(2_s16))
     let mask = cast(#simd [8] s16, [0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0])
     for row in rows
     {
-        let values = cast(const [*] #simd [8] s16, (src + row * 8))[0]
+        let values = cast([*] const #simd [8] s16, (src + row * 8))[0]
         cast([*] #simd [8] s16, (dst + row * 8))[0] = ((values + twos) >> 2) & mask
     }
 }
 
 #[Swag.Optimize(true)]
-func tableOffsets(dst: [*] u8, src: const [*] u8)
+func tableOffsets(dst: [*] u8, src: [*] const u8)
 {
     // Two constants of the same shape, read at two different lanes: each one
     // is its own pool entry, and neither may be confused with the other.
-    let bytes = cast(const [*] #simd [16] u8, src)[0]
+    let bytes = cast([*] const #simd [16] u8, src)[0]
     let ones  = cast(#simd [16] u8, Swag.vecSplat(1_u8))
     let twos  = cast(#simd [16] u8, Swag.vecSplat(2_u8))
     cast([*] #simd [16] u8, dst)[0]        = bytes + ones
@@ -46,7 +46,7 @@ func widenConstant(dst: [*] s32)
     {
         src[i] = cast(s16, (i * 3))
     }
-    roundRows(&dst[0], &src[0], 4)
+    roundRows(ref dst[0], ref src[0], 4)
     Swag.require(dst[0] == ((0 + 2) >> 2) & 0xFF and dst[3] == ((9 + 2) >> 2) & 0xFF)
     Swag.require(dst[4] == 0 and dst[7] == 0)
     Swag.require(dst[8] == ((24 + 2) >> 2) & 0xFF and dst[31] == 0)
@@ -57,11 +57,11 @@ func widenConstant(dst: [*] s32)
     {
         bytes[i] = cast(u8, (i * 5))
     }
-    tableOffsets(&out[0], &bytes[0])
+    tableOffsets(ref out[0], ref bytes[0])
     Swag.require(out[0] == 1 and out[15] == 75 + 1)
     Swag.require(out[16] == 2 and out[31] == 75 + 2)
 
     var words: [4] s32
-    widenConstant(&words[0])
+    widenConstant(ref words[0])
     Swag.require(words[0] == 11 and words[1] == 22 and words[2] == 33 and words[3] == 44)
 }

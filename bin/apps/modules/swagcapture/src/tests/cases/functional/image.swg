@@ -124,16 +124,16 @@ using Swag, Core
     g_ResizeMode = 1
     var modalFrames: u32
     var didClick:    bool
-    f.gui.app.sigFrame += func|host = &f.gui, frames = &modalFrames, didClick = &didClick|(_)
+    f.gui.app.sigFrame += func|host = ref f.gui, frames = ref modalFrames, didClick = ref didClick|(_)
     {
-        frames[] += 1
+        deref frames += 1
         g_Width  = 42
         g_Height = 27
-        if not didClick[]
+        if not deref didClick
         {
             let modalButtonClicked = host.clickModalButton(Dialog.BtnOk)
             Swag.require(modalButtonClicked)
-            didClick[] = true
+            deref didClick = true
         }
     }
 
@@ -178,15 +178,15 @@ using Swag, Core
 
     g_ResizeMode = 1
     var didClick: bool
-    f.gui.app.sigFrame += func|host = &f.gui, didClick = &didClick|(_)
+    f.gui.app.sigFrame += func|host = ref f.gui, didClick = ref didClick|(_)
     {
         g_Width  = 42
         g_Height = 27
-        if not didClick[]
+        if not deref didClick
         {
             let modalButtonClicked = host.clickModalButton(Dialog.BtnOk)
             Swag.require(modalButtonClicked)
-            didClick[] = true
+            deref didClick = true
         }
     }
 
@@ -221,7 +221,7 @@ using Swag, Core
     let resizeMode = g_ResizeMode
     defer g_ResizeMode = resizeMode
     g_ResizeMode       = 1
-    f.gui.app.sigFrame += func|host = &f.gui|(_)
+    f.gui.app.sigFrame += func|host = ref f.gui|(_)
     {
         g_Width  = 5160
         g_Height = 1440
@@ -252,7 +252,7 @@ using Swag, Core
     let resizeMode = g_ResizeMode
     defer g_ResizeMode = resizeMode
     g_ResizeMode       = 5
-    f.gui.app.sigFrame += func|host = &f.gui|(_)
+    f.gui.app.sigFrame += func|host = ref f.gui|(_)
     {
         g_Width  = 41
         g_Height = 27

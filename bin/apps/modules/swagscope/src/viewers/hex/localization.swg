@@ -133,7 +133,7 @@ private const HexFrenchStrings     = #include("../../../datas/lang/fr/scope.hex.
 private var g_Texts: Texts
 
 // Returns the visible strings of the hexadecimal viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Names a row width the options offer: the window's own, or a count of bytes.
 func rowWidthName(index: u32)->string
@@ -179,7 +179,7 @@ func formatName(index: u32)->string
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(HexFrenchStringsName, HexFrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.hex")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.hex")
 }
 
 #run

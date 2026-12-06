@@ -22,7 +22,7 @@ internal struct Tile
 
 internal impl TileLevel
 {
-    func read(bytes: const [..] u8, hierarchy, offsetBytes: u64, width, height: s32, pixelBytes: u64)->TileLevel fail
+    func read(bytes: [..] const u8, hierarchy, offsetBytes: u64, width, height: s32, pixelBytes: u64)->TileLevel fail
     {
         if not hierarchy
         {
@@ -73,7 +73,7 @@ internal impl TileLevel
         return {table, columns, rows, true}
     }
 
-    mtd const payload(bytes: const [..] u8, index, stride, maxBytes: u64)->const [..] u8 fail
+    mtd const payload(bytes: [..] const u8, index, stride, maxBytes: u64)->[..] const u8 fail
     {
         var input: Input = {bytes, .table + index * stride}
         let offset       = try input.offset(stride)
@@ -88,7 +88,7 @@ internal impl TileLevel
     }
 }
 
-internal func maskHierarchy(bytes: const [..] u8, offset, offsetBytes: u64, width, height: s32)->u64 fail
+internal func maskHierarchy(bytes: [..] const u8, offset, offsetBytes: u64, width, height: s32)->u64 fail
 {
     var input: Input = {bytes, offset}
     let size         = try input.take(8)
@@ -108,7 +108,7 @@ internal func maskHierarchy(bytes: const [..] u8, offset, offsetBytes: u64, widt
     }
 }
 
-private func decodeRle(source: const [..] u8, target: [*] u8, pixels, pixelBytes: u64) fail
+private func decodeRle(source: [..] const u8, target: [*] u8, pixels, pixelBytes: u64) fail
 {
     var offset: u64
 
@@ -165,16 +165,16 @@ private func decodeRle(source: const [..] u8, target: [*] u8, pixels, pixelBytes
                 {
                 case 2:
                     let pattern = cast(u16, data[0]) * 0x0101_u16
-                    Memory.copy(output, &pattern, 2)
+                    Memory.copy(output, ref pattern, 2)
 
                 case 3:
                     let pattern = cast(u16, data[0]) * 0x0101_u16
-                    Memory.copy(output, &pattern, 2)
+                    Memory.copy(output, ref pattern, 2)
                     output[2] = data[0]
 
                 case 4:
                     let pattern = cast(u32, data[0]) * 0x01010101_u32
-                    Memory.copy(output, &pattern, 4)
+                    Memory.copy(output, ref pattern, 4)
 
                 default:
                     Memory.set(output, data[0], count)
@@ -190,7 +190,7 @@ private func decodeRle(source: const [..] u8, target: [*] u8, pixels, pixelBytes
 
 internal impl Tile
 {
-    mtd load(bytes: const [..] u8, level: const *TileLevel, index, pixels, pixelBytes: u64, layout: const *Layout, zlib: *Compress.ZLib?) fail
+    mtd load(bytes: [..] const u8, level: *const TileLevel, index, pixels, pixelBytes: u64, layout: *const Layout, zlib: maybe *Compress.ZLib) fail
     {
         let size = pixels * pixelBytes
         .pixelStride = layout.compression == .Rle ? 1 : pixelBytes

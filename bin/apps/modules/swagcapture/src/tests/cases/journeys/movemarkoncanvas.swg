@@ -43,7 +43,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("reopen moved mark", func|main, &path, x, y, sizeX, sizeY|()->bool
+    journey.waitFor("reopen moved mark", func|main, ref path, x, y, sizeX, sizeY|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and

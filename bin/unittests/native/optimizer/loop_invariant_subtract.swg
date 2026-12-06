@@ -35,8 +35,8 @@ func referenceReplay(values: [*] u8, start, distance, count: u64)
                 expected[i] = actual[i]
             }
 
-            replay(&actual[0], 32, distance, count)
-            referenceReplay(&expected[0], 32, distance, count)
+            replay(ref actual[0], 32, distance, count)
+            referenceReplay(ref expected[0], 32, distance, count)
             Swag.require(actual == expected)
         }
     }

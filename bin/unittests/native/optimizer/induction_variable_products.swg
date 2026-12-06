@@ -18,7 +18,7 @@ func fillPlane()
 
 // A register stride and a unit step: the row loop of a pixel kernel.
 #[Swag.Optimize(true)]
-func sumRows(base: const [*] u8, stride: u64, rows, cols: u64)->u64
+func sumRows(base: [*] const u8, stride: u64, rows, cols: u64)->u64
 {
     var acc: u64
     for row in rows
@@ -34,7 +34,7 @@ func sumRows(base: const [*] u8, stride: u64, rows, cols: u64)->u64
 
 // Three strides on one counter, one of them used twice, sharing accumulators.
 #[Swag.Optimize(true)]
-func sumThreeStrides(base: const [*] u8, s0, s1, s2: u64, rows: u64)->u64
+func sumThreeStrides(base: [*] const u8, s0, s1, s2: u64, rows: u64)->u64
 {
     var acc: u64
     for row in rows
@@ -50,7 +50,7 @@ func sumThreeStrides(base: const [*] u8, s0, s1, s2: u64, rows: u64)->u64
 // An immediate stride and a power-of-two stride, which strength reduction has
 // already turned into a shift when the pass sees it.
 #[Swag.Optimize(true)]
-func sumImmediateStrides(base: const [*] u8, rows: u64)->u64
+func sumImmediateStrides(base: [*] const u8, rows: u64)->u64
 {
     var acc: u64
     for row in rows
@@ -63,7 +63,7 @@ func sumImmediateStrides(base: const [*] u8, rows: u64)->u64
 
 // A step of two, and a counter that walks down.
 #[Swag.Optimize(true)]
-func sumStepTwo(base: const [*] u8, stride: u64, rows: u64)->u64
+func sumStepTwo(base: [*] const u8, stride: u64, rows: u64)->u64
 {
     var acc: u64
     var row: u64
@@ -76,7 +76,7 @@ func sumStepTwo(base: const [*] u8, stride: u64, rows: u64)->u64
 }
 
 #[Swag.Optimize(true)]
-func sumDownwards(base: const [*] u8, stride: u64, rows: u64)->u64
+func sumDownwards(base: [*] const u8, stride: u64, rows: u64)->u64
 {
     var acc: u64
     var row = rows
@@ -103,7 +103,7 @@ func wrappingProducts(n: u32, stride: u32)->u32
 // The outer counter's product inside the inner loop, and the counter read after
 // the loop.
 #[Swag.Optimize(true)]
-func nestedProducts(base: const [*] u8, stride: u64, rows, cols: u64)->{ sum: u64, last: u64 }
+func nestedProducts(base: [*] const u8, stride: u64, rows, cols: u64)->{ sum: u64, last: u64 }
 {
     var acc: u64
     var row: u64
@@ -120,7 +120,7 @@ func nestedProducts(base: const [*] u8, stride: u64, rows, cols: u64)->{ sum: u6
 
 // A stride the loop changes is not a stride: the multiply stays.
 #[Swag.Optimize(true)]
-func movingStride(base: const [*] u8, rows: u64)->u64
+func movingStride(base: [*] const u8, rows: u64)->u64
 {
     var acc:    u64
     var stride: u64 = 1
@@ -134,7 +134,7 @@ func movingStride(base: const [*] u8, rows: u64)->u64
 
 // A `continue` skips to the step: the accumulator still follows the counter.
 #[Swag.Optimize(true)]
-func sumOddRows(base: const [*] u8, stride: u64, rows: u64)->u64
+func sumOddRows(base: [*] const u8, stride: u64, rows: u64)->u64
 {
     var acc: u64
     for row in rows
@@ -164,7 +164,7 @@ func reference(rows, stride: u64, cols: u64)->u64
 #test
 {
     fillPlane()
-    let base = cast(const [*] u8, &Plane[0])
+    let base = cast([*] const u8, ref Plane[0])
 
     Swag.require(sumRows(base, 64, 16, 40) == reference(16, 64, 40))
     Swag.require(sumRows(base, 48, 10, 48) == reference(10, 48, 48))

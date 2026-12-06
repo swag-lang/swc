@@ -63,7 +63,7 @@ private const SonyClassicDifferences = #run buildSonyClassicDifferences()
 
 private struct SonyClassicBits
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     bits:  u64     // Available bits occupy the high end. The unused low bits are zero.
     next:  u64
     count: u32
@@ -81,7 +81,7 @@ private impl SonyClassicBits
 
         if .bytes.count - .next >= 8
         {
-            let word = cast(const *u64, .bytes.buffer + .next)[]
+            let word = deref cast(*const u64, .bytes.buffer + .next)
             .bits  = .bits | ((Math.bigEndianToNative(word) & 0xFFFFFFFFFFFF0000_u64) >> .count)
             .count += 48
             .next  += 6
@@ -144,7 +144,7 @@ private impl SonyClassicBits
     }
 }
 
-internal func unpackSonyClassic(bytes: const [..] u8, width, height: u32, target: [*] u16) fail
+internal func unpackSonyClassic(bytes: [..] const u8, width, height: u32, target: [*] u16) fail
 {
     const GroupColumns = 32_u32
     var stream = SonyClassicBits{bytes: bytes}
@@ -177,7 +177,7 @@ internal func unpackSonyClassic(bytes: const [..] u8, width, height: u32, target
                         fail InvalidFormatError{"Sony ARW predictor exceeds twelve bits"}
                     }
 
-                    destination[] = cast(u16, sample)
+                    deref destination = cast(u16, sample)
                     destination   += columns * 2
                 }
             }

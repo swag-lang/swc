@@ -39,7 +39,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("reopen pasted picture", func|main, &path|()->bool
+    journey.waitFor("reopen pasted picture", func|main, ref path|()->bool
     {
         let opened = main.editWnd.getCapture()
         if main.libraryMode or not opened or opened.file != path or opened.forms.count != 2

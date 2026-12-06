@@ -18,7 +18,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.poi-sample.pptx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.pptx"), false)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showNotes()
     Swag.require(panel.notesMode and not panel.textMode and panel.view != null)
@@ -37,7 +37,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.pptx"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.pptx"), true)
     let panel  = assume cast(*Pptx.Panel, window.currentView)
     panel.showNotes()
     Swag.require(panel.view != null and panel.view.findText("no speaker notes"))
@@ -52,7 +52,7 @@ using Core, Gui, Viewers
 {
     let xml   = "<p:notes><p:sp><p:nvSpPr><p:nvPr><p:ph type='ftr'/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>footer</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type='body'/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Speak &amp; listen</a:t></a:r></a:p></p:txBody></p:sp></p:notes>"
     var theme = Pptx.SlideTheme.defaults()
-    let notes = expect Pptx.readSpeakerNotes(xml, &theme)
+    let notes = expect Pptx.readSpeakerNotes(xml, ref theme)
     Swag.require(Utf8.contains(notes, "Speak &amp; listen") and not Utf8.contains(notes, "footer"))
 }
 
@@ -62,7 +62,7 @@ using Core, Gui, Viewers
     for file in ["viewer.poi-sample.pptx", "viewer.poi-sample.odp"]
     {
         var host: Testing.HeadlessHost
-        let window = framedViewerWindow(&host, scopeTestDataPath(file), false)
+        let window = framedViewerWindow(ref host, scopeTestDataPath(file), false)
         window.lens.open(">")
         var found: bool
         for section in window.lens.results.sections where section and not section.inline

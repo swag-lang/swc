@@ -2,7 +2,7 @@
 
 using Pixel
 
-func nnFont(font: *Font?)->*Font => unwrap font
+func nnFont(font: maybe *Font)->*Font => unwrap font
 
 // Returns the top edge of a glyph of height `size` set level with a line of `family` centered on `centerY`.
 //
@@ -15,7 +15,7 @@ func nnFont(font: *Font?)->*Font => unwrap font
 // A widget that centers its line on the capitals — a field, a cell, anything with a frame the
 // reader sees — needs no offset at all: see [[Pixel.Font.opticalLineTop]] and center the glyph on
 // the same point.
-func opticalTop(family: const *FontFamily?, centerY, size: f32)->f32
+func opticalTop(family: maybe *const FontFamily, centerY, size: f32)->f32
 {
     if not family
     {
@@ -34,4 +34,4 @@ func opticalTop(family: const *FontFamily?, centerY, size: f32)->f32
 // Returns `color` at `share` of its own opacity: what a layer that is coming or going is drawn in.
 func fadeColor(color: Color, share: f32)->Color => share >= 1 ? color : color.withAlpha(cast(u8, color.a * Math.saturate(share)))
 
-func nnPixels(pixels: [*] u8?)->const *u8 => cast(const *u8, unwrap pixels)
+func nnPixels(pixels: maybe [*] u8)->*const u8 => cast(*const u8, unwrap pixels)

@@ -3,7 +3,7 @@
 #[Swag.Inline]
 func inlineJitNullCoalescingSliceFallback()->bool
 {
-    var value:          [..] u32? = null
+    var value:          maybe [..] u32 = null
     let fallbackValues: [2] u32   = [7, 9]
     let fallback:       [..] u32  = fallbackValues
     let resolved = value orelse fallback
@@ -13,7 +13,7 @@ func inlineJitNullCoalescingSliceFallback()->bool
 #[Swag.Inline]
 func inlineJitNullCoalescingStringFallback()->bool
 {
-    var value: string? = null
+    var value: maybe string = null
     let fallback       = "fallback"
     let resolved       = value orelse fallback
     return resolved == fallback
@@ -44,7 +44,7 @@ func inlineJitNonNullCoalescingSliceWins()->bool
     var empty = ""
     Swag.require((empty orelse "fallback") == "")
 
-    var missing: string? = null
+    var missing: maybe string = null
     Swag.require((missing orelse "fallback") == "fallback")
 
     // The result drops '?': it is guaranteed present.

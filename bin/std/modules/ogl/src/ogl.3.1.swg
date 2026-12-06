@@ -6,13 +6,13 @@ using Swag
 {
     func glCopyBufferSubData(readTarget: GLenum, writeTarget: GLenum, readOffset: GLintptr, writeOffset: GLintptr, size: GLsizeiptr)
     func glDrawArraysInstanced(mode: GLenum, first: GLint, count: GLsizei, primcount: GLsizei)
-    func glDrawElementsInstanced(mode: GLenum, count: GLsizei, type: GLenum, indices: const *void?, primcount: GLsizei)
-    func glGetActiveUniformBlockName(program: GLuint, uniformBlockIndex: GLuint, bufSize: GLsizei, length: *GLsizei?, uniformBlockName: *GLchar?)
-    func glGetActiveUniformBlockiv(program: GLuint, uniformBlockIndex: GLuint, pname: GLenum, params: *GLint?)
-    func glGetActiveUniformName(program: GLuint, uniformIndex: GLuint, bufSize: GLsizei, length: *GLsizei?, uniformName: *GLchar?)
-    func glGetActiveUniformsiv(program: GLuint, uniformCount: GLsizei, uniformIndices: const *GLuint?, pname: GLenum, params: *GLint?)
-    func glGetUniformBlockIndex(program: GLuint, uniformBlockName: const *GLchar?)->GLuint
-    func glGetUniformIndices(program: GLuint, uniformCount: GLsizei, uniformNames: const *(const *GLchar?)?, uniformIndices: *GLuint?)
+    func glDrawElementsInstanced(mode: GLenum, count: GLsizei, type: GLenum, indices: maybe *const void, primcount: GLsizei)
+    func glGetActiveUniformBlockName(program: GLuint, uniformBlockIndex: GLuint, bufSize: GLsizei, length: maybe *GLsizei, uniformBlockName: maybe *GLchar)
+    func glGetActiveUniformBlockiv(program: GLuint, uniformBlockIndex: GLuint, pname: GLenum, params: maybe *GLint)
+    func glGetActiveUniformName(program: GLuint, uniformIndex: GLuint, bufSize: GLsizei, length: maybe *GLsizei, uniformName: maybe *GLchar)
+    func glGetActiveUniformsiv(program: GLuint, uniformCount: GLsizei, uniformIndices: maybe *const GLuint, pname: GLenum, params: maybe *GLint)
+    func glGetUniformBlockIndex(program: GLuint, uniformBlockName: maybe *const GLchar)->GLuint
+    func glGetUniformIndices(program: GLuint, uniformCount: GLsizei, uniformNames: maybe *const maybe *const GLchar, uniformIndices: maybe *GLuint)
     func glPrimitiveRestartIndex(buffer: GLuint)
     func glTexBuffer(target: GLenum, internalFormat: GLenum, buffer: GLuint)
     func glUniformBlockBinding(program: GLuint, uniformBlockIndex: GLuint, uniformBlockBinding: GLuint)

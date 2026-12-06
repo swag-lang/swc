@@ -24,7 +24,7 @@ func factor(a, b: u32)->u32 => a * b + a
 #[Swag.NoInline]
 func subtract(a, b: u32)->u32 => a * b - a
 #[Swag.NoInline]
-func memory(p: *u32, a: u32)->u32 => p[] * a + p[]
+func memory(p: *u32, a: u32)->u32 => deref p * a + deref p
 #[Swag.NoInline]
 func retainHigh(a: u64, b: u32)->u64
 {
@@ -68,7 +68,7 @@ func indexedWrap(a: u32)->u64
             Swag.require(factor(a, b) == product + a)
             Swag.require(subtract(a, b) == product - a)
             var cell = a
-            Swag.require(memory(&cell, b) == product + a)
+            Swag.require(memory(ref cell, b) == product + a)
             let wide     = cast(u64, a) | 0xFEDCBA9800000000
             let sum: u32 = product + a
             Swag.require(retainHigh(wide, b) == (cast(u64, sum) ^ wide))
@@ -78,7 +78,7 @@ func indexedWrap(a: u32)->u64
     Swag.require(signedPlus(-1) == 0)
     Swag.require(signedPlus(-2147483648) == -2147483647_s64)
     var cells = [17_u64, 29, 41]
-    Swag.require(loadAfterPlus(&cells[0], 0xFFFFFFFF) == 17)
-    Swag.require(loadAfterPlus(&cells[0], 1) == 41)
-    Swag.require(loadAfterMinus(&cells[0], 1) == 17)
+    Swag.require(loadAfterPlus(ref cells[0], 0xFFFFFFFF) == 17)
+    Swag.require(loadAfterPlus(ref cells[0], 1) == 41)
+    Swag.require(loadAfterMinus(ref cells[0], 1) == 17)
 }

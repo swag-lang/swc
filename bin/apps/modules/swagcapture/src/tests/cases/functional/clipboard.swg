@@ -35,7 +35,7 @@ func testResetClipboardToImage()
     f.main.sendCommandEvent(ActionCopyPaste.Copy)
 
     var copiedPayload: CaptureClipboardForms
-    Swag.require(Clipboard.getTypedValue(&copiedPayload, #typeof(CaptureClipboardForms)))
+    Swag.require(Clipboard.getTypedValue(ref copiedPayload, #typeof(CaptureClipboardForms)))
     Swag.require(copiedPayload.forms.count == 1)
     Swag.require(copiedPayload.forms[0].kind == .Shape)
     Swag.require(copiedPayload.forms[0].shape.kind == .Rectangle)
@@ -50,7 +50,7 @@ func testResetClipboardToImage()
     Swag.require(f.capture.canUndo())
 
     var cutPayload: CaptureClipboardForms
-    Swag.require(Clipboard.getTypedValue(&cutPayload, #typeof(CaptureClipboardForms)))
+    Swag.require(Clipboard.getTypedValue(ref cutPayload, #typeof(CaptureClipboardForms)))
     Swag.require(cutPayload.forms.count == 1)
     Swag.require(cutPayload.forms[0].kind == .Shape)
 

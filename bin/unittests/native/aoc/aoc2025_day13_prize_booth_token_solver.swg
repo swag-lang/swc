@@ -49,7 +49,7 @@ func solveMachine(machine: PrizeMachine, prizeOffset: s64)->s64
     return pressA * 3 + pressB
 }
 
-func analyzeMachines(machines: const [..] PrizeMachine, prizeOffset: s64)->PrizeReport
+func analyzeMachines(machines: [..] const PrizeMachine, prizeOffset: s64)->PrizeReport
 {
     var result: PrizeReport
 

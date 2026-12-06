@@ -19,11 +19,11 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "image"
         .staticName   = "Image"
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Image)
-        .create       = &createViewer
-        .thumbnail    = &loadThumbnail
+        .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "sample.svg"
     }
 
@@ -54,13 +54,13 @@ private func isSvgExtension(extension: string)->bool => extension == ".svg" or e
 private func isRegionalExtension(extension: string)->bool =>
     extension == ".bmp" or extension == ".dib" or extension == ".tif" or extension == ".tiff"
 
-private func commandWidth(metrics: const *ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + 2 * themeDropDownButtonWidth(metrics) + 16
-private func imageSetCommandWidth(metrics: const *ThemeMetrics, animated: bool)->f32 =>
+private func commandWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + 2 * themeDropDownButtonWidth(metrics) + 16
+private func imageSetCommandWidth(metrics: *const ThemeMetrics, animated: bool)->f32 =>
     Viewer.pageControlWidth(metrics) + 2 * themeDropDownButtonWidth(metrics) + 16 +
     (animated ? 128 + 12 : ImageItemSelectorWidth + 12) +
     (animated ? themeActionButtonSize(metrics) + 10 : 0)
 
-private func imageItemDescription(info: const *ImageFrameInfo, index, count: s32)->String
+private func imageItemDescription(info: *const ImageFrameInfo, index, count: s32)->String
 {
     var result = Viewer.pageText(cast(u64, index), cast(u64, count))
     result += Format.toString(" · % × %", info.width, info.height)
@@ -129,7 +129,7 @@ private func readRegionalThumbnail(fileName: string, index: u32, width, height: 
         return {}
     }
 
-    let frame = &reader.info.frames[index]
+    let frame = ref reader.info.frames[index]
     let fit   = Math.min(width / frame.width, height / frame.height)
     if fit > 0.25 or Swag.isCancelled()
     {
@@ -341,7 +341,7 @@ private func loadRegionalPicture(fileName: string, size: Math.Point, content: *V
         return
     }
 
-    let frame = &reader.info.frames[0]
+    let frame = ref reader.info.frames[0]
     let fit   = Math.min(size.x / frame.width, size.y / frame.height)
     if fit > 0.5 or Swag.isCancelled()
     {
@@ -378,7 +378,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
                 result.overview = result.drawing.rasterizeRegion(0, 0, width, height, scale)
                 if cachePath.count and not Swag.isCancelled()
                 {
-                    catch ViewerDisplayCache.write(cachePath, &result.overview, fileName)
+                    catch ViewerDisplayCache.write(cachePath, ref result.overview, fileName)
                 }
             }
         }
@@ -397,19 +397,19 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
 
         if isRegionalExtension(extension)
         {
-            catch loadRegionalPicture(fileName, overviewSize, &result)
+            catch loadRegionalPicture(fileName, overviewSize, ref result)
         }
 
         if result.regional.isOpen()
         {
-            let frame = &result.regional.info.frames[0]
+            let frame = ref result.regional.info.frames[0]
             let depth = frame.pixelFormat.bitsPerPixel()
             result.facts.width  = Format.toString("%", frame.width)
             result.facts.height = Format.toString("%", frame.height)
             result.facts.bits   = depth
             result.facts.frames = 1
             result.information.add(.Dimensions, Format.toString("% × % px", frame.width, frame.height))
-            result.information.add(.PixelFormat, Reflection.enumName(PixelFormat, &frame.pixelFormat, fullyQualified: false))
+            result.information.add(.PixelFormat, Reflection.enumName(PixelFormat, ref frame.pixelFormat, fullyQualified: false))
             result.information.add(.Depth, Format.toString("%", depth))
             return result
         }
@@ -444,7 +444,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         else if still
         {
             var decodeError: Swag.Error
-            catch { result.image = try Image.load(fileName) } as decodeError
+            catch { result.image = try Image.load(fileName) } into decodeError
             if not decodeError.isEmpty()
             {
                 if not heif or not (decodeError.value() is UnsupportedFormatError)
@@ -482,7 +482,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
 
         let frameCount = Math.max(1, result.movie.frameCount)
         let animated   = frameCount > 1
-        let shown      = animated ? &result.movie.frame : &result.image
+        let shown      = animated ? ref result.movie.frame : ref result.image
         result.facts.width  = Format.toString("%", shown.width)
         result.facts.height = Format.toString("%", shown.height)
         result.facts.bits   = shown.bitsPerPixel
@@ -490,7 +490,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
 
         // Adding information can move what 'result' holds: read the frame first.
         let dimensions  = Format.toString("% × % px", shown.width, shown.height)
-        let pixelFormat = Reflection.enumName(PixelFormat, &shown.pixelFormat, fullyQualified: false)
+        let pixelFormat = Reflection.enumName(PixelFormat, ref shown.pixelFormat, fullyQualified: false)
         let depth       = Format.toString("%", shown.bitsPerPixel)
         var transparency: String
         if not animated and shown.pixelFormat.hasAlpha()
@@ -546,7 +546,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
 // Says how much of a picture its alpha channel hides: none of it, or the share of pixels it makes
 // wholly transparent and the share it lets show through. Read from 8-bit alpha only; empty for
 // other formats.
-func transparencyText(image: const *Image)->String
+func transparencyText(image: *const Image)->String
 {
     var step = 4_u64
     switch image.pixelFormat
@@ -696,7 +696,7 @@ struct Panel
     thumbnailReady:              Array!{bool}          // Decoded cells in the current selector window.
     thumbnailFailed:             Array!{bool}          // Failed cells are not retried until the window changes.
     thumbnailRequested:          Array!{bool}          // Requested cells in this window, for bounded scheduling and verification.
-    thumbnailPopup:              *PopupListCtrl?       // Borrowed popup while its selector is open.
+    thumbnailPopup:              maybe *PopupListCtrl       // Borrowed popup while its selector is open.
     thumbnailGeneration:         u32                   // Invalidates work from an old selector window or file.
     thumbnailRequestLocalIndex:  u32                   // Selector position receiving the in-flight result.
     thumbnailRequestGeneration:  u32                   // Window generation captured when work was submitted.
@@ -718,7 +718,7 @@ impl Panel
             let image = catch .imageView.readPicture() orelse Image{}
             if image.isValid()
             {
-                .information.add(.Transparency, transparencyText(&image))
+                .information.add(.Transparency, transparencyText(ref image))
             }
         }
 
@@ -753,7 +753,7 @@ impl Panel
     mtd itemText()->String
     {
         var result: String
-        let movie = &.imageView.movie
+        let movie = ref .imageView.movie
         if movie.frameCount <= 1
         {
             return result
@@ -820,7 +820,7 @@ impl Panel
     // completes a loop. Over a set of independent images, the summary follows the item in view.
     mtd refreshFrame()
     {
-        let movie = &.imageView.movie
+        let movie = ref .imageView.movie
         if movie.frameCount <= 1
         {
             return
@@ -858,7 +858,7 @@ impl Panel
     // Fills a bounded window of metadata-only choices around the current independent image.
     mtd populateItemSelector(start: s32)
     {
-        let movie = &.imageView.movie
+        let movie = ref .imageView.movie
         if movie.isAnimated() or movie.frameCount <= 1
         {
             return
@@ -888,7 +888,7 @@ impl Panel
     // the fixed-size window used for very large image sets.
     mtd refreshItemSelector()
     {
-        let movie = &.imageView.movie
+        let movie = ref .imageView.movie
         if movie.isAnimated() or movie.frameCount <= 1
         {
             return
@@ -931,7 +931,7 @@ impl Panel
         if .thumbnailPixels.isValid()
         {
             .thumbnailPixels.fill(Color{r: 0, g: 0, b: 0, a: 0})
-            discard .app().renderer.updateTexture(.thumbnailList.texture, cast(const *u8, .thumbnailPixels.pixels.storage()))
+            discard .app().renderer.updateTexture(.thumbnailList.texture, cast(*const u8, .thumbnailPixels.pixels.storage()))
         }
     }
 
@@ -944,7 +944,7 @@ impl Panel
 
         .thumbnailPixels = Image.create(ImageThumbnailWidth * 8, ImageThumbnailHeight * 16, .RGBA8)
         .thumbnailPixels.fill(Color{r: 0, g: 0, b: 0, a: 0})
-        let texture = .app().renderer.addImage(&.thumbnailPixels)
+        let texture = .app().renderer.addImage(ref .thumbnailPixels)
         .thumbnailList = ImageList.create(texture, ImageThumbnailWidth, ImageThumbnailHeight, ImageItemSelectorLimit)
     }
 
@@ -966,7 +966,7 @@ impl Panel
         {
             if .thumbnailReady[localIndex]
             {
-                let icon = Icon.from(&.thumbnailList, cast(s32, localIndex), ImageThumbnailWidth, ImageThumbnailHeight)
+                let icon = Icon.from(ref .thumbnailList, cast(s32, localIndex), ImageThumbnailWidth, ImageThumbnailHeight)
                 popup.setItemIcon(localIndex, icon)
             }
         }
@@ -1008,7 +1008,7 @@ impl Panel
         .thumbnailRequestGeneration     = .thumbnailGeneration
         .thumbnailRequested[localIndex] = true
         .thumbnailTask.submit(func|view = me, movieIndex|()->Image fail => try loadItemThumbnail(view.load.fileName.toString(), movieIndex),
-                              me.taskNotifier(&.thumbnailTask),
+                              me.taskNotifier(ref .thumbnailTask),
                               .Background)
     }
 
@@ -1037,7 +1037,7 @@ impl Panel
             }
         }
 
-        return .app().renderer.updateTexture(.thumbnailList.texture, cast(const *u8, .thumbnailPixels.pixels.storage()))
+        return .app().renderer.updateTexture(.thumbnailList.texture, cast(*const u8, .thumbnailPixels.pixels.storage()))
     }
 
     // Keeps the completed cycle's last frame until the host explicitly requests another cycle.
@@ -1087,7 +1087,7 @@ impl Panel
     mtd fitCommandBar()
     {
         let width     = .actions.position.width
-        let movie     = &.imageView.movie
+        let movie     = ref .imageView.movie
         let paged     = movie.frameCount > 1
         let animated  = paged and movie.isAnimated()
         let metrics   = .themeMetrics()
@@ -1129,7 +1129,7 @@ impl Panel
                                             func|view = me|(page)
                                             {
                                                 let strings = texts()
-                                                let movie   = &view.imageView.movie
+                                                let movie   = ref view.imageView.movie
                                                 if movie.frameCount > 1
                                                 {
                                                     let index = movie.frameIndex
@@ -1277,7 +1277,7 @@ impl Panel
         let picture = .imageView.picture()
         if picture
         {
-            Clipboard.addImage(picture[])
+            Clipboard.addImage(deref picture)
             return
         }
 
@@ -1423,7 +1423,7 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task == &.thumbnailTask
+        if evt.task == ref .thumbnailTask
         {
             .thumbnailTask.waitSubmission(evt.submission)
             if evt.submission != .thumbnailTask.currentSubmission() or not .thumbnailTask.isDone()
@@ -1433,12 +1433,12 @@ private impl IWnd for Panel
 
             var thumbnailErrorOutcome: Swag.Error
             var thumbnail: Image
-            catch { thumbnail = try .thumbnailTask.take() } as thumbnailErrorOutcome
+            catch { thumbnail = try .thumbnailTask.take() } into thumbnailErrorOutcome
             let thumbnailError = thumbnailErrorOutcome.value()
             let localIndex     = .thumbnailRequestLocalIndex
             if .thumbnailRequestGeneration == .thumbnailGeneration and localIndex < .thumbnailReady.count
             {
-                if thumbnailError == null and .installThumbnail(&thumbnail, localIndex)
+                if thumbnailError == null and .installThumbnail(ref thumbnail, localIndex)
                 {
                     .thumbnailReady[localIndex] = true
                 }
@@ -1463,7 +1463,7 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason     = .load.finish(&content)
+        .failureReason     = .load.finish(ref content)
         .waitingForPicture = false
         if not .failureReason.isEmpty()
         {
@@ -1471,7 +1471,7 @@ private impl IWnd for Panel
             return
         }
 
-        .measureProbeExtent(&content)
+        .measureProbeExtent(ref content)
         .regionalTransparencyPending = content.regional.isOpen() and content.regional.info.frames[0].pixelFormat.hasAlpha()
         if content.movie.isValid()
         {
@@ -1480,7 +1480,7 @@ private impl IWnd for Panel
                 content.movie.loops = false
             }
 
-            if not .imageView.exchangeMovie(&content.movie)
+            if not .imageView.exchangeMovie(ref content.movie)
             {
                 .services.failed(me, "renderer cannot allocate the movie texture")
                 return
@@ -1497,9 +1497,9 @@ private impl IWnd for Panel
         }
         else if content.regional.isOpen()
         {
-            if not .imageView.takeImageReader(&content.regional, 0, &content.overview)
+            if not .imageView.takeImageReader(ref content.regional, 0, ref content.overview)
             {
-                discard .imageView.takeImageReader(&content.regional, 0)
+                discard .imageView.takeImageReader(ref content.regional, 0)
             }
         }
         else
@@ -1509,11 +1509,11 @@ private impl IWnd for Panel
             {
                 let oldSide = Math.max(previous.width, previous.height)
                 let newSide = Math.max(content.image.width, content.image.height)
-                .imageView.takeReplacementImage(&content.image, cast(f32, newSide) / cast(f32, oldSide), &content.overview)
+                .imageView.takeReplacementImage(ref content.image, cast(f32, newSide) / cast(f32, oldSide), ref content.overview)
             }
             else
             {
-                .imageView.takeImage(&content.image, &content.overview)
+                .imageView.takeImage(ref content.image, ref content.overview)
             }
         }
 
@@ -1625,7 +1625,7 @@ private impl Panel
         let jp2 = Jp2.matchesFileName(fileName)
         if not raw and not jp2 and not Video.Heif.matchesFileName(fileName)
         {
-            let load = &.load
+            let load = ref .load
             load.fileName = fileName
             load.start(func|load, size|()->ViewerContent fail => try loadViewerContentWithProgress(load.fileName, {}, size), me)
             return
@@ -1639,7 +1639,7 @@ private impl Panel
             {
                 if view.load.isPending() and not view.load.retiring
                 {
-                    view.imageView.takeImage(&ready.image)
+                    view.imageView.takeImage(ref ready.image)
                     view.waitingForPicture = false
                     view.services.loadingChanged(view)
                 }
@@ -1662,8 +1662,8 @@ private impl Panel
 
                 image.orient(orientation, keepWorkingBuffer: false)
                 let event = Event.create!{EarlyPictureReadyEvent}()
-                event.target = &view.wnd
-                event.image  = #move image[]
+                event.target = ref view.wnd
+                event.image  = #move deref image
                 app.postEvent(event)
             }
 
@@ -1695,7 +1695,7 @@ private impl Panel
 
             if image.isValid()
             {
-                publish(&image, 1)
+                publish(ref image, 1)
             }
 
             if raw
@@ -1911,7 +1911,7 @@ private impl Panel
     // Changes the existing image-set page or animation frame without wrapping at its ends.
     mtd turnPage(direction: s32)
     {
-        let movie = &.imageView.movie
+        let movie = ref .imageView.movie
         if movie.frameCount > 1
         {
             .imageView.setFrameIndex(Math.clamp(movie.frameIndex + direction, 0, movie.frameCount - 1))
@@ -1995,7 +1995,7 @@ private impl Panel
 
     // Records the extent of what `content` brings, its largest item when it is a set, in the units
     // the pointer reads it in.
-    mtd measureProbeExtent(content: const *ViewerContent)
+    mtd measureProbeExtent(content: *const ViewerContent)
     {
         .probeWidth  = content.image.width
         .probeHeight = content.image.height
@@ -2020,7 +2020,7 @@ private impl Panel
         }
         else if content.regional.isOpen()
         {
-            let frame = &content.regional.info.frames[0]
+            let frame = ref content.regional.info.frames[0]
             .probeWidth  = frame.width
             .probeHeight = frame.height
         }
@@ -2127,7 +2127,7 @@ private impl Panel
 // Creates the integrated image view.
 func createViewer(host: Viewer.Host)
 {
-    registerMediaInfoStrings(&host.application().resources)
+    registerMediaInfoStrings(ref host.application().resources)
     let view = Panel.create(host)
     host.attachView(view)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })

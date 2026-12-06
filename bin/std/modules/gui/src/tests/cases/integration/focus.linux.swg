@@ -18,12 +18,12 @@ using Core
     secondary.show()
     second.setFocus()
     primary.show()
-    var input = Testing.DesktopInput.create(&app, primary)
+    var input = Testing.DesktopInput.create(ref app, primary)
     input.shortcut(.Tab, .None)
     Swag.require(first.hasVisibleFocus())
 
     var losses: u32
-    first.sigFocusLost += func|&losses|(_) { losses += 1 }
+    first.sigFocusLost += func|ref losses|(_) { losses += 1 }
     let context    = expect LinuxDesktop.ensure()
     let connection = unwrap context.connection
     expect LinuxDesktop.check(context, context.xcb_set_input_focus_checked(connection, 2, secondary.windowId, 0))
@@ -51,7 +51,7 @@ using Core
     let second    = EditBox.create(secondary.view(), "", {20, 20, 125, 28})
     secondary.show()
     primary.show()
-    var input = Testing.DesktopInput.create(&app, primary)
+    var input = Testing.DesktopInput.create(ref app, primary)
     input.shortcut(.Tab, .None)
 
     let context = expect LinuxDesktop.ensure()
@@ -61,7 +61,7 @@ using Core
     Swag.require(prior.isEmpty(), "this focus denial scenario needs an X11 server without a window manager")
     let deleteProperty = expect LinuxDesktop.symbol!{Linux.xcb_delete_property_checked_fn}(unwrap context.library, "xcb_delete_property_checked")
     let owner = primary.windowId
-    expect LinuxDesktop.property(context, root, marker, 33, 32, 1, &owner)
+    expect LinuxDesktop.property(context, root, marker, 33, 32, 1, ref owner)
     defer expect LinuxDesktop.check(context, deleteProperty(unwrap context.connection, root, marker))
     secondary.requestNativeFocus()
     second.setFocus()

@@ -15,7 +15,7 @@ func inPlace(x: u64)->u64 => x << 3
 #[Swag.Optimize(true), Swag.NoInline, Swag.Safety(.Overflow, false)]
 func narrow(x: u32)->u32 => (x << 3) ^ x
 #[Swag.Optimize(true), Swag.NoInline, Swag.Safety(.Overflow, false)]
-func shiftSum(p: const [*] u64, n: u64)->u64
+func shiftSum(p: [*] const u64, n: u64)->u64
 {
     var total = 0_u64
     for i in n
@@ -48,5 +48,5 @@ func slowShift(x: u64, k: u32)->u64 => x << k
     {
         expected += slowShift(v, 2) | v
     }
-    Swag.require(shiftSum(&values[0], 3) == expected)
+    Swag.require(shiftSum(ref values[0], 3) == expected)
 }

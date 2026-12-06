@@ -9,7 +9,7 @@ struct SerializerPayload
 
 // Instantiate both the scalar interface calls and the reflected-value fallback.
 #[Swag.Propagate]
-func(T) roundTripSerializedField(value: T)->T fail
+func roundTripSerializedField!{T}(value: T)->T fail
 {
     var buffer:     ConcatBuffer
     var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
@@ -17,16 +17,16 @@ func(T) roundTripSerializedField(value: T)->T fail
     var serializer: Serialization.Serializer
     var stored = value
 
-    serializer.startWrite(&encoder, &buffer)
+    serializer.startWrite(ref encoder, ref buffer)
     serializer.beginSection()
-    serializer.serialize("value", &stored)
+    serializer.serialize("value", ref stored)
     serializer.endSection()
     serializer.end()
 
     var result: #returntype
-    serializer.startRead(&decoder, unwrap buffer.toSlice())
+    serializer.startRead(ref decoder, unwrap buffer.toSlice())
     serializer.beginSection()
-    serializer.serialize("value", &result)
+    serializer.serialize("value", ref result)
     serializer.endSection()
     serializer.end()
     return result
@@ -51,23 +51,23 @@ func(T) roundTripSerializedField(value: T)->T fail
     var first  = 17_s32
     var second = -9_s32
 
-    expect serializer.startWrite(&encoder, &buffer)
+    expect serializer.startWrite(ref encoder, ref buffer)
     expect serializer.beginSection(.Ordered)
-    expect serializer.serialize("first", &first)
+    expect serializer.serialize("first", ref first)
     expect serializer.endSection()
     expect serializer.beginSection(.Ordered)
-    expect serializer.serialize("second", &second)
+    expect serializer.serialize("second", ref second)
     expect serializer.endSection()
     expect serializer.end()
 
     first  = 0
     second = 0
-    expect serializer.startRead(&decoder, unwrap buffer.toSlice())
+    expect serializer.startRead(ref decoder, unwrap buffer.toSlice())
     expect serializer.beginSection(.Ordered)
-    expect serializer.serialize("first", &first)
+    expect serializer.serialize("first", ref first)
     expect serializer.endSection()
     expect serializer.beginSection(.Ordered)
-    expect serializer.serialize("second", &second)
+    expect serializer.serialize("second", ref second)
     expect serializer.endSection()
     expect serializer.end()
 

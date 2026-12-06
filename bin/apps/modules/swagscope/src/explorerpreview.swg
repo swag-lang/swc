@@ -24,7 +24,7 @@ func localAlbumArtwork(file: string)->String
     return {}
 }
 
-func onlinePreviewWanted(file: string, settings: const *ThumbnailSettings, duration: u64 = 0)->bool =>
+func onlinePreviewWanted(file: string, settings: *const ThumbnailSettings, duration: u64 = 0)->bool =>
     not settings.localArtworkOnly and
     ((settings.onlineMovies and settings.movieDetection.matches(file, duration)) or
      (settings.onlineMusic and albumAudio(file)))
@@ -50,10 +50,10 @@ private func labelPreviewDuration(image: *Image, seconds: u64)
     image.metadata.add(#move duration)
 }
 
-func onlinePreviewStamped(image: const *Image)->bool
+func onlinePreviewStamped(image: *const Image)->bool
 {
-    for &record in image.metadata where record.isTag(cast(const [..] u8, MovieCachedAtTag)) or
-                                        record.isTag(cast(const [..] u8, MusicCachedAtTag))
+    for ref record in image.metadata where record.isTag(cast([..] const u8, MovieCachedAtTag)) or
+                                        record.isTag(cast([..] const u8, MusicCachedAtTag))
     {
         return true
     }
@@ -85,7 +85,7 @@ struct ExplorerPreview
 
 impl ExplorerPreview
 {
-    mtd start(owner: *Wnd, durationHint: u64 = 0, executor: *Swag.Executor? = null)
+    mtd start(owner: *Wnd, durationHint: u64 = 0, executor: maybe *Swag.Executor = null)
     {
         .durationHint = durationHint
         .image        = {}
@@ -95,7 +95,7 @@ impl ExplorerPreview
         let operation = me
         .submit(func|operation|()
         {
-            catch operation.produce() { operation.error = Viewer.failureText(Swag.err) }
+            catch operation.produce() as e { operation.error = Viewer.failureText(e) }
         },
                 owner,
                 priority: .opening ? Swag.TaskPriority.Normal : Swag.TaskPriority.Background,
@@ -115,7 +115,7 @@ impl ExplorerPreview
         {
             let inside = try Directory.enumerate(.path, {})
             var tracks = 0_u64
-            for &entry in inside where not entry.isDirectory() and albumAudio(entry.fullName)
+            for ref entry in inside where not entry.isDirectory() and albumAudio(entry.fullName)
             {
                 tracks += 1
                 if .mediaFile.isEmpty()
@@ -146,7 +146,7 @@ impl ExplorerPreview
             ThumbnailCache.pruneOnce()
             cache  = catch ThumbnailCache.key(source, member, settings: .settings, privacy: .privacy) orelse {}
             .image = ThumbnailCache.read(cache)
-            if .image.isValid() and (.online and onlinePreviewStamped(&.image))
+            if .image.isValid() and (.online and onlinePreviewStamped(ref .image))
             {
                 return
             }
@@ -155,8 +155,8 @@ impl ExplorerPreview
             {
                 let settings = try ThumbnailSettings.decode(.settings)
                 .needsOnline = .archivePath.isEmpty() and
-                               onlinePreviewWanted(media, &settings, thumbnailDuration(&.image)) and
-                               not onlinePreviewStamped(&.image)
+                               onlinePreviewWanted(media, ref settings, thumbnailDuration(ref .image)) and
+                               not onlinePreviewStamped(ref .image)
                 return
             }
         }
@@ -178,7 +178,7 @@ impl ExplorerPreview
             }
 
             let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
-            try Viewers.Archive.Zip.extractEntry(.archivePath, &.entry, temporary)
+            try Viewers.Archive.Zip.extractEntry(.archivePath, ref .entry, temporary)
             .temporary = temporary
             file       = .temporary
         }
@@ -203,13 +203,13 @@ impl ExplorerPreview
             if not settings.musicId.isEmpty()
             {
                 let info = try File.info(.mediaFile.isEmpty() ? file.toString() : source)
-                if not settings.choiceMatches(&info)
+                if not settings.choiceMatches(ref info)
                 {
                     settings.musicId.clear()
                 }
             }
 
-            .durationHint = Math.max(.durationHint, thumbnailDuration(&.image))
+            .durationHint = Math.max(.durationHint, thumbnailDuration(ref .image))
             if .archivePath.isEmpty() and
                settings.onlineMovies and
                not settings.localArtworkOnly and
@@ -227,7 +227,7 @@ impl ExplorerPreview
             {
                 // A named release goes straight to its final artwork. Decode a local frame
                 // only if the catalog has no poster, so a successful lookup never pays for it.
-                .needsOnline = .archivePath.isEmpty() and onlinePreviewWanted(file, &settings, .durationHint)
+                .needsOnline = .archivePath.isEmpty() and onlinePreviewWanted(file, ref settings, .durationHint)
                 if .needsOnline and not albumAudio(file)
                 {
                     return
@@ -251,24 +251,24 @@ impl ExplorerPreview
                     }
 
                     let tags = SoundTags.read(file)
-                    labelLocalMusic(&.image, &tags)
-                    labelPreviewDuration(&.image, localSoundDuration(file))
+                    labelLocalMusic(ref .image, ref tags)
+                    labelPreviewDuration(ref .image, localSoundDuration(file))
                 }
                 else
                 {
                     // Online artwork does not depend on the local codec succeeding.
                     var failure: Swag.Error
-                    .image       = catch .service.render(file) as failure orelse {}
+                    .image       = catch .service.render(file) into failure orelse {}
                     .error       = Viewer.failureText(failure.value())
                     .needsOnline = .archivePath.isEmpty() and
-                                   onlinePreviewWanted(file, &settings, thumbnailDuration(&.image))
+                                   onlinePreviewWanted(file, ref settings, thumbnailDuration(ref .image))
                 }
 
-                ThumbnailFraming.labelImage(&.image)
+                ThumbnailFraming.labelImage(ref .image)
                 let current = catch ThumbnailCache.key(source, member, settings: .settings, privacy: .privacy) orelse {}
                 if .image.isValid() and not Swag.isCancelled() and cache == current
                 {
-                    catch ThumbnailCache.write(cache, &.image, source, .privacy)
+                    catch ThumbnailCache.write(cache, ref .image, source, .privacy)
                 }
 
                 return
@@ -277,7 +277,7 @@ impl ExplorerPreview
             var movie:     OnlineMovie
             var music:     OnlineMusic
             var musicTags: SoundTags
-            var localDuration = Math.max(.durationHint, thumbnailDuration(&.image))
+            var localDuration = Math.max(.durationHint, thumbnailDuration(ref .image))
             var posterLoaded  = false
             if not localDuration and albumAudio(file)
             {
@@ -315,12 +315,12 @@ impl ExplorerPreview
                     albumAudio(file)
             {
                 musicTags = SoundTags.read(file)
-                if not settings.musicId.isEmpty() or (not musicTags.album.isEmpty() and musicSearchArtist(&musicTags).count > 0)
+                if not settings.musicId.isEmpty() or (not musicTags.album.isEmpty() and musicSearchArtist(ref musicTags).count > 0)
                 {
                     providerAttempted = true
                     catch
                     {
-                        music = try OnlineMusic.lookup(&musicTags, chosenId: settings.musicId)
+                        music = try OnlineMusic.lookup(ref musicTags, chosenId: settings.musicId)
                         if not music.id.isEmpty() and not Swag.isCancelled()
                         {
                             let cover = try music.coverBytes()
@@ -366,24 +366,24 @@ impl ExplorerPreview
                 }
             }
 
-            labelPreviewDuration(&.image, localDuration)
+            labelPreviewDuration(ref .image, localDuration)
             if posterLoaded
             {
                 catch
                 {
                     var reader = try Reader.open(file, pictureOnly: true)
-                    labelPreviewDuration(&.image, cast(u64, Math.ceil(reader.durationInSeconds())))
-                    Viewers.Film.labelVideoInformation(&.image, &reader)
+                    labelPreviewDuration(ref .image, cast(u64, Math.ceil(reader.durationInSeconds())))
+                    Viewers.Film.labelVideoInformation(ref .image, ref reader)
                 }
             }
 
             if movie.found() and .image.isValid()
             {
-                movie.label(&.image)
+                movie.label(ref .image)
             }
             else if not music.id.isEmpty() and .image.isValid()
             {
-                music.label(&.image, &musicTags)
+                music.label(ref .image, ref musicTags)
             }
             else if settings.onlineMusic and
                     not settings.localArtworkOnly and
@@ -391,26 +391,26 @@ impl ExplorerPreview
                     not providerFailed and
                     .image.isValid()
             {
-                stampMusicCache(&.image)
+                stampMusicCache(ref .image)
             }
             else if providerAttempted and not providerFailed and .image.isValid()
             {
-                stampMovieCache(&.image)
+                stampMovieCache(ref .image)
             }
 
-            ThumbnailFraming.labelImage(&.image)
+            ThumbnailFraming.labelImage(ref .image)
 
             // A file replaced during rendering must not publish an image under its old identity.
             let current = catch ThumbnailCache.key(source, member, settings: .settings, privacy: .privacy) orelse {}
             if not .needsOnline and not providerFailed and not Swag.isCancelled() and cache == current
             {
-                catch ThumbnailCache.write(cache, &.image, source, .privacy)
+                catch ThumbnailCache.write(cache, ref .image, source, .privacy)
             }
         }
     }
 
     // Decode remote bytes in the same background task as local previews.
-    private mtd renderOnlineImage(bytes: const [..] u8)->Image fail
+    private mtd renderOnlineImage(bytes: [..] const u8)->Image fail
     {
         var extension = ".jpg"
         if bytes.count >= 8 and

@@ -9,7 +9,7 @@ struct ViewerInformation
 {
     using wnd:           Wnd
     late window:         *ViewerWindow
-    viewer:              *EmbeddedViewer?
+    viewer:              maybe *EmbeddedViewer
     entry:               ExplorerEntry
     hasSubject:          bool
     location:            String
@@ -69,7 +69,7 @@ impl ViewerInformation
 
         if explorer.selected < explorer.entries.count
         {
-            let entry = &explorer.entries[explorer.selected]
+            let entry = ref explorer.entries[explorer.selected]
             .select(entry, localFile: not explorer.listing.isArchive)
         }
         else
@@ -80,7 +80,7 @@ impl ViewerInformation
         }
 
         .location = explorer.listing.isArchive ? explorer.folder : explorer.listing.path
-        Path.normalize(&.location)
+        Path.normalize(ref .location)
         .subjectLocation = explorer.locationText()
         .archivePath     = explorer.listing.path
         .locationName    = explorer.locationName()
@@ -95,17 +95,17 @@ impl ViewerInformation
         var entry: ExplorerEntry
         entry.path = path
         entry.name = Path.fileName(path) orelse path
-        .select(&entry)
+        .select(ref entry)
         .location = Path.directoryName(path) orelse ""
-        Path.normalize(&.location)
+        Path.normalize(ref .location)
         .locationName = ViewerHome.folderText(path)
         .isArchive    = false
         .album        = false
     }
 
-    private mtd select(selection: const *ExplorerEntry, localFile = true)
+    private mtd select(selection: *const ExplorerEntry, localFile = true)
     {
-        var subject = selection[]
+        var subject = deref selection
         if localFile and not selection.directory and not selection.path.isEmpty()
         {
             catch
@@ -130,7 +130,7 @@ impl ViewerInformation
             }
         }
 
-        let entry = &subject
+        let entry = ref subject
         if not .hasSubject or
            .entry.path != entry.path or
            .entry.name != entry.name or
@@ -150,8 +150,8 @@ impl ViewerInformation
             .needsRetirement = .viewer != null
             .loadedPath.clear()
             .loadedSettings.clear()
-            .app().renderer.removeTexture(&.picture)
-            .entry      = entry[]
+            .app().renderer.removeTexture(ref .picture)
+            .entry      = deref entry
             .hasSubject = true
             .kind.clear()
             let choices = .window.index.choices(entry.path.isEmpty() ? entry.name.toString() : entry.path.toString())
@@ -167,7 +167,7 @@ impl ViewerInformation
                  not entry.music.track.isEmpty())
         {
             // Reuse already published artwork, without taking its texture ownership.
-            .entry = entry[]
+            .entry = deref entry
         }
     }
 
@@ -193,7 +193,7 @@ impl ViewerInformation
 
         for file in .retiredExtractions
         {
-            discard catch File.delete(file[])
+            discard catch File.delete(deref file)
         }
 
         .retiredExtractions.clear()
@@ -261,7 +261,7 @@ impl ViewerInformation
             return
         }
 
-        let settings = ThumbnailSettings.capture(.window, &.entry)
+        let settings = ThumbnailSettings.capture(.window, ref .entry)
         if not .settings.isEmpty() and settings != .settings
         {
             .onlinePending = false
@@ -389,18 +389,18 @@ impl ViewerInformation
         return false
     }
 
-    private mtd session()->*ViewerSession?
+    private mtd session()->maybe *ViewerSession
     {
         if .matchesCurrentFile() and .window.activeChoiceIndex < .window.instances.count
         {
-            return &.window.instances[.window.activeChoiceIndex]
+            return ref .window.instances[.window.activeChoiceIndex]
         }
 
         if .viewer and
            (.viewer.fileName == .entry.path or (.isArchive and .viewer.fileName == .extracted)) and
            .viewer.activeIndex < .viewer.instances.count
         {
-            return &.viewer.instances[.viewer.activeIndex]
+            return ref .viewer.instances[.viewer.activeIndex]
         }
 
         return null
@@ -426,7 +426,7 @@ impl ViewerInformation
             return
         }
 
-        let entry = &.entry
+        let entry = ref .entry
         sheet.setSubjectFile(entry.name, directory: entry.directory)
         if .hasMediaSelection() and entry.texture.isValid() and entry.texture.width > 1
         {
@@ -585,7 +585,7 @@ impl ViewerInformation
 
     // Returns the title the sheet gives `entry`: what a film or a recording is called, the title
     // a film's own file name gives, or its name.
-    private mtd selectionTitle(entry: const *ExplorerEntry)->String
+    private mtd selectionTitle(entry: *const ExplorerEntry)->String
     {
         if not entry.movie.title.isEmpty()
         {
@@ -616,7 +616,7 @@ impl ViewerInformation
 
     // Returns the identity line of `entry`: a film's year and length, a recording's artist and
     // album, or the kind of a file and where it stands, after the year a film's file name gives.
-    private mtd selectionIdentity(entry: const *ExplorerEntry)->String
+    private mtd selectionIdentity(entry: *const ExplorerEntry)->String
     {
         let strings = appStrings()
         if not entry.movie.title.isEmpty()
@@ -673,7 +673,7 @@ impl ViewerInformation
 
     // Adds the measurements already read for a thumbnail or a listing cell; the size of a picture
     // is one of the figures heading the sheet.
-    private mtd describeTechnical(sheet: *InfoSheet, entry: const *ExplorerEntry, labelled = true)
+    private mtd describeTechnical(sheet: *InfoSheet, entry: *const ExplorerEntry, labelled = true)
     {
         var data = MediaInfoData{}
         if labelled
@@ -728,7 +728,7 @@ impl ViewerInformation
             return
         }
 
-        let entry   = &.entry
+        let entry   = ref .entry
         let strings = appStrings()
         if .selectionTitle(entry) != entry.name
         {
@@ -752,7 +752,7 @@ impl ViewerInformation
             return
         }
 
-        let entry = &.entry
+        let entry = ref .entry
         if includePreview
         {
             let instance = .session()
@@ -796,7 +796,7 @@ impl ViewerInformation
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
             let strings = appStrings()
-            let member  = &.archive.entries[entry.archiveIndex]
+            let member  = ref .archive.entries[entry.archiveIndex]
             sheet.addSection(strings.explore_Archive)
             sheet.addReading(strings.explore_Compressed, StrConv.toDisplaySize(member.compressedSize))
             sheet.addReading(strings.explore_Compression,
@@ -810,7 +810,7 @@ impl ViewerInformation
         .describeSelectedFile(sheet)
         if not .kind.isEmpty()
         {
-            for &plugin in .window.index.plugins where plugin.key == .kind
+            for ref plugin in .window.index.plugins where plugin.key == .kind
             {
                 sheet.addReading(appStrings().ui_Viewer, plugin.displayName(), mono: false)
                 break
@@ -847,12 +847,12 @@ impl IWnd for ViewerInformation
                 .loadedSettings = .preview.settings
                 if .preview.image.isValid()
                 {
-                    .app().renderer.removeTexture(&.picture)
-                    .picture        = .app().renderer.addImage(&.preview.image)
+                    .app().renderer.removeTexture(ref .picture)
+                    .picture        = .app().renderer.addImage(ref .preview.image)
                     .entry.texture  = .picture
-                    .entry.duration = thumbnailDuration(&.preview.image)
-                    let movie = MovieSummary.fromImage(&.preview.image)
-                    let music = MusicSummary.fromImage(&.preview.image)
+                    .entry.duration = thumbnailDuration(ref .preview.image)
+                    let movie = MovieSummary.fromImage(ref .preview.image)
+                    let music = MusicSummary.fromImage(ref .preview.image)
                     if not movie.title.isEmpty()
                     {
                         .entry.movie = movie
@@ -909,7 +909,7 @@ impl IWnd for ViewerInformation
     {
         .preview.task.cancel()
         .preview.wait()
-        .app().renderer.removeTexture(&.picture)
+        .app().renderer.removeTexture(ref .picture)
         if not .extracted.isEmpty()
         {
             discard catch File.delete(.extracted)
@@ -917,12 +917,12 @@ impl IWnd for ViewerInformation
 
         for file in .retiredExtractions
         {
-            discard catch File.delete(file[])
+            discard catch File.delete(deref file)
         }
     }
 }
 
-private func isFilmFile(entry: const *ExplorerEntry)->bool => not entry.directory and not albumAudio(entry.name) and Reader.canOpen(entry.name)
+private func isFilmFile(entry: *const ExplorerEntry)->bool => not entry.directory and not albumAudio(entry.name) and Reader.canOpen(entry.name)
 
 // Adds a reading of `value` under `label` to the sheet, unless nothing is known of it.
 private func addSheetReading(sheet: *InfoSheet, label, value: string, mono = false)

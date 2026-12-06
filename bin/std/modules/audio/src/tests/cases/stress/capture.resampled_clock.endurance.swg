@@ -42,7 +42,7 @@ using Swag, Core
                 if expect clock.observe(tick, sourceFrame)
                 {
                     Swag.require(Math.abs(clock.inputClockDriftPpm() - ppm) <= 1)
-                    Swag.require(expect clock.applyTo(&resampler))
+                    Swag.require(expect clock.applyTo(ref resampler))
                     observations += 1
                 }
             }

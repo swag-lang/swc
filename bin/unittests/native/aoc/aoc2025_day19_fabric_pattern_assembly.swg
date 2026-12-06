@@ -11,9 +11,9 @@ struct DesignReport
     totalArrangements: u64
 }
 
-func matchesPattern(design: const [..] u8, startIndex: u32, pattern: string)->bool
+func matchesPattern(design: [..] const u8, startIndex: u32, pattern: string)->bool
 {
-    let patternBytes  = cast(const [..] u8, pattern)
+    let patternBytes  = cast([..] const u8, pattern)
     let patternLength = cast(u32, patternBytes.count)
 
     if startIndex + patternLength > cast(u32, design.count)
@@ -33,9 +33,9 @@ func matchesPattern(design: const [..] u8, startIndex: u32, pattern: string)->bo
     return true
 }
 
-func countAssemblies(patterns: const [..] string, design: string)->u64
+func countAssemblies(patterns: [..] const string, design: string)->u64
 {
-    let designBytes  = cast(const [..] u8, design)
+    let designBytes  = cast([..] const u8, design)
     let designLength = cast(u32, designBytes.count)
     Swag.assert(designLength <= MaxDesignLength)
 
@@ -54,7 +54,7 @@ func countAssemblies(patterns: const [..] string, design: string)->u64
         {
             if matchesPattern(designBytes, index, pattern)
             {
-                let patternLength = cast(u32, cast(const [..] u8, pattern).count)
+                let patternLength = cast(u32, cast([..] const u8, pattern).count)
                 ways[index + patternLength] += ways[index]
             }
         }
@@ -63,7 +63,7 @@ func countAssemblies(patterns: const [..] string, design: string)->u64
     return ways[designLength]
 }
 
-func analyzeBadgeRequests(patterns: const [..] string, designs: const [..] string)->DesignReport
+func analyzeBadgeRequests(patterns: [..] const string, designs: [..] const string)->DesignReport
 {
     var result: DesignReport
 

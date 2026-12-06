@@ -41,22 +41,22 @@ using Core, Pdf
     let forward = Format.toString("% /Decode [0 1] /Interpolate false", Mask)
     let inverse = Format.toString("% /Decode [1 0] /Interpolate true", Mask)
     let matte   = Format.toString("% /Matte [0 0 0]", Mask)
-    addStreamObject(&objects, 10, forward.toString(), alpha.toSlice())
-    addStreamObject(&objects, 11, inverse.toString(), alpha.toSlice())
-    addStreamObject(&objects, 12, matte.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 10, forward.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 11, inverse.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 12, matte.toString(), alpha.toSlice())
 
     var resources, content: String
     resources += "/XObject <<"
     for mask, index in [10_u32, 11, 11, 10, 12]
     {
         let properties = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Intent /Perceptual /SMask % 0 R /Interpolate false", Width, Height, mask)
-        addStreamObject(&objects, 5 + cast(u32, index), properties.toString(), primary.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, index), properties.toString(), primary.toSlice())
         resources.appendFormat(" /Im% % 0 R", index, 5 + index)
         content.appendFormat("q % 0 0 % % 0 cm /Im% Do Q ", Width, Height, Width * index, index)
     }
 
     resources += " >>"
-    let pdf    = singlePagePdf(resources.toString(), cast(const [..] u8, content.toString()), objects.toSlice())
+    let pdf    = singlePagePdf(resources.toString(), cast([..] const u8, content.toString()), objects.toSlice())
     let source = expect Document.decode(pdf.toSlice())
     Swag.require(not source.pages[0].items[4].image.encoded().bytes.count)
     let bytes    = expect source.encode()

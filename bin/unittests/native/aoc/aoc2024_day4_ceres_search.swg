@@ -90,7 +90,7 @@ func directionVector(dir: Direction)->Vec2
 
 func isNewline(ch: u8)->bool => ch == '\n'_u8 or ch == '\r'_u8
 
-func parseGrid(bytes: const [..] u8)->Grid
+func parseGrid(bytes: [..] const u8)->Grid
 {
     var result: #returntype
 
@@ -261,7 +261,7 @@ func solveWithLanguageFeatures(grid: Grid)->SearchResult
 
 #test
 {
-    let sampleGrid  = parseGrid(cast(const [..] u8, SampleInput))
+    let sampleGrid  = parseGrid(cast([..] const u8, SampleInput))
     let sampleClean = solveClean(sampleGrid)
     let sampleFeat  = solveWithLanguageFeatures(sampleGrid)
 
@@ -278,7 +278,7 @@ func solveWithLanguageFeatures(grid: Grid)->SearchResult
 
 #test
 {
-    let tinyGrid  = parseGrid(cast(const [..] u8, TinyInput))
+    let tinyGrid  = parseGrid(cast([..] const u8, TinyInput))
     let tinyClean = solveClean(tinyGrid)
     let tinyFeat  = solveWithLanguageFeatures(tinyGrid)
 
@@ -292,7 +292,7 @@ func solveWithLanguageFeatures(grid: Grid)->SearchResult
 
 #test
 {
-    let coverageGrid  = parseGrid(cast(const [..] u8, CoverageInput))
+    let coverageGrid  = parseGrid(cast([..] const u8, CoverageInput))
     let coverageClean = solveClean(coverageGrid)
     let coverageFeat  = solveWithLanguageFeatures(coverageGrid)
 

@@ -9,16 +9,16 @@ using Swag, Core
 {
     var gui: Gui.Testing.HeadlessHost
     gui.setup(1024, 640)
-    gui.bindApplication(&g_App)
-    registerAppStrings(&g_App.resources)
-    registerAppStrings(&gui.app.resources)
+    gui.bindApplication(ref g_App)
+    registerAppStrings(ref g_App.resources)
+    registerAppStrings(ref gui.app.resources)
     gui.theme.setDark()
     gui.notify(.ThemeChanged)
 
     let appIcon = expect Pixel.Image.decode(".png", AppIcon)
     gui.app.setAppIcon(appIcon)
 
-    with let main = MainWnd.create(&gui.surfaceWnd)
+    with let main = MainWnd.create(ref gui.surfaceWnd)
     {
         .setPosition(gui.surfaceWnd.paddedClientRect())
         .applyLayout()
@@ -31,7 +31,7 @@ using Swag, Core
         g_Main = null
     }
 
-    Swag.require(main.surface == &gui.surface and main.editWnd.editView.surface == &gui.surface)
+    Swag.require(main.surface == ref gui.surface and main.editWnd.editView.surface == ref gui.surface)
     Swag.require(not main.appearanceButton.sigAboutRequested.isEmpty())
     gui.clickModalButtonWhenShown(Dialog.BtnCancel)
     let actionExecuted = Gui.Testing.actionExecute!{ActionAbout}(main, ActionAbout.About)

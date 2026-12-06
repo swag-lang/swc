@@ -12,13 +12,13 @@ using Core, Pdf
         20 20 m 110 20 l 65 80 l h f*
         Q
         """
-    let input    = singlePagePdf("", cast(const [..] u8, Content), [])
+    let input    = singlePagePdf("", cast([..] const u8, Content), [])
     let document = #move expect Document.decode(input.toSlice())
     let bytes    = #move expect document.encode()
     var parser   = PdfParser{bytes: bytes.toSlice()}
     var metadata: Metadata
     var pages:    Array!{PageSource}
-    expect indexDocument(&parser, &metadata, &pages)
+    expect indexDocument(ref parser, ref metadata, ref pages)
     Swag.require(pages.count == 1)
 
     let contents = parser.dict(pages[0].objectId, "Contents")

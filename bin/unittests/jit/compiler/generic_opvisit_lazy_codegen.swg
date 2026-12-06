@@ -3,7 +3,7 @@ using Swag
 
 namespace GenericForeachLazyCodegen
 {
-    func helperFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null)
+    func helperFree(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null)
     {
         if not buffer
         {
@@ -15,10 +15,10 @@ namespace GenericForeachLazyCodegen
         req.address = buffer
 
         let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-        talloc.free(&req)
+        talloc.free(ref req)
     }
 
-    func helperRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null)->[*] void?
+    func helperRealloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null)->maybe [*] void
     {
         var req: AllocatorRequest
         req.address = buffer
@@ -26,14 +26,14 @@ namespace GenericForeachLazyCodegen
         req.oldSize = oldSize
 
         let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-        talloc.realloc(&req)
+        talloc.realloc(ref req)
         return req.address
     }
 
-    struct(T) BufferBox
+    struct BufferBox!{T}
     {
-        allocator: IAllocator?
-        buffer:    [*] T?
+        allocator: maybe IAllocator
+        buffer:    maybe [*] T
         count:     u64
         capacity:  u64
     }
@@ -47,7 +47,7 @@ namespace GenericForeachLazyCodegen
                 return
             }
 
-            .buffer   = cast([*] T?, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
+            .buffer   = cast(maybe [*] T, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
             .capacity = newCapacity
         }
 
@@ -58,7 +58,7 @@ namespace GenericForeachLazyCodegen
         }
 
         #[Inline]
-        mtd const toSlice()->const [..] T
+        mtd const toSlice()->[..] const T
         {
             return Swag.makeSlice(.buffer, .count)
         }
@@ -78,7 +78,7 @@ namespace GenericForeachLazyCodegen
         }
     }
 
-    struct(T) LoopBox
+    struct LoopBox!{T}
     {
         values: BufferBox!{T}
     }
@@ -122,7 +122,7 @@ namespace GenericForeachLazyCodegen
         mtd nonNullIndexSum()->u64
         {
             var total = 0_u64
-            for &value, index in .values.toSlice() where value[] != null
+            for ref value, index in .values.toSlice() where deref value != null
             {
                 total += index + 1
             }
@@ -160,13 +160,13 @@ namespace GenericForeachLazyCodegen
     func allocS32(value: s32)->*s32
     {
         let ptr = cast(*s32, unwrap testAlloc(#sizeof(s32)))
-        ptr[] = value
+        deref ptr = value
         return ptr
     }
 
-    func makePtrBox()->LoopBox!{*s32?}
+    func makePtrBox()->LoopBox!{maybe *s32}
     {
-        var box: LoopBox!{*s32?}
+        var box: LoopBox!{maybe *s32}
         box.values.reserve(3)
         box.values.add(allocS32(4))
         box.values.add(null)

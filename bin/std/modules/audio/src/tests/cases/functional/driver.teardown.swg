@@ -6,7 +6,7 @@ using Swag, Core
 struct AudioTeardownAllocator
 {
     late upstream: IAllocator
-    nativeParent, nativeChild, nativeVoice: *void?
+    nativeParent, nativeChild, nativeVoice: maybe *void
     parentFreed, childFreed, voiceFreed, parentBeforeChild: bool
 }
 
@@ -16,7 +16,7 @@ func verifyDriverCreateRetry(failure: DriverCreateFailure) fail
 {
     g_DriverCreateFailure = failure
     var outcome: Swag.Error
-    catch g_Driver.create(.NoSound) as outcome
+    catch g_Driver.create(.NoSound) into outcome
     g_DriverCreateFailure = .None
 
     Swag.require(outcome.value() is Errors.BadParameterError)
@@ -59,24 +59,24 @@ struct AudioDestroyRequestProbe
     done:    u32
 }
 
-func requestVoiceDestroyOnce(thread: const *Threading.Thread)
+func requestVoiceDestroyOnce(thread: *const Threading.Thread)
 {
     let probe = cast(*AudioDestroyRequestProbe, unwrap thread.userParam)
     for iteration in 128
     {
         let round = cast(u32, iteration + 1)
-        Atomic.add(&probe.ready, 1)
-        while Atomic.get(&probe.start) != round
+        Atomic.add(ref probe.ready, 1)
+        while Atomic.get(ref probe.start) != round
         {
             Threading.Thread.yield()
         }
 
         if probe.voice.markPendingDestroy()
         {
-            Atomic.add(&probe.winners, 1)
+            Atomic.add(ref probe.winners, 1)
         }
 
-        Atomic.add(&probe.done, 1)
+        Atomic.add(ref probe.done, 1)
     }
 }
 
@@ -121,7 +121,7 @@ impl IAllocator for AudioTeardownAllocator
     {
         discard expect createNoSoundEngine()
         g_AudioTeardownAllocator = {upstream: g_Driver.allocationAllocator}
-        let allocator = &g_AudioTeardownAllocator
+        let allocator = ref g_AudioTeardownAllocator
         g_Driver.allocationAllocator = allocator
         let unrelated = expect Bus.create(2)
         let parent    = expect Bus.create(2)
@@ -144,7 +144,7 @@ impl IAllocator for AudioTeardownAllocator
 {
     discard expect createNoSoundEngine()
     g_AudioTeardownAllocator = {upstream: g_Driver.allocationAllocator}
-    let allocator = &g_AudioTeardownAllocator
+    let allocator = ref g_AudioTeardownAllocator
     g_Driver.allocationAllocator = allocator
 
     // End processing without reaping the thread handle; destroyEngine owns that join.
@@ -156,7 +156,7 @@ impl IAllocator for AudioTeardownAllocator
     }
 
     var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     allocator.nativeVoice = voice.handle
     Swag.require(g_Driver.activeVoices.isEmpty())
     destroyEngine()
@@ -175,7 +175,7 @@ impl IAllocator for AudioTeardownAllocator
     defer destroyEngine()
 
     var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     var recycledWhileLocked = false
     scope {
         voice.dataMutex.lock()
@@ -268,7 +268,7 @@ impl IAllocator for AudioTeardownAllocator
     }
 
     var file  = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     voice.destroy()
     voice.destroy()
 
@@ -288,12 +288,12 @@ impl IAllocator for AudioTeardownAllocator
 #test
 {
     var voice:   Voice
-    var probe:   AudioDestroyRequestProbe = {voice: &voice}
+    var probe:   AudioDestroyRequestProbe = {voice: ref voice}
     var threads: [8] Threading.Thread
 
-    for &thread in threads
+    for ref thread in threads
     {
-        discard expect thread.init(&requestVoiceDestroyOnce, &probe)
+        discard expect thread.init(ref requestVoiceDestroyOnce, ref probe)
         discard expect thread.start()
     }
 
@@ -301,22 +301,22 @@ impl IAllocator for AudioTeardownAllocator
     {
         let round        = cast(u32, iteration + 1)
         let expectedDone = cast(u32, threads.count) * round
-        while Atomic.get(&probe.ready) != expectedDone
+        while Atomic.get(ref probe.ready) != expectedDone
         {
             Threading.Thread.yield()
         }
 
-        Atomic.set(&probe.start, round)
-        while Atomic.get(&probe.done) != expectedDone
+        Atomic.set(ref probe.start, round)
+        while Atomic.get(ref probe.done) != expectedDone
         {
             Threading.Thread.yield()
         }
 
-        Swag.require(Atomic.get(&probe.winners) == round)
+        Swag.require(Atomic.get(ref probe.winners) == round)
         voice.resetState(.PendingDestroy)
     }
 
-    for &thread in threads
+    for ref thread in threads
     {
         thread.wait()
     }

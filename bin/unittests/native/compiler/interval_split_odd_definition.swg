@@ -17,7 +17,7 @@ impl InterlacedSamples
 
 // The slice stays live across the nested loops and each row reads a coordinate
 // from an indexed array. Both values must survive the following copy.
-func collectInterlacedSamples(width, height: s32, samples: const [..] u16)->InterlacedSamples
+func collectInterlacedSamples(width, height: s32, samples: [..] const u16)->InterlacedSamples
 {
     let startX: [7] s32 = [0, 4, 0, 2, 0, 1, 0]
     let startY: [7] s32 = [0, 0, 4, 0, 2, 0, 1]

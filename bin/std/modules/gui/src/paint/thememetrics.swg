@@ -393,16 +393,16 @@ struct ThemeMetrics
 }
 
 // Returns the side of a primary action glyph shown in an application or viewer bar.
-func themeActionIconSize(metrics: const *ThemeMetrics)->f32 => metrics.action_IconSize
+func themeActionIconSize(metrics: *const ThemeMetrics)->f32 => metrics.action_IconSize
 
 // Returns the side of a supporting glyph shown in a menu, list, field, or compact header.
-func themeRowIconSize(metrics: const *ThemeMetrics)->f32 => metrics.menuPopup_IconSize
+func themeRowIconSize(metrics: *const ThemeMetrics)->f32 => metrics.menuPopup_IconSize
 
 // Returns the side of an ordinary icon-button cell in an application or viewer bar.
-func themeActionButtonSize(metrics: const *ThemeMetrics)->f32 => themeActionIconSize(metrics) + 2 * metrics.btnIcon_Padding
+func themeActionButtonSize(metrics: *const ThemeMetrics)->f32 => themeActionIconSize(metrics) + 2 * metrics.btnIcon_Padding
 
 // Returns the side of a compact icon-button cell in a panel or list header.
-func themeCompactButtonSize(metrics: const *ThemeMetrics)->f32 => metrics.editBox_Height
+func themeCompactButtonSize(metrics: *const ThemeMetrics)->f32 => metrics.editBox_Height
 
 // Returns the width of an action cell that also carries a drop-down arrow.
-func themeDropDownButtonWidth(metrics: const *ThemeMetrics)->f32 => themeActionButtonSize(metrics) + 2 * metrics.btnIcon_SpacingArrowH
+func themeDropDownButtonWidth(metrics: *const ThemeMetrics)->f32 => themeActionButtonSize(metrics) + 2 * metrics.btnIcon_SpacingArrowH

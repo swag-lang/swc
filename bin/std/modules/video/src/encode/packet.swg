@@ -13,7 +13,7 @@ struct EncodedPacket
 {
     public
     {
-        bytes:            const [..] u8     // Complete encoded access unit, borrowed during submission.
+        bytes:            [..] const u8     // Complete encoded access unit, borrowed during submission.
         decodeTime:       u64      // Decode timestamp in track ticks.
         presentationTime: u64      // Display timestamp in track ticks.
         duration:         u32      // Positive duration in track ticks.

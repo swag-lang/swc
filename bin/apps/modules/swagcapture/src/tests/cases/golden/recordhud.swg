@@ -5,7 +5,7 @@ using Swag, Core, Pixel
 
 // Renders the pill of a recording that stopped after `recorded` microseconds of `limit` (zero for
 // none), on its own floating sheet, on a host in Encre or Papier.
-func testRenderRecordHud(dark: bool, recorded, limit: u64, dropped: u32 = 0, state = RecorderState.Stopped, screenMode = false, language: string? = null)->Image
+func testRenderRecordHud(dark: bool, recorded, limit: u64, dropped: u32 = 0, state = RecorderState.Stopped, screenMode = false, language: maybe string = null)->Image
 {
     g_CaptureWindow   = {}
     g_CaptureAnchored = false
@@ -111,7 +111,7 @@ func testRenderScreenChoices()->Image
 #test
 {
     var image = testRenderScreenChoices()
-    Pixel.Testing.assertImageGolden(&image, "recordhud.screen-choices")
+    Pixel.Testing.assertImageGolden(ref image, "recordhud.screen-choices")
 }
 
 // A screen recording exposes its source chooser beside the other preparation options.
@@ -119,7 +119,7 @@ func testRenderScreenChoices()->Image
 #test
 {
     var image = testRenderRecordHud(dark: true, recorded: 0, limit: 0, state: .Preparing, screenMode: true)
-    Pixel.Testing.assertImageGolden(&image, "recordhud.screen-ready")
+    Pixel.Testing.assertImageGolden(ref image, "recordhud.screen-ready")
 }
 
 // The video preparation asks for Record while the live target remains usable.
@@ -127,7 +127,7 @@ func testRenderScreenChoices()->Image
 #test
 {
     var image = testRenderRecordHud(dark: false, recorded: 0, limit: 0, state: .Preparing)
-    Pixel.Testing.assertImageGolden(&image, "recordhud.ready")
+    Pixel.Testing.assertImageGolden(ref image, "recordhud.ready")
 }
 
 // A limited recording: the ring fills towards the limit, the limit follows the time.
@@ -135,7 +135,7 @@ func testRenderScreenChoices()->Image
 #test
 {
     var image = testRenderRecordHud(dark: true, recorded: 7_000_000, limit: 30_000_000)
-    Pixel.Testing.assertImageGolden(&image, "recordhud")
+    Pixel.Testing.assertImageGolden(ref image, "recordhud")
 }
 
 // A recording without a limit shows the time alone, past an hour here.
@@ -143,7 +143,7 @@ func testRenderScreenChoices()->Image
 #test
 {
     var image = testRenderRecordHud(dark: false, recorded: 3_727_000_000, limit: 0)
-    Pixel.Testing.assertImageGolden(&image, "recordhud.unlimited")
+    Pixel.Testing.assertImageGolden(ref image, "recordhud.unlimited")
 }
 
 // Missed frames remain visible while recording and have their own visual reference.
@@ -151,7 +151,7 @@ func testRenderScreenChoices()->Image
 #test
 {
     var image = testRenderRecordHud(dark: true, recorded: 7_000_000, limit: 30_000_000, dropped: 12)
-    Pixel.Testing.assertImageGolden(&image, "recordhud.dropped")
+    Pixel.Testing.assertImageGolden(ref image, "recordhud.dropped")
 }
 
 // The waiting pill in French: longer words for the state, the options and Record still stand in
@@ -160,5 +160,5 @@ func testRenderScreenChoices()->Image
 #test
 {
     var image = testRenderRecordHud(dark: true, recorded: 0, limit: 0, state: .Preparing, language: "fr")
-    Pixel.Testing.assertImageGolden(&image, "recordhud.ready.fr")
+    Pixel.Testing.assertImageGolden(ref image, "recordhud.ready.fr")
 }

@@ -14,7 +14,7 @@ impl GeneratedGenericEqualsOnlyField
 }
 
 #[Swag.Operators(opCompare)]
-struct(T) GeneratedGenericNeedsFieldCompare
+struct GeneratedGenericNeedsFieldCompare!{T}
 {
     field: T     // swc-expected-error {{sema_err_operator_generation_field_unsupported}}
 }

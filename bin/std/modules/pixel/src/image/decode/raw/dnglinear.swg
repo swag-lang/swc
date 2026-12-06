@@ -21,7 +21,7 @@ private struct DngLinearAxisSample
 
 private struct DngLinearAxes
 {
-    x, y: const [..] DngLinearAxisSample
+    x, y: [..] const DngLinearAxisSample
 }
 
 private struct DngLinearTransform
@@ -29,7 +29,7 @@ private struct DngLinearTransform
     red, green, blue: Math.Simd.F32x4
 }
 
-private func prepareLinearTransform(matrix: const *Math.Matrix3x3)->DngLinearTransform
+private func prepareLinearTransform(matrix: *const Math.Matrix3x3)->DngLinearTransform
 {
     using Math.Simd
 
@@ -70,7 +70,7 @@ private func prepareLinearAxis(extent, outputCount, step, gridCount, tableStride
     return #move result
 }
 
-private func firstLinearAxisSample(axis: const [..] DngLinearAxisSample, pixel: u32)->u32
+private func firstLinearAxisSample(axis: [..] const DngLinearAxisSample, pixel: u32)->u32
 {
     var first: u32
     var last = cast(u32, axis.count)
@@ -180,7 +180,7 @@ private impl DngProfileGainTable
     }
 
     #[Swag.Inline]
-    mtd const gain(color: Math.Simd.F32x4, x, y: const *DngLinearAxisSample, exposure: f32)->f32
+    mtd const gain(color: Math.Simd.F32x4, x, y: *const DngLinearAxisSample, exposure: f32)->f32
     {
         let low        = Math.Simd.minimum(color)
         let high       = Math.Simd.maximum(color)
@@ -224,7 +224,7 @@ private func checkLinearDngLevels(field: DngSensorField, expected: f32) fail
     }
 }
 
-internal func inspectDngLinearPreview(reader: const *Reader, profileDirectory, sensorDirectory: u32)->DngLinearPreview fail
+internal func inspectDngLinearPreview(reader: *const Reader, profileDirectory, sensorDirectory: u32)->DngLinearPreview fail
 {
     let profile = try DngSensorIfd.open(reader, profileDirectory)
     let sensor  = try DngSensorIfd.open(reader, sensorDirectory)
@@ -291,7 +291,7 @@ internal func inspectDngLinearPreview(reader: const *Reader, profileDirectory, s
 
     let offsets = try sensor.field(324)
     let lengths = try sensor.field(325)
-    result.blocks = try readDngSensorTiles(reader, &sensor, offsets, lengths, result.width, result.height, 7, 12)
+    result.blocks = try readDngSensorTiles(reader, ref sensor, offsets, lengths, result.width, result.height, 7, 12)
     if result.blocks.tileWidth & 1 or result.blocks.rows & 1 or result.blocks.tileWidth > 65_535
     {
         fail UnsupportedFormatError{"DNG LinearRaw preview needs even lossless JPEG tile dimensions"}
@@ -309,15 +309,15 @@ internal func inspectDngLinearPreview(reader: const *Reader, profileDirectory, s
         result.linearization[index] = cast(f32, try linearization.readInteger(index)) * (1.0 / 65535.0)
     }
 
-    discard try dngCameraToSrgb(&profile, &result.color)
+    discard try dngCameraToSrgb(ref profile, ref result.color)
     if not result.color.toneRamp.count or result.color.hueSatMap.count
     {
         fail UnsupportedFormatError{"DNG LinearRaw preview needs a tone curve and no hue and saturation map"}
     }
 
     result.gain             = try readDngProfileGainTable(try sensor.field(52525))
-    result.toWorking        = prepareLinearTransform(&result.color.toWorking)
-    result.toSrgb           = prepareLinearTransform(&result.color.toSrgb)
+    result.toWorking        = prepareLinearTransform(ref result.color.toWorking)
+    result.toSrgb           = prepareLinearTransform(ref result.color.toSrgb)
     result.exposureSlope    = Math.min(result.color.gain, 1)
     result.exposureShoulder = (1 - result.exposureSlope) / (0.75 * 0.75)
     return #move result
@@ -333,7 +333,7 @@ private impl DngLinearPreview
     }
 
     #[Swag.Inline]
-    mtd const display(red, green, blue: f32, x, y: const *DngLinearAxisSample)->Math.Simd.F32x4
+    mtd const display(red, green, blue: f32, x, y: *const DngLinearAxisSample)->Math.Simd.F32x4
     {
         using Math.Simd
 
@@ -358,7 +358,7 @@ private impl DngLinearPreview
         return .toSrgb.apply(rgb[0], rgb[1], rgb[2])
     }
 
-    mtd const renderTiles(bytes: const [..] u8, image: *Image, xAxis, yAxis: const [..] DngLinearAxisSample, start, end: u32) fail
+    mtd const renderTiles(bytes: [..] const u8, image: *Image, xAxis, yAxis: [..] const DngLinearAxisSample, start, end: u32) fail
     {
         let tileWidth   = .blocks.tileWidth
         let tileHeight  = .blocks.rows
@@ -387,12 +387,12 @@ private impl DngLinearPreview
             for row in firstRow until endRow
             {
                 try Jpg.checkDecodeCancellation()
-                let y      = &yAxis[row]
+                let y      = ref yAxis[row]
                 var target = pixels + (yAxis.count - 1 - row) * stride + cast(u64, firstColumn) * 3
                 let source = samples.buffer + cast(u64, y.pixel - top) * tileWidth * 3
                 for column in firstColumn until endColumn
                 {
-                    let x       = &xAxis[column]
+                    let x       = ref xAxis[column]
                     let sample  = source + cast(u64, x.pixel - left) * 3
                     let color   = .display(.linearization[sample[0]], .linearization[sample[1]], .linearization[sample[2]], x, y)
                     let indices = dngDisplayIndices(color)
@@ -404,7 +404,7 @@ private impl DngLinearPreview
     }
 }
 
-internal func decodeDngLinearPreview(bytes: const [..] u8, candidate: const *DngLinearPreview, options: DecodeOptions, rasterSide: u32 = 0)->Image fail
+internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const DngLinearPreview, options: DecodeOptions, rasterSide: u32 = 0)->Image fail
 {
     let fullWidth  = candidate.width / 2
     let fullHeight = candidate.height / 2
@@ -434,8 +434,8 @@ internal func decodeDngLinearPreview(bytes: const [..] u8, candidate: const *Dng
     }
 
     result.allocPixels()
-    let image   = &result
-    let gain    = &candidate.gain
+    let image   = ref result
+    let gain    = ref candidate.gain
     let columns = prepareLinearAxis(candidate.width, cast(u32, width), step, gain.columns, gain.entries, gain.stepX, gain.originX)
     let rows    = prepareLinearAxis(candidate.height, cast(u32, height), step, gain.rows, gain.entries * gain.columns, gain.stepY, gain.originY)
     var axes    = DngLinearAxes{columns.toSlice(), rows.toSlice()}
@@ -451,14 +451,14 @@ internal func decodeDngLinearPreview(bytes: const [..] u8, candidate: const *Dng
     {
         let start = count * lane / lanes
         let end   = count * (lane + 1) / lanes
-        group.spawn(func|candidate, bytes, image, &axes, start, end|() fail
+        group.spawn(func|candidate, bytes, image, ref axes, start, end|() fail
         {
             try candidate.renderTiles(bytes, image, axes.x, axes.y, start, end)
         })
     }
 
     var renderError: Swag.Error
-    catch { try candidate.renderTiles(bytes, image, axes.x, axes.y, 0, count / lanes) } as renderError
+    catch { try candidate.renderTiles(bytes, image, axes.x, axes.y, 0, count / lanes) } into renderError
     {
         group.cancel()
         try renderError.raise()

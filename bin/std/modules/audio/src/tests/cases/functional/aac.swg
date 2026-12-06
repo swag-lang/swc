@@ -70,12 +70,12 @@ private func aacTestSound51()->SoundFile fail
     Swag.require(sparse.sampleFrameCount() == plain.sampleFrameCount() + GapFrames)
 
     var plainSamples, sparseSamples: Array!{s16}
-    expect plain.decodePcm16(func|plainSamples = &plainSamples|(samples: const [..] s16)->bool
+    expect plain.decodePcm16(func|plainSamples = ref plainSamples|(samples: [..] const s16)->bool
     {
         plainSamples.add(samples)
         return true
     })
-    expect sparse.decodePcm16(func|sparseSamples = &sparseSamples|(samples: const [..] s16)->bool
+    expect sparse.decodePcm16(func|sparseSamples = ref sparseSamples|(samples: [..] const s16)->bool
     {
         sparseSamples.add(samples)
         return true
@@ -96,7 +96,7 @@ private func aacTestSound51()->SoundFile fail
     // A streaming voice plays the same samples, including after a seek into the gap.
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sparse)
+    let voice = expect Voice.create(ref sparse)
     defer voice.destroy()
     var streamed: Array!{s16}
     for
@@ -107,7 +107,7 @@ private func aacTestSound51()->SoundFile fail
             break
         }
 
-        streamed.add(cast(const [*] s16, unwrap chunk.buffer)[0 until chunk.size / #sizeof(s16)])
+        streamed.add(cast([*] const s16, unwrap chunk.buffer)[0 until chunk.size / #sizeof(s16)])
     }
 
     Swag.require(streamed.count == sparseSamples.count)
@@ -116,12 +116,12 @@ private func aacTestSound51()->SoundFile fail
     const IntoGap = GapAt * 1024 + 1000
     discard expect voice.seekSampleFrame(IntoGap)
     let resumed = expect voice.readBuffer()
-    let first   = cast(const [*] s16, unwrap resumed.buffer)
+    let first   = cast([*] const s16, unwrap resumed.buffer)
     Swag.require(resumed.size >= gapCount * #sizeof(s16))
     Swag.require(Memory.compare(first, sparseSamples.buffer + IntoGap * 2, resumed.size) == 0)
 }
 
-private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channels, channel: u64, sampleRate, frequency: f64)->f64
+private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, sampleRate, frequency: f64)->f64
 {
     var real, imaginary: f64
     for frame in frameCount
@@ -150,7 +150,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
                                                                                                                               trailingTrimFrames: Tail})
     Swag.require(trimmed.sampleFrameCount() == decodedFrames - Lead - Tail)
     var invalidPadding: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .AacLc, 44_100, 2, decodedFrames, packets.toSlice(), Config, {trailingTrimFrames: 1_024}) as invalidPadding
+    discard catch SoundFile.openPacketStream(path, .AacLc, 44_100, 2, decodedFrames, packets.toSlice(), Config, {trailingTrimFrames: 1_024}) into invalidPadding
     Swag.require(invalidPadding.value() is BadParameterError)
     var withTerminal: Array!{SoundPacket}
     withTerminal.add(packets.toSlice())
@@ -158,13 +158,13 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     let untrimmed = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, decodedFrames, withTerminal.toSlice(), Config)
     Swag.require(untrimmed.sampleFrameCount() == decodedFrames)
     var all: Array!{s16}
-    expect full.decodePcm16(func|all = &all|(part: const [..] s16)->bool
+    expect full.decodePcm16(func|all = ref all|(part: [..] const s16)->bool
     {
         all.add(part)
         return true
     })
     var audible: Array!{s16}
-    expect trimmed.decodePcm16(func|audible = &audible|(part: const [..] s16)->bool
+    expect trimmed.decodePcm16(func|audible = ref audible|(part: [..] const s16)->bool
     {
         audible.add(part)
         return true
@@ -174,7 +174,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&trimmed)
+    let voice = expect Voice.create(ref trimmed)
     defer voice.destroy()
     var played: Array!{s16}
     for
@@ -185,7 +185,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
             break
         }
 
-        let samples = cast(const [*] s16, part.buffer)
+        let samples = cast([*] const s16, part.buffer)
         played.add(samples[until part.size / #sizeof(s16)])
     }
 
@@ -195,7 +195,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     discard expect voice.seekSampleFrame(lastStart)
     let finalPart = expect voice.readBuffer()
     Swag.require(finalPart.size == 23 * 2 * #sizeof(s16))
-    let finalSamples = cast(const [*] s16, unwrap finalPart.buffer)
+    let finalSamples = cast([*] const s16, unwrap finalPart.buffer)
     Swag.require(Slice.equals(finalSamples[until 23 * 2], audible[lastStart * 2 until audible.count]))
 }
 
@@ -210,12 +210,12 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     var sound = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1_024, packets.toSlice(), Config, {trailingTrimFrames: 37})
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     discard expect voice.seekSampleFrame(sound.sampleFrameCount() - 23)
     let finalPart = expect voice.readBuffer()
     Swag.require(finalPart.size == 23 * 2 * #sizeof(s16))
-    let samples = cast(const [*] s16, unwrap finalPart.buffer)
+    let samples = cast([*] const s16, unwrap finalPart.buffer)
     for index in 23 * 2
     {
         Swag.require(samples[index] == 0)
@@ -244,10 +244,10 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice   = expect Voice.create(&sound)
+    let voice   = expect Voice.create(ref sound)
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 4 * 1024 * 2 * #sizeof(s16))
-    let samples = cast(const [*] s16, unwrap decoded.buffer)
+    let samples = cast([*] const s16, unwrap decoded.buffer)
     var peak    = 0_s32
     for index in decoded.size / #sizeof(s16)
     {
@@ -273,12 +273,12 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     Swag.require(sound.numChannels() == 6 and sound.speakerChannelMask() == 0x3F)
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
 
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 4 * 1024 * 6 * #sizeof(s16))
-    let samples = cast(const [*] s16, unwrap decoded.buffer)
+    let samples = cast([*] const s16, unwrap decoded.buffer)
     const Frequencies: [6] f64 = [300, 400, 500, 600, 700, 800]
     for channel in 6
     {
@@ -321,15 +321,15 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     Swag.require(window.timelineStartSeconds() == 125.5 and window.sampleFrameCount() == full.sampleFrameCount())
     Swag.require(window.displayName() == "Commentary" and window.language() == "eng")
     var invalidTimelineOutcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config, {timelineStartSeconds: -1}) as invalidTimelineOutcome
+    discard catch SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config, {timelineStartSeconds: -1}) into invalidTimelineOutcome
     let invalidTimeline = invalidTimelineOutcome.value()
     Swag.require((invalidTimeline is BadParameterError))
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let fullVoice = expect Voice.create(&full)
+    let fullVoice = expect Voice.create(ref full)
     defer fullVoice.destroy()
-    let trimmedVoice = expect Voice.create(&trimmed)
+    let trimmedVoice = expect Voice.create(ref trimmed)
     defer trimmedVoice.destroy()
     discard expect fullVoice.seekSampleFrame(Trim)
     let expected = expect fullVoice.readBuffer()
@@ -351,7 +351,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     var sound = expect aacTestSound()
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     discard expect voice.play()
     discard expect voice.updateNoSound()
     Swag.require(voice.playbackSampleFrame() == sound.sampleFrameCount())
@@ -368,7 +368,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     var sound = expect aacTestSound()
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
 
     discard expect voice.play()
@@ -464,7 +464,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary) as error
+    discard catch SoundFile.load(temporary) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -480,7 +480,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary) as error
+    discard catch SoundFile.load(temporary) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -495,7 +495,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary) as error
+    discard catch SoundFile.load(temporary) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -516,7 +516,7 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     var sound = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, PacketCount * 1024, packets.toSlice(), Config)
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     var serial: Array!{s16}
     for
@@ -527,20 +527,20 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
             break
         }
 
-        serial.add(cast(const [*] s16, unwrap chunk.buffer)[until chunk.size / #sizeof(s16)])
+        serial.add(cast([*] const s16, unwrap chunk.buffer)[until chunk.size / #sizeof(s16)])
     }
 
     Swag.require(serial.count == PacketCount * 2048)
     let expected  = serial.storage()
     let context   = Swag.getContext()
     var delivered = 0_u64
-    expect sound.decodePcm16(func|expected, context, delivered = &delivered|(samples: const [..] s16)->bool
+    expect sound.decodePcm16(func|expected, context, delivered = ref delivered|(samples: [..] const s16)->bool
     {
         Swag.require(Swag.getContext() == context)
         Swag.require(samples.count == 2048)
-        let start = delivered[] * 2048
+        let start = deref delivered * 2048
         Swag.require(Slice.equals(samples, expected[start until start + 2048]))
-        delivered[] += 1
+        deref delivered += 1
         return true
     })
 
@@ -548,22 +548,22 @@ private func aacTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     packets[Damaged].byteSize = 1
     let damaged = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, PacketCount * 1024, packets.toSlice(), Config)
     delivered = 0
-    expect damaged.decodePcm16(func|delivered = &delivered|(_: const [..] s16)->bool
+    expect damaged.decodePcm16(func|delivered = ref delivered|(_: [..] const s16)->bool
     {
-        delivered[] += 1
-        return delivered[] < Damaged - 1
+        deref delivered += 1
+        return deref delivered < Damaged - 1
     })
     Swag.require(delivered == Damaged - 1)
 
     delivered = 0
     var error: Swag.Error
-    catch damaged.decodePcm16(func|expected, delivered = &delivered|(samples: const [..] s16)->bool
+    catch damaged.decodePcm16(func|expected, delivered = ref delivered|(samples: [..] const s16)->bool
     {
-        let start = delivered[] * 2048
+        let start = deref delivered * 2048
         Swag.require(Slice.equals(samples, expected[start until start + 2048]))
-        delivered[] += 1
+        deref delivered += 1
         return true
-    }) as error
+    }) into error
     Swag.require(error.value() is InvalidFormatError)
     Swag.require(delivered == Damaged)
 }

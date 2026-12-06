@@ -8,7 +8,7 @@ struct OffsetOwnedEvent
 {
     prefix:     u64 = 42
     using base: Event
-    drops:      *u32?
+    drops:      maybe *u32
 }
 
 impl IEvent for OffsetOwnedEvent {}
@@ -20,7 +20,7 @@ impl OffsetOwnedEvent
         if let count = .drops
         {
             Swag.require(.prefix == 42)
-            count[] += 1
+            deref count += 1
         }
     }
 }
@@ -53,7 +53,7 @@ impl OffsetOwnedEvent
                 }
                 else
                 {
-                    evt.target = &host.root
+                    evt.target = ref host.root
                     host.app.postEvent(evt)
                 }
             }
@@ -85,11 +85,11 @@ impl OffsetOwnedEvent
     var host:     Testing.HeadlessHost
     host.setup(240, 120)
 
-    host.root.hookOnEvent = func|retained = &retained|(_, evt)
+    host.root.hookOnEvent = func|retained = ref retained|(_, evt)
     {
         if evt is CommandEvent as command
         {
-            retained[] = command[]
+            deref retained = deref command
             return true
         }
 
@@ -112,7 +112,7 @@ impl OffsetOwnedEvent
 
         // Posting a copy snapshots a view that already belongs to that same event.
         let reposted = Event.create!{CommandEvent}()
-        reposted[] = moved
+        deref reposted = moved
         host.root.postEvent(reposted)
         host.pumpPostedEvents()
         Swag.require(retained.id == expected)
@@ -139,7 +139,7 @@ impl OffsetOwnedEvent
     id[0] = 'X'
     Swag.require(copied.id == "Xvent.Borrowed")
 
-    host.root.sendEvent(&copied)
+    host.root.sendEvent(ref copied)
     id[0] = 'Y'
     Swag.require(host.commandCount == 1)
     Swag.require(host.lastCommand == "Xvent.Borrowed")
@@ -167,7 +167,7 @@ impl OffsetOwnedEvent
 
     var drops: u32
     let evt = Event.create!{OffsetOwnedEvent}()
-    evt.drops = &drops
+    evt.drops = ref drops
     let base: *Event = evt
     Swag.require(cast(*void, base) != cast(*void, evt))
     Swag.require((expect cast(*OffsetOwnedEvent, base)) == evt)
@@ -299,7 +299,7 @@ var g_DoneWhenSeen:   bool
 struct TaskWatcher
 {
     using wnd: Wnd
-    lastTask:  const *void?
+    lastTask:  maybe *const void
 }
 
 impl IWnd for TaskWatcher
@@ -309,7 +309,7 @@ impl IWnd for TaskWatcher
         g_TaskEventsSeen += 1
         if g_RecordDone
         {
-            g_DoneWhenSeen = cast(const *Swag.Task!{u32}, evt.task).isDone()
+            g_DoneWhenSeen = cast(*const Swag.Task!{u32}, evt.task).isDone()
         }
 
         .lastTask = evt.task
@@ -317,7 +317,7 @@ impl IWnd for TaskWatcher
 }
 
 // Runs until `gate` is raised.
-func waitForGate(gate: const *Swag.AtomicFlag)->u32
+func waitForGate(gate: *const Swag.AtomicFlag)->u32
 {
     while not gate.isRaised()
     {
@@ -350,14 +350,14 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     host.setup(240, 120)
 
     g_TaskEventsSeen = 0
-    let watcher = Wnd.create!{TaskWatcher}(&host.root)
+    let watcher = Wnd.create!{TaskWatcher}(ref host.root)
     var task: Swag.Task!{u32}
-    task.submit(func()->u32 => 3, watcher.taskNotifier(&task))
+    task.submit(func()->u32 => 3, watcher.taskNotifier(ref task))
     task.wait()
     Swag.require(g_TaskEventsSeen == 0)
 
     host.pumpPostedEvents()
-    Swag.require(g_TaskEventsSeen == 1 and watcher.lastTask == &task)
+    Swag.require(g_TaskEventsSeen == 1 and watcher.lastTask == ref task)
     let value = expect task.take()
     Swag.require(value == 3)
 
@@ -380,17 +380,17 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     host.setup(240, 120)
 
     g_TaskEventsSeen = 0
-    let watcher = Wnd.create!{TaskWatcher}(&host.root)
+    let watcher = Wnd.create!{TaskWatcher}(ref host.root)
     var gate:    Swag.AtomicFlag
     var release: Swag.Task
     var task:    Swag.Task!{u32}
     g_RecordDone = true
     defer g_RecordDone = false
 
-    task.submit(func|&gate|()->u32 => waitForGate(&gate))
-    let notify = watcher.taskNotifier(&task)
+    task.submit(func|ref gate|()->u32 => waitForGate(ref gate))
+    let notify = watcher.taskNotifier(ref task)
     notify()
-    release.submit(func|&gate|() { raiseGateLater(&gate, 20) })
+    release.submit(func|ref gate|() { raiseGateLater(ref gate, 20) })
 
     host.pumpPostedEvents()
     Swag.require(g_TaskEventsSeen == 1 and g_DoneWhenSeen)
@@ -411,7 +411,7 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     host.setup(240, 120)
 
     g_TaskEventsSeen = 0
-    let watcher = Wnd.create!{TaskWatcher}(&host.root)
+    let watcher = Wnd.create!{TaskWatcher}(ref host.root)
     var gate:    Swag.AtomicFlag
     var release: Swag.Task
     var task:    Swag.Task!{u32}
@@ -420,14 +420,14 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 
     task.submit(func()->u32 => 1)
     task.wait()
-    let notify = watcher.taskNotifier(&task)
+    let notify = watcher.taskNotifier(ref task)
     notify()
     discard expect task.take()
 
     // Should delivery wait for this submission, the gate still opens and the test fails instead
     // of hanging.
-    task.submit(func|&gate|()->u32 => waitForGate(&gate))
-    release.submit(func|&gate|() { raiseGateLater(&gate, 2000) })
+    task.submit(func|ref gate|()->u32 => waitForGate(ref gate))
+    release.submit(func|ref gate|() { raiseGateLater(ref gate, 2000) })
 
     host.pumpPostedEvents()
     Swag.require(g_TaskEventsSeen == 1 and not g_DoneWhenSeen)
@@ -444,9 +444,9 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     host.setup(240, 120)
 
     g_TaskEventsSeen = 0
-    let watcher = Wnd.create!{TaskWatcher}(&host.root)
+    let watcher = Wnd.create!{TaskWatcher}(ref host.root)
     var task: Swag.Task
-    task.submit(func() {}, watcher.taskNotifier(&task))
+    task.submit(func() {}, watcher.taskNotifier(ref task))
     task.wait()
 
     watcher.destroy()
@@ -462,11 +462,11 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     host.setup(240, 120)
 
     g_TaskEventsSeen = 0
-    let watcher = Wnd.create!{TaskWatcher}(&host.root)
+    let watcher = Wnd.create!{TaskWatcher}(ref host.root)
 
     var started: Swag.AtomicFlag
     var task:    Swag.Task
-    task.submit(func|&started|()
+    task.submit(func|ref started|()
     {
         discard started.raise()
         while not Swag.isCancelled()
@@ -474,7 +474,7 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
             Threading.Thread.sleep(1_ms)
         }
     },
-                watcher.taskNotifier(&task))
+                watcher.taskNotifier(ref task))
     defer task.cancel()
 
     for 1000
@@ -504,13 +504,13 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     host.setup(240, 120)
 
     g_TaskEventsSeen = 0
-    let watcher = Wnd.create!{TaskWatcher}(&host.root)
+    let watcher = Wnd.create!{TaskWatcher}(ref host.root)
     var entered: Swag.AtomicFlag
     var release: Swag.AtomicFlag
     defer discard release.raise()
 
     var task: Swag.Task
-    task.submit(func|&entered, &release|()
+    task.submit(func|ref entered, ref release|()
     {
         discard entered.raise()
         while not release.isRaised()
@@ -518,7 +518,7 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
             Threading.Thread.sleep(1_ms)
         }
     },
-                watcher.taskNotifier(&task))
+                watcher.taskNotifier(ref task))
 
     for 1000
     {

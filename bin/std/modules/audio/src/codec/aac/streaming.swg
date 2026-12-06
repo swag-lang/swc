@@ -85,7 +85,7 @@ impl StreamEncoder
     }
 
     // Returns the AAC-LC AudioSpecificConfig to place in a container track.
-    mtd const decoderConfig()->const [..] u8 => .encoder.decoderConfig()
+    mtd const decoderConfig()->[..] const u8 => .encoder.decoderConfig()
 
     // Returns the number of PCM channels accepted by `push`.
     mtd const channelCount()->u16 => .channels
@@ -119,7 +119,7 @@ impl StreamEncoder
     // `packet` contains one access unit. Keep calling with the unconsumed suffix until all
     // input is accepted. No input is accepted after [[Audio.Aac.StreamEncoder.finish]] begins.
     // Invalid input leaves the stream and the caller's packet unchanged.
-    mtd push(samples: const [..] s16, packet: *Array!{u8})->u64 fail
+    mtd push(samples: [..] const s16, packet: *Array!{u8})->u64 fail
     {
         if .finalizing
         {
@@ -143,7 +143,7 @@ impl StreamEncoder
             return 0
         }
 
-        Memory.copy(&.pending[cast(u64, .pendingFrames) * .channels], samples.buffer, frames * .channels * #sizeof(s16))
+        Memory.copy(ref .pending[cast(u64, .pendingFrames) * .channels], samples.buffer, frames * .channels * #sizeof(s16))
         .pendingFrames += cast(u32, frames)
         .inputFrames   += frames
         if .pendingFrames == 1_024
@@ -213,7 +213,7 @@ private impl StreamEncoder
 {
     mtd bufferPacket(packet: *Array!{u8}) fail
     {
-        let pending = Swag.makeSlice(&.pending[0], 1_024_u64 * .channels)
+        let pending = Swag.makeSlice(ref .pending[0], 1_024_u64 * .channels)
         if .bufferedFrames
         {
             try .emitWindowed(.buffered.toSlice(), pending, packet, .bufferedFrames)
@@ -241,8 +241,8 @@ private impl StreamEncoder
             }
         }
 
-        Memory.clear(&.pending, #sizeof(.pending))
-        let silence = Swag.makeSlice(&.pending[0], samples)
+        Memory.clear(ref .pending, #sizeof(.pending))
+        let silence = Swag.makeSlice(ref .pending[0], samples)
         if .bufferedFrames
         {
             try .emitWindowed(.buffered.toSlice(), silence, packet, .bufferedFrames)
@@ -262,7 +262,7 @@ private impl StreamEncoder
         return false
     }
 
-    mtd const hasAttack(samples: const [..] s16, begin, end: u64)->bool
+    mtd const hasAttack(samples: [..] const s16, begin, end: u64)->bool
     {
         for channel in .channels
         {
@@ -299,7 +299,7 @@ private impl StreamEncoder
         return false
     }
 
-    mtd emitWindowed(input, lookahead: const [..] s16, packet: *Array!{u8}, valid: u32) fail
+    mtd emitWindowed(input, lookahead: [..] const s16, packet: *Array!{u8}, valid: u32) fail
     {
         // The next short transform covers the late part of this block and the early part
         // of lookahead. Detect at both edges of the long-to-short overlap.
@@ -322,7 +322,7 @@ private impl StreamEncoder
 
     mtd emit(packet: *Array!{u8}, validFrames: u32) fail
     {
-        let samples = Swag.makeSlice(&.pending[0], 1_024_u64 * .channels)
+        let samples = Swag.makeSlice(ref .pending[0], 1_024_u64 * .channels)
         if .packetBudget
         {
             let available = .packetBudget + .packetCredit

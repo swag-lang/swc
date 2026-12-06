@@ -11,11 +11,11 @@ using Core, Gui, Pixel
     {
         var host: Testing.HeadlessHost
         host.setup(ViewerWindow.MinWidth, 680)
-        shipFrame(&host)
-        registerAppStrings(&host.app.resources)
+        shipFrame(ref host)
+        registerAppStrings(ref host.app.resources)
         host.theme.setLight()
         host.notify(.ThemeChanged)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.onlineMovies = false
         window.onlineMusic  = false
         let explorer = Explorer.create(window.documentPanel, window)
@@ -51,12 +51,12 @@ using Core, Gui, Pixel
         let fillLine = unwrap explorer.list.onFillVirtualLine
         var first:  ListLine
         var second: ListLine
-        fillLine(explorer.list, &first, 0)
-        fillLine(explorer.list, &second, 1)
+        fillLine(explorer.list, ref first, 0)
+        fillLine(explorer.list, ref second, 1)
         Swag.require(first.itemAt(4).name.text == "1:57:00")
         Swag.require(second.itemAt(4).name.text == "3:57")
         let image = host.render(window)
         let name  = language == "fr" ? "explorer.details.paper.fr" : "explorer.details.paper"
-        Pixel.Testing.assertImageGolden(&image, name)
+        Pixel.Testing.assertImageGolden(ref image, name)
     }
 }

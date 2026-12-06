@@ -88,13 +88,13 @@ func updatePlayer()
     if kb.isKeyJustPressed(.Space)
     {
         g_Lasers.add(Laser{g_Player.x + g_PlayerImg.width / 2, g_Player.y, false, true})
-        catch { try Audio.Voice.play(&g_SoundLaser) }
+        catch { try Audio.Voice.play(ref g_SoundLaser) }
     }
 }
 
 func updateLasers()
 {
-    for &laser in g_Lasers where not laser.dead
+    for ref laser in g_Lasers where not laser.dead
     {
         // Laser shot by the player
         if laser.player
@@ -134,7 +134,7 @@ func udpateAliens()
     }
 
     // Move all aliens
-    for &alien in g_Aliens where not alien.dead
+    for ref alien in g_Aliens where not alien.dead
     {
         alien.x += SPEED_ALIEN_X * g_Dt * g_MoveAlienDirection
         alien.y += moveY
@@ -150,10 +150,10 @@ func udpateAliens()
 
 func checkCollisions()
 {
-    for &laser in g_Lasers where not laser.dead
+    for ref laser in g_Lasers where not laser.dead
     {
         // Against obstacles
-        for &obs in g_Obstacles where not obs.dead
+        for ref obs in g_Obstacles where not obs.dead
         {
             let r = Math.Rectangle{obs.x, obs.y, OBS_SIZE, OBS_SIZE}
             if r.contains(Math.Point{laser.x, laser.y})
@@ -165,7 +165,7 @@ func checkCollisions()
                     g_NumAlienLasers -= 1
                 }
 
-                catch { try Audio.Voice.play(&g_SoundExplosion) }
+                catch { try Audio.Voice.play(ref g_SoundExplosion) }
                 continue
             }
         }
@@ -173,7 +173,7 @@ func checkCollisions()
         // Player laser against aliens
         if laser.player
         {
-            for &alien in g_Aliens where not alien.dead
+            for ref alien in g_Aliens where not alien.dead
             {
                 let r = Math.Rectangle{alien.x, alien.y, alien.type.width, alien.type.height}
                 if r.contains(Math.Point{laser.x, laser.y})
@@ -181,7 +181,7 @@ func checkCollisions()
                     laser.dead = true
                     alien.dead = true
                     g_Score    += 1
-                    catch { try Audio.Voice.play(&g_SoundExplosion) }
+                    catch { try Audio.Voice.play(ref g_SoundExplosion) }
                 }
             }
         }
@@ -193,7 +193,7 @@ func checkCollisions()
             {
                 g_NumAlienLasers -= 1
                 laser.dead       = true
-                catch { try Audio.Voice.play(&g_SoundExplosion) }
+                catch { try Audio.Voice.play(ref g_SoundExplosion) }
             }
         }
     }
@@ -225,14 +225,14 @@ func addAliens()
             let x = left + (xc * DIST)
             let y = 140 + yc * DIST
 
-            var type = &g_RedImg
+            var type = ref g_RedImg
             if yc == 0
             {
-                type = &g_YellowImg
+                type = ref g_YellowImg
             }
             else if yc >= 1 and yc <= 2
             {
-                type = &g_GreenImg
+                type = ref g_GreenImg
             }
 
             g_Aliens.add({x, y, type})
@@ -284,7 +284,7 @@ func startGame()
     g_Player.x = (g_Rect.width / 2) - g_PlayerImg.width / 2
     g_Player.y = g_Rect.height - g_PlayerImg.height - 50
 
-    catch { try Audio.Voice.play(&g_SoundMusic, playFlags: .Loop) }
+    catch { try Audio.Voice.play(ref g_SoundMusic, playFlags: .Loop) }
 }
 
 func display()
@@ -294,7 +294,7 @@ func display()
     // Aliens
     for alien in g_Aliens where not alien.dead
     {
-        painter.drawTexture(alien.x, alien.y, alien.type[])
+        painter.drawTexture(alien.x, alien.y, deref alien.type)
     }
 
     // Player
@@ -387,5 +387,5 @@ func loadBindTextures()
         }
     }
 
-    try runExample(W - 46, H - 31, title: "Space Invaders", hook: &onEvent, init: &muteForTest)
+    try runExample(W - 46, H - 31, title: "Space Invaders", hook: ref onEvent, init: ref muteForTest)
 }

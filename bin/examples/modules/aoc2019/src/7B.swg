@@ -36,11 +36,11 @@ Try every combination of the new phase settings on the amplifier feedback loop. 
 
 using Core
 
-internal func run(op: *Array!{s32}, input: const [2] s32, ipp: *s32)->{ output: s32, stopped: bool }
+internal func run(op: *Array!{s32}, input: [2] const s32, ipp: *s32)->{ output: s32, stopped: bool }
 {
     // Work on a local instruction pointer, and publish it back on every exit.
-    var ip = ipp[]
-    defer ipp[] = ip
+    var ip = deref ipp
+    defer deref ipp = ip
 
     var output    = 0
     var phaseDone = ip != 0
@@ -121,7 +121,7 @@ func day7B()
         var input, cpt = 0
         for
         {
-            let result = run(&op[cpt], [phase[cpt], input], &ip[cpt])
+            let result = run(ref op[cpt], [phase[cpt], input], ref ip[cpt])
             total = Math.max(total, result.output)
             input = result.output
             cpt   = (cpt + 1) % 5

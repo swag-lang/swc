@@ -6,7 +6,7 @@
 
 struct Owned
 {
-    buffer: *u8?
+    buffer: maybe *u8
     count:  u64
     cap:    u64
 }
@@ -17,7 +17,7 @@ struct Pair
     second: Owned
 }
 
-func produce(data: const *Owned)->Owned fail
+func produce(data: *const Owned)->Owned fail
 {
     var result: Owned
     result.count = 5
@@ -29,25 +29,25 @@ func produce(data: const *Owned)->Owned fail
     return result
 }
 
-func forward(data: const *Pair)->Owned fail
+func forward(data: *const Pair)->Owned fail
 {
-    let value = try produce(&data.second)
+    let value = try produce(ref data.second)
     return value
 }
 
-func recover(data: const *Pair, failures: *u64)->Owned
+func recover(data: *const Pair, failures: *u64)->Owned
 {
     let result = catch forward(data) orelse Owned{count: 42}
-    failures[] += 1
+    deref failures += 1
     return result
 }
 
 // 'victim' stays live across the call in a register the failure path used to write through.
 #[Swag.NoInline]
-func probe(victim: *Owned, data: const *Pair)->u64
+func probe(victim: *Owned, data: *const Pair)->u64
 {
     var failures: u64
-    let fallback = recover(data, &failures)
+    let fallback = recover(data, ref failures)
     return fallback.count + failures * 100 + victim.count * 1000 + victim.cap * 10000
 }
 
@@ -58,7 +58,7 @@ func probe(victim: *Owned, data: const *Pair)->u64
     data.second.count = 2
     victim.count      = 2
     victim.cap        = 3
-    Swag.require(probe(&victim, &data) == 32142)
+    Swag.require(probe(ref victim, ref data) == 32142)
     Swag.require(data.second.count == 2)
     Swag.require(victim.buffer == null)
 }

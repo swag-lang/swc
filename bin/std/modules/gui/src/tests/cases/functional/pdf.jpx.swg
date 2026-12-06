@@ -7,17 +7,17 @@ const Jp2Rgb8   = "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpa
 const Jp2Rgba8  = "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAABPanAyaAAAABZpaGRyAAAAAwAAAAcABAcHAAAAAAAPY29scgEAAAAAABAAAAAiY2RlZgAEAAAAAAABAAEAAAACAAIAAAADAAMAAQAAAAAAv2pwMmP/T/9RADIAAAAAAAcAAAADAAAAAAAAAAAAAAAHAAAAAwAAAAAAAAAAAAQHAQEHAQEHAQEHAQH/UgAMAAAAAQABBAQAAf9cAAdAQEhIUP9kACUAAUNyZWF0ZWQgYnkgT3BlbkpQRUcgdmVyc2lvbiAyLjUuNP+QAAoAAAAAAEEAAf+T34BIB6r9ZefLQhOvz7QkB6t/EpKwzWg/z7QkF/8nSoYLYdDHz7QgE8V4RH8pOxiAgICA/9k="
 const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/1IADAAAAAEAAQQEAAH/XAAHQICIiJD/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjT/kAAKAAAAAAAgAAH/k9/4kGgHzBmJi8vSNqpZ+s1tgP/Z"
 
-private func jpxPage(properties: string, samples: const [..] u8, mask: const [..] u8 = cast(const [..] u8, ""))->Array!{u8}
+private func jpxPage(properties: string, samples: [..] const u8, mask: [..] const u8 = cast([..] const u8, ""))->Array!{u8}
 {
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, properties, samples)
+    addStreamObject(ref objects, 5, properties, samples)
     if mask.count
     {
         const Mask = "/Type /XObject /Subtype /Image /Width 5 /Height 3 /ColorSpace /DeviceGray /Filter /JPXDecode"
-        addStreamObject(&objects, 6, Mask, mask)
+        addStreamObject(ref objects, 6, Mask, mask)
     }
 
-    return singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 19 0 0 3 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 19 3]")
+    return singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, "q 19 0 0 3 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 19 3]")
 }
 
 // The codec determines the sample precision. PDF Decode has no effect on a JPX image.
@@ -65,9 +65,9 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
     var objects: Array!{u8}
     const ImageProperties    = "/Type /XObject /Subtype /Image /Width 32 /Height 32 /ColorSpace [/DeviceN [/A /B /C /D /E] /DeviceRGB 6 0 R] /Filter /JPXDecode"
     const FunctionProperties = "/FunctionType 4 /Domain [0 1 0 1 0 1 0 1 0 1] /Range [0 1 0 1 0 1]"
-    addStreamObject(&objects, 5, ImageProperties, encoded.toSlice())
-    addStreamObject(&objects, 6, FunctionProperties, cast(const [..] u8, "{ exch pop exch pop }"))
-    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 32 0 0 32 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 32 32]")
+    addStreamObject(ref objects, 5, ImageProperties, encoded.toSlice())
+    addStreamObject(ref objects, 6, FunctionProperties, cast([..] const u8, "{ exch pop exch pop }"))
+    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, "q 32 0 0 32 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 32 32]")
     let document = expect Document.decode(bytes.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     let samples  = expect Jp2.decodeIndependentComponents(encoded.toSlice(), 32, 32, 5)
@@ -107,7 +107,7 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
     const Source = "/Type /XObject /Subtype /Image /Width 20 /Height 3 /Filter /JPXDecode"
     let bytes = jpxPage(Source, encoded.toSlice())
     var error: Swag.Error
-    discard catch Document.decode(bytes.toSlice()) as error
+    discard catch Document.decode(bytes.toSlice()) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -152,9 +152,9 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
     const Source = "/Type /XObject /Subtype /Image /Width 13 /Height 7 /ColorSpace /DeviceCMYK /Filter /JPXDecode /SMask 6 0 R"
     const Mask   = "/Type /XObject /Subtype /Image /Width 13 /Height 7 /ColorSpace /DeviceGray /BitsPerComponent 8"
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Source, sample.toSlice())
-    addStreamObject(&objects, 6, Mask, coverage)
-    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 13 0 0 7 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 13 7]")
+    addStreamObject(ref objects, 5, Source, sample.toSlice())
+    addStreamObject(ref objects, 6, Mask, coverage)
+    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, "q 13 0 0 7 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 13 7]")
     let document = expect Document.decode(bytes.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelFormat == .RGBA8)
@@ -185,13 +185,13 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
     for valid in [true, false]
     {
         var objects: Array!{u8}
-        addStreamObject(&objects, 5, ImageProperties, encoded.toSlice())
-        addStreamObject(&objects, 6, FunctionProperties, cast(const [..] u8, valid ? "{ 0 }" : "{ 1 1 sub }"))
-        let bytes = singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 8 0 0 6 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 8 6]")
+        addStreamObject(ref objects, 5, ImageProperties, encoded.toSlice())
+        addStreamObject(ref objects, 6, FunctionProperties, cast([..] const u8, valid ? "{ 0 }" : "{ 1 1 sub }"))
+        let bytes = singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, "q 8 0 0 6 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 8 6]")
         if not valid
         {
             var error: Swag.Error
-            discard catch Document.decode(bytes.toSlice()) as error
+            discard catch Document.decode(bytes.toSlice()) into error
             Swag.require(error.value() is Errors.UnsupportedFormatError)
             continue
         }

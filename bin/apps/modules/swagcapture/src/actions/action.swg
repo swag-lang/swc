@@ -9,7 +9,7 @@ func acceptOwnCmdIds() { #ast("mtd impl accept(cxt: ActionContext)->bool { retur
 func mainWndOf(cxt: ActionContext)->*MainWnd => assume cast(*MainWnd, cxt.wnd)
 
 // The library exposes file actions on metadata. Canvas commands need the open editor document.
-func editorCaptureOf(main: *MainWnd)->*Capture? => main.libraryMode ? null : main.getCapture()
+func editorCaptureOf(main: *MainWnd)->maybe *Capture => main.libraryMode ? null : main.getCapture()
 
 // What a purely-mechanical command needs to be enabled; evaluated by updateFromTable
 enum CmdNeed
@@ -37,9 +37,9 @@ struct CmdDesc
 // declared in the table and derive the enabled state from the declared need.
 // Returns false when the command is not in the table, so the caller can handle
 // its custom commands afterwards.
-func updateFromTable(cxt: ActionContext, evt: *CommandStateEvent, table: const [..] CmdDesc)->bool
+func updateFromTable(cxt: ActionContext, evt: *CommandStateEvent, table: [..] const CmdDesc)->bool
 {
-    for &d in table where d.id == cxt.id
+    for ref d in table where d.id == cxt.id
     {
         let main    = mainWndOf(cxt)
         let capture = editorCaptureOf(main)

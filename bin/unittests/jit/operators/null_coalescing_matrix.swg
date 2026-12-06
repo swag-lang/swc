@@ -15,20 +15,20 @@ impl INullCoalescingProbe for NullCoalescingProbe
 {
     mtd impl write(value: *u64)
     {
-        value[] = .tag
+        deref value = .tag
     }
 }
 
-func probeObject(itf: INullCoalescingProbe)->*void?
+func probeObject(itf: INullCoalescingProbe)->maybe *void
 {
-    let runtimeItf = cast(const *Swag.Interface, &itf)
+    let runtimeItf = cast(*const Swag.Interface, ref itf)
     return runtimeItf.obj
 }
 
-func probeITable(itf: INullCoalescingProbe)->const *void?
+func probeITable(itf: INullCoalescingProbe)->maybe *const void
 {
-    let runtimeItf = cast(const *Swag.Interface, &itf)
-    return cast(const *void?, runtimeItf.itable)
+    let runtimeItf = cast(*const Swag.Interface, ref itf)
+    return cast(maybe *const void, runtimeItf.itable)
 }
 
 func falseBoolFallback(value: bool)->bool
@@ -38,7 +38,7 @@ func falseBoolFallback(value: bool)->bool
 
 func nullStringFallback()->bool
 {
-    var value: string? = null
+    var value: maybe string = null
     let fallback       = "fallback"
     let resolved       = value orelse fallback
     return resolved == fallback
@@ -54,7 +54,7 @@ func nonNullStringWins()->bool
 
 func nullSliceFallback()->bool
 {
-    var value:          [..] u32? = null
+    var value:          maybe [..] u32 = null
     let fallbackValues: [2] u32   = [7, 9]
     let fallback:       [..] u32  = fallbackValues
     let resolved = value orelse fallback
@@ -73,13 +73,13 @@ func nonNullSliceWins()->bool
 
 func nullInterfaceFallbackWritesThroughSelectedReceiver()->bool
 {
-    var value: INullCoalescingProbe? = null
+    var value: maybe INullCoalescingProbe = null
     var fallbackProbe = NullCoalescingProbe{tag: 77}
-    let fallback      = Swag.makeInterface(&fallbackProbe, #typeof(fallbackProbe), INullCoalescingProbe)
+    let fallback      = Swag.makeInterface(ref fallbackProbe, #typeof(fallbackProbe), INullCoalescingProbe)
     let selected      = value orelse fallback
 
     var written: u64 = 0
-    selected.write(&written)
+    selected.write(ref written)
     return written == 77 and
            probeObject(selected) == probeObject(fallback) and
            probeITable(selected) == probeITable(fallback)
@@ -89,12 +89,12 @@ func nonNullInterfaceWinsAndKeepsRuntimeShape()->bool
 {
     var primaryProbe  = NullCoalescingProbe{tag: 11}
     var fallbackProbe = NullCoalescingProbe{tag: 22}
-    let primary       = Swag.makeInterface(&primaryProbe, #typeof(primaryProbe), INullCoalescingProbe)
-    let fallback      = Swag.makeInterface(&fallbackProbe, #typeof(fallbackProbe), INullCoalescingProbe)
+    let primary       = Swag.makeInterface(ref primaryProbe, #typeof(primaryProbe), INullCoalescingProbe)
+    let fallback      = Swag.makeInterface(ref fallbackProbe, #typeof(fallbackProbe), INullCoalescingProbe)
     let selected      = primary orelse fallback
 
     var written: u64 = 0
-    selected.write(&written)
+    selected.write(ref written)
     return written == 11 and
            probeObject(selected) == probeObject(primary) and
            probeITable(selected) == probeITable(primary) and

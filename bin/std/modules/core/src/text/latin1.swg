@@ -72,7 +72,7 @@ using Swag
     }
 }
 
-private func spaceMaskAt(data: const [*] u8)->u32
+private func spaceMaskAt(data: [*] const u8)->u32
 {
     let value    = Math.Simd.load(data)
     let controls = (value >= Math.Simd.splat(9_u8)) & (value <= Math.Simd.splat(13_u8))
@@ -85,7 +85,7 @@ private func isAsciiSpace(value: u8)->bool => (value >= 9 and value <= 13) or va
 private func isEncodedSpace(first, last: u8)->bool => first == 0xC2 and (last == 0x85 or last == 0xA0)
 
 #[Swag.Inline]
-internal func firstNonSpace(buffer: const [..] u8, includeLatin1 = true)->u64
+internal func firstNonSpace(buffer: [..] const u8, includeLatin1 = true)->u64
 {
     const VectorSize = #sizeof(Math.Simd.U8x16)
     let data   = buffer.buffer
@@ -123,7 +123,7 @@ internal func firstNonSpace(buffer: const [..] u8, includeLatin1 = true)->u64
 }
 
 #[Swag.Inline]
-internal func lastNonSpace(buffer: const [..] u8, includeLatin1 = true)->u64
+internal func lastNonSpace(buffer: [..] const u8, includeLatin1 = true)->u64
 {
     const VectorSize = #sizeof(Math.Simd.U8x16)
     let data   = buffer.buffer
@@ -224,7 +224,7 @@ func makeLower(buffer: [..] u8)
 }
 
 #[Inline]
-private func upperUtf8Byte(buffer: const [..] u8, index: u64)->u8
+private func upperUtf8Byte(buffer: [..] const u8, index: u64)->u8
 {
     #[Inline, ConstExpr]
     func isLowerUtf8(c: u8)->bool
@@ -253,7 +253,7 @@ private func upperUtf8Byte(buffer: const [..] u8, index: u64)->u8
 
 // Folds only ASCII and the second byte of an encoded Latin-1 uppercase letter.
 #[Inline]
-private func lowerUtf8Byte(buffer: const [..] u8, index: u64)->u8
+private func lowerUtf8Byte(buffer: [..] const u8, index: u64)->u8
 {
     #[Inline, ConstExpr]
     func isUpperUtf8(c: u8)->bool
@@ -285,7 +285,7 @@ private func lowerUtf8Byte(buffer: const [..] u8, index: u64)->u8
 // Returns -1, 0 or 1. Case-insensitive comparison folds A-Z and U+00C0-U+00DE except
 // U+00D7 to their lowercase partners. Other encoded characters remain byte-exact;
 // this performs neither full Unicode case folding nor Unicode normalization.
-func compare(src, dst: const [..] u8, ignoreCase = false)->s32
+func compare(src, dst: [..] const u8, ignoreCase = false)->s32
 {
     let length      = src.count
     let otherLength = dst.count
@@ -361,9 +361,9 @@ func compare(src, dst: const [..] u8, ignoreCase = false)->s32
 // @MODIFIED: Ported and modified for Swag.
 // @NOTICE: /bin/THIRDPARTY.md#natural-sort
 #[Swag.Sanity(Swag.SafetyWhat.All, false)]
-func compareNatural(src, dst: const [..] u8, ignoreCase = false)->s32
+func compareNatural(src, dst: [..] const u8, ignoreCase = false)->s32
 {
-    func compareLeft(src, dst: const [..] u8)->s32
+    func compareLeft(src, dst: [..] const u8)->s32
     {
         var csrc   = src.count
         var cdst   = dst.count
@@ -408,7 +408,7 @@ func compareNatural(src, dst: const [..] u8, ignoreCase = false)->s32
         return 0
     }
 
-    func compareRight(src, dst: const [..] u8)->s32
+    func compareRight(src, dst: [..] const u8)->s32
     {
         var bias   = 0
         var csrc   = src.count
@@ -528,7 +528,7 @@ func compareNatural(src, dst: const [..] u8, ignoreCase = false)->s32
 // whitespace is preserved; the returned view remains valid while `str` does.
 func trim(str: string)->string
 {
-    let bytes = cast(const [..] u8, str)
+    let bytes = cast([..] const u8, str)
     let first = firstNonSpace(bytes)
     if first == str.count
     {

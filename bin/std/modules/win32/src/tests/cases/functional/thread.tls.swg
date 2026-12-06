@@ -8,8 +8,8 @@
     defer discard TlsFree(slot)
     Swag.require(TlsGetValue(slot) == null)
     var value = 42
-    Swag.require(TlsSetValue(slot, &value) != 0)
-    Swag.require(TlsGetValue(slot) == &value)
+    Swag.require(TlsSetValue(slot, ref value) != 0)
+    Swag.require(TlsGetValue(slot) == ref value)
     Swag.require(TlsSetValue(slot, null) != 0)
     Swag.require(TlsGetValue(slot) == null)
 }

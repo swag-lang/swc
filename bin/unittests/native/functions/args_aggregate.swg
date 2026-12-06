@@ -58,12 +58,12 @@ func passPayload(value: AbiPayload)->AbiPayload
     return value
 }
 
-func passPointer(value: *void?)->*void?
+func passPointer(value: maybe *void)->maybe *void
 {
     return value
 }
 
-func passMixed(a: s32, b: string, c: AbiPair, d: [2] s32, e: *void?)->s32
+func passMixed(a: s32, b: string, c: AbiPair, d: [2] s32, e: maybe *void)->s32
 {
     return a + cast(s32, b[0]) + c.a + d[1] + cast(s32, (e != null))
 }
@@ -91,12 +91,12 @@ func passAliasEnum(a: s32, b: AbiAlias, c: AbiEnum, d: s32)->s32
     return a + b + cast(s32, cast(u16, c)) + d
 }
 
-func passSlice(values: const [..] s32, idx: s32)->s32
+func passSlice(values: [..] const s32, idx: s32)->s32
 {
     return values[idx]
 }
 
-func passAggregatePositions(a: *void?, b: [2] s32, c: string, d: AbiPair, e: AbiPayload)->u64
+func passAggregatePositions(a: maybe *void, b: [2] s32, c: string, d: AbiPair, e: AbiPayload)->u64
 {
     return cast(u64, b[1]) + cast(u64, d.a) + e.a3 + cast(u64, c[0]) + cast(u64, (a != null))
 }
@@ -106,12 +106,12 @@ func passNested(value: AbiNested, extra: s32)->u64
     return cast(u64, value.p.a) + cast(u64, value.p.b) + value.q.a0 + value.q.a3 + cast(u64, extra)
 }
 
-func passKindof(value: AbiPair, payload: AbiPayload, text: string, p: *void?, values: [2] s32, e: AbiEnum)->bool
+func passKindof(value: AbiPair, payload: AbiPayload, text: string, p: maybe *void, values: [2] s32, e: AbiEnum)->bool
 {
     return #typeof(value) == AbiPair and
            #typeof(payload) == AbiPayload and
            #typeof(text) == string and
-           #typeof(p) == *void? and
+           #typeof(p) == maybe *void and
            #typeof(values[1]) == s32 and
            #typeof(e) == AbiEnum
 }

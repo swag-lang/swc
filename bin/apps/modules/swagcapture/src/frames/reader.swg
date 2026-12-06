@@ -102,9 +102,9 @@ impl Reader
         let from  = bytes.buffer + frame * IndexEntrySize
         var result: Entry
         var kind:   u32
-        Memory.copy(&result.offset, from, 8)
-        Memory.copy(&result.time, from + 8, 8)
-        Memory.copy(&kind, from + 16, 4)
+        Memory.copy(ref result.offset, from, 8)
+        Memory.copy(ref result.time, from + 8, 8)
+        Memory.copy(ref kind, from + 16, 4)
         result.offset = Math.littleEndianToNative(result.offset)
         result.time   = Math.littleEndianToNative(result.time)
         result.kind   = Math.littleEndianToNative(kind) == cast(u32, FrameKind.Key) ? .Key : .Delta
@@ -137,12 +137,12 @@ impl Reader
     }
 
     // Returns the picture of frame `frame`. The result is borrowed until the next read.
-    mtd read(frame: u64)->const *Image fail
+    mtd read(frame: u64)->*const Image fail
     {
         Swag.assert(frame < .frameCount())
         if frame == .pictureIndex
         {
-            return &.picture
+            return ref .picture
         }
 
         // Any later key record resets the picture, so a forward read can always continue from
@@ -172,7 +172,7 @@ impl Reader
         }
 
         .pictureIndex = frame
-        return &.picture
+        return ref .picture
     }
 
     // Applies record `record` to the decoded picture.
@@ -217,13 +217,13 @@ impl Reader
 
         let expected = cast(u64, area.w * area.h * .picture.bytesPerPixel)
         .rows.clear()
-        try .inflate.decompress(&.rows, .payload.toSlice(), maxOutputSize: expected)
+        try .inflate.decompress(ref .rows, .payload.toSlice(), maxOutputSize: expected)
         if .rows.count != expected
         {
             fail Errors.InvalidFormatError{}
         }
 
-        writeArea(&.picture, area, .rows.toSlice())
+        writeArea(ref .picture, area, .rows.toSlice())
     }
 
     // Reads the index and the end time from the trailer; false when the file has none.

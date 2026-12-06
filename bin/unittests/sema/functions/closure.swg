@@ -19,12 +19,12 @@ func addOne(value: s32)->s32 => value + 1
 func semaTest001()
 {
     let fromLambda:   ClosureUnary    = func(value: s32)->s32 { return value + 10 }
-    let fromFunction: ClosureUnary    = &addOne
-    var nullable:     ClosureNullary? = null
+    let fromFunction: ClosureUnary    = ref addOne
+    var nullable:     maybe ClosureNullary = null
 
     #assert(#typeof(fromLambda) == ClosureUnary)
     #assert(#typeof(fromFunction) == ClosureUnary)
-    #assert(#typeof(nullable) == ClosureNullary?)
+    #assert(#typeof(nullable) == maybe ClosureNullary)
 }
 
 func semaTest002()
@@ -37,6 +37,6 @@ func semaTest002()
 func semaTest003()
 {
     var total = 0
-    let refCapture: ClosureUnary = func|&total|(value: s32)->s32 { total += value; return total }
+    let refCapture: ClosureUnary = func|ref total|(value: s32)->s32 { total += value; return total }
     #assert(#typeof(refCapture) == ClosureUnary)
 }

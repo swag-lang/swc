@@ -169,11 +169,11 @@ private func readSegmentation(bits: *BitReader)->Segmentation fail
     return result
 }
 
-func parseKeyFrameLayout(bytes: const [..] u8)->KeyFrameLayout fail
+func parseKeyFrameLayout(bytes: [..] const u8)->KeyFrameLayout fail
 {
     var bits = BitReader{bytes: bytes}
     var layout: KeyFrameLayout
-    layout.header = try readFrameHeader(&bits)
+    layout.header = try readFrameHeader(ref bits)
     if layout.header.kind != .Key
     {
         fail UnsupportedFormatError{"VP9 key picture layout needs a key picture"}
@@ -190,9 +190,9 @@ func parseKeyFrameLayout(bytes: const [..] u8)->KeyFrameLayout fail
     }
 
     layout.frameContextIndex = cast(u8, try bits.read(2))
-    layout.loopFilter        = try readLoopFilter(&bits)
-    layout.quantization      = try readQuantization(&bits)
-    layout.segmentation      = try readSegmentation(&bits)
+    layout.loopFilter        = try readLoopFilter(ref bits)
+    layout.quantization      = try readQuantization(ref bits)
+    layout.segmentation      = try readSegmentation(ref bits)
 
     // VP9 tiles are at most 64 superblocks wide and, except at the right edge, at least four.
     let superblockColumns = (layout.header.width + 63) / 64

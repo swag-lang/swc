@@ -36,12 +36,12 @@ func lossyScene(width, height, shiftX, shiftY: s32)->Nv12Frame fail
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
 // Returns the mean squared luma error of a decoded picture against its source.
-func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
+func lossyLumaError(source: *const Nv12Frame, decoded: *const PlanarFrame)->f64
 {
     let luma = source.luma()
     var sum  = 0_u64
@@ -74,7 +74,7 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
             // Odd shifts land between chroma samples; the last picture repeats the one before.
             let shown  = Math.min(index, 4)
             let frame  = expect lossyScene(Width, Height, shown * 3, shown)
-            let packet = expect encoder.encode(&frame, cast(u64, index) * 3_000, 3_000)
+            let packet = expect encoder.encode(ref frame, cast(u64, index) * 3_000, 3_000)
             if index == 0
             {
                 keyBytes = packet.bytes.count
@@ -90,7 +90,7 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
         var reader = expect Reader.open(path)
         Swag.require(reader.frameCount() == 6)
         var decoded: PlanarFrame
-        expect reader.decodeFramePlanesInto(&decoded, 5)
+        expect reader.decodeFramePlanesInto(ref decoded, 5)
         Swag.require(decoded.width == Width and decoded.height == Height)
 
         let picture = encoder.lossy.reference()
@@ -122,10 +122,10 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
     var writer   = expect Mp4.FragmentedWriter.create(path, Width, Height, 90_000, encoder.decoderConfig())
     let first    = expect lossyScene(Width, Height, 0, 0)
     let moved    = expect lossyScene(Width, Height, 5, 3)
-    let key      = expect encoder.encode(&first, 0, 3_000)
+    let key      = expect encoder.encode(ref first, 0, 3_000)
     let keyBytes = key.bytes.count
     expect writer.addPacket(key)
-    let inter = expect encoder.encode(&moved, 3_000, 3_000)
+    let inter = expect encoder.encode(ref moved, 3_000, 3_000)
     Swag.require(inter.bytes.count * 4 < keyBytes)
     expect writer.addPacket(inter)
     expect writer.end()
@@ -133,7 +133,7 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
     // Most of the picture is predicted from a displaced block. The stripes repeat, so more than
     // one vector fits them and the vectors themselves are not compared.
     var followers = 0_u32
-    for &mb in encoder.lossy.mbs where mb.inter and (mb.mvX != 0 or mb.mvY != 0)
+    for ref mb in encoder.lossy.mbs where mb.inter and (mb.mvX != 0 or mb.mvY != 0)
     {
         followers += 1
     }
@@ -142,8 +142,8 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    Swag.require(lossyLumaError(&moved, &decoded) < 40)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    Swag.require(lossyLumaError(ref moved, ref decoded) < 40)
 }
 
 // A list scrolled by a few lines moves far, on detail no downhill search follows. The translation
@@ -175,7 +175,7 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
 
         let image = Image.create(Width, Height, .RGB8, rgb.toSlice())
         var result: Nv12Frame
-        try result.convertFrom(&image)
+        try result.convertFrom(ref image)
         return result
     }
 
@@ -185,10 +185,10 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
     var writer   = expect Mp4.FragmentedWriter.create(path, Width, Height, 90_000, encoder.decoderConfig())
     let first    = expect page(0)
     let scrolled = expect page(36)
-    let key      = expect encoder.encode(&first, 0, 3_000)
+    let key      = expect encoder.encode(ref first, 0, 3_000)
     let keyBytes = key.bytes.count
     expect writer.addPacket(key)
-    let inter = expect encoder.encode(&scrolled, 3_000, 3_000)
+    let inter = expect encoder.encode(ref scrolled, 3_000, 3_000)
 
     // Only the three lines that came into view are new.
     Swag.require(inter.bytes.count * 2 < keyBytes)
@@ -198,7 +198,7 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
     var scrolledBlocks = 0_u32
 
     // Pictures are stored bottom-up, so the sign of the vector is not what the fixture reads as.
-    for &mb in encoder.lossy.mbs where mb.inter and mb.mvX == 0 and Math.abs(cast(s32, mb.mvY)) == 36 * 4
+    for ref mb in encoder.lossy.mbs where mb.inter and mb.mvX == 0 and Math.abs(cast(s32, mb.mvY)) == 36 * 4
     {
         scrolledBlocks += 1
     }
@@ -215,10 +215,10 @@ func lossyLumaError(source: const *Nv12Frame, decoded: const *PlanarFrame)->f64
     var encoder = expect H264.Encoder.create(Width, Height, quantizationQp: 26)
     let first   = expect lossyScene(Width, Height, 0, 0)
     let moved   = expect lossyScene(Width, Height, 2, 0)
-    let key     = expect encoder.encode(&first, 0, 3_000)
+    let key     = expect encoder.encode(ref first, 0, 3_000)
 
     // Thirteen macroblocks hold an edge; raw, they alone took 384 bytes each.
     Swag.require(key.bytes.count < 13 * 384)
-    let inter = expect encoder.encode(&moved, 3_000, 3_000)
+    let inter = expect encoder.encode(ref moved, 3_000, 3_000)
     Swag.require(inter.bytes.count < 384)
 }

@@ -4,7 +4,7 @@
 using Swag, Core, Pixel
 
 // Number of pixels that differ from the background, which the corner of the image gives.
-func inkCount(image: const *Image)->s32
+func inkCount(image: *const Image)->s32
 {
     let background = image.pixelColor(0, 0).argb
 
@@ -29,7 +29,7 @@ func renderSpinner(dpiScale: f32)->Image
     var host: Testing.HeadlessHost
     host.setup(64, 64, dpiScale)
 
-    let spin = Spinner.create(&host.root, {16, 16, 32, 32})
+    let spin = Spinner.create(ref host.root, {16, 16, 32, 32})
     spin.animationPhase = 0.25
     return host.render()
 }
@@ -41,7 +41,7 @@ func renderSpinner(dpiScale: f32)->Image
     host.setup(64, 64)
 
     let size = host.root.themeMetrics().spinner_Size
-    let spin = Spinner.create(&host.root, {8, 8})
+    let spin = Spinner.create(ref host.root, {8, 8})
     Swag.require(spin.position.width == size and spin.position.height == size)
 }
 
@@ -52,7 +52,7 @@ func renderSpinner(dpiScale: f32)->Image
     var host: Testing.HeadlessHost
     host.setup(64, 64)
 
-    let spin = Spinner.create(&host.root, {16, 16, 32, 32})
+    let spin = Spinner.create(ref host.root, {16, 16, 32, 32})
     spin.animationPhase = 0.95
     discard host.render()
     Swag.require(spin.animationPhase >= 0 and spin.animationPhase < 1)
@@ -66,7 +66,7 @@ func renderSpinner(dpiScale: f32)->Image
     var host: Testing.HeadlessHost
     host.setup(64, 64)
 
-    let spin = Spinner.create(&host.root, {16, 16, 32, 32})
+    let spin = Spinner.create(ref host.root, {16, 16, 32, 32})
     discard host.render()
     spin.animationPhase = 0
 
@@ -83,8 +83,8 @@ func renderSpinner(dpiScale: f32)->Image
 {
     let image1 = renderSpinner(1)
     let image2 = renderSpinner(2)
-    let ink1   = inkCount(&image1)
-    let ink2   = inkCount(&image2)
+    let ink1   = inkCount(ref image1)
+    let ink2   = inkCount(ref image2)
 
     Swag.require(ink1 > 0)
     Swag.require(image2.width == 2 * image1.width and image2.height == 2 * image1.height)

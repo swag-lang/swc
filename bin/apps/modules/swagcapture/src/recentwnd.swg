@@ -16,7 +16,7 @@ struct RecentItem
     linkedUpToDate: bool
     duration:       u64     // Length of an animation, in microseconds; zero for a picture.
     preview:        Texture
-    ownerApp:       *Application?
+    ownerApp:       maybe *Application
     rect:           Math.Rectangle
     zoom:           f32
 }
@@ -27,7 +27,7 @@ impl RecentItem
     {
         if .ownerApp
         {
-            .ownerApp.renderer.removeTexture(&.preview)
+            .ownerApp.renderer.removeTexture(ref .preview)
         }
     }
 }
@@ -82,7 +82,7 @@ impl RecentView
 
     // Opens `capture`, loaded for item `idx`, in the editor at the zoom the item last had.
     // The outgoing capture has already been snapshotted by the recent window.
-    private mtd selectLoaded(idx: u64, capture: *Capture)->*Capture?
+    private mtd selectLoaded(idx: u64, capture: *Capture)->maybe *Capture
     {
         if idx >= .items.count
         {
@@ -224,7 +224,7 @@ impl RecentView
         options.showCaption = false
         let sampling = painter.interpolationMode()
         painter.setInterpolationMode(.Linear)
-        Gui.FileTile.paint(parent, painter, rect, &content, options)
+        Gui.FileTile.paint(parent, painter, rect, ref content, options)
         painter.setInterpolationMode(sampling)
 
         paintLinkBadge(parent, painter, rect, infos, parent.themeMetrics().corner_Chip)
@@ -308,15 +308,15 @@ struct RecentWnd
     using scrollWnd:       ScrollWnd
     late main:             *MainWnd
     late recentView:       *RecentView
-    timer:                 *Gui.Timer?
-    loadTimer:             *Gui.Timer?
-    selectionTimer:        *Gui.Timer?
-    loadJob:               *CaptureLoadJob?
+    timer:                 maybe *Gui.Timer
+    loadTimer:             maybe *Gui.Timer
+    selectionTimer:        maybe *Gui.Timer
+    loadJob:               maybe *CaptureLoadJob
     captureCache:          RecentCaptureCache
-    readyCapture:          *Capture?
+    readyCapture:          maybe *Capture
     readyFile:             String
     readyRevision:         File.FileInfo
-    activeCapture:         *Capture?
+    activeCapture:         maybe *Capture
     activeRevision:        File.FileInfo
     requestedFile:         String
     requestedMenu:         bool
@@ -334,9 +334,9 @@ impl IWnd for RecentWnd
 {
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(&.timer)
-        .stopTimer(&.loadTimer)
-        .stopTimer(&.selectionTimer)
+        .stopTimer(ref .timer)
+        .stopTimer(ref .loadTimer)
+        .stopTimer(ref .selectionTimer)
         if .readyCapture
         {
             Memory.delete(.readyCapture)
@@ -365,7 +365,7 @@ impl IWnd for RecentWnd
     {
         if evt.timer == .selectionTimer
         {
-            .stopTimer(&.selectionTimer)
+            .stopTimer(ref .selectionTimer)
             .startRequestedSelection()
             return
         }
@@ -379,7 +379,7 @@ impl IWnd for RecentWnd
 
         if evt.timer == .loadTimer
         {
-            .stopTimer(&.loadTimer)
+            .stopTimer(ref .loadTimer)
             if .prepareLoadRecent
             {
                 .prepareLoadRecent = false
@@ -426,7 +426,7 @@ impl IWnd for RecentWnd
                 let item = unwrap .recentView.items[.recentView.selected]
                 if item.ownerApp
                 {
-                    item.ownerApp.renderer.removeTexture(&item.preview)
+                    item.ownerApp.renderer.removeTexture(ref item.preview)
                 }
 
                 item.ownerApp = .app()
@@ -446,13 +446,13 @@ impl IWnd for RecentWnd
             }
         }
 
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
     }
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         let job = .loadJob
-        if not job or evt.task != &job.task
+        if not job or evt.task != ref job.task
         {
             evt.accepted = false
             return
@@ -554,7 +554,7 @@ impl RecentWnd
         .requestedFile.clear()
         .requestedMenu  = false
         .returnToEditor = false
-        .stopTimer(&.selectionTimer)
+        .stopTimer(ref .selectionTimer)
         .invalidate()
     }
 
@@ -639,7 +639,7 @@ impl RecentWnd
             }
         }
 
-        let cached = .captureCache.take(file, &.readyRevision)
+        let cached = .captureCache.take(file, ref .readyRevision)
         if cached
         {
             .readyCapture = cached
@@ -654,14 +654,14 @@ impl RecentWnd
         job.task.submit(func|job|()
         {
             let before = catch File.info(job.file) orelse {}
-            catch { job.capture = try Capture.load(job.file) } as job.error
+            catch { job.capture = try Capture.load(job.file) } into job.error
             let after = catch File.info(job.file) orelse {}
             if RecentCaptureCache.sameRevision(before, after)
             {
                 job.revision = after
             }
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     // A decoded capture waits for the outgoing document's save slot without joining a writer
@@ -733,7 +733,7 @@ impl RecentWnd
         .readyCapture = null
         .readyFile.clear()
         .readyRevision = {}
-        .stopTimer(&.selectionTimer)
+        .stopTimer(ref .selectionTimer)
         .requestedFile.clear()
         .startupSelection.clear()
         let openMenu = .requestedMenu
@@ -917,7 +917,7 @@ impl RecentWnd
             return
         }
 
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
         .timer = .addTimer(1_s)
 
         let capture = .main.editWnd.getCapture()
@@ -947,7 +947,7 @@ impl RecentWnd
         let file = String.from(item.file)
 
         // Be sure there's no pending save
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
         .timer = null
 
         // Delete file
@@ -1008,7 +1008,7 @@ impl RecentWnd
 
                 if itn.ownerApp
                 {
-                    itn.ownerApp.renderer.removeTexture(&itn.preview)
+                    itn.ownerApp.renderer.removeTexture(ref itn.preview)
                 }
 
                 itn.ownerApp       = .app()

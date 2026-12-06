@@ -4,7 +4,7 @@
 using Swag
 
 alias ATOM           = u16
-alias HANDLE         = const [*] void?
+alias HANDLE         = maybe [*] const void
 alias HGLOBAL        = HANDLE
 alias HLOCAL         = HANDLE
 alias HINSTANCE      = HANDLE
@@ -15,17 +15,17 @@ alias DWORD          = u32
 alias BOOL           = s32
 alias BOOLEAN        = u8
 alias BYTE           = u8
-alias LPBYTE         = *BYTE?
+alias LPBYTE         = maybe *BYTE
 alias LONG           = s32
 alias ULONG          = u32
-alias LPVOID         = [*] void?
-alias LPCVOID        = const [*] void?
-alias LPCSTR         = const [*] u8?
-alias PCSTR          = const [*] u8?
-alias LPCWSTR        = const [*] u16?
-alias PCWSTR         = const [*] u16?
-alias LPCTSTR        = const [*] u16?
-alias LPDWORD        = *DWORD?
+alias LPVOID         = maybe [*] void
+alias LPCVOID        = maybe [*] const void
+alias LPCSTR         = maybe [*] const u8
+alias PCSTR          = maybe [*] const u8
+alias LPCWSTR        = maybe [*] const u16
+alias PCWSTR         = maybe [*] const u16
+alias LPCTSTR        = maybe [*] const u16
+alias LPDWORD        = maybe *DWORD
 alias DWORD_PTR      = u64
 alias ULONG_PTR      = u64
 alias UINT           = u32
@@ -39,21 +39,21 @@ alias ULONG64        = u64
 
 const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR = 0x00000100_u32
 const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS = 0x00001000_u32
-alias PLONG                  = *LONG?
+alias PLONG                  = maybe *LONG
 alias LONG_PTR               = s64
 alias CHAR                   = u8
 alias WCHAR                  = u16
-alias LPSTR                  = [*] CHAR?
-alias LPWSTR                 = [*] WCHAR?
-alias LPCH                   = [*] CHAR?
-alias LPWCH                  = [*] WCHAR?
+alias LPSTR                  = maybe [*] CHAR
+alias LPWSTR                 = maybe [*] WCHAR
+alias LPCH                   = maybe [*] CHAR
+alias LPWCH                  = maybe [*] WCHAR
 alias SIZE_T                 = u64
-alias va_list                = [*] u8?
+alias va_list                = maybe [*] u8
 
 #[Swag.CallingConvention(.C)]
-alias LPTHREAD_START_ROUTINE = func(*void?)->DWORD
+alias LPTHREAD_START_ROUTINE = func(maybe *void)->DWORD
 #[Swag.CallingConvention(.C)]
-alias WAITORTIMERCALLBACK    = func(*void?, BOOL)
+alias WAITORTIMERCALLBACK    = func(maybe *void, BOOL)
 
 const STD_INPUT_HANDLE      = cast #bit (DWORD, -10)
 const STD_OUTPUT_HANDLE     = cast #bit (DWORD, -11)
@@ -214,7 +214,7 @@ const THREAD_PRIORITY_ERROR_RETURN = 0x7FFFFFFF
 func LOWORD(l: u64) => cast(u32, (l & 0xFFFF))
 func HIWORD(l: u64) => cast(u32, ((l >> 16) & 0xFFFF))
 
-alias SRWLOCK = *void?
+alias SRWLOCK = maybe *void
 const SRWLOCK_INIT = cast(SRWLOCK, null)
 
 const GMEM_FIXED          = 0x0000
@@ -350,7 +350,7 @@ struct OVERLAPPED
         using data:   union
         {
             fileOffset: OVERLAPPED_OFFSET
-            Pointer:    *void?
+            Pointer:    maybe *void
         }
         hEvent: HANDLE
     }
@@ -367,7 +367,7 @@ struct FILE_NOTIFY_INFORMATION
     }
 }
 
-alias LPOVERLAPPED = *OVERLAPPED?
+alias LPOVERLAPPED = maybe *OVERLAPPED
 #[Swag.CallingConvention(.C)]
 alias LPOVERLAPPED_COMPLETION_ROUTINE = func(DWORD, DWORD, LPOVERLAPPED)
 
@@ -614,28 +614,28 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func MultiByteToWideChar(CodePage: UINT, dwFlags: DWORD, lpMultiByteStr: LPCSTR, cbMultiByte: INT, lpWideCharStr: LPWSTR, cchWideChar: INT)->INT
 
     // Converts bounded UTF-16 to code-page bytes; default-character pointers may be null.
-    func WideCharToMultiByte(CodePage: UINT, dwFlags: DWORD, lpWideCharStr: LPCWSTR, cchWideChar: INT, lpMultiByteStr: LPSTR, cbMultiByte: INT, lpDefaultChar: LPCSTR, lpUsedDefaultChar: *BOOL?)->INT
-    func FormatMessageA(dwFlags: DWORD, lpSource: LPCVOID, dwMessageId: DWORD, dwLanguageId: DWORD, lpBuffer: LPCSTR, nSize: DWORD, Arguments: *va_list?)->DWORD
+    func WideCharToMultiByte(CodePage: UINT, dwFlags: DWORD, lpWideCharStr: LPCWSTR, cchWideChar: INT, lpMultiByteStr: LPSTR, cbMultiByte: INT, lpDefaultChar: LPCSTR, lpUsedDefaultChar: maybe *BOOL)->INT
+    func FormatMessageA(dwFlags: DWORD, lpSource: LPCVOID, dwMessageId: DWORD, dwLanguageId: DWORD, lpBuffer: LPCSTR, nSize: DWORD, Arguments: maybe *va_list)->DWORD
     func IsDebuggerPresent()->BOOL
     func DebugBreak()
     func OutputDebugStringA(lpOutputString: LPCSTR)
     func OutputDebugStringW(lpOutputString: LPCWSTR)
     func DebugActiveProcess(procId: DWORD)
-    func GetCommandLineA()->const [*] u8?
-    func GetCommandLineW()->const [*] u16?
-    func GetEnvironmentStringsW()->[*] WCHAR?
-    func FreeEnvironmentStringsW(penv: [*] WCHAR?)->BOOL
-    func GetEnvironmentVariableW(lpName: LPCWSTR, lpBuffer: LPWSTR?, nSize: DWORD)->DWORD
-    func SetEnvironmentVariableW(lpName: LPCWSTR, lpValue: LPCWSTR?)->BOOL
+    func GetCommandLineA()->maybe [*] const u8
+    func GetCommandLineW()->maybe [*] const u16
+    func GetEnvironmentStringsW()->maybe [*] WCHAR
+    func FreeEnvironmentStringsW(penv: maybe [*] WCHAR)->BOOL
+    func GetEnvironmentVariableW(lpName: LPCWSTR, lpBuffer: maybe LPWSTR, nSize: DWORD)->DWORD
+    func SetEnvironmentVariableW(lpName: LPCWSTR, lpValue: maybe LPCWSTR)->BOOL
 
-    func GetProcAddress(hModule: HMODULE, lpProcName: LPCSTR)->const *void?
+    func GetProcAddress(hModule: HMODULE, lpProcName: LPCSTR)->maybe *const void
     func GetCurrentProcess()->HANDLE
     func GetCurrentProcessId()->DWORD
     func GetModuleFileNameW(hModule: HMODULE, lpFilename: LPWSTR, nSize: DWORD)->DWORD
     func GetModuleHandleA(lpModuleName: LPCSTR)->HMODULE
     func GetModuleHandleW(lpModuleName: LPCWSTR)->HMODULE
     func GetStdHandle(nStdHandle: DWORD)->HANDLE
-    func CreateConsoleScreenBuffer(dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: const *SECURITY_ATTRIBUTES?, dwFlags: DWORD, lpScreenBufferData: LPVOID)->HANDLE
+    func CreateConsoleScreenBuffer(dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *const SECURITY_ATTRIBUTES, dwFlags: DWORD, lpScreenBufferData: LPVOID)->HANDLE
     func SetConsoleActiveScreenBuffer(hConsoleOutput: HANDLE)
     func WriteConsoleOutputCharacterA(hConsoleOutput: HANDLE, lpCharacter: LPCSTR, nLength: DWORD, dwWriteCoord: DWORD, lpNumberOfCharsWritten: LPDWORD)->BOOL
     func WriteConsoleOutputCharacterW(hConsoleOutput: HANDLE, lpCharacter: LPCTSTR, nLength: DWORD, dwWriteCoord: DWORD, lpNumberOfCharsWritten: LPDWORD)->BOOL
@@ -686,21 +686,21 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func TryAcquireSRWLockExclusive(SRWLock: *SRWLOCK)->BOOL
     func TryAcquireSRWLockShared(SRWLock: *SRWLOCK)->BOOL
 
-    func CreateWaitableTimerA(lpTimerAttributes: *SECURITY_ATTRIBUTES?, bManualReset: BOOL, lpTimerName: LPCSTR)->HANDLE
-    func CreateWaitableTimerW(lpTimerAttributes: *SECURITY_ATTRIBUTES?, bManualReset: BOOL, lpTimerName: LPCWSTR)->HANDLE
-    func CreateWaitableTimerExW(lpTimerAttributes: *SECURITY_ATTRIBUTES?, lpTimerName: LPCWSTR, dwFlags, dwDesiredAccess: DWORD)->HANDLE
+    func CreateWaitableTimerA(lpTimerAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, lpTimerName: LPCSTR)->HANDLE
+    func CreateWaitableTimerW(lpTimerAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, lpTimerName: LPCWSTR)->HANDLE
+    func CreateWaitableTimerExW(lpTimerAttributes: maybe *SECURITY_ATTRIBUTES, lpTimerName: LPCWSTR, dwFlags, dwDesiredAccess: DWORD)->HANDLE
     func CancelWaitableTimer(hTimer: HANDLE)->BOOL
-    func SetWaitableTimer(hTimer: HANDLE, lpDueTime: const *LARGE_INTEGER, lPeriod: LONG, pfnCompletionRoutine: *void?, lpArgToCompletionRoutine: LPVOID, fResume: BOOL)->BOOL
+    func SetWaitableTimer(hTimer: HANDLE, lpDueTime: *const LARGE_INTEGER, lPeriod: LONG, pfnCompletionRoutine: maybe *void, lpArgToCompletionRoutine: LPVOID, fResume: BOOL)->BOOL
 
     func ReadFile(hFile: HANDLE, lpBuffer: LPVOID, nNumberOfBytesToRead: DWORD, lpNumberOfBytesRead: LPDWORD, lpOverlapped: LPOVERLAPPED)->BOOL
-    func PeekNamedPipe(hNamedPipe: HANDLE, lpBuffer: LPVOID?, nBufferSize: DWORD, lpBytesRead: LPDWORD?, lpTotalBytesAvail: LPDWORD?, lpBytesLeftThisMessage: LPDWORD?)->BOOL
+    func PeekNamedPipe(hNamedPipe: HANDLE, lpBuffer: maybe LPVOID, nBufferSize: DWORD, lpBytesRead: maybe LPDWORD, lpTotalBytesAvail: maybe LPDWORD, lpBytesLeftThisMessage: maybe LPDWORD)->BOOL
 
     // Closes an object handle and returns nonzero on success. Do not close pseudo-handles.
     #[Discardable]
     func CloseHandle(handle: HANDLE)->BOOL
     func RtlZeroMemory(destination: LPVOID, length: SIZE_T)
-    func FileTimeToLocalFileTime(lpFileTime: const *FILETIME, lpLocalFileTime: *FILETIME)->BOOL
-    func SystemTimeToTzSpecificLocalTime(lpTimeZoneInformation: const *void?, lpUniversalTime: const *SYSTEMTIME, lpLocalTime: *SYSTEMTIME)->BOOL
+    func FileTimeToLocalFileTime(lpFileTime: *const FILETIME, lpLocalFileTime: *FILETIME)->BOOL
+    func SystemTimeToTzSpecificLocalTime(lpTimeZoneInformation: maybe *const void, lpUniversalTime: *const SYSTEMTIME, lpLocalTime: *SYSTEMTIME)->BOOL
 }
 
 internal namespace Win32Priv
@@ -713,66 +713,66 @@ internal namespace Win32Priv
         func SetConsoleTextAttribute(hConsoleOutput: HANDLE, wAttributes: WORD)->BOOL
         func GetConsoleScreenBufferInfo(hConsoleOutput: HANDLE, lpConsoleScreenBufferInfo: *CONSOLE_SCREEN_BUFFER_INFO)->BOOL
 
-        func CreateThread(lpThreadAttributes: *SECURITY_ATTRIBUTES?, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
+        func CreateThread(lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
         func GetThreadPriority(hThread: HANDLE)->s32
         func ResumeThread(hThread: HANDLE)->DWORD
         func SetThreadPriority(hThread: HANDLE, nPriority: s32)->BOOL
         #[BorrowSummary(0, observesExternal: false)]
         func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
-        func WaitForMultipleObjects(nCount: DWORD, lpHandles: const *HANDLE, bWaitAll: BOOL, dwMilliseconds: DWORD)->DWORD
+        func WaitForMultipleObjects(nCount: DWORD, lpHandles: *const HANDLE, bWaitAll: BOOL, dwMilliseconds: DWORD)->DWORD
         func ReleaseMutex(hMutex: HANDLE)->BOOL
         #[BorrowSummary(0, observesExternal: false)]
         func ResetEvent(hEvent: HANDLE)->BOOL
         #[BorrowSummary(0, observesExternal: false)]
         func SetEvent(hEvent: HANDLE)->BOOL
 
-        func CreateJobObjectW(lpJobAttributes: *SECURITY_ATTRIBUTES?, lpName: LPCWSTR?)->HANDLE
+        func CreateJobObjectW(lpJobAttributes: maybe *SECURITY_ATTRIBUTES, lpName: maybe LPCWSTR)->HANDLE
         func AssignProcessToJobObject(hJob: HANDLE, hProcess: HANDLE)->BOOL
-        func QueryInformationJobObject(hJob: HANDLE, JobObjectInformationClass: DWORD, lpJobObjectInformation: LPVOID, cbJobObjectInformationLength: DWORD, lpReturnLength: *DWORD?)->BOOL
+        func QueryInformationJobObject(hJob: HANDLE, JobObjectInformationClass: DWORD, lpJobObjectInformation: LPVOID, cbJobObjectInformationLength: DWORD, lpReturnLength: maybe *DWORD)->BOOL
         func SetProcessAffinityMask(hProcess: HANDLE, dwProcessAffinityMask: ULONG_PTR)->BOOL
 
-        func CreateProcessA(lpApplicationName: LPCSTR, lpCommandLine: LPCSTR, lpProcessAttributes: *SECURITY_ATTRIBUTES?, lpThreadAttributes: *SECURITY_ATTRIBUTES?, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCSTR, lpStartupInfo: *STARTUPINFOA, lpProcessInformation: *PROCESS_INFORMATION)->BOOL
-        func CreateProcessW(lpApplicationName: LPCWSTR, lpCommandLine: LPCWSTR, lpProcessAttributes: *SECURITY_ATTRIBUTES?, lpThreadAttributes: *SECURITY_ATTRIBUTES?, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCWSTR, lpStartupInfo: *STARTUPINFOW, lpProcessInformation: *PROCESS_INFORMATION)->BOOL
+        func CreateProcessA(lpApplicationName: LPCSTR, lpCommandLine: LPCSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCSTR, lpStartupInfo: *STARTUPINFOA, lpProcessInformation: *PROCESS_INFORMATION)->BOOL
+        func CreateProcessW(lpApplicationName: LPCWSTR, lpCommandLine: LPCWSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCWSTR, lpStartupInfo: *STARTUPINFOW, lpProcessInformation: *PROCESS_INFORMATION)->BOOL
         func GetExitCodeProcess(hProcess: HANDLE, lpExitCode: LPDWORD)->BOOL
         func TerminateProcess(hProcess: HANDLE, uExitCode: UINT)->BOOL
-        func CreatePipe(hReadPipe: *HANDLE, hWritePipe: *HANDLE, lpPipeAttributes: const *SECURITY_ATTRIBUTES?, nSize: DWORD)->BOOL
+        func CreatePipe(hReadPipe: *HANDLE, hWritePipe: *HANDLE, lpPipeAttributes: maybe *const SECURITY_ATTRIBUTES, nSize: DWORD)->BOOL
         func SetHandleInformation(hObject: HANDLE, dwMask: DWORD, dwFlags: DWORD)->BOOL
-        func CreateEventA(lpEventAttributes: *SECURITY_ATTRIBUTES?, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCSTR)->HANDLE
-        func CreateEventW(lpEventAttributes: *SECURITY_ATTRIBUTES?, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR)->HANDLE
-        func CreateMutexA(lpMutexAttributes: *SECURITY_ATTRIBUTES?, bInitialOwner: BOOL, lpName: LPCSTR)->HANDLE
-        func CreateMutexW(lpMutexAttributes: *SECURITY_ATTRIBUTES?, bInitialOwner: BOOL, lpName: LPCWSTR)->HANDLE
-        func CreateTimerQueueTimer(phNewTimer: *HANDLE, timerQueue: HANDLE, callback: WAITORTIMERCALLBACK, parameter: *void?, dueTime: DWORD, period: DWORD, flags: ULONG)->BOOL
+        func CreateEventA(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCSTR)->HANDLE
+        func CreateEventW(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR)->HANDLE
+        func CreateMutexA(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCSTR)->HANDLE
+        func CreateMutexW(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCWSTR)->HANDLE
+        func CreateTimerQueueTimer(phNewTimer: *HANDLE, timerQueue: HANDLE, callback: WAITORTIMERCALLBACK, parameter: maybe *void, dueTime: DWORD, period: DWORD, flags: ULONG)->BOOL
         func DeleteTimerQueueTimer(timerQueue: HANDLE, timer: HANDLE, completionEvent: HANDLE)->BOOL
 
         func WriteFile(hFile: HANDLE, lpBuffer: LPCVOID, nNumberOfBytesToWrite: DWORD, lpNumberOfBytesWritten: LPDWORD, lpOverlapped: LPOVERLAPPED)->BOOL
         func DeleteFileA(lpFileName: LPCSTR)->BOOL
-        func MoveFileExW(lpExistingFileName: LPCWSTR, lpNewFileName: LPCWSTR?, dwFlags: DWORD)->BOOL
+        func MoveFileExW(lpExistingFileName: LPCWSTR, lpNewFileName: maybe LPCWSTR, dwFlags: DWORD)->BOOL
         func DeleteFileW(lpFileName: LPCWSTR)->BOOL
         func GetFileAttributesA(lpFileName: LPCSTR)->DWORD
         func GetFileAttributesW(lpFileName: LPCWSTR)->DWORD
         func GetFileAttributesExA(lpFileName: LPCSTR, fInfoLevelId: GET_FILEEX_INFO_LEVELS, lpFileInformation: LPVOID)->BOOL
         func GetFileAttributesExW(lpFileName: LPCWSTR, fInfoLevelId: GET_FILEEX_INFO_LEVELS, lpFileInformation: LPVOID)->BOOL
-        func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: *SECURITY_ATTRIBUTES?, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
-        func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: *SECURITY_ATTRIBUTES?, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
+        func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
+        func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
         func SetFilePointer(hFile: HANDLE, lDistanceToMove: LONG, lpDistanceToMoveHigh: PLONG, dwMoveMethod: DWORD)->DWORD
-        func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: *LARGE_INTEGER?, dwMoveMethod: DWORD)->BOOL
+        func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD)->BOOL
         func GetFileSize(hFile: HANDLE, lpFileSizeHigh: LPDWORD)->DWORD
         func GetFileSizeEx(hFile: HANDLE, lpFileSize: *LARGE_INTEGER)->BOOL
         func SetEndOfFile(hFile: HANDLE)->BOOL
         func FlushFileBuffers(hFile: HANDLE)->BOOL
-        func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: *SECURITY_ATTRIBUTES?, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE
+        func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: maybe *SECURITY_ATTRIBUTES, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE
         func OpenFileMappingW(dwDesiredAccess: DWORD, bInheritHandle: BOOL, lpName: LPCWSTR)->HANDLE
         func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: SIZE_T)->LPVOID
         func UnmapViewOfFile(lpBaseAddress: LPCVOID)->BOOL
         func FlushViewOfFile(lpBaseAddress: LPCVOID, dwNumberOfBytesToFlush: SIZE_T)->BOOL
         func DuplicateHandle(hSourceProcessHandle: HANDLE, hSourceHandle: HANDLE, hTargetProcessHandle: HANDLE, lpTargetHandle: *HANDLE, dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwOptions: DWORD)->BOOL
-        func ReadDirectoryChangesW(hDirectory: HANDLE, lpBuffer: LPVOID, nBufferLength: DWORD, bWatchSubtree: BOOL, dwNotifyFilter: DWORD, lpBytesReturned: LPDWORD, lpOverlapped: LPOVERLAPPED, lpCompletionRoutine: LPOVERLAPPED_COMPLETION_ROUTINE?)->BOOL
+        func ReadDirectoryChangesW(hDirectory: HANDLE, lpBuffer: LPVOID, nBufferLength: DWORD, bWatchSubtree: BOOL, dwNotifyFilter: DWORD, lpBytesReturned: LPDWORD, lpOverlapped: LPOVERLAPPED, lpCompletionRoutine: maybe LPOVERLAPPED_COMPLETION_ROUTINE)->BOOL
         func GetOverlappedResult(hFile: HANDLE, lpOverlapped: *OVERLAPPED, lpNumberOfBytesTransferred: *DWORD, bWait: BOOL)->BOOL
         func CancelIoEx(hFile: HANDLE, lpOverlapped: LPOVERLAPPED)->BOOL
 
-        func FileTimeToSystemTime(lpFileTime: const *FILETIME, lpSystemTime: *SYSTEMTIME)->BOOL
-        func SystemTimeToFileTime(lpSystemTime: const *SYSTEMTIME, lpFileTime: *FILETIME)->BOOL
-        func SetFileTime(hFile: HANDLE, lpCreationTime: const *FILETIME?, lpLastAccessTime: const *FILETIME?, lpLastWriteTime: const *FILETIME?)->BOOL
+        func FileTimeToSystemTime(lpFileTime: *const FILETIME, lpSystemTime: *SYSTEMTIME)->BOOL
+        func SystemTimeToFileTime(lpSystemTime: *const SYSTEMTIME, lpFileTime: *FILETIME)->BOOL
+        func SetFileTime(hFile: HANDLE, lpCreationTime: maybe *const FILETIME, lpLastAccessTime: maybe *const FILETIME, lpLastWriteTime: maybe *const FILETIME)->BOOL
 
         func FindFirstFileA(lpFileName: LPCSTR, lpFindFileData: *WIN32_FIND_DATAA)->HANDLE
         func FindFirstFileW(lpFileName: LPCWSTR, lpFindFileData: *WIN32_FIND_DATAW)->HANDLE
@@ -788,10 +788,10 @@ internal namespace Win32Priv
         func FindVolumeClose(hFindVolume: HANDLE)->BOOL
         func GetVolumePathNamesForVolumeNameA(lpszVolumeName: LPCSTR, lpszVolumePathNames: LPCH, cchBufferLength: DWORD, lpcchReturnLength: *DWORD)->BOOL
         func GetVolumePathNamesForVolumeNameW(lpszVolumeName: LPCWSTR, lpszVolumePathNames: LPWCH, cchBufferLength: DWORD, lpcchReturnLength: *DWORD)->BOOL
-        func GetDiskFreeSpaceExW(lpDirectoryName: LPCWSTR, lpFreeBytesAvailableToCaller: *ULARGE_INTEGER?, lpTotalNumberOfBytes: *ULARGE_INTEGER?, lpTotalNumberOfFreeBytes: *ULARGE_INTEGER?)->BOOL
+        func GetDiskFreeSpaceExW(lpDirectoryName: LPCWSTR, lpFreeBytesAvailableToCaller: maybe *ULARGE_INTEGER, lpTotalNumberOfBytes: maybe *ULARGE_INTEGER, lpTotalNumberOfFreeBytes: maybe *ULARGE_INTEGER)->BOOL
 
-        func CreateDirectoryA(lpPathName: LPCSTR, lpSecurityAttributes: *SECURITY_ATTRIBUTES?)->BOOL
-        func CreateDirectoryW(lpPathName: LPCWSTR, lpSecurityAttributes: *SECURITY_ATTRIBUTES?)->BOOL
+        func CreateDirectoryA(lpPathName: LPCSTR, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES)->BOOL
+        func CreateDirectoryW(lpPathName: LPCWSTR, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES)->BOOL
         func RemoveDirectoryA(lpPathName: LPCSTR)->BOOL
         func RemoveDirectoryW(lpPathName: LPCWSTR)->BOOL
         func GetCurrentDirectoryA(nBufferLength: DWORD, lpBuffer: LPCSTR)->DWORD
@@ -800,8 +800,8 @@ internal namespace Win32Priv
         func GetTempPathW(nBufferLength: DWORD, lpBuffer: LPWSTR)->DWORD
         func SetCurrentDirectoryA(lpPathName: LPCSTR)->BOOL
         func SetCurrentDirectoryW(lpPathName: LPCWSTR)->BOOL
-        func GetFullPathNameA(lpFileName: LPCSTR, nBufferLength: DWORD, lpBuffer: LPSTR, lpFilePart: *LPSTR?)->DWORD
-        func GetFullPathNameW(lpFileName: LPCTSTR, nBufferLength: DWORD, lpBuffer: LPWSTR, lpFilePart: *LPWSTR?)->DWORD
+        func GetFullPathNameA(lpFileName: LPCSTR, nBufferLength: DWORD, lpBuffer: LPSTR, lpFilePart: maybe *LPSTR)->DWORD
+        func GetFullPathNameW(lpFileName: LPCTSTR, nBufferLength: DWORD, lpBuffer: LPWSTR, lpFilePart: maybe *LPWSTR)->DWORD
         func GetUserDefaultLocaleName(lpLocaleName: LPWSTR, cchLocaleName: s32)->s32
     }
 }
@@ -848,7 +848,7 @@ internal namespace Win32Priv
         }
     }
 
-    func CreateThread(lpThreadAttributes: *SECURITY_ATTRIBUTES?, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE fail
+    func CreateThread(lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE fail
     {
         let h = Win32Priv.CreateThread(lpThreadAttributes, dwStackSize, lpStartAddress, lpParameter, dwCreationFlags, lpThreadId)
         if h == null
@@ -913,7 +913,7 @@ internal namespace Win32Priv
     }
 
     #[Discardable]
-    func WaitForMultipleObjects(nCount: DWORD, lpHandles: const *HANDLE, bWaitAll: BOOL, dwMilliseconds: DWORD)->DWORD fail
+    func WaitForMultipleObjects(nCount: DWORD, lpHandles: *const HANDLE, bWaitAll: BOOL, dwMilliseconds: DWORD)->DWORD fail
     {
         let res = Win32Priv.WaitForMultipleObjects(nCount, lpHandles, bWaitAll, dwMilliseconds)
         if res == WAIT_FAILED
@@ -970,7 +970,7 @@ internal namespace Win32Priv
         return {succeeded: succeeded, errorCode: succeeded ? 0 : GetLastError()}
     }
 
-    func CreateProcessA(lpApplicationName: LPCSTR, lpCommandLine: LPCSTR, lpProcessAttributes: *SECURITY_ATTRIBUTES?, lpThreadAttributes: *SECURITY_ATTRIBUTES?, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCSTR, lpStartupInfo: *STARTUPINFOA, lpProcessInformation: *PROCESS_INFORMATION) fail
+    func CreateProcessA(lpApplicationName: LPCSTR, lpCommandLine: LPCSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCSTR, lpStartupInfo: *STARTUPINFOA, lpProcessInformation: *PROCESS_INFORMATION) fail
     {
         if not Win32Priv.CreateProcessA(lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation)
         {
@@ -978,7 +978,7 @@ internal namespace Win32Priv
         }
     }
 
-    func CreateProcessW(lpApplicationName: LPCWSTR, lpCommandLine: LPCWSTR, lpProcessAttributes: *SECURITY_ATTRIBUTES?, lpThreadAttributes: *SECURITY_ATTRIBUTES?, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCWSTR, lpStartupInfo: *STARTUPINFOW, lpProcessInformation: *PROCESS_INFORMATION) fail
+    func CreateProcessW(lpApplicationName: LPCWSTR, lpCommandLine: LPCWSTR, lpProcessAttributes: maybe *SECURITY_ATTRIBUTES, lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, bInheritHandles: BOOL, dwCreationFlags: DWORD, lpEnvironment: LPVOID, lpCurrentDirectory: LPCWSTR, lpStartupInfo: *STARTUPINFOW, lpProcessInformation: *PROCESS_INFORMATION) fail
     {
         if not Win32Priv.CreateProcessW(lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation)
         {
@@ -986,7 +986,7 @@ internal namespace Win32Priv
         }
     }
 
-    func CreateJobObjectW(lpJobAttributes: *SECURITY_ATTRIBUTES?, lpName: LPCWSTR?)->HANDLE => Win32Priv.CreateJobObjectW(lpJobAttributes, lpName)
+    func CreateJobObjectW(lpJobAttributes: maybe *SECURITY_ATTRIBUTES, lpName: maybe LPCWSTR)->HANDLE => Win32Priv.CreateJobObjectW(lpJobAttributes, lpName)
 
     func AssignProcessToJobObject(hJob: HANDLE, hProcess: HANDLE) fail
     {
@@ -997,7 +997,7 @@ internal namespace Win32Priv
     }
 
     #[Discardable]
-    func QueryInformationJobObject(hJob: HANDLE, JobObjectInformationClass: DWORD, lpJobObjectInformation: LPVOID, cbJobObjectInformationLength: DWORD, lpReturnLength: *DWORD?)->bool => Win32Priv.QueryInformationJobObject(hJob, JobObjectInformationClass, lpJobObjectInformation, cbJobObjectInformationLength, lpReturnLength) != FALSE
+    func QueryInformationJobObject(hJob: HANDLE, JobObjectInformationClass: DWORD, lpJobObjectInformation: LPVOID, cbJobObjectInformationLength: DWORD, lpReturnLength: maybe *DWORD)->bool => Win32Priv.QueryInformationJobObject(hJob, JobObjectInformationClass, lpJobObjectInformation, cbJobObjectInformationLength, lpReturnLength) != FALSE
 
     func SetProcessAffinityMask(hProcess: HANDLE, dwProcessAffinityMask: ULONG_PTR) fail
     {
@@ -1023,7 +1023,7 @@ internal namespace Win32Priv
         }
     }
 
-    func MoveFileExW(lpExistingFileName: LPCWSTR, lpNewFileName: LPCWSTR?, dwFlags: DWORD) fail
+    func MoveFileExW(lpExistingFileName: LPCWSTR, lpNewFileName: maybe LPCWSTR, dwFlags: DWORD) fail
     {
         if not Win32Priv.MoveFileExW(lpExistingFileName, lpNewFileName, dwFlags)
         {
@@ -1031,7 +1031,7 @@ internal namespace Win32Priv
         }
     }
 
-    func CreatePipe(hReadPipe: *HANDLE, hWritePipe: *HANDLE, lpPipeAttributes: const *SECURITY_ATTRIBUTES?, nSize: DWORD) fail
+    func CreatePipe(hReadPipe: *HANDLE, hWritePipe: *HANDLE, lpPipeAttributes: maybe *const SECURITY_ATTRIBUTES, nSize: DWORD) fail
     {
         if not Win32Priv.CreatePipe(hReadPipe, hWritePipe, lpPipeAttributes, nSize)
         {
@@ -1047,7 +1047,7 @@ internal namespace Win32Priv
         }
     }
 
-    func CreateEventA(lpEventAttributes: *SECURITY_ATTRIBUTES?, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCSTR)->HANDLE fail
+    func CreateEventA(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCSTR)->HANDLE fail
     {
         let h = Win32Priv.CreateEventA(lpEventAttributes, bManualReset, bInitialState, lpName)
         if not h
@@ -1058,7 +1058,7 @@ internal namespace Win32Priv
         return h
     }
 
-    func CreateEventW(lpEventAttributes: *SECURITY_ATTRIBUTES?, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR)->HANDLE fail
+    func CreateEventW(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR)->HANDLE fail
     {
         let h = Win32Priv.CreateEventW(lpEventAttributes, bManualReset, bInitialState, lpName)
         if not h
@@ -1069,7 +1069,7 @@ internal namespace Win32Priv
         return h
     }
 
-    func CreateMutexA(lpMutexAttributes: *SECURITY_ATTRIBUTES?, bInitialOwner: BOOL, lpName: LPCSTR)->HANDLE fail
+    func CreateMutexA(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCSTR)->HANDLE fail
     {
         let h = Win32Priv.CreateMutexA(lpMutexAttributes, bInitialOwner, lpName)
         if not h
@@ -1080,7 +1080,7 @@ internal namespace Win32Priv
         return h
     }
 
-    func CreateMutexW(lpMutexAttributes: *SECURITY_ATTRIBUTES?, bInitialOwner: BOOL, lpName: LPCWSTR)->HANDLE fail
+    func CreateMutexW(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCWSTR)->HANDLE fail
     {
         let h = Win32Priv.CreateMutexW(lpMutexAttributes, bInitialOwner, lpName)
         if not h
@@ -1091,7 +1091,7 @@ internal namespace Win32Priv
         return h
     }
 
-    func CreateTimerQueueTimer(phNewTimer: *HANDLE, timerQueue: HANDLE, callback: WAITORTIMERCALLBACK, parameter: *void?, dueTime: DWORD, period: DWORD, flags: ULONG) fail
+    func CreateTimerQueueTimer(phNewTimer: *HANDLE, timerQueue: HANDLE, callback: WAITORTIMERCALLBACK, parameter: maybe *void, dueTime: DWORD, period: DWORD, flags: ULONG) fail
     {
         if not Win32Priv.CreateTimerQueueTimer(phNewTimer, timerQueue, callback, parameter, dueTime, period, flags)
         {
@@ -1132,7 +1132,7 @@ internal namespace Win32Priv
         return res
     }
 
-    func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: *SECURITY_ATTRIBUTES?, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE fail
+    func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: maybe *SECURITY_ATTRIBUTES, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE fail
     {
         let result = Win32Priv.CreateFileMappingW(hFile, lpFileMappingAttributes, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName)
         if not result
@@ -1191,7 +1191,7 @@ internal namespace Win32Priv
     }
 
     #[Discardable]
-    func ReadDirectoryChangesW(hDirectory: HANDLE, lpBuffer: LPVOID, nBufferLength: DWORD, bWatchSubtree: BOOL, dwNotifyFilter: DWORD, lpBytesReturned: LPDWORD, lpOverlapped: LPOVERLAPPED, lpCompletionRoutine: LPOVERLAPPED_COMPLETION_ROUTINE?)->BOOL fail
+    func ReadDirectoryChangesW(hDirectory: HANDLE, lpBuffer: LPVOID, nBufferLength: DWORD, bWatchSubtree: BOOL, dwNotifyFilter: DWORD, lpBytesReturned: LPDWORD, lpOverlapped: LPOVERLAPPED, lpCompletionRoutine: maybe LPOVERLAPPED_COMPLETION_ROUTINE)->BOOL fail
     {
         let result = Win32Priv.ReadDirectoryChangesW(hDirectory, lpBuffer, nBufferLength, bWatchSubtree, dwNotifyFilter, lpBytesReturned, lpOverlapped, lpCompletionRoutine)
         if not result and GetLastError() != ERROR_IO_PENDING
@@ -1218,7 +1218,7 @@ internal namespace Win32Priv
         }
     }
 
-    func FileTimeToSystemTime(lpFileTime: const *FILETIME, lpSystemTime: *SYSTEMTIME) fail
+    func FileTimeToSystemTime(lpFileTime: *const FILETIME, lpSystemTime: *SYSTEMTIME) fail
     {
         if not Win32Priv.FileTimeToSystemTime(lpFileTime, lpSystemTime)
         {
@@ -1226,7 +1226,7 @@ internal namespace Win32Priv
         }
     }
 
-    func SystemTimeToFileTime(lpSystemTime: const *SYSTEMTIME, lpFileTime: *FILETIME) fail
+    func SystemTimeToFileTime(lpSystemTime: *const SYSTEMTIME, lpFileTime: *FILETIME) fail
     {
         if not Win32Priv.SystemTimeToFileTime(lpSystemTime, lpFileTime)
         {
@@ -1234,7 +1234,7 @@ internal namespace Win32Priv
         }
     }
 
-    func SetFileTime(hFile: HANDLE, lpCreationTime: const *FILETIME?, lpLastAccessTime: const *FILETIME?, lpLastWriteTime: const *FILETIME?) fail
+    func SetFileTime(hFile: HANDLE, lpCreationTime: maybe *const FILETIME, lpLastAccessTime: maybe *const FILETIME, lpLastWriteTime: maybe *const FILETIME) fail
     {
         if not Win32Priv.SetFileTime(hFile, lpCreationTime, lpLastAccessTime, lpLastWriteTime)
         {
@@ -1356,7 +1356,7 @@ internal namespace Win32Priv
         }
     }
 
-    func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: *SECURITY_ATTRIBUTES?, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
+    func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
     {
         let h = Win32Priv.CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile)
         if h == INVALID_HANDLE_VALUE
@@ -1367,7 +1367,7 @@ internal namespace Win32Priv
         return h
     }
 
-    func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: *SECURITY_ATTRIBUTES?, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
+    func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
     {
         let h = Win32Priv.CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile)
         if h == INVALID_HANDLE_VALUE
@@ -1520,7 +1520,7 @@ internal namespace Win32Priv
         }
     }
 
-    func GetDiskFreeSpaceExW(lpDirectoryName: LPCWSTR, lpFreeBytesAvailableToCaller: *ULARGE_INTEGER?, lpTotalNumberOfBytes: *ULARGE_INTEGER?, lpTotalNumberOfFreeBytes: *ULARGE_INTEGER?) fail
+    func GetDiskFreeSpaceExW(lpDirectoryName: LPCWSTR, lpFreeBytesAvailableToCaller: maybe *ULARGE_INTEGER, lpTotalNumberOfBytes: maybe *ULARGE_INTEGER, lpTotalNumberOfFreeBytes: maybe *ULARGE_INTEGER) fail
     {
         if not Win32Priv.GetDiskFreeSpaceExW(lpDirectoryName, lpFreeBytesAvailableToCaller, lpTotalNumberOfBytes, lpTotalNumberOfFreeBytes)
         {
@@ -1550,7 +1550,7 @@ internal namespace Win32Priv
         return low
     }
 
-    func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: *LARGE_INTEGER?, dwMoveMethod: DWORD) fail
+    func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD) fail
     {
         if not Win32Priv.SetFilePointerEx(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod)
         {
@@ -1602,7 +1602,7 @@ internal namespace Win32Priv
     }
 
     #[Discardable]
-    func GetFullPathNameA(lpFileName: LPCSTR, nBufferLength: DWORD, lpBuffer: LPSTR, lpFilePart: *LPSTR?)->DWORD fail
+    func GetFullPathNameA(lpFileName: LPCSTR, nBufferLength: DWORD, lpBuffer: LPSTR, lpFilePart: maybe *LPSTR)->DWORD fail
     {
         let res = Win32Priv.GetFullPathNameA(lpFileName, nBufferLength, lpBuffer, lpFilePart)
         if not res
@@ -1614,7 +1614,7 @@ internal namespace Win32Priv
     }
 
     #[Discardable]
-    func GetFullPathNameW(lpFileName: LPCTSTR, nBufferLength: DWORD, lpBuffer: LPWSTR, lpFilePart: *LPWSTR?)->DWORD fail
+    func GetFullPathNameW(lpFileName: LPCTSTR, nBufferLength: DWORD, lpBuffer: LPWSTR, lpFilePart: maybe *LPWSTR)->DWORD fail
     {
         let res = Win32Priv.GetFullPathNameW(lpFileName, nBufferLength, lpBuffer, lpFilePart)
         if not res
@@ -1625,7 +1625,7 @@ internal namespace Win32Priv
         return res
     }
 
-    func CreateDirectoryA(lpPathName: LPCSTR, lpSecurityAttributes: *SECURITY_ATTRIBUTES?) fail
+    func CreateDirectoryA(lpPathName: LPCSTR, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES) fail
     {
         let res = Win32Priv.CreateDirectoryA(lpPathName, lpSecurityAttributes)
         if not res
@@ -1634,7 +1634,7 @@ internal namespace Win32Priv
         }
     }
 
-    func CreateDirectoryW(lpPathName: LPCWSTR, lpSecurityAttributes: *SECURITY_ATTRIBUTES?) fail
+    func CreateDirectoryW(lpPathName: LPCWSTR, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES) fail
     {
         let res = Win32Priv.CreateDirectoryW(lpPathName, lpSecurityAttributes)
         if not res

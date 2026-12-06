@@ -6,14 +6,14 @@ struct CancelWatcherPayload
     watcher: *Directory.Watcher
 }
 
-func cancelWatcherThread(thread: const *Threading.Thread)
+func cancelWatcherThread(thread: *const Threading.Thread)
 {
     let payload = cast(*CancelWatcherPayload, unwrap thread.userParam)
     Threading.Thread.sleep(Time.Duration.fromMilliseconds(50))
     payload.watcher.cancel()
 }
 
-internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.ChangeKind, path: string, oldPath: string? = null)->bool fail
+internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.ChangeKind, path: string, oldPath: maybe string = null)->bool fail
 {
     for 12
     {
@@ -54,11 +54,11 @@ internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.Ch
 
     let first = Path.combine(root, "before.txt")
     discard expect File.writeAllBytes(first, ['a'_u8])
-    Swag.require(expect waitForWatchChange(&watcher, .Added, first.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, first.toString()))
 
     let second = Path.combine(root, "after.txt")
     expect File.move(second, first)
-    Swag.require(expect waitForWatchChange(&watcher, .Renamed, second.toString(), first.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Renamed, second.toString(), first.toString()))
 
     watcher.cancel()
     Swag.require((expect watcher.next(0)).status == .Cancelled)
@@ -73,9 +73,9 @@ internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.Ch
     defer discard catch Directory.delete(root, recurse: true)
 
     var watcher = expect Directory.watch(root)
-    var payload = CancelWatcherPayload{watcher: &watcher}
+    var payload = CancelWatcherPayload{watcher: ref watcher}
     var thread: Threading.Thread
-    expect thread.init(&cancelWatcherThread, &payload)
+    expect thread.init(ref cancelWatcherThread, ref payload)
     expect thread.start()
 
     let batch = expect watcher.next(5000)
@@ -99,7 +99,7 @@ internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.Ch
     Swag.require((expect watcher.next(20)).status == .TimedOut)
     let file = Path.combine(root, "after-timeout")
     discard expect File.writeAllBytes(file, ['x'_u8])
-    Swag.require(expect waitForWatchChange(&watcher, .Added, file.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, file.toString()))
     discard expect File.writeAllBytes(file, ['y'_u8])
     Swag.require((expect watcher.next(20)).status == .TimedOut)
 }
@@ -115,11 +115,11 @@ internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.Ch
     var watcher = expect Directory.watch(root, {recurse: true})
     let first   = Path.combine(nested, "first")
     discard expect File.writeAllBytes(first, ['x'_u8])
-    Swag.require(expect waitForWatchChange(&watcher, .Added, first.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, first.toString()))
     let renamed = Path.combine(root, "after")
     expect File.move(renamed, child)
-    Swag.require(expect waitForWatchChange(&watcher, .Renamed, renamed.toString(), child.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Renamed, renamed.toString(), child.toString()))
     let second = Path.combine(renamed, "nested/second")
     discard expect File.writeAllBytes(second, ['y'_u8])
-    Swag.require(expect waitForWatchChange(&watcher, .Added, second.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, second.toString()))
 }

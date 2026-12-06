@@ -51,13 +51,13 @@ using Swag, Core, Core.Errors
     let wide        = Image.create(16384, 1, .RGB8)
     let supported   = Webp.EncodeOptions{compression: .Lossy}
     var failure: Swag.Error
-    discard catch image.encodeToBytes("invalid.webp", Webp.EncodeOptions{compression: .Lossy, quality: 101}) as failure
+    discard catch image.encodeToBytes("invalid.webp", Webp.EncodeOptions{compression: .Lossy, quality: 101}) into failure
     Swag.require(failure.value() is BadParameterError)
-    discard catch image.encodeToBytes("invalid.webp", 75_u8) as failure
+    discard catch image.encodeToBytes("invalid.webp", 75_u8) into failure
     Swag.require(failure.value() is BadParameterError)
-    discard catch unsupported.encodeToBytes("invalid.webp", supported) as failure
+    discard catch unsupported.encodeToBytes("invalid.webp", supported) into failure
     Swag.require(failure.value() is UnsupportedFormatError)
-    discard catch wide.encodeToBytes("invalid.webp", supported) as failure
+    discard catch wide.encodeToBytes("invalid.webp", supported) into failure
     Swag.require(failure.value() is UnsupportedFormatError)
 
     let encoded = expect image.encodeToBytes("lossy-single.webp", supported)
@@ -79,9 +79,9 @@ using Swag, Core, Core.Errors
     }
 
     var reference, candidate, production: ConcatBuffer
-    discard expect Webp.encodeLossyVp8Core!{false, false}(&reference, &image, 100)
-    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(&candidate, &image, 100)
-    discard expect Webp.encodeLossyVp8Core!{true, false}(&production, &image, 100)
+    discard expect Webp.encodeLossyVp8Core!{false, false}(ref reference, ref image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(ref candidate, ref image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false}(ref production, ref image, 100)
 
     Swag.require(shortcutCount > 0)
     Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))
@@ -127,9 +127,9 @@ using Swag, Core, Core.Errors
     }
 
     var reference, candidate, production: ConcatBuffer
-    discard expect Webp.encodeLossyVp8Core!{false, false}(&reference, &image, 100)
-    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(&candidate, &image, 100)
-    discard expect Webp.encodeLossyVp8Core!{true, false}(&production, &image, 100)
+    discard expect Webp.encodeLossyVp8Core!{false, false}(ref reference, ref image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(ref candidate, ref image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false}(ref production, ref image, 100)
 
     Swag.require(shortcutCount > 0)
     Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))
@@ -212,7 +212,7 @@ using Swag, Core, Core.Errors
     let rgba     = rgb.convertedTo(.RGBA8)
     let bgra     = rgb.convertedTo(.BGRA8)
     let expected = expect rgb.encodeToBytes("opaque.webp", choices)
-    for image in [&bgr, &rgba, &bgra]
+    for image in [ref bgr, ref rgba, ref bgra]
     {
         let observed = expect image.encodeToBytes("opaque.webp", choices)
         Swag.require(observed.count == expected.count and observed[15] == ' ')

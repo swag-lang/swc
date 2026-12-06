@@ -154,7 +154,7 @@ private func isBlackKey(key: u8)->bool
 
 // Returns the seven pitch classes of a major key. Its relative minor has the same key signature
 // and pitch classes; the event's mode remains available to the information sheet.
-private func keyPitchMask(key: const *KeySignature)->u16
+private func keyPitchMask(key: *const KeySignature)->u16
 {
     if key.sharps < -7 or key.sharps > 7
     {
@@ -223,7 +223,7 @@ impl RollView
             return 0
         }
 
-        return keyPitchMask(&.document.keySignatures[first - 1])
+        return keyPitchMask(ref .document.keySignatures[first - 1])
     }
 
     // Percussion hits are not pitches. The keyboard uses the signature at the first visible tick;
@@ -279,7 +279,7 @@ impl RollView
     {
         var ranges: Array!{RollLane}
         ranges.resize(.document.tracks.count)
-        for &range, index in ranges
+        for ref range, index in ranges
         {
             range.track = cast(u32, index)
         }
@@ -287,7 +287,7 @@ impl RollView
         // A range still empty has its low key above its high one.
         for note in .document.notes where note.track < ranges.count
         {
-            let range = &ranges[note.track]
+            let range = ref ranges[note.track]
             if range.lowKey > range.highKey
             {
                 range.channel = note.channel
@@ -543,7 +543,7 @@ impl RollView
         let right    = .scrollPos.x + .clientRect().width
         for noteIndex in .firstNoteReaching(left, leftEdge, NoteHeight) until .document.notes.count
         {
-            let note = &.document.notes[noteIndex]
+            let note = ref .document.notes[noteIndex]
             if note.track >= .laneOfTrack.count
             {
                 continue
@@ -562,7 +562,7 @@ impl RollView
             }
 
             let index  = cast(u64, .laneOfTrack[note.track])
-            let lane   = &.lanes[index]
+            let lane   = ref .lanes[index]
             let band   = .laneRect(index)
             let range  = Math.max(cast(f32, lane.highKey - lane.lowKey), 1)
             let spread = Math.max(band.height - 2 * LanePadding - NoteHeight, 0)
@@ -580,7 +580,7 @@ impl RollView
         let column = Math.Rectangle{.scrollPos.x, top, left, bottom - top}
         painter.fillRect(column, colors.ground)
         let nameFont = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
-        for &lane, index in .lanes
+        for ref lane, index in .lanes
         {
             let band  = .laneRect(index)
             let x     = .scrollPos.x + ContentInset + 20
@@ -593,7 +593,7 @@ impl RollView
 
             let nameY = band.y + LanePadding + nameFont.height * 0.5
             painter.fillCircle(x, nameY, DotSize * 0.5, color)
-            let track = &.document.tracks[lane.track]
+            let track = ref .document.tracks[lane.track]
             let name  = track.name.isEmpty() ? Format.toString(texts().ui_TrackName, lane.track + 1) : String.from(track.name)
             painter.drawString(x + 14, nameFont.opticalLineTop(nameY), name, nameFont, muted ? colors.faintText : colors.text)
             let channel = Format.toString(texts().ui_Channel, cast(u32, lane.channel) + 1)
@@ -676,7 +676,7 @@ impl RollView
             }
         }
 
-        var mask = signatureAt ? keyPitchMask(&.document.keySignatures[signatureAt - 1]) : 0_u16
+        var mask = signatureAt ? keyPitchMask(ref .document.keySignatures[signatureAt - 1]) : 0_u16
         var tick = firstTick
         while tick < lastTick
         {
@@ -684,7 +684,7 @@ impl RollView
                            Math.min(lastTick, .document.keySignatures[signatureAt].tick) : lastTick
             if nextTick <= tick
             {
-                mask        = keyPitchMask(&.document.keySignatures[signatureAt])
+                mask        = keyPitchMask(ref .document.keySignatures[signatureAt])
                 signatureAt += 1
                 continue
             }
@@ -695,7 +695,7 @@ impl RollView
             tick = nextTick
             if signatureAt < .document.keySignatures.count and .document.keySignatures[signatureAt].tick == tick
             {
-                mask        = keyPitchMask(&.document.keySignatures[signatureAt])
+                mask        = keyPitchMask(ref .document.keySignatures[signatureAt])
                 signatureAt += 1
             }
         }
@@ -803,7 +803,7 @@ impl RollView
 
         for index in .firstNoteReaching(plotLeft, leftEdge, height) until .document.notes.count
         {
-            let note = &.document.notes[index]
+            let note = ref .document.notes[index]
             if .selectedTrack != Swag.U32.Max and note.track != .selectedTrack
             {
                 continue

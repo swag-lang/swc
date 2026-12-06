@@ -28,10 +28,10 @@ func advance(bodies: [..] Body, dt: f64)
 {
     for i in bodies.count
     {
-        let bi = &bodies[i]
+        let bi = ref bodies[i]
         for j in i + 1 until bodies.count
         {
-            let bj = &bodies[j]
+            let bj = ref bodies[j]
             let dx = bi.x - bj.x
             let dy = bi.y - bj.y
             bi.vx -= dx * bj.mass * dt
@@ -41,7 +41,7 @@ func advance(bodies: [..] Body, dt: f64)
         }
     }
 
-    for &b in bodies
+    for ref b in bodies
     {
         b.x += dt * b.vx
         b.y += dt * b.vy
@@ -72,7 +72,7 @@ func upperInto(dst: [*] u8, text: string)->u64
 // Three fields of a struct parameter, read around stores to an output that does not overlap it.
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
-func scaleInto(dst: [*] s64, src: const [*] s64, scale: Scale)->s64
+func scaleInto(dst: [*] s64, src: [*] const s64, scale: Scale)->s64
 {
     var total = 0_s64
     for i in scale.limit
@@ -96,7 +96,7 @@ func touch(value: u64)
 // The same three fields, read around a store to the output and a call that may run anything.
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
-func scaleAround(dst: [*] s64, src: const [*] s64, scale: Scale)->s64
+func scaleAround(dst: [*] s64, src: [*] const s64, scale: Scale)->s64
 {
     var total = 0_s64
     for i in scale.limit
@@ -167,7 +167,7 @@ func nudge(worker: *Worker, round: s64)
 
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
-func pollUntilEnd(worker: const *Worker, same: *Worker)->s64
+func pollUntilEnd(worker: *const Worker, same: *Worker)->s64
 {
     var round = 0_s64
     while not worker.requestEnd
@@ -198,7 +198,7 @@ func prefixSums(values: [6] s64)->s64
 
 // A parameter whose address is taken is read through that address too.
 #[Swag.NoInline]
-func fieldSum(scale: const *Scale)->s64 => scale.factor + scale.bias
+func fieldSum(scale: *const Scale)->s64 => scale.factor + scale.bias
 
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
@@ -207,7 +207,7 @@ func sumThroughAddress(dst: [*] s64, scale: Scale)->s64
     var total = 0_s64
     for i in scale.limit
     {
-        dst[i] = fieldSum(&scale)
+        dst[i] = fieldSum(ref scale)
         total  += dst[i] + scale.factor
     }
 
@@ -229,18 +229,18 @@ func sumThroughAddress(dst: [*] s64, scale: Scale)->s64
     Swag.require(bodies[2].vx == 3.5 and bodies[2].vy == -7.25)
 
     var upper: [16] u8
-    let raised = upperInto(&upper[0], "swag, 2026!")
+    let raised = upperInto(ref upper[0], "swag, 2026!")
     Swag.require(raised == 4)
     Swag.require(upper[0] == 'S'_u8 and upper[3] == 'G'_u8 and upper[4] == ','_u8 and upper[10] == '!'_u8)
 
     let src: [4] s64 = [1, -2, 3, 40]
     var dst: [4] s64
-    let scaled       = scaleInto(&dst[0], &src[0], Scale{3, 5, 4})
+    let scaled       = scaleInto(ref dst[0], ref src[0], Scale{3, 5, 4})
     Swag.require(scaled == 166)
     Swag.require(dst[0] == 8 and dst[1] == -1 and dst[2] == 14 and dst[3] == 125)
 
     GCalls = 0
-    let around = scaleAround(&dst[0], &src[0], Scale{3, 5, 4})
+    let around = scaleAround(ref dst[0], ref src[0], Scale{3, 5, 4})
     Swag.require(around == 166 and GCalls == 16)
     Swag.require(dst[0] == 8 and dst[1] == -1 and dst[2] == 14 and dst[3] == 125)
 
@@ -251,12 +251,12 @@ func sumThroughAddress(dst: [*] s64, scale: Scale)->s64
 
     var forwarded: [4] u64
     GCalls = 0
-    let forwardedSum = sumForwarded(&forwarded[0], "abc")
+    let forwardedSum = sumForwarded(ref forwarded[0], "abc")
     Swag.require(forwardedSum == 303 and GCalls == 3)
     Swag.require(forwarded[0] == 97 and forwarded[2] == 99 and forwarded[3] == 0)
 
     var worker: Worker
-    let polled = pollUntilEnd(&worker, &worker)
+    let polled = pollUntilEnd(ref worker, ref worker)
     Swag.require(polled == 33 and worker.requestEnd)
 
     var values: [6] s64 = [1, 2, 3, 4, 5, 6]
@@ -264,7 +264,7 @@ func sumThroughAddress(dst: [*] s64, scale: Scale)->s64
     Swag.require(summed == 22)
     Swag.require(values[1] == 3 and values[5] == 21)
 
-    let addressed = sumThroughAddress(&dst[0], Scale{7, -2, 3})
+    let addressed = sumThroughAddress(ref dst[0], Scale{7, -2, 3})
     Swag.require(addressed == 36)
     Swag.require(dst[0] == 5 and dst[2] == 5 and dst[3] == 125)
 }

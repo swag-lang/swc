@@ -24,7 +24,7 @@ using Core, Gui, Viewers
 {
     let theme     = Package.OfficeTheme.defaults()
     let source    = "<styleSheet><fonts><font><b val='0'/><sz val='11'/></font><font><b/><sz val='20'/></font></fonts><fills><fill/><fill><patternFill patternType='solid'><fgColor rgb='FF102030'/></patternFill></fill></fills><borders><border/><border><bottom style='double'><color indexed='2'/></bottom></border></borders><cellStyleXfs><xf fontId='1' fillId='1' borderId='1'><alignment horizontal='right' vertical='top' wrapText='1' indent='2'/></xf></cellStyleXfs><cellXfs><xf xfId='0' fontId='0' fillId='0' borderId='0' applyFont='0' applyFill='0' applyBorder='0' applyAlignment='0'><alignment wrapText='0'/></xf><xf xfId='0' fontId='0' fillId='0' borderId='0'><alignment horizontal='left' wrapText='0' indent='0'/></xf></cellXfs></styleSheet>"
-    let styles    = expect Xlsx.CellStyles.parse(source, &theme)
+    let styles    = expect Xlsx.CellStyles.parse(source, ref theme)
     let inherited = styles.look(0)
     let direct    = styles.look(1)
     Swag.require(inherited.font.bold and inherited.font.size == 20 and inherited.fill == 0xFF102030)
@@ -43,7 +43,7 @@ using Core, Gui, Viewers
 {
     var theme = Package.OfficeTheme.defaults()
     theme.colors[4] = "216A56"
-    let colors = expect Xlsx.CellColors.parse("<styleSheet><colors><indexedColors><rgbColor rgb='FF123456'/></indexedColors></colors></styleSheet>", &theme)
+    let colors = expect Xlsx.CellColors.parse("<styleSheet><colors><indexedColors><rgbColor rgb='FF123456'/></indexedColors></colors></styleSheet>", ref theme)
     struct Case {source: string; color: u32}
     for test in [Case{"<color theme='0'/>", 0xFFFFFFFF}, Case{"<color theme='1'/>", 0xFF000000},
                  Case{"<color theme='4'/>", 0xFF216A56}, Case{"<color indexed='0'/>", 0xFF123456},
@@ -51,8 +51,8 @@ using Core, Gui, Viewers
     {
         var scan = Package.Scanner.create(test.source)
         var token: Package.Token
-        Swag.require(scan.next(&token))
-        let color = colors.color(&token)
+        Swag.require(scan.next(ref token))
+        let color = colors.color(ref token)
         Swag.require(color.valid and color.argb == test.color)
     }
 }
@@ -72,6 +72,6 @@ using Core, Gui, Viewers
 {
     let theme  = Package.OfficeTheme.defaults()
     let source = "<styleSheet><fonts><font><sz val='24'/></font><font><sz val='9'/></font></fonts><cellStyleXfs><xf fontId='0'/><xf fontId='1'/></cellStyleXfs><cellXfs><xf fontId='0'/></cellXfs><cellStyles><cellStyle name='Normal' builtinId='0' xfId='1'/></cellStyles></styleSheet>"
-    let styles = expect Xlsx.CellStyles.parse(source, &theme)
+    let styles = expect Xlsx.CellStyles.parse(source, ref theme)
     Swag.require(styles.look(0).font.size == 24 and styles.normalFont.size == 9)
 }

@@ -250,7 +250,7 @@ namespace Swag
 
     // Marks a declaration as deprecated: each use is reported, with 'msg' when one is given.
     #[AttrUsage(AttributeUsage.Function | AttributeUsage.Struct | AttributeUsage.Enum | AttributeUsage.EnumValue)]
-    attr Deprecated(msg: string? = null)
+    attr Deprecated(msg: maybe string = null)
 
     // Sets the packing of the struct: the largest alignment given to its fields, in bytes.
     #[AttrUsage(AttributeUsage.Struct)]
@@ -362,7 +362,7 @@ namespace Swag
     // dereference of the parameter, rather than the address of that value. Bit
     // 'i*8+j' of 'intoIndirect' means those borrows from parameter #j's pointee may
     // be retained in storage reachable from parameter #i. The destination remains
-    // direct. For example, copying 'source[]' into 'destination[]' can retain a
+    // direct. For example, copying 'deref source' into 'deref destination' can retain a
     // pointer field inside the source value without retaining the source's address.
     // These masks add facts; their zero defaults do not erase any direct-mask bits.
     // Bit 'i' of 'freesIndirect' means the call invalidates the pointer held in

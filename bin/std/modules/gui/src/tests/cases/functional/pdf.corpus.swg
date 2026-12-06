@@ -18,7 +18,7 @@ using Core, Pixel, Pdf
         for pageIndex in reader.pageCount()
         {
             var page  = expect reader.loadPage(pageIndex)
-            let index = TextIndex.build(&page)
+            let index = TextIndex.build(ref page)
             let text  = expect reader.loadPageText(pageIndex)
             Swag.require(text == index.text)
             if not text.isEmpty()
@@ -32,7 +32,7 @@ using Core, Pixel, Pdf
     var reader = expect Reader.open(guiTestDataPath("pdfbox-jpeg-rgb.pdf"))
     var rangeErrorOutcome: Swag.Error
     var overflow: #decltype(expect reader.loadPageText(reader.pageCount()))
-    catch { overflow = try reader.loadPageText(reader.pageCount()) } as rangeErrorOutcome
+    catch { overflow = try reader.loadPageText(reader.pageCount()) } into rangeErrorOutcome
     let rangeError = rangeErrorOutcome.value()
     Swag.require(rangeError != null and overflow.isEmpty())
 }

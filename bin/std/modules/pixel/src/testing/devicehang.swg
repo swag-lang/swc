@@ -41,10 +41,10 @@ func submitDeviceHang()
         let shader  = glCreateShader(kind)
         var pointer = source.buffer
         var length  = cast(GLint, source.count)
-        glShaderSource(shader, 1, &pointer, &length)
+        glShaderSource(shader, 1, ref pointer, ref length)
         glCompileShader(shader)
         var compiled: GLint
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled)
+        glGetShaderiv(shader, GL_COMPILE_STATUS, ref compiled)
         Swag.assert(compiled != 0, "the device-hang shader does not compile")
         return shader
     }
@@ -58,10 +58,10 @@ func submitDeviceHang()
     glUniform1i(glGetUniformLocation(program, ("count").buffer), 100_000_000)
 
     var texture, framebuffer: GLuint
-    glGenTextures(1, &texture)
+    glGenTextures(1, ref texture)
     glBindTexture(GL_TEXTURE_2D, texture)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1024, 1024, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
-    glGenFramebuffers(1, &framebuffer)
+    glGenFramebuffers(1, ref framebuffer)
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer)
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0)
     glViewport(0, 0, 1024, 1024)

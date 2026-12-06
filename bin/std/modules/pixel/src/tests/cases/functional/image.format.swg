@@ -197,8 +197,8 @@ const PackedFormats: [18] PixelFormat = [
         {
             var expected: [4] u8
             let logical = readLogicalPixelValue(pixels + i * 4, format, .Premultiplied)
-            writePixelValue(&expected[0], format, logical)
-            Swag.require(Memory.compare(converted + i * 4, &expected[0], 4) == 0)
+            writePixelValue(ref expected[0], format, logical)
+            Swag.require(Memory.compare(converted + i * 4, ref expected[0], 4) == 0)
         }
     }
 }
@@ -232,7 +232,7 @@ const PackedFormats: [18] PixelFormat = [
 {
     let encodable = Image.encodableFormats()
     Swag.require(encodable.count >= 12)
-    for &format in encodable
+    for ref format in encodable
     {
         Swag.require(format.name.count != 0)
         for ext in Tokenize.split(format.extensions, ';'_rune)
@@ -244,7 +244,7 @@ const PackedFormats: [18] PixelFormat = [
 
     let decodable = Image.decodableFormats()
     Swag.require(decodable.count >= 13)
-    for &format in decodable
+    for ref format in decodable
     {
         Swag.require(format.name.count != 0)
         for ext in Tokenize.split(format.extensions, ';'_rune)
@@ -266,12 +266,12 @@ const PackedFormats: [18] PixelFormat = [
     var img = Image.create(2, 2, .RGBA8)
     img.clear()
     var errEncodeOutcome: Swag.Error
-    discard catch img.encode("capture.unknown") as errEncodeOutcome
+    discard catch img.encode("capture.unknown") into errEncodeOutcome
     let errEncode = errEncodeOutcome.value()
     Swag.require(errEncode != null)
 
     var errDecodeOutcome: Swag.Error
-    discard catch Image.decode("capture.unknown", img.pixels.toSlice()) as errDecodeOutcome
+    discard catch Image.decode("capture.unknown", img.pixels.toSlice()) into errDecodeOutcome
     let errDecode = errDecodeOutcome.value()
     Swag.require(errDecode != null)
 }

@@ -13,7 +13,7 @@ using Swag
         {
             let header = cast(*AllocatorHeader, ((i + 1) * stride))
             let shard  = allocator.shardOf(header)
-            for j in AllocatorHeaderShardCount where shard == &allocator.shards[j]
+            for j in AllocatorHeaderShardCount where shard == ref allocator.shards[j]
             {
                 used[j] = true
             }

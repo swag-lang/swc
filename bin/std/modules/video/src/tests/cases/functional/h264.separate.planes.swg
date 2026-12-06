@@ -28,7 +28,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var picture: PlanarFrame
     for rank in [0_u64, 1, 2, 3, 0, 3, 1]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(reader.syncFrameAt(rank) == rank)
         Swag.require(picture.isValid() and picture.chromaShift == 0)
         Swag.require(picture.luma.count == SeparatePlane and
@@ -47,11 +47,11 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     let bytes  = expect File.readAllBytes(videoFixturePath(SeparateInput))
     var source = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var sliceCount = 0_u32
     var unit: AnnexBNal
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         expect source.seek(unit.payload)
         let nal = expect source.readByte()
@@ -69,7 +69,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var reader = expect Reader.openMemory("incomplete-planes.h264", bytes.toSlice()[until unit.start])
     var picture:  PlanarFrame
     var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(&picture, 0) as rejected
+    discard catch reader.decodeFramePlanesInto(ref picture, 0) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require(not picture.isValid())
 }
@@ -92,7 +92,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var picture: PlanarFrame
     for rank in [0_u64, 1, 3, 2, 1, 0, 3]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(reader.syncFrameAt(rank) == (rank == 0 ? 0_u64 : Count))
         Swag.require(picture.isValid() and picture.chromaShift == 0)
         let source = expected.storage() + rank * SeparateFrame
@@ -109,11 +109,11 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     let bytes  = expect File.readAllBytes(videoFixturePath(Input))
     var source = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var planeCount = 0_u32
     var unit: AnnexBNal
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         expect source.seek(unit.payload)
         let nal = expect source.readByte()
@@ -131,10 +131,10 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var reader = expect Reader.openMemory("incomplete-p-planes.h264", bytes.toSlice()[until unit.start])
     Swag.require(reader.frameCount() == 2)
     var firstPicture: PlanarFrame
-    expect reader.decodeFramePlanesInto(&firstPicture, 0)
+    expect reader.decodeFramePlanesInto(ref firstPicture, 0)
     var incompletePicture: PlanarFrame
     var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(&incompletePicture, 1) as rejected
+    discard catch reader.decodeFramePlanesInto(ref incompletePicture, 1) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require(not incompletePicture.isValid())
 }
@@ -156,7 +156,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var picture: PlanarFrame
     for rank in [0_u64, 1, 2, 3, 0, 3, 1]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(reader.syncFrameAt(rank) == (rank == 0 ? 0_u64 : Count))
         let source = expected.storage() + rank * SeparateFrame
         Swag.require(Memory.compare(picture.luma.storage(), source, SeparatePlane) == 0)
@@ -183,7 +183,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var picture: PlanarFrame
     for rank in [0_u64, 1, 3, 2, 1, 0, 3]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(reader.syncFrameAt(rank) == (rank == 0 ? 0_u64 : Count))
         let source = expected.storage() + rank * SeparateFrame
         Swag.require(Memory.compare(picture.luma.storage(), source, SeparatePlane) == 0)
@@ -199,11 +199,11 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     let bytes  = expect File.readAllBytes(videoFixturePath(Input))
     var source = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var sliceCount = 0_u32
     var unit: AnnexBNal
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         expect source.seek(unit.payload)
         let nal = expect source.readByte()
@@ -221,10 +221,10 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var reader = expect Reader.openMemory("incomplete-multislice-planes.h264", bytes.toSlice()[until unit.start])
     Swag.require(reader.frameCount() == 2)
     var firstPicture: PlanarFrame
-    expect reader.decodeFramePlanesInto(&firstPicture, 0)
+    expect reader.decodeFramePlanesInto(ref firstPicture, 0)
     var incompletePicture: PlanarFrame
     var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(&incompletePicture, 1) as rejected
+    discard catch reader.decodeFramePlanesInto(ref incompletePicture, 1) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require(not incompletePicture.isValid())
 }
@@ -247,7 +247,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var picture: PlanarFrame
     for rank in [0_u64, 1, 3, 2, 1, 0, 3]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
         Swag.require(reader.syncFrameAt(rank) == (rank == 0 ? 0_u64 : Count))
         let source = expected.storage() + rank * SeparateFrame
         Swag.require(Memory.compare(picture.luma.storage(), source, SeparatePlane) == 0)

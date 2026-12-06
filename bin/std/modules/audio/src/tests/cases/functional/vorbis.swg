@@ -3,10 +3,10 @@
 using Core, Core.Errors
 
 // Decodes a sound to interleaved PCM16 through the device-independent path.
-private func vorbisDecodeAll(sound: const *SoundFile)->Array!{s16} fail
+private func vorbisDecodeAll(sound: *const SoundFile)->Array!{s16} fail
 {
     var result: #returntype
-    try sound.decodePcm16(func|result = &result|(samples: const [..] s16)->bool
+    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
     {
         result.add(samples)
         return true
@@ -26,12 +26,12 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
 
-    let decoded = expect vorbisDecodeAll(&sound)
+    let decoded = expect vorbisDecodeAll(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
 
-    let wantedAt = cast(const [*] s16, wanted.storage())
+    let wantedAt = cast([*] const s16, wanted.storage())
     var energy   = 0.0_f64
     var worst    = 0.0_f64
     for index in decoded.count
@@ -107,13 +107,13 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     vorbisAssertCloseTo(Name, 48_000, 7)
 
     let reference = expect File.readAllBytes(audioGetTestDataPath("vorbis-6.1-continued-48000.pcm"))
-    let samples   = cast(const [*] s16, reference.storage())
+    let samples   = cast([*] const s16, reference.storage())
     const Ranges = [(128_u64, 289_u64), (1_171_u64, 773_u64), (15_929_u64, 74_u64)]
     for range in Ranges
     {
         let (first, frames) = range
         var offset = first * Channels
-        expect sound.decodePcm16(first, frames, func|samples, &offset|(part)
+        expect sound.decodePcm16(first, frames, func|samples, ref offset|(part)
         {
             for value in part
             {
@@ -178,15 +178,15 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     defer destroyEngine()
 
     var sound  = expect SoundFile.load(audioGetTestDataPath("vorbis-transient-44100.ogg").toString())
-    let wanted = expect vorbisDecodeAll(&sound)
-    let voice  = expect Voice.create(&sound)
+    let wanted = expect vorbisDecodeAll(ref sound)
+    let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
 
     const Target = 44_100_u64
     expect voice.seekSampleFrame(Target)
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.buffer != null and decoded.size >= 32 * 2 * #sizeof(s16))
-    let samples = cast(const [*] s16, decoded.buffer)
+    let samples = cast([*] const s16, decoded.buffer)
     for index in 32 * 2
     {
         Swag.require(samples[index] == wanted[Target * 2 + index])
@@ -204,7 +204,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     bytes.add("not an ogg stream, not even close")
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) as errOutcome
+    discard catch SoundFile.load(path.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require((err is Errors.InvalidFormatError))
 }
@@ -221,6 +221,6 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     const Packets: [1] SoundPacket = [SoundPacket{0, 1, 1}]
     var sound = expect SoundFile.openPacketStream(path.toString(), .Vorbis, template.sampleRateHz(), template.numChannels(), 1, Packets, template.decoderConfig.toSlice())
     var rejected: Swag.Error
-    discard catch vorbisDecodeAll(&sound) as rejected
+    discard catch vorbisDecodeAll(ref sound) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }

@@ -12,7 +12,7 @@
     for line in ["", "37 25 8:1 / relative rw - ext4 /dev/sda1 rw", "37 25 8:1 / /bad\\04 rw - ext4 /dev/sda1 rw", "37 25 8:1 / /bad\\000 rw - ext4 /dev/sda1 rw"]
     {
         var error: Swag.Error
-        discard catch Directory.mountPointNative(line) as error
+        discard catch Directory.mountPointNative(line) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -22,18 +22,18 @@
 {
     let mounts    = expect Directory.drives()
     var foundRoot = false
-    for &mount, index in mounts
+    for ref mount, index in mounts
     {
         Swag.require(mount.length > 0 and mount[0] == '/' and mount[mount.length - 1] == '/')
-        Swag.require(Directory.exists(mount[]))
-        if mount[] == "/"
+        Swag.require(Directory.exists(deref mount))
+        if deref mount == "/"
         {
             foundRoot = true
         }
 
         for previous in 0_u64 until index
         {
-            Swag.require(mounts[previous] != mount[])
+            Swag.require(mounts[previous] != deref mount)
         }
     }
 
@@ -91,12 +91,12 @@
     for path in ["", file.toString(), notDirectory.toString()]
     {
         var outcome: Swag.Error
-        discard catch Directory.freeSpace(path) as outcome
+        discard catch Directory.freeSpace(path) into outcome
         Swag.require(not outcome.isEmpty())
     }
 
     let missing = Path.combine(root, Format.toString("missing-space-query-%", Guid64.random()))
     var missingOutcome: Swag.Error
-    discard catch Directory.freeSpace(missing) as missingOutcome
+    discard catch Directory.freeSpace(missing) into missingOutcome
     Swag.require(not missingOutcome.isEmpty())
 }

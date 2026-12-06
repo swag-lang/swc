@@ -19,7 +19,7 @@ defer face.destroy()
 try face.setPixelSize(0, 32)
 try face.loadChar('A', .Render)
 
-let bitmap = &face.glyph.bitmap
+let bitmap = ref face.glyph.bitmap
 // bitmap.buffer remains valid until this face loads or renders another glyph.
 ```
 

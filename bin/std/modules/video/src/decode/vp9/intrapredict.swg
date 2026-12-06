@@ -3,7 +3,7 @@
 
 using Core
 
-func predictIntraDc8(dst: [*] u8, stride: u64, width, height: u32, above, left: const [..] u8)
+func predictIntraDc8(dst: [*] u8, stride: u64, width, height: u32, above, left: [..] const u8)
 {
     Swag.assert((not above.count or above.count == width) and (not left.count or left.count == height))
     let count = cast(u32, above.count + left.count)

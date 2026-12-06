@@ -22,10 +22,10 @@ using Core, Pixel
     }
 
     source += "</code></pre></body></html>"
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let view = HtmlView.createFile(&host.root, fileName)
+    let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(640, 480)
     view.applyLayout()
     Swag.require(view.virtualSource)
@@ -108,11 +108,11 @@ using Core, Pixel
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("html_svg_size_%.svg", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     let source = "<svg width='120' height='60' viewBox='0 0 480 240'><rect width='480' height='240' fill='#285078'/></svg>"
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source))
     var host: Testing.HeadlessHost
     host.setup(640, 480)
     let html = Format.toString("<style>body { margin: 0 }</style><img id='natural' src='%'><img id='sized' src='%' width='240'>", fileName, fileName)
-    let view = HtmlView.createText(&host.root, html.toString())
+    let view = HtmlView.createText(ref host.root, html.toString())
     view.resize(640, 480)
     view.applyLayout()
     view.rebuild()
@@ -156,13 +156,13 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 180)
     let html = Format.toString("<style>body { margin: 0 }</style><img src='%'>", fileName)
-    let view = HtmlView.createText(&host.root, html)
+    let view = HtmlView.createText(ref host.root, html)
     view.resize(320, 180)
     view.applyLayout()
     view.rebuild()
 
     let first = host.render(view)
-    let entry = &view.images.entries[0]
+    let entry = ref view.images.entries[0]
     Swag.require(first.pixelColor(120, 80).argb == 0xFF285078)
     Swag.require(entry.tiles.count() == 1 and not entry.image.isValid())
     let bounds  = Math.Rectangle{0, 0, 260, 512}
@@ -186,7 +186,7 @@ using Core, Pixel
     var cache: HtmlImageCache
     let texture = cache.texture(host.app.renderer, fileName.toString(), 16384, 16384)
     Swag.require(texture != null)
-    let image = &cache.entries[0].image
+    let image = ref cache.entries[0].image
     Swag.require(image.width > 2048 and image.width == image.height)
     Swag.require(cast(u64, image.width) * cast(u64, image.height) <= 8 * 1024 * 1024)
     Swag.require(image.pixelColor(image.width / 2, image.height / 2).argb == 0xFF285078)
@@ -213,7 +213,7 @@ using Core, Pixel
 }
 
 // Returns the first element of a document carrying a tag, so a test can name what it inspects.
-func findTag(document: const *HtmlDocument, tag: HtmlTag)->u32
+func findTag(document: *const HtmlDocument, tag: HtmlTag)->u32
 {
     for index in document.nodes.count where document.constNode(cast(u32, index)).tag == tag
     {
@@ -224,7 +224,7 @@ func findTag(document: const *HtmlDocument, tag: HtmlTag)->u32
 }
 
 // Returns the first element carrying a class used to name fixture structure.
-func findClass(document: const *HtmlDocument, name: string)->u32
+func findClass(document: *const HtmlDocument, name: string)->u32
 {
     for index in document.nodes.count where document.hasClass(cast(u32, index), name)
     {
@@ -255,7 +255,7 @@ func findItemPos(view: *HtmlView, box: u32, text: string)->{ x: f32, y: f32, fou
 }
 
 // Returns the nth element carrying a tag, so a test can address repeated fixture structure.
-func findNthTag(document: const *HtmlDocument, tag: HtmlTag, wanted: u32)->u32
+func findNthTag(document: *const HtmlDocument, tag: HtmlTag, wanted: u32)->u32
 {
     var seen = 0_u32
     for index in document.nodes.count where document.constNode(cast(u32, index)).tag == tag
@@ -279,13 +279,13 @@ struct LoadedDocument
 }
 
 // Writes `bytes` to a temporary file, loads it whole through a view, and returns what it read.
-func loadTemporaryDocument(host: *Testing.HeadlessHost, bytes: const [..] u8, tag: string)->LoadedDocument
+func loadTemporaryDocument(host: *Testing.HeadlessHost, bytes: [..] const u8, tag: string)->LoadedDocument
 {
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("gui_html_charset_%_%.html", tag, Guid64.random()).toString())
     discard expect File.writeAllBytes(fileName, bytes)
     defer discard catch File.delete(fileName)
 
-    let view = HtmlView.createFile(&host.root, fileName)
+    let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(640, 480)
     view.applyLayout()
 
@@ -341,7 +341,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 {
     let document = parseDocument("<html><body><p>First<p>Second<ul><li>a<li>b</ul><div class=\"x y\" id=\"z\">t</div></body></html>")
 
-    let body = findTag(&document, .Body)
+    let body = findTag(ref document, .Body)
     Swag.require(body != HtmlNoNode)
 
     var paragraphs = 0_u32
@@ -362,10 +362,10 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     // An unclosed paragraph ends where the next one begins instead of nesting inside it.
     Swag.require(paragraphs == 2 and items == 2)
-    let first = findTag(&document, .P)
+    let first = findTag(ref document, .P)
     Swag.require(document.constNode(first).parent == body)
 
-    let division = findTag(&document, .Div)
+    let division = findTag(ref document, .Div)
     Swag.require(document.hasClass(division, "x") and document.hasClass(division, "y"))
     Swag.require(not document.hasClass(division, "z"))
     Swag.require(document.id(division) == "z")
@@ -376,7 +376,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 #test
 {
     let document = parseDocument("<div id='x'/>inside</div>")
-    let division = findTag(&document, .Div)
+    let division = findTag(ref document, .Div)
     Swag.require(document.textContent(division).toString() == "inside")
 }
 
@@ -395,21 +395,21 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 #test
 {
     let document = parseDocument("<style>p { color: red }</style><script>if (a<b) {}</script><p>after</p>")
-    Swag.require(findTag(&document, .P) != HtmlNoNode)
+    Swag.require(findTag(ref document, .P) != HtmlNoNode)
 
-    let style = findTag(&document, .Style)
+    let style = findTag(ref document, .Style)
     Swag.require(style != HtmlNoNode)
     Swag.require(Utf8.contains(document.textOf(document.childAt(style, 0)), "color: red"))
 
     // A script body is text, so its `<` never opened an element.
-    Swag.require(findTag(&document, .B) == HtmlNoNode)
+    Swag.require(findTag(ref document, .B) == HtmlNoNode)
 }
 
 // A raw-text end tag must match the complete element name, not a prefix of it.
 #test
 {
     let document = parseDocument("<textarea>visible</textareax>still-visible</textarea>")
-    let textarea = findTag(&document, .TextArea)
+    let textarea = findTag(ref document, .TextArea)
     Swag.require(document.textContent(textarea).toString() == "visible</textareax>still-visible")
 }
 
@@ -421,7 +421,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     var streamed = HtmlDocument.create()
     var parser: HtmlParser
-    parser.start(&streamed)
+    parser.start(ref streamed)
 
     var offset = 0_u64
     while offset < source.length
@@ -453,19 +453,19 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(800, 600)
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(800, 600)
     view.applyLayout()
     view.rebuild()
 
-    let paragraph = findTag(&view.document, .P)
+    let paragraph = findTag(ref view.document, .P)
     let style     = view.layout.styleOfNode(paragraph)
 
     // The important declaration wins over the identifier, and the custom property is expanded.
     Swag.require(style.color == Color.fromArgb(0xFF0000FF))
     Swag.require(style.fontSize == 20)
 
-    let emphasis = findTag(&view.document, .Em)
+    let emphasis = findTag(ref view.document, .Em)
     Swag.require(not view.layout.styleOfNode(emphasis).italic)
 }
 
@@ -480,7 +480,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += ":is(.accepted, .also) {font-size:23px}</style>"
     source += "<section><nav id='nav'><a id='link'>link</a></nav></section>"
     source += "<p id='accepted' class='accepted'>accepted</p>"
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 200)
     view.rebuild()
 
@@ -497,15 +497,15 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var pool: HtmlValuePool
     let context = HtmlLengthContext{fontSize: 20, rootFontSize: 16, viewportWidth: 1000, viewportHeight: 500, basis: 400, hasBasis: true}
 
-    Swag.require(htmlParseLength(&pool, "12px", context).length.resolve(&pool, context) == 12)
-    Swag.require(htmlParseLength(&pool, "2em", context).length.resolve(&pool, context) == 40)
-    Swag.require(htmlParseLength(&pool, "2rem", context).length.resolve(&pool, context) == 32)
-    Swag.require(htmlParseLength(&pool, "50%", context).length.resolve(&pool, context) == 200)
-    Swag.require(htmlParseLength(&pool, "10vw", context).length.resolve(&pool, context) == 100)
-    Swag.require(htmlParseLength(&pool, "calc(100% - 44px)", context).length.resolve(&pool, context) == 356)
-    Swag.require(htmlParseLength(&pool, "min(1560px, calc(100% - 44px))", context).length.resolve(&pool, context) == 356)
-    Swag.require(htmlParseLength(&pool, "clamp(10px, 50%, 80px)", context).length.resolve(&pool, context) == 80)
-    Swag.require(htmlParseLength(&pool, "auto", context).length.isAuto())
+    Swag.require(htmlParseLength(ref pool, "12px", context).length.resolve(ref pool, context) == 12)
+    Swag.require(htmlParseLength(ref pool, "2em", context).length.resolve(ref pool, context) == 40)
+    Swag.require(htmlParseLength(ref pool, "2rem", context).length.resolve(ref pool, context) == 32)
+    Swag.require(htmlParseLength(ref pool, "50%", context).length.resolve(ref pool, context) == 200)
+    Swag.require(htmlParseLength(ref pool, "10vw", context).length.resolve(ref pool, context) == 100)
+    Swag.require(htmlParseLength(ref pool, "calc(100% - 44px)", context).length.resolve(ref pool, context) == 356)
+    Swag.require(htmlParseLength(ref pool, "min(1560px, calc(100% - 44px))", context).length.resolve(ref pool, context) == 356)
+    Swag.require(htmlParseLength(ref pool, "clamp(10px, 50%, 80px)", context).length.resolve(ref pool, context) == 80)
+    Swag.require(htmlParseLength(ref pool, "auto", context).length.isAuto())
 }
 
 // Polygonal clip paths remain paintable decorations rather than being treated as unsupported
@@ -515,12 +515,12 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(120, 80)
 
-    let view = HtmlView.createText(&host.root, "<style>.cut{width:80px;height:50px;background:#f00;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}</style><div class='cut'></div>")
+    let view = HtmlView.createText(ref host.root, "<style>.cut{width:80px;height:50px;background:#f00;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}</style><div class='cut'></div>")
     view.resize(120, 80)
     view.applyLayout()
     view.rebuild()
 
-    let node  = findClass(&view.document, "cut")
+    let node  = findClass(ref view.document, "cut")
     let style = view.layout.constStyle(view.layout.constBox(view.boxOfNode(node)).style)
     Swag.require(style.clipPath != HtmlNoNode)
     Swag.require(not style.masked)
@@ -565,7 +565,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(610, 600)
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(610, 600)
     view.applyLayout()
     view.rebuild()
@@ -596,7 +596,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(520, 400)
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(520, 400)
     view.applyLayout()
     view.rebuild()
@@ -623,7 +623,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     source += "</p><p id=\"q\">one<br>two</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 400)
     view.applyLayout()
     view.rebuild()
@@ -652,7 +652,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(400, 160)
 
-    let view = HtmlView.createText(&host.root, "<style>body{margin:0}#code{white-space:pre}</style><div id='code'><span>first\nsecond\n</span></div>")
+    let view = HtmlView.createText(ref host.root, "<style>body{margin:0}#code{white-space:pre}</style><div id='code'><span>first\nsecond\n</span></div>")
     view.resize(400, 160)
     view.applyLayout()
     view.rebuild()
@@ -670,7 +670,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var source: String = "<style>body { max-width: 840px } pre { background: #101010 }</style>"
     source += "<body><main><article><pre id=\"code\">one line of preformatted text</pre></article></main></body>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(960, 400)
     view.applyLayout()
     view.rebuild()
@@ -692,7 +692,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     var authored: String = "<style>body { margin: 0 } #wide { width: min(1000px, calc(100% - 40px)); margin: 0 auto }</style>"
     authored += "<div id=\"wide\">authored layout</div>"
-    let styled = HtmlView.createText(&host.root, authored.toString())
+    let styled = HtmlView.createText(ref host.root, authored.toString())
     styled.setDocumentStyle(style)
     styled.resize(1200, 400)
     styled.applyLayout()
@@ -702,7 +702,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(wide.rect.width == 1000)
     Swag.require(wide.rect.x == 100)
 
-    let plain = HtmlView.createText(&host.root, "<div id=\"text\">no stylesheet at all</div>")
+    let plain = HtmlView.createText(ref host.root, "<div id=\"text\">no stylesheet at all</div>")
     plain.setDocumentStyle(style)
     plain.resize(1200, 400)
     plain.applyLayout()
@@ -722,7 +722,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<p id=\"glued\"><code>wwwwwwwwwwww</code>.</p>"
     source += "<p id=\"moved\">aa <code>wwwwwwww</code>.</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -748,7 +748,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<div id=\"floated\" class=\"b fl\"><a>Get Started now</a></div>"
     source += "<div id=\"abs\" class=\"b abs\"><a>Get Started now</a></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(800, 300)
     view.applyLayout()
     view.rebuild()
@@ -771,7 +771,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<div id=\"a\" class=\"b t\">a</div><div id=\"n\" class=\"n t\">n</div><div id=\"c\" class=\"c t\">c</div>"
     source += "<div id=\"x\" class=\"x t\">x</div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 200)
     view.applyLayout()
     view.rebuild()
@@ -798,7 +798,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<div id=\"p\" class=\"p\"><a href=\"x.html\">link</a></div>"
     source += "<div id=\"q\" class=\"q\"><span><b>unset</b><i>both</i></span></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 200)
     view.applyLayout()
     view.rebuild()
@@ -828,7 +828,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<p id=\"a\">one two <code>alpha beta gamma</code></p>"
     source += "<p id=\"b\"><code>alpha beta gamma delta epsilon</code></p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -853,7 +853,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } #s { width: 10ch } #m { width: 10ch; font-family: monospace }</style>"
     source += "<p id=\"s\">a</p><p id=\"m\">a</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(800, 200)
     view.applyLayout()
     view.rebuild()
@@ -874,7 +874,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "-webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect x='0' y='0' width='5' height='10' fill='%23fff'/%3E%3C/svg%3E\") center/contain no-repeat }</style>"
     source += "<div id=\"m\"></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(120, 80)
     view.applyLayout()
     view.rebuild()
@@ -893,7 +893,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } .b { display: inline-block; width: 50px; height: 20px; margin: 10px 8px }</style>"
     source += "<p id=\"row\"><span id=\"a\" class=\"b\"></span><span id=\"b\" class=\"b\"></span></p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 200)
     view.applyLayout()
     view.rebuild()
@@ -918,7 +918,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<table><tr><td id=\"a\">short</td><td id=\"b\">a considerably longer cell of text</td></tr>"
     source += "<tr><td>x</td><td>y</td></tr></table>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 400)
     view.applyLayout()
     view.rebuild()
@@ -939,7 +939,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<table><tr><td id=\"span\" colspan=\"2\">A wide heading across two columns</td><td>last</td></tr>"
     source += "<tr><td id=\"first\">short</td><td id=\"second\">a considerably longer cell</td><td id=\"third\">last</td></tr></table>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 300)
     view.applyLayout()
     view.rebuild()
@@ -963,7 +963,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<table><tr id=\"topRow\"><td id=\"span\" rowspan=\"2\">A tall merged cell</td><td id=\"top\">Top</td></tr>"
     source += "<tr id=\"bottomRow\"><td id=\"bottom\"><div style=\"height:80px\"></div>Bottom</td></tr></table>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(360, 300)
     view.applyLayout()
     view.rebuild()
@@ -993,7 +993,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     source += "</tr></table>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 200)
     view.applyLayout()
     view.rebuild()
@@ -1013,7 +1013,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var source: String = "<style>body { margin: 0 } td { padding: 4px } #bottom { vertical-align: bottom }</style>"
     source += "<table><tr><td><div style=\"height:80px\"></div></td><td id=\"bottom\">Bottom</td></tr></table>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(300, 140)
     view.applyLayout()
     view.rebuild()
@@ -1039,7 +1039,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "<div style=\"height: 40px\"></div>"
     source += "<aside id=\"rail\"><div class=\"page\" id=\"first\"></div><div class=\"page\" id=\"second\"></div></aside>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(240, 180)
     view.applyLayout()
     view.rebuild()
@@ -1075,7 +1075,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     host.setup(120, 80)
 
     let source = "<style>body{margin:0;background:#fff}p{margin:0}img{width:80px;height:160px;background:#f00}</style><p id='short'><img id='picture' src='missing.png'></p>"
-    let view   = HtmlView.createText(&host.root, source)
+    let view   = HtmlView.createText(ref host.root, source)
     view.resize(120, 80)
     view.applyLayout()
     view.rebuild()
@@ -1097,7 +1097,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     host.setup(240, 180)
 
     let source = "<style>body{margin:0}#rail{width:100px;height:100px;overflow-y:auto}.page{height:100px}</style><aside id='rail'><div class='page'></div><div class='page'></div><div class='page'></div></aside>"
-    let view   = HtmlView.createText(&host.root, source)
+    let view   = HtmlView.createText(ref host.root, source)
     view.resize(240, 180)
     view.applyLayout()
     view.rebuild()
@@ -1140,7 +1140,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += ".page { height: 140px }"
     source += "</style><div style=\"height:40px\"></div><aside id=\"rail\"><div class=\"page\"></div><div class=\"page\"></div></aside>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(240, 180)
     view.applyLayout()
     view.rebuild()
@@ -1167,7 +1167,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     source += "main { height: 400px; background: #0000ff }"
     source += "</style><header></header><main></main>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(240, 180)
     view.applyLayout()
     view.rebuild()
@@ -1196,7 +1196,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     let allocator = Swag.defaultAllocator()
     let before    = allocator.stats()
-    let view      = HtmlView.createText(&host.root, source.toString())
+    let view      = HtmlView.createText(ref host.root, source.toString())
     view.resize(640, 360)
     view.applyLayout()
     view.rebuild()
@@ -1222,7 +1222,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(220, 240)
 
-    let view = HtmlView.createText(&host.root, "<p>alpha beta gamma delta epsilon zeta</p>")
+    let view = HtmlView.createText(ref host.root, "<p>alpha beta gamma delta epsilon zeta</p>")
     view.resize(220, 240)
     view.applyLayout()
     view.rebuild()
@@ -1240,7 +1240,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(320, 180)
 
-    let view = HtmlView.createText(&host.root, "<style>p { color: red }</style><p>red</p>")
+    let view = HtmlView.createText(ref host.root, "<style>p { color: red }</style><p>red</p>")
     view.resize(320, 180)
     view.applyLayout()
     view.rebuild()
@@ -1248,7 +1248,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(view.searchMatchCount("red") == 1)
     Swag.require(view.findTextOccurrence("red", 0))
     var bounds: Math.Rectangle
-    Swag.require(view.searchMatchRect(&bounds) and bounds.width > 0)
+    Swag.require(view.searchMatchRect(ref bounds) and bounds.width > 0)
 }
 
 // A source-backed reveal marks the requested occurrence, not the first equal word in its node.
@@ -1259,7 +1259,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     const Source = "<p>same same same</p>"
     let second = Utf8.indexOf(Source, "same", Utf8.indexOf(Source, "same") + 1)
-    let view   = HtmlView.createText(&host.root, Source)
+    let view   = HtmlView.createText(ref host.root, Source)
     view.resize(320, 180)
     view.applyLayout()
     view.rebuild()
@@ -1268,9 +1268,9 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(revealed)
     Swag.require(view.searchNode != HtmlNoNode and view.searchStart == 5 and view.searchEnd == 9)
     var bounds: Math.Rectangle
-    Swag.require(view.searchMatchRect(&bounds) and not bounds.isEmpty())
+    Swag.require(view.searchMatchRect(ref bounds) and not bounds.isEmpty())
     view.clearSearch()
-    Swag.require(not view.searchMatchRect(&bounds))
+    Swag.require(not view.searchMatchRect(ref bounds))
 }
 
 // What a scroll position shows does not depend on how the reader got there.
@@ -1296,7 +1296,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(720, 480)
 
-    let view = HtmlView.createFile(&host.root, fileName)
+    let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
 
@@ -1345,7 +1345,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     source += "</main>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(640, 240)
     view.applyLayout()
     view.rebuild()
@@ -1355,21 +1355,21 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(view.scroll.scrollableClientRect().height > view.scroll.paddedClientRect().height)
 
     var end = KeyEvent{kind: .Pressed, key: .End}
-    Swag.require(scrollDocumentWithKey(view.scroll, &end))
+    Swag.require(scrollDocumentWithKey(view.scroll, ref end))
     let bottom = view.scroll.scrollPosition().y
     Swag.require(bottom > 0)
 
     var pageUp = KeyEvent{kind: .Pressed, key: .PageUp}
-    Swag.require(scrollDocumentWithKey(view.scroll, &pageUp))
+    Swag.require(scrollDocumentWithKey(view.scroll, ref pageUp))
     Swag.require(view.scroll.scrollPosition().y < bottom)
 
     var home = KeyEvent{kind: .Pressed, key: .Home}
-    Swag.require(scrollDocumentWithKey(view.scroll, &home))
+    Swag.require(scrollDocumentWithKey(view.scroll, ref home))
     Swag.require(view.scroll.scrollPosition().y == 0)
 
     // A pointer gesture on prose restores the document after another control temporarily owned
     // the keyboard, so later navigation keys cannot disappear into stale focus.
-    host.focus(&host.root)
+    host.focus(ref host.root)
     Swag.require(not view.hasFocus())
     host.click({20, 20})
     Swag.require(view.hasFocus())
@@ -1406,7 +1406,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     func renderBox(host: *Testing.HeadlessHost, style: string)->Image
     {
         let source = Format.toString("<style>body { margin: 0; background: #ffffff } div { width: 100px; height: 60px; % }</style><div></div>", style)
-        let view   = HtmlView.createText(&host.root, source.toString())
+        let view   = HtmlView.createText(ref host.root, source.toString())
         defer view.destroyNow()
         view.resize(200, 120)
         view.applyLayout()
@@ -1415,14 +1415,14 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     }
 
     // Only the top-right corner is cut away.
-    let corner = renderBox(&host, "background: #ff0000; border-radius: 0 24px 0 0")
+    let corner = renderBox(ref host, "background: #ff0000; border-radius: 0 24px 0 0")
     Swag.require(corner.pixelColor(2, 2).argb == 0xFFFF0000)
     Swag.require(corner.pixelColor(97, 2).argb == 0xFFFFFFFF)
     Swag.require(corner.pixelColor(2, 57).argb == 0xFFFF0000)
     Swag.require(corner.pixelColor(97, 57).argb == 0xFFFF0000)
 
     // Different border colors remain visible on their respective sides.
-    let sides = renderBox(&host, """background: #ffffff; border-radius: 10px;
+    let sides = renderBox(ref host, """background: #ffffff; border-radius: 10px;
                                     border-top: 6px solid #ff0000; border-right: 6px solid #00ff00;
                                     border-bottom: 6px solid #0000ff; border-left: 6px solid #ffff00""")
     Swag.require(sides.pixelColor(50, 2).argb == 0xFFFF0000)
@@ -1432,16 +1432,16 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     // Every side is painted inside its own band; antialiasing decides the exact edge, so the
     // band is scanned rather than one pixel of it pinned.
-    var image = renderBox(&host, "background: #ffffff; border: 6px solid #0000ff; border-radius: 12px")
-    Swag.require(columnHasColor(&image, 56, 0, 6, 0xFF0000FF))
-    Swag.require(rowHasColor(&image, 36, 0, 6, 0xFF0000FF))
-    Swag.require(rowHasColor(&image, 36, 106, 112, 0xFF0000FF))
-    Swag.require(columnHasColor(&image, 56, 66, 72, 0xFF0000FF))
+    var image = renderBox(ref host, "background: #ffffff; border: 6px solid #0000ff; border-radius: 12px")
+    Swag.require(columnHasColor(ref image, 56, 0, 6, 0xFF0000FF))
+    Swag.require(rowHasColor(ref image, 36, 0, 6, 0xFF0000FF))
+    Swag.require(rowHasColor(ref image, 36, 106, 112, 0xFF0000FF))
+    Swag.require(columnHasColor(ref image, 56, 66, 72, 0xFF0000FF))
 
     // A border is drawn inside the box it frames: nothing of it reaches the row or the column
     // just outside the element, and the rounded corner stays cut away.
-    Swag.require(not rowHasColor(&image, 36, 112, 130, 0xFF0000FF))
-    Swag.require(not columnHasColor(&image, 56, 72, 90, 0xFF0000FF))
+    Swag.require(not rowHasColor(ref image, 36, 112, 130, 0xFF0000FF))
+    Swag.require(not columnHasColor(ref image, 56, 72, 90, 0xFF0000FF))
     Swag.require(image.pixelColor(1, 1).argb == 0xFFFFFFFF)
 }
 
@@ -1462,7 +1462,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "<div class=\"app\" id=\"app\"><div class=\"half\" id=\"half\"></div></div>"
     source += "<div class=\"loose\" id=\"loose\"><div class=\"inside\" id=\"inside\"><div class=\"line\"></div></div></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -1495,7 +1495,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "<div class=\"card\" id=\"card\"><div class=\"inner\"><span>text</span>"
     source += "<div class=\"badge\" id=\"badge\"></div><div class=\"filler\" id=\"filler\"></div></div></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -1534,7 +1534,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "</style>"
     source += "<div class=\"page\" id=\"page\"><div class=\"line\"></div><div class=\"note\" id=\"note\"></div></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -1564,7 +1564,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "<div class=\"grid\" id=\"grid\"><div class=\"cell\"></div><div class=\"cell\"></div>"
     source += "<div class=\"pin\" id=\"gridpin\"></div></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -1601,7 +1601,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "<div class=\"card\" id=\"card\"><p id=\"para\">Some words around "
     source += "<span class=\"tag\" id=\"tag\"></span> a positioned span.</p></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -1629,7 +1629,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "</style>"
     source += "<div class=\"spacer\"></div><div class=\"wrap\" id=\"wrap\"><div class=\"corner\" id=\"corner\"></div></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -1655,7 +1655,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "h2::before { content: ''; position: absolute; top: 0; left: 0; width: 32px; height: 4px; background: color-mix(in srgb, #ff0000 50%, #ffffff) }"
     source += "</style><h2 id='section'>Section</h2>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(160, 80)
     view.applyLayout()
     view.rebuild()
@@ -1698,7 +1698,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
         let source   = expect File.readAllText(guiFixturePath(name))
         let document = parseDocument(source.toString())
         Swag.require(document.nodes.count > 4)
-        Swag.require(findTag(&document, .Body) != HtmlNoNode)
+        Swag.require(findTag(ref document, .Body) != HtmlNoNode)
     }
 }
 
@@ -1708,13 +1708,13 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(960, 540)
 
-    let view = HtmlView.createFile(&host.root, guiFixturePath("html.flex-grid.html"))
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.flex-grid.html"))
     view.resize(960, 540)
     view.applyLayout()
     view.rebuild()
 
     let header = view.layout.constBox(view.boxOfNode(view.elementById("flex-header")))
-    let brand  = view.layout.constBox(view.boxOfNode(findClass(&view.document, "brand")))
+    let brand  = view.layout.constBox(view.boxOfNode(findClass(ref view.document, "brand")))
     let links  = view.layout.constBox(view.boxOfNode(view.elementById("header-links")))
     let github = view.layout.constBox(view.boxOfNode(view.elementById("github-link")))
     Swag.require(header.rect.height == 66)
@@ -1730,7 +1730,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(720, 360)
 
-    let view = HtmlView.createFile(&host.root, guiFixturePath("html.frames.html"))
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.frames.html"))
     view.resize(720, 360)
     view.applyLayout()
     view.rebuild()
@@ -1763,7 +1763,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(720, 360)
 
-    let view = HtmlView.createFile(&host.root, guiFixturePath("html.frames.html"))
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.frames.html"))
     view.resize(720, 360)
     view.applyLayout()
     view.rebuild()
@@ -1784,7 +1784,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(720, 360)
 
-    let view = HtmlView.createFile(&host.root, guiFixturePath("html.frames.html"))
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.frames.html"))
     view.resize(720, 360)
     view.applyLayout()
     view.rebuild()
@@ -1812,13 +1812,13 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     let path = guiFixturePath("std.pixel.html")
     Swag.require((expect File.info(path)).size > 1024 * 1024)
-    let view = HtmlView.createFile(&host.root, path)
+    let view = HtmlView.createFile(ref host.root, path)
     view.resize(960, 540)
     view.applyLayout()
     view.rebuild()
     Swag.require(view.isLoading())
 
-    let railNode = findClass(&view.document, "left")
+    let railNode = findClass(ref view.document, "left")
     Swag.require(railNode != HtmlNoNode)
     var rail = view.boxOfNode(railNode)
     Swag.require(rail != HtmlNoNode and view.layout.constBox(rail).scrollable)
@@ -1829,21 +1829,21 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     view.streamStep()
     Swag.require(view.isLoading())
-    rail = view.boxOfNode(findClass(&view.document, "left"))
+    rail = view.boxOfNode(findClass(ref view.document, "left"))
     Swag.require(rail != HtmlNoNode and view.layout.constBox(rail).scrollTop == 180)
     Swag.require(view.elementById("api-reference") == HtmlNoNode)
 
     view.streamStep()
     Swag.require(view.isLoading())
-    rail = view.boxOfNode(findClass(&view.document, "left"))
+    rail = view.boxOfNode(findClass(ref view.document, "left"))
     Swag.require(rail != HtmlNoNode and view.layout.constBox(rail).scrollTop == 180)
     Swag.require(view.elementById("api-reference") != HtmlNoNode)
 
     let target = view.layout.constBox(view.boxOfNode(view.elementById("api-reference")))
     Swag.require(Math.abs(target.rect.y - view.scroll.scrollPosition().y - 82) <= 1)
 
-    let headerNode = findClass(&view.document, "site-header")
-    let linksNode  = findClass(&view.document, "site-links")
+    let headerNode = findClass(ref view.document, "site-header")
+    let linksNode  = findClass(ref view.document, "site-links")
     let header     = view.layout.constBox(view.boxOfNode(headerNode))
     let links      = view.layout.constBox(view.boxOfNode(linksNode))
     Swag.require(header.rect.height <= 68)
@@ -1864,7 +1864,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     host.setup(640, 360)
 
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("missing_gui_html_%.html", Guid64.random()).toString())
-    let view = HtmlView.createFile(&host.root, path)
+    let view = HtmlView.createFile(ref host.root, path)
     Swag.require(not view.failureReason.isEmpty())
     Swag.require(not view.isLoading())
 }
@@ -1873,7 +1873,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<p><a href=\"#x\" title=\"a > b\" data-note='1 > 0'>link</a> tail</p><p>second</p>")
-    let anchor   = findTag(&document, .A)
+    let anchor   = findTag(ref document, .A)
     Swag.require(anchor != HtmlNoNode)
     Swag.require(document.attribute(anchor, "title") == "a > b")
     Swag.require(document.attribute(anchor, "data-note") == "1 > 0")
@@ -1889,7 +1889,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     // A stray quote outside any value still lets the tag end at its `>`.
     let strays = parseDocument("<p foo\"bar>text</p>")
-    let para   = findTag(&strays, .P)
+    let para   = findTag(ref strays, .P)
     Swag.require(para != HtmlNoNode)
     Swag.require(strays.textContent(para).toString() == "text")
 }
@@ -1899,13 +1899,13 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<pre>\nkeep</pre><pre>\n\ntwo</pre><textarea>\nvalue</textarea>")
-    Swag.require(document.textContent(findNthTag(&document, .Pre, 1)).toString() == "keep")
-    Swag.require(document.textContent(findNthTag(&document, .Pre, 2)).toString() == "\ntwo")
-    Swag.require(document.textContent(findTag(&document, .TextArea)).toString() == "value")
+    Swag.require(document.textContent(findNthTag(ref document, .Pre, 1)).toString() == "keep")
+    Swag.require(document.textContent(findNthTag(ref document, .Pre, 2)).toString() == "\ntwo")
+    Swag.require(document.textContent(findTag(ref document, .TextArea)).toString() == "value")
 
     // A tag between the two keeps the newline: the rule only ever applies to the very next token.
     let nested = parseDocument("<pre><code>\nkept</code></pre>")
-    Swag.require(nested.textContent(findTag(&nested, .Code)).toString() == "\nkept")
+    Swag.require(nested.textContent(findTag(ref nested, .Code)).toString() == "\nkept")
 }
 
 // Both fixes hold when the source arrives in chunks that cut a quoted value and a dropped
@@ -1916,7 +1916,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     var streamed = HtmlDocument.create()
     var parser: HtmlParser
-    parser.start(&streamed)
+    parser.start(ref streamed)
 
     var offset = 0_u64
     while offset < source.count
@@ -1928,9 +1928,9 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     parser.finish()
 
-    let anchor = findTag(&streamed, .A)
+    let anchor = findTag(ref streamed, .A)
     Swag.require(streamed.attribute(anchor, "title") == "a > b")
-    Swag.require(streamed.textContent(findTag(&streamed, .Pre)).toString() == "    indented")
+    Swag.require(streamed.textContent(findTag(ref streamed, .Pre)).toString() == "    indented")
 }
 
 // Preserved white space keeps the indentation a code line starts with; collapsed white space
@@ -1947,7 +1947,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "<div class=\"keep\" id=\"k\">zero\n    four</div>"
     source += "<div class=\"fold\" id=\"f\">zero\n    four</div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -1983,7 +1983,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(620, 400)
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(620, 400)
     view.applyLayout()
     view.rebuild()
@@ -2027,7 +2027,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += Embedded
     source += "\">"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(200, 150)
     view.applyLayout()
     view.rebuild()
@@ -2057,7 +2057,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     declared += "<p>caf"
     declared.append(0xE9_u8)
     declared += "</p></body></html>"
-    let declaredPage = loadTemporaryDocument(&host, declared.bytes(), "declared")
+    let declaredPage = loadTemporaryDocument(ref host, declared.bytes(), "declared")
     Swag.require(Utf8.contains(declaredPage.text, "café"))
     Swag.require(declaredPage.encoding == .Windows1252 and declaredPage.source == .Declaration)
 
@@ -2065,7 +2065,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var plain: String = "<html><body><p>tr"
     plain.append(0xE8_u8)
     plain += "s vite</p></body></html>"
-    let plainPage = loadTemporaryDocument(&host, plain.bytes(), "plain")
+    let plainPage = loadTemporaryDocument(ref host, plain.bytes(), "plain")
     Swag.require(Utf8.contains(plainPage.text, "très vite"))
     Swag.require(plainPage.encoding == .Windows1252 and plainPage.source == .Content)
 
@@ -2079,7 +2079,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
         wide.add(0)
     }
 
-    let widePage = loadTemporaryDocument(&host, wide.toSlice(), "wide")
+    let widePage = loadTemporaryDocument(ref host, wide.toSlice(), "wide")
     Swag.require(Utf8.contains(widePage.text, "wide text"))
     Swag.require(not Utf8.contains(widePage.text, "ÿþ"))
     Swag.require(widePage.encoding == .Utf16Le and widePage.source == .ByteOrderMark)
@@ -2090,21 +2090,21 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<p><b>one <i class=\"x\">two</b> three</i> four</p>")
-    let bold     = findTag(&document, .B)
+    let bold     = findTag(ref document, .B)
     Swag.require(bold != HtmlNoNode)
     Swag.require(document.textContent(bold).toString() == "one two")
 
     // Two italic elements exist: the original inside the bold, the reopened one after it, and
     // the clone carries the original's attributes.
-    let first  = findNthTag(&document, .I, 1)
-    let second = findNthTag(&document, .I, 2)
+    let first  = findNthTag(ref document, .I, 1)
+    let second = findNthTag(ref document, .I, 2)
     Swag.require(first != HtmlNoNode and second != HtmlNoNode)
     Swag.require(document.constNode(first).parent == bold)
     Swag.require(document.constNode(second).parent == document.constNode(bold).parent)
     Swag.require(document.textContent(second).toString() == " three")
     Swag.require(document.hasClass(second, "x"))
 
-    let para = findTag(&document, .P)
+    let para = findTag(ref document, .P)
     Swag.require(document.textContent(para).toString() == "one two three four")
 }
 
@@ -2113,23 +2113,23 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<style>body { margin: 0 }</style>text<p>content</p>")
-    let html     = findTag(&document, .Html)
-    let head     = findTag(&document, .Head)
-    let body     = findTag(&document, .Body)
+    let html     = findTag(ref document, .Html)
+    let head     = findTag(ref document, .Head)
+    let body     = findTag(ref document, .Body)
     Swag.require(html != HtmlNoNode and head != HtmlNoNode and body != HtmlNoNode)
     Swag.require(document.constNode(html).parent == 0)
     Swag.require(document.constNode(head).parent == html)
     Swag.require(document.constNode(body).parent == html)
 
     // A `<style>` belongs to the head, and the text that follows it starts the body.
-    Swag.require(document.constNode(findTag(&document, .Style)).parent == head)
-    Swag.require(document.constNode(findTag(&document, .P)).parent == body)
+    Swag.require(document.constNode(findTag(ref document, .Style)).parent == head)
+    Swag.require(document.constNode(findTag(ref document, .P)).parent == body)
     Swag.require(document.textContent(body).toString() == "textcontent")
 
     // A written section is the section the document already has, whatever a malformed page repeats.
     let written = parseDocument("<html lang='en'><body class='page'><p>one</p></body><p>two</p><body class='again'>")
-    Swag.require(written.constNode(findTag(&written, .Html)).attributes.count == 1)
-    let onlyBody = findTag(&written, .Body)
+    Swag.require(written.constNode(findTag(ref written, .Html)).attributes.count == 1)
+    let onlyBody = findTag(ref written, .Body)
     Swag.require(written.attribute(onlyBody, "class") == "page")
     for index in written.nodes.count where index != cast(u64, onlyBody)
     {
@@ -2144,13 +2144,13 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<p>&boxplus; &NotEqualTilde; &copy; &copy 2026 &notit; &unknownref;</p>")
-    let text     = document.textContent(findTag(&document, .P))
+    let text     = document.textContent(findTag(ref document, .P))
     Swag.require(text == "\u229E \u2242\u0338 \u00A9 \u00A9 2026 \u00ACit; &unknownref;")
 
     // Inside an attribute value a legacy spelling stays literal when a name or an `=` follows it,
     // which is what keeps a query string intact.
     let query = parseDocument("<a href=\"?a=1&copy=2&amp;b=3\" title=\"&copy 2026\">x</a>")
-    let link  = findTag(&query, .A)
+    let link  = findTag(ref query, .A)
     Swag.require(query.attribute(link, "href") == "?a=1&copy=2&b=3")
     Swag.require(query.attribute(link, "title") == "\u00A9 2026")
 }
@@ -2162,7 +2162,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(160, 120)
 
-    let view = HtmlView.createText(&host.root, "<style>body { background: #ff0000 } p { background: #0000ff; margin: 0 }</style><p>x</p>")
+    let view = HtmlView.createText(ref host.root, "<style>body { background: #ff0000 } p { background: #0000ff; margin: 0 }</style><p>x</p>")
     view.resize(160, 120)
     view.applyLayout()
     view.rebuild()
@@ -2181,9 +2181,9 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<div><table>stray <b>bold</b><tr><td>cell</td></tr></table></div>")
-    let host     = findTag(&document, .Div)
-    let table    = findTag(&document, .Table)
-    let bold     = findTag(&document, .B)
+    let host     = findTag(ref document, .Div)
+    let table    = findTag(ref document, .Table)
+    let bold     = findTag(ref document, .B)
     Swag.require(document.constNode(bold).parent == host)
 
     // Order under the host: the fostered text, the fostered bold run, then the table.
@@ -2193,7 +2193,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     Swag.require(document.childAt(host, 1) == bold)
     Swag.require(document.childAt(host, 2) == table)
 
-    let cell = findTag(&document, .Td)
+    let cell = findTag(ref document, .Td)
     Swag.require(document.textContent(cell).toString() == "cell")
     Swag.require(document.textContent(table).toString() == "cell")
 }
@@ -2203,8 +2203,8 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<p>lead <b>bold<div>block</div>")
-    let para     = findTag(&document, .P)
-    let block    = findTag(&document, .Div)
+    let para     = findTag(ref document, .P)
+    let block    = findTag(ref document, .Div)
     Swag.require(document.constNode(block).parent == document.constNode(para).parent)
     Swag.require(document.textContent(para).toString() == "lead bold")
     Swag.require(document.textContent(block).toString() == "block")
@@ -2217,7 +2217,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     var streamed = HtmlDocument.create()
     var parser: HtmlParser
-    parser.start(&streamed)
+    parser.start(ref streamed)
 
     var offset = 0_u64
     while offset < source.count
@@ -2229,14 +2229,14 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     parser.finish()
 
-    let host  = findTag(&streamed, .Div)
-    let table = findTag(&streamed, .Table)
+    let host  = findTag(ref streamed, .Div)
+    let table = findTag(ref streamed, .Table)
     Swag.require(streamed.childCount(host) == 2)
     Swag.require(streamed.textOf(streamed.childAt(host, 0)) == "stray")
     Swag.require(streamed.childAt(host, 1) == table)
     Swag.require(streamed.textContent(table).toString() == "cell")
 
-    let second = findNthTag(&streamed, .I, 2)
+    let second = findNthTag(ref streamed, .I, 2)
     Swag.require(second != HtmlNoNode)
     Swag.require(streamed.textContent(second).toString() == " three")
 }
@@ -2255,7 +2255,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "<p id=\"t\">first alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega<br>last</p>"
     source += "<div id=\"c\" style=\"clear: left; height: 10px\"></div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -2294,7 +2294,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     source += "<div class=\"fig\" id=\"f\"></div>"
     source += "<p id=\"t\">first words wrap on the narrowed measure beside the floated box</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -2341,7 +2341,7 @@ func countTextItems(view: *HtmlView, box: u32)->u64
     var source: String = "<style>body { margin: 0 } p { margin: 0; overflow-wrap: break-word }</style>"
     source += "<p id=\"t\">aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(120, 600)
     view.applyLayout()
     view.rebuild()
@@ -2369,7 +2369,7 @@ func countTextItems(view: *HtmlView, box: u32)->u64
     var source: String = "<style>body { margin: 0 } p { margin: 0; width: 100px }</style>"
     source += "<p id=\"c\">法国是一个位于西欧的国家法国是一个位于西欧的国家</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -2379,7 +2379,7 @@ func countTextItems(view: *HtmlView, box: u32)->u64
     Swag.require(maxItemRight(view, box) <= 100.5)
 
     // `word-break: keep-all` restores the unbreakable run.
-    let keep = HtmlView.createText(&host.root, "<style>body { margin: 0 } p { margin: 0; width: 100px; word-break: keep-all }</style><p id=\"c\">法国是一个位于西欧的国家法国是一个位于西欧的国家</p>")
+    let keep = HtmlView.createText(ref host.root, "<style>body { margin: 0 } p { margin: 0; width: 100px; word-break: keep-all }</style><p id=\"c\">法国是一个位于西欧的国家法国是一个位于西欧的国家</p>")
     keep.resize(400, 300)
     keep.applyLayout()
     keep.rebuild()
@@ -2395,7 +2395,7 @@ func countTextItems(view: *HtmlView, box: u32)->u64
     var source: String = "<style>body { margin: 0 } p { margin: 0; width: 120px; word-break: break-all }</style>"
     source += "<p id=\"t\">alpha bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb tail</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -2417,7 +2417,7 @@ func countTextItems(view: *HtmlView, box: u32)->u64
     source += "<p id=\"s\">cccccccccc&shy;dddddddddd</p>"
     source += "<p id=\"n\">eeeeeeeeee&shy;ff</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(400, 300)
     view.applyLayout()
     view.rebuild()
@@ -2461,7 +2461,7 @@ func countTextItems(view: *HtmlView, box: u32)->u64
     source += "<p id=\"ws\">a b</p>"
     source += "<p id=\"nb\">a b</p>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 400)
     view.applyLayout()
     view.rebuild()
@@ -2551,7 +2551,7 @@ func closeColor(value: HtmlColorValue, argb: u32, tolerance = 3_s32)->bool
     var host: Testing.HeadlessHost
     host.setup(600, 400)
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(600, 400)
     view.applyLayout()
     view.rebuild()
@@ -2560,16 +2560,16 @@ func closeColor(value: HtmlColorValue, argb: u32, tolerance = 3_s32)->bool
     let black = Pixel.Color.fromArgb(0xFF000000)
     for wanted in 6_u32
     {
-        let item  = findNthTag(&view.document, .Li, wanted + 1)
+        let item  = findNthTag(ref view.document, .Li, wanted + 1)
         let style = view.layout.styleOfNode(item)
         Swag.require(style.color == ((wanted + 1) % 3 == 0 ? red : black))
         Swag.require(style.fontWeight == (wanted < 2 ? 700 : 400))
     }
 
-    Swag.require(view.layout.styleOfNode(findNthTag(&view.document, .P, 1)).color != Pixel.Color.fromArgb(0xFF00FF00))
-    Swag.require(view.layout.styleOfNode(findNthTag(&view.document, .P, 2)).color == Pixel.Color.fromArgb(0xFF00FF00))
-    Swag.require(view.layout.styleOfNode(findNthTag(&view.document, .Span, 1)).color == Pixel.Color.fromArgb(0xFF0000FF))
-    Swag.require(view.layout.styleOfNode(findNthTag(&view.document, .Span, 2)).color != Pixel.Color.fromArgb(0xFF0000FF))
+    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .P, 1)).color != Pixel.Color.fromArgb(0xFF00FF00))
+    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .P, 2)).color == Pixel.Color.fromArgb(0xFF00FF00))
+    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .Span, 1)).color == Pixel.Color.fromArgb(0xFF0000FF))
+    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .Span, 2)).color != Pixel.Color.fromArgb(0xFF0000FF))
 }
 
 // Returns the canvas rectangle of the first inline item drawn with `text`.
@@ -2580,7 +2580,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
         let box = view.layout.constBox(cast(u32, boxIndex))
         for itemIndex in box.items.count
         {
-            let item = &box.items[itemIndex]
+            let item = ref box.items[itemIndex]
             if view.layout.inlineText(item) == text
             {
                 return Math.Rectangle{item.x, item.y, item.width, item.ascent + item.descent}
@@ -2598,7 +2598,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     var host: Testing.HeadlessHost
     host.setup(640, 480)
 
-    let view = HtmlView.createText(&host.root, "<p>alpha beta</p><p>gamma delta</p>")
+    let view = HtmlView.createText(ref host.root, "<p>alpha beta</p><p>gamma delta</p>")
     view.resize(640, 480)
     view.applyLayout()
     view.rebuild()
@@ -2621,7 +2621,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     var host: Testing.HeadlessHost
     host.setup(640, 480)
 
-    let view = HtmlView.createText(&host.root, "<p>alpha beta gamma</p>")
+    let view = HtmlView.createText(ref host.root, "<p>alpha beta gamma</p>")
     view.resize(640, 480)
     view.applyLayout()
     view.rebuild()
@@ -2645,7 +2645,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     var host: Testing.HeadlessHost
     host.setup(640, 480)
 
-    let view = HtmlView.createText(&host.root, "<p>menu content</p>")
+    let view = HtmlView.createText(ref host.root, "<p>menu content</p>")
     view.resize(640, 480)
     view.applyLayout()
     view.rebuild()
@@ -2666,7 +2666,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
 {
     var host: Testing.HeadlessHost
     host.setup(360, 200)
-    let view = HtmlView.createText(&host.root,
+    let view = HtmlView.createText(ref host.root,
                                    "<a href=\"#destination\">Continue</a><div style=\"height:600px\"></div><h2 id=\"destination\">Arrival</h2>")
     view.resize(360, 200)
     view.applyLayout()
@@ -2674,9 +2674,9 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     discard host.render(view)
 
     var seen: String
-    view.linkHandler = func|seen = &seen|(_, url)->bool
+    view.linkHandler = func|seen = ref seen|(_, url)->bool
     {
-        seen[] = url
+        deref seen = url
         return true
     }
 
@@ -2698,12 +2698,12 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     const Source = """<html lang="fr"><head><title>
   Journal de bord </title><meta name="Description" content=" Notes de voyage "></head>
 <body><title>Not the page title</title><p>Text</p></body></html>"""
-    let view  = HtmlView.createText(&host.root, Source)
+    let view  = HtmlView.createText(ref host.root, Source)
     let facts = view.documentFacts()
     Swag.require(facts.title == "Journal de bord" and facts.language == "fr", facts.title)
     Swag.require(facts.description == "Notes de voyage", facts.description)
 
-    let bare = HtmlView.createText(&host.root, "<p>No head</p>").documentFacts()
+    let bare = HtmlView.createText(ref host.root, "<p>No head</p>").documentFacts()
     Swag.require(bare.title.isEmpty() and bare.language.isEmpty() and bare.description.isEmpty())
 }
 
@@ -2715,7 +2715,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     host.setup(640, 480)
     const Source = """<ol type="a" start="5"><li id="a">x<ul><li id="b">y<ol type="I"><li id="c">z</li></ol></li></ul></li><li id="d">w</li></ol>
 <ul><li id="e">p<ul><li id="f">q<ul><li id="g">r</li></ul></li></ul></li></ul>"""
-    let view = HtmlView.createText(&host.root, Source)
+    let view = HtmlView.createText(ref host.root, Source)
 
     func marker(view: *HtmlView, id: string)->String
     {
@@ -2735,7 +2735,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
 {
     var host: Testing.HeadlessHost
     host.setup(400, 200)
-    let view = HtmlView.createText(&host.root, "<details><summary id=\"s\">Title</summary><p>Body</p></details><p id=\"p\">Plain</p>")
+    let view = HtmlView.createText(ref host.root, "<details><summary id=\"s\">Title</summary><p>Body</p></details><p id=\"p\">Plain</p>")
     view.resize(400, 200)
     view.applyLayout()
     view.rebuild()
@@ -2752,7 +2752,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     var host: Testing.HeadlessHost
     host.setup(200, 100)
     const Source = "<style>body { margin: 0; background: #ffffff } #g { width: 100px; height: 20px; background: linear-gradient(to right, #ff0000, #0000ff) } #v { width: 100px; height: 20px; background: linear-gradient(180deg, #000000 0%, #000000 50%, #ffffff 50%, #ffffff 100%) }</style><div id=\"g\"></div><div id=\"v\"></div>"
-    let view = HtmlView.createText(&host.root, Source)
+    let view = HtmlView.createText(ref host.root, Source)
     view.resize(200, 100)
     view.applyLayout()
     view.rebuild()
@@ -2772,7 +2772,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     var host: Testing.HeadlessHost
     host.setup(200, 60)
     const Source = "<style>body { margin: 0; background: #000000; color: #ffffff } p { margin: 0; font-size: 40px; font-weight: 900; opacity: .5 }</style><p>MMMM</p>"
-    let view = HtmlView.createText(&host.root, Source)
+    let view = HtmlView.createText(ref host.root, Source)
     view.resize(200, 60)
     view.applyLayout()
     view.rebuild()
@@ -2797,7 +2797,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     var host: Testing.HeadlessHost
     host.setup(500, 200)
     const Source = "<p><input id=\"t\" type=\"text\" value=\"typed\" size=\"10\"><input type=\"hidden\" value=\"secret\"><select><option>First</option><option selected>Chosen</option><option>Third</option></select><button id=\"b\">Go</button></p>"
-    let view = HtmlView.createText(&host.root, Source)
+    let view = HtmlView.createText(ref host.root, Source)
     view.resize(500, 200)
     view.applyLayout()
     view.rebuild()

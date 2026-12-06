@@ -17,9 +17,9 @@ func preserve(a: s64)->u64
     return cast #bit (u64, a) ^ low
 }
 #[Swag.NoInline]
-func indexedNegative(values: const [*]s64, index: u64)->u64 => values[index] < 0 ? 1 : 0
+func indexedNegative(values: [*] const s64, index: u64)->u64 => values[index] < 0 ? 1 : 0
 #[Swag.NoInline]
-func indexedNegative32(values: const [*]s32, index: u64)->u32 => values[index] < 0 ? 1 : 0
+func indexedNegative32(values: [*] const s32, index: u64)->u32 => values[index] < 0 ? 1 : 0
 
 #test
 {
@@ -41,10 +41,10 @@ func indexedNegative32(values: const [*]s32, index: u64)->u32 => values[index] <
     }
     for a, index in values
     {
-        Swag.require(indexedNegative(&values[0], index) == (cast #bit (u64, a) >> 63))
+        Swag.require(indexedNegative(ref values[0], index) == (cast #bit (u64, a) >> 63))
     }
     for a, index in narrow
     {
-        Swag.require(indexedNegative32(&narrow[0], index) == (cast #bit (u32, a) >> 31))
+        Swag.require(indexedNegative32(ref narrow[0], index) == (cast #bit (u32, a) >> 31))
     }
 }

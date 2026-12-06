@@ -22,7 +22,7 @@ using Core
     discard cache.add(first, #move a)
     discard cache.add(second, #move b)
     cache.begin()
-    Swag.require((unwrap cache.find(first))[] == 1)
+    Swag.require(deref (unwrap cache.find(first)) == 1)
     cache.trim(1)
     Swag.require(cache.count() == 1 and cache.find(second) == null)
     cache.clear()

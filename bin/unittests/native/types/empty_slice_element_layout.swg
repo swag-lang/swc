@@ -2,7 +2,7 @@
 
 struct SliceHolder
 {
-    items: const [..] Element = []
+    items: [..] const Element = []
 }
 
 struct Element

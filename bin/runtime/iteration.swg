@@ -2,7 +2,7 @@
 // `opVisit`; these types keep traversal policy in user-visible, composable values.
 
 #[Swag.Opaque]
-struct(T) ReversedCount
+struct ReversedCount!{T}
 {
     count: T
 }
@@ -10,7 +10,7 @@ struct(T) ReversedCount
 impl ReversedCount
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: T))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: T))
         where not ptr
     {
         var item = .count
@@ -24,13 +24,13 @@ impl ReversedCount
 
 // Returns a zero-allocation view that visits the indices of `count` in descending order.
 #[Swag.Inline]
-func(T) reversed(count: T)->ReversedCount!{T}
+func reversed!{T}(count: T)->ReversedCount!{T}
     where
     {
-        var rawType: const *Swag.TypeInfo = #typeof(#type T)
+        var rawType: *const Swag.TypeInfo = #typeof(#type T)
         while rawType.kind == .Alias
         {
-            rawType = (assume cast(const *Swag.TypeInfoAlias, rawType)).rawType
+            rawType = (assume cast(*const Swag.TypeInfoAlias, rawType)).rawType
         }
 
         if rawType.kind != .Native
@@ -38,7 +38,7 @@ func(T) reversed(count: T)->ReversedCount!{T}
             return false
         }
 
-        let native = assume cast(const *Swag.TypeInfoNative, rawType)
+        let native = assume cast(*const Swag.TypeInfoNative, rawType)
         return native.nativeKind >= .S8 and native.nativeKind <= .U64
     }
 {
@@ -46,7 +46,7 @@ func(T) reversed(count: T)->ReversedCount!{T}
 }
 
 #[Swag.Opaque]
-struct(T) IterationRange
+struct IterationRange!{T}
 {
     lower:     T
     upper:     T
@@ -55,13 +55,13 @@ struct(T) IterationRange
 
 // Returns a zero-allocation half-open interval `[lower, upper)` with integer bounds.
 #[Swag.Inline]
-func(T) range(lower, upper: T)->IterationRange!{T}
+func range!{T}(lower, upper: T)->IterationRange!{T}
     where
     {
-        var rawType: const *Swag.TypeInfo = #typeof(#type T)
+        var rawType: *const Swag.TypeInfo = #typeof(#type T)
         while rawType.kind == .Alias
         {
-            rawType = (assume cast(const *Swag.TypeInfoAlias, rawType)).rawType
+            rawType = (assume cast(*const Swag.TypeInfoAlias, rawType)).rawType
         }
 
         if rawType.kind != .Native
@@ -69,7 +69,7 @@ func(T) range(lower, upper: T)->IterationRange!{T}
             return false
         }
 
-        let native = assume cast(const *Swag.TypeInfoNative, rawType)
+        let native = assume cast(*const Swag.TypeInfoNative, rawType)
         return native.nativeKind >= .S8 and native.nativeKind <= .U64
     }
 {
@@ -78,13 +78,13 @@ func(T) range(lower, upper: T)->IterationRange!{T}
 
 // Returns a zero-allocation closed interval `[lower, upper]` with integer bounds.
 #[Swag.Inline]
-func(T) rangeTo(lower, upper: T)->IterationRange!{T}
+func rangeTo!{T}(lower, upper: T)->IterationRange!{T}
     where
     {
-        var rawType: const *Swag.TypeInfo = #typeof(#type T)
+        var rawType: *const Swag.TypeInfo = #typeof(#type T)
         while rawType.kind == .Alias
         {
-            rawType = (assume cast(const *Swag.TypeInfoAlias, rawType)).rawType
+            rawType = (assume cast(*const Swag.TypeInfoAlias, rawType)).rawType
         }
 
         if rawType.kind != .Native
@@ -92,7 +92,7 @@ func(T) rangeTo(lower, upper: T)->IterationRange!{T}
             return false
         }
 
-        let native = assume cast(const *Swag.TypeInfoNative, rawType)
+        let native = assume cast(*const Swag.TypeInfoNative, rawType)
         return native.nativeKind >= .S8 and native.nativeKind <= .U64
     }
 {
@@ -100,7 +100,7 @@ func(T) rangeTo(lower, upper: T)->IterationRange!{T}
 }
 
 #[Swag.Opaque]
-struct(T) ReversedRange
+struct ReversedRange!{T}
 {
     lower:     T
     upper:     T
@@ -110,7 +110,7 @@ struct(T) ReversedRange
 impl IterationRange
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: T))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: T))
         where not ptr
     {
         if .lower <= .upper
@@ -134,14 +134,14 @@ impl IterationRange
 
 // Returns the same integer interval with descending traversal.
 #[Swag.Inline]
-func(T) reversed(value: IterationRange!{T})->ReversedRange!{T}
+func reversed!{T}(value: IterationRange!{T})->ReversedRange!{T}
     =>
 {lower: value.lower, upper: value.upper, inclusive: value.inclusive}
 
 impl ReversedRange
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: T))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: T))
         where not ptr
     {
         if .lower <= .upper and (.inclusive or .upper != .lower)
@@ -169,7 +169,7 @@ impl ReversedRange
 }
 
 #[Swag.Opaque]
-struct(T) ReversedSlice
+struct ReversedSlice!{T}
 {
     values: [..] T
 }
@@ -177,7 +177,7 @@ struct(T) ReversedSlice
 impl ReversedSlice
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         var scan = (.values).buffer + (.values).count
         for offset in (.values).count
@@ -190,7 +190,7 @@ impl ReversedSlice
             }
             else if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, item = cast(const *T, scan), index = index)
+                #inject(stmt, item = cast(*const T, scan), index = index)
             }
             else
             {
@@ -201,15 +201,15 @@ impl ReversedSlice
 }
 
 #[Swag.Opaque]
-struct(T) ConstReversedSlice
+struct ConstReversedSlice!{T}
 {
-    values: const [..] T
+    values: [..] const T
 }
 
 impl ConstReversedSlice
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
         where not ptr
     {
         var scan = (.values).buffer + (.values).count
@@ -219,7 +219,7 @@ impl ConstReversedSlice
             let index = (.values).count - offset - 1
             #static if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, item = cast(const *T, scan), index = index)
+                #inject(stmt, item = cast(*const T, scan), index = index)
             }
             else
             {
@@ -231,33 +231,33 @@ impl ConstReversedSlice
 
 // Returns a mutable zero-allocation view that traverses `values` in reverse order.
 #[Swag.Inline]
-func(T) reversed(values: [..] T)->ReversedSlice!{T}
+func reversed!{T}(values: [..] T)->ReversedSlice!{T}
     => reverseSlice(values)
 
 // Returns an immutable zero-allocation view that traverses `values` in reverse order.
 #[Swag.Inline]
-func(T) reversed(values: const [..] T)->ConstReversedSlice!{T}
+func reversed!{T}(values: [..] const T)->ConstReversedSlice!{T}
     => reverseSlice(values)
 
 #[Swag.NoDoc, Swag.Inline]
-func(T) reverseSlice(values: [..] T)->ReversedSlice!{T} => {values: values}
+func reverseSlice!{T}(values: [..] T)->ReversedSlice!{T} => {values: values}
 
 #[Swag.NoDoc, Swag.Inline]
-func(T) reverseSlice(values: const [..] T)->ConstReversedSlice!{T} => {values: values}
+func reverseSlice!{T}(values: [..] const T)->ConstReversedSlice!{T} => {values: values}
 
 // Iterates adjacent elements of an immutable slice without allocating pairs.
 //
 // The third visit value is the position of the left element.
 #[Swag.Opaque]
-struct(T) Pairs
+struct Pairs!{T}
 {
-    values: const [..] T
+    values: [..] const T
 }
 
 impl Pairs
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(left, right, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64))
         where not ptr
     {
         let count = (.values).count
@@ -271,7 +271,7 @@ impl Pairs
         {
             #static if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, left = cast(const *T, (data + index)), right = cast(const *T, (data + index + 1)), index = index)
+                #inject(stmt, left = cast(*const T, (data + index)), right = cast(*const T, (data + index + 1)), index = index)
             }
             else
             {
@@ -282,11 +282,11 @@ impl Pairs
 }
 
 #[Swag.NoDoc, Swag.Inline]
-func(T) pairsView(values: const [..] T)->Pairs!{T} => {values: values}
+func pairsView!{T}(values: [..] const T)->Pairs!{T} => {values: values}
 
 // Returns a zero-allocation view over adjacent elements of `values`.
 #[Swag.Inline]
-func(T) pairs(values: const [..] T)->Pairs!{T}
+func pairs!{T}(values: [..] const T)->Pairs!{T}
     => pairsView(values)
 
 #[Swag.Opaque]
@@ -298,7 +298,7 @@ struct ReversedCString
 impl ReversedCString
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: u8, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: u8, index: u64))
         where not ptr
     {
         let count = (.value).count

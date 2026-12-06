@@ -9,14 +9,14 @@ using Core, Pixel, Gui, Viewers
 {
     let fileName = scopeTestDataPath("viewer.reading.srt")
     var host: Testing.HeadlessHost
-    let window   = framedViewerWindow(&host, fileName.toString(), false)
+    let window   = framedViewerWindow(ref host, fileName.toString(), false)
     let view     = assume cast(*Captions.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.revealCue(1))
     window.applyLayout()
     host.settleAnimations(window, 4)
 
-    var image = host.render(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.subtitle.ink")
+    var image = host.render(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.subtitle.ink")
 }
 
 // A narrow transcript stacks the words below the clock. The adjoining specimen uses its own script.
@@ -24,15 +24,15 @@ using Core, Pixel, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 740, height: 560)
+    let workspace = testWorkspace(ref host, light: true, width: 740, height: 560)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("viewer.reading.srt"), openTypeFixturePath()], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene      = unwrap workspace.scene()
     let transcript = assume cast(*Captions.Panel, scene.views[0].document!.currentView)
     let font       = assume cast(*Typeface.Panel, scene.views[1].document!.currentView)
     Swag.require(transcript.sheet.wordsOrigin.y >= Captions.CueSheet.TimesHeight)
     Swag.require(font.document.specimenMark.count and font.document.specimenMark != "Aa")
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.subtitle.font.compact.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.subtitle.font.compact.paper")
 }

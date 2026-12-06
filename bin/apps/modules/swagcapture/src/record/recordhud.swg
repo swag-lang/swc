@@ -29,16 +29,16 @@ struct RecordHud
     late targetLabel:  *Label
     late progress:     *ProgressBar
     late separator:    *Separator
-    recordButton:      *PushButton?     // Record, the one action of a pill waiting for its video.
+    recordButton:      maybe *PushButton     // Record, the one action of a pill waiting for its video.
     commandsLeft:      f32     // Left edge of the commands, where the readout ends.
-    screenButton:      *IconButton?     // Screen source chooser during video preparation.
-    screenChoices:     *RecordScreenChoices?
+    screenButton:      maybe *IconButton     // Screen source chooser during video preparation.
+    screenChoices:     maybe *RecordScreenChoices
     shownState:        RecorderState = .Stopped
     shownTargetPause:  bool
     hasShownState:     bool
     hasCommands:       bool                    // The commands exist; the window is resized before they do.
     prepOptions:       Array!{*IconButton}     // Choices shown only before a video starts.
-    qualityButton:     *IconButton?            // Video quality, chosen before a video starts.
+    qualityButton:     maybe *IconButton            // Video quality, chosen before a video starts.
 }
 
 impl IWnd for RecordHud
@@ -118,8 +118,8 @@ impl IWnd for RecordHud
 
             for option in .prepOptions
             {
-                option[].move(x, rowTop)
-                x += option[].position.width + .themeMetrics().miniBar_Padding
+                (deref option).move(x, rowTop)
+                x += (deref option).position.width + .themeMetrics().miniBar_Padding
             }
 
             .qualityButton?.move(x, rowTop)
@@ -131,7 +131,7 @@ impl RecordHud
 {
     // Opens the pill of `recorder` beside the frame `frame`, in physical screen pixels, on a
     // monitor of scale `scale`: under the frame, over it, or beside it when vertical room is tight.
-    func open(recorder: *Recorder, frame: Math.Rectangle, scale: f32)->*RecordHud?
+    func open(recorder: *Recorder, frame: Math.Rectangle, scale: f32)->maybe *RecordHud
     {
         let preparing     = recorder.state == .Preparing
         let logicalWidth  = widthFor(recorder.limit, recorder.readoutLabel(), preparing, recorder.screenSelection ? screenChoiceWidth(recorder.main) : 0)
@@ -569,7 +569,7 @@ impl RecordHud
     // Keeps capture inputs beside the live target until the recording is started.
     private mtd createPrepOptions(soundCaptureAvailable: bool)
     {
-        let options     = &.recorder.main.captureOptions
+        let options     = ref .recorder.main.captureOptions
         let texts       = appStrings()
         with let cursor = createRecordOption(me, .recorder.main.icon(.Select), texts.ui_AimCursor, options.captureCursor)
         {
@@ -618,7 +618,7 @@ struct RecordScreenChoices
 
     late hud:  *RecordHud
     late menu: *MenuCtrl
-    watch:     *Gui.Timer?
+    watch:     maybe *Gui.Timer
     wasActive: bool
     armed:     bool
 }
@@ -627,7 +627,7 @@ impl IWnd for RecordScreenChoices
 {
     mtd impl onTimerEvent(_: *TimerEvent)
     {
-        if PopupMenuSurface.shouldDismiss(me, .menu, &.wasActive, &.armed)
+        if PopupMenuSurface.shouldDismiss(me, .menu, ref .wasActive, ref .armed)
         {
             .close()
         }
@@ -647,13 +647,13 @@ impl RecordScreenChoices
 {
     const WatchPeriod: Time.Duration = 30_ms
 
-    func open(hud: *RecordHud, button: *IconButton)->*RecordScreenChoices?
+    func open(hud: *RecordHud, button: *IconButton)->maybe *RecordScreenChoices
     {
         hud.screenChoices?.close()
         let anchorSurface = unwrap hud.surface
         let buttonRect    = button.surfaceRect()
         var corner        = Math.Point{buttonRect.x, buttonRect.y}
-        anchorSurface.surfaceToScreen(&corner)
+        anchorSurface.surfaceToScreen(ref corner)
         let anchor = Math.Rectangle{corner.x, corner.y,
                                     buttonRect.width * anchorSurface.dpiScale,
                                     buttonRect.height * anchorSurface.dpiScale}
@@ -714,7 +714,7 @@ impl RecordScreenChoices
 
     mtd close()
     {
-        .stopTimer(&.watch)
+        .stopTimer(ref .watch)
         .hud.screenChoices = null
         .surface?.destroy()
     }

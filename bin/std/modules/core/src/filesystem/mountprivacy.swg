@@ -18,7 +18,7 @@ struct MountPrivacy
         privateMode: bool       // Whether consumers must suppress persistent records.
     }
 
-    internal reader: *MountPrivacyReader?
+    internal reader: maybe *MountPrivacyReader
 }
 
 // Owns one process-local publication of a mount's retention policy in shared memory.
@@ -31,8 +31,8 @@ struct MountPrivacyPublisher
     internal
     {
         channel: String
-        handle:  const [*] void?
-        data:    *MountPrivacyData?
+        handle:  maybe [*] const void
+        data:    maybe *MountPrivacyData
         mutex:   Swag.Mutex
     }
 }
@@ -40,8 +40,8 @@ struct MountPrivacyPublisher
 internal struct MountPrivacyReader
 {
     references: s32 = 1
-    handle:     const [*] void?
-    data:       *MountPrivacyData?
+    handle:     maybe [*] const void
+    data:       maybe *MountPrivacyData
 }
 
 internal struct MountPrivacyData
@@ -73,7 +73,7 @@ internal func mountPrivacyChannel(root: string)->String
         identity += Env.sandboxRoot()
     }
 
-    let digest = Hash.Sha256.compute(cast(const [..] u8, identity.toString()))
+    let digest = Hash.Sha256.compute(cast([..] const u8, identity.toString()))
     var result = String.from("Swag.MountPrivacy.1.")
     for word in digest
     {
@@ -102,7 +102,7 @@ impl MountPrivacy
         for
         {
             result.channel = mountPrivacyChannel(candidate)
-            if readMountPrivacyNative(result.channel, &result)
+            if readMountPrivacyNative(result.channel, ref result)
             {
                 result.root = candidate
                 return result
@@ -157,14 +157,14 @@ impl MountPrivacy
     {
         if .reader
         {
-            Atomic.add(&.reader.references, 1)
+            Atomic.add(ref .reader.references, 1)
         }
     }
 
     // Releases this snapshot's shared view.
     mtd opDrop()
     {
-        if .reader and Atomic.add(&.reader.references, -1) == 1
+        if .reader and Atomic.add(ref .reader.references, -1) == 1
         {
             closeMountPrivacyReaderNative(.reader)
             Memory.delete(.reader)
@@ -191,10 +191,10 @@ impl MountPrivacyPublisher
         .channel = mountPrivacyChannel(resolved)
         try .openNative()
         let data = unwrap .data
-        Atomic.exchange(&data.instance, Hash.hash64(Guid64.random()) | 1)
-        Atomic.exchange(&data.activation, 1)
-        Atomic.exchange(&data.flags, privateMode ? 3_u64 : 2_u64)
-        Atomic.exchange(&data.sequence, 2)
+        Atomic.exchange(ref data.instance, Hash.hash64(Guid64.random()) | 1)
+        Atomic.exchange(ref data.activation, 1)
+        Atomic.exchange(ref data.flags, privateMode ? 3_u64 : 2_u64)
+        Atomic.exchange(ref data.sequence, 2)
     }
 
     // Applies the owner's current mode to this live mount.
@@ -208,20 +208,20 @@ impl MountPrivacyPublisher
         }
 
         let data  = .data
-        let flags = Atomic.get(&data.flags)
+        let flags = Atomic.get(ref data.flags)
         if ((flags & 1) != 0) == privateMode
         {
             return
         }
 
-        Atomic.add(&data.sequence, 1)
+        Atomic.add(ref data.sequence, 1)
         if privateMode
         {
-            Atomic.add(&data.activation, 1)
+            Atomic.add(ref data.activation, 1)
         }
 
-        Atomic.exchange(&data.flags, privateMode ? 3_u64 : 2_u64)
-        Atomic.add(&data.sequence, 1)
+        Atomic.exchange(ref data.flags, privateMode ? 3_u64 : 2_u64)
+        Atomic.add(ref data.sequence, 1)
     }
 
     // Withdraws the publication. Existing snapshots retain its final policy and activation.
@@ -234,7 +234,7 @@ impl MountPrivacyPublisher
             return
         }
 
-        Atomic.exchange(&.data.flags, Atomic.get(&.data.flags) & 1)
+        Atomic.exchange(ref .data.flags, Atomic.get(ref .data.flags) & 1)
         .closeNative()
     }
 
@@ -246,16 +246,16 @@ internal func readMountPrivacyData(data: *MountPrivacyData, result: *MountPrivac
 {
     for 8
     {
-        let sequence = Atomic.get(&data.sequence)
+        let sequence = Atomic.get(ref data.sequence)
         if not sequence or sequence & 1
         {
             continue
         }
 
-        let instance   = Atomic.get(&data.instance)
-        let activation = Atomic.get(&data.activation)
-        let flags      = Atomic.get(&data.flags)
-        if sequence != Atomic.get(&data.sequence)
+        let instance   = Atomic.get(ref data.instance)
+        let activation = Atomic.get(ref data.activation)
+        let flags      = Atomic.get(ref data.flags)
+        if sequence != Atomic.get(ref data.sequence)
         {
             continue
         }

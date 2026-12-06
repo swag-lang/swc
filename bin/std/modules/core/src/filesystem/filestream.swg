@@ -2,9 +2,9 @@
 #global namespace File
 
 // Opaque platform handle of an open file, owned by a [[Core.File.FileStream]].
-alias FileHandle         = const *void?
+alias FileHandle         = maybe *const void
 
-internal alias WriteSpan = const [..] u8?
+internal alias WriteSpan = maybe [..] const u8
 internal const WriteSpanBatchSize = 64
 
 // Exposes byte-oriented reading, writing, and seeking over a file.
@@ -105,7 +105,7 @@ impl FileStream
     //
     // The write is split into host-sized chunks and stops early only when the host accepts no
     // more bytes. `buffer` must be non-null, including when `length` is zero.
-    mtd write(buffer: const *void, length: u64)->u64 fail
+    mtd write(buffer: *const void, length: u64)->u64 fail
     {
         Swag.assert(.isOpen())
         Swag.assert(.canWrite)
@@ -115,7 +115,7 @@ impl FileStream
         }
 
         var total = 0_u64
-        let bytes = cast(const [*] u8, buffer)
+        let bytes = cast([*] const u8, buffer)
         while total < length
         {
             let chunk   = cast(u32, Math.min(length - total, cast(u64, Swag.U32.Max)))
@@ -250,7 +250,7 @@ impl FileStream
     }
 
     // Reads one native value and returns whether all of its bytes were available.
-    mtd(T) readValue(buffer: *T)->bool fail => try .readImpl(buffer, #sizeof(T), exact: true) == #sizeof(T)
+    mtd readValue!{T}(buffer: *T)->bool fail => try .readImpl(buffer, #sizeof(T), exact: true) == #sizeof(T)
 
     // Reads at most the size of `buffer` and returns the number of bytes read.
     mtd read(buffer: [..] u8)->u64 fail => try .read(buffer.buffer, buffer.count)
@@ -349,13 +349,13 @@ impl FileStream
         if .liveRead
         {
             var stream = try .reopenLiveReader()
-            let result = try stream.readTextChunkAt(maxBytes, encoding, .livePosition, &consumed, reposition: true)
+            let result = try stream.readTextChunkAt(maxBytes, encoding, .livePosition, ref consumed, reposition: true)
             .livePosition += consumed
             return result
         }
 
         let start = try .position()
-        return try .readTextChunkAt(maxBytes, encoding, start, &consumed)
+        return try .readTextChunkAt(maxBytes, encoding, start, ref consumed)
     }
 
     #[Swag.Inline]
@@ -405,11 +405,11 @@ impl FileStream
             }
         }
 
-        consumed[] = count
+        deref consumed = count
         if bytes.count != completeCount
         {
             try .seek(.Begin, start + bytes.count)
-            consumed[] = bytes.count
+            deref consumed = bytes.count
         }
 
         var decoded = Text.decode(bytes.toSlice(), encoding)
@@ -422,7 +422,7 @@ impl FileStream
     }
 
     // Writes at most the size of `buffer` and returns the number of bytes written.
-    mtd write(buffer: const [..] u8)->u64 fail => try .write(buffer.buffer, buffer.count)
+    mtd write(buffer: [..] const u8)->u64 fail => try .write(buffer.buffer, buffer.count)
 
     // Reads `buffer` and returns whether the read supplied every byte it holds.
     //
@@ -451,8 +451,8 @@ impl FileStream
     // Reads exactly from a cursor tracked by the caller and invalidates it on an incomplete read.
     internal mtd readExactFromTrackedPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
     {
-        let needsSeek = position[] != offset
-        position[] = Swag.U64.Max
+        let needsSeek = deref position != offset
+        deref position = Swag.U64.Max
         if needsSeek
         {
             try .seek(.Begin, offset)
@@ -463,12 +463,12 @@ impl FileStream
             return false
         }
 
-        position[] = offset + buffer.count
+        deref position = offset + buffer.count
         return true
     }
 
     // Writes the complete `buffer` or fails if the stream stops accepting bytes.
-    mtd writeAll(buffer: const [..] u8) fail
+    mtd writeAll(buffer: [..] const u8) fail
     {
         if try .write(buffer) != buffer.count
         {
@@ -492,7 +492,7 @@ impl FileStream
     // Moves to `offset` and writes the complete `buffer`.
     //
     // The resulting stream position follows the bytes written.
-    mtd writeAllAt(offset: u64, buffer: const [..] u8) fail
+    mtd writeAllAt(offset: u64, buffer: [..] const u8) fail
     {
         try .seek(.Begin, offset)
         try .writeAll(buffer)

@@ -50,7 +50,7 @@ func unitSize(encoding: Encoding)->u64
 }
 
 // Returns whether `bytes` starts with the byte-order mark of `encoding`.
-func hasBom(bytes: const [..] u8, encoding: Encoding)->bool
+func hasBom(bytes: [..] const u8, encoding: Encoding)->bool
 {
     let length = bomLength(encoding)
     if not length or bytes.count < length
@@ -74,7 +74,7 @@ func hasBom(bytes: const [..] u8, encoding: Encoding)->bool
 // This is what separates UTF-16 from a single-byte page when no mark says so: text written in
 // UTF-16 is mostly Latin, so every other byte is zero, and which half carries them is the byte
 // order. Nothing else produces that pattern at that density.
-private func countZeroPositions(bytes: const [..] u8)->{ even: u64, odd: u64 }
+private func countZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
 {
     var result: #returntype
     const VectorSize = #sizeof(Math.Simd.U8x16)
@@ -110,7 +110,7 @@ private func countZeroPositions(bytes: const [..] u8)->{ even: u64, odd: u64 }
 
 // A probe may end inside the last character of a file. Only a three-byte tail can be
 // incomplete, since that is the longest UTF-8 sequence minus one byte.
-private func isValidUtf8Prefix(bytes: const [..] u8)->bool
+private func isValidUtf8Prefix(bytes: [..] const u8)->bool
 {
     if Utf8.isValid(bytes)
     {
@@ -187,7 +187,7 @@ private func isValidUtf8Prefix(bytes: const [..] u8)->bool
 // Pass the beginning of the file, a few kilobytes at most: a longer probe answers no better and a
 // shorter one can miss the first non-ASCII character. Deciding is not the same as accepting — a
 // binary file also gets an answer here, so ask [[Core.Text.looksLikeText]] before showing it.
-func detectEncoding(probe: const [..] u8)->Encoding
+func detectEncoding(probe: [..] const u8)->Encoding
 {
     // UTF-32 LE opens with the two bytes of UTF-16 LE, so it has to be tested first.
     for candidate in [Encoding.Utf32Le, .Utf32Be, .Utf8, .Utf16Le, .Utf16Be] where hasBom(probe, candidate)
@@ -245,7 +245,7 @@ private const Windows1252Reverse = #run
 }
 
 // Transcodes validated UTF-8 directly to the single-byte result.
-private func encodeWindows1252(source: const [..] u8)->Array!{u8} fail
+private func encodeWindows1252(source: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
     result.reserve(source.count)
@@ -299,7 +299,7 @@ private func encodeWindows1252(source: const [..] u8)->Array!{u8} fail
         let {c, eat} = Utf8.decodeValidRune(input)
         if c <= 0x7F or 0xA0 <= c and c <= 0xFF
         {
-            target[] = cast(u8, c)
+            deref target = cast(u8, c)
         }
         else
         {
@@ -309,7 +309,7 @@ private func encodeWindows1252(source: const [..] u8)->Array!{u8} fail
                 fail InvalidFormatError{"text contains a rune that Windows-1252 cannot encode"}
             }
 
-            target[] = byte
+            deref target = byte
         }
 
         target += 1
@@ -354,7 +354,7 @@ private func append32(output: *Array!{u8}, value: u32, littleEndian: bool)
 }
 
 #[Swag.Inline]
-private func(Unit, Swapped: bool, Supplementary: bool) storeFourTextRunes(target: [*] Unit, values: Math.Simd.U32x4)
+private func storeFourTextRunes!{Unit, Swapped: bool, Supplementary: bool}(target: [*] Unit, values: Math.Simd.U32x4)
 {
     #static if Unit == u32
     {
@@ -378,7 +378,7 @@ private func(Unit, Swapped: bool, Supplementary: bool) storeFourTextRunes(target
 }
 
 // Appends validated UTF-8 as UTF-16 or UTF-32 on a little-endian host.
-private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: const [..] u8)
+private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [..] const u8)
 {
     // Neither encoding needs more units than there are bytes in valid UTF-8.
     output.reserve(output.count + #sizeof(Unit) * source.count)
@@ -502,14 +502,14 @@ private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: co
             {
                 let supplementary = scalar - 0x10000
                 let high = cast(u16, 0xD800 + (supplementary >> 10))
-                target[] = Swapped ? Math.byteSwap(high) : high
+                deref target = Swapped ? Math.byteSwap(high) : high
                 target   += 1
                 scalar   = 0xDC00 + (supplementary & 0x3FF)
             }
         }
 
         let value = cast(Unit, scalar)
-        target[] = Swapped ? Math.byteSwap(value) : value
+        deref target = Swapped ? Math.byteSwap(value) : value
         target   += 1
         input    += decoded.eat
         left     -= decoded.eat
@@ -519,7 +519,7 @@ private func(Unit, Swapped: bool) appendWideUtf8(output: *Array!{u8}, source: co
 }
 
 #[Swag.Inline]
-internal func validateEncodeInput(source: const [..] u8) fail
+internal func validateEncodeInput(source: [..] const u8) fail
 {
     if not Utf8.isValid(source)
     {
@@ -535,7 +535,7 @@ internal func validateEncodeInput(source: const [..] u8) fail
 // drops a character.
 func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fail
 {
-    let source = cast(const [..] u8, text)
+    let source = cast([..] const u8, text)
     try validateEncodeInput(source)
 
     var result: Array!{u8}
@@ -544,7 +544,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         switch encoding
         {
         case .Utf8:
-            result.add(cast(const [..] u8, Utf8Bom))
+            result.add(cast([..] const u8, Utf8Bom))
 
         case .Utf16Le:
             result.add(0xFF)
@@ -594,7 +594,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
                 let count = Utf16.encodeRune(units, value)
                 for index in count
                 {
-                    append16(&result, units[index], littleEndian)
+                    append16(ref result, units[index], littleEndian)
                 }
             }
         }
@@ -602,11 +602,11 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         {
             if littleEndian
             {
-                appendWideUtf8!{u16, false}(&result, source)
+                appendWideUtf8!{u16, false}(ref result, source)
             }
             else
             {
-                appendWideUtf8!{u16, true}(&result, source)
+                appendWideUtf8!{u16, true}(ref result, source)
             }
         }
 
@@ -616,18 +616,18 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         {
             for value in Unicode.fromUtf8(source)
             {
-                append32(&result, cast(u32, value), littleEndian)
+                append32(ref result, cast(u32, value), littleEndian)
             }
         }
         else
         {
             if littleEndian
             {
-                appendWideUtf8!{u32, false}(&result, source)
+                appendWideUtf8!{u32, false}(ref result, source)
             }
             else
             {
-                appendWideUtf8!{u32, true}(&result, source)
+                appendWideUtf8!{u32, true}(ref result, source)
             }
         }
     }
@@ -646,7 +646,7 @@ func windows1252Rune(value: u8)->rune
     return cast(rune, value)
 }
 
-private func appendWindows1252(result: *String, bytes: const [..] u8)
+private func appendWindows1252(result: *String, bytes: [..] const u8)
 {
     const VectorSize = #sizeof(Math.Simd.U8x16)
     result.grow(result.length + bytes.count * 3 + 1)
@@ -702,7 +702,7 @@ private func appendWindows1252(result: *String, bytes: const [..] u8)
 }
 
 // Stops at a byte that could begin a valid UTF-8 scalar.
-private func skipInvalidUtf8Blocks(start, end: const [*] u8)->const [*] u8
+private func skipInvalidUtf8Blocks(start, end: [*] const u8)->[*] const u8
 {
     const BlockSize = #sizeof(Math.Simd.U8x16)
     var next = start
@@ -727,7 +727,7 @@ private func skipInvalidUtf8Blocks(start, end: const [*] u8)->const [*] u8
 }
 
 // Reuses the already validated prefix and replaces each malformed byte individually.
-internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
+internal func repairUtf8(bytes: [..] const u8, firstInvalid: u64)->String
 {
     const ReplacementCount = 64
     const Replacements     = #run
@@ -767,7 +767,7 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
                 cursor = skipInvalidUtf8Blocks(cursor, end)
             }
 
-            let first = cursor[]
+            let first = deref cursor
             if first < 0x80
             {
                 break
@@ -788,7 +788,7 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
         let count = cast(u64, cursor - invalidStart)
         if count <= ReplacementCount
         {
-            result.append(Swag.makeString(&Replacements[0], count * 3))
+            result.append(Swag.makeString(ref Replacements[0], count * 3))
         }
         else
         {
@@ -798,11 +798,11 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
             var output = target + result.length
             for count / ReplacementCount
             {
-                Memory.copy(output, &Replacements[0], #sizeof(Replacements))
+                Memory.copy(output, ref Replacements[0], #sizeof(Replacements))
                 output += #sizeof(Replacements)
             }
 
-            Memory.copy(output, &Replacements[0], (count % ReplacementCount) * 3)
+            Memory.copy(output, ref Replacements[0], (count % ReplacementCount) * 3)
             result.length     = newLength
             target[newLength] = 0
         }
@@ -818,7 +818,7 @@ internal func repairUtf8(bytes: const [..] u8, firstInvalid: u64)->String
 // A leading byte-order mark remains part of the text. Malformed sequences and a partial final
 // UTF-16 or UTF-32 code unit become replacement characters. Readers of separate file segments can
 // use [[Core.File.FileStream.readTextChunk]] to keep each character within one segment.
-func decode(bytes: const [..] u8, encoding: Encoding)->String
+func decode(bytes: [..] const u8, encoding: Encoding)->String
 {
     let complete = bytes.count - bytes.count % unitSize(encoding)
     if complete == bytes.count
@@ -831,7 +831,7 @@ func decode(bytes: const [..] u8, encoding: Encoding)->String
     return result
 }
 
-private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
+private func decodeUnits(bytes: [..] const u8, encoding: Encoding)->String
 {
     if not bytes.count
     {
@@ -850,12 +850,12 @@ private func decodeUnits(bytes: const [..] u8, encoding: Encoding)->String
     }
 
     var result: String
-    appendEncodedUnits(&result, bytes, encoding)
+    appendEncodedUnits(ref result, bytes, encoding)
     return result
 }
 
 // Returns the non-UTF-8 prefix that can be decoded before the next chunk arrives.
-internal func completeEncodedPrefix(bytes: const [..] u8, encoding: Encoding)->u64
+internal func completeEncodedPrefix(bytes: [..] const u8, encoding: Encoding)->u64
 {
     let unit     = unitSize(encoding)
     var complete = bytes.count - bytes.count % unit
@@ -879,7 +879,7 @@ internal func completeEncodedPrefix(bytes: const [..] u8, encoding: Encoding)->u
 }
 
 // Appends complete non-UTF-8 code units into owned UTF-8 storage.
-internal func appendEncodedUnits(result: *String, bytes: const [..] u8, encoding: Encoding)
+internal func appendEncodedUnits(result: *String, bytes: [..] const u8, encoding: Encoding)
 {
     if not bytes.count
     {
@@ -910,7 +910,7 @@ internal func appendEncodedUnits(result: *String, bytes: const [..] u8, encoding
 
         else
         {
-            let units = Swag.makeSlice(cast(const [*] u16, bytes.buffer), bytes.count / 2)
+            let units = Swag.makeSlice(cast([*] const u16, bytes.buffer), bytes.count / 2)
             if encoding == .Utf16Be
             {
                 Utf8.appendUtf16!{true}(result, units)
@@ -940,7 +940,7 @@ internal func appendEncodedUnits(result: *String, bytes: const [..] u8, encoding
 
         else
         {
-            let runes = Swag.makeSlice(cast(const [*] rune, bytes.buffer), bytes.count / 4)
+            let runes = Swag.makeSlice(cast([*] const rune, bytes.buffer), bytes.count / 4)
             if encoding == .Utf32Be
             {
                 Utf8.appendUnicode!{true}(result, runes)
@@ -961,7 +961,7 @@ internal func appendEncodedUnits(result: *String, bytes: const [..] u8, encoding
 // tab, line feed, form feed and carriage return and nothing else below `0x20`, and it never
 // contains a null character at all. Invalid UTF-8 sequences also disqualify a UTF-8 probe, though
 // an incomplete character at the very end is allowed because the probe may be a file prefix.
-func looksLikeText(probe: const [..] u8, encoding: Encoding)->bool
+func looksLikeText(probe: [..] const u8, encoding: Encoding)->bool
 {
     if not probe.count
     {

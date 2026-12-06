@@ -6,8 +6,8 @@ using Core, Pixel, Gui, Viewers
 private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHost, query: string)->Lens.Results
 {
     var results = Testing.lensResults(query)
-    var entries = Viewer.LensEntries.create(&results, PlainText.texts().ui_Name, host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, PlainText.texts().ui_Name, host.theme)
+    view.describeLens(ref entries)
     return results
 }
 
@@ -20,9 +20,9 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view    = assume cast(*PlainText.Panel, session.view)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     let first = view.lines.offsetOfLine(fileName, 1, view.encoding, view.contentStart)
     let third = view.lines.offsetOfLine(fileName, 3, view.encoding, view.contentStart)
     Swag.require(view.storeBookmark("Start", 1, first))
@@ -32,33 +32,33 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
     Swag.require(not view.storeBookmark("  ", 2, first))
 
     Swag.require(view.navigateToBookmark(2))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == third)
     var previousKey = KeyEvent{kind: .Pressed, key: .PageUp, modifiers: .Control | .Shift}
-    Swag.require(view.handleBookmarkKey(&previousKey))
-    completeTextReads(&host, view)
+    Swag.require(view.handleBookmarkKey(ref previousKey))
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == first)
     var nextKey = KeyEvent{kind: .Pressed, key: .PageDown, modifiers: .Control | .Shift}
-    Swag.require(view.handleBookmarkKey(&nextKey))
-    completeTextReads(&host, view)
+    Swag.require(view.handleBookmarkKey(ref nextKey))
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == third)
     Swag.require(view.navigateBookmark(-1))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == first)
     Swag.require(not view.navigateBookmark(-1))
     Swag.require(view.navigateBookmark(1))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == third)
     Swag.require(view.revealLensDestination(third + 1))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.navigateBookmark(-1))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == first)
     Swag.require(not view.navigateBookmark(-1))
     Swag.require(view.renameBookmark(2, "End"))
     Swag.require(not view.renameBookmark(2, "Start"))
 
-    let rows  = textBookmarkRows(view, &host, "End")
+    let rows  = textBookmarkRows(view, ref host, "End")
     var found = false
     for section in rows.sections
     {
@@ -85,13 +85,13 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PlainText.Panel, session.view)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     let second = view.lines.offsetOfLine(fileName, 2, view.encoding, view.contentStart)
     let third  = view.lines.offsetOfLine(fileName, 3, view.encoding, view.contentStart)
     Swag.require(view.revealLensDestination(second, "", caret: true))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     view.windowLine = 0
 
     Swag.require(view.currentLine() == 0 and view.currentByteOffset() == second)
@@ -100,7 +100,7 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
     Swag.require(view.bookmarks[0].line == 0 and view.bookmarks[0].offset == second)
     Swag.require(view.storeBookmark("Later", 3, third))
 
-    let rows  = textBookmarkRows(view, &host, "Here")
+    let rows  = textBookmarkRows(view, ref host, "Here")
     var found = false
     for section in rows.sections
     {
@@ -112,10 +112,10 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     Swag.require(found)
     Swag.require(view.navigateBookmark(1))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == third)
     Swag.require(view.navigateBookmark(-1))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.currentByteOffset() == second)
 }
 
@@ -129,13 +129,13 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PlainText.Panel, session.view)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.encoding == .Utf16Le and view.contentStart == 2)
     let second = view.lines.offsetOfLine(fileName, 2, view.encoding, view.contentStart)
     Swag.require(view.revealLensDestination(second, "", caret: true, caretColumn: 1))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     view.windowLine = 0
 
     Swag.require(view.currentLine() == 0 and view.currentByteOffset() == second + 2)
@@ -158,9 +158,9 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PlainText.Panel, session.view)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     let distant = view.lines.offsetOfLine(fileName, 40_000, view.encoding, view.contentStart)
     Swag.require(distant > 256 * 1024)
     Swag.require(view.storeBookmark("Far", 40_000, distant))
@@ -171,7 +171,7 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     Swag.require(not view.storeBookmark("Too Many", 1, 0))
 
-    let rows = textBookmarkRows(view, &host, "Bookmark Current Line")
+    let rows = textBookmarkRows(view, ref host, "Bookmark Current Line")
     for section in rows.sections
     {
         for entry in section!.entries where entry.title == PlainText.texts().ui_BookmarkCurrentPosition
@@ -181,7 +181,7 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
     }
 
     Swag.require(view.navigateToBookmark(0))
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.residentStart > 0 and view.currentByteOffset() == distant)
 }
 
@@ -194,23 +194,23 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var original     = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var original     = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let originalView = assume cast(*PlainText.Panel, original.view)
-    completeTextReads(&host, originalView)
+    completeTextReads(ref host, originalView)
     let second = originalView.lines.offsetOfLine(fileName, 2, originalView.encoding, originalView.contentStart)
     Swag.require(originalView.storeBookmark("Saved", 2, second))
     var state: ViewerReadingState
-    state.capture(&original, "text", "")
+    state.capture(ref original, "text", "")
 
     discard expect File.writeAllText(fileName, "replacement has a different length\n")
-    var replacement     = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var replacement     = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let replacementView = assume cast(*PlainText.Panel, replacement.view)
-    completeTextReads(&host, replacementView)
-    Swag.require(state.restore(&replacement))
+    completeTextReads(ref host, replacementView)
+    Swag.require(state.restore(ref replacement))
     Swag.require(replacementView.bookmarks.count == 1 and replacementView.refreshBookmarkStaleness())
     Swag.require(not replacementView.navigateToBookmark(0))
 
-    let rows       = textBookmarkRows(replacementView, &host, "Saved")
+    let rows       = textBookmarkRows(replacementView, ref host, "Saved")
     var foundStale = false
     for section in rows.sections
     {
@@ -232,9 +232,9 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view   = assume cast(*PlainText.Panel, window.currentView)
     let second = view.lines.offsetOfLine(fileName, 2, view.encoding, view.contentStart)
     Swag.require(view.storeBookmark("Saved", 2, second))
@@ -244,21 +244,21 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 
     var reopenedHost: Testing.HeadlessHost
     reopenedHost.setup(800, 560)
-    let reopened = ViewerWindow.create(&reopenedHost.surfaceWnd, createViewerPluginRegistry())
+    let reopened = ViewerWindow.create(ref reopenedHost.surfaceWnd, createViewerPluginRegistry())
     loadViewerState(reopened, saved.toSlice())
     Swag.require(reopened.textBookmarkFiles.count == 1)
     reopened.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&reopenedHost, reopened)
+    completeQueuedViewerFile(ref reopenedHost, reopened)
     let restored = assume cast(*PlainText.Panel, reopened.currentView)
     Swag.require(restored.bookmarks.count == 1)
     Swag.require(restored.bookmarks[0].label == "Saved" and not restored.refreshBookmarkStaleness())
     Swag.require(restored.navigateToBookmark(0))
-    completeTextReads(&reopenedHost, restored)
+    completeTextReads(ref reopenedHost, restored)
     Swag.require(restored.currentLine() == 2)
 
     discard expect File.writeAllText(fileName, "replacement has a different length\n")
     reopened.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&reopenedHost, reopened)
+    completeQueuedViewerFile(ref reopenedHost, reopened)
     let replaced = assume cast(*PlainText.Panel, reopened.currentView)
     Swag.require(replaced.bookmarks.count == 1 and replaced.refreshBookmarkStaleness())
 }
@@ -268,7 +268,7 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
 {
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     var bookmarks: Array!{Viewers.PlainText.Bookmark}
     for bookmark in 80
     {

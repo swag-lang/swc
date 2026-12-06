@@ -50,7 +50,7 @@ impl IValue for Counter
 // Interface stored as struct field and dispatched through it.
 struct Holder
 {
-    itf: IValue?
+    itf: maybe IValue
 }
 
 func increment(h: *Holder)
@@ -65,8 +65,8 @@ func increment(h: *Holder)
     var c: Counter = Counter{label: "held", count: 10}
     var h: Holder
     h.itf = cast(IValue, c)
-    increment(&h)
-    increment(&h)
+    increment(ref h)
+    increment(ref h)
     Swag.require(c.count == 12)
     // Both calls alias the holder, so the assignment above no longer proves the field.
     Swag.require(h.itf!.getValue() == 12)
@@ -156,6 +156,6 @@ func sumValues(items: [*] IValue, count: u32)->s32
 
     var arr: [3] IValue = [cast(IValue, d1), cast(IValue, d2), cast(IValue, t1)]
 
-    Swag.require(sumValues(&arr[0], 3) == 6 + 14 + 6)
-    Swag.require(sumValues(&arr[0], 3) == 26)
+    Swag.require(sumValues(ref arr[0], 3) == 6 + 14 + 6)
+    Swag.require(sumValues(ref arr[0], 3) == 26)
 }

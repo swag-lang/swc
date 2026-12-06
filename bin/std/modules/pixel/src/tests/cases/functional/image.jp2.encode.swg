@@ -53,6 +53,6 @@ using Core, Core.Errors
     Swag.require(colors.pixelFormat == .RGB8 and Slice.equals(colors.pixels.toSlice(), rgb.pixels.toSlice()))
 
     var error: Swag.Error
-    discard catch bgr.encodeToBytes("bad.jp2", Jp2.EncodeOptions{tileSide: 80}) as error
+    discard catch bgr.encodeToBytes("bad.jp2", Jp2.EncodeOptions{tileSide: 80}) into error
     Swag.require(error.value() is BadParameterError)
 }

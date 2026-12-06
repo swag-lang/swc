@@ -21,7 +21,7 @@ private func writeFraction(output: *BitOutput, value: s64, bits: u32, trim = 0_u
 
 internal impl LowContext
 {
-    mtd(Model: ColorModel) encode(output: *BitOutput, plane: const *PlaneHeader, coefficients: const *[4][16]s64, reset, adapt: bool)
+    mtd encode!{Model: ColorModel}(output: *BitOutput, plane: *const PlaneHeader, coefficients: *const ([4][16]s64), reset, adapt: bool)
     {
         if reset
         {
@@ -46,8 +46,8 @@ internal impl LowContext
                     for sample in Samples - 1
                     {
                         let index  = ChromaRemap[sample + (Samples == 4 ? 1 : 0)]
-                        let first  = coarse(coefficients[][1][index], bits)
-                        let second = coarse(coefficients[][2][index], bits)
+                        let first  = coarse((deref coefficients)[1][index], bits)
+                        let second = coarse((deref coefficients)[2][index], bits)
                         integer[1][Start + sample * 2]     = first
                         integer[1][Start + sample * 2 + 1] = second
                         if first or second
@@ -62,7 +62,7 @@ internal impl LowContext
 
             for coefficient in 1 until 16
             {
-                let value = coarse(coefficients[][component][coefficient], bits)
+                let value = coarse((deref coefficients)[component][coefficient], bits)
                 integer[component][coefficient] = value
                 if value
                 {
@@ -116,7 +116,7 @@ internal impl LowContext
                 {
                     if mask & 2
                     {
-                        count[1] = .levels.encode!{false}(output, 1, null, &integer[1], Start)
+                        count[1] = .levels.encode!{false}(output, 1, null, ref integer[1], Start)
                     }
 
                     if bits
@@ -124,8 +124,8 @@ internal impl LowContext
                         for sample in 1 until Samples
                         {
                             let index = ChromaOrder[sample]
-                            writeFraction(output, coefficients[][1][index], bits)
-                            writeFraction(output, coefficients[][2][index], bits)
+                            writeFraction(output, (deref coefficients)[1][index], bits)
+                            writeFraction(output, (deref coefficients)[2][index], bits)
                         }
                     }
 
@@ -135,14 +135,14 @@ internal impl LowContext
 
             if mask & (1_u32 << component)
             {
-                count[group] += .levels.encode!{true}(output, group, &.scan, &integer[component])
+                count[group] += .levels.encode!{true}(output, group, ref .scan, ref integer[component])
             }
 
             if bits
             {
                 for coefficient in 1 until 16
                 {
-                    writeFraction(output, coefficients[][component][Transpose[coefficient]], bits)
+                    writeFraction(output, (deref coefficients)[component][Transpose[coefficient]], bits)
                 }
             }
         }
@@ -227,7 +227,7 @@ private func buildBlockPatternCodes()->[16]u32
 private const BlockPatternCodes = #run buildBlockPatternCodes()
 
 #[Swag.Inline]
-private func(Model: ColorModel) chromaGroup(mask, group: u32)->u32
+private func chromaGroup!{Model: ColorModel}(mask, group: u32)->u32
 {
     #static if Model == ColorModel.Yuv420
     {
@@ -243,7 +243,7 @@ private func(Model: ColorModel) chromaGroup(mask, group: u32)->u32
     }
 }
 
-private func(Model: ColorModel) writeBlockPatterns(state: *HighContext, output: *BitOutput, masks: [3]u32)
+private func writeBlockPatterns!{Model: ColorModel}(state: *HighContext, output: *BitOutput, masks: [3]u32)
 {
     const Narrow = Model == ColorModel.Yuv420 or Model == ColorModel.Yuv422
     let unionMask = masks[1] | masks[2]
@@ -327,7 +327,7 @@ private func(Model: ColorModel) writeBlockPatterns(state: *HighContext, output: 
 
 internal impl HighContext
 {
-    mtd(Model: ColorModel) encode(output, flex: *BitOutput, plane: const *PlaneHeader, highs: const *[3][16][16]s64, current: *[16]u32, left, above: const *[16]u32?, prediction: HighPrediction, trim: u32, reset, adapt: bool)
+    mtd encode!{Model: ColorModel}(output, flex: *BitOutput, plane: *const PlaneHeader, highs: *const ([3][16][16]s64), current: *[16]u32, left, above: maybe *const ([16]u32), prediction: HighPrediction, trim: u32, reset, adapt: bool)
     {
         if reset
         {
@@ -335,7 +335,7 @@ internal impl HighContext
             .scans[1].resetTotals()
         }
 
-        let scan = &.scans[prediction == .Above ? 1 : 0]
+        let scan = ref .scans[prediction == .Above ? 1 : 0]
         var integer: [3][16][16]s64
         var masks:   [3]u32
         for component in plane.channels
@@ -349,12 +349,12 @@ internal impl HighContext
             {
                 let blockIndex = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 var gain: s64
-                let values     = &highs[][component][blockIndex]
+                let values     = ref (deref highs)[component][blockIndex]
                 if bits
                 {
                     for coefficient in 1 until 16
                     {
-                        let value = coarse(values[][coefficient], bits)
+                        let value = coarse((deref values)[coefficient], bits)
                         integer[component][blockIndex][coefficient] = value
                         gain |= value
                     }
@@ -363,7 +363,7 @@ internal impl HighContext
                 {
                     for coefficient in 1 until 16
                     {
-                        gain |= values[][coefficient]
+                        gain |= (deref values)[coefficient]
                     }
                 }
 
@@ -375,9 +375,9 @@ internal impl HighContext
 
             let upperBit = blocks == 16 ? 10 : blocks == 8 ? 6 : 2
             let leftBit  = blocks == 16 ? 5 : 1
-            let seed     = left ? (left[][component] >> leftBit) & 1 : above ? (above[][component] >> upperBit) & 1 : 1_u32
-            masks[component]     = invertBlockPrediction(&.patterns[group], actual, seed, blocks)
-            current[][component] = actual
+            let seed     = left ? ((deref left)[component] >> leftBit) & 1 : above ? ((deref above)[component] >> upperBit) & 1 : 1_u32
+            masks[component]     = invertBlockPrediction(ref .patterns[group], actual, seed, blocks)
+            (deref current)[component] = actual
         }
 
         writeBlockPatterns!{Model}(me, output, masks)
@@ -386,7 +386,7 @@ internal impl HighContext
         {
             let group  = component ? 1 : 0
             let bits   = .model.bits[group]
-            let mask   = current[][component]
+            let mask   = (deref current)[component]
             let refine = bits > trim ? bits - trim : 0_u32
             let width  = blockColumns(Model, component)
             let blocks = width * blockRows(Model, component)
@@ -395,7 +395,7 @@ internal impl HighContext
                 let blockIndex = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 if mask & (1_u32 << encodedIndex)
                 {
-                    let coefficients = bits ? &integer[component][blockIndex] : &highs[][component][blockIndex]
+                    let coefficients = bits ? ref integer[component][blockIndex] : ref (deref highs)[component][blockIndex]
                     count[group] += .levels.encode!{true}(output, group, scan, coefficients)
                 }
 
@@ -403,7 +403,7 @@ internal impl HighContext
                 {
                     for coefficient in 1 until 16
                     {
-                        writeFraction(flex, highs[][component][blockIndex][Transpose[coefficient]], refine, trim)
+                        writeFraction(flex, (deref highs)[component][blockIndex][Transpose[coefficient]], refine, trim)
                     }
                 }
             }

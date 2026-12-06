@@ -6,9 +6,9 @@ using Swag
 // A slot left behind by a '#relocate' shift is uninitialized, and lifecycle safety poisons it.
 // Writing a String into it with '#nodrop #move' must move the bits, never go through the
 // String 'opSet' overloads, which read the existing value of the target.
-struct(T) Vec
+struct Vec!{T}
 {
-    buffer:   [*] T?
+    buffer:   maybe [*] T
     count:    u64
     capacity: u64
 }

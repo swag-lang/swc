@@ -20,13 +20,13 @@ private func residualMotionFixture()->Nv12Frame fail
 
     let image = Image.create(128, 128, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
 private impl Nv12Frame
 {
-    mtd setResidualMotionDecoded(frame: const *PlanarFrame)
+    mtd setResidualMotionDecoded(frame: *const PlanarFrame)
     {
         .width  = frame.width
         .height = frame.height
@@ -40,7 +40,7 @@ private impl Nv12Frame
         }
     }
 
-    mtd setResidualMotionShift(source: const *Nv12Frame)
+    mtd setResidualMotionShift(source: *const Nv12Frame)
     {
         .width  = source.width
         .height = source.height
@@ -72,7 +72,7 @@ private impl Nv12Frame
     }
 }
 
-private func requireSameResidualMotionPicture(a, b: const *PlanarFrame)
+private func requireSameResidualMotionPicture(a, b: *const PlanarFrame)
 {
     Swag.require(a.width == b.width and a.height == b.height)
     Swag.require(Memory.compare(a.luma.storage(), b.luma.storage(), a.luma.count) == 0)
@@ -88,11 +88,11 @@ private func requireSameResidualMotionPicture(a, b: const *PlanarFrame)
     defer discard catch File.delete(path)
     let first = expect residualMotionFixture()
     var moved: Nv12Frame
-    moved.setResidualMotionShift(&first)
+    moved.setResidualMotionShift(ref first)
     var encoder = expect H264.Encoder.create(128, 128, quantizationQp: 28, sliceCount: 4)
     var writer  = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&first, 0, 3_000))
-    let shifted = expect encoder.encode(&moved, 3_000, 3_000)
+    expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
+    let shifted = expect encoder.encode(ref moved, 3_000, 3_000)
     Swag.require(shifted.bytes.count < 7_000)
     expect writer.addPacket(shifted)
     expect writer.flush()
@@ -101,8 +101,8 @@ private func requireSameResidualMotionPicture(a, b: const *PlanarFrame)
     {
         var prefix = expect Reader.open(path)
         var picture: PlanarFrame
-        expect prefix.decodeFramePlanesInto(&picture, 1)
-        reconstructed.setResidualMotionDecoded(&picture)
+        expect prefix.decodeFramePlanesInto(ref picture, 1)
+        reconstructed.setResidualMotionDecoded(ref picture)
         var squaredError = 0_u64
         let expected     = moved.luma()
         for row in 16_u64 until 128
@@ -118,15 +118,15 @@ private func requireSameResidualMotionPicture(a, b: const *PlanarFrame)
         Swag.require(squaredError < 112 * 112 * 400)
     }
 
-    let held = expect encoder.encode(&reconstructed, 6_000, 3_000)
+    let held = expect encoder.encode(ref reconstructed, 6_000, 3_000)
     Swag.require(held.bytes.count <= 64)
     expect writer.addPacket(held)
     expect writer.end()
     var reader = expect Reader.open(path)
     var p1, p2: PlanarFrame
-    expect reader.decodeFramePlanesInto(&p1, 1)
-    expect reader.decodeFramePlanesInto(&p2, 2)
-    requireSameResidualMotionPicture(&p1, &p2)
+    expect reader.decodeFramePlanesInto(ref p1, 1)
+    expect reader.decodeFramePlanesInto(ref p2, 2)
+    requireSameResidualMotionPicture(ref p1, ref p2)
 }
 
 private func residualMotionEdgeFixture()->Nv12Frame fail
@@ -146,7 +146,7 @@ private func residualMotionEdgeFixture()->Nv12Frame fail
 
     let image = Image.create(130, 74, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -158,11 +158,11 @@ private func residualMotionEdgeFixture()->Nv12Frame fail
     defer discard catch File.delete(path)
     let first = expect residualMotionEdgeFixture()
     var moved: Nv12Frame
-    moved.setResidualMotionShift(&first)
+    moved.setResidualMotionShift(ref first)
     var encoder = expect H264.Encoder.create(130, 74, quantizationQp: 36, sliceCount: 2)
     var writer  = expect Mp4.FragmentedWriter.create(path, 130, 74, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&first, 0, 3_000))
-    let shifted = expect encoder.encode(&moved, 3_000, 3_000)
+    expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
+    let shifted = expect encoder.encode(ref moved, 3_000, 3_000)
 
     // Nine macroblocks hold the right edge or the bottom one; raw, they alone took 384 bytes each.
     Swag.require(shifted.bytes.count < 13 * 384)
@@ -173,18 +173,18 @@ private func residualMotionEdgeFixture()->Nv12Frame fail
     {
         var prefix = expect Reader.open(path)
         var picture: PlanarFrame
-        expect prefix.decodeFramePlanesInto(&picture, 1)
+        expect prefix.decodeFramePlanesInto(ref picture, 1)
         Swag.require(picture.width == 130 and picture.height == 74)
-        repeated.setResidualMotionDecoded(&picture)
+        repeated.setResidualMotionDecoded(ref picture)
     }
 
-    let held = expect encoder.encode(&repeated, 6_000, 3_000)
+    let held = expect encoder.encode(ref repeated, 6_000, 3_000)
     Swag.require(held.bytes.count <= 64)
     expect writer.addPacket(held)
     expect writer.end()
     var reader = expect Reader.open(path)
     var p1, p2: PlanarFrame
-    expect reader.decodeFramePlanesInto(&p1, 1)
-    expect reader.decodeFramePlanesInto(&p2, 2)
-    requireSameResidualMotionPicture(&p1, &p2)
+    expect reader.decodeFramePlanesInto(ref p1, 1)
+    expect reader.decodeFramePlanesInto(ref p2, 2)
+    requireSameResidualMotionPicture(ref p1, ref p2)
 }

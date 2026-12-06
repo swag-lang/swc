@@ -221,7 +221,7 @@ func expectVec4(actual, expected: Math.Vector4)
     expectVec2(Math.Vector2{10, 0}.movedTowards({10, 0}, -3), {10, 0})
 
     var velocity = Math.Vector2.Zero
-    let smoothed = Math.Vector2.smoothDamp(Math.Vector2.Zero, {10, 20}, &velocity, 0.5, 0.1)
+    let smoothed = Math.Vector2.smoothDamp(Math.Vector2.Zero, {10, 20}, ref velocity, 0.5, 0.1)
     Swag.require(smoothed.x > 0 and smoothed.x < 10)
     Swag.require(smoothed.y > 0 and smoothed.y < 20)
     Swag.require(velocity.x > 0 and velocity.y > 0)
@@ -440,7 +440,7 @@ func expectVec4(actual, expected: Math.Vector4)
     expectVec3(Math.Vector3{10, 0, 0}.movedTowards({10, 0, 0}, -3), {10, 0, 0})
 
     var velocity = Math.Vector3.Zero
-    let smoothed = Math.Vector3.smoothDamp(Math.Vector3.Zero, {10, 20, 30}, &velocity, 0.5, 0.1)
+    let smoothed = Math.Vector3.smoothDamp(Math.Vector3.Zero, {10, 20, 30}, ref velocity, 0.5, 0.1)
     Swag.require(smoothed.x > 0 and smoothed.x < 10)
     Swag.require(smoothed.y > 0 and smoothed.y < 20)
     Swag.require(smoothed.z > 0 and smoothed.z < 30)
@@ -695,7 +695,7 @@ func expectVec4(actual, expected: Math.Vector4)
     expectVec4(Math.Vector4{10, 0, 0, 0}.movedTowards({10, 0, 0, 0}, -3), {10, 0, 0, 0})
 
     var velocity = Math.Vector4.Zero
-    let smoothed = Math.Vector4.smoothDamp(Math.Vector4.Zero, {10, 20, 30, 40}, &velocity, 0.5, 0.1)
+    let smoothed = Math.Vector4.smoothDamp(Math.Vector4.Zero, {10, 20, 30, 40}, ref velocity, 0.5, 0.1)
     Swag.require(smoothed.x > 0 and smoothed.x < 10)
     Swag.require(smoothed.y > 0 and smoothed.y < 20)
     Swag.require(smoothed.z > 0 and smoothed.z < 30)

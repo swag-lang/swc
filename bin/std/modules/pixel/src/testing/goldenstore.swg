@@ -38,7 +38,7 @@ struct ImageGoldenOptions
 //
 // Both writes land in the module source tree, which a sandboxed run reaches only through the
 // corpus 'swc test' grants it. See [[Core.Env.grantCorpus]].
-func assertGolden(painter: const *Painter, name: string, level = DumpLevel.Full, loc = #callerlocation)
+func assertGolden(painter: *const Painter, name: string, level = DumpLevel.Full, loc = #callerlocation)
 {
     let dump = dumpPainter(painter, level)
     assertGoldenText(dump.toString(), name, loc)
@@ -102,13 +102,13 @@ func assertGoldenText(text: string, name: string, loc = #callerlocation)
 // writes `<name>.expected.png` and `<name>.actual.png` beside the calling test, and fails it
 // through [[Swag.check]] without stopping it.
 // The check remains active when Pixel is built as a release dependency.
-func assertImagesNear(expected, actual: const *Image, name: string, options: ImageGoldenOptions = {}, loc = #callerlocation)
+func assertImagesNear(expected, actual: *const Image, name: string, options: ImageGoldenOptions = {}, loc = #callerlocation)
 {
     Swag.require(expected != null and expected.isValid(), "expected image needs allocated pixels")
     Swag.require(actual != null and actual.isValid(), "actual image needs allocated pixels")
 
     let difference = compareImages(expected, actual, options)
-    if isWithinTolerance(&difference, options)
+    if isWithinTolerance(ref difference, options)
     {
         return
     }
@@ -121,7 +121,7 @@ func assertImagesNear(expected, actual: const *Image, name: string, options: Ima
     Console.println("[image] pixels differ for ", name)
     Console.println("        expected: ", expectedPath)
     Console.println("        actual  : ", actualPath)
-    reportImageDifference(&difference, expected, actual)
+    reportImageDifference(ref difference, expected, actual)
     Swag.check(false, "the pixels differ from the expected image", loc)
 }
 
@@ -149,7 +149,7 @@ func assertImagesNear(expected, actual: const *Image, name: string, options: Ima
 // of the calling test, reports its first pixel, and fails the test through [[Swag.check]]
 // without stopping it. Neither file is a golden: a real divergence is fixed in the renderer.
 // The check remains active when Pixel is built as a release dependency.
-func assertRenderersAgree(cpu, gpu: const *Image, name: string, options: ImageGoldenOptions = {}, loc = #callerlocation)
+func assertRenderersAgree(cpu, gpu: *const Image, name: string, options: ImageGoldenOptions = {}, loc = #callerlocation)
 {
     Swag.require(cpu != null and cpu.isValid(), "CPU image needs allocated pixels")
     Swag.require(gpu != null and gpu.isValid(), "GPU image needs allocated pixels")
@@ -157,7 +157,7 @@ func assertRenderersAgree(cpu, gpu: const *Image, name: string, options: ImageGo
     var tolerance = options
     tolerance.maxChannelDelta = Math.max(tolerance.maxChannelDelta, GpuChannelSlack)
     let difference = compareGpuImage(cpu, gpu, tolerance)
-    if isWithinTolerance(&difference, tolerance)
+    if isWithinTolerance(ref difference, tolerance)
     {
         return
     }
@@ -170,7 +170,7 @@ func assertRenderersAgree(cpu, gpu: const *Image, name: string, options: ImageGo
     Console.println("[parity] renderers diverge for ", name)
     Console.println("         cpu    : ", cpuPath)
     Console.println("         gpu    : ", gpuPath)
-    reportImageDifference(&difference, cpu, gpu)
+    reportImageDifference(ref difference, cpu, gpu)
     Swag.check(false, "the CPU and GPU renderers diverge", loc)
 }
 
@@ -189,7 +189,7 @@ func assertRenderersAgree(cpu, gpu: const *Image, name: string, options: ImageGo
 // [[Pixel.Testing.ImageGoldenOptions]] can tolerate bounded codec or raster differences; both
 // limits default to exact comparison. Golden recording and comparison are supported only in
 // Release, so the reference and candidate always use the same program configuration.
-func assertImageGolden(image: const *Image, name: string, options: ImageGoldenOptions = {}, loc = #callerlocation)
+func assertImageGolden(image: *const Image, name: string, options: ImageGoldenOptions = {}, loc = #callerlocation)
 {
     #static if #cfg != "release"
     {
@@ -220,9 +220,9 @@ func assertImageGolden(image: const *Image, name: string, options: ImageGoldenOp
         return
     }
 
-    let difference = compareImages(&expected, image, options)
+    let difference = compareImages(ref expected, image, options)
     let actual     = actualPath(path.toString(), ".png", ".actual.png")
-    if isWithinTolerance(&difference, options)
+    if isWithinTolerance(ref difference, options)
     {
         // A candidate an earlier run left is stale once the golden matches again.
         discard catch File.delete(actual)
@@ -234,7 +234,7 @@ func assertImageGolden(image: const *Image, name: string, options: ImageGoldenOp
     Console.println("[golden] pixels differ for ", name)
     Console.println("         golden : ", path)
     Console.println("         actual : ", actual)
-    reportImageDifference(&difference, &expected, image)
+    reportImageDifference(ref difference, ref expected, image)
     Swag.check(false, "the pixels differ from the golden", loc)
 }
 
@@ -258,13 +258,13 @@ private
         firstActual:     Color
     }
 
-    func isWithinTolerance(difference: const *ImageDifference, options: ImageGoldenOptions)->bool => difference.sameSize and difference.differentPixels <= options.maxDifferentPixels
+    func isWithinTolerance(difference: *const ImageDifference, options: ImageGoldenOptions)->bool => difference.sameSize and difference.differentPixels <= options.maxDifferentPixels
 
     // Golden PNGs and rendered surfaces usually use different channel orders. Read their
     // packed bytes directly; only associated translucent pixels need logical conversion.
     struct ComparisonPixels
     {
-        image:  const *Image
+        image:  *const Image
         packed: bool
         red:    u32
         blue:   u32
@@ -272,7 +272,7 @@ private
 
     impl ComparisonPixels
     {
-        func create(image: const *Image)->ComparisonPixels
+        func create(image: *const Image)->ComparisonPixels
         {
             var result: #returntype
             result.image  = image
@@ -287,7 +287,7 @@ private
         }
 
         #[Swag.Inline]
-        mtd const color(row: const [*] u8, x, y: s32)->Color
+        mtd const color(row: [*] const u8, x, y: s32)->Color
         {
             if not .packed
             {
@@ -386,7 +386,7 @@ private
     // therefore only gets the rounding slack, and an edge gets a share of its own contrast. A
     // rejected pixel counts as a difference when two of its neighbours are rejected too: a real
     // defect is a shape, while a lone pixel is a corner the two rasterizers closed differently.
-    internal func compareGpuImage(expected, actual: const *Image, options: ImageGoldenOptions)->ImageDifference
+    internal func compareGpuImage(expected, actual: *const Image, options: ImageGoldenOptions)->ImageDifference
     {
         var result: #returntype
         result.sameSize = expected.width == actual.width and expected.height == actual.height
@@ -477,7 +477,7 @@ private
         return result
     }
 
-    internal func compareImages(expected, actual: const *Image, options: ImageGoldenOptions)->ImageDifference
+    internal func compareImages(expected, actual: *const Image, options: ImageGoldenOptions)->ImageDifference
     {
         var result: #returntype
         result.sameSize = expected.width == actual.width and expected.height == actual.height
@@ -560,7 +560,7 @@ private
         return result
     }
 
-    func reportImageDifference(difference: const *ImageDifference, expected, actual: const *Image)
+    func reportImageDifference(difference: *const ImageDifference, expected, actual: *const Image)
     {
         if not difference.sameSize
         {
@@ -576,7 +576,7 @@ private
         }
     }
 
-    func writeImage(image: const *Image, path: string)->bool
+    func writeImage(image: *const Image, path: string)->bool
     {
         let dir = Path.directoryName(path)
         if dir != null and not Directory.exists(dir)

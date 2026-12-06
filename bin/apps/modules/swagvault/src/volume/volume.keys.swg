@@ -4,7 +4,7 @@ impl Volume
     //
     // The complete area shares one salt, so rejecting a password costs exactly
     // one fixed Argon2id derivation followed by four authenticated opens.
-    mtd unlock(password: const [..] u8) fail
+    mtd unlock(password: [..] const u8) fail
     {
         var area: [KeySlotAreaSize] u8
         defer Core.Crypto.secureClear(area)
@@ -13,7 +13,7 @@ impl Volume
             fail volumeError(.PasswordOrDamaged)
         }
 
-        Swag.memcpy(&.slotSalt[0], &area[0], Crypto.SaltSize)
+        Swag.memcpy(ref .slotSalt[0], ref area[0], Crypto.SaltSize)
         var slotKey = try Crypto.deriveSlotKey(password, .slotSalt)
         defer Core.Crypto.secureClear(slotKey)
         var candidate: [Crypto.MasterKeySize] u8
@@ -26,7 +26,7 @@ impl Volume
             defer slot.clear()
             if try slot.unwrapKey(slotKey, index, candidate)
             {
-                Swag.memcpy(&.master[0], &candidate[0], Crypto.MasterKeySize)
+                Swag.memcpy(ref .master[0], ref candidate[0], Crypto.MasterKeySize)
                 found = true
             }
         }
@@ -40,7 +40,7 @@ impl Volume
     }
 
     // Writes the key slot at `index` so that `password` unwraps the master key.
-    mtd writeKeySlot(index: u64, password: const [..] u8) fail
+    mtd writeKeySlot(index: u64, password: [..] const u8) fail
     {
         try .requireWritable()
         var slotKey = try Crypto.deriveSlotKey(password, .slotSalt)
@@ -52,8 +52,8 @@ impl Volume
         try .file.flush()
         if .file.base
         {
-            try HiddenLocator.write(&.file.stream, index, password, FreeExtent{.file.base, .file.limit})
-            let verified = try HiddenLocator.find(&.file.stream, password)
+            try HiddenLocator.write(ref .file.stream, index, password, FreeExtent{.file.base, .file.limit})
+            let verified = try HiddenLocator.find(ref .file.stream, password)
             if verified.first != .file.base or verified.count != .file.limit
             {
                 fail volumeError(.Io)
@@ -72,12 +72,12 @@ impl Volume
         try .file.flush()
         if .file.base
         {
-            try HiddenLocator.erase(&.file.stream, index)
+            try HiddenLocator.erase(ref .file.stream, index)
         }
     }
 
     // Reports which slot `password` opens, or `Swag.U64.Max` when none does.
-    mtd findKeySlot(password: const [..] u8)->u64 fail
+    mtd findKeySlot(password: [..] const u8)->u64 fail
     {
         var area: [KeySlotAreaSize] u8
         defer Core.Crypto.secureClear(area)
@@ -114,10 +114,10 @@ impl Volume
     // empty password, which is how a container stops asking for one. That is a
     // deliberate downgrade a caller states outright, unlike [[Volume.addPassword]],
     // which refuses to add an unprotected way into a container that has one.
-    mtd changePassword(current, replacement: const [..] u8) fail
+    mtd changePassword(current, replacement: [..] const u8) fail
     {
         try .requireWritable()
-        if .file.base and (not replacement.count or (try HiddenLocator.opensOuter(&.file.stream, replacement)))
+        if .file.base and (not replacement.count or (try HiddenLocator.opensOuter(ref .file.stream, replacement)))
         {
             fail volumeError(.InvalidInput)
         }
@@ -186,10 +186,10 @@ impl Volume
     // An empty `additional` is refused: a second way in that needs no password would
     // undo the protection of every other slot without saying so. Removing the
     // protection is [[Volume.changePassword]] with an empty replacement.
-    mtd addPassword(additional: const [..] u8)->u64 fail
+    mtd addPassword(additional: [..] const u8)->u64 fail
     {
         try .requireWritable()
-        if .file.base and (not additional.count or (try HiddenLocator.opensOuter(&.file.stream, additional)))
+        if .file.base and (not additional.count or (try HiddenLocator.opensOuter(ref .file.stream, additional)))
         {
             fail volumeError(.InvalidInput)
         }
@@ -225,7 +225,7 @@ impl Volume
     // Slot-mask bits may be reserved before their payload is written. Requiring
     // another password that opens a different active slot prevents an interrupted
     // add from being mistaken for a usable way into the container.
-    mtd removePassword(password, retainedPassword: const [..] u8) fail
+    mtd removePassword(password, retainedPassword: [..] const u8) fail
     {
         try .requireWritable()
         let index = try .findKeySlot(password)

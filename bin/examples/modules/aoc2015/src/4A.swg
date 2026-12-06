@@ -17,10 +17,10 @@ internal const DAY4_SECRET = "yzbqklnj"
 
 internal func day4InitBuffer(buffer: [..] u8)
 {
-    Memory.copy(&buffer[0], DAY4_SECRET.buffer, DAY4_SECRET.count)
+    Memory.copy(ref buffer[0], DAY4_SECRET.buffer, DAY4_SECRET.count)
 }
 
-internal func day4BuildInput(buffer: [..] u8, value: u64)->const [..] u8
+internal func day4BuildInput(buffer: [..] u8, value: u64)->[..] const u8
 {
     var digits: [20] u8
     var digitCount = 0_u64
@@ -44,7 +44,7 @@ internal func day4BuildInput(buffer: [..] u8, value: u64)->const [..] u8
         writeIndex         += 1
     }
 
-    return Swag.makeSlice(&buffer[0], writeIndex)
+    return Swag.makeSlice(ref buffer[0], writeIndex)
 }
 
 func day4A()

@@ -31,9 +31,9 @@ namespace Integration
 
     func runPreviewMountAndExit()
     {
-        discard catch runPreviewMount()
+        discard catch runPreviewMount() as e
         {
-            Console.println("FAIL: ", errorMessage(Swag.err))
+            Console.println("FAIL: ", errorMessage(e))
             Env.exit(1)
         }
 

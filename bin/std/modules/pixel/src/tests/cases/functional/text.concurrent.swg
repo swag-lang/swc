@@ -21,7 +21,7 @@ func renderFontSample(face: *TypeFace, size: u32, mode: FontRenderMode)->FontSam
         result.metrics.add([glyph.advanceX, glyph.advanceY, glyph.width, glyph.height, glyph.shiftX, glyph.shiftY])
     }
 
-    for &atlas in font.cache.atlases
+    for ref atlas in font.cache.atlases
     {
         result.pixels.add(atlas.data.toSlice())
     }
@@ -29,7 +29,7 @@ func renderFontSample(face: *TypeFace, size: u32, mode: FontRenderMode)->FontSam
     return result
 }
 
-func sameFontSample(a, b: const *FontSample)->bool
+func sameFontSample(a, b: *const FontSample)->bool
 {
     if a.metrics.count != b.metrics.count or a.pixels.count != b.pixels.count
     {
@@ -60,10 +60,10 @@ func sameFontSample(a, b: const *FontSample)->bool
         var start, ready: u32
         var tasks:        [2] Swag.Task!{bool}
         var workers:      [2] Swag.Executor
-        for &task, index in tasks
+        for ref task, index in tasks
         {
             workers[index].start()
-            task.submit(func|face, mode, index, small = &small, large = &large, start = &start, ready = &ready|()->bool
+            task.submit(func|face, mode, index, small = ref small, large = ref large, start = ref start, ready = ref ready|()->bool
             {
                 discard Swag.atomicAdd(ready, 1)
                 while Swag.atomicLoad(start) == 0
@@ -74,7 +74,7 @@ func sameFontSample(a, b: const *FontSample)->bool
                 for 3
                 {
                     let sample = renderFontSample(face, index == 0 ? 13 : 27, mode)
-                    if not sameFontSample(&sample, index == 0 ? small : large)
+                    if not sameFontSample(ref sample, index == 0 ? small : large)
                     {
                         return false
                     }
@@ -82,16 +82,16 @@ func sameFontSample(a, b: const *FontSample)->bool
 
                 return true
             },
-                        executor: &workers[index])
+                        executor: ref workers[index])
         }
 
-        while Swag.atomicLoad(&ready) != 2
+        while Swag.atomicLoad(ref ready) != 2
         {
             Threading.Thread.yield()
         }
 
-        discard Swag.atomicExchange(&start, 1)
-        for &task in tasks
+        discard Swag.atomicExchange(ref start, 1)
+        for ref task in tasks
         {
             Swag.require(expect task.take())
         }

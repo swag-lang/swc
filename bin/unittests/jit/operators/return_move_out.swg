@@ -95,7 +95,7 @@ func fillResource(res: *Resource, id: s32)
 func makeResource()->Resource
 {
     var result: Resource
-    fillResource(&result, g_seed)
+    fillResource(ref result, g_seed)
     return result
 }
 

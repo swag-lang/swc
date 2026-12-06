@@ -222,7 +222,7 @@ func createCaptureOverlay()->*Surface fail
 
 // Grabs the desktop and covers it with the overlay where the reader picks the area to capture.
 // Returns the grabbed image, the selected target and the overlay; a null overlay means cancel.
-func performScreenCapture(main: *MainWnd)->{ img: Image, sf: *Surface?, target: CaptureTarget } fail
+func performScreenCapture(main: *MainWnd)->{ img: Image, sf: maybe *Surface, target: CaptureTarget } fail
 {
     g_App.setGlobalHotKeysEnabled(false)
     defer g_App.setGlobalHotKeysEnabled()
@@ -237,7 +237,7 @@ func performScreenCapture(main: *MainWnd)->{ img: Image, sf: *Surface?, target: 
     result.img = try getDesktopImage(false)
     grabCursorPatch(result.img)
     g_DesktopTexture = g_App.renderer.addImage(result.img)
-    defer g_App.renderer.removeTexture(&g_DesktopTexture)
+    defer g_App.renderer.removeTexture(ref g_DesktopTexture)
     if g_CursorPatch.width
     {
         g_CursorTexture = g_App.renderer.addImage(g_CursorPatch)
@@ -247,7 +247,7 @@ func performScreenCapture(main: *MainWnd)->{ img: Image, sf: *Surface?, target: 
     {
         if g_CursorTexture.isValid()
         {
-            g_App.renderer.removeTexture(&g_CursorTexture)
+            g_App.renderer.removeTexture(ref g_CursorTexture)
         }
     }
 
@@ -292,7 +292,7 @@ func performScreenCapture(main: *MainWnd)->{ img: Image, sf: *Surface?, target: 
 // A completed capture goes into the editor, can be copied, or may leave neither result.
 struct CaptureResult
 {
-    capture: *Capture?
+    capture: maybe *Capture
     copied:  bool
 }
 
@@ -339,7 +339,7 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
     inPlaceWnd.editWnd.editView.capture = null
     if capture.backTexture.isValid()
     {
-        inPlaceWnd.app().renderer.removeTexture(&capture.backTexture)
+        inPlaceWnd.app().renderer.removeTexture(ref capture.backTexture)
     }
 
     surface.destroy()
@@ -360,7 +360,7 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
 // Records the zone `zone` was taken from, where it now stands, and returns the new timed
 // capture, or null when nothing was kept. Picture annotations do not enter the recording.
 // `zone` is freed.
-func recordZone(main: *MainWnd, zone: *Capture, chosen: CaptureTarget)->*Capture? fail
+func recordZone(main: *MainWnd, zone: *Capture, chosen: CaptureTarget)->maybe *Capture fail
 {
     defer Memory.delete(zone)
 
@@ -377,7 +377,7 @@ func recordZone(main: *MainWnd, zone: *Capture, chosen: CaptureTarget)->*Capture
         target = CaptureTarget.create(screenArea, g_CaptureAnchored ? g_CaptureWindow.nativeWindow : 0)
     }
 
-    var result: *Capture?
+    var result: maybe *Capture
     if g_CaptureMedia == .Video
     {
         result = try Recorder.recordVideo(main, target, prepare: true)
@@ -415,7 +415,7 @@ func captureRect(main: *MainWnd, destination: PictureDestination)->CaptureResult
     let capture = createCaptureDraft(img, getGrabRect())
     if main.captureOptions.captureCursor
     {
-        setCursorIn(&capture.backImg, true)
+        setCursorIn(ref capture.backImg, true)
     }
 
     if g_CaptureMedia == .Picture and destination != .InPlace

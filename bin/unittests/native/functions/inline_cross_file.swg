@@ -23,7 +23,7 @@ func assignText(item: *TextItem, event: *TextEvent)
     Swag.require(createValue(value) == 23)
     var event = TextEvent{InlineCrossFile.Text{"abc".buffer, 3}}
     var item: TextItem
-    assignText(&item, &event)
+    assignText(ref item, ref event)
     Swag.require(item.text.count == 3)
 
     let a          = InlineCrossFile.Vector!{s32}{value, 3}
@@ -35,9 +35,9 @@ func assignText(item: *TextItem, event: *TextEvent)
 
     var values = [10, 20, 30]
     let bias   = 2
-    InlineCrossFile.forEachMutable(values, func|bias|(element: *s32) { element[] += bias })
+    InlineCrossFile.forEachMutable(values, func|bias|(element: *s32) { deref element += bias })
     Swag.require(values[0] == 12 and values[1] == 22 and values[2] == 32)
-    var buffer = InlineCrossFile.Buffer!{s32}{&values[0]}
+    var buffer = InlineCrossFile.Buffer!{s32}{ref values[0]}
     buffer[1] += 7
     Swag.require(buffer[1] == 29 and values[1] == 29)
 }

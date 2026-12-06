@@ -78,7 +78,7 @@ struct SemaLateErrType
 // 'late' with '?' is a contradiction: late fields are non-null by construction.
 struct SemaLateErrNullable
 {
-    late p: *s32?     // swc-expected-error {{sema_err_late_bad_type}}
+    late p: maybe *s32     // swc-expected-error {{sema_err_late_bad_type}}
 }
 
 // A read proven never-assigned on every path is a compile-time fault.
@@ -111,7 +111,7 @@ func semaLateFill(_: **SemaLateItem) {}
 func semaLateOkEscaped()->bool
 {
     var b: SemaLateBox
-    semaLateFill(&b.item)
+    semaLateFill(ref b.item)
     return (b.item != null)
 }
 

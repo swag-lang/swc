@@ -15,7 +15,7 @@ using Core, Gui, Pixel
     var app: Application
     app.setAppIcon(expect Image.decode(".png", AppIcon))
     app.setStatePath(Path.combine(root, "settings.scc"))
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(40, 40, 960, 680, surfaceId: "scope-folder-history-journey")
     let window  = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
     window.fileDlgState.currentFolder = root
@@ -26,7 +26,7 @@ using Core, Gui, Pixel
     var watch: Time.Stopwatch
     watch.start()
     var stage: u32
-    app.sigFrame += func|app = &app, &stage, &watch, &chosen|(_)
+    app.sigFrame += func|app = ref app, ref stage, ref watch, ref chosen|(_)
     {
         Swag.require(watch.elapsedMilliseconds() < 15_000, "folder-history journey exceeded its deadline")
         if stage == 2
@@ -34,7 +34,7 @@ using Core, Gui, Pixel
             return
         }
 
-        var dialog: *FileDlg?
+        var dialog: maybe *FileDlg
         for surface in app.surfaces
         {
             if surface.view() is FileDlg as candidate
@@ -80,9 +80,9 @@ using Core, Gui, Pixel
             let item  = unwrap menu.items[0]
             var click = MouseEvent{kind: .Pressed, button: .Left,
                                    surfacePos: menu.localToSurface(Math.Point{menu.clientRect().horzCenter(), item.pos + item.size * 0.5})}
-            menu.sendEvent(&click)
+            menu.sendEvent(ref click)
             click.kind = .Released
-            menu.sendEvent(&click)
+            menu.sendEvent(ref click)
         }
     }
 

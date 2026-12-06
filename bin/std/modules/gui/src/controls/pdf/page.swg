@@ -10,7 +10,7 @@ private func isFiniteTransform(transform: Transform2)->bool => Math.isFinite(tra
                                                                Math.isFinite(transform.tx) and
                                                                Math.isFinite(transform.ty)
 
-private func isValidStrokeStyle(style: const *PathStrokeStyle)->bool
+private func isValidStrokeStyle(style: *const PathStrokeStyle)->bool
 {
     if style.miterLimit < 1 or not Math.isFinite(style.miterLimit) or not Math.isFinite(style.dashPhase)
     {
@@ -145,7 +145,7 @@ impl Page
     {
         Swag.assert(fill or stroke, "path has no paint operation")
         Swag.assert(not stroke or (strokeWidth >= 0 and Math.isFinite(strokeWidth)), "invalid stroke width")
-        Swag.assert(not stroke or isValidStrokeStyle(&strokeStyle), "invalid path stroke style")
+        Swag.assert(not stroke or isValidStrokeStyle(ref strokeStyle), "invalid path stroke style")
         with var item = Item.createPath()
         {
             .path        = path
@@ -246,7 +246,7 @@ impl Page
     {
         Swag.assert(index < .items.count, "item index out of range")
         Swag.assert(isFiniteTransform(transform), "invalid item transform")
-        let item = &.items[index]
+        let item = ref .items[index]
 
         // Capture a decoded image's clip in its original image coordinates before moving it.
         if item.kind == .Image and item.clipPath != InvalidClipPath and not item.imageClipReady
@@ -300,7 +300,7 @@ impl Page
     mtd setPathStrokeStyle(index: u64, style: PathStrokeStyle)
     {
         Swag.assert(index < .items.count and .items[index].kind == .Path, "item is not a path")
-        Swag.assert(isValidStrokeStyle(&style), "invalid path stroke style")
+        Swag.assert(isValidStrokeStyle(ref style), "invalid path stroke style")
         .items[index].materializeType3Path()
         .items[index].strokeStyle = normalizedStrokeStyle(style)
         .items[index].hasStroke   = true
@@ -353,12 +353,12 @@ impl Page
         var preparer: Pixel.FillPreparer
         for index in .clipPaths.count
         {
-            .prepareClipPath(index, scale, &preparer)
+            .prepareClipPath(index, scale, ref preparer)
         }
 
         for index in .items.count
         {
-            .prepareItem(index, scale, &preparer)
+            .prepareItem(index, scale, ref preparer)
         }
     }
 }
@@ -373,7 +373,7 @@ internal impl Page
     mtd const memoryUsage()->u64
     {
         var result = cast(u64, #sizeof(Page)) + .links.capacity * #sizeof(PageLink)
-        for &link in .links where link.uri.capacity > StringSmallSize
+        for ref link in .links where link.uri.capacity > StringSmallSize
         {
             result += link.uri.capacity
         }
@@ -384,7 +384,7 @@ internal impl Page
         }
 
         result += .axialShadings.capacity * #sizeof(AxialShading)
-        for &shading in .axialShadings
+        for ref shading in .axialShadings
         {
             result += shading.brush.gradientStops.capacity * #sizeof(GradientStop)
         }
@@ -416,7 +416,7 @@ internal impl Page
         while remaining
         {
             remaining -= 1
-            let link = &.links[remaining]
+            let link = ref .links[remaining]
             if link.kind == .Page
             {
                 if link.pageIndex == index
@@ -453,7 +453,7 @@ internal impl Page
     // Normalizes the outline to page units once for each scale and orientation in use.
     // Its paint transform then only translates it to the glyph origin, so the painter
     // prepares all its placements at the same tolerance.
-    mtd cacheType3Path(stencil: const *Type3Stencil, transform: Transform2)->u32
+    mtd cacheType3Path(stencil: *const Type3Stencil, transform: Transform2)->u32
     {
         const Budget = 1024 * 1024_u64
         let key = Type3PathKey{stencil.stream, [cast #bit(u32, transform.m11), cast #bit(u32, transform.m12),
@@ -473,7 +473,7 @@ internal impl Page
         linear.ty = 0
         let index = cast(u32, .type3Paths.count)
         let path  = .type3Paths.addNew()
-        path[] = (unwrap stencil.outline.path())[]
+        deref path = deref (unwrap stencil.outline.path())
         path.transform(linear)
         .type3PathIds[key] = index
         .type3PathBytes    += stencil.bytes
@@ -496,12 +496,12 @@ internal impl Page
         let leaf = unwrap .clipPaths[index]
         if leaf.parent == InvalidClipPath
         {
-            return {&leaf.path, leaf.evenOdd ? PathFillRule.EvenOdd : PathFillRule.NonZero}
+            return {ref leaf.path, leaf.evenOdd ? PathFillRule.EvenOdd : PathFillRule.NonZero}
         }
 
         if leaf.hasIntersection
         {
-            return {&leaf.intersection, PathFillRule.NonZero}
+            return {ref leaf.intersection, PathFillRule.NonZero}
         }
 
         // Walk to the nearest cached ancestor, then populate descendants in clip order.
@@ -513,7 +513,7 @@ internal impl Page
             ancestor = unwrap .clipPaths[ancestor.parent]
         }
 
-        var framePath = ancestor.parent == InvalidClipPath ? &ancestor.path : &ancestor.intersection
+        var framePath = ancestor.parent == InvalidClipPath ? ref ancestor.path : ref ancestor.intersection
         var frameRule = ancestor.parent == InvalidClipPath and ancestor.evenOdd ? Clipper.PolyFillType.EvenOdd : Clipper.PolyFillType.NonZero
 
         // Preserve the page-space tolerance of the polygon fallback at deep zoom levels.
@@ -521,18 +521,18 @@ internal impl Page
         for index in reversed(pending.count)
         {
             let child = pending[index]
-            var frame = framePath[]
+            var frame = deref framePath
             var shape = child.path
             frame.flatten(.High, IntersectionScale)
             shape.flatten(.High, IntersectionScale)
-            shape.intersect(&frame, child.evenOdd ? Clipper.PolyFillType.EvenOdd : Clipper.PolyFillType.NonZero, frameRule)
+            shape.intersect(ref frame, child.evenOdd ? Clipper.PolyFillType.EvenOdd : Clipper.PolyFillType.NonZero, frameRule)
             child.intersection    = #move shape
             child.hasIntersection = true
-            framePath             = &child.intersection
+            framePath             = ref child.intersection
             frameRule             = .NonZero
         }
 
-        return {&leaf.intersection, PathFillRule.NonZero}
+        return {ref leaf.intersection, PathFillRule.NonZero}
     }
 
     // Caches the clip in image coordinates for a textured fill.
@@ -541,7 +541,7 @@ internal impl Page
         let clip = .resolveClipPath(item.clipPath)
         if not item.imageClipReady
         {
-            item.imageClip = clip.path[]
+            item.imageClip = deref clip.path
             item.imageClip.transform(item.transform.inverse())
             item.imageClipReady = true
         }
@@ -553,7 +553,7 @@ internal impl Page
     //
     // A transparency group is the case: its marks are recorded as the group's content is read,
     // and only then does the transparency around the group apply to what they produced.
-    mtd itemAt(index: u64)->*Item => &.items[index]
+    mtd itemAt(index: u64)->*Item => ref .items[index]
 
     // Prepares one clip shape for a draw at `scale`, as [[Gui.Pdf.Page.prepare]] describes.
     //
@@ -572,7 +572,7 @@ internal impl Page
     // not re-key — so a text item has nothing to prepare.
     mtd prepareItem(index: u64, scale: f32, preparer: *Pixel.FillPreparer)
     {
-        let item = &.items[index]
+        let item = ref .items[index]
         switch #complete item.kind
         {
         case .Text:
@@ -582,11 +582,11 @@ internal impl Page
             if item.hasFill
             {
                 item.materializeType3Path()
-                preparer.prepare(&item.path, scale, item.evenOddFill ? PathFillRule.EvenOdd : PathFillRule.NonZero)
+                preparer.prepare(ref item.path, scale, item.evenOddFill ? PathFillRule.EvenOdd : PathFillRule.NonZero)
             }
             else if item.hasStroke
             {
-                preparer.flatten(&item.path, scale)
+                preparer.flatten(ref item.path, scale)
             }
 
         case .Image:
@@ -597,7 +597,7 @@ internal impl Page
             if item.clipPath != InvalidClipPath
             {
                 let rule = .prepareImageClip(item)
-                preparer.prepare(&item.imageClip, scale * unitSquareScale(item.transform), rule)
+                preparer.prepare(ref item.imageClip, scale * unitSquareScale(item.transform), rule)
             }
         }
     }

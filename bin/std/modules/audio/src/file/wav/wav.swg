@@ -97,7 +97,7 @@ const SubformatImaAdpcm  = SubformatUuid{0x00000011, 0x0000, 0x0010, [0x80, 0x00
 
 func copySubformat(destination: *void, source: SubformatUuid)
 {
-    Memory.copy(destination, &source, #sizeof(source))
+    Memory.copy(destination, ref source, #sizeof(source))
 }
 
 // Offsets of the fields inside a `fmt ` chunk, and the sizes at which each family of fields is present.
@@ -126,14 +126,14 @@ private struct Format
     extra:         Array!{u8}     // Format-specific bytes after the subformat, or after `cbSize` in a classic chunk.
 }
 
-private func readU16(bytes: const [..] u8, offset: u64)->u32
+private func readU16(bytes: [..] const u8, offset: u64)->u32
 {
     let low  = bytes[offset]
     let high = bytes[offset + 1]
     return Math.make16(high, low)
 }
 
-private func readU32(bytes: const [..] u8, offset: u64)->u32
+private func readU32(bytes: [..] const u8, offset: u64)->u32
 {
     let low  = cast(u16, readU16(bytes, offset))
     let high = cast(u16, readU16(bytes, offset + 2))
@@ -141,7 +141,7 @@ private func readU32(bytes: const [..] u8, offset: u64)->u32
 }
 
 // Reads the FourCC in its native byte representation and the RIFF size as little-endian.
-internal func decodeChunkHeader(bytes: const [..] u8)->ChunkHeader fail
+internal func decodeChunkHeader(bytes: [..] const u8)->ChunkHeader fail
 {
     if bytes.count < 8
     {
@@ -149,13 +149,13 @@ internal func decodeChunkHeader(bytes: const [..] u8)->ChunkHeader fail
     }
 
     var result: #returntype
-    Memory.copy(&result.chunkID, bytes.buffer, 4)
+    Memory.copy(ref result.chunkID, bytes.buffer, 4)
     result.chunkSize = readU32(bytes, 4)
     return result
 }
 
 // RIFF's fact sample-frame count is little-endian on every host.
-internal func decodeFactFrameCount(bytes: const [..] u8)->u32 fail
+internal func decodeFactFrameCount(bytes: [..] const u8)->u32 fail
 {
     if bytes.count < 4
     {
@@ -217,34 +217,34 @@ private func encodingOf(tag, bitsPerSample: u32)->SoundFileEncoding fail
 }
 
 // Returns the classic format tag an extensible subformat stands for.
-private func subformatTag(subformat: const [..] u8)->u32 fail
+private func subformatTag(subformat: [..] const u8)->u32 fail
 {
-    if Memory.bytesEqual(cast(const *SubformatUuid, subformat.buffer), SubformatPcm)
+    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatPcm)
     {
         return WAVE_FORMAT_PCM
     }
 
-    if Memory.bytesEqual(cast(const *SubformatUuid, subformat.buffer), SubformatIeeeFloat)
+    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatIeeeFloat)
     {
         return WAVE_FORMAT_IEEE_FLOAT
     }
 
-    if Memory.bytesEqual(cast(const *SubformatUuid, subformat.buffer), SubformatAdpcm)
+    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatAdpcm)
     {
         return WAVE_FORMAT_ADPCM
     }
 
-    if Memory.bytesEqual(cast(const *SubformatUuid, subformat.buffer), SubformatALaw)
+    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatALaw)
     {
         return WAVE_FORMAT_ALAW
     }
 
-    if Memory.bytesEqual(cast(const *SubformatUuid, subformat.buffer), SubformatMuLaw)
+    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatMuLaw)
     {
         return WAVE_FORMAT_MULAW
     }
 
-    if Memory.bytesEqual(cast(const *SubformatUuid, subformat.buffer), SubformatImaAdpcm)
+    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatImaAdpcm)
     {
         return WAVE_FORMAT_IMA_ADPCM
     }
@@ -253,7 +253,7 @@ private func subformatTag(subformat: const [..] u8)->u32 fail
 }
 
 // Reads what a `fmt ` chunk declares.
-private func parseFormat(bytes: const [..] u8)->Format fail
+private func parseFormat(bytes: [..] const u8)->Format fail
 {
     let size = bytes.count
     if size < FormatBaseSize
@@ -416,7 +416,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
             }
 
             var fileType: ChunkID
-            if not (try stream.readValue(&fileType))
+            if not (try stream.readValue(ref fileType))
             {
                 fail InvalidFormatError{"invalid riff chunk"}
             }
@@ -500,9 +500,9 @@ private func readLayout(stream: *File.FileStream)->Layout fail
 // Every block decodes to what its bytes hold, the final one included, so the duration counts
 // every sample the blocks reconstruct, as FFmpeg reports it; a `fact` chunk stating fewer
 // frames is accepted, one stating more is not.
-private func openAdpcm(path: string, layout: const *Layout)->SoundFile fail
+private func openAdpcm(path: string, layout: *const Layout)->SoundFile fail
 {
-    let format = &layout.format
+    let format = ref layout.format
     if not format.blockAlign
     {
         fail InvalidFormatError{"WAV ADPCM block alignment is zero"}
@@ -557,12 +557,12 @@ private func openAdpcm(path: string, layout: const *Layout)->SoundFile fail
 internal func openFile(path: string, preloadData: bool)->SoundFile fail
 {
     var stream = try File.openRead(path)
-    let layout = try readLayout(&stream)
-    let format = &layout.format
+    let layout = try readLayout(ref stream)
+    let format = ref layout.format
     if format.encoding == .AdpcmMs or format.encoding == .AdpcmIma
     {
         stream.close()
-        return try openAdpcm(path, &layout)
+        return try openAdpcm(path, ref layout)
     }
 
     let bytesPerSample = format.bitsPerSample / 8

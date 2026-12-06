@@ -46,7 +46,7 @@ impl CapturePcmFeeder
     }
 
     // Submits one interleaved signed 16-bit source packet.
-    mtd pushPcm16(samples: const [..] s16, firstTick: u64, discontinuity: bool = false) fail
+    mtd pushPcm16(samples: [..] const s16, firstTick: u64, discontinuity: bool = false) fail
     {
         if not samples.count or samples.count % .channels
         {
@@ -68,7 +68,7 @@ impl CapturePcmFeeder
     }
 
     // Submits one interleaved 32-bit floating-point source packet.
-    mtd pushFloat32(samples: const [..] f32, firstTick: u64, discontinuity: bool = false) fail
+    mtd pushFloat32(samples: [..] const f32, firstTick: u64, discontinuity: bool = false) fail
     {
         if not samples.count or samples.count % .channels
         {

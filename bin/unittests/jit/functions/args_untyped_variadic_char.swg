@@ -9,7 +9,7 @@ func firstRune(values: ...)->rune
     return assume cast (rune, values[0])
 }
 
-func kindName(values: ...)->string? => Swag.kindOf(values[0]).name
+func kindName(values: ...)->maybe string => Swag.kindOf(values[0]).name
 
 #test
 {

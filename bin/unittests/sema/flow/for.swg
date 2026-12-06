@@ -253,7 +253,7 @@ func semaTest027()
 
 func semaTest028()
 {
-    var str: string?
+    var str: maybe string
     for it in str.count { discard it }
     var v: u32
     for it in v { discard it }

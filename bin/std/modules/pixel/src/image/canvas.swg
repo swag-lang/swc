@@ -52,8 +52,8 @@ struct ImageCanvas
 
     internal
     {
-        renderer:   *RenderCpu?        // Owns the target and executes painter commands.
-        target:     *RenderTarget?     // Color target the painter draws into.
+        renderer:   maybe *RenderCpu        // Owns the target and executes painter commands.
+        target:     maybe *RenderTarget     // Color target the painter draws into.
         source:     Texture            // Existing pixels drawn under every frame, if any.
         hasSource:  bool               // Whether the canvas was opened over an image.
         background: Color              // Color the target is cleared with.
@@ -69,7 +69,7 @@ impl ImageCanvas
     func create(width, height: s32)->ImageCanvas fail
     {
         var result: #returntype
-        try open(&result, width, height)
+        try open(ref result, width, height)
         return result
     }
 
@@ -94,7 +94,7 @@ impl ImageCanvas
         renderer.begin(width, height)
         let rendererItf: IRenderer = renderer
         rendererItf.init()
-        canvas.target[] = rendererItf.createRenderTarget(width, height)
+        deref canvas.target = rendererItf.createRenderTarget(width, height)
         rendererItf.end()
 
         canvas.painter = Painter.create(renderer)
@@ -144,7 +144,7 @@ impl ImageCanvas
         }
 
         var result: #returntype
-        try open(&result, image.width, image.height)
+        try open(ref result, image.width, image.height)
 
         let renderer = unwrap result.renderer
         renderer.begin(result.width, result.height)

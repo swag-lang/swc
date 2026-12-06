@@ -107,7 +107,7 @@ func paintGrid(wnd: *Wnd, painter: *Painter)
         }
     }
 
-    for &c in g_Cells
+    for ref c in g_Cells
     {
         var color: Color
 
@@ -168,7 +168,7 @@ func animate(wnd: *Wnd)
 
     let wasMoving = g_IsMoving
     g_IsMoving = false
-    for &c in g_Cells
+    for ref c in g_Cells
     {
         // End of scale
         if Math.isEqualEpsilon(c.z, c.zd, 0.01)
@@ -221,9 +221,9 @@ func animate(wnd: *Wnd)
     }
 }
 
-func cellAt(x, y: s32, self: *Cell? = null)->*Cell?
+func cellAt(x, y: s32, self: maybe *Cell = null)->maybe *Cell
 {
-    for &c in g_Cells
+    for ref c in g_Cells
     {
         if c == self
         {
@@ -285,7 +285,7 @@ func keyboard(wnd: *Wnd)
     while recom
     {
         recom = false
-        for &c in g_Cells
+        for ref c in g_Cells
         {
             if c.val == 0
             {
@@ -329,7 +329,7 @@ func keyboard(wnd: *Wnd)
             }
         }
 
-        for &c in g_Cells
+        for ref c in g_Cells
         {
             if not c.val
             {
@@ -381,5 +381,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(480, 620, title: "2048", hook: &onEvent)
+    try runExample(480, 620, title: "2048", hook: ref onEvent)
 }

@@ -26,9 +26,9 @@ impl IWnd for IconTintProbe
     var atlas: IconAtlas
     expect atlas.setup("<svg width='24' height='24'><rect width='24' height='24' fill='white'/></svg>")
     var icons: IconSet
-    icons.setup(host.app.renderer, &atlas)
+    icons.setup(host.app.renderer, ref atlas)
     defer icons.free()
-    let probe = Wnd.create!{IconTintProbe}(&host.root, {0, 0, 24, 24})
+    let probe = Wnd.create!{IconTintProbe}(ref host.root, {0, 0, 24, 24})
     probe.icon       = icons.icon(0, 24, 1)
     probe.icon.color = host.theme.colors.fileKind_Video
     probe.fallback   = host.theme.colors.softText
@@ -55,7 +55,7 @@ impl IWnd for IconTintProbe
     for cell in [0, -1, 31]
     {
         var failure: Swag.Error
-        catch atlas.setRaster(cell, pixels) as failure
+        catch atlas.setRaster(cell, pixels) into failure
         Swag.require(failure.value() != null)
         Swag.require(atlas.image(32).pixelColor(16, 16).argb == cast(u32, Argb.Blue))
     }
@@ -75,15 +75,15 @@ impl IWnd for IconTintProbe
     var atlas: IconAtlas
     expect atlas.setup(#raw """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="4" y="4" width="16" height="16" fill="black"/></svg>""")
     var icons: IconSet
-    icons.setup(host.app.renderer, &atlas)
+    icons.setup(host.app.renderer, ref atlas)
     defer icons.free()
 
     let small     = icons.icon(0, 16, 1)
     let large     = icons.icon(0, 24, 1)
     let smallList = unwrap small.imageList
     let largeList = unwrap large.imageList
-    discard IconButton.create(&host.root, small, {10, 10, 40, 40})
-    discard IconButton.create(&host.root, large, {65, 10, 40, 40})
+    discard IconButton.create(ref host.root, small, {10, 10, 40, 40})
+    discard IconButton.create(ref host.root, large, {65, 10, 40, 40})
     let before = host.render()
 
     // A third size raises the density without re-requesting either stored icon.
@@ -111,7 +111,7 @@ impl IWnd for IconTintProbe
     var atlas: IconAtlas
     expect atlas.setup("<svg width='24' height='24'><rect width='24' height='24' fill='blue'/></svg>")
     var icons: IconSet
-    icons.setup(host.app.renderer, &atlas)
+    icons.setup(host.app.renderer, ref atlas)
     defer icons.free()
 
     Swag.require(not icons.icon(-1, 24, 1).isValid())
@@ -138,7 +138,7 @@ impl IWnd for IconTintProbe
     expect atlas.setup("<svg width='24' height='24'><rect width='24' height='24' fill='blue'/></svg>")
     let borrowed = atlas.image(24)
 
-    parallel for |&atlas| index in 100
+    parallel for |ref atlas| index in 100
     {
         let cell  = cast(s32, index) + 1
         let image = atlas.image(cell)

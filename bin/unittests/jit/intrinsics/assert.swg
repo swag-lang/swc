@@ -1,7 +1,7 @@
 #global private
 #global #[Swag.Safety(.Assert, true)]
 
-const Cfg = #run Swag.compiler().getBuildCfg()![]
+const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
 
 #test
 {

@@ -101,10 +101,10 @@ impl Application
         if .frameTimer
         {
             let dueTime: LARGE_INTEGER = -cast(s64, waitUs) * 10
-            if SetWaitableTimer(.frameTimer, &dueTime, 0, null, null, FALSE)
+            if SetWaitableTimer(.frameTimer, ref dueTime, 0, null, null, FALSE)
             {
                 var errorOutcome: Swag.Error
-                discard catch MsgWaitForMultipleObjectsEx(1, &.frameTimer, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE) as errorOutcome
+                discard catch MsgWaitForMultipleObjectsEx(1, ref .frameTimer, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE) into errorOutcome
                 let error = errorOutcome.value()
                 if error == null
                 {
@@ -122,7 +122,7 @@ impl Application
     internal mtd refreshSystemMotionPreference()
     {
         var animationsEnabled = TRUE
-        catch SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animationsEnabled, 0)
+        catch SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ref animationsEnabled, 0)
         {
             return
         }
@@ -145,7 +145,7 @@ impl Application
         let valueName = Utf16.toZeroTerminated("AppsUseLightTheme")
 
         var key: HKEY
-        if RegOpenKeyExW(HKEY_CURRENT_USER, keyPath.buffer, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS
+        if RegOpenKeyExW(HKEY_CURRENT_USER, keyPath.buffer, 0, KEY_QUERY_VALUE, ref key) != ERROR_SUCCESS
         {
             .setSystemPrefersLight(true)
             return
@@ -156,7 +156,7 @@ impl Application
         var value: DWORD = 1
         var size:  DWORD = #sizeof(DWORD)
         var kind:  DWORD
-        if RegQueryValueExW(key, valueName.buffer, null, &kind, cast(*BYTE, &value), &size) != ERROR_SUCCESS or kind != REG_DWORD
+        if RegQueryValueExW(key, valueName.buffer, null, ref kind, cast(*BYTE, ref value), ref size) != ERROR_SUCCESS or kind != REG_DWORD
         {
             value = 1
         }
@@ -173,7 +173,7 @@ impl Application
         let hdc = GetDC(null)
 
         var pt: POINT
-        GetCursorPos(&pt)
+        GetCursorPos(ref pt)
         let col = GetPixel(hdc, pt.x, pt.y) | 0xFF000000
 
         ReleaseDC(null, hdc)
@@ -213,8 +213,8 @@ impl Application
         let winKey = Input.Keyboard.keyToVirtualKey(key)
 
         var crc32: Hash.Crc32
-        crc32.update(Swag.makeSlice(cast(const [*] u8, &mod), 4))
-        crc32.update(Swag.makeSlice(cast(const [*] u8, &winKey), 4))
+        crc32.update(Swag.makeSlice(cast([*] const u8, ref mod), 4))
+        crc32.update(Swag.makeSlice(cast([*] const u8, ref winKey), 4))
         return cast(s32, (crc32.value() & 0x7FFFFFFF))
     }
 
@@ -304,7 +304,7 @@ impl Application
         }
 
         var msg: MSG
-        while PeekMessageW(&msg, null, 0, 0, PM_REMOVE) != 0
+        while PeekMessageW(ref msg, null, 0, 0, PM_REMOVE) != 0
         {
             if msg.message == WM_HOTKEY
             {
@@ -327,22 +327,22 @@ impl Application
                     // Control+Alt translation because Windows also uses it for AltGr.
                     if not modifiers.has(.Control) or modifiers.has(.Alt)
                     {
-                        TranslateMessage(&msg)
+                        TranslateMessage(ref msg)
                     }
 
                     .dispatchKeyboardChanges()
                 }
                 else
                 {
-                    TranslateMessage(&msg)
+                    TranslateMessage(ref msg)
                 }
 
-                DispatchMessageW(&msg)
+                DispatchMessageW(ref msg)
             }
         }
     }
 
-    internal mtd surfaceAtNative(x, y: f32)->*Surface?
+    internal mtd surfaceAtNative(x, y: f32)->maybe *Surface
     {
         let pt   = POINT{cast(s32, x), cast(s32, y)}
         let hWnd = WindowFromPoint(pt)
@@ -378,14 +378,14 @@ impl Application
         if small
         {
             index      = cast(s32, .mapFileSmallIcons.count)
-            curImg     = &.fileSmallIconsImage
-            curImgList = &.fileSmallIconsImageList
+            curImg     = ref .fileSmallIconsImage
+            curImgList = ref .fileSmallIconsImageList
         }
         else
         {
             index      = cast(s32, .mapFileBigIcons.count)
-            curImg     = &.fileBigIconsImage
-            curImgList = &.fileBigIconsImageList
+            curImg     = ref .fileBigIconsImage
+            curImgList = ref .fileBigIconsImageList
         }
 
         let sizeIcon = small ? 16 : 32
@@ -393,7 +393,7 @@ impl Application
         // Convert icon to image
         var errOutcome: Swag.Error
         var img:        #decltype(expect Image.from(hIcon))
-        catch { img = try Image.from(hIcon) } as errOutcome
+        catch { img = try Image.from(hIcon) } into errOutcome
         let err = errOutcome.value()
         defer catch DestroyIcon(hIcon)
         if err != null
@@ -418,7 +418,7 @@ impl Application
         }
 
         curImgList.release(.renderer)
-        curImg[] = #move nimage
+        deref curImg = #move nimage
         curImgList.set(uploaded, sizeIcon, sizeIcon)
         if small
         {
@@ -435,14 +435,14 @@ impl Application
     internal mtd specialDirectoryIcon(what: Env.SpecialDirectory, small = true)->Icon
     {
         var val  = what
-        let name = Reflection.enumName(Env.SpecialDirectory, &val).toString()
+        let name = Reflection.enumName(Env.SpecialDirectory, ref val).toString()
 
         if small
         {
             let here = .mapFileSmallIcons.tryFind(name)
             if here
             {
-                return Icon.from(&.fileSmallIconsImageList, here.value)
+                return Icon.from(ref .fileSmallIconsImageList, here.value)
             }
         }
         else
@@ -450,7 +450,7 @@ impl Application
             let here = .mapFileBigIcons.tryFind(name)
             if here
             {
-                return Icon.from(&.fileBigIconsImageList, here.value)
+                return Icon.from(ref .fileBigIconsImageList, here.value)
             }
         }
 
@@ -470,7 +470,7 @@ impl Application
         default:              break
         }
 
-        catch SHGetStockIconInfo(whatWin, SHGSI_ICON | (small ? SHGSI_SMALLICON : SHGSI_LARGEICON), &sgi)
+        catch SHGetStockIconInfo(whatWin, SHGSI_ICON | (small ? SHGSI_SMALLICON : SHGSI_LARGEICON), ref sgi)
         if not sgi.hIcon
         {
             return {}
@@ -513,7 +513,7 @@ impl Application
             let here = .mapFileSmallIcons.tryFind(ext)
             if here
             {
-                return Icon.from(&.fileSmallIconsImageList, here.value)
+                return Icon.from(ref .fileSmallIconsImageList, here.value)
             }
         }
         else
@@ -521,14 +521,14 @@ impl Application
             let here = .mapFileBigIcons.tryFind(ext)
             if here
             {
-                return Icon.from(&.fileBigIconsImageList, here.value)
+                return Icon.from(ref .fileBigIconsImageList, here.value)
             }
         }
 
         var sfi: SHFILEINFOA
         if extractFromFile
         {
-            catch ExtractIconExA(ext.buffer, 0, null, &sfi.hIcon, 1)
+            catch ExtractIconExA(ext.buffer, 0, null, ref sfi.hIcon, 1)
             if not sfi.hIcon
             {
                 ext = Path.extension(name)
@@ -542,7 +542,7 @@ impl Application
                     let here = .mapFileSmallIcons.tryFind(ext)
                     if here
                     {
-                        return Icon.from(&.fileSmallIconsImageList, here.value)
+                        return Icon.from(ref .fileSmallIconsImageList, here.value)
                     }
                 }
                 else
@@ -550,7 +550,7 @@ impl Application
                     let here = .mapFileBigIcons.tryFind(ext)
                     if here
                     {
-                        return Icon.from(&.fileBigIconsImageList, here.value)
+                        return Icon.from(ref .fileBigIconsImageList, here.value)
                     }
                 }
             }
@@ -559,7 +559,7 @@ impl Application
         let safeExt = ext orelse ".txt"
         if not sfi.hIcon
         {
-            discard SHGetFileInfoA(safeExt.buffer, isDirectory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL, &sfi, #sizeof(SHFILEINFOA), SHGFI_USEFILEATTRIBUTES | SHGFI_ICON | SHGFI_SMALLICON)
+            discard SHGetFileInfoA(safeExt.buffer, isDirectory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL, ref sfi, #sizeof(SHFILEINFOA), SHGFI_USEFILEATTRIBUTES | SHGFI_ICON | SHGFI_SMALLICON)
         }
 
         if not sfi.hIcon

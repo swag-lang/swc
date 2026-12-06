@@ -139,7 +139,7 @@ private impl FootnoteReader
         .finishParagraph()
         if not .skipFootnote
         {
-            for &note in .catalog.notes where note.id == .currentId
+            for ref note in .catalog.notes where note.id == .currentId
             {
                 fail Errors.InvalidFormatError{texts().err_Invalid}
             }
@@ -170,7 +170,7 @@ impl FootnoteCatalog
         var reader: FootnoteReader
         var sawRoot = false
 
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -193,7 +193,7 @@ impl FootnoteCatalog
 
                     let rawId = token.attribute("id") orelse ""
                     var idError: Swag.Error
-                    let id    = catch StrConv.toS32(rawId) as idError orelse 0
+                    let id    = catch StrConv.toS32(rawId) into idError orelse 0
                     if rawId.count == 0 or idError.value() != null
                     {
                         fail Errors.InvalidFormatError{texts().err_Invalid}
@@ -294,11 +294,11 @@ impl FootnoteCatalog
             {
                 if reader.inRun
                 {
-                    Package.appendHtmlEscaped(&reader.run, token.text)
+                    Package.appendHtmlEscaped(ref reader.run, token.text)
                 }
                 else
                 {
-                    Package.appendHtmlEscaped(&reader.paragraph, token.text)
+                    Package.appendHtmlEscaped(ref reader.paragraph, token.text)
                 }
             }
             else if token.kind == .End
@@ -336,7 +336,7 @@ impl FootnoteCatalog
 
     mtd const lookup(id: string)->FootnoteResult
     {
-        for &note in .notes where note.id == id
+        for ref note in .notes where note.id == id
         {
             return FootnoteResult{note.html, true, note.limited}
         }

@@ -21,10 +21,10 @@ func exchange(cells: [*] Cell)
 {
     for i in N
     {
-        let a = &cells[i]
+        let a = ref cells[i]
         for j in i + 1 until N
         {
-            let b     = &cells[j]
+            let b     = ref cells[j]
             let delta = (a.value - b.value) * (j - i)
             a.value -= delta * b.weight
             b.value += delta * a.weight
@@ -39,10 +39,10 @@ func exchangeFrom(cells: [*] Cell, first: s64)
 {
     for i in N
     {
-        let a = &cells[i]
+        let a = ref cells[i]
         for j in first until N
         {
-            let b = &cells[j]
+            let b = ref cells[j]
             a.value += b.weight * (j + i)
         }
     }
@@ -101,8 +101,8 @@ func exchangeReference(cells: [*] Cell)
 {
     var cells:    [N] Cell = [Cell{7, 1}, Cell{-3, 2}, Cell{11, -1}, Cell{4, 3}, Cell{-9, 2}]
     var expected: [N] Cell = [Cell{7, 1}, Cell{-3, 2}, Cell{11, -1}, Cell{4, 3}, Cell{-9, 2}]
-    exchange(&cells[0])
-    exchangeReference(&expected[0])
+    exchange(ref cells[0])
+    exchangeReference(ref expected[0])
     for i in N
     {
         Swag.require(cells[i].value == expected[i].value and cells[i].weight == expected[i].weight)
@@ -110,7 +110,7 @@ func exchangeReference(cells: [*] Cell)
     Swag.require(cells[0].value == -3740 and cells[2].value == -82771 and cells[4].value == 127551)
 
     var plain: [N] Cell = [Cell{1, 1}, Cell{2, 2}, Cell{3, 3}, Cell{4, 4}, Cell{5, 5}]
-    exchangeFrom(&plain[0], 3)
+    exchangeFrom(ref plain[0], 3)
     Swag.require(plain[0].value == 33 and plain[1].value == 43 and plain[2].value == 53)
     Swag.require(plain[3].value == 63 and plain[4].value == 73)
 
@@ -119,10 +119,10 @@ func exchangeReference(cells: [*] Cell)
     {
         values[i] = i * 7 + 1
     }
-    let total = pairSum(&values[0])
+    let total = pairSum(ref values[0])
     Swag.require(total == 25596)
     Swag.require(values[0] == 24 and values[14] == 101 and values[15] == 106)
 
-    let last = lastCell(&plain[0])
+    let last = lastCell(ref plain[0])
     Swag.require(last == 365)
 }

@@ -182,5 +182,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(650, 420, title: "Snake", hook: &onEvent)
+    try runExample(650, 420, title: "Snake", hook: ref onEvent)
 }

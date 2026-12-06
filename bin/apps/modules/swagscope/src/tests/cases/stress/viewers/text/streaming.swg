@@ -19,8 +19,8 @@ using Core, Pixel, Gui, Viewers
     discard expect File.writeAllBytes(fileName, source)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 200, 36})
-    var session  = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 200, 36})
+    var session  = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, commandParent: commands)
 
     with let view = assume cast(*PlainText.Panel, session.view)
     {
@@ -28,14 +28,14 @@ using Core, Pixel, Gui, Viewers
         .applyLayout()
     }
 
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
 
     view.editor.setScrollPosition(Math.Point{0, view.virtualHeight * 0.8})
     view.loadNextChunk()
     Swag.require(view.read.started)
     view.editor.setScrollPosition({0, 0})
     Swag.require(not view.pendingSeek and view.read.wasCancelled())
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.residentStart == 0)
 
     for ratio in [0.85_f32, 0.15_f32, 0.65_f32]
@@ -49,7 +49,7 @@ using Core, Pixel, Gui, Viewers
         Swag.require(view.pendingSeek and view.read.wasCancelled())
         host.paint(view)
         Swag.require(view.residentStart == previousStart)
-        completeTextReads(&host, view)
+        completeTextReads(ref host, view)
         Swag.require(not view.pendingSeek)
         Swag.require(view.residentStart <= requested and view.bytesRead >= requested)
         Swag.require(view.bytesRead - view.residentStart <= 256 * 1024)

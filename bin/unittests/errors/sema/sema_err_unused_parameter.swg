@@ -47,7 +47,7 @@ func lambdas()->s32
 
 // A closure written in the body of a loop over a generic collection is the caller's own code,
 // even though the expansion of the generic visitor owns the scope it sits in.
-struct(T) Pair
+struct Pair!{T}
 {
     values: [2] T
 }
@@ -55,7 +55,7 @@ struct(T) Pair
 impl Pair
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         for idx in 2
         {

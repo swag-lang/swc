@@ -18,15 +18,15 @@ private func runtimeTypeAlignment(size: u32)->u32
 }
 
 // Returns whether `t` is an instance of [[Core.Array]].
-func isDynamicArray(t: typeinfo?)->bool
+func isDynamicArray(t: maybe typeinfo)->bool
 {
     if not t or not isStruct(t)
     {
         return false
     }
 
-    let typeStruct   = assume cast(const *TypeInfoStruct, t)
-    let arrayGeneric = assume cast(const *TypeInfoStruct, #typeof(Array!{u8})).fromGeneric
+    let typeStruct   = assume cast(*const TypeInfoStruct, t)
+    let arrayGeneric = assume cast(*const TypeInfoStruct, #typeof(Array!{u8})).fromGeneric
     if not typeStruct.fromGeneric
     {
         return false
@@ -36,21 +36,21 @@ func isDynamicArray(t: typeinfo?)->bool
 }
 
 // Returns the element type of a [[Core.Array]] type, or null when `t` is not one.
-func dynamicArrayElementType(t: typeinfo?)->typeinfo?
+func dynamicArrayElementType(t: maybe typeinfo)->maybe typeinfo
 {
     if not isDynamicArray(t)
     {
         return null
     }
 
-    let typeStruct = assume cast(const *TypeInfoStruct, t)
+    let typeStruct = assume cast(*const TypeInfoStruct, t)
     let generics   = unwrap typeStruct.generics
     return generics[0].pointedType
 }
 
 // Reserves storage for a runtime-typed [[Core.Array]], keeping its count and existing elements.
 // `newCapacity` is measured in elements of `elementType`.
-internal func reserveDynamicArray(arrayPointer: *void?, elementType: typeinfo?, newCapacity: u64)
+internal func reserveDynamicArray(arrayPointer: maybe *void, elementType: maybe typeinfo, newCapacity: u64)
 {
     if not arrayPointer or not elementType
     {
@@ -97,7 +97,7 @@ internal func reserveDynamicArray(arrayPointer: *void?, elementType: typeinfo?, 
 // Drops every element of the [[Core.Array]] at `arrayPointer`, whose element type is `elementType`.
 //
 // The array keeps its capacity. Nothing happens when a pointer or `elementType` is null.
-func clearDynamicArray(arrayPointer: *void?, elementType: typeinfo?)
+func clearDynamicArray(arrayPointer: maybe *void, elementType: maybe typeinfo)
 {
     if not arrayPointer or not elementType
     {
@@ -122,7 +122,7 @@ func clearDynamicArray(arrayPointer: *void?, elementType: typeinfo?)
 //
 // The removed element is dropped, and the following elements move down one slot, running their
 // post-move hook, so the order is preserved. `index` must be in range.
-func removeDynamicArrayElement(arrayPointer: *void?, elementType: typeinfo?, index: u64)
+func removeDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typeinfo, index: u64)
 {
     if not arrayPointer or not elementType
     {
@@ -168,7 +168,7 @@ func removeDynamicArrayElement(arrayPointer: *void?, elementType: typeinfo?, ind
 //
 // `basePointer` can address a static array or the `buffer` of a [[Core.Array]]. Values whose type
 // has a post-move hook are fixed up after their bytes are relocated.
-func swapRuntimeValues(basePointer: *void?, valueType: typeinfo?, indexA, indexB: u64)
+func swapRuntimeValues(basePointer: maybe *void, valueType: maybe typeinfo, indexA, indexB: u64)
 {
     if not basePointer or not valueType or indexA == indexB
     {
@@ -203,7 +203,7 @@ func swapRuntimeValues(basePointer: *void?, valueType: typeinfo?, indexA, indexB
 // deserialization does; this supports element types without an implicit default, such as
 // non-null interfaces. Panics when a pointer is null or when a default value is requested
 // for a type that has none.
-func appendDynamicArrayElement(arrayPointer: *void?, elementType: typeinfo?, initialize: bool = true)->*void
+func appendDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typeinfo, initialize: bool = true)->*void
 {
     if not arrayPointer or not elementType
     {

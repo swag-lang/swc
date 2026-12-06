@@ -65,7 +65,7 @@ internal func hLevels(levels: [*] HSize, width, height: u64)->u64
     return count
 }
 
-private func writeHPlane(target: [*] s64, map: const [*] u8, width, height, stride: u64, bit: u32)
+private func writeHPlane(target: [*] s64, map: [*] const u8, width, height, stride: u64, bit: u32)
 {
     let pairsWide = width / 2
     let pairsHigh = height / 2
@@ -112,7 +112,7 @@ private func writeHPlane(target: [*] s64, map: const [*] u8, width, height, stri
     }
 }
 
-private func expandHTree(bits: *TileBits, parent: const [*] u8, children: [*] u8, size: HSize, parentWidth: u64) fail
+private func expandHTree(bits: *TileBits, parent: [*] const u8, children: [*] u8, size: HSize, parentWidth: u64) fail
 {
     // Codes within each level are stored in reverse raster order.
     for var row = size.height; row > 0; row -= 1
@@ -192,13 +192,13 @@ private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [*] 
 }
 
 #[Swag.Inline]
-internal func(T) roundHCoefficient(value, unit: T)->T
+internal func roundHCoefficient!{T}(value, unit: T)->T
 {
     return (value + unit / 2 - cast(T, value < 0 and unit > 1)) & -unit
 }
 
 #[Swag.Inline]
-private func(T) hSample(value: s64)->T fail
+private func hSample!{T}(value: s64)->T fail
 {
     #static if T == s64
     {
@@ -232,7 +232,7 @@ private func(T) hSample(value: s64)->T fail
 }
 
 #[Swag.Inline]
-private func(T) invertHPair(even, odd: [*] T, average, difference, unit: s64, shift: u32) fail
+private func invertHPair!{T}(even, odd: [*] T, average, difference, unit: s64, shift: u32) fail
 {
     let detail = roundHCoefficient(difference, unit)
     let phase  = detail & unit
@@ -241,7 +241,7 @@ private func(T) invertHPair(even, odd: [*] T, average, difference, unit: s64, sh
     odd[0]  = try hSample!{T}((mean + detail) >> shift)
 }
 
-private func(T) invertHLevel(input: const [*] s64, stride: u64, target: [*] T, size, low: HSize, unit: s64, shift: u32) fail
+private func invertHLevel!{T}(input: [*] const s64, stride: u64, target: [*] T, size, low: HSize, unit: s64, shift: u32) fail
 {
     let highWide = size.width / 2
     let highRows = size.height / 2
@@ -388,7 +388,7 @@ private func interpolateHDetails(input: [*] s64, stride: u64, low: HSize, limit:
     }
 }
 
-private func(T) invertHTile(codec: *HCompressDecoder, coefficients: [*] s64, target: [*] T, width, height: u64, smoothing: s64) fail
+private func invertHTile!{T}(codec: *HCompressDecoder, coefficients: [*] s64, target: [*] T, width, height: u64, smoothing: s64) fail
 {
     var ladder: [32] HSize
     let levels = hLevels(ladder.buffer, width, height)
@@ -428,7 +428,7 @@ private func(T) invertHTile(codec: *HCompressDecoder, coefficients: [*] s64, tar
     try invertHLevel(coefficients, width, target, ladder[0], ladder[1], 1, 2)
 }
 
-internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, height: u64, packet: const [..] u8, wordBytes: u64, smooth: bool) fail
+internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, height: u64, packet: [..] const u8, wordBytes: u64, smooth: bool) fail
 {
     const HeaderSize = 25
     if packet.count <= HeaderSize or packet[0] != 0xDD or packet[1] != 0x99
@@ -436,13 +436,13 @@ internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, h
         fail InvalidFormatError{"FITS HCOMPRESS tile marker is missing"}
     }
 
-    let fields = cast(const [*] u32, packet.buffer + 2)
+    let fields = cast([*] const u32, packet.buffer + 2)
     if Math.bigEndianToNative(fields[0]) != height or Math.bigEndianToNative(fields[1]) != width
     {
         fail InvalidFormatError{"FITS HCOMPRESS packet dimensions do not match its tile"}
     }
 
-    let dc        = cast #bit(s64, Math.bigEndianToNative(cast(const [*] u64, packet.buffer + 14)[0]))
+    let dc        = cast #bit(s64, Math.bigEndianToNative(cast([*] const u64, packet.buffer + 14)[0]))
     let scale     = Math.max(1_s64, cast(s64, cast #bit(s32, Math.bigEndianToNative(fields[2]))))
     let smoothing = smooth ? scale / 2 : 0
 
@@ -459,10 +459,10 @@ internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, h
     let lowWidth  = (width + 1) / 2
     let lowHeight = (height + 1) / 2
     let lowRows   = lowHeight * width
-    try readHPlanes(codec, &bits, coefficients, lowWidth, lowHeight, width, packet[22])
-    try readHPlanes(codec, &bits, coefficients + lowWidth, width - lowWidth, lowHeight, width, packet[23])
-    try readHPlanes(codec, &bits, coefficients + lowRows, lowWidth, height - lowHeight, width, packet[23])
-    try readHPlanes(codec, &bits, coefficients + lowRows + lowWidth, width - lowWidth, height - lowHeight, width, packet[24])
+    try readHPlanes(codec, ref bits, coefficients, lowWidth, lowHeight, width, packet[22])
+    try readHPlanes(codec, ref bits, coefficients + lowWidth, width - lowWidth, lowHeight, width, packet[23])
+    try readHPlanes(codec, ref bits, coefficients + lowRows, lowWidth, height - lowHeight, width, packet[23])
+    try readHPlanes(codec, ref bits, coefficients + lowRows + lowWidth, width - lowWidth, height - lowHeight, width, packet[24])
     if try bits.read(4) != 0
     {
         fail InvalidFormatError{"FITS HCOMPRESS end-of-plane marker is invalid"}

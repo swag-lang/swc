@@ -12,7 +12,7 @@ internal func completeInformation(host: *Testing.HeadlessHost, window: *ViewerWi
         Swag.drainWork()
         host.pump()
         let source = window.information
-        let viewer: Viewer.Embedded? = source.viewer
+        let viewer: maybe Viewer.Embedded = source.viewer
         if not source.preview.started and (not viewer or not viewer.isLoading())
         {
             window.refreshInformation()
@@ -51,7 +51,7 @@ func assertInformationParity(name: string)
     {
         var host: Testing.HeadlessHost
         host.setup(960, 680)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.onlineMovies = false
         window.onlineMusic  = false
         let explorer = Explorer.create(window.documentPanel, window)
@@ -65,7 +65,7 @@ func assertInformationParity(name: string)
         explorer.show()
         explorer.selected = 0
         window.toggleInformation()
-        completeInformation(&host, window)
+        completeInformation(ref host, window)
         window.refreshInformation()
         window.information.describe(window.infoSheet, includeAction: false)
         explored = informationPages(window)
@@ -85,13 +85,13 @@ func assertInformationParity(name: string)
     {
         var host: Testing.HeadlessHost
         host.setup(960, 680)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.onlineMovies = false
         window.onlineMusic  = false
         window.openFile(file, remember: false)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         window.toggleInformation()
-        completeInformation(&host, window)
+        completeInformation(ref host, window)
         let opened = informationPages(window)
         Swag.require(opened.count == explored.count, name)
         for page in opened.count
@@ -115,7 +115,7 @@ func assertInformationParity(name: string)
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = true
     window.onlineMusic  = true
     let file     = Path.combine(testSourceRoot(#curlocation), "datas", "glint-aac-mjpeg.mp4")
@@ -125,7 +125,7 @@ func assertInformationParity(name: string)
     {
         if previous.isValid()
         {
-            expect ThumbnailCache.write(key, &previous)
+            expect ThumbnailCache.write(key, ref previous)
         }
         else
         {
@@ -135,12 +135,12 @@ func assertInformationParity(name: string)
 
     var artwork = Image.create(32, 48, .RGB8)
     let movie   = OnlineMovie{title: "Glint", overview: "A cached film synopsis"}
-    movie.label(&artwork)
-    expect ThumbnailCache.write(key, &artwork)
+    movie.label(ref artwork)
+    expect ThumbnailCache.write(key, ref artwork)
     window.openFile(file, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.toggleInformation()
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     Swag.require(window.explorer == null)
     Swag.require(Utf8.contains(window.infoSheet.text(), "A cached film synopsis"))
     window.infoSheet.selectPage(1)
@@ -148,7 +148,7 @@ func assertInformationParity(name: string)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.OnlineMovies).hidden)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.OnlineMusic).hidden)
     Swag.require(window.runCommand(ViewerCommands.OnlineMovies))
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     window.infoSheet.selectPage(0)
     Swag.require(not window.onlineMovies and not Utf8.contains(window.infoSheet.text(), "A cached film synopsis"))
     window.closeInformation()
@@ -162,13 +162,13 @@ func assertInformationParity(name: string)
     {
         var host: Testing.HeadlessHost
         host.setup(960, 680, 1.5)
-        registerAppStrings(&host.app.resources)
+        registerAppStrings(ref host.app.resources)
         discard expect host.app.setLanguage(language)
         defer discard catch host.app.setLanguage(ReferenceLanguage)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.onlineMovies = false
         window.openFile(Path.combine(testSourceRoot(#curlocation), "datas", "glint-aac-mjpeg.mp4"), remember: false)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         window.concealViewerBar()
         window.toggleInformation()
         window.layoutFloatingParts()
@@ -214,17 +214,17 @@ func assertInformationParity(name: string)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     window.openExplorer(Path.combine(testSourceRoot(#curlocation), "datas", "viewer.archive.zip"))
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.navigate(explorer.listing.path, "docs/")
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.selected = 0
     window.toggleInformation()
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     Swag.require(window.information.viewer != null,
                  Format.toString("Archive information: extracted=%, exists=%, attempted=%, failure=%, preview=%",
                                  window.information.extracted,
@@ -248,8 +248,8 @@ func assertInformationParity(name: string)
     }
 
     Swag.require(not window.currentFile.isEmpty() or not window.pendingFile.isEmpty())
-    completeQueuedViewerFile(&host, window)
-    completeInformation(&host, window)
+    completeQueuedViewerFile(ref host, window)
+    completeInformation(ref host, window)
     let opened = informationPages(window)
     Swag.require(selected.count == opened.count)
     for page in selected.count
@@ -265,7 +265,7 @@ func assertInformationParity(name: string)
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = true
     let file     = scopeTestDataPath("viewer.mp3")
@@ -275,7 +275,7 @@ func assertInformationParity(name: string)
     {
         if previous.isValid()
         {
-            expect ThumbnailCache.write(key, &previous)
+            expect ThumbnailCache.write(key, ref previous)
         }
         else
         {
@@ -286,12 +286,12 @@ func assertInformationParity(name: string)
     var artwork = Image.create(32, 32, .RGB8)
     let music   = OnlineMusic{title: "Discovery", firstReleaseDate: "2001-03-12"}
     let tags    = SoundTags{title: "One More Time", artist: "Daft Punk", albumArtist: "Album Artist"}
-    music.label(&artwork, &tags)
-    expect ThumbnailCache.write(key, &artwork)
+    music.label(ref artwork, ref tags)
+    expect ThumbnailCache.write(key, ref artwork)
     window.openFile(file, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.toggleInformation()
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     Swag.require(window.explorer == null and window.infoSheet.title == "One More Time")
     let media = window.infoSheet.text()
     Swag.require(Utf8.contains(media, "Discovery") and Utf8.contains(media, "Daft Punk"), media)
@@ -310,17 +310,17 @@ func assertInformationParity(name: string)
     discard expect File.writeAllText(file, "Before")
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.selected = 0
     window.toggleInformation()
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     let listedSize = explorer.entries[0].size
     discard expect File.writeAllText(file, "After\nTwo lines\n")
     window.refreshInformation()
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     Swag.require(explorer.entries[0].size == listedSize)
     Swag.require(window.information.entry.size == (expect File.info(file)).size)
     Swag.require(Utf8.contains(window.infoSheet.text(), "2 lines"))
@@ -348,7 +348,7 @@ private func createProbeViewer(host: Viewer.Host)
         .key          = "probe"
         .staticName   = "Probe"
         .iconAtlas    = viewerIcons()
-        .create       = &createProbeViewer
+        .create       = ref createProbeViewer
         .smokeFixture = "sample.probe"
         .addSelectors(".probe")
     }
@@ -359,9 +359,9 @@ private func createProbeViewer(host: Viewer.Host)
     discard expect File.writeAllText(file, "probe")
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, #move registry)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move registry)
     window.openFile(file, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "probe")
     window.toggleInformation()
     Swag.require(window.infoSheet.isLocallyVisible() and g_ProbeDescriptions != 0)

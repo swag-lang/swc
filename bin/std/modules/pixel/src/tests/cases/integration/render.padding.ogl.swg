@@ -8,9 +8,9 @@ using Core
     var window = expect Env.createWindow({identifier: "pixel-padding-test", title: "Pixel padding test", width: 64, height: 64})
     expect window.showOffScreen()
     var ogl:      RenderOgl
-    let renderer: IRenderer = &ogl
+    let renderer: IRenderer = ref ogl
     var context = expect renderer.createContext(window.nativeRenderHandle(), 64, 64)
-    defer renderer.deleteContext(&context)
+    defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)
     renderer.init()
     assertFractionalSourceScene(renderFractionalSourceScene(renderer))

@@ -41,7 +41,7 @@ struct PropertiesItem
     public
     {
         late line: *Wnd     // Window hosting this row's editor.
-        data:      *u8?     // Address of the bound field.
+        data:      maybe *u8     // Address of the bound field.
     }
 
     // Field address in every edited instance (multi-selection). [0] aliases `data`.
@@ -60,7 +60,7 @@ struct PropertiesItem
     // (rows under a dynamic array, non-POD aggregates, ...). isModified caches whether the
     // current value differs from that default (recomputed on build and after every change);
     // revertButton is the lazily-created revert affordance shown while the row is modified.
-    defaultData: *u8?
+    defaultData: maybe *u8
 
     isModified: bool
 
@@ -76,12 +76,12 @@ struct PropertiesItem
 
     public
     {
-        type:      typeinfo?               // Bound field type.
+        type:      maybe typeinfo               // Bound field type.
         typeValue: Swag.TypeValue          // Reflection metadata of the bound field.
-        parent:    *PropertiesItem?        // Parent row, or null for a root.
+        parent:    maybe *PropertiesItem        // Parent row, or null for a root.
         flags:     PropertiesItemFlags     // Presentation and interaction flags.
-        userData0: *void?                  // First application-defined pointer payload.
-        userData1: *void?                  // Second application-defined pointer payload.
+        userData0: maybe *void                  // First application-defined pointer payload.
+        userData1: maybe *void                  // Second application-defined pointer payload.
 
         late label:     *Label     // Primary row label.
         description:    String     // Displayed field description.
@@ -110,7 +110,7 @@ struct PropertiesItem
         sigRefresh: SigArray!{func||(*PropertiesItem)}     // Emitted when the grid reloads the row; an editor pushes the value back into its widgets.
     }
 
-    ntfyItf: IPropertyNotify?
+    ntfyItf: maybe IPropertyNotify
 
     aniFocusBk: BlendColor
 
@@ -131,7 +131,7 @@ struct PropertiesItem
 // Keeps public row state read-only while allowing the property-grid implementation to update it.
 internal impl PropertiesItem
 {
-    mtd initialize(line: *Wnd, type: typeinfo?, typeValue: Swag.TypeValue, data: *u8?, parent: *PropertiesItem?)
+    mtd initialize(line: *Wnd, type: maybe typeinfo, typeValue: Swag.TypeValue, data: maybe *u8, parent: maybe *PropertiesItem)
     {
         .line      = line
         .type      = type

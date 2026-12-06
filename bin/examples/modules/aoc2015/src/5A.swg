@@ -33,22 +33,22 @@ func day5A0()
     var total = 0
     for l in lines
     {
-        if Utf8.indexOf(l[], "ab") != Swag.U64.Max
+        if Utf8.indexOf(deref l, "ab") != Swag.U64.Max
         {
             continue
         }
 
-        if Utf8.indexOf(l[], "cd") != Swag.U64.Max
+        if Utf8.indexOf(deref l, "cd") != Swag.U64.Max
         {
             continue
         }
 
-        if Utf8.indexOf(l[], "pq") != Swag.U64.Max
+        if Utf8.indexOf(deref l, "pq") != Swag.U64.Max
         {
             continue
         }
 
-        if Utf8.indexOf(l[], "xy") != Swag.U64.Max
+        if Utf8.indexOf(deref l, "xy") != Swag.U64.Max
         {
             continue
         }
@@ -87,17 +87,17 @@ func day5A1()
     var r2    = expect Parser.RegExp.create(#raw "([a-z])\1")
     for l in lines
     {
-        if r0.grep(l[])
+        if r0.grep(deref l)
         {
             continue
         }
 
-        if r1.grepAll(l[]).count < 3
+        if r1.grepAll(deref l).count < 3
         {
             continue
         }
 
-        if not r2.grep(l[])
+        if not r2.grep(deref l)
         {
             continue
         }

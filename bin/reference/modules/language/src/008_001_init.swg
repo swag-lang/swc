@@ -36,7 +36,7 @@ Reinitialize a specified number of elements in an array or memory block.
 {
     var x = [1, 2]
 
-    Swag.init(&x, 2)     // Reset first 2 elements to their default (0)
+    Swag.init(ref x, 2)     // Reset first 2 elements to their default (0)
     Swag.require(x[0] == 0)
     Swag.require(x[1] == 0)
 
@@ -56,7 +56,7 @@ Initialize all targeted elements in an array to a given value.
 {
     var x = [1, 2]
 
-    Swag.init(&x, 2)(555)     // Initialize both elements to 555
+    Swag.init(ref x, 2)(555)     // Initialize both elements to 555
     Swag.require(x[0] == 555)
     Swag.require(x[1] == 555)
 }
@@ -124,7 +124,7 @@ Reinitialize all elements of an array of structs with specified field values.
 
     var rgb: [4] RGB
 
-    Swag.init(&rgb, 4)(5, 6, 7)     // Initialize all 4 elements with (5, 6, 7)
+    Swag.init(ref rgb, 4)(5, 6, 7)     // Initialize all 4 elements with (5, 6, 7)
     Swag.require(rgb[3].r == 5)
     Swag.require(rgb[3].g == 6)
     Swag.require(rgb[3].b == 7)

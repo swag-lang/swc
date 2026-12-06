@@ -133,7 +133,7 @@ impl Offset
         .doOffset(delta)
 
         var clpr: Transform
-        for &p in .destPolys
+        for ref p in .destPolys
         {
             clpr.addPath(p, PolyType.Subject)
         }
@@ -151,7 +151,7 @@ impl Offset
             outer.add(IntPoint{r.right + 10, r.top - 10})
             outer.add(IntPoint{r.left - 10, r.top - 10})
 
-            clpr.addPath(&outer, PolyType.Subject)
+            clpr.addPath(ref outer, PolyType.Subject)
             clpr.reverseOutput = reverseNeg
             clpr.execute(ClipType.Union, solution, PolyFillType.Negative, PolyFillType.Negative)
             if not solution.isEmpty()
@@ -356,7 +356,7 @@ impl Offset
             var k = len - 1
             for j in len
             {
-                .offsetPoint(j, &k, node.jointype)
+                .offsetPoint(j, ref k, node.jointype)
             }
 
             .destPolys.add(.destPoly)
@@ -367,7 +367,7 @@ impl Offset
     // Determines the offset position based on adjacent edge normals and join type.
     mtd offsetPoint(j: s32, ptrk: *s32, jointype: JoinType)
     {
-        let k = ptrk[]
+        let k = deref ptrk
 
         let kN = .normals[k]
         let jN = .normals[j]
@@ -427,7 +427,7 @@ impl Offset
             }
         }
 
-        ptrk[] = j
+        deref ptrk = j
     }
 
     // Create a square join between two offset edges.

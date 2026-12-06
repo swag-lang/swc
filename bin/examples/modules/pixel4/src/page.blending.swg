@@ -67,7 +67,7 @@ func drawBlendModeSample(painter: *Pixel.Painter, rect: Math.Rectangle, sample: 
     painter.drawRoundRect(preview, 12, 12, Color.fromArgb(56, Argb.MidnightBlue), 1)
 }
 
-func drawBlendModeGrid(painter: *Pixel.Painter, samples: const [..] BlendModeSample)
+func drawBlendModeGrid(painter: *Pixel.Painter, samples: [..] const BlendModeSample)
 {
     const Gap    = 14.0
     const Left   = 28.0

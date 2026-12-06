@@ -10,10 +10,10 @@ func info(fullName: string)->FileInfo fail
     var attributes: WIN32_FILE_ATTRIBUTE_DATA
 
     let winPath = Utf16.toZeroTerminated(fullName)
-    catch GetFileAttributesExW(winPath.buffer, GET_FILEEX_INFO_LEVELS.GetFileExInfoStandard, &attributes)
+    catch GetFileAttributesExW(winPath.buffer, GET_FILEEX_INFO_LEVELS.GetFileExInfoStandard, ref attributes) as e
     {
-        try Errors.transformWinErrors(Swag.err, fullName)
-        fail Swag.err
+        try Errors.transformWinErrors(e, fullName)
+        fail e
     }
 
     with var result: #returntype
@@ -24,13 +24,13 @@ func info(fullName: string)->FileInfo fail
     }
 
     var fileTime: SYSTEMTIME
-    catch FileTimeToSystemTime(&attributes.ftCreationTime, &fileTime)
+    catch FileTimeToSystemTime(ref attributes.ftCreationTime, ref fileTime)
     result.creationTime.setWallClock(Time.wallClockFields(fileTime))
 
-    catch FileTimeToSystemTime(&attributes.ftLastAccessTime, &fileTime)
+    catch FileTimeToSystemTime(ref attributes.ftLastAccessTime, ref fileTime)
     result.lastAccessTime.setWallClock(Time.wallClockFields(fileTime))
 
-    catch FileTimeToSystemTime(&attributes.ftLastWriteTime, &fileTime)
+    catch FileTimeToSystemTime(ref attributes.ftLastWriteTime, ref fileTime)
     result.lastWriteTime.setWallClock(Time.wallClockFields(fileTime))
 
     return result

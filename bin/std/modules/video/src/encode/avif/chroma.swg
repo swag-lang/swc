@@ -35,8 +35,8 @@ private func splitChroma(samples: [..] u16, depth: u32, result: [*] u16, count: 
         let length = cast(u32, samples.count)
         let blue   = (sumBlue + length / 2) / length
         let red    = (sumRed + length / 2) / length
-        result[count[]] = cast(u16, (blue << 8) | red)
-        count[]         += 1
+        result[deref count] = cast(u16, (blue << 8) | red)
+        deref count         += 1
         return
     }
 
@@ -77,7 +77,7 @@ func nearestChroma(first, second: Math.Simd.S16x8, target: u16)->u8
     return cast(u8, Math.trailingZeros(mask))
 }
 
-func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
+func makeChromaPalette(input: [*] const u16, indexes: [*] u8)->ChromaPalette
 {
     var pairs:     [8] u16
     var count:     u32
@@ -116,7 +116,7 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
         var occupied: [64] u16
         Memory.copy(occupied, input, #sizeof(occupied))
         count = 0
-        splitChroma(occupied[0 until 64], 3, pairs, &count)
+        splitChroma(occupied[0 until 64], 3, pairs, ref count)
         for index in 1 until count
         {
             let pair   = pairs[index]
@@ -159,7 +159,7 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
         }
 
         let first  = Math.Simd.load(centers)
-        let second = Math.Simd.load(&centers[8])
+        let second = Math.Simd.load(ref centers[8])
         for index in 64
         {
             indexes[index] = nearestChroma(first, second, input[index])
@@ -184,10 +184,10 @@ func makeChromaPalette(input: const [*] u16, indexes: [*] u8)->ChromaPalette
 
 impl TileWriterFor
 {
-    mtd(Adaptive: bool) writeChromaPalette(palette: ChromaPalette, x, y, slot, blocksPerRow: u32)
+    mtd writeChromaPalette!{Adaptive: bool}(palette: ChromaPalette, x, y, slot, blocksPerRow: u32)
     {
-        .writer.writeModel!{Adaptive}(1, PaletteChromaModeCdf, &.models.chromaPaletteMode)
-        .writer.writeModel!{Adaptive}(palette.u.count - 2, PaletteChromaSizeCdf[0], &.models.chromaSize[0])
+        .writer.writeModel!{Adaptive}(1, PaletteChromaModeCdf, ref .models.chromaPaletteMode)
+        .writer.writeModel!{Adaptive}(palette.u.count - 2, PaletteChromaSizeCdf[0], ref .models.chromaSize[0])
         var above, left: Palette
         if y % 64
         {
@@ -199,7 +199,7 @@ impl TileWriterFor
             left = .chroma[slot - 1]
         }
 
-        .writer.writePalette!{true, true}(&palette.u, &above, &left)
+        .writer.writePalette!{true, true}(ref palette.u, ref above, ref left)
         .writer.writeRedPalette(palette.v, palette.u.count)
         .chroma[slot] = palette.u
     }
@@ -207,7 +207,7 @@ impl TileWriterFor
 
 impl SymbolWriter
 {
-    mtd writeRedPalette(values: const [*] u8, count: u32)
+    mtd writeRedPalette(values: [*] const u8, count: u32)
     {
         var deltas: [8] s32
         var largest, nonzero: u32

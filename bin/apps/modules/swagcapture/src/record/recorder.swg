@@ -20,7 +20,7 @@ enum RecorderState
 }
 
 // The recording in progress, ended by the command that started it.
-var g_Recorder: *Recorder?
+var g_Recorder: maybe *Recorder
 
 // Returns the area a video records for the selection `area`: the same origin, with even sides.
 //
@@ -68,7 +68,7 @@ struct Recorder
     writer:          Frames.Writer
     video:           VideoCaptureSession
     videoProducer:   VideoCaptureProducer
-    videoAudio:      *VideoRecordingAudio?
+    videoAudio:      maybe *VideoRecordingAudio
     videoMode:       bool
     screenSelection: bool     // The preparation bar can choose a monitor or all screens.
     screenIndex:     u64      // Selected monitor, or U64.Max for all screens.
@@ -83,7 +83,7 @@ struct Recorder
     writeFailed:     bool           // Set by the task when the file could not be written.
     recordError:     Swag.Error     // Retains a video or sound failure until the capture command reports it.
     dropped:         u32            // Frames not recorded because the previous one was still being written.
-    hud:             *RecordHud?
+    hud:             maybe *RecordHud
     limit:           u64      // Longest recording, in microseconds; zero records until stopped.
     ownsEscape:      bool     // Escape is registered as the cancel hotkey of this recording.
     pausedForTarget: bool     // The attached window is temporarily not visible.
@@ -96,11 +96,11 @@ impl Recorder
 {
     // Records `area`, in physical virtual-desktop pixels, until the reader stops, cancels or the
     // limit is reached. Returns the new animation capture, or null when nothing was kept.
-    func record(main: *MainWnd, area: Math.Rectangle)->*Capture? fail
+    func record(main: *MainWnd, area: Math.Rectangle)->maybe *Capture fail
         => try record(main, CaptureTarget.create(area, 0))
 
     // Records a fixed area or one attached to a live window.
-    func record(main: *MainWnd, target: CaptureTarget)->*Capture? fail
+    func record(main: *MainWnd, target: CaptureTarget)->maybe *Capture fail
     {
         Swag.assert(not g_Recorder)
 
@@ -182,7 +182,7 @@ impl Recorder
     }
 
     // Records the selected area to an MP4 beside a new editable capture document.
-    func recordVideo(main: *MainWnd, target: CaptureTarget, prepare: bool = false, screenSelection = false, screenIndex: u64 = 0)->*Capture? fail
+    func recordVideo(main: *MainWnd, target: CaptureTarget, prepare: bool = false, screenSelection = false, screenIndex: u64 = 0)->maybe *Capture fail
     {
         Swag.assert(not g_Recorder)
         var fileToDiscard: String
@@ -250,7 +250,7 @@ impl Recorder
             }
         }
 
-        let options = &main.captureOptions
+        let options = ref main.captureOptions
         let configs = VideoRecordingAudio.configs(options.recordMicrophone, options.recordSystemSound)
         let rows    = cast(u32, (cast(s32, recorder.area.height) + 15) / 16)
         let maxSide = Math.max(cast(s32, recorder.area.width), cast(s32, recorder.area.height))
@@ -349,10 +349,10 @@ impl Recorder
         let result = Memory.new!{Capture}()
         defer #fail Memory.delete(result)
         result.file = String.from(recorder.file)
-        catch result.adoptVideo()
+        catch result.adoptVideo() as e
         {
             main.reportRetainedVideo(mediaFile)
-            fail Swag.err
+            fail e
         }
 
         result.setScreenSource(g_CaptureWindow)
@@ -632,10 +632,10 @@ impl Recorder
 
         if .videoMode
         {
-            catch .advanceVideo()
+            catch .advanceVideo() as e
             {
                 .writeFailed = true
-                .recordError.capture(Swag.err)
+                .recordError.capture(e)
                 .stop()
             }
 
@@ -689,14 +689,14 @@ impl Recorder
         {
             // The grab keeps its full-size picture and the reduction its own, so neither is
             // reallocated from one frame to the next.
-            var frame = &recorder.pending
+            var frame = ref recorder.pending
             if frame.width != recorder.storedWidth or frame.height != recorder.storedHeight
             {
-                frame.resizedInto(&recorder.reduced, recorder.storedWidth, recorder.storedHeight, .Bilinear)
-                frame = &recorder.reduced
+                frame.resizedInto(ref recorder.reduced, recorder.storedWidth, recorder.storedHeight, .Bilinear)
+                frame = ref recorder.reduced
             }
 
-            catch recorder.writer.add(frame[], recorder.pendingTime)
+            catch recorder.writer.add(deref frame, recorder.pendingTime)
             {
                 recorder.writeFailed = true
             }
@@ -713,7 +713,7 @@ impl Recorder
 
         if not .videoProducer.worker.isValid()
         {
-            try .videoProducer.start(&.video, VideoCaptureFramesPerSecond)
+            try .videoProducer.start(ref .video, VideoCaptureFramesPerSecond)
         }
 
         if not .videoProducer.hasOrigin()
@@ -731,7 +731,7 @@ impl Recorder
            (.main.captureOptions.recordMicrophone or .main.captureOptions.recordSystemSound)
         {
             .videoAudio = Memory.new!{VideoRecordingAudio}()
-            try .videoAudio.start(&.video, .main.captureOptions.recordMicrophone, .main.captureOptions.recordSystemSound)
+            try .videoAudio.start(ref .video, .main.captureOptions.recordMicrophone, .main.captureOptions.recordSystemSound)
         }
 
         if .videoAudio
@@ -756,7 +756,7 @@ impl Recorder
             }
         }
 
-        try .source.grabInto(&.pending)
+        try .source.grabInto(ref .pending)
     }
 
     // Returns the frame geometry outside the current area, in physical screen pixels.
@@ -787,7 +787,7 @@ impl Recorder
         let {outer, thick, scale} = .chromeGeometry()
         for side in edgeRects(outer, thick)
         {
-            .addEdge(side[])
+            .addEdge(deref side)
         }
 
         .hud = RecordHud.open(me, outer, scale)
@@ -842,7 +842,7 @@ impl Recorder
         let sides = edgeRects(outer, thick)
         for edge, index in .edges
         {
-            edge[].setPosition(sides[index])
+            (deref edge).setPosition(sides[index])
         }
 
         .hud?.follow(outer, scale)
@@ -877,7 +877,7 @@ impl Recorder
     {
         for edge in .edges
         {
-            edge[].destroy()
+            (deref edge).destroy()
         }
 
         .edges.clear()

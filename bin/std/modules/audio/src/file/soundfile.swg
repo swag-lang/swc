@@ -205,7 +205,7 @@ impl SoundFile
     //
     // The slice is empty when loading used `preloadData: false` and remains
     // valid only while this sound file remains alive and unchanged.
-    mtd const preloadedData()->const [..] u8 => .data.toSlice()
+    mtd const preloadedData()->[..] const u8 => .data.toSlice()
 
     // Returns whether the complete payload is retained in memory.
     mtd const isDataPreloaded()->bool => .data.count == .dataSize
@@ -399,8 +399,8 @@ impl SoundFile
                           sampleRateHz,
                           channels: u32,
                           frameCount: u64,
-                          packets: const [..] SoundPacket,
-                          decoderConfig: const [..] u8,
+                          packets: [..] const SoundPacket,
+                          decoderConfig: [..] const u8,
                           options: PacketStreamOptions = {})->SoundFile fail
     {
         if not isPacketEncoding(encoding)
@@ -448,8 +448,8 @@ impl SoundFile
             .validBitsPerSample = 16
             .waveSpeakerMask    = options.speakerMask
             .timelineStart      = options.timelineStartSeconds
-            .mediaName.add(cast(const [..] u8, options.displayName))
-            .mediaLanguage.add(cast(const [..] u8, options.language))
+            .mediaName.add(cast([..] const u8, options.displayName))
+            .mediaLanguage.add(cast([..] const u8, options.language))
         }
 
         if not Math.isFinite(result.timelineStart) or result.timelineStart < 0
@@ -556,7 +556,7 @@ impl SoundFile
                              encoding: SoundFileEncoding,
                              sampleRateHz,
                              channels: u32,
-                             packets: const [..] SoundPacket)->SoundFile fail
+                             packets: [..] const SoundPacket)->SoundFile fail
     {
         var bitsPerSample: u32
         switch encoding

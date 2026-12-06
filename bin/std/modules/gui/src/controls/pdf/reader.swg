@@ -50,7 +50,7 @@ impl Reader
         result.sourceFileName = fileName
         result.region         = #move try file.mapAll()
         result.parser.bytes   = result.region.bytes()
-        try indexDocument(&result.parser, &result.documentMetadata, &result.sources)
+        try indexDocument(ref result.parser, ref result.documentMetadata, ref result.sources)
         return result
     }
 
@@ -64,11 +64,11 @@ impl Reader
     // An absent packet returns an empty array. A present stream is decoded to its original XML bytes.
     mtd loadXmpPacket()->Array!{u8} fail
     {
-        return try readXmpPacket(&.parser)
+        return try readXmpPacket(ref .parser)
     }
 
     // Returns the owned base URI for relative link targets, or an empty string if none is set.
-    mtd uriBase()->String => readUriBase(&.parser)
+    mtd uriBase()->String => readUriBase(ref .parser)
 
     // Returns the number of pages found in the page tree.
     mtd const pageCount()->u64 => .sources.count
@@ -78,7 +78,7 @@ impl Reader
     // Direct destinations, named destinations, and local GoTo actions are resolved. Entries
     // without a usable local destination retain their hierarchy and have `pageIndex` set to `Swag.U64.Max`.
     // An absent outline returns an empty array; cycles in damaged outline and name trees are ignored.
-    mtd loadOutline()->Array!{OutlineEntry} => readOutline(&.parser, .sources.toSlice(), &.destinations)
+    mtd loadOutline()->Array!{OutlineEntry} => readOutline(ref .parser, .sources.toSlice(), ref .destinations)
 
     // Returns the label assigned to each page by the document.
     //
@@ -88,7 +88,7 @@ impl Reader
     mtd loadPageLabels()->Array!{String}
     {
         var result: #returntype
-        let ranges = readPageLabelRanges(&.parser)
+        let ranges = readPageLabelRanges(ref .parser)
         if ranges.isEmpty()
         {
             return result
@@ -98,7 +98,7 @@ impl Reader
         var cursor: u64
         for index in .sources.count
         {
-            let entry = #move readPageLabel(ranges.toSlice(), index, &cursor)
+            let entry = #move readPageLabel(ranges.toSlice(), index, ref cursor)
             if entry.style == .Automatic
             {
                 result.add(Format.toString("%", index + 1))
@@ -126,14 +126,14 @@ impl Reader
         }
 
         let source = .sources[index]
-        var page   = #move try decodePage(&.parser, source, .Complete)
+        var page   = #move try decodePage(ref .parser, source, .Complete)
         return #move page
     }
 
     internal mtd loadPageWithLinks(index: u64)->Page fail
     {
         let source = .sources[index]
-        var page   = #move try decodePage(&.parser, source, .Complete, .sources.toSlice(), &.destinations)
+        var page   = #move try decodePage(ref .parser, source, .Complete, .sources.toSlice(), ref .destinations)
         return #move page
     }
 
@@ -150,8 +150,8 @@ impl Reader
         }
 
         let source = .sources[index]
-        let region = try pageBox(&.parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
-        return decodePageLinks(&.parser, source.objectId, region, .sources.toSlice(), &.destinations)
+        let region = try pageBox(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
+        return decodePageLinks(ref .parser, source.objectId, region, .sources.toSlice(), ref .destinations)
     }
 
     // Renders the page at zero-based `index` directly to an owned CPU image.
@@ -168,7 +168,7 @@ impl Reader
         .parser.jpxPreviewScale = options.reduceJpeg2000Images ? options.scale : 0_f32
         defer .parser.jpxPreviewScale = previous
         var page = #move try .loadPage(index)
-        return try renderPageRaster(&page, options, bounds)
+        return try renderPageRaster(ref page, options, bounds)
     }
 
     // Returns the size of the page at zero-based `index`, in PDF points, without decoding it.
@@ -185,7 +185,7 @@ impl Reader
         }
 
         let source = .sources[index]
-        return try pageBoxSize(&.parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
+        return try pageBoxSize(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
     }
 
     // Returns the text of the page at zero-based `index`, in reading order.
@@ -205,8 +205,8 @@ impl Reader
         }
 
         let source = .sources[index]
-        var page   = #move try decodePage(&.parser, source, .TextOnly)
-        var text   = TextIndex.build(&page, includeRuns: false)
+        var page   = #move try decodePage(ref .parser, source, .TextOnly)
+        var text   = TextIndex.build(ref page, includeRuns: false)
         return #move text.text
     }
 }

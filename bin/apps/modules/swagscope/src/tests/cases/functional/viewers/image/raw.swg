@@ -26,19 +26,19 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
     const ThumbOffset    = NextDirectory + 2 + 2 * 12 + 4
     let largeOffset = ThumbOffset + cast(u32, thumbBytes.count)
     var bytes: Array!{u8}
-    var writer      = ByteStream.openWrite(&bytes)
+    var writer      = ByteStream.openWrite(ref bytes)
     writer.writeLittleEndian(0x4949_u16)
     writer.writeLittleEndian(42_u16)
     writer.writeLittleEndian(FirstDirectory)
     writer.writeLittleEndian(4_u16)
-    writeDngField(&writer, 274, 3, 1, 6)     // Orientation
-    writeDngField(&writer, 513, 4, 1, hasThumbnail ? ThumbOffset : 0)     // JPEGInterchangeFormat
-    writeDngField(&writer, 514, 4, 1, hasThumbnail ? cast(u32, thumbBytes.count) : 0)
-    writeDngField(&writer, 50706, 1, 4, 0x00000401)     // DNGVersion 1.4.0.0
+    writeDngField(ref writer, 274, 3, 1, 6)     // Orientation
+    writeDngField(ref writer, 513, 4, 1, hasThumbnail ? ThumbOffset : 0)     // JPEGInterchangeFormat
+    writeDngField(ref writer, 514, 4, 1, hasThumbnail ? cast(u32, thumbBytes.count) : 0)
+    writeDngField(ref writer, 50706, 1, 4, 0x00000401)     // DNGVersion 1.4.0.0
     writer.writeLittleEndian(NextDirectory)
     writer.writeLittleEndian(2_u16)
-    writeDngField(&writer, 513, 4, 1, largeOffset)
-    writeDngField(&writer, 514, 4, 1, cast(u32, largeBytes.count))
+    writeDngField(ref writer, 513, 4, 1, largeOffset)
+    writeDngField(ref writer, 514, 4, 1, cast(u32, largeBytes.count))
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(thumbBytes.toSlice())
     writer.writeBytes(largeBytes.toSlice())
@@ -67,21 +67,21 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
     var host: Testing.HeadlessHost
     host.setup(640, 420)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(640, 420)
     window.openFile(fileName)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(window.activeChoiceIndex < window.instances.count)
     Swag.require(window.choices[window.activeChoiceIndex].key == "image")
     let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.failureReason.isEmpty() and view.facts.frames == 1)
     Swag.require(view.facts.width == "60" and view.facts.height == "120")
     let shown = unwrap view.imageView.picture()
     Swag.require(shown.pixelColor(10, 10).b > 240)
 
     var preview, orientation: String
-    for &row in view.information.rows
+    for ref row in view.information.rows
     {
         if row.field == .EmbeddedPreview
         {
@@ -129,20 +129,20 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
     var entered = Sync.Event.create()
     var release = Sync.Event.create()
     var load: Viewer.BackgroundLoad!{u32}
-    load.start(func|&entered, &release|()->u32 fail
+    load.start(func|ref entered, ref release|()->u32 fail
     {
         entered.signal()
         discard try release.waitFor(5_s)
         return 1
     },
-               &host.root)
+               ref host.root)
     Swag.require(expect entered.waitFor(5_s))
 
     let retired = load.retire()
     let pending = load.isPending()
     release.signal()
     load.task.wait()
-    var notification = TaskEvent{task: &load.task}
-    Swag.require(not retired and pending and not load.claim(&notification))
+    var notification = TaskEvent{task: ref load.task}
+    Swag.require(not retired and pending and not load.claim(ref notification))
     Swag.require(load.retire() and not load.isPending())
 }

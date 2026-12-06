@@ -26,18 +26,18 @@ func makeNamedFontFile(family, style, typographicFamily, typographicStyle: strin
 
     var names: Array!{u8}
     names.resize(54)
-    write16(&names, 2, 4)
-    write16(&names, 4, 54)
+    write16(ref names, 2, 4)
+    write16(ref names, 4, 54)
     const Ids = [1_u16, 2, 16, 17]
     for text, index in [family, style, typographicFamily, typographicStyle]
     {
         let record = 6 + index * 12
-        write16(&names, record, 3)
-        write16(&names, record + 2, 1)
-        write16(&names, record + 4, 0x409)
-        write16(&names, record + 6, Ids[index])
-        write16(&names, record + 8, cast(u16, text.count * 2))
-        write16(&names, record + 10, cast(u16, names.count - 54))
+        write16(ref names, record, 3)
+        write16(ref names, record + 2, 1)
+        write16(ref names, record + 4, 0x409)
+        write16(ref names, record + 6, Ids[index])
+        write16(ref names, record + 8, cast(u16, text.count * 2))
+        write16(ref names, record + 10, cast(u16, names.count - 54))
         for byte in text
         {
             names.add(0_u8)
@@ -51,18 +51,18 @@ func makeNamedFontFile(family, style, typographicFamily, typographicStyle: strin
     for table in tableCount
     {
         let record = 12_u64 + table * 16
-        let offset = read32(&bytes, record + 8)
-        let tag    = read32(&bytes, record)
+        let offset = read32(ref bytes, record + 8)
+        let tag    = read32(ref bytes, record)
         if tag == 0x6E616D65
         {
-            write32(&bytes, record + 8, cast(u32, bytes.count))
-            write32(&bytes, record + 12, cast(u32, names.count))
+            write32(ref bytes, record + 8, cast(u32, bytes.count))
+            write32(ref bytes, record + 12, cast(u32, names.count))
             bytes.add(names.toSlice())
             foundNames = true
         }
         else if tag == 0x4F532F32
         {
-            write16(&bytes, offset + 4, weight)
+            write16(ref bytes, offset + 4, weight)
             foundWeight = true
         }
     }

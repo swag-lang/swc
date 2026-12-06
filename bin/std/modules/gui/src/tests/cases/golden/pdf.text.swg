@@ -8,15 +8,15 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     let content  = "BT /F0 10 Tf 10 80 Td 3 Tr (hidden) Tj 7 Tr (clipped) Tj ET"
-    var document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    var document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     var page     = document.pages[0]
     page.prepare(1)
     var blank    = Page.create(page.width, page.height)
     let expected = expect blank.render()
     let actual   = expect page.render()
-    Pixel.Testing.assertImagesNear(&expected, &actual, "pdf.text.invisible")
+    Pixel.Testing.assertImagesNear(ref expected, ref actual, "pdf.text.invisible")
 
     document.editPage(0).addText("visible", 10, 40, 10)
     let bytes     = expect document.encode()
@@ -31,7 +31,7 @@ using Core, Core.Math, Pdf
     visible.addText("visible", 10, 40, 10)
     let expectedRound = expect visible.render()
     let actualRound   = expect roundPage.render()
-    Pixel.Testing.assertImagesNear(&expectedRound, &actualRound, "pdf.text.invisible-roundtrip")
+    Pixel.Testing.assertImagesNear(ref expectedRound, ref actualRound, "pdf.text.invisible-roundtrip")
 }
 
 // Standard faces use the same metrics and family in the preview and the written document.
@@ -54,7 +54,7 @@ using Core, Core.Math, Pdf
     var roundtrip = expect Document.decode(bytes.toSlice())
     let expected  = expect document.editPage(0).render()
     let actual    = expect roundtrip.editPage(0).render()
-    Pixel.Testing.assertImagesNear(&expected, &actual, "pdf.text.standard-roundtrip")
+    Pixel.Testing.assertImagesNear(ref expected, ref actual, "pdf.text.standard-roundtrip")
 
     // Editing a decoded run must also discard the old face and encoded advances.
     roundtrip.editPage(0).setText(0, "Edited café 456")
@@ -64,5 +64,5 @@ using Core, Core.Math, Pdf
     var edited         = expect Document.decode(editedBytes.toSlice())
     let expectedEdited = expect roundtrip.editPage(0).render()
     let actualEdited   = expect edited.editPage(0).render()
-    Pixel.Testing.assertImagesNear(&expectedEdited, &actualEdited, "pdf.text.edited-roundtrip")
+    Pixel.Testing.assertImagesNear(ref expectedEdited, ref actualEdited, "pdf.text.edited-roundtrip")
 }

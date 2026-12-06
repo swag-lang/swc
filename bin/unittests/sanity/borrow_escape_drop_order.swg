@@ -14,7 +14,7 @@ var observed: s32
 
 struct Reader
 {
-    pointer: *s32?
+    pointer: maybe *s32
     value:   s32
 }
 
@@ -24,7 +24,7 @@ impl Reader
     {
         if .pointer
         {
-            observed = .pointer[]
+            observed = deref .pointer
         }
     }
 
@@ -38,7 +38,7 @@ func taskBeforeCapture()
 {
     var task:  Swag.Task
     var value: Value
-    task.submit(func|&value|() { observed = value.value })     // swc-expected-error {{sanity_err_borrow_escape}}
+    task.submit(func|ref value|() { observed = value.value })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A group holds its first children itself, so reserveChild's summary relates a child's storage
@@ -48,7 +48,7 @@ func groupBeforeCapture()
 {
     var group: Swag.TaskGroup
     var value: Value
-    group.spawn(func|&value|() { observed = value.value })     // swc-expected-error {{sanity_err_borrow_escape}}
+    group.spawn(func|ref value|() { observed = value.value })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // The rule also applies to ordinary destructors and direct field assignments.
@@ -56,21 +56,21 @@ func readerBeforeValue()
 {
     var reader: Reader
     var value:  Value
-    reader.set(&value.value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    reader.set(ref value.value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func readerFieldBeforeValue()
 {
     var reader: Reader
     var value:  Value
-    reader.pointer = &value.value     // swc-expected-error {{sanity_err_borrow_scope_escape}}
+    reader.pointer = ref value.value     // swc-expected-error {{sanity_err_borrow_scope_escape}}
 }
 
 func readerArrayBeforeValue()
 {
     var readers: [2] Reader
     var value:   Value
-    readers[0].pointer = &value.value     // swc-expected-error {{sanity_err_borrow_scope_escape}}
+    readers[0].pointer = ref value.value     // swc-expected-error {{sanity_err_borrow_scope_escape}}
 }
 
 // Merging borrows must keep the shortest lifetime, regardless of capture or branch order.
@@ -79,7 +79,7 @@ func taskBetweenCaptures()
     var first:  Value
     var task:   Swag.Task
     var second: Value
-    task.submit(func|&first, &second|() { observed = first.value + second.value })     // swc-expected-error {{sanity_err_borrow_escape}}
+    task.submit(func|ref first, ref second|() { observed = first.value + second.value })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func readerAfterBranch(condition: bool)
@@ -87,10 +87,10 @@ func readerAfterBranch(condition: bool)
     var first:  Value
     var reader: Reader
     var second: Value
-    var pointer = &first.value
+    var pointer = ref first.value
     if condition
     {
-        pointer = &second.value
+        pointer = ref second.value
     }
     reader.set(pointer)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -100,10 +100,10 @@ func readerAfterReverseBranch(condition: bool)
     var first:  Value
     var reader: Reader
     var second: Value
-    var pointer = &second.value
+    var pointer = ref second.value
     if condition
     {
-        pointer = &first.value
+        pointer = ref first.value
     }
     reader.set(pointer)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -115,7 +115,7 @@ func taskWithNestedCapture()
     scope
     {
         var second: Value
-        task.submit(func|&first, &second|() { observed = first.value + second.value })     // swc-expected-error {{sanity_err_borrow_escape}}
+        task.submit(func|ref first, ref second|() { observed = first.value + second.value })     // swc-expected-error {{sanity_err_borrow_escape}}
     }
 }
 
@@ -130,7 +130,7 @@ func taskWithAggregateCapture()
     var first:  Value
     var task:   Swag.Task
     var second: Value
-    task.submit(func|pointers = Pointers{&first.value, &second.value}|() { observed = pointers.first[] + pointers.second[] })     // swc-expected-error {{sanity_err_borrow_escape}}
+    task.submit(func|pointers = Pointers{ref first.value, ref second.value}|() { observed = deref pointers.first + deref pointers.second })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func taskWithProjectedCapture()
@@ -138,8 +138,8 @@ func taskWithProjectedCapture()
     var first:  Value
     var task:   Swag.Task
     var second: Value
-    var pointers = Pointers{&first.value, &second.value}
-    task.submit(func|pointers|() { observed = pointers.first[] + pointers.second[] })     // swc-expected-error {{sanity_err_borrow_escape}}
+    var pointers = Pointers{ref first.value, ref second.value}
+    task.submit(func|pointers|() { observed = deref pointers.first + deref pointers.second })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Declaring the source first makes it survive the reader's entire cleanup.
@@ -147,40 +147,40 @@ func taskAfterCapture()
 {
     var value: Value
     var task:  Swag.Task
-    task.submit(func|&value|() { observed = value.value })
+    task.submit(func|ref value|() { observed = value.value })
 }
 
 func readerAfterValue()
 {
     var value:  Value
     var reader: Reader
-    reader.set(&value.value)
+    reader.set(ref value.value)
 }
 
 func readerFieldAfterValue()
 {
     var value:  Value
     var reader: Reader
-    reader.pointer = &value.value
+    reader.pointer = ref value.value
 }
 
 // A trivial pointer has no cleanup that can observe a later declaration's death.
 func trivialCarrierBeforeValue()->s32
 {
-    var pointer: *s32?
+    var pointer: maybe *s32
     var value:   Value
-    pointer = &value.value
-    return pointer[]
+    pointer = ref value.value
+    return deref pointer
 }
 
 func readerBorrowsSelf()
 {
     var reader: Reader
-    reader.set(&reader.value)
+    reader.set(ref reader.value)
 }
 
 func readerBorrowsParameter(value: *Value)
 {
     var reader: Reader
-    reader.set(&value.value)
+    reader.set(ref value.value)
 }

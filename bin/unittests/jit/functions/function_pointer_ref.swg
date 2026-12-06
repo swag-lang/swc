@@ -9,16 +9,16 @@ struct ReferencedFunctionHolder
 
 impl ReferencedFunctionHolder
 {
-    mtd const atFn()->const *ReferencedFunction => &.callback
+    mtd const atFn()->*const ReferencedFunction => ref .callback
 }
 
 func referencedFunctionTarget()->s32 => 42
 
 func callReferencedFunction()->s32
 {
-    let holder: ReferencedFunctionHolder = ReferencedFunctionHolder{callback: &referencedFunctionTarget}
+    let holder: ReferencedFunctionHolder = ReferencedFunctionHolder{callback: ref referencedFunctionTarget}
     let callback = holder.atFn()
-    return callback[]()
+    return (deref callback)()
 }
 
 #test

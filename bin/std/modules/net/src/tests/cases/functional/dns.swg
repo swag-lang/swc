@@ -55,10 +55,10 @@ using Core
 #test
 {
     var empty, embeddedZero, emptyService, unknownService: Swag.Error
-    discard catch Dns.resolve("") as empty
-    discard catch Dns.resolve("local\0host") as embeddedZero
-    discard catch Dns.resolve("localhost", "") as emptyService
-    discard catch Dns.resolve("localhost", "swag-no-such-service") as unknownService
+    discard catch Dns.resolve("") into empty
+    discard catch Dns.resolve("local\0host") into embeddedZero
+    discard catch Dns.resolve("localhost", "") into emptyService
+    discard catch Dns.resolve("localhost", "swag-no-such-service") into unknownService
     Swag.require(empty.value() is Errors.BadParameterError)
     Swag.require(embeddedZero.value() is Errors.BadParameterError)
     Swag.require(emptyService.value() is Errors.BadParameterError)

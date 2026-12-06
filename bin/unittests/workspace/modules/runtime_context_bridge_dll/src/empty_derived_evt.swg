@@ -10,7 +10,7 @@ struct DepEvtBase
 {
     public
     {
-        type: typeinfo?
+        type: maybe typeinfo
         tag:  s32
     }
 }
@@ -52,9 +52,9 @@ func depDispatchEvt(cb: DepEvtCallback, kind: s32)
     {
     case 1:
         var e = DepDestroyEvt{}
-        cb(&e)
+        cb(ref e)
     case 3:
         var e = DepResizeEvt{}
-        cb(&e)
+        cb(ref e)
     }
 }

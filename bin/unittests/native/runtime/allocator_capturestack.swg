@@ -7,20 +7,20 @@ func makeCaptureAllocator(alloc: *Allocator)->IAllocator
 {
     alloc.setup()
     alloc.configure(false, true, true, false, true)
-    return Swag.makeInterface(alloc, #typeof(alloc[]), IAllocator)
+    return Swag.makeInterface(alloc, #typeof(deref alloc), IAllocator)
 }
 
 #test
 {
     var alloc: Allocator
-    let itf = makeCaptureAllocator(&alloc)
+    let itf = makeCaptureAllocator(ref alloc)
     Swag.require(alloc.captureAllocStack)
     Swag.require(alloc.detectLeaks)
     Swag.require(not alloc.trackAllocations)
     Swag.require(alloc.fillAlloc)
 
     var req: AllocatorRequest
-    itf.freeAll(&req)
+    itf.freeAll(ref req)
     Swag.require(req.address == null)
     alloc.releaseAll()
 }
@@ -28,11 +28,11 @@ func makeCaptureAllocator(alloc: *Allocator)->IAllocator
 #test
 {
     var alloc: Allocator
-    let itf = makeCaptureAllocator(&alloc)
+    let itf = makeCaptureAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 0
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address == null)
     alloc.releaseAll()
 }
@@ -40,14 +40,14 @@ func makeCaptureAllocator(alloc: *Allocator)->IAllocator
 #test
 {
     var alloc: Allocator
-    let itf = makeCaptureAllocator(&alloc)
+    let itf = makeCaptureAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 1
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     alloc.releaseAll()
 }
@@ -55,12 +55,12 @@ func makeCaptureAllocator(alloc: *Allocator)->IAllocator
 #test
 {
     var alloc: Allocator
-    let itf = makeCaptureAllocator(&alloc)
+    let itf = makeCaptureAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 112
     req.hint = "capture-stack-minimal"
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
 
     let header   = cast(*AllocatorHeader, (cast([*] u8, req.address) - #sizeof(AllocatorHeader)))
@@ -68,7 +68,7 @@ func makeCaptureAllocator(alloc: *Allocator)->IAllocator
     Swag.require(header.magic == Allocator.MagicAlloc)
     Swag.require(tracking.stackCount <= tracking.stack.count)
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     alloc.releaseAll()
 }

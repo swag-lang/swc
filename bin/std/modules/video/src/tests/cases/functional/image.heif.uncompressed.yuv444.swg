@@ -24,7 +24,7 @@ using Swag, Core, Pixel
                                lumaStride: Width, chromaStride: Width, width: Width, height: Height,
                                chromaShift: 0, matrix: .Bt601, studioRange: false}
     var expected: Image
-    planes.convertToRgb(&expected)
+    planes.convertToRgb(ref expected)
     for name in ["edited-unci-yuv444-tiles.heif", "edited-unci-v308.heif"]
     {
         let image = expect Image.load(videoFixturePath(name))

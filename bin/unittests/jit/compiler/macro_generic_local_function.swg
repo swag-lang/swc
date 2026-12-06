@@ -6,35 +6,35 @@
 #[Swag.Macro]
 func macroGenericLocalCalled(value: s32)->s32
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return twice(value)
 }
 
 #[Swag.Macro]
 func macroGenericLocalUncalled(value: s32)->s32
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return value + value
 }
 
 #[Swag.Macro]
 func macroGenericLocalTwoInstances(value: s32)->f64
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return cast(f64, twice(value)) + twice(0.5)
 }
 
 #[Swag.Mixin]
 func mixinGenericLocalCalled(value: s32)->s32
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return twice(value)
 }
 
 #[Swag.Mixin]
 func mixinGenericLocalUncalled(value: s32)->s32
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return value + value
 }
 

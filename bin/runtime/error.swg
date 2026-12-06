@@ -21,7 +21,7 @@ namespace Swag
     // var saved: Swag.Error
     // scope
     // {
-    //     catch { fail 42_s32 } { saved.capture(Swag.err) }
+    //     catch { fail 42_s32 } as e { saved.capture(e) }
     // }
     // let error = saved.value()
     // Swag.assert(error is s32)
@@ -29,7 +29,7 @@ namespace Swag
     #[Opaque]
     public struct Error
     {
-        private record: *ErrorRecord?
+        private record: maybe *ErrorRecord
     }
 
     public impl Error
@@ -58,9 +58,9 @@ namespace Swag
         // Its dynamic payload and copied message storage are retained independently of that
         // scope. A null value resets this owner. The new copy is published before the old one
         // drops, so a capture from its cleanup takes effect afterward.
-        mtd capture(error: any?)
+        mtd capture(error: maybe any)
         {
-            var record: *ErrorRecord?
+            var record: maybe *ErrorRecord
             if error
             {
                 record = __copyErrRecord(error)
@@ -91,7 +91,7 @@ namespace Swag
         // The view and pointers derived from it stay valid until this owner is reset,
         // replaced, or dropped. Copy the owner when the error must live independently.
         #[BorrowSummary(1, returnsPayload: 1, observesExternal: false)]
-        mtd const value()->any?
+        mtd const value()->maybe any
         {
             if .record
             {
@@ -123,7 +123,7 @@ namespace Swag
         references: AtomicValue!{u64}
         allocator:  IAllocator
         storage:    ScratchAllocator
-        retained:   *ErrorMessageLink?
+        retained:   maybe *ErrorMessageLink
     }
 
     #[NoDoc]
@@ -132,8 +132,8 @@ namespace Swag
         references:  AtomicValue!{u64}
         allocator:   IAllocator
         arena:       *ErrorMessageArena
-        next:        *ErrorMessageLink?
-        releaseNext: *ErrorMessageLink?     // Iterative destruction continuation after references reach zero.
+        next:        maybe *ErrorMessageLink
+        releaseNext: maybe *ErrorMessageLink     // Iterative destruction continuation after references reach zero.
     }
 
     #[NoDoc]
@@ -141,18 +141,18 @@ namespace Swag
     {
         references: AtomicValue!{u64}
         allocator:  IAllocator
-        value:      any?
-        messages:   *ErrorMessageLink?
+        value:      maybe any
+        messages:   maybe *ErrorMessageLink
     }
 
     #[NoDoc, NoCopy]
     struct ErrorCapture
     {
-        record:        *ErrorRecord?
-        context:       *Context?
-        previous:      *ErrorCapture?
-        next:          *ErrorCapture?
-        previousError: any?
+        record:        maybe *ErrorRecord
+        context:       maybe *Context
+        previous:      maybe *ErrorCapture
+        next:          maybe *ErrorCapture
+        previousError: maybe any
         handler:       bool
     }
 
@@ -189,10 +189,10 @@ namespace Swag
                     // let its later pop restore the just-dismissed handler's borrowed view.
                     for index in context.errorIndex
                     {
-                        let saved = &__errorValue(context, index).pushCurError
-                        if record and saved[].buffer == record.value.buffer
+                        let saved = ref __errorValue(context, index).pushCurError
+                        if record and (deref saved).buffer == record.value.buffer
                         {
-                            saved[] = .previousError
+                            deref saved = .previousError
                         }
                     }
                 }
@@ -219,7 +219,7 @@ namespace Swag
     public impl CaughtPanic
     {
         // Returns the panic message, cut to 256 bytes. It is empty when the call did not panic.
-        mtd message()->string => Swag.makeString(&.buffer[0], .length)
+        mtd message()->string => Swag.makeString(ref .buffer[0], .length)
     }
 
     // Calls `fn` and reports whether it panicked.
@@ -246,9 +246,9 @@ namespace Swag
         frame.traceIndex            = cxt.traceIndex
         frame.hasError              = cxt.hasError
 
-        cxt.panic      = &catchPanicHook
-        cxt.panicCatch = &frame
-        __hostCatchCall(&frame.resumeStorage[0], &frame.caught.raised, fn)
+        cxt.panic      = ref catchPanicHook
+        cxt.panicCatch = ref frame
+        __hostCatchCall(ref frame.resumeStorage[0], ref frame.caught.raised, fn)
         cxt.panic      = frame.previousHook
         cxt.panicCatch = frame.previousFrame
         return frame.caught
@@ -275,8 +275,8 @@ namespace Swag
         // the copy before the new thread uses it, then give the scratch allocators their capacity.
         public mtd resetThreadState()
         {
-            Swag.init(&.tempAllocator, 1)
-            Swag.init(&.errorAllocator, 1)
+            Swag.init(ref .tempAllocator, 1)
+            Swag.init(ref .errorAllocator, 1)
             Swag.init(.errorLevels.buffer, .errorLevels.count)
             .errorBlocks     = null
             .curError        = null
@@ -296,16 +296,16 @@ private struct PanicCatchFrame
     valueBorrowCheckpoint: u64
     resumeStorage:         [HostResumeStorageSize] u8
     caught:                CaughtPanic
-    previousHook:          (func(string?, SourceCodeLocation))?
-    previousFrame:         *void?
-    errorCaptures:         *ErrorCapture?
+    previousHook:          maybe func(maybe string, SourceCodeLocation)
+    previousFrame:         maybe *void
+    errorCaptures:         maybe *ErrorCapture
     errorIndex:            u32
     traceIndex:            u32
     hasError:              u32
 }
 
 #[Swag.NoReturn]
-private func catchPanicHook(message: string?, loc: SourceCodeLocation)
+private func catchPanicHook(message: maybe string, loc: SourceCodeLocation)
 {
     let cxt   = Swag.getContext()
     let frame = cast(*PanicCatchFrame, unwrap cxt.panicCatch)
@@ -314,7 +314,7 @@ private func catchPanicHook(message: string?, loc: SourceCodeLocation)
     if message
     {
         let count = Swag.min(message.count, #sizeof(frame.caught.buffer))
-        Swag.memcpy(&frame.caught.buffer[0], message.buffer, count)
+        Swag.memcpy(ref frame.caught.buffer[0], message.buffer, count)
         frame.caught.length = cast(u32, count)
     }
 
@@ -335,7 +335,7 @@ private func catchPanicHook(message: string?, loc: SourceCodeLocation)
 
     frame.caught.raised = true
     __valueBorrowReset(frame.valueBorrowCheckpoint)
-    __hostResume(&frame.resumeStorage[0])
+    __hostResume(ref frame.resumeStorage[0])
 }
 
 private func __runtimeTypeAlignment(size: u32)->u32
@@ -354,7 +354,7 @@ private func __allocateErrMemory(allocator: IAllocator, size: u64, alignment: u3
     var request: AllocatorRequest
     request.size      = Swag.max(size, 1_u64)
     request.alignment = alignment
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     if not request.address
     {
         Swag.panic("cannot allocate error storage", #curlocation)
@@ -368,10 +368,10 @@ private func __freeErrMemory(allocator: IAllocator, data: *void, size: u64)
     var request: AllocatorRequest
     request.address = data
     request.size    = Swag.max(size, 1_u64)
-    allocator.free(&request)
+    allocator.free(ref request)
 }
 
-private func __destroyErrArena(arena: *ErrorMessageArena)->*ErrorMessageLink?
+private func __destroyErrArena(arena: *ErrorMessageArena)->maybe *ErrorMessageLink
 {
     let allocator = arena.allocator
     let retained  = arena.retained
@@ -396,7 +396,7 @@ private func __releaseErrArena(arena: *ErrorMessageArena)
 private func __detachErrMessages(storage: *ScratchAllocator)
 {
     let arena = cast(*ErrorMessageArena, unwrap storage.releaseOwner)
-    Swag.memcpy(&arena.storage, storage, #sizeof(ScratchAllocator))
+    Swag.memcpy(ref arena.storage, storage, #sizeof(ScratchAllocator))
     arena.storage.releaseOwner = null
     arena.storage.releaseHook  = null
     storage.releaseOwner       = null
@@ -405,7 +405,7 @@ private func __detachErrMessages(storage: *ScratchAllocator)
     __releaseErrArena(arena)
 }
 
-private func __errMessages(storage: *ScratchAllocator)->*ErrorMessageArena?
+private func __errMessages(storage: *ScratchAllocator)->maybe *ErrorMessageArena
 {
     if storage.releaseOwner
     {
@@ -419,17 +419,17 @@ private func __errMessages(storage: *ScratchAllocator)->*ErrorMessageArena?
 
     let allocator = unwrap storage.allocator
     let arena     = cast(*ErrorMessageArena, __allocateErrMemory(allocator, #sizeof(ErrorMessageArena)))
-    arena[] = ErrorMessageArena{allocator: allocator}
+    deref arena = ErrorMessageArena{allocator: allocator}
     arena.references.store(1)
     storage.releaseOwner = arena
-    storage.releaseHook  = &__detachErrMessages
+    storage.releaseHook  = ref __detachErrMessages
     return arena
 }
 
-private func __releaseErrMessages(first: *ErrorMessageLink?)
+private func __releaseErrMessages(first: maybe *ErrorMessageLink)
 {
     var link = first
-    var pending: *ErrorMessageLink?
+    var pending: maybe *ErrorMessageLink
     for
     {
         if link
@@ -477,7 +477,7 @@ private func __releaseErrMessages(first: *ErrorMessageLink?)
 
 // The incoming chain's reference is transferred into the new head, or returned unchanged
 // when it already leases this arena. Sharing a head elsewhere requires its own reference.
-private func __prependErrArena(messages: *ErrorMessageLink?, arena: *ErrorMessageArena, allocator: IAllocator)->*ErrorMessageLink
+private func __prependErrArena(messages: maybe *ErrorMessageLink, arena: *ErrorMessageArena, allocator: IAllocator)->*ErrorMessageLink
 {
     var known = messages
     while known
@@ -491,7 +491,7 @@ private func __prependErrArena(messages: *ErrorMessageLink?, arena: *ErrorMessag
     }
 
     let link = cast(*ErrorMessageLink, __allocateErrMemory(allocator, #sizeof(ErrorMessageLink)))
-    link[] = ErrorMessageLink{allocator: allocator, arena: arena, next: messages}
+    deref link = ErrorMessageLink{allocator: allocator, arena: arena, next: messages}
     link.references.store(1)
     arena.references.add(1)
     return link
@@ -500,7 +500,7 @@ private func __prependErrArena(messages: *ErrorMessageLink?, arena: *ErrorMessag
 private func __retainErrFrameMessages(record: *ErrorRecord)
 {
     let context = Swag.getContext()
-    let current = __errMessages(&context.errorAllocator)
+    let current = __errMessages(ref context.errorAllocator)
     if current
     {
         record.messages = __prependErrArena(record.messages, current, record.allocator)
@@ -510,7 +510,7 @@ private func __retainErrFrameMessages(record: *ErrorRecord)
     // those ancestor arenas too; their own context lease still protects unraised plain views.
     for index in context.errorIndex
     {
-        let parent = __errMessages(&__errorValue(context, index).pushErrorAllocator)
+        let parent = __errMessages(ref __errorValue(context, index).pushErrorAllocator)
         if parent
         {
             record.messages = __prependErrArena(record.messages, parent, record.allocator)
@@ -525,8 +525,8 @@ private func __finishErrStorage(context: *Context, failed: bool)
         return
     }
 
-    let current = &context.errorAllocator
-    let parent  = &__errorValue(context, context.errorIndex - 1).pushErrorAllocator
+    let current = ref context.errorAllocator
+    let parent  = ref __errorValue(context, context.errorIndex - 1).pushErrorAllocator
     if failed or (not current.block and not current.firstLeak and not current.releaseOwner)
     {
         // A failed operand's record already owns its new messages. End the context's lease
@@ -550,7 +550,7 @@ private func __finishErrStorage(context: *Context, failed: bool)
     parent.release()
 }
 
-func __releaseErrRecord(record: *ErrorRecord?)
+func __releaseErrRecord(record: maybe *ErrorRecord)
 {
     if not record or record.references.sub(1) != 1
     {
@@ -566,10 +566,10 @@ func __releaseErrRecord(record: *ErrorRecord?)
     __freeErrMemory(allocator, record, #sizeof(ErrorRecord))
 }
 
-private func __findErrRecord(data: *void)->*ErrorRecord?
+private func __findErrRecord(data: *void)->maybe *ErrorRecord
 {
     let context = Swag.getContext()
-    for &slot in context.errorLevels
+    for ref slot in context.errorLevels
     {
         if slot.record and slot.value.buffer == data
         {
@@ -580,7 +580,7 @@ private func __findErrRecord(data: *void)->*ErrorRecord?
     var block = context.errorBlocks
     while block
     {
-        for &slot in block.values
+        for ref slot in block.values
         {
             if slot.record and slot.value.buffer == data
             {
@@ -605,7 +605,7 @@ private func __findErrRecord(data: *void)->*ErrorRecord?
     return null
 }
 
-private func __copyErrRaw(data: *void, type: typeinfo, source: *ErrorRecord?)->*ErrorRecord
+private func __copyErrRaw(data: *void, type: typeinfo, source: maybe *ErrorRecord)->*ErrorRecord
 {
     let context = Swag.getContext()
     if not context.errorAllocator.capacity
@@ -615,7 +615,7 @@ private func __copyErrRaw(data: *void, type: typeinfo, source: *ErrorRecord?)->*
 
     let allocator = unwrap context.errorAllocator.allocator
     let record    = cast(*ErrorRecord, __allocateErrMemory(allocator, #sizeof(ErrorRecord)))
-    record[] = ErrorRecord{allocator: allocator}
+    deref record = ErrorRecord{allocator: allocator}
     record.references.store(1)
     if source and source.messages
     {
@@ -665,7 +665,7 @@ func __setOwnedErrRecord(source: *ErrorRecord)
     __installErrRecord(__copyOwnedErrRecord(source))
 }
 
-func __dropErr(err: any?)
+func __dropErr(err: maybe any)
 {
     if err == null
     {
@@ -686,7 +686,7 @@ func __setErrRaw(data: *void, type: typeinfo)
 {
     if type is Swag.TypeInfoNative as native where native.nativeKind == .Any
     {
-        __setErr(cast(const *any, data)[])
+        __setErr(deref cast(*const any, data))
         return
     }
 
@@ -724,14 +724,14 @@ func __pushErr()
 {
     let cxt   = Swag.getContext()
     let frame = __errorValue(cxt, cxt.errorIndex)
-    Swag.memcpy(&frame.pushErrorAllocator, &cxt.errorAllocator, #sizeof(ScratchAllocator))
-    Swag.init(&cxt.errorAllocator, 1)
-    cxt.errorAllocator.inheritSettings(&frame.pushErrorAllocator)
+    Swag.memcpy(ref frame.pushErrorAllocator, ref cxt.errorAllocator, #sizeof(ScratchAllocator))
+    Swag.init(ref cxt.errorAllocator, 1)
+    cxt.errorAllocator.inheritSettings(ref frame.pushErrorAllocator)
     frame.pushTraceIndex = cast(u32, cxt.traceIndex)
     frame.pushHasError   = cxt.hasError
 
     // The handler's ErrorCapture owns this view while nested cleanup runs.
-    Swag.memcpy(&frame.pushCurError, &cxt.curError, #sizeof(any?))
+    Swag.memcpy(ref frame.pushCurError, ref cxt.curError, #sizeof(maybe any))
 
     cxt.hasError   = 0
     cxt.curError   = null
@@ -753,8 +753,8 @@ func __popErr()
 
     let frame = __errorValue(cxt, cxt.errorIndex)
     cxt.hasError = frame.pushHasError
-    Swag.memcpy(&cxt.curError, &frame.pushCurError, #sizeof(any?))
-    Swag.memset(&frame.pushCurError, 0, #sizeof(any?))
+    Swag.memcpy(ref cxt.curError, ref frame.pushCurError, #sizeof(maybe any))
+    Swag.memset(ref frame.pushCurError, 0, #sizeof(maybe any))
     cxt.traceIndex = frame.pushTraceIndex
 
     // The frame is no longer live, so what it recorded must not be read by the '#fail' lookup in
@@ -770,11 +770,11 @@ func __endErr()
 }
 
 // The visible capture borrows a payload retained by its hidden lexical owner.
-func __bindErr(dst: *(any?), owner: *ErrorCapture)
+func __bindErr(dst: *maybe any, owner: *ErrorCapture)
 {
     let context = Swag.getContext()
     let handler = context.errorCaptures
-    dst[] = null
+    deref dst = null
     if not handler or not handler.handler or not handler.record
     {
         return
@@ -782,7 +782,7 @@ func __bindErr(dst: *(any?), owner: *ErrorCapture)
 
     let record = handler.record
     owner.record = record
-    dst[]        = record.value
+    deref dst        = record.value
     record.references.add(1)
     __registerErrCapture(owner, context)
 }
@@ -792,7 +792,7 @@ func __bindErr(dst: *(any?), owner: *ErrorCapture)
 func __storeErr(owner: *Error)
 {
     let handler = Swag.getContext().errorCaptures
-    var record: *ErrorRecord?
+    var record: maybe *ErrorRecord
     if handler and handler.handler and handler.record
     {
         record = handler.record
@@ -808,10 +808,10 @@ func __storeErr(owner: *Error)
 }
 
 // Initialize a handler's capture owner before '__bindErr' attaches its borrowed view.
-func __clearErr(dst: *(any?), owner: *ErrorCapture)
+func __clearErr(dst: *maybe any, owner: *ErrorCapture)
 {
     owner.opDrop()
-    dst[] = null
+    deref dst = null
 }
 
 private func __registerErrCapture(owner: *ErrorCapture, context: *Context)
@@ -871,7 +871,7 @@ func __catchErr(owner: *ErrorCapture)
 // any explicitly transported record alive independently of this context.
 func __releaseErrContext(context: *Context)
 {
-    for &slot in context.errorLevels
+    for ref slot in context.errorLevels
     {
         __releaseErrLevel(slot)
     }
@@ -879,7 +879,7 @@ func __releaseErrContext(context: *Context)
     var block = context.errorBlocks
     while block
     {
-        for &slot in block.values
+        for ref slot in block.values
         {
             __releaseErrLevel(slot)
         }
@@ -891,7 +891,7 @@ func __releaseErrContext(context: *Context)
     context.hasError   = 0
     context.errorIndex = 0
 
-    for &slot in context.errorLevels
+    for ref slot in context.errorLevels
     {
         slot.pushErrorAllocator.release()
     }
@@ -900,7 +900,7 @@ func __releaseErrContext(context: *Context)
     context.errorBlocks = null
     while block
     {
-        for &slot in block.values
+        for ref slot in block.values
         {
             slot.pushErrorAllocator.release()
         }
@@ -928,26 +928,26 @@ func __errorValue(context: *Context, index: u32)->*ErrorValue
 {
     if index < ErrorInlineCount
     {
-        return &context.errorLevels[index]
+        return ref context.errorLevels[index]
     }
 
-    var link  = &context.errorBlocks
+    var link  = ref context.errorBlocks
     var first = ErrorInlineCount
     for
     {
-        if not link[]
+        if not deref link
         {
-            link[] = __allocateErrorBlock()
+            deref link = __allocateErrorBlock()
         }
 
-        let block = unwrap link[]
+        let block = unwrap deref link
         if index - first < ErrorBlockCount
         {
-            return &block.values[index - first]
+            return ref block.values[index - first]
         }
 
         first += ErrorBlockCount
-        link  = &block.next
+        link  = ref block.next
     }
 }
 
@@ -957,7 +957,7 @@ private func __allocateErrorBlock()->*ErrorBlock
     let context   = Swag.getContext()
     let allocator = context.defaultAllocator orelse __runtimeAllocator()
     let block     = cast(*ErrorBlock, __allocateErrMemory(allocator, #sizeof(ErrorBlock)))
-    block[] = ErrorBlock{allocator: allocator}
+    deref block = ErrorBlock{allocator: allocator}
     return block
 }
 
@@ -991,7 +991,7 @@ func __failedExpect(loc: SourceCodeLocation)
     var len: u64
 
     const U = "uncaught runtime error "
-    Swag.memcpy(&str[len], U.buffer, U.count)
+    Swag.memcpy(ref str[len], U.buffer, U.count)
     len += U.count
     var maxLen = Swag.min(type.fullname.count, 128)
     str[len] = '['
@@ -1000,7 +1000,7 @@ func __failedExpect(loc: SourceCodeLocation)
     len      += 1
     if maxLen
     {
-        Swag.memcpy(&str[len], type.fullname!.buffer, maxLen)
+        Swag.memcpy(ref str[len], type.fullname!.buffer, maxLen)
     }
 
     len      += maxLen
@@ -1016,7 +1016,7 @@ func __failedExpect(loc: SourceCodeLocation)
            (type == Swag.BaseError)
         {
             let data = raised.buffer
-            let val  = cast(const *Swag.BaseError, unwrap data)
+            let val  = cast(*const Swag.BaseError, unwrap data)
             maxLen = Swag.min(val.message.count, 128)
             if maxLen
             {
@@ -1026,7 +1026,7 @@ func __failedExpect(loc: SourceCodeLocation)
                 len      += 1
                 str[len] = ' '
                 len      += 1
-                Swag.memcpy(&str[len], val.message!.buffer, maxLen)
+                Swag.memcpy(ref str[len], val.message!.buffer, maxLen)
                 len += maxLen
             }
         }
@@ -1035,7 +1035,7 @@ func __failedExpect(loc: SourceCodeLocation)
     cxt.hasError = 0
 
     str[len] = 0
-    Swag.panic(Swag.makeString(&str[0], len), loc)
+    Swag.panic(Swag.makeString(ref str[0], len), loc)
 }
 
 func __stackTrace(loc: SourceCodeLocation)
@@ -1073,7 +1073,7 @@ func compilerWarning(message: string, loc: SourceCodeLocation)
 // Print a full panic report: banner, message, source location and both stack traces.
 // Shared by the default panic path below and by the native #test runner, whose panic
 // hook reports a failing test with the exact same output before resuming the runner.
-func __printPanicReport(message: string?, loc: SourceCodeLocation)
+func __printPanicReport(message: maybe string, loc: SourceCodeLocation)
 {
     let cxt = Swag.getContext()
 
@@ -1105,12 +1105,12 @@ func __printPanicReport(message: string?, loc: SourceCodeLocation)
     // The panic entry captures before calling a user hook. Capturing from the hook itself stops at
     // the panic frame on Windows and loses the application caller, which made devmode reports no
     // more useful than release reports. A direct internal call still has a local fallback.
-    var fallback: [64] (*void?) = cast(*void?, null)
-    var trace = Swag.makeSlice(&cxt.panicStack[0], cxt.panicStackCount)
+    var fallback: [64] maybe *void = cast(maybe *void, null)
+    var trace = Swag.makeSlice(ref cxt.panicStack[0], cxt.panicStackCount)
     if not cxt.panicStackCount
     {
         let count = __captureStack(1, fallback)
-        trace = Swag.makeSlice(&fallback[0], count)
+        trace = Swag.makeSlice(ref fallback[0], count)
     }
 
     if __hasStackTraceSymbols(trace)
@@ -1125,7 +1125,7 @@ func __printPanicReport(message: string?, loc: SourceCodeLocation)
 
 // Stop the execution and panic
 #[Swag.Safety(.All, false), Swag.NoReturn]
-func panic(message: string?, loc: SourceCodeLocation)
+func panic(message: maybe string, loc: SourceCodeLocation)
 {
     // Capture while the application caller is still immediately above this frame, and store it in
     // the process context so a hook compiled into another Swag module sees the same capture.
@@ -1192,7 +1192,7 @@ func __indexPanic(index: u64, length: u64, signedIndex: bool, loc: SourceCodeLoc
 
     // Space for both full-width integers and the conversion helpers' terminator.
     var buffer:  [prefix.count + 20 + middle.count + 20 + 1] u8
-    let message: [*] u8 = &buffer[0]
+    let message: [*] u8 = ref buffer[0]
     var cursor = __appendPanicText(message, prefix)
     cursor = __appendPanicNumber(cursor, index, signedIndex)
     cursor = __appendPanicText(cursor, middle)
@@ -1223,7 +1223,7 @@ func __sliceBoundsPanic(start, endExclusive, length: u64, flags: SlicePanicFlags
 
     // Four full-width integers take at most 80 characters. The rest is fixed text.
     var buffer:  [192] u8
-    let message: [*] u8 = &buffer[0]
+    let message: [*] u8 = ref buffer[0]
     var cursor = __appendPanicText(message, "slice ")
     cursor = __appendPanicNumber(cursor, start, signedStart)
     cursor = __appendPanicText(cursor, inclusive ? " to " : " until ")
@@ -1235,7 +1235,7 @@ func __sliceBoundsPanic(start, endExclusive, length: u64, flags: SlicePanicFlags
         cursor = __appendPanicText(cursor, ")")
     }
 
-    var reason: string?
+    var reason: maybe string
     if signedStart and cast #bit (s64, start) < 0
     {
         reason = " has a negative start"
@@ -1278,7 +1278,7 @@ func __loopCountPanic(count: s64, loc: SourceCodeLocation)
     const prefix = "loop count "
     const suffix = " is negative"
     var buffer:  [prefix.count + 20 + suffix.count + 1] u8
-    let message: [*] u8 = &buffer[0]
+    let message: [*] u8 = ref buffer[0]
     var cursor = __appendPanicText(message, prefix)
     cursor = __itoa(cursor, count)
     cursor = __appendPanicText(cursor, suffix)
@@ -1286,7 +1286,7 @@ func __loopCountPanic(count: s64, loc: SourceCodeLocation)
 }
 
 #[Swag.NoReturn]
-func __panic(file: const [*] u8, line: u32, col: u32, message: const [*] u8?)
+func __panic(file: [*] const u8, line: u32, col: u32, message: maybe [*] const u8)
 {
     var loc: SourceCodeLocation
     loc.fileName = Swag.makeString(file, cast(const cstring, file).count)
@@ -1297,7 +1297,7 @@ func __panic(file: const [*] u8, line: u32, col: u32, message: const [*] u8?)
     Swag.panic(msg, loc)
 }
 
-func __compilerError(file: const [*] u8, line: u32, col: u32, message: const [*] u8?)
+func __compilerError(file: [*] const u8, line: u32, col: u32, message: maybe [*] const u8)
 {
     var loc: SourceCodeLocation
     loc.fileName = Swag.makeString(file, cast(const cstring, file).count)

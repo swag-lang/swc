@@ -6,7 +6,7 @@ using Core, Viewers
 func escaped(source: string)->String
 {
     var result: String
-    Package.appendHtmlEscaped(&result, source)
+    Package.appendHtmlEscaped(ref result, source)
     return result
 }
 
@@ -16,7 +16,7 @@ func firstText(source: string)->{ text: String, damaged: bool }
     var scan = Package.Scanner.create(source)
     var token:  Package.Token
     var result: #returntype
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Text
         {
@@ -41,7 +41,7 @@ func firstText(source: string)->{ text: String, damaged: bool }
 
     // Appending keeps what the caller already wrote.
     var result: String = "<p>"
-    Package.appendHtmlEscaped(&result, "1 < 2")
+    Package.appendHtmlEscaped(ref result, "1 < 2")
     Swag.require(result == "<p>1 &lt; 2")
 }
 
@@ -136,11 +136,11 @@ func firstText(source: string)->{ text: String, damaged: bool }
     var allowed = Package.Scanner.create("<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"a>b.dtd\"><html/>")
     allowed.allowDocumentType = true
     var token: Package.Token
-    Swag.require(allowed.next(&token) and token.isElement("html") and not allowed.damaged)
+    Swag.require(allowed.next(ref token) and token.isElement("html") and not allowed.damaged)
 
     var twice = Package.Scanner.create("<!DOCTYPE html><!DOCTYPE html><html/>")
     twice.allowDocumentType = true
-    Swag.require(not twice.next(&token) and twice.damaged)
+    Swag.require(not twice.next(ref token) and twice.damaged)
 
     // Bytes that are not UTF-8 are refused before any token is read.
     var bytes: Array!{u8}
@@ -148,7 +148,7 @@ func firstText(source: string)->{ text: String, damaged: bool }
     bytes.add(0xE9_u8)
     bytes.add("</a>")
     var invalid = Package.Scanner.create(cast(string, bytes.toSlice()))
-    Swag.require(invalid.damaged and not invalid.next(&token))
+    Swag.require(invalid.damaged and not invalid.next(ref token))
 }
 
 // A theme overrides the default scheme colors and typefaces it names with valid values only.

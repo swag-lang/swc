@@ -16,14 +16,14 @@ using Swag, Core
 
     Swag.require(image.pixels[0] == 9 and image.pixels[2] == 9 and image.pixels[4] == 9)
 
-    let zeroStride = Swag.catchPanic(func|&image|()
+    let zeroStride = Swag.catchPanic(func|ref image|()
     {
         image.visitPixels(stride: 0)
         {
             discard pix
         }
     })
-    let negativeStride = Swag.catchPanic(func|&image|()
+    let negativeStride = Swag.catchPanic(func|ref image|()
     {
         image.visitPixels(stride: -1)
         {
@@ -37,10 +37,10 @@ using Swag, Core
 #test
 {
     var empty: Image
-    let emptyPointer  = &empty
+    let emptyPointer  = ref empty
     let rejectedEmpty = Swag.catchPanic(func|emptyPointer|()
     {
-        emptyPointer[].visitPixels()
+        (deref emptyPointer).visitPixels()
         {
             discard pix
         }
@@ -49,10 +49,10 @@ using Swag, Core
 
     var truncated = Image.create(1, 1, .RGBA8)
     truncated.pixels.resize(3)
-    let truncatedPointer  = &truncated
+    let truncatedPointer  = ref truncated
     let rejectedTruncated = Swag.catchPanic(func|truncatedPointer|()
     {
-        truncatedPointer[].visitPixels()
+        (deref truncatedPointer).visitPixels()
         {
             discard pix
         }

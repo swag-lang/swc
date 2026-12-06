@@ -9,9 +9,9 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, scopeTestDataPath("document-outline.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("document-outline.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
 
@@ -43,16 +43,16 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, scopeTestDataPath("document-outline.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("document-outline.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
 
     let outline = unwrap view.outline
     let pdf     = view.pdfView
     var chosen  = 0
-    outline.sigSelected += func|&chosen|(_, _) { chosen += 1 }
+    outline.sigSelected += func|ref chosen|(_, _) { chosen += 1 }
 
     // The bookmark in view is marked from the start, before the reader moves.
     Swag.require(outline.markedTarget() == 0 and chosen == 0)
@@ -63,7 +63,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(outline.markedTarget() == 0)
 
     pdf.setZoom(1)
-    let section = &view.bookmarks[1]
+    let section = ref view.bookmarks[1]
     pdf.showPosition(section.pageIndex, section.position)
     Swag.require(outline.markedTarget() == 1)
 
@@ -101,9 +101,9 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, scopeTestDataPath("document-outline.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("document-outline.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
 

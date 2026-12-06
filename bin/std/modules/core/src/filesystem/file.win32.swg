@@ -8,7 +8,7 @@ using Win32
 internal func deleteNative(fullName: string) fail
 {
     let winPath = Utf16.toZeroTerminated(fullName)
-    catch DeleteFileW(winPath.buffer) { try Errors.transformWinErrors(Swag.err, fullName) }
+    catch DeleteFileW(winPath.buffer) as e { try Errors.transformWinErrors(e, fullName) }
 }
 
 // Moves `oldName` to `newName`, replacing an existing file and permitting a cross-volume copy.
@@ -16,7 +16,7 @@ internal func moveNative(newName, oldName: string) fail
 {
     let winOld = Utf16.toZeroTerminated(oldName)
     let winNew = Utf16.toZeroTerminated(newName)
-    catch MoveFileExW(winOld.buffer, winNew.buffer, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) { try Errors.transformWinErrors(Swag.err, oldName) }
+    catch MoveFileExW(winOld.buffer, winNew.buffer, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) as e { try Errors.transformWinErrors(e, oldName) }
 }
 
 // Opens an existing file exclusively and sets its modification time to the current UTC time.
@@ -30,19 +30,19 @@ internal func touchNative(fullName: string) fail
                                    null,
                                    OPEN_EXISTING,
                                    FILE_ATTRIBUTE_NORMAL,
-                                   null)
+                                   null) as e
     {
-        try Errors.transformWinErrors(Swag.err, fullName)
-        fail Swag.err
+        try Errors.transformWinErrors(e, fullName)
+        fail e
     }
 
     defer CloseHandle(handle)
 
     var fileTime:   FILETIME
     var systemTime: SYSTEMTIME
-    GetSystemTime(&systemTime)
-    try SystemTimeToFileTime(&systemTime, &fileTime)
-    try SetFileTime(handle, null, null, &fileTime)
+    GetSystemTime(ref systemTime)
+    try SystemTimeToFileTime(ref systemTime, ref fileTime)
+    try SetFileTime(handle, null, null, ref fileTime)
 }
 
 // Returns whether `fullName` names an existing file.
@@ -107,12 +107,12 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
     }
 
     var security:    SECURITY_ATTRIBUTES
-    var securityPtr: *SECURITY_ATTRIBUTES?
+    var securityPtr: maybe *SECURITY_ATTRIBUTES
     if share.has(.Inheritable)
     {
         security.nLength        = #sizeof(SECURITY_ATTRIBUTES)
         security.bInheritHandle = TRUE
-        securityPtr             = &security
+        securityPtr             = ref security
     }
 
     let winPath = Utf16.toZeroTerminated(fullName)
@@ -122,10 +122,10 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
                                     securityPtr,
                                     creationMode,
                                     FILE_ATTRIBUTE_NORMAL,
-                                    null)
+                                    null) as e
     {
-        try Errors.transformWinErrors(Swag.err, fullName)
-        fail Swag.err
+        try Errors.transformWinErrors(e, fullName)
+        fail e
     }
 
     return cast(FileHandle, handle)

@@ -22,7 +22,7 @@ struct SemaWithPoint
 
 struct SemaWithHolder
 {
-    ptr: *SemaWithPoint?
+    ptr: maybe *SemaWithPoint
 }
 
 struct SemaWithWrapper
@@ -158,13 +158,13 @@ func semaTest003()
 {
     var point = semaWithMakePoint()
 
-    with let ptr = &point
+    with let ptr = ref point
     {
         .x += 5
         .y += 7
     }
 
-    Swag.assert(ptr == &point)
+    Swag.assert(ptr == ref point)
     Swag.assert(point.x == 15)
     Swag.assert(point.y == 27)
 }
@@ -174,7 +174,7 @@ func semaTest004()
     var point:  SemaWithPoint
     var holder: SemaWithHolder
 
-    with holder.ptr = &point
+    with holder.ptr = ref point
     {
         .x = 7
         .add(3)
@@ -187,7 +187,7 @@ func semaTest004()
 func semaTest005()
 {
     var point = semaWithMakePoint()
-    var ptr   = &point
+    var ptr   = ref point
 
     with ptr
     {
@@ -235,7 +235,7 @@ func semaTest008()
 {
     var point = semaWithMakePoint()
     var wrapper: SemaWithWrapper
-    wrapper.holder.ptr = &point
+    wrapper.holder.ptr = ref point
 
     with wrapper.holder
     {
@@ -300,7 +300,7 @@ func semaWithPointAddr(p: *SemaWithPoint)->*SemaWithPoint
 func semaWithErr002()
 {
     var point: SemaWithPoint
-    with semaWithPointAddr(&point)     // swc-expected-error {{sema_err_with_needs_a_place}}
+    with semaWithPointAddr(ref point)     // swc-expected-error {{sema_err_with_needs_a_place}}
     {
         .x += 1
     }
@@ -346,7 +346,7 @@ interface ISemaWithQualified
 
 struct SemaWithAttached
 {
-    owner: *SemaWithOwner?
+    owner: maybe *SemaWithOwner
 }
 
 impl ISemaWithQualified for SemaWithAttached

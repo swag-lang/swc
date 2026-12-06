@@ -66,9 +66,9 @@ impl PlaybackButton
     }
 
     // Opens the playback options at this button or at the visible control that represents it.
-    mtd showOptions(anchor: *IconButton? = null)
+    mtd showOptions(anchor: maybe *IconButton = null)
     {
-        let opener = anchor orelse &.button
+        let opener = anchor orelse ref .button
         let sheet  = OptionSheet.View.create(opener,
                                              func|button = me|(page)
                                             {

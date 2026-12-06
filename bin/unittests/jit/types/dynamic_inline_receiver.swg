@@ -1,6 +1,6 @@
 #global private
 
-struct DynamicInlineImage { pixels: *u8? }
+struct DynamicInlineImage { pixels: maybe *u8 }
 
 impl DynamicInlineImage
 {
@@ -13,18 +13,18 @@ struct DynamicInlineOwner { image: DynamicInlineImage }
 impl IDynamicInlineOwner for DynamicInlineOwner {}
 
 #[Swag.Inline]
-func dynamicInlineNull(value: *s32?)->bool => value == null
+func dynamicInlineNull(value: maybe *s32)->bool => value == null
 
 #test
 {
     var owner: DynamicInlineOwner
-    let view:  IDynamicInlineOwner = &owner
+    let view:  IDynamicInlineOwner = ref owner
     Swag.require(not assume cast (*DynamicInlineOwner, view).image.isValid())
 }
 
 #test
 {
-    let absent: *s32? = null
-    let boxed:  any?  = absent
-    Swag.require(dynamicInlineNull(assume cast (*s32?, boxed)))
+    let absent: maybe *s32 = null
+    let boxed:  maybe any  = absent
+    Swag.require(dynamicInlineNull(assume cast (maybe *s32, boxed)))
 }

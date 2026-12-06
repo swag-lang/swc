@@ -12,11 +12,11 @@ const HairlineHeight = 112
 func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
 {
     var target = renderer.createRenderTarget(HairlineWidth, HairlineHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(255_u8, 240_u8, 242_u8, 243_u8))
@@ -36,8 +36,8 @@ func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, HairlineWidth, HairlineHeight)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, HairlineWidth, HairlineHeight)
 }
 
 // A rule drawn without antialiasing lands on the same row or column on both renderers.
@@ -45,7 +45,7 @@ func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
 #test
 {
     func scene(renderer: IRenderer)->Image => renderHairlines(renderer, false)
-    assertSceneParity(&scene, "hairline.parity.aliased", HairlineWidth, HairlineHeight)
+    assertSceneParity(ref scene, "hairline.parity.aliased", HairlineWidth, HairlineHeight)
 }
 
 // An antialiased rule spreads over the same two rows or columns, in the same shares.
@@ -53,5 +53,5 @@ func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
 #test
 {
     func scene(renderer: IRenderer)->Image => renderHairlines(renderer, true)
-    assertSceneParity(&scene, "hairline.parity.antialiased", HairlineWidth, HairlineHeight)
+    assertSceneParity(ref scene, "hairline.parity.antialiased", HairlineWidth, HairlineHeight)
 }

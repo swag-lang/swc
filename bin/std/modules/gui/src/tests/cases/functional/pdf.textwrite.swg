@@ -27,7 +27,7 @@ using Core, Pixel, Pdf
     document.addPage(#move page)
     let bytes    = expect document.encode()
     let restored = expect Document.decode(bytes.toSlice())
-    let result   = &restored.pages[0]
+    let result   = ref restored.pages[0]
     Swag.require(result.items.count == 7)
     Swag.require(result.items[0].textValue() == "one" and result.items[0].itemTransform().tx == 10)
     Swag.require(result.items[1].textValue() == "two" and result.items[1].itemTransform().tx == 60)

@@ -29,11 +29,11 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.styles.rtf"), true, 560, 540)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.styles.rtf"), true, 560, 540)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.rtf.styles.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.rtf.styles.fr.paper")
 }

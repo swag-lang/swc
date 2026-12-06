@@ -72,7 +72,7 @@ func makeLegacyImage()->LegacyImage
 
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, legacy)
+    expect encoder.writeAll(ref buffer, legacy)
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     let decoded = expect decoder.readAll!{Image}(buffer.toString().toSlice())

@@ -23,7 +23,7 @@ func lateGlobalLifecycle()->bool
     }
 
     g_lateGlobalStorage.value = 7
-    g_lateGlobalItem = &g_lateGlobalStorage
+    g_lateGlobalItem = ref g_lateGlobalStorage
     g_lateGlobalName = "hello"
 
     if not (g_lateGlobalItem != null) or not (g_lateGlobalName != null)
@@ -52,8 +52,8 @@ var g_lateGlobalAddrStorage: LateGlobalItem
 func lateGlobalAddressOf()->bool
 {
     g_lateGlobalAddrStorage.value = 3
-    let slot = &g_lateGlobalAddr
-    slot[] = &g_lateGlobalAddrStorage
+    let slot = ref g_lateGlobalAddr
+    deref slot = ref g_lateGlobalAddrStorage
     return (g_lateGlobalAddr != null) and g_lateGlobalAddr.value == 3
 }
 
@@ -66,7 +66,7 @@ func lateGlobalRead()->s32 => g_lateGlobalInline.value
 func lateGlobalThroughAccessor()->bool
 {
     g_lateGlobalInlineStorage.value = 42
-    g_lateGlobalInline = &g_lateGlobalInlineStorage
+    g_lateGlobalInline = ref g_lateGlobalInlineStorage
     return lateGlobalRead() == 42
 }
 

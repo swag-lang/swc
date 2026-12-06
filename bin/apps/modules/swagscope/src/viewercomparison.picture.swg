@@ -17,9 +17,9 @@ func pictureModeTitle(mode: PictureComparisonMode)->string
 
 struct ComparedDrawing
 {
-    source:   *ImageView?
+    source:   maybe *ImageView
     overview: Texture
-    pixels:   const *u8?
+    pixels:   maybe *const u8
     image:    Image
     texture:  Texture
 }
@@ -28,17 +28,17 @@ impl SceneComparison
 {
     mtd clearComparedDrawings()
     {
-        for &vector in .vectors
+        for ref vector in .vectors
         {
-            .app().renderer.removeTexture(&vector.texture)
-            vector[] = {}
+            .app().renderer.removeTexture(ref vector.texture)
+            deref vector = {}
         }
     }
 
     private mtd comparisonTexture(side: u64, view: *ImageView)->Texture
     {
         let raster = view.presentationTexture()
-        let cached = &.vectors[side]
+        let cached = ref .vectors[side]
         if let picture = view.picture()
         {
             if not raster.isValid() or (raster.width == picture.width and raster.height == picture.height)
@@ -52,12 +52,12 @@ impl SceneComparison
                cached.pixels != picture.pixels.buffer or
                not cached.texture.isValid()
             {
-                .app().renderer.removeTexture(&cached.texture)
+                .app().renderer.removeTexture(ref cached.texture)
                 cached.source   = view
                 cached.overview = raster
                 cached.pixels   = picture.pixels.buffer
                 cached.image    = {}
-                cached.texture  = .app().renderer.addImage(picture[])
+                cached.texture  = .app().renderer.addImage(deref picture)
             }
 
             return cached.texture.isValid() ? cached.texture : raster
@@ -82,7 +82,7 @@ impl SceneComparison
                 return raster
             }
 
-            .app().renderer.removeTexture(&cached.texture)
+            .app().renderer.removeTexture(ref cached.texture)
             cached.source   = view
             cached.overview = raster
             cached.pixels   = null
@@ -93,15 +93,15 @@ impl SceneComparison
         return cached.texture.isValid() ? cached.texture : raster
     }
 
-    private mtd comparisonImage(side: u64, view: *ImageView)->const *Image?
+    private mtd comparisonImage(side: u64, view: *ImageView)->maybe *const Image
     {
         if let image = view.picture()
         {
             return image
         }
 
-        let vector = &.vectors[side]
-        return vector.source == view and vector.image.isValid() ? &vector.image : null
+        let vector = ref .vectors[side]
+        return vector.source == view and vector.image.isValid() ? ref vector.image : null
     }
 
     mtd paintPictures(painter: *Painter, area: Math.Rectangle)
@@ -325,7 +325,7 @@ impl SceneComparison
             }
         }
 
-        renderer.removeTexture(&.diffTexture)
+        renderer.removeTexture(ref .diffTexture)
         .diffTexture = renderer.addImage(image)
         .diffSources = sources
         .diffFrames  = frames
@@ -422,7 +422,7 @@ impl SceneComparison
 private func amplifiedDifference(a, b: u8)->u8 =>
     cast(u8, Math.min(Math.abs(cast(s32, a) - cast(s32, b)) * 4, 255))
 
-private func probePixel(image: const *Image, bounds: Math.Rectangle, point: Math.Point)->Color
+private func probePixel(image: *const Image, bounds: Math.Rectangle, point: Math.Point)->Color
 {
     let x = cast(s32, cast(f32, image.width) * (point.x - bounds.x) / bounds.width)
     let y = cast(s32, cast(f32, image.height) * (point.y - bounds.y) / bounds.height)
@@ -437,7 +437,7 @@ private func differenceBounds(area: Math.Rectangle, image: Texture, aligned: boo
     return {area.horzCenter() - width * scale / 2, area.vertCenter() - height * scale / 2, width * scale, height * scale}
 }
 
-private func pictureSample(image: Texture, bytes: const [..] u8, bounds: Math.Rectangle, point: Math.Point)->Color
+private func pictureSample(image: Texture, bytes: [..] const u8, bounds: Math.Rectangle, point: Math.Point)->Color
 {
     if not bounds.contains(point)
     {

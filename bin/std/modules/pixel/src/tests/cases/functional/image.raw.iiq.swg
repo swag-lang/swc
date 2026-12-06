@@ -102,6 +102,6 @@ func iiqFixture(littleEndian: bool, firstStrip = PixelStrip)->Array!{u8}
     fixture.toSlice()[12] = 0
     fixture.toSlice()[13] = 0
     var outcome: Swag.Error
-    discard catch Image.decode("ordinary.iiq", fixture.toSlice()) as outcome
+    discard catch Image.decode("ordinary.iiq", fixture.toSlice()) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }

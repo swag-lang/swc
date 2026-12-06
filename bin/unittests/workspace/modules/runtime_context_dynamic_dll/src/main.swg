@@ -4,7 +4,7 @@ using Core
 
 private var g_InitCount:     u32
 private var g_PreMainCount:  u32
-private var g_DropCounter:   *u32?
+private var g_DropCounter:   maybe *u32
 private var g_ArgumentCount: u64
 private var g_ArgumentHash:  u64
 private var g_CheckLibraryPath = true
@@ -14,12 +14,12 @@ private var g_CheckLibraryPath = true
     private var g_ElectricAllocator: Swag.Allocator
 }
 
-private func argumentFingerprint(arguments: const [..] string)->u64
+private func argumentFingerprint(arguments: [..] const string)->u64
 {
     var hash = 0xCBF29CE484222325_u64
     for argument in arguments
     {
-        for byte in cast(const [..] u8, argument)
+        for byte in cast([..] const u8, argument)
         {
             hash ^= cast(u64, byte)
             hash *= #wrap 0x100000001B3_u64
@@ -73,7 +73,7 @@ private func argumentFingerprint(arguments: const [..] string)->u64
     if g_DropCounter
     {
         let counter = unwrap g_DropCounter
-        counter[] += 1
+        deref counter += 1
     }
 }
 
@@ -81,7 +81,7 @@ private func argumentFingerprint(arguments: const [..] string)->u64
 func ctxDynamicCatchesCoreFailure()->bool
 {
     var raisedOutcome: Swag.Error
-    discard catch File.info("C:/swag-dynamic-runtime-context-missing-file") as raisedOutcome
+    discard catch File.info("C:/swag-dynamic-runtime-context-missing-file") into raisedOutcome
     let raised = raisedOutcome.value()
     return raised != null
 }
@@ -118,10 +118,10 @@ func ctxDynamicReadContext()->*Swag.Context => Swag.getContext()
         g_ElectricAllocator.setup()
         g_ElectricAllocator.configure(true, false, false, false, false)
         var request = Swag.AllocatorRequest{size: 4096}
-        g_ElectricAllocator.allocate(&request)
+        g_ElectricAllocator.allocate(ref request)
         Swag.assert(request.address != null)
-        address[] = cast(u64, request.address)
-        return &g_ElectricAllocator
+        deref address = cast(u64, request.address)
+        return ref g_ElectricAllocator
     }
 
     func ctxDynamicReleaseElectricAllocator()

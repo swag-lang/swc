@@ -8,7 +8,7 @@ using Swag, Core, Gui
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor = testSetupInPlace(&host, dark: true)
+    let editor = testSetupInPlace(ref host, dark: true)
     defer
     {
         g_CaptureMedia = .Picture
@@ -58,15 +58,15 @@ using Swag, Core, Gui
         Swag.require(capture.width > width and capture.height > height)
 
         var chosen: bool
-        host.app.sigFrame += func|host = &host, chosen = &chosen|(_)
+        host.app.sigFrame += func|host = ref host, chosen = ref chosen|(_)
         {
-            if chosen[]
+            if deref chosen
             {
                 return
             }
 
             Swag.require(host.clickPopupMenuItem(kindMenuId(.Picture)))
-            chosen[] = true
+            deref chosen = true
         }
 
         host.clickWnd(unwrap editor.kindButton)

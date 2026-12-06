@@ -19,11 +19,11 @@
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let itf     = Swag.makeInterface(&allocator, #typeof(allocator), Swag.IAllocator)
+    let itf     = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
     var request = Swag.AllocatorRequest{size: 64}
-    itf.alloc(&request)
+    itf.alloc(ref request)
     Swag.assert(request.address != null)
-    itf.free(&request)
+    itf.free(ref request)
     Swag.assert(allocator.stats().countAlloc == 0)
 
     Swag.assert(#hastag("Swag.AllocatorSafety") == hasSafety)

@@ -12,7 +12,7 @@ func rawPutNumber(bytes: [..] u8, offset, size: u64, value: u32, littleEndian: b
     }
 }
 
-func rawPutDirectory(bytes: [..] u8, offset: u64, entries: const [..] [4] u32, next: u32, littleEndian: bool)
+func rawPutDirectory(bytes: [..] u8, offset: u64, entries: [..] const ([4] u32), next: u32, littleEndian: bool)
 {
     rawPutNumber(bytes, offset, 2, cast(u32, entries.count), littleEndian)
     for entry, index in entries
@@ -34,7 +34,7 @@ func rawPutDirectory(bytes: [..] u8, offset: u64, entries: const [..] [4] u32, n
     rawPutNumber(bytes, offset + 2 + entries.count * 12, 4, next, littleEndian)
 }
 
-func rawPreviewFixture(large, small: const [..] u8, littleEndian: bool)->Array!{u8}
+func rawPreviewFixture(large, small: [..] const u8, littleEndian: bool)->Array!{u8}
 {
     const LargeOffset = 192_u32
     let largeLength = cast(u32, large.count)
@@ -112,7 +112,7 @@ func requireSameRawPixels(preview, reference: Image)
         Swag.require(fallback.image.width == main.width and fallback.image.height == main.height)
         Swag.require(not fallback.image.pixels.count and fallback.orientation == 6)
         var outcome: Swag.Error
-        discard catch Raw.loadPreview(fileName, {maxInputBytes: raw.count - 1}) as outcome
+        discard catch Raw.loadPreview(fileName, {maxInputBytes: raw.count - 1}) into outcome
         Swag.require(outcome.value() is UnsupportedFormatError)
     }
 }
@@ -140,22 +140,22 @@ func requireSameRawPixels(preview, reference: Image)
     var invalid = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
     var outcome: Swag.Error
     rawPutNumber(invalid.toSlice(), 46, 4, 8, true)
-    discard catch Image.decode("cycle.dng", invalid.toSlice()) as outcome
+    discard catch Image.decode("cycle.dng", invalid.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     rawPutNumber(invalid.toSlice(), 46, 4, 112, true)
     rawPutNumber(invalid.toSlice(), 164, 4, Swag.U32.Max, true)
-    discard catch Image.decode("bounds.dng", invalid.toSlice()) as outcome
+    discard catch Image.decode("bounds.dng", invalid.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     rawPutNumber(invalid.toSlice(), 34, 2, 0, true)
-    discard catch Image.decode("ordinary-tiff.dng", invalid.toSlice()) as outcome
+    discard catch Image.decode("ordinary-tiff.dng", invalid.toSlice()) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
 const NikonScanSoftwareOffset = 136_u32
 
-func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = false, p7100 = false)->Array!{u8}
+func rawNikonNoteFixture(jpeg: [..] const u8, innerLittleEndian: bool, scan = false, p7100 = false)->Array!{u8}
 {
     const NoteOffset          = 160_u32
     const TiffOffset          = NoteOffset + 10
@@ -173,7 +173,7 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = fa
     rawPutNumber(header, 4, 4, 8, false)
     if scan or p7100
     {
-        let identity = cast(const [..] u8, p7100 ? "COOLPIX P7100\0" : "Nikon Scan 4.0.3 W\0")
+        let identity = cast([..] const u8, p7100 ? "COOLPIX P7100\0" : "Nikon Scan 4.0.3 W\0")
         let tag      = p7100 ? 272_u32 : 305_u32
         let root: [4] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [tag, 2, cast(u32, identity.count), NikonScanSoftwareOffset], [34665, 4, 1, 64]]
         rawPutDirectory(header, 8, root, 0, false)
@@ -202,7 +202,7 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = fa
     return #move result
 }
 
-func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->Array!{u8}
+func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->Array!{u8}
 {
     const NoteOffset         = 96_u32
     const JpegOffset         = 40_u32
@@ -252,7 +252,7 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         // The JPEG still lives in the outer file but its last byte falls outside the maker note.
         rawPutNumber(raw.toSlice(), 70, 4, cast(u32, raw.count - 161), false)
         var outcome: Swag.Error
-        discard catch Image.decode("bounds.nef", raw.toSlice()) as outcome
+        discard catch Image.decode("bounds.nef", raw.toSlice()) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
@@ -269,13 +269,13 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         // Ordinary Nikon MakerNotes must still contain their own preview range.
         raw[NikonScanSoftwareOffset] = 'X'
         var ordinary: Swag.Error
-        discard catch Image.decode("camera.nef", raw.toSlice()) as ordinary
+        discard catch Image.decode("camera.nef", raw.toSlice()) into ordinary
         Swag.require(ordinary.value() is InvalidFormatError)
 
         raw[NikonScanSoftwareOffset] = 'N'
         raw.resize(raw.count - 1)
         var truncated: Swag.Error
-        discard catch Image.decode("bounds.nef", raw.toSlice()) as truncated
+        discard catch Image.decode("bounds.nef", raw.toSlice()) into truncated
         Swag.require(truncated.value() is InvalidFormatError)
     }
 }
@@ -300,7 +300,7 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
     padded.toSlice()[padded.count - 1] = 0x7F
     let malformed = rawNikonNoteFixture(padded.toSlice(), true)
     var outcome: Swag.Error
-    discard catch Image.decode("preview.nrw", malformed.toSlice()) as outcome
+    discard catch Image.decode("preview.nrw", malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -337,7 +337,7 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
     jpegWithApp.add(App)
     let invalid = rawNikonNoteFixture(jpegWithApp.toSlice(), false, p7100: true)
     var outcome: Swag.Error
-    discard catch Image.decode("truncated.nrw", invalid.toSlice(), {decodePixels: false}) as outcome
+    discard catch Image.decode("truncated.nrw", invalid.toSlice(), {decodePixels: false}) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -450,7 +450,7 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
 
         rawPutNumber(raw.toSlice(), Child + 2 + 3 * 12 + 8, 2, 3, littleEndian)
         var error: Swag.Error
-        discard catch Image.decode("broken.nef", raw.toSlice()) as error
+        discard catch Image.decode("broken.nef", raw.toSlice()) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }

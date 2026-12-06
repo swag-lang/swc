@@ -34,6 +34,6 @@ func semaTest003()
 func semaTest004()
 {
     let a = 1
-    var p = &a
-    #assert(#typeof(p) == const *s32)
+    var p = ref a
+    #assert(#typeof(p) == *const s32)
 }

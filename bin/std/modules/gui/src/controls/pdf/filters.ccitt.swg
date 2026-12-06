@@ -48,7 +48,7 @@ private const CcittBlackCodes: [104] CcittCode = [CcittCode{10, 0b0000110111, 0}
 
 // A run table expanded into a direct lookup: every bit pattern opening with one code maps to that
 // code's width and run, so a run is read with one peek instead of a walk down the tree.
-private func buildRunTable(codes: const [..] CcittCode)->[CcittLookupSize] u16
+private func buildRunTable(codes: [..] const CcittCode)->[CcittLookupSize] u16
 {
     var result: #returntype
     for one in codes
@@ -72,7 +72,7 @@ private const CcittBlackRuns = #run buildRunTable(CcittBlackCodes)
 // Reads the encoded stream one code at a time, most significant bit first.
 private struct CcittBits
 {
-    data: const [..] u8
+    data: [..] const u8
     pos:  u64
 }
 
@@ -92,7 +92,7 @@ private impl CcittBits
         var window: u32
         if index + 3 < .data.count
         {
-            let word = cast(const [*] u32, .data.buffer + index)[0]
+            let word = cast([*] const u32, .data.buffer + index)[0]
             window = Math.bigEndianToNative(word) >> 8
         }
         else
@@ -129,7 +129,7 @@ private impl CcittBits
 }
 
 // Reads one complete run: a chain of make-up codes closed by a terminating code below 64.
-private func readCcittRun(bits: *CcittBits, table: const [..] u16)->s32 fail
+private func readCcittRun(bits: *CcittBits, table: [..] const u16)->s32 fail
 {
     var result = 0_s32
     for 64
@@ -229,7 +229,7 @@ private func readCcittMode(bits: *CcittBits)->CcittModeCode
 }
 
 // Decodes one line written on its own, as alternating white and black runs.
-private func decodeCcittLine1D(bits: *CcittBits, current: *Array!{s32}, columns: s32, white, black: const [..] u16) fail
+private func decodeCcittLine1D(bits: *CcittBits, current: *Array!{s32}, columns: s32, white, black: [..] const u16) fail
 {
     var at    = 0_s32
     var color = 0_u32
@@ -253,7 +253,7 @@ private func decodeCcittLine1D(bits: *CcittBits, current: *Array!{s32}, columns:
 }
 
 // Decodes one line written as differences from the line above it.
-private func decodeCcittLine2D(bits: *CcittBits, reference: const [..] s32, current: *Array!{s32}, columns: s32, white, black: const [..] u16)->bool fail
+private func decodeCcittLine2D(bits: *CcittBits, reference: [..] const s32, current: *Array!{s32}, columns: s32, white, black: [..] const u16)->bool fail
 {
     var a0          = -1_s32
     var previousA0  = -1_s32
@@ -317,18 +317,18 @@ private func decodeCcittLine2D(bits: *CcittBits, reference: const [..] s32, curr
     fail InvalidFormatError{"CCITTFaxDecode two-dimensional line does not advance"}
 }
 
-private func(const BlackIs1: bool) writeCcittBlackRun(row: [*] u8, first, last: s32)
+private func writeCcittBlackRun!{BlackIs1: bool}(row: [*] u8, first, last: s32)
 {
     #[Swag.Inline]
     func setBits(byte: *u8, bits: u8)
     {
         #static if BlackIs1
         {
-            byte[] |= bits
+            deref byte |= bits
         }
         else
         {
-            byte[] &= ~bits
+            deref byte &= ~bits
         }
     }
 
@@ -351,7 +351,7 @@ private func(const BlackIs1: bool) writeCcittBlackRun(row: [*] u8, first, last: 
 }
 
 // Writes one decoded line as packed samples: black runs stamped over a white line.
-private func(const BlackIs1: bool) writeCcittRow(result: *Array!{u8}, changes: const [..] s32, columns: s32)
+private func writeCcittRow!{BlackIs1: bool}(result: *Array!{u8}, changes: [..] const s32, columns: s32)
 {
     let rowBytes = (cast(u64, columns) + 7) / 8
     let row      = result.emplaceAddress(cast(u32, rowBytes))
@@ -383,7 +383,7 @@ private func(const BlackIs1: bool) writeCcittRow(result: *Array!{u8}, changes: c
 // first, every line starting on a byte boundary. `blackIs1` chooses the sample value black takes,
 // exactly as the filter parameter of that name says, and a stream ending early is completed with
 // white lines so the samples always describe the whole declared image.
-internal func decodeCcittFax(data: const [..] u8, params: CcittParameters)->Array!{u8} fail
+internal func decodeCcittFax(data: [..] const u8, params: CcittParameters)->Array!{u8} fail
 {
     if params.columns <= 0 or params.columns > CcittMaxColumns
     {
@@ -443,11 +443,11 @@ internal func decodeCcittFax(data: const [..] u8, params: CcittParameters)->Arra
         current.clear()
         if twoDimensional
         {
-            discard try decodeCcittLine2D(&bits, reference.toSlice(), &current, columns, CcittWhiteRuns, CcittBlackRuns)
+            discard try decodeCcittLine2D(ref bits, reference.toSlice(), ref current, columns, CcittWhiteRuns, CcittBlackRuns)
         }
         else
         {
-            try decodeCcittLine1D(&bits, &current, columns, CcittWhiteRuns, CcittBlackRuns)
+            try decodeCcittLine1D(ref bits, ref current, columns, CcittWhiteRuns, CcittBlackRuns)
         }
 
         // A line that consumed nothing is the end of the data rather than an empty line; without
@@ -459,15 +459,15 @@ internal func decodeCcittFax(data: const [..] u8, params: CcittParameters)->Arra
 
         if params.blackIs1
         {
-            writeCcittRow!{true}(&result, current.toSlice(), columns)
+            writeCcittRow!{true}(ref result, current.toSlice(), columns)
         }
         else
         {
-            writeCcittRow!{false}(&result, current.toSlice(), columns)
+            writeCcittRow!{false}(ref result, current.toSlice(), columns)
         }
 
         rows += 1
-        swap(&reference, &current)
+        swap(ref reference, ref current)
     }
 
     // A stream that stopped early still describes an image of the declared height.
@@ -483,7 +483,7 @@ internal func decodeCcittFax(data: const [..] u8, params: CcittParameters)->Arra
 
 // A JBIG2 region gives the exact number of MMR rows. Each set bit is a black sample.
 // Halftone planes share one stream, so their two EOL codes also delimit the next plane.
-internal func decodeMmrRows(data: const [..] u8, width, height: u32, planeBytes: *u64? = null)->Array!{u8} fail
+internal func decodeMmrRows(data: [..] const u8, width, height: u32, planeBytes: maybe *u64 = null)->Array!{u8} fail
 {
     if not width or width > cast(u32, CcittMaxColumns) or not height
     {
@@ -500,14 +500,14 @@ internal func decodeMmrRows(data: const [..] u8, width, height: u32, planeBytes:
     for height
     {
         current.clear()
-        let complete = try decodeCcittLine2D(&bits, reference.toSlice(), &current, columns, CcittWhiteRuns, CcittBlackRuns)
+        let complete = try decodeCcittLine2D(ref bits, reference.toSlice(), ref current, columns, CcittWhiteRuns, CcittBlackRuns)
         if not complete or bits.pos > data.count * 8
         {
             fail InvalidFormatError{"JBIG2 MMR region ends before its last row"}
         }
 
-        writeCcittRow!{true}(&result, current.toSlice(), columns)
-        swap(&reference, &current)
+        writeCcittRow!{true}(ref result, current.toSlice(), columns)
+        swap(ref reference, ref current)
     }
 
     if planeBytes
@@ -528,7 +528,7 @@ internal func decodeMmrRows(data: const [..] u8, width, height: u32, planeBytes:
         }
 
         bits.alignToByte()
-        planeBytes[] = bits.pos / 8
+        deref planeBytes = bits.pos / 8
     }
 
     return #move result

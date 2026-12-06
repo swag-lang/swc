@@ -13,7 +13,7 @@ using Swag, Core
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.fillRect({0, 0, 16, 16}, Color.fromArgb(Argb.White))
     painter.end()
-    let image = renderCpu(16, 16, &painter)
+    let image = renderCpu(16, 16, ref painter)
     assertPixel(image, 8, 8, Argb.White)
     Swag.require(scheduler.started.load() == started)
 }
@@ -36,10 +36,10 @@ using Swag, Core
     painter.fillRoundRect(0, 21, 900.0, 493.0, 40, 40, Color.fromArgb(96_u8, 0_u8, 0_u8, 255_u8))
     painter.end()
 
-    let serial = renderCpu(Narrow, Height, &painter)
+    let serial = renderCpu(Narrow, Height, ref painter)
     for 3
     {
-        let image = renderCpu(Wide, Height, &painter)
+        let image = renderCpu(Wide, Height, ref painter)
         for y in Height
         {
             for x in Narrow

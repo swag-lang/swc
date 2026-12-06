@@ -39,7 +39,7 @@ struct Frame
     luma:         Array!{u8}     // Padded luma plane.
     cb:           Array!{u8}     // Padded blue-difference plane.
     cr:           Array!{u8}     // Padded red-difference plane.
-    lumaTarget:   [*] u8?        // Borrowed from one of the three owned planes.
+    lumaTarget:   maybe [*] u8        // Borrowed from one of the three owned planes.
     strideLuma:   u64
     strideChroma: u64
     mbWidth:      s32
@@ -142,14 +142,14 @@ impl Frame
             .progressEvent.init(manual: true)
         }
 
-        Atomic.exchange(&.heldByCaller, 0)
-        Atomic.exchange(&.parseProgress, 0)
-        Atomic.exchange(&.progressRows, 0)
-        Swag.assert(Atomic.get(&.reconstructionHolds) == 0)
+        Atomic.exchange(ref .heldByCaller, 0)
+        Atomic.exchange(ref .parseProgress, 0)
+        Atomic.exchange(ref .progressRows, 0)
+        Swag.assert(Atomic.get(ref .reconstructionHolds) == 0)
     }
 
     // Applies the colour range and matrix signalled by the sequence set.
-    mtd setColorSignal(sps: const *Sps)
+    mtd setColorSignal(sps: *const Sps)
     {
         .studioRange = not sps.fullRange
         switch sps.matrixCoefficients
@@ -168,7 +168,7 @@ impl Frame
     mtd publishProgress(rows: s32)
     {
         .progressLock.lock()
-        Atomic.exchange(&.progressRows, rows)
+        Atomic.exchange(ref .progressRows, rows)
 
         // Every macroblock row publishes, and with a picture per decoder lane that is thousands
         // of signals a second on a stream nobody is waiting on. Only pay for the wake-up when a
@@ -190,7 +190,7 @@ impl Frame
     // again so the others re-read the counter rather than sleeping through it.
     mtd awaitProgress(rows: s32)->s32
     {
-        var value = Atomic.get(&.progressRows)
+        var value = Atomic.get(ref .progressRows)
         if value >= rows
         {
             return value
@@ -200,7 +200,7 @@ impl Frame
         .progressWaiters += 1
         while true
         {
-            value = Atomic.get(&.progressRows)
+            value = Atomic.get(ref .progressRows)
             if value >= rows or value == FrameProgressFailed
             {
                 break
@@ -227,7 +227,7 @@ impl Frame
     mtd publishParse(state: u32)
     {
         .progressLock.lock()
-        Atomic.exchange(&.parseProgress, state)
+        Atomic.exchange(ref .parseProgress, state)
         if .progressWaiters
         {
             .progressEvent.signal()
@@ -245,7 +245,7 @@ impl Frame
     // same event reconstruction progress uses.
     mtd awaitParse()->u32
     {
-        var value = Atomic.get(&.parseProgress)
+        var value = Atomic.get(ref .parseProgress)
         if value
         {
             return value
@@ -255,7 +255,7 @@ impl Frame
         .progressWaiters += 1
         while true
         {
-            value = Atomic.get(&.parseProgress)
+            value = Atomic.get(ref .parseProgress)
             if value
             {
                 break

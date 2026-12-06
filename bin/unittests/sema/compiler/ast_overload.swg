@@ -8,7 +8,7 @@ func select(_: s32)->string
 #ast "func select(value: string)->string { return value }"
 #ast "func select(value: bool)->string { return value ? \"true\" : \"false\" }"
 
-func(T) selectWrapped(value: T)->string
+func selectWrapped!{T}(value: T)->string
 {
     return select(value)
 }

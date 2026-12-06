@@ -31,7 +31,7 @@ func checkProcessDescriptorLifetime()
 
         var outcome: Swag.Error
         discard catch Env.startProcess(Env.StartInfo{fileName: "/swag-missing-process", standardInput: .Pipe,
-                                                     standardOutput: .Pipe, standardError: .Pipe}) as outcome
+                                                     standardOutput: .Pipe, standardError: .Pipe}) into outcome
         Swag.require(outcome.value() is Errors.FileNotFoundError)
     }
 

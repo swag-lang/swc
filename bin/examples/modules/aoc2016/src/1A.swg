@@ -36,11 +36,11 @@ func day1A()
         switch v[0]
         {
         case 'R':
-            swap(&x, &y)
+            swap(ref x, ref y)
             y = -y
 
         case 'L':
-            swap(&x, &y)
+            swap(ref x, ref y)
             x = -x
         }
 

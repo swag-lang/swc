@@ -23,7 +23,7 @@ For other data:
 
 - Prefer 's8' through 's64' and '_u8' through '_u64' over platform-dependent C
   spellings.
-- Represent optional C pointers with `*T?` or `const *T?`.
+- Represent optional C pointers with `maybe *T` or `maybe *const T`.
 - Match aggregate packing and alignment with '#[Swag.Pack]' and
   '#[Swag.Align]' only when the external ABI requires it.
 - State who owns returned memory and which function releases it.

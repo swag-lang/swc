@@ -11,7 +11,7 @@ private const EpsonRd1Matrix = Math.Matrix3x3{m: [[0.6827, -0.8429, -0.0704],
                                                   [-0.0732, 0.2564, 0.7145]]}
 private const EpsonRd1White = 4095_u32
 
-internal func hasEpsonPreviewProfile(reader: const *Reader, model: u64)->bool fail
+internal func hasEpsonPreviewProfile(reader: *const Reader, model: u64)->bool fail
 {
     const Model = "R-D1\0"
     if not model or reader.read16(model + 2) != 2
@@ -23,7 +23,7 @@ internal func hasEpsonPreviewProfile(reader: const *Reader, model: u64)->bool fa
     return field.count == Model.count and Memory.compare(reader.bytes.buffer + field.offset, Model.buffer, Model.count) == 0
 }
 
-private func inspectEpsonPreview(bytes: const [..] u8, sensor: const *EpsonSensor, packedStrip: *ByteRange)->DngSensorPreview fail
+private func inspectEpsonPreview(bytes: [..] const u8, sensor: *const EpsonSensor, packedStrip: *ByteRange)->DngSensorPreview fail
 {
     if sensor.width != 3040 or sensor.height != 2024 or sensor.cfa != [0_u8, 1, 1, 2]
     {
@@ -32,7 +32,7 @@ private func inspectEpsonPreview(bytes: const [..] u8, sensor: const *EpsonSenso
 
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
-    if not try hasEpsonPreviewProfile(&reader, root.model)
+    if not try hasEpsonPreviewProfile(ref reader, root.model)
     {
         fail UnsupportedFormatError{"Epson preview needs a validated R-D1 camera profile"}
     }
@@ -44,7 +44,7 @@ private func inspectEpsonPreview(bytes: const [..] u8, sensor: const *EpsonSenso
     }
 
     let exif   = try reader.readDirectory(exifAt)
-    let fields = try DngSensorIfd.open(&reader, exifAt)
+    let fields = try DngSensorIfd.open(ref reader, exifAt)
     if try fields.integer(0xA001) != 1
     {
         fail UnsupportedFormatError{"Epson preview needs an sRGB camera exposure"}
@@ -64,7 +64,7 @@ private func inspectEpsonPreview(bytes: const [..] u8, sensor: const *EpsonSenso
         fail UnsupportedFormatError{"Epson preview needs an Epson maker note"}
     }
 
-    let note = try DngSensorIfd.open(&reader, cast(u32, maker.offset + 8))
+    let note = try DngSensorIfd.open(ref reader, cast(u32, maker.offset + 8))
     if cast(u64, note.count) * 12 > maker.count - 14
     {
         fail InvalidFormatError{"Epson calibration directory exceeds its maker note"}
@@ -125,12 +125,12 @@ private func inspectEpsonPreview(bytes: const [..] u8, sensor: const *EpsonSenso
     let directories = try reader.values(root.subDirectories)
     if directories.count == 1
     {
-        let mosaic  = try DngSensorIfd.open(&reader, reader.valueAt(directories, 0))
+        let mosaic  = try DngSensorIfd.open(ref reader, reader.valueAt(directories, 0))
         let offsets = try mosaic.field(273)
         let lengths = try mosaic.field(279)
         if offsets.count == 1 and lengths.count == 1
         {
-            packedStrip[] = {try offsets.readInteger(0), try lengths.readInteger(0)}
+            deref packedStrip = {try offsets.readInteger(0), try lengths.readInteger(0)}
         }
     }
 
@@ -138,14 +138,14 @@ private func inspectEpsonPreview(bytes: const [..] u8, sensor: const *EpsonSenso
 }
 
 #[Swag.Inline]
-private func readEpsonPreviewPair(row: const [*] u8, x: u32)->u32
+private func readEpsonPreviewPair(row: [*] const u8, x: u32)->u32
 {
     let at   = x / 10 * 16 + (x % 10) / 2 * 3
-    let pair = Math.bigEndianToNative(cast(const [*] u32, row + at)[0]) >> 8
+    let pair = Math.bigEndianToNative(cast([*] const u32, row + at)[0]) >> 8
     return (pair >> 12) | ((pair & 0xFFF) << 16)
 }
 
-private func developEpsonReduced(source: const [*] u8, layout: *DngSensorPreview, options: DecodeOptions, step: u32)->Image fail
+private func developEpsonReduced(source: [*] const u8, layout: *DngSensorPreview, options: DecodeOptions, step: u32)->Image fail
 {
     let width  = (layout.width + step - 1) / step
     let height = (layout.height + step - 1) / step
@@ -185,12 +185,12 @@ private func developEpsonReduced(source: const [*] u8, layout: *DngSensorPreview
     layout.width        = width
     layout.height       = height
     let words = samples.toSlice()
-    let bytes = Swag.makeSlice(cast(const [*] u8, words.buffer), words.count * 2)
+    let bytes = Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2)
     layout.data.length = bytes.count
     return try decodeDngSensorPreview(bytes, layout, options)
 }
 
-internal func developEpsonPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developEpsonPreview(bytes: [..] const u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     var calibrationOptions = options
     calibrationOptions.decodePixels    = false
@@ -198,12 +198,12 @@ internal func developEpsonPreview(bytes: const [..] u8, options: DecodeOptions, 
     calibrationOptions.maxDecodedBytes = 0
     let calibration = try decodeEpsonSensor(bytes, calibrationOptions)
     var packedStrip: ByteRange
-    var layout      = try inspectEpsonPreview(bytes, &calibration, &packedStrip)
+    var layout      = try inspectEpsonPreview(bytes, ref calibration, ref packedStrip)
     let encoded     = cast(u64, layout.rawWidth / 10) * 16 * layout.rawHeight
 
     var probeOptions = options
     probeOptions.decodePixels = false
-    var description = try decodeDngSensorPreview([], &layout, probeOptions, rasterSide)
+    var description = try decodeDngSensorPreview([], ref layout, probeOptions, rasterSide)
     if not options.decodePixels
     {
         return {image: #move description, orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
@@ -212,7 +212,7 @@ internal func developEpsonPreview(bytes: const [..] u8, options: DecodeOptions, 
     let step = rasterSide ? Math.max(layout.width, layout.height) / rasterSide : 1_u32
     if step > 1 and packedStrip.length
     {
-        var image = try developEpsonReduced(bytes.buffer + packedStrip.offset, &layout, options, step)
+        var image = try developEpsonReduced(bytes.buffer + packedStrip.offset, ref layout, options, step)
         return {image: #move image, orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
     }
 
@@ -220,8 +220,8 @@ internal func developEpsonPreview(bytes: const [..] u8, options: DecodeOptions, 
     sampleOptions.maxPixels = 0
     let sensor  = try decodeEpsonSensor(bytes, sampleOptions)
     let words   = sensor.samples.toSlice()
-    let samples = Swag.makeSlice(cast(const [*] u8, words.buffer), words.count * 2)
+    let samples = Swag.makeSlice(cast([*] const u8, words.buffer), words.count * 2)
     layout.data.length = samples.count
-    return {image: try decodeDngSensorPreview(samples, &layout, options, rasterSide, progress),
+    return {image: try decodeDngSensorPreview(samples, ref layout, options, rasterSide, progress),
             orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
 }

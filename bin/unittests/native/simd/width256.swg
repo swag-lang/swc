@@ -13,27 +13,27 @@ func product(a, b: Quad, count: u8)->Quad
 }
 
 #[Swag.NoInline]
-func juggle(source: const *[4] u64, factor: const *[4] u64, dest: *[4] u64, count: u8)
+func juggle(source: *const ([4] u64), factor: *const ([4] u64), dest: *[4] u64, count: u8)
 {
-    let a = cast #bit (Quad, source[])
-    let b = cast #bit (Quad, factor[])
-    dest[] = cast #bit ([4] u64, product(a, b, count) ^ a ^ b)
+    let a = cast #bit (Quad, deref source)
+    let b = cast #bit (Quad, deref factor)
+    deref dest = cast #bit ([4] u64, product(a, b, count) ^ a ^ b)
 }
 
 #[Swag.NoInline]
-func keepAcrossPair(input: *[4] u64, factor, addend: const *[4] u64, saved: *[4] u64)
+func keepAcrossPair(input: *[4] u64, factor, addend: *const ([4] u64), saved: *[4] u64)
 {
-    let previous = cast #bit (Quad, input[]) + Increment
+    let previous = cast #bit (Quad, deref input) + Increment
     Swag.vecCarrylessMul2XorPair(input, factor, addend, 0, 17)
-    saved[] = cast #bit ([4] u64, previous ^ cast(const *Quad, input)[])
+    deref saved = cast #bit ([4] u64, previous ^ deref cast(*const Quad, input))
 }
 
 #[Swag.NoInline]
-func keepAcrossQuad(input: *[8] u64, factor, addend: const *[8] u64, saved: *[4] u64)
+func keepAcrossQuad(input: *[8] u64, factor, addend: *const ([8] u64), saved: *[4] u64)
 {
-    let previous = cast(const *Quad, input)[] + Increment
+    let previous = deref cast(*const Quad, input) + Increment
     Swag.vecCarrylessMul2XorQuad(input, factor, addend, 0, 17)
-    saved[] = cast #bit ([4] u64, previous ^ cast(const *Quad, input)[])
+    deref saved = cast #bit ([4] u64, previous ^ deref cast(*const Quad, input))
 }
 
 #[Swag.NoInline]
@@ -51,7 +51,7 @@ func reorder(value: Quad)->Quad
     var actual: [4] u64
     for amount in 256
     {
-        juggle(&input, &factor, &actual, cast(u8, amount))
+        juggle(ref input, ref factor, ref actual, cast(u8, amount))
         for lane in 4
         {
             let expected = (input[lane] & 0xFFFF_FFFF) * (factor[lane] & 0xFFFF_FFFF) + Increment[lane]
@@ -74,7 +74,7 @@ func reorder(value: Quad)->Quad
         var factor: [4] u64 = [3, 5, 7, 9]
         var addend: [4] u64 = [13, 17, 23, 29]
         var actual: [4] u64
-        keepAcrossPair(&input, &factor, &addend, &actual)
+        keepAcrossPair(ref input, ref factor, ref addend, ref actual)
         Swag.require((actual[0] ^ input[0]) == 21 and (actual[1] ^ input[1]) == 39)
         Swag.require((actual[2] ^ input[2]) == 77 and (actual[3] ^ input[3]) == 137)
         Swag.require(input[0] != 10)
@@ -86,7 +86,7 @@ func reorder(value: Quad)->Quad
         var factor: [8] u64 = [3, 5, 7, 9, 11, 13, 17, 19]
         var addend: [8] u64 = [13, 17, 23, 29, 31, 37, 41, 43]
         var actual: [4] u64
-        keepAcrossQuad(&input, &factor, &addend, &actual)
+        keepAcrossQuad(ref input, ref factor, ref addend, ref actual)
         Swag.require((actual[0] ^ input[0]) == 21 and (actual[1] ^ input[1]) == 39)
         Swag.require((actual[2] ^ input[2]) == 77 and (actual[3] ^ input[3]) == 137)
         Swag.require(input[0] != 10)
@@ -96,12 +96,12 @@ func reorder(value: Quad)->Quad
 alias Half = #simd [4] u32
 
 #[Swag.NoInline]
-func transformBits(source: const *[2] Half, dest: *[2] Half)
+func transformBits(source: *const ([2] Half), dest: *[2] Half)
 {
     const Mask: Quad = [0x629F6FBED82C07CD, 0xE3E70682C2094CAC, 0x0A5D2F346BAA9455, 0xF728B4FA42485E3A]
-    let octet = cast #bit (Octet, source[])
+    let octet = cast #bit (Octet, deref source)
     let quad  = cast #bit (Quad, octet)
-    dest[] = cast #bit ([2] Half, cast #bit (Octet, quad ^ Mask))
+    deref dest = cast #bit ([2] Half, cast #bit (Octet, quad ^ Mask))
 }
 
 func alignToOddHalf(bytes: *u8)->*[2] Half
@@ -120,11 +120,11 @@ func alignToOddHalf(bytes: *u8)->*[2] Half
     Swag.require((cast(u64, dest) & 31) == 16)
 
     let typed: [2] Half = [[15, 2539087103, 1432778632, 16711680], [2837523865, 45, 2147483725, 3305111743]]
-    source[] = typed
+    deref source = typed
     transformBits(source, dest)
     let octet          = cast #bit (Octet, typed)
     let expected       = cast #bit ([4] u64, octet)
-    let found          = cast #bit ([4] u64, cast #bit (Octet, dest[]))
+    let found          = cast #bit ([4] u64, cast #bit (Octet, deref dest))
     let masks: [4] u64 = [0x629F6FBED82C07CD, 0xE3E70682C2094CAC, 0x0A5D2F346BAA9455, 0xF728B4FA42485E3A]
     for lane in 4
     {
@@ -139,10 +139,10 @@ func shuffled(first, second, pattern: Octet)->Octet
 }
 
 #[Swag.NoInline]
-func sumQuads(values: const *[3] Quad, count: u32)->Quad
+func sumQuads(values: *const ([3] Quad), count: u32)->Quad
 {
     var sum: Quad
-    let input = cast(const [*] Quad, values)
+    let input = cast([*] const Quad, values)
     for i in count
     {
         sum += input[i]
@@ -159,7 +159,7 @@ func applyMask(value: Quad, mask: u64)->Quad
 #test
 {
     var input:    [3] Quad = [[0, 1, 2, 3], [4, 8, 16, 32], [64, 256, 1024, 16384]]
-    let sum                = sumQuads(&input, 3)
+    let sum                = sumQuads(ref input, 3)
     let mask               = 0xF000_0000_0000_0000_u64
     let value              = applyMask(sum, mask)
     let expected: [4] u64  = [68, 265, 1042, 16419]
@@ -194,7 +194,7 @@ func callProduct(callback: QuadProduct, value, factor: Quad, count: u8)->Quad
     let value:  Quad = [0x1_0000_0003, 0x2_0000_0005, 0x3_0000_0007, 0x4_0000_000B]
     let factor: Quad = [0x4_0000_000D, 0x3_0000_0011, 0x2_0000_0013, 0x1_0000_0017]
     let direct       = product(value, factor, 37)
-    let indirect     = callProduct(&product, value, factor, 37)
+    let indirect     = callProduct(ref product, value, factor, 37)
     for lane in 4
     {
         Swag.require(indirect[lane] == (direct[lane] ^ value[lane] ^ Increment[lane]))

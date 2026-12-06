@@ -130,15 +130,15 @@ using Swag, Core
     srcChannels[3] = 0.00000001_f32
 
     let mixed         = dst.mixed(src, 0, 0, .SourceOver)
-    let mixedChannels = cast(const [*] f32, mixed.pixels.storage())
+    let mixedChannels = cast([*] const f32, mixed.pixels.storage())
     Swag.require(mixedChannels[0] == 1.0_f32 and mixedChannels[3] == 0.00000001_f32)
 
     let copied         = dst.mixed(src, 0, 0, .Copy)
-    let copiedChannels = cast(const [*] f32, copied.pixels.storage())
+    let copiedChannels = cast([*] const f32, copied.pixels.storage())
     Swag.require(copiedChannels[0] == 1.0_f32 and copiedChannels[3] == 0.00000001_f32)
 
     dst.mix(src, 0, 0, .SourceOver)
-    let inPlaceChannels = cast(const [*] f32, dst.pixels.storage())
+    let inPlaceChannels = cast([*] const f32, dst.pixels.storage())
     Swag.require(inPlaceChannels[0] == 1.0_f32 and inPlaceChannels[3] == 0.00000001_f32)
 
     var transparent         = Image.create(1, 1, .RGBAF32)
@@ -149,7 +149,7 @@ using Swag, Core
     transparentChannels[3] = 0
     srcChannels[3]         = 0
     let zeroResult   = transparent.mixed(src, 0, 0, .SourceOver)
-    let zeroChannels = cast(const [*] f32, zeroResult.pixels.storage())
+    let zeroChannels = cast([*] const f32, zeroResult.pixels.storage())
     Swag.require(zeroChannels[0] == 0 and zeroChannels[1] == 0 and zeroChannels[2] == 0 and zeroChannels[3] == 0)
 
     const dstBytes = [0_u8, 0, 0, 0]

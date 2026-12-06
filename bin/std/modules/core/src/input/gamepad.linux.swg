@@ -7,7 +7,7 @@ private struct EvdevDevice
     number:     u32
 }
 
-private func evdevHasBit(bits: const [..] u8, bit: u32)->bool
+private func evdevHasBit(bits: [..] const u8, bit: u32)->bool
 {
     return bit / 8 < bits.count and (bits[bit / 8] & (1 << (bit % 8))) != 0
 }
@@ -94,7 +94,7 @@ private func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevic
                 continue
             }
 
-            let fd = Linux.openat(Linux.dirfd(opened), &entry.d_name[0], Linux.O_RDONLY | Linux.O_NONBLOCK | Linux.O_CLOEXEC)
+            let fd = Linux.openat(Linux.dirfd(opened), ref entry.d_name[0], Linux.O_RDONLY | Linux.O_NONBLOCK | Linux.O_CLOEXEC)
             if fd < 0
             {
                 continue
@@ -108,8 +108,8 @@ private func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevic
 
             var keys: [96] u8
             var axes: [8] u8
-            let keyResult  = catch evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_KEY, keys.count), &keys) { continue }
-            let axisResult = catch evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), &axes) { continue }
+            let keyResult  = catch evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_KEY, keys.count), ref keys) { continue }
+            let axisResult = catch evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), ref axes) { continue }
             if keyResult == 0 or
                axisResult == 0 or
                not evdevHasBit(keys, Linux.BTN_GAMEPAD) or
@@ -152,7 +152,7 @@ private func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevic
                 }
 
                 var original, replacement: Linux.stat
-                if Linux.fstat(selected, &original) != 0 or Linux.fstat(fd, &replacement) != 0
+                if Linux.fstat(selected, ref original) != 0 or Linux.fstat(fd, ref replacement) != 0
                 {
                     try Errors.failLinuxError(Linux.errno())
                 }
@@ -216,8 +216,8 @@ internal func readRawGamepadState(padIndex: u32)->RawGamepadState fail
     let fd = device.descriptor
     var keys: [96] u8
     var axes: [8] u8
-    discard try evdevIoctl(fd, Linux.EVIOCGKEY(keys.count), &keys)
-    discard try evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), &axes)
+    discard try evdevIoctl(fd, Linux.EVIOCGKEY(keys.count), ref keys)
+    discard try evdevIoctl(fd, Linux.EVIOCGBIT(Linux.EV_ABS, axes.count), ref axes)
     var result: #returntype
     let mappings = [Linux.BTN_SOUTH, Linux.BTN_EAST, Linux.BTN_WEST, Linux.BTN_NORTH,
                     Linux.BTN_THUMBL, Linux.BTN_THUMBR, Linux.BTN_START, Linux.BTN_SELECT,
@@ -230,12 +230,12 @@ internal func readRawGamepadState(padIndex: u32)->RawGamepadState fail
         result.buttons |= buttons[index]
     }
 
-    func axis(fd: s32, axes: const [..] u8, code: u32)->Linux.input_absinfo fail
+    func axis(fd: s32, axes: [..] const u8, code: u32)->Linux.input_absinfo fail
     {
         var info: #returntype
         if evdevHasBit(axes, code)
         {
-            discard try evdevIoctl(fd, Linux.EVIOCGABS(code), &info)
+            discard try evdevIoctl(fd, Linux.EVIOCGABS(code), ref info)
         }
 
         return info

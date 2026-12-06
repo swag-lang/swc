@@ -8,7 +8,7 @@ func openMenuExplorer(host: *Testing.HeadlessHost, width = 1280_f32)->*ViewerWin
 {
     host.setup(width, 720)
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     window.openExplorer(scopeTestDataDirectory())
@@ -44,7 +44,7 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: Testing.HeadlessHost
-    let window     = openMenuExplorer(&host)
+    let window     = openMenuExplorer(ref host)
     let explorer   = unwrap window.explorer
     let breadcrumb = explorer.address.breadcrumb
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ChooseFolder).hidden)
@@ -62,10 +62,10 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
         explorer.address.refreshPath()
         let rect  = breadcrumb.surfaceRect()
         var point = Math.Point{rect.x + breadcrumb.themeMetrics().control_DialogHeight * 0.5, rect.vertCenter()}
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
 
         var checked: bool
-        host.app.sigFrame += func|host = &host, &checked, hidden|(_)
+        host.app.sigFrame += func|host = ref host, ref checked, hidden|(_)
         {
             if checked
             {
@@ -98,7 +98,7 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
 func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWindow, current, parent: string)
 {
     var picked: bool
-    host.app.sigFrame += func|host, &picked, current, parent|(_)
+    host.app.sigFrame += func|host, ref picked, current, parent|(_)
     {
         if picked
         {
@@ -129,12 +129,12 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = openMenuExplorer(&host)
+    let window   = openMenuExplorer(ref host)
     let explorer = unwrap window.explorer
     let current  = explorer.locationText()
     let parent   = expect Path.absolute(unwrap Path.directoryName(current))
-    selectParentInFolderPicker(&host, window, current, parent)
-    waitMenuExplorer(&host, window)
+    selectParentInFolderPicker(ref host, window, current, parent)
+    waitMenuExplorer(ref host, window)
     Swag.require(Path.equals(explorer.listing.path, parent))
 }
 
@@ -153,16 +153,16 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    shipFrame(&host)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    shipFrame(ref host)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
-    waitMenuExplorer(&host, window)
+    waitMenuExplorer(ref host, window)
     window.applyLayout()
 
     var postedActions: u32
-    window.hookOnEvent = func|&postedActions|(_, evt)
+    window.hookOnEvent = func|ref postedActions|(_, evt)
     {
         if evt is CommandEvent as command where command.id == ViewerCommands.CopyLocation or command.id == ViewerCommands.CopyPath
         {
@@ -178,7 +178,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
     for index in breadcrumb.items.count - 2 until breadcrumb.items.count
     {
         var point = breadcrumb.localToSurface(breadcrumb.items[index].bodyRect.center())
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
         Swag.require(host.mouseTargetAt(point) == breadcrumb)
         host.clickPopupMenuItemWhenShown(ViewerCommands.CopyLocation)
         host.click(point, .Right)
@@ -193,7 +193,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
         window.applyLayout()
         var point = mode == .Details ? explorer.list.listView.localToSurface(Math.Point{50, explorer.list.lineHeight() * 0.5}) :
                     explorer.grid.localToSurface(explorer.grid.tileRect(0).center())
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
         host.clickPopupMenuItemWhenShown(ViewerCommands.CopyPath)
         host.click(point, .Right)
         Swag.require(host.autoHandled and Path.equals(Clipboard.getString(), file))
@@ -211,7 +211,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
 
 // Chooses `rows` one after the other in the view options sheet the View button opens, through
 // the sheet's own rows.
-func chooseInViewSheet(explorer: *Explorer, rows: const [..] string)
+func chooseInViewSheet(explorer: *Explorer, rows: [..] const string)
 {
     let sheet = OptionSheet.View.create(explorer.modeMenu, func|explorer|(page) { explorer.describeViewOptions(page) }, owner: explorer)
     sheet.refresh()
@@ -234,12 +234,12 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = openMenuExplorer(&host)
+    let window   = openMenuExplorer(ref host)
     let explorer = unwrap window.explorer
     requireSortOrder(explorer, 0, false)
 
     chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortDescending])
-    waitMenuExplorer(&host, window)
+    waitMenuExplorer(ref host, window)
     requireSortOrder(explorer, 0, true)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.SortDescending).checked)
     var files: Array!{String}
@@ -255,11 +255,11 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     }
 
     chooseInViewSheet(explorer, [appStrings().explore_Sort, sortCommandName(2)])
-    waitMenuExplorer(&host, window)
+    waitMenuExplorer(ref host, window)
     requireSortOrder(explorer, 2, true)
 
     chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortAscending])
-    waitMenuExplorer(&host, window)
+    waitMenuExplorer(ref host, window)
     requireSortOrder(explorer, 2, false)
 }
 
@@ -268,12 +268,12 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = openMenuExplorer(&host)
+    let window   = openMenuExplorer(ref host)
     let explorer = unwrap window.explorer
     Swag.require(not explorer.kindChip.isLocallyVisible())
 
     chooseInViewSheet(explorer, [appStrings().explore_FilterByType, appStrings().explore_FilterImages])
-    waitMenuExplorer(&host, window)
+    waitMenuExplorer(ref host, window)
     Swag.require(explorer.kindFilter == .Images)
     Swag.require(explorer.kindChip.isLocallyVisible() and explorer.kindChip.text.toString() == appStrings().explore_FilterImages)
     Swag.require(explorer.kindChip.surfaceRect().right() <= explorer.tools.surfaceRect().x)
@@ -287,7 +287,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = openMenuExplorer(&host)
+    let window   = openMenuExplorer(ref host)
     let explorer = unwrap window.explorer
     window.sendCommandEvent(ViewerCommands.Modes[1])
     Swag.require(explorer.mode == .Details)
@@ -301,9 +301,9 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ThumbnailCrops[0]).checked)
     let settings    = explorer.previewSettings
     var glyphs: Array!{s32}
-    let otherGroups = [cast(const [..] string, ViewerCommands.Modes),
-                       cast(const [..] string, ViewerCommands.Boards),
-                       cast(const [..] string, ViewerCommands.Artwork)]
+    let otherGroups = [cast([..] const string, ViewerCommands.Modes),
+                       cast([..] const string, ViewerCommands.Boards),
+                       cast([..] const string, ViewerCommands.Artwork)]
     for commands in otherGroups
     {
         for command in commands
@@ -344,7 +344,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: true)
+    let window   = boardWindow(ref host, false, films: true)
     let explorer = unwrap window.explorer
     for name in ["One.mkv", "Two.mkv", "Three.mkv"]
     {
@@ -376,7 +376,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     for width in [ViewerWindow.MinWidth, 1280_f32]
     {
         var host: Testing.HeadlessHost
-        let window   = openMenuExplorer(&host, width)
+        let window   = openMenuExplorer(ref host, width)
         let explorer = unwrap window.explorer
         let address  = explorer.address.surfaceRect()
         let tools    = explorer.tools.surfaceRect()

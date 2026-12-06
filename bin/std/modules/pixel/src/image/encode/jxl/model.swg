@@ -37,7 +37,7 @@ func residual(current, left, top, diagonal: s32)->s32
 }
 
 #[Swag.Inline]
-func(T) sampleResidual(row, preceding: const [*] T, position, stride: u32, hasLeft, hasTop: bool)->s32
+func sampleResidual!{T}(row, preceding: [*] const T, position, stride: u32, hasLeft, hasTop: bool)->s32
 {
     let sample = cast(s32, row[position])
     let top    = hasTop ? cast(s32, preceding[position]) : 0_s32
@@ -51,7 +51,7 @@ func(T) sampleResidual(row, preceding: const [*] T, position, stride: u32, hasLe
 }
 
 #[Swag.Inline]
-func(T) colorComponents(pixel: const [*] T, red, blue: u32)->[3] s32
+func colorComponents!{T}(pixel: [*] const T, red, blue: u32)->[3] s32
 {
     let r        = cast(s32, pixel[red])
     let g        = cast(s32, pixel[1])
@@ -82,12 +82,12 @@ func recordRun(statistics: *SampleRuns, sample: s32, count: u32)
     }
 }
 
-func(T) sampleRuns(image: const *Image, channels: u32, statistics: *[4] SampleRuns)
+func sampleRuns!{T}(image: *const Image, channels: u32, statistics: *[4] SampleRuns)
 {
     let stride  = cast(u64, image.rowStride) / #sizeof(T)
     let width   = cast(u32, image.width)
     let height  = cast(u32, image.height)
-    let pixels  = cast(const [*] T, image.pixels.storage())
+    let pixels  = cast([*] const T, image.pixels.storage())
     let color   = channels >= 3
     let swapped = image.pixelFormat == PixelFormat.BGR8 or image.pixelFormat == PixelFormat.BGRA8
     let red     = swapped ? 2_u32 : 0_u32
@@ -132,7 +132,7 @@ func(T) sampleRuns(image: const *Image, channels: u32, statistics: *[4] SampleRu
                 {
                     if last[c] != deltas[c]
                     {
-                        recordRun(&statistics[][c], last[c], spans[c])
+                        recordRun(ref (deref statistics)[c], last[c], spans[c])
                         last[c]  = deltas[c]
                         spans[c] = 0
                     }
@@ -143,7 +143,7 @@ func(T) sampleRuns(image: const *Image, channels: u32, statistics: *[4] SampleRu
 
             for c in channels
             {
-                recordRun(&statistics[][c], last[c], spans[c])
+                recordRun(ref (deref statistics)[c], last[c], spans[c])
             }
 
             start += count
@@ -153,7 +153,7 @@ func(T) sampleRuns(image: const *Image, channels: u32, statistics: *[4] SampleRu
     }
 }
 
-func makeWeights(statistics: const *SampleRuns, runs, wide: bool)->[MaximumAlphabet] u64
+func makeWeights(statistics: *const SampleRuns, runs, wide: bool)->[MaximumAlphabet] u64
 {
     var weights: #returntype
     for i in MaximumAlphabet
@@ -183,7 +183,7 @@ func makeWeights(statistics: const *SampleRuns, runs, wide: bool)->[MaximumAlpha
     return weights
 }
 
-func buildModel(frequency: const *[MaximumAlphabet] u64, useRuns, wide: bool)->EncodeModel
+func buildModel(frequency: *const ([MaximumAlphabet] u64), useRuns, wide: bool)->EncodeModel
 {
     const MaximumNodes = MaximumAlphabet * 2 - 1
     let runBase  = wide ? WideRunBase : RunBase
@@ -194,7 +194,7 @@ func buildModel(frequency: const *[MaximumAlphabet] u64, useRuns, wide: bool)->E
     var parents: [MaximumNodes] u32
     for i in alphabet
     {
-        weights[i] = frequency[][i]
+        weights[i] = (deref frequency)[i]
     }
 
     for next in alphabet until nodes
@@ -271,7 +271,7 @@ func buildModel(frequency: const *[MaximumAlphabet] u64, useRuns, wide: bool)->E
         for value in ResidualWords
         {
             let index = unzigzag(cast(u32, value)) + ResidualBias
-            model.words[index] = cast(u32, prefixWord(&model, cast(u32, value)))
+            model.words[index] = cast(u32, prefixWord(ref model, cast(u32, value)))
         }
     }
 
@@ -279,7 +279,7 @@ func buildModel(frequency: const *[MaximumAlphabet] u64, useRuns, wide: bool)->E
 }
 
 #[Swag.Inline]
-func prefixWord(model: const *EncodeModel, value: u32)->u64
+func prefixWord(model: *const EncodeModel, value: u32)->u64
 {
     let token     = residualToken(value)
     let codeWidth = cast(u32, model.lengths[token])
@@ -290,12 +290,12 @@ func prefixWord(model: const *EncodeModel, value: u32)->u64
 }
 
 #[Swag.Inline]
-func(T) writeWord(model: const *EncodeModel, delta: s32)->u64
+func writeWord!{T}(model: *const EncodeModel, delta: s32)->u64
 {
     return T == u8 ? cast(u64, model.words[delta + ResidualBias]) : prefixWord(model, zigzag(delta))
 }
 
-func estimateModel(statistics: const *SampleRuns, model: const *EncodeModel)->u64
+func estimateModel(statistics: *const SampleRuns, model: *const EncodeModel)->u64
 {
     var bits     = 47_u64 + 4 * model.alphabet
     let literals = model.runBase == WideRunBase ? WideTokens : LiteralTokens
@@ -320,7 +320,7 @@ func estimateModel(statistics: const *SampleRuns, model: const *EncodeModel)->u6
     return bits
 }
 
-func selectModels(statistics: const *[4] SampleRuns, count: u32, allowRuns, wide: bool, score: *u64)->EncodeModels
+func selectModels(statistics: *const ([4] SampleRuns), count: u32, allowRuns, wide: bool, score: *u64)->EncodeModels
 {
     var result     = EncodeModels{count: count}
     var compressed = EncodeModels{count: count, runs: true}
@@ -328,31 +328,31 @@ func selectModels(statistics: const *[4] SampleRuns, count: u32, allowRuns, wide
     var runCost    = 33_u64     // LZ parameters and the one-symbol distance code.
     for c in count
     {
-        let literalWeights = makeWeights(&statistics[][c], false, wide)
-        result.tables[c] = buildModel(&literalWeights, false, wide)
-        directCost       += estimateModel(&statistics[][c], &result.tables[c])
+        let literalWeights = makeWeights(ref (deref statistics)[c], false, wide)
+        result.tables[c] = buildModel(ref literalWeights, false, wide)
+        directCost       += estimateModel(ref (deref statistics)[c], ref result.tables[c])
         if allowRuns
         {
-            let runWeights = makeWeights(&statistics[][c], true, wide)
-            compressed.tables[c] = buildModel(&runWeights, true, wide)
-            runCost += estimateModel(&statistics[][c], &compressed.tables[c])
+            let runWeights = makeWeights(ref (deref statistics)[c], true, wide)
+            compressed.tables[c] = buildModel(ref runWeights, true, wide)
+            runCost += estimateModel(ref (deref statistics)[c], ref compressed.tables[c])
         }
     }
 
     if allowRuns and runCost < directCost
     {
-        score[] = runCost
+        deref score = runCost
         return compressed
     }
 
-    score[] = directCost
+    deref score = directCost
     return result
 }
 
-func(T) makeModels(image: const *Image, channels: u32)->EncodeModels
+func makeModels!{T}(image: *const Image, channels: u32)->EncodeModels
 {
     var statistics: [4] SampleRuns
-    sampleRuns!{T}(image, channels, &statistics)
+    sampleRuns!{T}(image, channels, ref statistics)
     const Wide     = T == u16
     const Literals = Wide ? WideTokens : LiteralTokens
     var shared: [4] SampleRuns
@@ -371,11 +371,11 @@ func(T) makeModels(image: const *Image, channels: u32)->EncodeModels
     let area      = cast(u64, image.width) * cast(u64, image.height)
     let allowRuns = area >= 1024
     var commonBits: u64
-    let common    = selectModels(&shared, 1, allowRuns, Wide, &commonBits)
+    let common    = selectModels(ref shared, 1, allowRuns, Wide, ref commonBits)
     if channels > 1 and area >= 256
     {
         var planeBits: u64
-        let perPlane = selectModels(&statistics, channels, allowRuns, Wide, &planeBits)
+        let perPlane = selectModels(ref statistics, channels, allowRuns, Wide, ref planeBits)
 
         // Account for the three split nodes and the expanded context map.
         if planeBits + 68 < commonBits

@@ -61,7 +61,7 @@ struct ParsedFrameHeader
 
 struct BitReader
 {
-    bytes:    const [..] u8
+    bytes:    [..] const u8
     position: u64
 }
 
@@ -97,10 +97,10 @@ impl BitReader
     }
 }
 
-func parseFrameHeader(bytes: const [..] u8)->ParsedFrameHeader fail
+func parseFrameHeader(bytes: [..] const u8)->ParsedFrameHeader fail
 {
     var bits = BitReader{bytes: bytes}
-    return try readFrameHeader(&bits)
+    return try readFrameHeader(ref bits)
 }
 
 func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
@@ -251,7 +251,7 @@ func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
     return header
 }
 
-func parseKeyFrameHeader(bytes: const [..] u8)->FrameHeader fail
+func parseKeyFrameHeader(bytes: [..] const u8)->FrameHeader fail
 {
     let parsed = try parseFrameHeader(bytes)
     if parsed.kind != .Key

@@ -113,9 +113,9 @@ func makeTrianglePath()->LinePath
 {
     var list: LinePathList
     var first = list.newPath()
-    first[] = makeTrianglePath()
+    deref first = makeTrianglePath()
     var second = list.newPath()
-    second[] = makeTrianglePath()
+    deref second = makeTrianglePath()
 
     var doc = Svg.Document.create(16, 16)
     doc.addPath(list, Color.fromRgb(1, 2, 3))
@@ -236,7 +236,7 @@ func makeTrianglePath()->LinePath
     for 128
     {
         let path = paths.newPath()
-        path[]   = makeTrianglePath()
+        deref path   = makeTrianglePath()
         expected += Contour
     }
 

@@ -45,7 +45,7 @@ func day7A0()
 
     var id: HashTable!{string, Array!{string}}
 
-    for &l in lines
+    for ref l in lines
     {
         for r in ["bags", "bag", "."]
         {
@@ -56,7 +56,7 @@ func day7A0()
         l.replace("  ", " ")
         l.trim()
 
-        let split = Tokenize.split(l[], " contain ")
+        let split = Tokenize.split(deref l, " contain ")
         if split[1] == "no other"
         {
             continue
@@ -110,7 +110,7 @@ func day7A0()
     var total: u32
     for v in id
     {
-        total += cast(s32, contains(&id, v))
+        total += cast(s32, contains(ref id, v))
     }
 
     Swag.assert(total == 296)
@@ -126,7 +126,7 @@ func day7A1()
     var r = expect Parser.RegExp.create(#raw "(\d+) (\w+ \w+)")
     for l in lines
     {
-        let split = Tokenize.split(l[], " bags contain ")
+        let split = Tokenize.split(deref l, " bags contain ")
         for v in r.grepAll(split[1])
         {
             let splitVal = Tokenize.split(v, ' '_u8, 1)
@@ -156,7 +156,7 @@ func day7A1()
     var total: u32
     for v in id
     {
-        total += cast(s32, contains(&id, v))
+        total += cast(s32, contains(ref id, v))
     }
 
     Swag.assert(total == 296)

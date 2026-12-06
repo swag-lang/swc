@@ -3,11 +3,11 @@
 
 using Swag, Core.Errors
 
-private func validateDecodedEnumOrBoolean(enumType: typeinfo?, data: [*] void) fail
+private func validateDecodedEnumOrBoolean(enumType: maybe typeinfo, data: [*] void) fail
 {
     if Reflection.isBool(enumType)
     {
-        if cast(const *u8, data)[] > 1
+        if deref cast(*const u8, data) > 1
         {
             fail SerializationError{"serialized boolean is not 0 or 1"}
         }
@@ -29,7 +29,7 @@ private func validateDecodedEnumOrBoolean(enumType: typeinfo?, data: [*] void) f
 }
 
 // Checks closed enums inside values filled outside the regular field path.
-private func validateDecodedEnumOrBooleans(dataType: typeinfo?, data: [*] u8) fail
+private func validateDecodedEnumOrBooleans(dataType: maybe typeinfo, data: [*] u8) fail
 {
     if not dataType
     {
@@ -70,7 +70,7 @@ private func validateDecodedEnumOrBooleans(dataType: typeinfo?, data: [*] u8) fa
 
     if Reflection.isStaticArray(type)
     {
-        let arrayType = assume cast(const *TypeInfoArray, type)
+        let arrayType = assume cast(*const TypeInfoArray, type)
         var element   = data
         for arrayType.count
         {
@@ -83,8 +83,8 @@ private func validateDecodedEnumOrBooleans(dataType: typeinfo?, data: [*] u8) fa
 
     if Reflection.isStruct(type) and type != String
     {
-        let structType = assume cast(const *TypeInfoStruct, type)
-        for &field in structType.fields where field.pointedType
+        let structType = assume cast(*const TypeInfoStruct, type)
+        for ref field in structType.fields where field.pointedType
         {
             if Reflection.hasAttribute(field, NoSerialize) or
                Reflection.hasAttribute(field.pointedType, NoSerialize)
@@ -108,7 +108,7 @@ interface IDecoder
     mtd isTextual()->bool
 
     // Starts reading `input`, which stays borrowed until [[Core.Serialization.IDecoder.end]].
-    mtd start(input: const [..] u8) fail
+    mtd start(input: [..] const u8) fail
 
     // Finishes reading the document and applies the decoder's error policy.
     mtd end() fail
@@ -131,7 +131,7 @@ interface IDecoder
     // Reads `count` bytes into a new block and returns it, or null when `count` is zero.
     //
     // The caller owns the block and releases it with `Memory.free(block, count)`.
-    mtd readBufferU8(count: u64)->*u8? fail
+    mtd readBufferU8(count: u64)->maybe *u8 fail
 
     // Reads a `bool`.
     mtd readBool()->bool fail
@@ -188,7 +188,7 @@ private func isStringEnum(type: typeinfo)->bool
     return Reflection.isEnum(enumType) and Reflection.isString(Reflection.enumUnderlyingType(enumType))
 }
 
-private func restoreFailedField(data: [*] u8, type: typeinfo?, savedEnum: const [*] u8?)->bool
+private func restoreFailedField(data: [*] u8, type: maybe typeinfo, savedEnum: maybe [*] const u8)->bool
 {
     if savedEnum
     {
@@ -223,7 +223,7 @@ let value   = try decoder.readAll!{MyStruct}(bytes.toSlice())
 defer Memory.delete(value)
 ```
 */
-struct(T) Decoder
+struct Decoder!{T}
 {
     public
     {
@@ -256,7 +256,7 @@ impl Decoder
     }
 
     // Reads a framed type value into caller-owned storage described by its runtime type.
-    mtd readTypeValue(typedVal: TypeValue, data: [*] void?) fail
+    mtd readTypeValue(typedVal: TypeValue, data: maybe [*] void) fail
     {
         if not typedVal.pointedType
         {
@@ -284,7 +284,7 @@ impl Decoder
     }
 
     // Reads one value into caller-owned storage large and aligned enough for `dataType`.
-    mtd readTypedContent(data: [*] void, dataType: typeinfo?) fail
+    mtd readTypedContent(data: [*] void, dataType: maybe typeinfo) fail
     {
         if not dataType
         {
@@ -303,17 +303,17 @@ impl Decoder
         // Native
         if type.kind == .Native
         {
-            let typeNative = assume cast(const *TypeInfoNative, type)
+            let typeNative = assume cast(*const TypeInfoNative, type)
             switch typeNative.nativeKind
             {
             case .Bool:
-                cast(*bool, data)[] = try .serializer.readNative!{bool}()
+                deref cast(*bool, data) = try .serializer.readNative!{bool}()
 
             case .U8:
-                cast(*u8, data)[] = try .serializer.readNative!{u8}()
+                deref cast(*u8, data) = try .serializer.readNative!{u8}()
 
             case .U16:
-                cast(*u16, data)[] = try .serializer.readNative!{u16}()
+                deref cast(*u16, data) = try .serializer.readNative!{u16}()
 
             case .U32, .Rune:
                 let value = try .serializer.readNative!{u32}()
@@ -326,28 +326,28 @@ impl Decoder
                     }
                 }
 
-                cast(*u32, data)[] = value
+                deref cast(*u32, data) = value
 
             case .U64:
-                cast(*u64, data)[] = try .serializer.readNative!{u64}()
+                deref cast(*u64, data) = try .serializer.readNative!{u64}()
 
             case .S8:
-                cast(*s8, data)[] = try .serializer.readNative!{s8}()
+                deref cast(*s8, data) = try .serializer.readNative!{s8}()
 
             case .S16:
-                cast(*s16, data)[] = try .serializer.readNative!{s16}()
+                deref cast(*s16, data) = try .serializer.readNative!{s16}()
 
             case .S32:
-                cast(*s32, data)[] = try .serializer.readNative!{s32}()
+                deref cast(*s32, data) = try .serializer.readNative!{s32}()
 
             case .S64:
-                cast(*s64, data)[] = try .serializer.readNative!{s64}()
+                deref cast(*s64, data) = try .serializer.readNative!{s64}()
 
             case .F32:
-                cast(*f32, data)[] = try .serializer.readNative!{f32}()
+                deref cast(*f32, data) = try .serializer.readNative!{f32}()
 
             case .F64:
-                cast(*f64, data)[] = try .serializer.readNative!{f64}()
+                deref cast(*f64, data) = try .serializer.readNative!{f64}()
 
             case .String:
                 if not isEnum
@@ -365,14 +365,14 @@ impl Decoder
 
                 // Store a declared enum constant rather than borrowing the temporary parser text.
                 let text     = try .serializer.readNative!{Core.String}()
-                let typeEnum = assume cast(const *TypeInfoEnum, enumType)
+                let typeEnum = assume cast(*const TypeInfoEnum, enumType)
                 var found    = false
-                for &caseInfo in typeEnum.values where caseInfo.value
+                for ref caseInfo in typeEnum.values where caseInfo.value
                 {
-                    let caseValue = cast(const *(string?), unwrap caseInfo.value)[]
+                    let caseValue = deref cast(*const maybe string, unwrap caseInfo.value)
                     if caseValue and unwrap caseValue == text.toString()
                     {
-                        cast(*string, data)[] = unwrap caseValue
+                        deref cast(*string, data) = unwrap caseValue
                         found = true
                         break
                     }
@@ -396,7 +396,7 @@ impl Decoder
         {
             let crc      = try .serializer.readNative!{u32}()
             let typeType = Reflection.typeFromCrc(crc)
-            cast(*(typeinfo?), data)[] = typeType
+            deref cast(*maybe typeinfo, data) = typeType
             try validateDecodedEnumOrBoolean(enumType, data)
             return
         }
@@ -415,9 +415,9 @@ impl Decoder
                 defer #nofail try .serializer.endSection()
                 defer #fail catch .serializer.endSection()
 
-                var objType, itfType: typeinfo?
+                var objType, itfType: maybe typeinfo
                 var typeVal: TypeValue
-                typeVal.pointedType = #typeof(typeinfo?)
+                typeVal.pointedType = #typeof(maybe typeinfo)
 
                 #static if T == Read.TagBin
                 {
@@ -426,10 +426,10 @@ impl Decoder
                 }
                 else
                 {
-                    try .readTypeValue(typeVal, &objType)
+                    try .readTypeValue(typeVal, ref objType)
                     if objType
                     {
-                        try .readTypeValue(typeVal, &itfType)
+                        try .readTypeValue(typeVal, ref itfType)
                     }
                 }
 
@@ -483,7 +483,7 @@ impl Decoder
                 var decoded     = try .serializer.readNative!{String}()
                 let destination = cast(*String, data)
                 Swag.drop(destination, 1)
-                destination[] = #nodrop #move decoded
+                deref destination = #nodrop #move decoded
 
                 try validateDecodedEnumOrBoolean(enumType, data)
                 return
@@ -494,7 +494,7 @@ impl Decoder
             if valueType
             {
                 var count   = 0_u64
-                let treated = try .serializer.beginSequence(type, data, &count)
+                let treated = try .serializer.beginSequence(type, data, ref count)
                 defer #nofail try .serializer.endSequence()
                 defer #fail catch .serializer.endSequence()
 
@@ -502,7 +502,7 @@ impl Decoder
                 {
                     Reflection.clearDynamicArray(data, valueType)
                     let initialize = Reflection.canDefaultInit(valueType)
-                    while .serializer.toNextSequenceElement(&count)
+                    while .serializer.toNextSequenceElement(ref count)
                     {
                         let bufArr = Reflection.appendDynamicArrayElement(data, valueType, initialize)
                         try .readTypedContent(bufArr, valueType)
@@ -526,7 +526,7 @@ impl Decoder
             }
 
             // Generic struct load, driven by the shared per-type plan.
-            let structType = assume cast(const *TypeInfoStruct, type)
+            let structType = assume cast(*const TypeInfoStruct, type)
             let treated    = try .serializer.beginStruct(structType, data)
             defer #nofail try .serializer.endStruct()
             defer #fail catch .serializer.endStruct()
@@ -549,7 +549,7 @@ impl Decoder
             #static if T == Read.TagBin2
             {
                 let plan = try .serializer.currentPlan()
-                for &planned in plan.fields
+                for ref planned in plan.fields
                 {
                     let field     = planned.value
                     let fieldData = cast([*]u8, data) + field.offset
@@ -581,12 +581,12 @@ impl Decoder
             else
             {
                 let plan = try planFor(structType)
-                for &field, index in plan.fields
+                for ref field, index in plan.fields
                 {
                     let fieldType = field.value.pointedType
                     let fieldData = cast([*] u8, data) + field.value.offset
                     var enumStorage: [#sizeof(string)] u8
-                    var savedEnum:   const [*] u8?
+                    var savedEnum:   maybe [*] const u8
                     if (.flags & .IgnoreStructFieldError) and
                        fieldType and
                        (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and
@@ -599,11 +599,11 @@ impl Decoder
                     if itf and
                        (try itf.readElement(field.value, fieldData, idecoder))
                     {
-                        catch validateDecodedEnumOrBooleans(fieldType, fieldData)
+                        catch validateDecodedEnumOrBooleans(fieldType, fieldData) as e
                         {
                             if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
                             {
-                                fail Swag.err
+                                fail e
                             }
 
                             #static if T == Read.TagBin
@@ -628,11 +628,11 @@ impl Decoder
                         {
                             readField = try .serializer.beginElement(field.value)
                         }
-                    }
+                    } as e
                     {
                         if not (.flags & .IgnoreStructFieldError)
                         {
-                            fail Swag.err
+                            fail e
                         }
 
                         #static if T == Read.TagBin
@@ -658,11 +658,11 @@ impl Decoder
                         }
 
                         try .endStructField(field.value)
-                    }
+                    } as e
                     {
                         if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
                         {
-                            fail Swag.err
+                            fail e
                         }
 
                         #static if T == Read.TagBin
@@ -689,10 +689,10 @@ impl Decoder
         // Static array
         if Reflection.isStaticArray(type)
         {
-            let typeArr  = assume cast(const *TypeInfoArray, type)
+            let typeArr  = assume cast(*const TypeInfoArray, type)
             let elemType = typeArr.pointedType
             var count    = typeArr.count
-            let treated  = try .serializer.beginSequence(elemType, data, &count)
+            let treated  = try .serializer.beginSequence(elemType, data, ref count)
             defer #nofail try .serializer.endSequence()
             defer #fail catch .serializer.endSequence()
             if treated
@@ -704,7 +704,7 @@ impl Decoder
             var bufArr = cast([*] u8, data)
             #static if T == Read.TagBin2
             {
-                while .serializer.toNextSequenceElement(&count)
+                while .serializer.toNextSequenceElement(ref count)
                 {
                     try .readTypedContent(bufArr, elemType)
                     bufArr += elemType.sizeof
@@ -725,7 +725,7 @@ impl Decoder
     }
 
     // Starts reading `input`, which stays borrowed until [[Core.Serialization.Decoder.end]].
-    mtd start(input: const [..] u8) fail
+    mtd start(input: [..] const u8) fail
     {
         try .serializer.startRead(input)
         try .serializer.beginRoot()
@@ -735,7 +735,7 @@ impl Decoder
     //
     // TagBin validates its document schema against [[Core.Serialization.Schema]] on
     // `rootType`. Textual decoders ignore the additional type information.
-    mtd start(input: const [..] u8, rootType: typeinfo) fail
+    mtd start(input: [..] const u8, rootType: typeinfo) fail
     {
         #static if T == Read.TagBin2
         {
@@ -777,7 +777,7 @@ impl Decoder
     // Reads a whole document whose root is a `TR` struct and returns it in a new allocation.
     //
     // Success returns a non-null pointer. The caller owns it and releases it with [[Core.Memory.delete]].
-    mtd(TR) readAll(input: const [..] u8)->*TR fail
+    mtd readAll!{TR}(input: [..] const u8)->*TR fail
     {
         Swag.assert(Reflection.isStruct(TR))
 
@@ -789,7 +789,7 @@ impl Decoder
             .trackReadAllAllocations = false
             if not decoded
             {
-                for &allocation in .readAllAllocations
+                for ref allocation in .readAllAllocations
                 {
                     Memory.delete(allocation.ptr, allocation.type)
                 }
@@ -802,7 +802,7 @@ impl Decoder
         {
             // A plain record reads through its flat plan, with the same validation.
             // Tuples stay unsupported here, as on the general path.
-            let fastPlan = try Serialization.TagBin2.fastPlanFor(assume cast(const *TypeInfoStruct, #typeof(TR)))
+            let fastPlan = try Serialization.TagBin2.fastPlanFor(assume cast(*const TypeInfoStruct, #typeof(TR)))
             if fastPlan and not fastPlan.usesValueNodes
             {
                 let record = Memory.new!{TR}()
@@ -830,7 +830,7 @@ impl Decoder
 
 impl IDecoder for Decoder
 {
-    mtd impl start(input: const [..] u8) fail
+    mtd impl start(input: [..] const u8) fail
     {
         try .serializer.startRead(input)
         try .serializer.beginRoot()
@@ -876,7 +876,7 @@ impl IDecoder for Decoder
         try .readTypedContent(data, dataType)
     }
 
-    mtd impl readBufferU8(count: u64)->*u8? fail
+    mtd impl readBufferU8(count: u64)->maybe *u8 fail
     {
         if not count
         {
@@ -897,7 +897,7 @@ impl IDecoder for Decoder
         }
 
         var cpt     = count
-        let treated = try .serializer.beginSequence(u8, safeData, &cpt)
+        let treated = try .serializer.beginSequence(u8, safeData, ref cpt)
         defer #nofail try .serializer.endSequence()
 
         if not treated
@@ -906,7 +906,7 @@ impl IDecoder for Decoder
             for Math.min(cpt, count)
             {
                 try .serializer.beginValue()
-                ptr[] = try .serializer.readNative!{u8}()
+                deref ptr = try .serializer.readNative!{u8}()
                 try .serializer.endValue()
                 ptr += 1
             }

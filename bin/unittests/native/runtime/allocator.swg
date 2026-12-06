@@ -8,14 +8,14 @@ func makeAllocator(alloc: *Allocator, electricMode: bool = false, detectLeaks: b
 {
     alloc.setup()
     alloc.configure(electricMode, detectLeaks, captureStack, trackAllocations, fillMemory)
-    return Swag.makeInterface(alloc, #typeof(alloc[]), IAllocator)
+    return Swag.makeInterface(alloc, #typeof(deref alloc), IAllocator)
 }
 
 func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAllocator
 {
     let itf = makeAllocator(alloc, fillMemory: false)
     scratch.setCapacity(AllocatorScratchBufSize, itf)
-    return Swag.makeInterface(scratch, #typeof(scratch[]), IAllocator)
+    return Swag.makeInterface(scratch, #typeof(deref scratch), IAllocator)
 }
 
 #static if #os == Swag.TargetOs.Windows
@@ -32,7 +32,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
         #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
         {
-            func CreateThread(lpThreadAttributes: *void?, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
+            func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
             func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
             func CloseHandle(handle: HANDLE)
         }
@@ -59,17 +59,17 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
     struct AllocatorExchangeWorker
     {
-        exchange: *AllocatorExchange?
+        exchange: maybe *AllocatorExchange
         seed:     u64
     }
 
     #[Swag.Safety(.Overflow, false)]
     func exchangeNext(state: *u64)->u64
     {
-        state[] ^= state[] << 13
-        state[] ^= state[] >> 7
-        state[] ^= state[] << 17
-        return state[]
+        deref state ^= deref state << 13
+        deref state ^= deref state >> 7
+        deref state ^= deref state << 17
+        return deref state
     }
 
     #[Swag.Safety(.Overflow, false)]
@@ -95,45 +95,45 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         var state    = worker.seed
         for 20000
         {
-            let slot = exchangeNext(&state) % ExchangeSlots
-            let old  = Swag.atomicExchange(&exchange.slots[slot], 0)
+            let slot = exchangeNext(ref state) % ExchangeSlots
+            let old  = Swag.atomicExchange(ref exchange.slots[slot], 0)
             if old
             {
                 let bytes = cast([*] u8, old)
-                let size  = cast(const *u64, old)[]
+                let size  = deref cast(*const u64, old)
                 if bytes[size - 1] != exchangeStamp(old, size) or (size > 16 and bytes[size / 2] != exchangeStamp(old, size))
                 {
-                    discard Swag.atomicAdd(&exchange.errors, 1)
+                    discard Swag.atomicAdd(ref exchange.errors, 1)
                 }
 
                 var req: AllocatorRequest
                 req.address = cast(*void, old)
                 req.size    = size
-                if exchangeNext(&state) % 8 == 0
+                if exchangeNext(ref state) % 8 == 0
                 {
                     req.oldSize = size
-                    req.size    = exchangeSize(&state)
-                    exchange.allocator.realloc(&req)
-                    if cast(const *u64, unwrap req.address)[] != size
+                    req.size    = exchangeSize(ref state)
+                    exchange.allocator.realloc(ref req)
+                    if deref cast(*const u64, unwrap req.address) != size
                     {
-                        discard Swag.atomicAdd(&exchange.errors, 1)
+                        discard Swag.atomicAdd(ref exchange.errors, 1)
                     }
                 }
 
-                exchange.allocator.free(&req)
+                exchange.allocator.free(ref req)
             }
 
             var req: AllocatorRequest
-            req.size      = exchangeSize(&state)
-            req.alignment = exchangeNext(&state) % 16 == 0 ? 64_u32 : 0_u32
-            exchange.allocator.alloc(&req)
+            req.size      = exchangeSize(ref state)
+            req.alignment = exchangeNext(ref state) % 16 == 0 ? 64_u32 : 0_u32
+            exchange.allocator.alloc(ref req)
             let address = cast(u64, req.address)
             if req.alignment and (address & 63) != 0
             {
-                discard Swag.atomicAdd(&exchange.errors, 1)
+                discard Swag.atomicAdd(ref exchange.errors, 1)
             }
 
-            cast(*u64, address)[] = req.size
+            deref cast(*u64, address) = req.size
             let bytes = cast([*] u8, address)
             bytes[req.size - 1] = exchangeStamp(address, req.size)
             if req.size > 16
@@ -141,12 +141,12 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
                 bytes[req.size / 2] = exchangeStamp(address, req.size)
             }
 
-            let previous = Swag.atomicExchange(&exchange.slots[slot], address)
+            let previous = Swag.atomicExchange(ref exchange.slots[slot], address)
             if previous
             {
                 var free: AllocatorRequest
                 free.address = cast(*void, previous)
-                exchange.allocator.free(&free)
+                exchange.allocator.free(ref free)
             }
         }
 
@@ -162,7 +162,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         var req: AllocatorRequest
         req.address = payload.address
         req.size    = 64
-        payload.allocator.free(&req)
+        payload.allocator.free(ref req)
 
         Swag.atomicAdd(payload.done, 1)
         return 0
@@ -179,7 +179,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     }
 
     let allocator  = Swag.getContext().allocator
-    let runtimeItf = cast(const *Swag.Interface, &allocator)
+    let runtimeItf = cast(*const Swag.Interface, ref allocator)
     Swag.require(runtimeItf.obj == defaultAllocator())
 }
 
@@ -197,7 +197,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     var req: AllocatorRequest
     req.size = 80
     let allocItf = unwrap Swag.getContext().allocator
-    allocItf.alloc(&req)
+    allocItf.alloc(ref req)
     Swag.require(req.address != null)
     Swag.require(alloc.stats().countAlloc == beforeCount + 1)
     Swag.require(alloc.stats().sizeAlloc == beforeSize + 80)
@@ -210,7 +210,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
     req.oldSize = 80
     req.size    = 4096
-    allocItf.realloc(&req)
+    allocItf.realloc(ref req)
     Swag.require(req.address != null)
     Swag.require(alloc.stats().countAlloc == beforeCount + 1)
     Swag.require(alloc.stats().sizeAlloc == beforeSize + 4096)
@@ -222,7 +222,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     }
 
     req.size = 4096
-    allocItf.free(&req)
+    allocItf.free(ref req)
     Swag.require(req.address == null)
     Swag.require(alloc.stats().countAlloc == beforeCount)
     Swag.require(alloc.stats().sizeAlloc == beforeSize)
@@ -248,7 +248,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
             reqs[i].alignment = 64
         }
         let allocItf = unwrap Swag.getContext().allocator
-        allocItf.alloc(&reqs[i])
+        allocItf.alloc(ref reqs[i])
         Swag.require(reqs[i].address != null)
 
         let ptr = cast([*] u8, unwrap reqs[i].address)
@@ -263,11 +263,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     var assertReq: AllocatorRequest
     assertReq.address = reqs[5].address
     let allocItf = unwrap Swag.getContext().allocator
-    allocItf.assertAllocated(&assertReq)
+    allocItf.assertAllocated(ref assertReq)
 
     for i in 6
     {
-        allocItf.free(&reqs[i])
+        allocItf.free(ref reqs[i])
         Swag.require(reqs[i].address == null)
     }
 
@@ -275,7 +275,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     {
         reqs[i].oldSize = reqs[i].size
         reqs[i].size    += 1024
-        allocItf.realloc(&reqs[i])
+        allocItf.realloc(ref reqs[i])
         Swag.require(reqs[i].address != null)
 
         let ptr = cast([*] u8, unwrap reqs[i].address)
@@ -287,7 +287,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
     for i in 6 until 12
     {
-        allocItf.free(&reqs[i])
+        allocItf.free(ref reqs[i])
         Swag.require(reqs[i].address == null)
     }
 
@@ -299,15 +299,15 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 {
     var alloc:   Allocator
     var scratch: ScratchAllocator
-    let itf = makeAllocatorScratch(&scratch, &alloc)
+    let itf = makeAllocatorScratch(ref scratch, ref alloc)
 
-    let backing = cast(const *Swag.Interface, &scratch.allocator)
-    Swag.require(backing.obj == &alloc)
+    let backing = cast(*const Swag.Interface, ref scratch.allocator)
+    Swag.require(backing.obj == ref alloc)
     Swag.require(alloc.stats().countAlloc == 0)
 
     var req: AllocatorRequest
     req.size = 64
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
     Swag.require(alloc.stats().countAlloc == 1)
 
@@ -323,26 +323,26 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     {
         var alloc:   Allocator
         var scratch: ScratchAllocator
-        let backing = makeAllocator(&alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
+        let backing = makeAllocator(ref alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
         scratch.setCapacity(AllocatorScratchBufSize, backing)
-        let itf = Swag.makeInterface(&scratch, #typeof(scratch), IAllocator)
+        let itf = Swag.makeInterface(ref scratch, #typeof(scratch), IAllocator)
 
         Swag.require(alloc.stats().countAlloc == 0)
 
         var inBuffer: AllocatorRequest
         inBuffer.size = AllocatorScratchBufSize - 64
-        itf.alloc(&inBuffer)
+        itf.alloc(ref inBuffer)
         Swag.require(inBuffer.address != null)
         Swag.require(alloc.stats().countAlloc == 1)
 
         var leaked: AllocatorRequest
         leaked.size = 256
-        itf.alloc(&leaked)
+        itf.alloc(ref leaked)
         Swag.require(leaked.address != null)
         Swag.require(scratch.totalLeak >= 256)
         Swag.require(alloc.stats().countAlloc == 2)
 
-        itf.free(&leaked)
+        itf.free(ref leaked)
         Swag.require(leaked.address == null)
         Swag.require(scratch.totalLeak == 0)
         Swag.require(alloc.stats().countAlloc == 1)
@@ -356,11 +356,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 64
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
     Swag.require(alloc.stats().countAlloc == 1)
     Swag.require(alloc.stats().sizeAlloc == 64)
@@ -375,7 +375,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     }
 
     req.size = 64
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     Swag.require(alloc.stats().countAlloc == 0)
     Swag.require(alloc.stats().countFree == 1)
@@ -387,20 +387,20 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 0
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address == null)
 
     req.address = null
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
 
     req.address = null
     req.size    = 0
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address == null)
 
     alloc.releaseAll()
@@ -409,23 +409,23 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req1: AllocatorRequest
     req1.size = 48
-    itf.alloc(&req1)
+    itf.alloc(ref req1)
     let first = req1.address
 
     req1.size = 48
-    itf.free(&req1)
+    itf.free(ref req1)
 
     var req2: AllocatorRequest
     req2.size = 48
-    itf.alloc(&req2)
+    itf.alloc(ref req2)
     Swag.require(req2.address == first)
 
     req2.size = 48
-    itf.free(&req2)
+    itf.free(ref req2)
     alloc.releaseAll()
 }
 
@@ -434,23 +434,23 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, electricMode: true)
+        let itf = makeAllocator(ref alloc, electricMode: true)
 
         var req1: AllocatorRequest
         req1.size = 48
-        itf.alloc(&req1)
+        itf.alloc(ref req1)
         let first = req1.address
 
         req1.size = 48
-        itf.free(&req1)
+        itf.free(ref req1)
 
         var req2: AllocatorRequest
         req2.size = 48
-        itf.alloc(&req2)
+        itf.alloc(ref req2)
         Swag.require(req2.address != first)
 
         req2.size = 48
-        itf.free(&req2)
+        itf.free(ref req2)
         alloc.releaseAll()
     }
 }
@@ -458,11 +458,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 33
-    itf.alloc(&req)
+    itf.alloc(ref req)
     let original = req.address
 
     let ptr = cast([*] u8, unwrap req.address)
@@ -473,7 +473,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
     req.oldSize = 33
     req.size    = 48
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address == original)
 
     let samePtr = cast([*] u8, unwrap req.address)
@@ -490,18 +490,18 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     }
 
     req.size = 48
-    itf.free(&req)
+    itf.free(ref req)
     alloc.releaseAll()
 }
 
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 96
-    itf.alloc(&req)
+    itf.alloc(ref req)
     let original = req.address
     Swag.require(original != null)
 
@@ -513,7 +513,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
     req.oldSize = 96
     req.size    = 24
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address == original)
 
     let shrunk = cast([*] u8, unwrap req.address)
@@ -524,7 +524,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
     req.oldSize = 24
     req.size    = 0
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address == null)
 
     alloc.releaseAll()
@@ -533,11 +533,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 24
-    itf.alloc(&req)
+    itf.alloc(ref req)
 
     let ptr = cast([*] u8, unwrap req.address)
     for i in 24
@@ -547,7 +547,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
     req.oldSize = 24
     req.size    = 2048
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address != null)
 
     let grown = cast([*] u8, req.address)
@@ -557,22 +557,22 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     }
 
     req.size = 2048
-    itf.free(&req)
+    itf.free(ref req)
     alloc.releaseAll()
 }
 
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc, fillMemory: false)
+    let itf = makeAllocator(ref alloc, fillMemory: false)
 
     var req: AllocatorRequest
     req.size = AllocatorMaxClassSize + 1024
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
     Swag.require(alloc.stats().countAlloc == 1)
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     Swag.require(alloc.stats().countAlloc == 0)
     Swag.require(alloc.stats().countFree == 0)
@@ -584,17 +584,17 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size      = 257
     req.alignment = 128
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
     Swag.require(cast(u64, req.address) % 128 == 0)
 
     req.size = 257
-    itf.free(&req)
+    itf.free(ref req)
     alloc.releaseAll()
 }
 
@@ -603,11 +603,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, captureStack: true)
+        let itf = makeAllocator(ref alloc, captureStack: true)
         Swag.require(alloc.captureAllocStack)
 
         var req: AllocatorRequest
-        itf.freeAll(&req)
+        itf.freeAll(ref req)
         Swag.require(req.address == null)
 
         alloc.releaseAll()
@@ -619,11 +619,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, captureStack: true)
+        let itf = makeAllocator(ref alloc, captureStack: true)
 
         var req: AllocatorRequest
         req.size = 0
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address == null)
 
         alloc.releaseAll()
@@ -635,14 +635,14 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, captureStack: true)
+        let itf = makeAllocator(ref alloc, captureStack: true)
 
         var req: AllocatorRequest
         req.size = 1
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
 
-        itf.free(&req)
+        itf.free(ref req)
         Swag.require(req.address == null)
 
         alloc.releaseAll()
@@ -654,11 +654,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, captureStack: true)
+        let itf = makeAllocator(ref alloc, captureStack: true)
 
         var req: AllocatorRequest
         req.size = 112
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
 
         let header   = cast(*AllocatorHeader, (cast([*] u8, req.address) - #sizeof(AllocatorHeader)))
@@ -673,7 +673,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
             }
         }
 
-        itf.free(&req)
+        itf.free(ref req)
         alloc.releaseAll()
     }
 }
@@ -683,11 +683,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, trackAllocations: true, fillMemory: true)
+        let itf = makeAllocator(ref alloc, trackAllocations: true, fillMemory: true)
 
         var req: AllocatorRequest
         req.size = 128
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
 
         let header   = cast(*AllocatorHeader, (cast([*] u8, req.address) - #sizeof(AllocatorHeader)))
@@ -697,9 +697,9 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
         var assertReq: AllocatorRequest
         assertReq.address = req.address
-        itf.assertAllocated(&assertReq)
+        itf.assertAllocated(ref assertReq)
 
-        itf.free(&req)
+        itf.free(ref req)
         Swag.require(req.address == null)
         Swag.require(alloc.firstQuarantine == header)
 
@@ -718,11 +718,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, captureStack: true, trackAllocations: true)
+        let itf = makeAllocator(ref alloc, captureStack: true, trackAllocations: true)
 
         var req: AllocatorRequest
         req.size = 128
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
         Swag.require(alloc.firstAlloc != null)
 
@@ -731,7 +731,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         Swag.require(header == alloc.firstAlloc)
         Swag.require(tracking.stackCount <= tracking.stack.count)
 
-        itf.free(&req)
+        itf.free(ref req)
         Swag.require(req.address == null)
         Swag.require(alloc.firstQuarantine == header)
 
@@ -744,11 +744,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, captureStack: true, fillMemory: true)
+        let itf = makeAllocator(ref alloc, captureStack: true, fillMemory: true)
 
         var req: AllocatorRequest
         req.size = 128
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
 
         let ptr = cast([*] u8, req.address)
@@ -761,7 +761,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         let tracking = unwrap header.tracking
         Swag.require(tracking.stackCount <= tracking.stack.count)
 
-        itf.free(&req)
+        itf.free(ref req)
         alloc.releaseAll()
     }
 }
@@ -771,12 +771,12 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, detectLeaks: true, captureStack: true, trackAllocations: true)
+        let itf = makeAllocator(ref alloc, detectLeaks: true, captureStack: true, trackAllocations: true)
 
         var req: AllocatorRequest
         req.size = 128
         req.hint = "debug-track-stack-no-fill"
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
         Swag.require(alloc.firstAlloc != null)
 
@@ -787,9 +787,9 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
         var assertReq: AllocatorRequest
         assertReq.address = req.address
-        itf.assertAllocated(&assertReq)
+        itf.assertAllocated(ref assertReq)
 
-        itf.free(&req)
+        itf.free(ref req)
         Swag.require(req.address == null)
         alloc.releaseAll()
     }
@@ -800,12 +800,12 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
+        let itf = makeAllocator(ref alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
 
         var req: AllocatorRequest
         req.size = 128
         req.hint = "tracked-fill-regression"
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
         Swag.require(alloc.stats().countAlloc == 1)
         Swag.require(alloc.firstAlloc != null)
@@ -826,9 +826,9 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
         var assertReq: AllocatorRequest
         assertReq.address = req.address
-        itf.assertAllocated(&assertReq)
+        itf.assertAllocated(ref assertReq)
 
-        itf.free(&req)
+        itf.free(ref req)
         Swag.require(req.address == null)
         Swag.require(alloc.stats().countAlloc == 0)
         Swag.require(alloc.firstAlloc == null)
@@ -854,7 +854,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
+        let itf = makeAllocator(ref alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
 
         var reqs: [10] AllocatorRequest
         for i in 10
@@ -865,7 +865,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
             {
                 reqs[i].alignment = 32
             }
-            itf.alloc(&reqs[i])
+            itf.alloc(ref reqs[i])
             Swag.require(reqs[i].address != null)
         }
 
@@ -874,7 +874,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
         for i in 5
         {
-            itf.free(&reqs[i])
+            itf.free(ref reqs[i])
             Swag.require(reqs[i].address == null)
         }
 
@@ -883,7 +883,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         alloc.checkAllMemory()
 
         var freeAll: AllocatorRequest
-        itf.freeAll(&freeAll)
+        itf.freeAll(ref freeAll)
         Swag.require(alloc.stats().countAlloc == 0)
         Swag.require(alloc.stats().countFree == 0)
         Swag.require(alloc.stats().sizeAlloc == 0)
@@ -896,20 +896,20 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, trackAllocations: true)
+        let itf = makeAllocator(ref alloc, trackAllocations: true)
 
         var reqs: [4] AllocatorRequest
         for i in 4
         {
             reqs[i].size = (i + 1) * 96
-            itf.alloc(&reqs[i])
+            itf.alloc(ref reqs[i])
             Swag.require(reqs[i].address != null)
         }
 
         Swag.require(alloc.stats().countAlloc == 4)
 
         var req: AllocatorRequest
-        itf.freeAll(&req)
+        itf.freeAll(ref req)
         Swag.require(alloc.stats().countAlloc == 0)
         Swag.require(alloc.stats().countFree == 0)
         Swag.require(alloc.stats().sizeAlloc == 0)
@@ -919,16 +919,16 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var reqs: [32] AllocatorRequest
     for i in 32
     {
         reqs[i].size = 32 + cast(u64, (i % 8)) * 16
-        itf.alloc(&reqs[i])
+        itf.alloc(ref reqs[i])
         Swag.require(reqs[i].address != null)
 
-        itf.free(&reqs[i])
+        itf.free(ref reqs[i])
         Swag.require(reqs[i].address == null)
     }
 
@@ -937,29 +937,29 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     Swag.require(alloc.stats().sizeCached > 0)
 
     var freeAll: AllocatorRequest
-    itf.freeAll(&freeAll)
+    itf.freeAll(ref freeAll)
     Swag.require(alloc.stats().countFree == 0)
     Swag.require(alloc.stats().sizeCached == 0)
 
     var req: AllocatorRequest
     req.size = 64
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
-    itf.free(&req)
+    itf.free(ref req)
     alloc.releaseAll()
 }
 
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 64
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(alloc.stats().countFree == 1)
 
     releaseAllocatorThreadCache()
@@ -976,22 +976,22 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         // Note: leak detection is intentionally left off here. This case verifies that
         // 'release()' frees an allocation that is still outstanding; enabling detectLeaks
         // would make release() dump a leak report to the test log for no added coverage.
-        let itf = makeAllocator(&alloc, trackAllocations: true, fillMemory: true)
+        let itf = makeAllocator(ref alloc, trackAllocations: true, fillMemory: true)
 
         var req: AllocatorRequest
         req.size = 77
-        itf.alloc(&req)
+        itf.alloc(ref req)
         Swag.require(req.address != null)
 
         alloc.release()
         Swag.require(not alloc.installed())
 
-        let itf2 = makeAllocator(&alloc, fillMemory: true)
+        let itf2 = makeAllocator(ref alloc, fillMemory: true)
         req.size = 33
-        itf2.alloc(&req)
+        itf2.alloc(ref req)
         Swag.require(req.address != null)
 
-        itf2.free(&req)
+        itf2.free(ref req)
         alloc.releaseAll()
     }
 }
@@ -1001,11 +1001,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc)
+        let itf = makeAllocator(ref alloc)
 
         var req: AllocatorRequest
         req.size = 64
-        itf.alloc(&req)
+        itf.alloc(ref req)
         let first = req.address
         Swag.require(first != null)
 
@@ -1013,14 +1013,14 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         var payload: AllocatorRemoteFreePayload
         payload.allocator = itf
         payload.address   = first
-        payload.done      = &done
+        payload.done      = ref done
 
         var threadId: AllocatorThreadTest.DWORD
-        let handle = AllocatorThreadTest.CreateThread(null, 0, &allocatorRemoteFreeThread, &payload, 0, &threadId)
+        let handle = AllocatorThreadTest.CreateThread(null, 0, ref allocatorRemoteFreeThread, ref payload, 0, ref threadId)
         Swag.require(handle != null)
         discard AllocatorThreadTest.WaitForSingleObject(handle, AllocatorThreadTest.INFINITE)
         AllocatorThreadTest.CloseHandle(handle)
-        Swag.require(Swag.atomicCompareExchange(&done, 0, 0) == 1)
+        Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
 
         // A remote free parks the block on the page's atomic list; the owner picks it up the next
         // time the page runs dry, or when the caller asks for idle memory back.
@@ -1033,10 +1033,10 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
 
         var req2: AllocatorRequest
         req2.size = 64
-        itf.alloc(&req2)
+        itf.alloc(ref req2)
         Swag.require(req2.address == first)
 
-        itf.free(&req2)
+        itf.free(ref req2)
         alloc.releaseAll()
     }
 
@@ -1045,11 +1045,11 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         #test
         {
             var alloc: Allocator
-            let itf = makeAllocator(&alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
+            let itf = makeAllocator(ref alloc, detectLeaks: true, captureStack: true, trackAllocations: true, fillMemory: true)
 
             var req: AllocatorRequest
             req.size = 72
-            itf.alloc(&req)
+            itf.alloc(ref req)
             let first = req.address
             Swag.require(first != null)
 
@@ -1057,19 +1057,19 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
             var payload: AllocatorRemoteFreePayload
             payload.allocator = itf
             payload.address   = first
-            payload.done      = &done
+            payload.done      = ref done
 
             var threadId: AllocatorThreadTest.DWORD
-            let handle = AllocatorThreadTest.CreateThread(null, 0, &allocatorRemoteFreeThread, &payload, 0, &threadId)
+            let handle = AllocatorThreadTest.CreateThread(null, 0, ref allocatorRemoteFreeThread, ref payload, 0, ref threadId)
             Swag.require(handle != null)
             discard AllocatorThreadTest.WaitForSingleObject(handle, AllocatorThreadTest.INFINITE)
             AllocatorThreadTest.CloseHandle(handle)
-            Swag.require(Swag.atomicCompareExchange(&done, 0, 0) == 1)
+            Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
             Swag.require(alloc.stats().countAlloc == 0)
             Swag.require(alloc.stats().countFree == 1)
 
             var freeAll: AllocatorRequest
-            itf.freeAll(&freeAll)
+            itf.freeAll(ref freeAll)
             Swag.require(alloc.stats().countFree == 0)
         }
     }
@@ -1079,7 +1079,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, fillMemory: false)
+        let itf = makeAllocator(ref alloc, fillMemory: false)
 
         const Count = 4096
         var addresses: [Count] u64
@@ -1087,7 +1087,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         {
             var req: AllocatorRequest
             req.size = 64
-            itf.alloc(&req)
+            itf.alloc(ref req)
             addresses[i] = cast(u64, req.address)
         }
 
@@ -1098,14 +1098,14 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         var payload: AllocatorRemoteFreePayload
         payload.allocator = itf
         payload.address   = cast(*void, addresses[0])
-        payload.done      = &done
+        payload.done      = ref done
 
         var threadId: AllocatorThreadTest.DWORD
-        let handle = AllocatorThreadTest.CreateThread(null, 0, &allocatorRemoteFreeThread, &payload, 0, &threadId)
+        let handle = AllocatorThreadTest.CreateThread(null, 0, ref allocatorRemoteFreeThread, ref payload, 0, ref threadId)
         Swag.require(handle != null)
         discard AllocatorThreadTest.WaitForSingleObject(handle, AllocatorThreadTest.INFINITE)
         AllocatorThreadTest.CloseHandle(handle)
-        Swag.require(Swag.atomicCompareExchange(&done, 0, 0) == 1)
+        Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
         Swag.require(first.revisitQueued == 1)
 
         var reused = false
@@ -1113,7 +1113,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         {
             var req: AllocatorRequest
             req.size = 64
-            itf.alloc(&req)
+            itf.alloc(ref req)
             if cast(u64, req.address) == addresses[0]
             {
                 reused = true
@@ -1126,7 +1126,7 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
         Swag.require(first.revisitQueued == 0)
 
         var freeAll: AllocatorRequest
-        itf.freeAll(&freeAll)
+        itf.freeAll(ref freeAll)
     }
 
     // Waves of threads trading blocks of every path (small, medium, large, aligned, reallocated)
@@ -1135,18 +1135,18 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     #test
     {
         var alloc: Allocator
-        var exchange = AllocatorExchange{allocator: makeAllocator(&alloc, fillMemory: false)}
+        var exchange = AllocatorExchange{allocator: makeAllocator(ref alloc, fillMemory: false)}
 
         for wave in 3
         {
             var workers: [4] AllocatorExchangeWorker
-            var handles: [4] (*void?)
+            var handles: [4] maybe *void
             for i in 4
             {
-                workers[i].exchange = &exchange
+                workers[i].exchange = ref exchange
                 workers[i].seed     = 0x9E37_79B9_u64 * (wave * 4 + i + 1)
                 var threadId: AllocatorThreadTest.DWORD
-                handles[i] = AllocatorThreadTest.CreateThread(null, 0, &allocatorExchangeThread, &workers[i], 0, &threadId)
+                handles[i] = AllocatorThreadTest.CreateThread(null, 0, ref allocatorExchangeThread, ref workers[i], 0, ref threadId)
             }
 
             for i in 4
@@ -1163,12 +1163,12 @@ func makeAllocatorScratch(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
             {
                 var req: AllocatorRequest
                 req.address = cast(*void, exchange.slots[slot])
-                exchange.allocator.free(&req)
+                exchange.allocator.free(ref req)
             }
         }
 
         Swag.require(alloc.stats().countAlloc == 0)
         var freeAll: AllocatorRequest
-        exchange.allocator.freeAll(&freeAll)
+        exchange.allocator.freeAll(ref freeAll)
     }
 }

@@ -89,7 +89,7 @@ func aesCcmHexBytes(text: string)->Array!{u8}
     largeTag[0] ^= 1
     Memory.set(plaintext.buffer, 0xA5_u8, plaintext.count)
     var error: Swag.Error
-    discard catch Crypto.aesCcmDecrypt(key, nonce, "", ciphertext, largeTag, plaintext) as error
+    discard catch Crypto.aesCcmDecrypt(key, nonce, "", ciphertext, largeTag, plaintext) into error
     Swag.require(error.value() is Errors.BadParameterError)
     for byte in plaintext
     {
@@ -97,7 +97,7 @@ func aesCcmHexBytes(text: string)->Array!{u8}
     }
 
     var invalidNonce: [6] u8
-    discard catch Crypto.aesCcmEncrypt(key, invalidNonce, "", plaintext, ciphertext, largeTag) as error
+    discard catch Crypto.aesCcmEncrypt(key, invalidNonce, "", plaintext, ciphertext, largeTag) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     var longNonce: [13] u8
@@ -105,7 +105,7 @@ func aesCcmHexBytes(text: string)->Array!{u8}
     oversized.resize(65536)
     var oversizedCiphertext: Array!{u8}
     oversizedCiphertext.resize(oversized.count)
-    discard catch Crypto.aesCcmEncrypt(key, longNonce, "", oversized.toSlice(), oversizedCiphertext.toSlice(), largeTag) as error
+    discard catch Crypto.aesCcmEncrypt(key, longNonce, "", oversized.toSlice(), oversizedCiphertext.toSlice(), largeTag) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 
@@ -138,7 +138,7 @@ func aesCcmHexBytes(text: string)->Array!{u8}
 
     tag[0] ^= 1
     var error: Swag.Error
-    discard catch Crypto.aesCcmDecrypt(Key, nonce.toSlice(), Aad, data, tag, data) as error
+    discard catch Crypto.aesCcmDecrypt(Key, nonce.toSlice(), Aad, data, tag, data) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(Crypto.constantTimeEqual(data, expected.toSlice()))
     tag[0] ^= 1

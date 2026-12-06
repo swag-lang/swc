@@ -95,11 +95,11 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
         holder.things.add(t)
     }
 
-    defer releaseTagBinArrayHolder(&holder)
+    defer releaseTagBinArrayHolder(ref holder)
 
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, holder)
+    expect encoder.writeAll(ref buffer, holder)
     buffer.makeLinear()
     Swag.require(buffer.toString().contains("core.test.tagbin-array-thing"))
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
@@ -120,12 +120,12 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
     defer Memory.delete(thing)
 
     Reflection.registerType(#typeof(TagBinUnkeyedThing))
-    var holder = TagBinUnkeyedHolder{thing: cast(ITagBinArrayThing, thing[])}
+    var holder = TagBinUnkeyedHolder{thing: cast(ITagBinArrayThing, deref thing)}
 
     var buffer:     ConcatBuffer
     var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
     var errOutcome: Swag.Error
-    catch encoder.writeAll(&buffer, holder) as errOutcome
+    catch encoder.writeAll(ref buffer, holder) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "Serialization.TypeKey"))
@@ -139,12 +139,12 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
 
     Reflection.registerType(#typeof(TagBinDuplicateThingA))
     Reflection.registerType(#typeof(TagBinDuplicateThingB))
-    var holder = TagBinDuplicateHolder{thing: cast(ITagBinArrayThing, thing[])}
+    var holder = TagBinDuplicateHolder{thing: cast(ITagBinArrayThing, deref thing)}
 
     var buffer:     ConcatBuffer
     var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
     var errOutcome: Swag.Error
-    catch encoder.writeAll(&buffer, holder) as errOutcome
+    catch encoder.writeAll(ref buffer, holder) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "does not resolve to one registered type"))

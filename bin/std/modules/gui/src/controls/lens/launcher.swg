@@ -8,7 +8,7 @@ struct Launcher
 {
     public using captionButton: Gui.CaptionButton     // Embedded caption-button behavior and presentation.
     command:  String
-    menuLens: *View?
+    menuLens: maybe *View
 }
 
 impl IWnd for Launcher
@@ -40,7 +40,7 @@ impl Launcher
     #[Swag.Discardable]
     func createMenu(owner: *Wnd, menuLens: *View)->*Launcher => Launcher.createImpl(owner, "", menuLens)
 
-    private func createImpl(owner: *Wnd, command: WndId, menuLens: *View?)->*Launcher
+    private func createImpl(owner: *Wnd, command: WndId, menuLens: maybe *View)->*Launcher
     {
         let surface     = unwrap owner.surface
         let parent      = assume cast(*SurfaceWnd, surface.wnd)
@@ -56,7 +56,7 @@ impl Launcher
             {
                 if result.menuLens
                 {
-                    result.menuLens.openCommandMenu(&result.captionButton.button)
+                    result.menuLens.openCommandMenu(ref result.captionButton.button)
                 }
                 else
                 {

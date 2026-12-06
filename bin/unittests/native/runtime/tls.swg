@@ -32,7 +32,7 @@ tls var g_Point: TlsPoint
 
         #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
         {
-            func CreateThread(lpThreadAttributes: *void?, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
+            func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
             func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
             func CloseHandle(handle: HANDLE)
         }
@@ -69,7 +69,7 @@ tls var g_Point: TlsPoint
     func runWorker(result: *TlsResult)
     {
         var tid: Th.DWORD
-        let handle = Th.CreateThread(null, 0, &tlsWorker, result, 0, &tid)
+        let handle = Th.CreateThread(null, 0, ref tlsWorker, result, 0, ref tid)
         Swag.assert(handle != null)
         discard Th.WaitForSingleObject(handle, Th.INFINITE)
         Th.CloseHandle(handle)
@@ -89,7 +89,7 @@ tls var g_Point: TlsPoint
         g_Point.x = 55
 
         var first: TlsResult
-        runWorker(&first)
+        runWorker(ref first)
 
         Swag.require(first.seenCounter == 0)
         Swag.require(first.seenZero == 0)
@@ -106,7 +106,7 @@ tls var g_Point: TlsPoint
         // A second thread starts from the initializer as well, not from the first worker's values,
         // which is what a per-thread copy released at thread exit must give.
         var second: TlsResult
-        runWorker(&second)
+        runWorker(ref second)
         Swag.require(second.seenCounter == 0)
         Swag.require(second.seenPointX == 11)
     }
@@ -118,10 +118,10 @@ tls var g_Point: TlsPoint
 {
     g_Counter = 0x1234
 
-    let pointer = &g_Counter
-    Swag.require(pointer[] == 0x1234)
+    let pointer = ref g_Counter
+    Swag.require(deref pointer == 0x1234)
 
-    pointer[] = 0x5678
+    deref pointer = 0x5678
     Swag.require(g_Counter == 0x5678)
 
     g_Counter = 0

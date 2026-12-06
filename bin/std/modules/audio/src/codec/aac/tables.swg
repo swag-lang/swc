@@ -376,7 +376,7 @@ const ScfCodes: [121] u32 = [0x3FFE8, 0x3FFE6, 0x3FFE7, 0x3FFE5, 0x7FFF5, 0x7FFF
                              0x7FFE1, 0x7FFE2, 0x7FFE3, 0x7FFE4, 0x7FFE5, 0x7FFD7, 0x7FFEC, 0x7FFF4,
                              0x7FFF3]
 
-func swbLong(sampleRateIndex: u32)->const [..] u16
+func swbLong(sampleRateIndex: u32)->[..] const u16
 {
     switch sampleRateIndex
     {
@@ -390,7 +390,7 @@ func swbLong(sampleRateIndex: u32)->const [..] u16
     }
 }
 
-func swbShort(sampleRateIndex: u32)->const [..] u16
+func swbShort(sampleRateIndex: u32)->[..] const u16
 {
     switch sampleRateIndex
     {
@@ -402,7 +402,7 @@ func swbShort(sampleRateIndex: u32)->const [..] u16
     }
 }
 
-func specBits(book: u32)->const [..] u8
+func specBits(book: u32)->[..] const u8
 {
     switch book
     {
@@ -420,7 +420,7 @@ func specBits(book: u32)->const [..] u8
     }
 }
 
-func specCodes(book: u32)->const [..] u16
+func specCodes(book: u32)->[..] const u16
 {
     switch book
     {

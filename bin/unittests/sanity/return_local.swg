@@ -14,14 +14,14 @@
 func escapeLocal()->*s32
 {
     var v: s32
-    return &v     // swc-expected-error {{sanity_err_borrow_escape}}
+    return ref v     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // The address survives a copy before being returned.
 func escapeLocalViaCopy()->*s32
 {
     var v: s32
-    var p = &v
+    var p = ref v
     return p     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
@@ -35,7 +35,7 @@ var GlobalValue: s32
 #[Swag.Sanity(.Memory, true)]
 func globalAddress()->*s32
 {
-    return &GlobalValue
+    return ref GlobalValue
 }
 
 #test
@@ -53,6 +53,6 @@ func passThrough(p: *s32)->*s32
 
 #test
 {
-    let p = passThrough(&GlobalValue)
-    Swag.require(p == &GlobalValue)
+    let p = passThrough(ref GlobalValue)
+    Swag.require(p == ref GlobalValue)
 }

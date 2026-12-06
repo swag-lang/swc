@@ -12,7 +12,7 @@ using Core
     host.theme.setDark()
     host.notify(.ThemeChanged)
 
-    let menu = MenuCtrl.createPopup(&host.root)
+    let menu = MenuCtrl.createPopup(ref host.root)
     menu.addItem("Open recycle bin", "open", host.theme.icon(.Remove))
     menu.addItem("Restore", "restore", host.theme.icon(.Undo))
     menu.addSeparator()
@@ -20,17 +20,17 @@ using Core
     menu.addItem("Empty recycle bin", "empty", host.theme.icon(.RemoveAll), disabled: true).critical = true
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, menu, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, menu, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         menu.hotIdx = 3
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "commands.destructive.ink")
-        captured[] = true
+        Pixel.Testing.assertImageGolden(ref image, "commands.destructive.ink")
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 

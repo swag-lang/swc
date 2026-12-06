@@ -9,9 +9,9 @@ struct Values
 impl Values
 {
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item))
+    mtd opVisit!{ptr: bool}(stmt: #code(item))
     {
-        #inject(stmt, item = .value[])     // swc-expected-error {{sema_err_deref_operand_type}}
+        #inject(stmt, item = deref .value)     // swc-expected-error {{sema_err_deref_operand_type}}
     }
 }
 

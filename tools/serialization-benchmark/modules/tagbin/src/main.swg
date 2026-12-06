@@ -32,11 +32,11 @@ struct BenchRow
     payload: Array!{u8}
 }
 
-func encodeTagBin(value: const *BenchCorpus)->Array!{u8} fail
+func encodeTagBin(value: *const BenchCorpus)->Array!{u8} fail
 {
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    try encoder.writeAll(&buffer, value[])
+    try encoder.writeAll(ref buffer, deref value)
     buffer.makeLinear()
 
     var result: Array!{u8}
@@ -44,11 +44,11 @@ func encodeTagBin(value: const *BenchCorpus)->Array!{u8} fail
     return result
 }
 
-func encodeJson(value: const *BenchCorpus)->Array!{u8} fail
+func encodeJson(value: *const BenchCorpus)->Array!{u8} fail
 {
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Json}
-    try encoder.writeAll(&buffer, value[])
+    try encoder.writeAll(ref buffer, deref value)
     buffer.makeLinear()
 
     var result: Array!{u8}
@@ -56,16 +56,16 @@ func encodeJson(value: const *BenchCorpus)->Array!{u8} fail
     return result
 }
 
-func encodeTagBin2Typed(value: const *BenchCorpus)->Array!{u8} fail
+func encodeTagBin2Typed(value: *const BenchCorpus)->Array!{u8} fail
 {
     return try Serialization.TagBin2.encodeTyped(value, #typeof(BenchCorpus))
 }
 
-func encodeTagBin2Direct(value: const *BenchCorpus)->Array!{u8} fail
+func encodeTagBin2Direct(value: *const BenchCorpus)->Array!{u8} fail
 {
     var buffer: ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin2}
-    try encoder.writeAll(&buffer, value[])
+    try encoder.writeAll(ref buffer, deref value)
     buffer.makeLinear()
 
     var result: Array!{u8}
@@ -73,7 +73,7 @@ func encodeTagBin2Direct(value: const *BenchCorpus)->Array!{u8} fail
     return result
 }
 
-func decodeTagBin2Direct(bytes: const [..] u8)->*BenchCorpus fail
+func decodeTagBin2Direct(bytes: [..] const u8)->*BenchCorpus fail
 {
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
     return try decoder.readAll!{BenchCorpus}(bytes)
@@ -86,10 +86,10 @@ const BenchRowActiveField = 3_u32
 const BenchRowScoresField = 4_u32
 const BenchRowPayloadField = 5_u32
 
-func buildTagBin2Value(source: const *BenchCorpus, rootTypeId, rowTypeId: Guid128)->Serialization.Value fail
+func buildTagBin2Value(source: *const BenchCorpus, rootTypeId, rowTypeId: Guid128)->Serialization.Value fail
 {
     var rows = Serialization.Value.array()
-    for &sourceRow in source.rows
+    for ref sourceRow in source.rows
     {
         var row = try Serialization.Value.record(rowTypeId, 1)
         try row.addField(BenchRowIdField, Serialization.Value.fromS64(sourceRow.id))
@@ -111,7 +111,7 @@ func buildTagBin2Value(source: const *BenchCorpus, rootTypeId, rowTypeId: Guid12
     return root
 }
 
-func sameTagBin2Corpus(source: const *BenchCorpus, value: const *Serialization.Value, rootTypeId, rowTypeId: Guid128)->bool
+func sameTagBin2Corpus(source: *const BenchCorpus, value: *const Serialization.Value, rootTypeId, rowTypeId: Guid128)->bool
 {
     if value.valueKind() != .Record or
        expect value.getTypeId() != rootTypeId or
@@ -176,7 +176,7 @@ func sameTagBin2Corpus(source: const *BenchCorpus, value: const *Serialization.V
     return true
 }
 
-func validRichTagBin2Corpus(value: const *Serialization.Value, rootTypeId, rowTypeId: Guid128)->bool
+func validRichTagBin2Corpus(value: *const Serialization.Value, rootTypeId, rowTypeId: Guid128)->bool
 {
     if value.valueKind() != .Record or
        expect value.getTypeId() != rootTypeId or
@@ -233,7 +233,7 @@ func validRichTagBin2Corpus(value: const *Serialization.Value, rootTypeId, rowTy
     return true
 }
 
-func sameCorpus(left: const *BenchCorpus, right: const *BenchCorpus)->bool
+func sameCorpus(left: *const BenchCorpus, right: *const BenchCorpus)->bool
 {
     if left.rows.count != right.rows.count
     {
@@ -282,24 +282,24 @@ func runBenchmark() fail
     let rootTypeId = expect Guid128.parse("e75d4d11-2a54-4b6f-8e10-f1a8b7ce0d31")
     let rowTypeId  = expect Guid128.parse("095eef32-48a1-4d7e-9dc1-ae8f644fc209")
     let tagBin2Root = try buildTagBin2Value(source, rootTypeId, rowTypeId)
-    let tagBin2Encoded = try Serialization.TagBin2.encode(&tagBin2Root)
+    let tagBin2Encoded = try Serialization.TagBin2.encode(ref tagBin2Root)
     let tagBin2Decoded = try Serialization.TagBin2.decode(tagBin2Encoded.toSlice())
-    Swag.require(sameTagBin2Corpus(source, &tagBin2Decoded, rootTypeId, rowTypeId),
+    Swag.require(sameTagBin2Corpus(source, ref tagBin2Decoded, rootTypeId, rowTypeId),
                  "TagBin2 generic value round trip must preserve every static corpus field")
 
     let richRootTypeId = expect Guid128.parse("fbe02e30-c64b-4b17-8f37-53ceac992001")
     let richRowTypeId  = expect Guid128.parse("fbe02e30-c64b-4b17-8f37-53ceac992002")
     let richValue = try Serialization.TagBin2.decode(richBytes.toSlice())
-    Swag.require(validRichTagBin2Corpus(&richValue, richRootTypeId, richRowTypeId),
+    Swag.require(validRichTagBin2Corpus(ref richValue, richRootTypeId, richRowTypeId),
                  "TagBin2 reference rich corpus must have the expected root, rows, schema IDs, and field shapes")
-    let richCanonical = try Serialization.TagBin2.encode(&richValue)
+    let richCanonical = try Serialization.TagBin2.encode(ref richValue)
     Swag.require(Slice.equals(richBytes.toSlice(), richCanonical.toSlice()),
                  "TagBin2 rich corpus must re-encode to its canonical reference bytes")
 
     let tagBin2TypedEncoded = try encodeTagBin2Typed(source)
     var tagBin2TypedDecoded: BenchCorpus
-    try Serialization.TagBin2.decodeTyped(tagBin2TypedEncoded.toSlice(), &tagBin2TypedDecoded, #typeof(BenchCorpus))
-    Swag.require(sameCorpus(source, &tagBin2TypedDecoded),
+    try Serialization.TagBin2.decodeTyped(tagBin2TypedEncoded.toSlice(), ref tagBin2TypedDecoded, #typeof(BenchCorpus))
+    Swag.require(sameCorpus(source, ref tagBin2TypedDecoded),
                  "TagBin2 typed round trip must preserve every static corpus field")
     Swag.require(Slice.equals(tagBin2Encoded.toSlice(), tagBin2TypedEncoded.toSlice()),
                  "TagBin2 generic Value and typed APIs must emit identical canonical bytes")
@@ -353,7 +353,7 @@ func runBenchmark() fail
         stopwatch.start()
         for BenchmarkIterations
         {
-            let sample = try Serialization.TagBin2.encode(&tagBin2Root)
+            let sample = try Serialization.TagBin2.encode(ref tagBin2Root)
         }
         stopwatch.stop()
         tagBin2EncodeSamples.add(stopwatch.elapsedMicroseconds() / BenchmarkIterations)
@@ -379,7 +379,7 @@ func runBenchmark() fail
         stopwatch.start()
         for BenchmarkIterations
         {
-            let sample = try Serialization.TagBin2.encode(&richValue)
+            let sample = try Serialization.TagBin2.encode(ref richValue)
         }
         stopwatch.stop()
         tagBin2RichEncodeSamples.add(stopwatch.elapsedMicroseconds() / BenchmarkIterations)
@@ -419,7 +419,7 @@ func runBenchmark() fail
         for BenchmarkIterations
         {
             var sample: BenchCorpus
-            try Serialization.TagBin2.decodeTyped(tagBin2TypedEncoded.toSlice(), &sample, #typeof(BenchCorpus))
+            try Serialization.TagBin2.decodeTyped(tagBin2TypedEncoded.toSlice(), ref sample, #typeof(BenchCorpus))
         }
         stopwatch.stop()
         tagBin2TypedDecodeSamples.add(stopwatch.elapsedMicroseconds() / BenchmarkIterations)
@@ -496,34 +496,34 @@ func runBenchmark() fail
     Console.printf("Swag TagBin v1 static subset: rows=% bytes=% encode median=% us/op decode median=% us/op\n",
                    source.rows.count,
                    encoded.count,
-                   median(&encodeSamples),
-                   median(&decodeSamples))
+                   median(ref encodeSamples),
+                   median(ref decodeSamples))
     Console.printf("Swag TagBin2 generic static subset: rows=% bytes=% encode median=% us/op decode median=% us/op\n",
                    source.rows.count,
                    tagBin2Encoded.count,
-                   median(&tagBin2EncodeSamples),
-                   median(&tagBin2DecodeSamples))
+                   median(ref tagBin2EncodeSamples),
+                   median(ref tagBin2DecodeSamples))
     Console.printf("Swag TagBin2 generic rich subset: rows=% bytes=% encode median=% us/op decode median=% us/op\n",
                    500,
                    richBytes.count,
-                   median(&tagBin2RichEncodeSamples),
-                   median(&tagBin2RichDecodeSamples))
+                   median(ref tagBin2RichEncodeSamples),
+                   median(ref tagBin2RichDecodeSamples))
     Console.printf("Swag TagBin2 typed static subset: rows=% bytes=% encode end-to-end median=% us/op decode end-to-end median=% us/op graph-build median=% us/op\n",
                    source.rows.count,
                    tagBin2TypedEncoded.count,
-                   median(&tagBin2TypedEncodeSamples),
-                   median(&tagBin2TypedDecodeSamples),
-                   median(&tagBin2GraphBuildSamples))
+                   median(ref tagBin2TypedEncodeSamples),
+                   median(ref tagBin2TypedDecodeSamples),
+                   median(ref tagBin2GraphBuildSamples))
     Console.printf("Swag TagBin2 direct Encoder/Decoder static subset: rows=% bytes=% encode median=% us/op decode median=% us/op\n",
                    source.rows.count,
                    tagBin2DirectEncoded.count,
-                   median(&tagBin2DirectEncodeSamples),
-                   median(&tagBin2DirectDecodeSamples))
+                   median(ref tagBin2DirectEncodeSamples),
+                   median(ref tagBin2DirectDecodeSamples))
     Console.printf("Swag JSON static subset: rows=% bytes=% encode median=% us/op decode median=% us/op\n",
                    source.rows.count,
                    jsonEncoded.count,
-                   median(&jsonEncodeSamples),
-                   median(&jsonDecodeSamples))
+                   median(ref jsonEncodeSamples),
+                   median(ref jsonDecodeSamples))
 }
 
 #main

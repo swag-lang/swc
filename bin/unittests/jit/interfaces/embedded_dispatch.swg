@@ -7,7 +7,7 @@ interface IDispatch
 
 struct Base
 {
-    itf:   IDispatch?
+    itf:   maybe IDispatch
     value: s32 = 10
 }
 
@@ -40,7 +40,7 @@ func runEmbeddedDispatch()->bool
     var child: Child
     child.itf = cast(IDispatch, child)
 
-    return dispatch(&base) == 10 and dispatch(&child.base) == 20
+    return dispatch(ref base) == 10 and dispatch(ref child.base) == 20
 }
 
 #test

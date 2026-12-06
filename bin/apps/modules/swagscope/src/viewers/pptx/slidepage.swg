@@ -17,7 +17,7 @@ struct SlidePage
 
 impl SlidePage
 {
-    func parse(source: string, theme: const *SlideTheme, images: *Package.ImageCatalog? = null, pageWidth = 960.0, charts: const [..] SlideChart = [])->SlidePage fail
+    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0, charts: [..] const SlideChart = [])->SlidePage fail
     {
         var result:    #returntype
         var scan         = Package.Scanner.create(source)
@@ -31,7 +31,7 @@ impl SlidePage
         while true
         {
             let at = scan.offset
-            if not scan.next(&token)
+            if not scan.next(ref token)
             {
                 break
             }
@@ -161,7 +161,7 @@ impl SlidePage
     }
 
     // Resolves inherited placeholder bounds without copying a layout's sample text into the slide.
-    func load(parts: const *Package.PartReader, path: string, pageWidth: f32)->SlidePage fail
+    func load(parts: *const Package.PartReader, path: string, pageWidth: f32)->SlidePage fail
     {
         let relations  = try parts.relationships(path)
         let layoutPath = Package.relationshipPath(relations.toSlice(), "/slideLayout")
@@ -187,7 +187,7 @@ impl SlidePage
             }
         }
 
-        func imageCatalog(parts: const *Package.PartReader, path: string)->Package.ImageCatalog fail
+        func imageCatalog(parts: *const Package.PartReader, path: string)->Package.ImageCatalog fail
         {
             let directory = Package.parentPath(path)
             let relations = Format.toString("%/_rels/%.rels", directory, Path.fileName(path) orelse "")
@@ -201,9 +201,9 @@ impl SlidePage
 
         var masterImages = try imageCatalog(parts, masterPath)
         var layoutImages = try imageCatalog(parts, layoutPath)
-        var master       = try SlidePage.parse(masterSource, &theme, &masterImages, pageWidth)
-        var layout       = try SlidePage.parse(layoutSource, &theme, &layoutImages, pageWidth)
-        for &shape in layout.shapes
+        var master       = try SlidePage.parse(masterSource, ref theme, ref masterImages, pageWidth)
+        var layout       = try SlidePage.parse(layoutSource, ref theme, ref layoutImages, pageWidth)
+        for ref shape in layout.shapes
         {
             if let parent = shape.placeholderIn(master.shapes.toSlice())
             {
@@ -216,11 +216,11 @@ impl SlidePage
         theme.read(layoutSource)
         theme.read(source)
         var images    = try imageCatalog(parts, path)
-        var result    = try SlidePage.parse(source, &theme, &images, pageWidth, charts.toSlice())
+        var result    = try SlidePage.parse(source, ref theme, ref images, pageWidth, charts.toSlice())
         let notesPath = Package.relationshipPath(relations.toSlice(), "/notesSlide")
         if not notesPath.isEmpty()
         {
-            result.notesHtml = try readSpeakerNotes(try parts.text(notesPath), &theme)
+            result.notesHtml = try readSpeakerNotes(try parts.text(notesPath), ref theme)
         }
 
         if result.background.isEmpty()
@@ -233,7 +233,7 @@ impl SlidePage
             result.background = theme.color("bg1")
         }
 
-        for &shape in result.shapes
+        for ref shape in result.shapes
         {
             if let parent = shape.placeholderIn(layout.shapes.toSlice())
             {
@@ -275,7 +275,7 @@ impl SlidePage
             inherited.add(shape)
         }
 
-        for &shape in inherited
+        for ref shape in inherited
         {
             result.omittedImages += shape.omittedImages
             if not shape.fontSize

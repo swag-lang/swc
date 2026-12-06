@@ -23,7 +23,7 @@ func createDirectoryJunction(link, target: string)->bool
 
     let missing = CoreTests.makeFilesystemTestPath("core_free_space_missing")
     var errOutcome: Swag.Error
-    discard catch Directory.freeSpace(missing) as errOutcome
+    discard catch Directory.freeSpace(missing) into errOutcome
     let err = errOutcome.value()
     Swag.require(err is Errors.FileNotFoundError)
 }
@@ -33,7 +33,7 @@ func createDirectoryJunction(link, target: string)->bool
     let dirName = CoreTests.makeFilesystemTestPath("core_invalid?dir")
 
     var errOutcome: Swag.Error
-    discard catch Directory.create(dirName) as errOutcome
+    discard catch Directory.create(dirName) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 
@@ -54,7 +54,7 @@ func createDirectoryJunction(link, target: string)->bool
     expect Directory.create(leaf, recurse: true)
 
     var errOutcome: Swag.Error
-    discard catch Directory.create(leaf) as errOutcome
+    discard catch Directory.create(leaf) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -108,7 +108,7 @@ func createDirectoryJunction(link, target: string)->bool
     Swag.require(not Directory.exists(dirName))
 
     var errOutcome: Swag.Error
-    discard catch Directory.enumerate(dirName, {}) as errOutcome
+    discard catch Directory.enumerate(dirName, {}) into errOutcome
     Swag.require(errOutcome.value() != null)
 }
 
@@ -122,7 +122,7 @@ func createDirectoryJunction(link, target: string)->bool
         var candidate = String.from("A:\\")
         candidate[0] = cast(u8, letter)
         var mounted = false
-        for &drive in drives where Utf8.compare(drive.toSlice(), candidate.toSlice(), .Latin1NoCase) == 0
+        for ref drive in drives where Utf8.compare(drive.toSlice(), candidate.toSlice(), .Latin1NoCase) == 0
         {
             mounted = true
         }
@@ -144,15 +144,15 @@ func createDirectoryJunction(link, target: string)->bool
 #test
 {
     var createError: Swag.Error
-    discard catch Directory.create("", recurse: true) as createError
+    discard catch Directory.create("", recurse: true) into createError
     Swag.require(createError.value() is Errors.BadParameterError)
 
     var deleteError: Swag.Error
-    discard catch Directory.delete("", recurse: true) as deleteError
+    discard catch Directory.delete("", recurse: true) into deleteError
     Swag.require(deleteError.value() is Errors.BadParameterError)
 
     var enumerateError: Swag.Error
-    discard catch Directory.enumerate("", {}) as enumerateError
+    discard catch Directory.enumerate("", {}) into enumerateError
     Swag.require(enumerateError.value() is Errors.BadParameterError)
 }
 

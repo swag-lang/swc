@@ -14,9 +14,9 @@ public impl Image
         {
             var logical = PixelValue{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0,
                                      cast(f32, color.b) / 255.0, cast(f32, color.a) / 255.0}
-            .transformLogicalPixels(&logical)
+            .transformLogicalPixels(ref logical)
             {
-                value[] = cast(const *PixelValue, unwrap userData)[]
+                deref value = deref cast(*const PixelValue, unwrap userData)
             }
 
             return
@@ -32,7 +32,7 @@ public impl Image
         }
 
         #[Swag.Mixin]
-        mtd(PF: PixelFormat) fillFirstLine()
+        mtd fillFirstLine!{PF: PixelFormat}()
         {
             var pix = .pixels.buffer
             for .width

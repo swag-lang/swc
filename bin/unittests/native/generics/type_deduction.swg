@@ -1,42 +1,42 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
 }
 
 // Deduction from generic struct argument
-func(T) unbox(box: Box!{T})->T => box.value
+func unbox!{T}(box: Box!{T})->T => box.value
 
-func(T, N: s32) bufferFirst(buf: Buffer!{T, N})->T => buf.values[0]
-func(T, N: s32) bufferLast(buf: Buffer!{T, N})->T  => buf.values[N - 1]
-func(T, N: s32) bufferLen(buf: Buffer!{T, N})->s32 => N
+func bufferFirst!{T, N: s32}(buf: Buffer!{T, N})->T => buf.values[0]
+func bufferLast!{T, N: s32}(buf: Buffer!{T, N})->T  => buf.values[N - 1]
+func bufferLen!{T, N: s32}(buf: Buffer!{T, N})->s32 => N
 
 // Deduction from Pair
-func(A, B) pairFirst(p: Pair!{A, B})->A  => p.first
-func(A, B) pairSecond(p: Pair!{A, B})->B => p.second
+func pairFirst!{A, B}(p: Pair!{A, B})->A  => p.first
+func pairSecond!{A, B}(p: Pair!{A, B})->B => p.second
 
 // Deduction from pointer
-func(T) readPtr(ptr: *T)->T => ptr[]
-func(T) writePtr(ptr: *T, value: T) { ptr[] = value }
+func readPtr!{T}(ptr: *T)->T => deref ptr
+func writePtr!{T}(ptr: *T, value: T) { deref ptr = value }
 
 // Deduction from array
-func(T) firstOf2(arr: [2] T)->T => arr[0]
-func(T) firstOf3(arr: [3] T)->T => arr[0]
+func firstOf2!{T}(arr: [2] T)->T => arr[0]
+func firstOf3!{T}(arr: [3] T)->T => arr[0]
 
 // Deduction combining explicit and implicit
-func(T, N: s32) makeBuffer(value: T)->[N] T
+func makeBuffer!{T, N: s32}(value: T)->[N] T
 {
     var result: [N] T
     for var i = 0; i < N; i += 1
@@ -47,16 +47,16 @@ func(T, N: s32) makeBuffer(value: T)->[N] T
 }
 
 // Multi-param deduction from two generic struct args
-func(A, B) zipBoxes(a: Box!{A}, b: Box!{B})->Pair!{A, B}
+func zipBoxes!{A, B}(a: Box!{A}, b: Box!{B})->Pair!{A, B}
 {
     return {first: a.value, second: b.value}
 }
 
 // Deduction from mixed: one explicit, one deduced
-func(T) boxedIdentity(box: Box!{T})->Box!{T} => box
+func boxedIdentity!{T}(box: Box!{T})->Box!{T} => box
 
 // Multiple args of same type (deduction must agree)
-func(T) larger(a: T, b: T)->T
+func larger!{T}(a: T, b: T)->T
 {
     if a > b
     {
@@ -65,7 +65,7 @@ func(T) larger(a: T, b: T)->T
     return b
 }
 
-func(T) smaller(a: T, b: T)->T
+func smaller!{T}(a: T, b: T)->T
 {
     if a < b
     {
@@ -75,12 +75,12 @@ func(T) smaller(a: T, b: T)->T
 }
 
 // Deduction through return type use
-func(T) makeBox(value: T)->Box!{T}
+func makeBox!{T}(value: T)->Box!{T}
 {
     return {value: value}
 }
 
-func(T) makePair(a: T, b: T)->Pair!{T, T}
+func makePair!{T}(a: T, b: T)->Pair!{T, T}
 {
     return {first: a, second: b}
 }
@@ -130,12 +130,12 @@ func(T) makePair(a: T, b: T)->Pair!{T, T}
 #test
 {
     var x: s32 = 99
-    Swag.require(readPtr(&x) == 99)
-    writePtr(&x, 77)
+    Swag.require(readPtr(ref x) == 99)
+    writePtr(ref x, 77)
     Swag.require(x == 77)
 
     var y: f64 = 3.14
-    Swag.require(readPtr(&y) == 3.14)
+    Swag.require(readPtr(ref y) == 3.14)
 }
 
 // Deduction from fixed array

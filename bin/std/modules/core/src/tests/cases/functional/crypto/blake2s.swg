@@ -25,7 +25,7 @@ func blake2sHexBytes(text: string)->Array!{u8}
     return result
 }
 
-func assertBlake2s(data: const [..] u8, expected: string)
+func assertBlake2s(data: [..] const u8, expected: string)
 {
     let reference = blake2sHexBytes(expected)
     var oneShot: Array!{u8}
@@ -111,16 +111,16 @@ func assertBlake2s(data: const [..] u8, expected: string)
     var oversizedKey: [Hash.Blake2sMaxKeySize + 1] u8
     var digest:       [32] u8
     var keyError:     Swag.Error
-    discard catch Hash.Blake2s.computeKeyed(oversizedKey, "abc", digest) as keyError
+    discard catch Hash.Blake2s.computeKeyed(oversizedKey, "abc", digest) into keyError
     Swag.require(keyError.value() is Errors.BadParameterError)
 
     var digestError: Swag.Error
-    discard catch Hash.Blake2s.create(0) as digestError
+    discard catch Hash.Blake2s.create(0) into digestError
     Swag.require(digestError.value() is Errors.BadParameterError)
 
     var hash = expect Hash.Blake2s.create(32)
     var wrongLength: [16] u8
     var outputError: Swag.Error
-    discard catch hash.finalize(wrongLength) as outputError
+    discard catch hash.finalize(wrongLength) into outputError
     Swag.require(outputError.value() is Errors.BadParameterError)
 }

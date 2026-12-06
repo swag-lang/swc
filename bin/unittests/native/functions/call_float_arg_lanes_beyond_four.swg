@@ -43,7 +43,7 @@ alias Sum6 = func(f64, f64, f64, f64, f64, f64)->f64
 
 #test
 {
-    let fn: Sum6 = &sum6d
+    let fn: Sum6 = ref sum6d
     Swag.require(fn(1, 2, 3, 4, 5, 6) == 654321.0)
 }
 

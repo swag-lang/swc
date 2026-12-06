@@ -14,7 +14,7 @@ using Core, Gui, Pixel, Viewers
     var app: Application
     app.setAppIcon(expect Image.decode(".png", AppIcon))
     app.setStatePath(Path.combine(library.root, "recent-settings.scc"))
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(40, 40, 1100, 790, surfaceId: "scope-recent-video")
     surface.setTitle(ProductName)
     let window = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
@@ -33,7 +33,7 @@ using Core, Gui, Pixel, Viewers
         window.home.chosen = 0
         var activate   = KeyEvent{kind: .Pressed, key: .Return}
         let home: IWnd = window.home
-        home.onKeyEvent(&activate)
+        home.onKeyEvent(ref activate)
 
         let played = func|window|()->bool
         {
@@ -42,7 +42,7 @@ using Core, Gui, Pixel, Viewers
                 return false
             }
 
-            let instance = &window.instances[window.activeChoiceIndex]
+            let instance = ref window.instances[window.activeChoiceIndex]
             Swag.require(instance.failureReason.isEmpty())
             Swag.require(window.choices[window.activeChoiceIndex].key == "video")
             let view = assume cast(*Film.Panel, instance.view)

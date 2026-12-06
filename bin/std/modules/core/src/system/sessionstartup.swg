@@ -10,7 +10,7 @@
 // The display name is nonempty UTF-8 text on one line; arguments are UTF-8 without NUL,
 // carriage returns or newlines. A failed update retains the previous registration.
 #[Swag.Discardable]
-func setSessionStartup(id, displayName: string, enabled: bool, arguments: const [..] string = [])->bool
+func setSessionStartup(id, displayName: string, enabled: bool, arguments: [..] const string = [])->bool
 {
     if denySystemMutation(.AutoStart) or
        not validSessionApplicationId(id) or

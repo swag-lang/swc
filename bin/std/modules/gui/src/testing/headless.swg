@@ -61,7 +61,7 @@ struct HeadlessHost
         mousePos:     Math.Point      // Last simulated pointer position, in physical screen pixels.
         closed:       bool            // Whether `close` ran, directly or through `closeOnCommand`.
         commandCount: u32             // Commands that reached the root since `recordCommands` or `closeOnCommand`.
-        lastCommand:  WndId?          // Last command identifier, borrowed from this host until the next recorded command.
+        lastCommand:  maybe WndId          // Last command identifier, borrowed from this host until the next recorded command.
 
         // Auto UI driver state, armed by `clickModalButtonWhenShown` and its siblings.
         autoHandled:          bool       // Whether every armed stage has completed.
@@ -80,7 +80,7 @@ struct HeadlessHost
 
     initialized:        bool
     modalWaited:        u32           // Frames the dialog on top has waited with nobody to answer it.
-    modalWaitedOn:      *Surface?     // Surface `modalWaited` counts for.
+    modalWaitedOn:      maybe *Surface     // Surface `modalWaited` counts for.
     autoSawModal:       bool
     autoSawButton:      bool
     autoButtonIds:      Array!{String}
@@ -114,9 +114,9 @@ impl HeadlessHost
         // it on the way out — which a failing assertion never reaches. One test left mid-switch
         // would then reword every window built after it, so a host starts from the reference
         // strings rather than from whatever the last one was doing.
-        discard catch applyLanguage(&.app.resources, ReferenceLanguage)
+        discard catch applyLanguage(ref .app.resources, ReferenceLanguage)
 
-        .app.setRenderer(&.renderer)
+        .app.setRenderer(ref .renderer)
         .app.setMotionPreference(.Reduced)
         .app.deterministicStreaming = true
 
@@ -138,9 +138,9 @@ impl HeadlessHost
 
         .theme = Memory.new!{Theme}()
         .theme.colors.setDark()
-        registerDefaultThemeResources(&.app.resources)
-        registerDefaultStrings(&.app.resources)
-        .theme.setupDefault(.app.renderer, &.app.resources, dpiScale)
+        registerDefaultThemeResources(ref .app.resources)
+        registerDefaultStrings(ref .app.resources)
+        .theme.setupDefault(.app.renderer, ref .app.resources, dpiScale)
 
         // A headless surface renders into an image, with no desktop under it: a drop shadow has
         // nothing to fall on and a rounded corner would only punch holes in the corners of every
@@ -152,16 +152,16 @@ impl HeadlessHost
         .app.theme = .theme
         .app.style.own(.theme)
 
-        .surface.app = &.app
+        .surface.app = ref .app
         .surface.setDpiScaleRaw(dpiScale)
         .surface.position = Math.Rectangle{0, 0, width * dpiScale, height * dpiScale}
-        .app.mainSurface  = &.surface
+        .app.mainSurface  = ref .surface
         .app.modalWatch   = func|host = me|(surface: *Surface)->String => host.refuseUnansweredDialog(surface)
 
-        let root = &.root
-        root.itf     = root[]
-        root.surface = &.surface
-        root.style.share(&.app.style)
+        let root = ref .root
+        root.itf     = deref root
+        root.surface = ref .surface
+        root.style.share(ref .app.style)
         root.position        = Math.Rectangle{0, 0, width, height}
         root.backgroundStyle = .Dialog
         root.sendCreateEvent()
@@ -170,13 +170,13 @@ impl HeadlessHost
         // Wire the surface root window so `topView()` and `topWindow()` resolve to the
         // root view. This enables popup-based widgets (combobox, menus, tabs)
         // which anchor their popups to the top view.
-        .surfaceWnd.itf     = &.surfaceWnd
-        .surfaceWnd.surface = &.surface
-        .surfaceWnd.style.share(&.app.style)
+        .surfaceWnd.itf     = ref .surfaceWnd
+        .surfaceWnd.surface = ref .surface
+        .surfaceWnd.style.share(ref .app.style)
         .surfaceWnd.position = Math.Rectangle{0, 0, width, height}
-        .surface.wnd         = &.surfaceWnd
+        .surface.wnd         = ref .surfaceWnd
         .surfaceWnd.view     = root
-        .app.registerSurface(&.surface)
+        .app.registerSurface(ref .surface)
         .initialized = true
     }
 
@@ -227,10 +227,10 @@ impl HeadlessHost
         // Walk the surface, the way the application's own broadcast does: a view installed with
         // `Surface.setView` is reparented under it and is no longer a child of the host's root.
         // The root is still walked when nothing adopted it, which is the plain-tree case.
-        send(&.surfaceWnd, kind)
+        send(ref .surfaceWnd, kind)
         if not .root.parent
         {
-            send(&.root, kind)
+            send(ref .root, kind)
         }
     }
 
@@ -242,7 +242,7 @@ impl HeadlessHost
     mtd openedSurfaceCount()->u64
     {
         var result = 0_u64
-        for s in .app.surfaces where s != &.surface
+        for s in .app.surfaces where s != ref .surface
         {
             result += 1
         }
@@ -274,7 +274,7 @@ impl HeadlessHost
         // would leave it behind. The host built the surface, so the host takes it down; a test
         // that showed a tip therefore needs no teardown of its own.
         .app.toolTip.hide()
-        .app.unregisterSurface(&.surface)
+        .app.unregisterSurface(ref .surface)
 
         // Dialogs and popups own additional contexts. Close them while the renderer and
         // main drawable are still alive, even when a layout-only test never showed them.
@@ -314,7 +314,7 @@ impl HeadlessHost
         app.setRenderer(.app.renderer)
         app.theme = .theme
 
-        app.style.share(&.app.style)
+        app.style.share(ref .app.style)
     }
 
     // Says why the dialog on `surface` must not wait any longer, or nothing.
@@ -365,10 +365,10 @@ impl HeadlessHost
         // The words of the box are its labels: the message, and the detail under it.
         func addWords(wnd: *Wnd, result: *String)
         {
-            let label = catch cast(*Label?, wnd) orelse null
+            let label = catch cast(maybe *Label, wnd) orelse null
             if label and label.text().count != 0
             {
-                result[] += Format.toString(". Message: '%'", label.text())
+                deref result += Format.toString(". Message: '%'", label.text())
             }
 
             for child in wnd.children
@@ -377,7 +377,7 @@ impl HeadlessHost
             }
         }
 
-        addWords(view, &result)
+        addWords(view, ref result)
         return result
     }
 
@@ -411,7 +411,7 @@ impl HeadlessHost
             }
         }
 
-        for &edit in stage.edits
+        for ref edit in stage.edits
         {
             if not .setModalEditText(edit.label.toString(), edit.text.toString())
             {
@@ -461,7 +461,7 @@ impl HeadlessHost
                 .autoSawModal = true
                 let view = surface.view()
                 .autoSawButton = .autoSawButton or view.childById(stage.button) != null
-                collectButtons(view, &.autoButtonIds)
+                collectButtons(view, ref .autoButtonIds)
             }
         }
 
@@ -568,7 +568,7 @@ impl HeadlessHost
         .autoButtonIds.clear()
     }
 
-    private mtd addAutoStage(kind: AutoStageKind, button: WndId? = null, folder: string? = null, file: string? = null, label: string? = null)->*AutoStage
+    private mtd addAutoStage(kind: AutoStageKind, button: maybe WndId = null, folder: maybe string = null, file: maybe string = null, label: maybe string = null)->*AutoStage
     {
         let stage = cast(*AutoStage, .autoStages.emplaceInitAddress())
         stage.kind   = kind
@@ -723,13 +723,13 @@ impl HeadlessHost
     }
 
     // Returns the deepest visible window at a screen position, including surface borders.
-    mtd wndAt(pt: Math.Point)->*Wnd?
+    mtd wndAt(pt: Math.Point)->maybe *Wnd
     {
         let surface = .app.surfaceAt(pt.x, pt.y)
         if surface
         {
             var surfacePt = pt
-            surface.screenToSurface(&surfacePt)
+            surface.screenToSurface(ref surfacePt)
             if not surface.isMaximized and surface.wnd.hitTestBorders(surfacePt) != SizingBorder.None
             {
                 return surface.wnd
@@ -743,9 +743,9 @@ impl HeadlessHost
         // `SurfaceWnd.create` parents the view it is given, so that tree lives outside `root`:
         // search the surface window first, and let `root` answer for a tree the test built there.
         var hostedPoint = pt
-        .surface.screenToSurface(&hostedPoint)
+        .surface.screenToSurface(ref hostedPoint)
         let hosted = .surfaceWnd.windowAt(hostedPoint.x, hostedPoint.y, true)
-        if hosted and hosted != cast(*Wnd, &.surfaceWnd)
+        if hosted and hosted != cast(*Wnd, ref .surfaceWnd)
         {
             return hosted
         }
@@ -800,11 +800,11 @@ impl HeadlessHost
     //
     // Drains queued work first and checks the surface for paint failures. Use
     // [[Gui.Testing.HeadlessHost.render]] when the test needs to inspect the pixels.
-    mtd paint(wnd: *Wnd? = null)
+    mtd paint(wnd: maybe *Wnd = null)
     {
         .pump()
         .surface.invalidate()
-        .surface.paintWnd(wnd orelse &.root)
+        .surface.paintWnd(wnd orelse ref .root)
         Swag.require(.surface.renderFailure.isEmpty(), .surface.renderFailure.toString())
     }
 
@@ -812,7 +812,7 @@ impl HeadlessHost
     //
     // Pending events are drained first so layout and widget state match the image. The returned
     // image has the requested host dimensions; callers own it and may compare, encode, or inspect it.
-    mtd render()->Pixel.Image => .render(&.root)
+    mtd render()->Pixel.Image => .render(ref .root)
 
     // Paints one window of the host instead of the root view it created.
     //
@@ -821,7 +821,7 @@ impl HeadlessHost
     mtd render(wnd: *Wnd)->Pixel.Image
     {
         .paint(wnd)
-        return .app.renderer.readRenderTarget(&.surface.rt, 0, 0, .surface.rc.width, .surface.rc.height)
+        return .app.renderer.readRenderTarget(ref .surface.rt, 0, 0, .surface.rc.width, .surface.rc.height)
     }
 
     // Completes animations and returns owned BGRA pixels of the settled tree.
@@ -829,11 +829,11 @@ impl HeadlessHost
     // `wnd` defaults to the host root. This combines [[Gui.Testing.HeadlessHost.settleAnimations]]
     // and image capture without repainting an unchanged final frame. Use
     // [[Gui.Testing.HeadlessHost.render]] when the repaint itself is under test.
-    mtd renderSettled(wnd: *Wnd? = null)->Pixel.Image
+    mtd renderSettled(wnd: maybe *Wnd = null)->Pixel.Image
     {
         .settleAnimations(wnd)
         Swag.require(.surface.renderFailure.isEmpty(), .surface.renderFailure.toString())
-        return .app.renderer.readRenderTarget(&.surface.rt, 0, 0, .surface.rc.width, .surface.rc.height)
+        return .app.renderer.readRenderTarget(ref .surface.rt, 0, 0, .surface.rc.width, .surface.rc.height)
     }
 
     // Paints another surface of the host's application — a dialog opened over the host — as the eye sees it.
@@ -847,7 +847,7 @@ impl HeadlessHost
         surface.invalidate()
         surface.paint()
         Swag.require(surface.renderFailure.isEmpty(), surface.renderFailure.toString())
-        let target = .app.renderer.readRenderTarget(&surface.rt, 0, 0, surface.rc.width, surface.rc.height)
+        let target = .app.renderer.readRenderTarget(ref surface.rt, 0, 0, surface.rc.width, surface.rc.height)
 
         // A surface leaves its pixels premultiplied, the way the compositor reads them: read
         // as straight, every antialiased pixel of its rounded edge would be darkened twice.
@@ -863,10 +863,10 @@ impl HeadlessHost
     //
     // `wnd` defaults to the root. `steps` remains for source compatibility and is ignored because
     // [[Gui.Animator.finishAll]] supplies an exact endpoint instead of paint-count settling.
-    mtd settleAnimations(wnd: *Wnd? = null, steps: u32 = 16)
+    mtd settleAnimations(wnd: maybe *Wnd = null, steps: u32 = 16)
     {
         discard steps
-        let target = wnd orelse &.root
+        let target = wnd orelse ref .root
         .pump()
         .surface.invalidate()
         .surface.paintWnd(target)
@@ -881,7 +881,7 @@ impl HeadlessHost
     }
 
     // Fires one active timer immediately and drains resulting queues.
-    mtd fireTimer(timer: *Timer?)
+    mtd fireTimer(timer: maybe *Timer)
     {
         .tickTimer(timer)
         .pump()
@@ -892,7 +892,7 @@ impl HeadlessHost
     // The timer queues are applied, but an event the tick posted, such as the completion of a
     // task it submitted, waits for the next [[Gui.Testing.HeadlessHost.pump]]. A test uses it to
     // observe the state between a tick and a worker it started, however fast that worker runs.
-    mtd tickTimer(timer: *Timer?)
+    mtd tickTimer(timer: maybe *Timer)
     {
         // A preceding callback may have destroyed this timer's target and flushed the timer
         // before a test reaches it in a snapshot. Establish ownership without dereferencing the
@@ -910,7 +910,7 @@ impl HeadlessHost
         .app.duringTimerEvents = true
         var evt = TimerEvent{}
         evt.timer = timer
-        timer.target.sendEvent(&evt)
+        timer.target.sendEvent(ref evt)
         .app.duringTimerEvents = false
 
         .pumpTimerQueues()
@@ -1024,7 +1024,7 @@ impl HeadlessHost
         Swag.require(wnd != null)
 
         var pt = wnd.surfaceRect().center()
-        wnd.surface!.surfaceToScreen(&pt)
+        wnd.surface!.surfaceToScreen(ref pt)
         .click(pt, button, modifiers)
     }
 
@@ -1036,7 +1036,7 @@ impl HeadlessHost
             return false
         }
 
-        var wnd: *Wnd?
+        var wnd: maybe *Wnd
         for surface in .app.modalSurfaces.reversed()
         {
             let view = surface.view()
@@ -1060,7 +1060,7 @@ impl HeadlessHost
     //
     // The label is the one an [[Gui.EditCtrl]] carries, or the one a [[Gui.FormLayoutCtrl]] row
     // sets above or beside its field — the way every form of a dialog names its fields.
-    mtd findEditByLabel(wnd: *Wnd, label: string)->*EditBox?
+    mtd findEditByLabel(wnd: *Wnd, label: string)->maybe *EditBox
     {
         if wnd is EditCtrl as ctrl
         {
@@ -1113,7 +1113,7 @@ impl HeadlessHost
     }
 
     // Returns the first [[Gui.FileBrowserCtrl]] under `wnd`, or `null`.
-    mtd findFileBrowserCtrl(wnd: *Wnd)->*FileBrowserCtrl?
+    mtd findFileBrowserCtrl(wnd: *Wnd)->maybe *FileBrowserCtrl
     {
         if wnd is FileBrowserCtrl as ctrl
         {
@@ -1142,7 +1142,7 @@ impl HeadlessHost
             return false
         }
 
-        var browser: *FileBrowserCtrl?
+        var browser: maybe *FileBrowserCtrl
         for surface in .app.modalSurfaces
         {
             let view = surface.view()
@@ -1174,9 +1174,9 @@ impl HeadlessHost
     }
 
     // Returns the popup menu holding the pointer capture, or `null` when none does.
-    mtd capturedPopupMenu()->*MenuCtrl?
+    mtd capturedPopupMenu()->maybe *MenuCtrl
     {
-        let menu = catch cast(*MenuCtrl?, .app.mouseCaptureWnd) orelse null
+        let menu = catch cast(maybe *MenuCtrl, .app.mouseCaptureWnd) orelse null
         if not menu
         {
             return null
@@ -1194,7 +1194,7 @@ impl HeadlessHost
     //
     // Drive it through [[Gui.OptionSheet.View.activateRow]], [[Gui.OptionSheet.View.back]] and
     // [[Gui.OptionSheet.View.close]], or with the keys and the pointer of this host.
-    mtd capturedOptionSheet()->*OptionSheet.View? => catch cast(*OptionSheet.View?, .app.mouseCaptureWnd) orelse null
+    mtd capturedOptionSheet()->maybe *OptionSheet.View => catch cast(maybe *OptionSheet.View, .app.mouseCaptureWnd) orelse null
 
     // Activates the row worded `label` of the captured option sheet and reports whether it was found.
     //
@@ -1248,7 +1248,7 @@ impl HeadlessHost
             let clientRect = menu.clientRect()
             var pt         = Math.Point{clientRect.x + clientRect.width * 0.5, item.pos + item.size * 0.5}
             pt = menu.localToSurface(pt)
-            menu.surface!.surfaceToScreen(&pt)
+            menu.surface!.surfaceToScreen(ref pt)
             .click(pt)
             return true
         }
@@ -1281,7 +1281,7 @@ impl HeadlessHost
             let clientRect = menu.clientRect()
             var pt         = Math.Point{clientRect.x + clientRect.width * 0.5, item.pos + item.size * 0.5}
             pt = menu.localToSurface(pt)
-            menu.surface!.surfaceToScreen(&pt)
+            menu.surface!.surfaceToScreen(ref pt)
             .moveMouse(pt)
             return true
         }
@@ -1325,7 +1325,7 @@ impl HeadlessHost
 
         let rect = menu.surfaceRect()
         var pt   = Math.Point{rect.right() + 4, rect.bottom() + 4}
-        menu.surface!.surfaceToScreen(&pt)
+        menu.surface!.surfaceToScreen(ref pt)
         .click(pt)
         return true
     }
@@ -1356,7 +1356,7 @@ impl HeadlessHost
     //
     // The gesture goes through the same routing a native drag does, so entering and leaving are
     // derived here too: calling this twice over two windows tells the first it was left.
-    mtd dragFilesOver(pt: Math.Point, files: const [..] string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
+    mtd dragFilesOver(pt: Math.Point, files: [..] const string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
     {
         .dragData.clear()
         for f in files
@@ -1364,11 +1364,11 @@ impl HeadlessHost
             .dragData.addFile(f)
         }
 
-        return .app.dragUpdateTo(.mouseTargetAt(pt), pt, &.dragData, allowed, modifiers)
+        return .app.dragUpdateTo(.mouseTargetAt(pt), pt, ref .dragData, allowed, modifiers)
     }
 
     // Releases a simulated drag carrying `files` on a screen position and returns the effect the window under it performed.
-    mtd dropFiles(pt: Math.Point, files: const [..] string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
+    mtd dropFiles(pt: Math.Point, files: [..] const string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
     {
         .dragData.clear()
         for f in files
@@ -1376,7 +1376,7 @@ impl HeadlessHost
             .dragData.addFile(f)
         }
 
-        let effect = .app.dragDropTo(.mouseTargetAt(pt), pt, &.dragData, allowed, modifiers)
+        let effect = .app.dragDropTo(.mouseTargetAt(pt), pt, ref .dragData, allowed, modifiers)
         .pump()
         return effect
     }
@@ -1386,7 +1386,7 @@ impl HeadlessHost
     {
         .dragData.clear()
         .dragData.setText(text)
-        let effect = .app.dragDropTo(.mouseTargetAt(pt), pt, &.dragData, allowed, modifiers)
+        let effect = .app.dragDropTo(.mouseTargetAt(pt), pt, ref .dragData, allowed, modifiers)
         .pump()
         return effect
     }
@@ -1397,7 +1397,7 @@ impl HeadlessHost
     // counterpart of [[Gui.Testing.HeadlessHost.clickWnd]], for a test that names the control it is
     // aiming at. The event still bubbles from there, so a window that declines hands it to its
     // parent exactly as a real drop does.
-    mtd dropFilesOnWnd(wnd: *Wnd, files: const [..] string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
+    mtd dropFilesOnWnd(wnd: *Wnd, files: [..] const string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
     {
         Swag.require(wnd != null)
 
@@ -1408,8 +1408,8 @@ impl HeadlessHost
         }
 
         var pt = wnd.surfaceRect().center()
-        wnd.surface!.surfaceToScreen(&pt)
-        let effect = .app.dragDropTo(wnd, pt, &.dragData, allowed, modifiers)
+        wnd.surface!.surfaceToScreen(ref pt)
+        let effect = .app.dragDropTo(wnd, pt, ref .dragData, allowed, modifiers)
         .pump()
         return effect
     }
@@ -1417,7 +1417,7 @@ impl HeadlessHost
     // Ends a simulated drag without dropping, the way the user pressing escape does.
     mtd cancelDrag()
     {
-        .app.dragLeave(&.dragData)
+        .app.dragLeave(ref .dragData)
         .dragData.clear()
         .pump()
     }
@@ -1440,7 +1440,7 @@ impl HeadlessHost
         evt.surfacePos = target.screenToSurface(pt)
         evt.delta.y    = delta
         evt.modifiers  = modifiers
-        target.sendEvent(&evt)
+        target.sendEvent(ref evt)
         .pump()
     }
 
@@ -1468,7 +1468,7 @@ impl HeadlessHost
         var evt = KeyEvent{kind: .Pressed}
         evt.key       = key
         evt.modifiers = modifiers
-        target.sendEvent(&evt)
+        target.sendEvent(ref evt)
 
         // A key nobody claimed goes exactly where the run loop sends it, so a test drives the
         // real shortcut and navigation policy instead of a copy of it.
@@ -1480,7 +1480,7 @@ impl HeadlessHost
         .setKeyState(key, false)
         .app.updateAccessKeyVisibility(key, false)
         evt.kind = .Released
-        .app.keyboardTarget()?.sendEvent(&evt)
+        .app.keyboardTarget()?.sendEvent(ref evt)
         .setModifierKeys(modifiers, false)
         .pump()
     }
@@ -1508,7 +1508,7 @@ impl HeadlessHost
     //
     // A capture wins over the position, and a disabled window under the pointer hands the
     // gesture to the nearest enabled ancestor, the way the application routes one.
-    mtd mouseTargetAt(pt: Math.Point)->*Wnd?
+    mtd mouseTargetAt(pt: Math.Point)->maybe *Wnd
     {
         if .app.mouseCaptureWnd
         {
@@ -1551,7 +1551,7 @@ impl HeadlessHost
         evt.delta.x    = (pt.x - .mousePos.x) / scale
         evt.delta.y    = (pt.y - .mousePos.y) / scale
         evt.modifiers  = modifiers
-        target.sendEvent(&evt)
+        target.sendEvent(ref evt)
     }
 
     // Drains the application's posted event queue.

@@ -7,7 +7,7 @@ func makeContextCaptureAllocator(alloc: *Allocator)->IAllocator
 {
     alloc.setup()
     alloc.configure(false, false, true, false, true)
-    return Swag.makeInterface(alloc, #typeof(alloc[]), IAllocator)
+    return Swag.makeInterface(alloc, #typeof(deref alloc), IAllocator)
 }
 
 func contextCaptureAlloc(size: u64, alignment: u32 = 0)->AllocatorRequest
@@ -16,7 +16,7 @@ func contextCaptureAlloc(size: u64, alignment: u32 = 0)->AllocatorRequest
     req.size      = size
     req.alignment = alignment
     let allocItf = unwrap Swag.getContext().allocator
-    allocItf.alloc(&req)
+    allocItf.alloc(ref req)
     return req
 }
 
@@ -50,7 +50,7 @@ func contextCaptureFree(req: *AllocatorRequest)
     req.oldSize = 80
     req.size    = 4096
     let allocItf = unwrap Swag.getContext().allocator
-    allocItf.realloc(&req)
+    allocItf.realloc(ref req)
     Swag.require(req.address != null)
 
     let grown = cast([*] u8, req.address)
@@ -59,7 +59,7 @@ func contextCaptureFree(req: *AllocatorRequest)
         Swag.require(grown[i] == cast(u8, (i + 9)))
     }
 
-    contextCaptureFree(&req)
+    contextCaptureFree(ref req)
     Swag.require(alloc.stats().countAlloc == beforeCount)
     Swag.require(alloc.stats().sizeAlloc == beforeSize)
 }
@@ -85,7 +85,7 @@ func contextCaptureFree(req: *AllocatorRequest)
 
     for i in 8
     {
-        contextCaptureFree(&reqs[i])
+        contextCaptureFree(ref reqs[i])
     }
 
     Swag.require(alloc.stats().countAlloc == beforeCount)
@@ -94,12 +94,12 @@ func contextCaptureFree(req: *AllocatorRequest)
 #test
 {
     var alloc: Allocator
-    let itf = makeContextCaptureAllocator(&alloc)
+    let itf = makeContextCaptureAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 112
     req.hint = "after-context-debug"
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
 
     let header   = cast(*AllocatorHeader, (cast([*] u8, req.address) - #sizeof(AllocatorHeader)))
@@ -107,7 +107,7 @@ func contextCaptureFree(req: *AllocatorRequest)
     Swag.require(header.magic == Allocator.MagicAlloc)
     Swag.require(tracking.stackCount <= tracking.stack.count)
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(req.address == null)
     alloc.releaseAll()
 }

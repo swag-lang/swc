@@ -53,7 +53,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"WBMP - Wireless Bitmap", ".wbmp;.wbm"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         if options
         {

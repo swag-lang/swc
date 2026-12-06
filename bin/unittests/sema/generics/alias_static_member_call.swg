@@ -1,6 +1,6 @@
 #global private
 
-struct(T) Vector3
+struct Vector3!{T}
 {
     x: T
     y: T
@@ -22,7 +22,7 @@ func semaTest001()
 {
     var a: VectorAlias2!{s32} = {x: 1, y: 2, z: 3}
     var b: VectorAlias2!{s32} = {x: 4, y: 5, z: 6}
-    let d = VectorAlias2!{s32}.dot(&a, &b)
+    let d = VectorAlias2!{s32}.dot(ref a, ref b)
 
     #assert(#typeof(d) == s32)
 }

@@ -4,8 +4,8 @@ impl ScratchAllocator
 {
     struct LeakHeader
     {
-        prev:           *LeakHeader?
-        next:           *LeakHeader?
+        prev:           maybe *LeakHeader
+        next:           maybe *LeakHeader
         allocation:     *void
         allocationSize: u64
         userSize:       u64
@@ -33,17 +33,17 @@ impl ScratchAllocator
         var req: AllocatorRequest
         req.address = addr
         req.size    = size
-        allocItf.free(&req)
+        allocItf.free(ref req)
     }
 
     // Allocate a block
-    mtd alloc(size: u64, alignment: u32 = 0)->*void?
+    mtd alloc(size: u64, alignment: u32 = 0)->maybe *void
     {
         let allocItf = unwrap .allocator
         var req: AllocatorRequest
         req.size      = size
         req.alignment = alignment
-        allocItf.alloc(&req)
+        allocItf.alloc(ref req)
         return req.address
     }
 
@@ -59,7 +59,7 @@ impl ScratchAllocator
     }
 
     // Takes the backing allocator and the capacity of `from`, without any of its blocks.
-    mtd inheritSettings(from: const *ScratchAllocator)
+    mtd inheritSettings(from: *const ScratchAllocator)
     {
         .allocator = from.allocator
         .capacity  = from.capacity
@@ -93,14 +93,14 @@ impl ScratchAllocator
             if .block
             {
                 let location = #curlocation
-                __valueBorrowWrite(.block, .used, &location)
+                __valueBorrowWrite(.block, .used, ref location)
             }
 
-            var leak = cast(*LeakHeader?, .firstLeak)
+            var leak = cast(maybe *LeakHeader, .firstLeak)
             while leak
             {
                 let location = #curlocation
-                __valueBorrowWrite(leak.allocation, leak.allocationSize, &location)
+                __valueBorrowWrite(leak.allocation, leak.allocationSize, ref location)
                 leak = leak.next
             }
         }
@@ -140,7 +140,7 @@ impl IAllocator for ScratchAllocator
         let reqAddr = request.address
         #static if #safety(Swag.SafetyWhat.ValueBorrow)
         {
-            __valueBorrowWrite(reqAddr, request.size, &request.callerLoc)
+            __valueBorrowWrite(reqAddr, request.size, ref request.callerLoc)
         }
 
         if .block
@@ -197,7 +197,7 @@ impl IAllocator for ScratchAllocator
     {
         if not .block and .capacity
         {
-            .block = cast([*] u8?, .alloc(.capacity))
+            .block = cast(maybe [*] u8, .alloc(.capacity))
         }
 
         // Allocate in the buffer if there is enough room
@@ -229,7 +229,7 @@ impl IAllocator for ScratchAllocator
         }
 
         let totalSize  = request.size + cast(u64, overhead)
-        let allocation = cast([*] u8?, .alloc(totalSize, alignment))
+        let allocation = cast(maybe [*] u8, .alloc(totalSize, alignment))
         if not allocation
         {
             request.address = null
@@ -240,7 +240,7 @@ impl IAllocator for ScratchAllocator
         let alignedUserAddr = ScratchAllocator.align(headerEnd, alignment)
         let leakAddress     = alignedUserAddr - #sizeof(LeakHeader)
         let ptr             = cast([*] LeakHeader, leakAddress)
-        let leak            = cast([*] LeakHeader?, .firstLeak)
+        let leak            = cast(maybe [*] LeakHeader, .firstLeak)
         if leak
         {
             leak.prev = ptr
@@ -285,9 +285,9 @@ impl IAllocator for ScratchAllocator
 
         if request.size == 0
         {
-            var freeRequest = request[]
+            var freeRequest = deref request
             freeRequest.size = request.oldSize
-            .free(&freeRequest)
+            .free(ref freeRequest)
             request.address = null
             return
         }
@@ -298,7 +298,7 @@ impl IAllocator for ScratchAllocator
         {
             if oldAddress
             {
-                __valueBorrowWrite(oldAddress, oldSize, &request.callerLoc)
+                __valueBorrowWrite(oldAddress, oldSize, ref request.callerLoc)
             }
         }
 
@@ -322,7 +322,7 @@ impl IAllocator for ScratchAllocator
             var freeRequest: AllocatorRequest
             freeRequest.address = oldAddress
             freeRequest.size    = oldSize
-            .free(&freeRequest)
+            .free(ref freeRequest)
         }
 
         request.address = newAddress

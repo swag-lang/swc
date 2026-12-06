@@ -30,9 +30,9 @@ private struct StyleReference
     alignment:      CellAlignment
 }
 
-private func styleEnabled(value: string?)->bool => value != "0" and value != "false"
+private func styleEnabled(value: maybe string)->bool => value != "0" and value != "false"
 
-private func styleIndex(token: const *Package.Token, name: string)->u32
+private func styleIndex(token: *const Package.Token, name: string)->u32
 {
     if let value = token.attribute(name)
     {
@@ -54,7 +54,7 @@ struct CellStyles
 
 impl CellStyles
 {
-    func parse(source: string, theme: const *Package.OfficeTheme)->CellStyles fail
+    func parse(source: string, theme: *const Package.OfficeTheme)->CellStyles fail
     {
         var result:    #returntype
         let colors            = try CellColors.parse(source, theme)
@@ -69,7 +69,7 @@ impl CellStyles
         var bases:     Array!{StyleReference}
         var cells:     Array!{StyleReference}
         var side              = -1_s32
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -135,7 +135,7 @@ impl CellStyles
                     }
                     else if token.isElement("color")
                     {
-                        let color = colors.color(&token)
+                        let color = colors.color(ref token)
                         font.color   = color.argb
                         font.limited = font.limited or not color.valid
                     }
@@ -172,7 +172,7 @@ impl CellStyles
                     }
                     else if token.isElement("fgColor")
                     {
-                        let color = colors.color(&token)
+                        let color = colors.color(ref token)
                         fill.color   = color.argb
                         fill.limited = fill.limited or not color.valid
                     }
@@ -190,7 +190,7 @@ impl CellStyles
                     }
                     else if token.isElement("color") and side >= 0
                     {
-                        let color = colors.color(&token)
+                        let color = colors.color(ref token)
                         border.edges[cast(u32, side)].color = color.argb
                         border.limited = border.limited or not color.valid
                     }
@@ -200,7 +200,7 @@ impl CellStyles
                         let kind = token.attribute("style") orelse "none"
                         if side >= 0
                         {
-                            let edge = &border.edges[cast(u32, side)]
+                            let edge = ref border.edges[cast(u32, side)]
                             edge.color = 0xFF000000
                             switch kind
                             {
@@ -258,9 +258,9 @@ impl CellStyles
                     if token.isElement("xf")
                     {
                         reference                = {}
-                        reference.font           = styleIndex(&token, "fontId")
-                        reference.fill           = styleIndex(&token, "fillId")
-                        reference.border         = styleIndex(&token, "borderId")
+                        reference.font           = styleIndex(ref token, "fontId")
+                        reference.fill           = styleIndex(ref token, "fillId")
+                        reference.border         = styleIndex(ref token, "borderId")
                         reference.parent         = catch StrConv.toU32(token.attribute("xfId") orelse "0") orelse Swag.U32.Max
                         reference.applyFont      = styleEnabled(token.attribute("applyFont"))
                         reference.applyFill      = styleEnabled(token.attribute("applyFill"))
@@ -273,7 +273,7 @@ impl CellStyles
                     }
                     else if token.isElement("alignment")
                     {
-                        reference.alignment.read(&token)
+                        reference.alignment.read(ref token)
                     }
                 }
             }
@@ -370,7 +370,7 @@ impl CellStyles
         return result
     }
 
-    private mtd const resolve(reference: const *StyleReference, parent: CellLook)->CellLook
+    private mtd const resolve(reference: *const StyleReference, parent: CellLook)->CellLook
     {
         var result = parent
         result.limited = result.limited or reference.limited
@@ -415,7 +415,7 @@ impl CellStyles
 
         if reference.applyAlignment
         {
-            result.alignment.apply(&reference.alignment)
+            result.alignment.apply(ref reference.alignment)
         }
 
         result.limited = result.limited or result.font.limited or result.alignment.limited

@@ -1471,7 +1471,7 @@ namespace
                     break;
 
                 case AstNodeId::UnaryExpr:
-                    if (sema.token(node.codeRef()).id == TokenId::SymAmpersand)
+                    if (sema.token(node.codeRef()).id == TokenId::KwdRef)
                         collectNarrowWrittenRoot(sema, node.cast<AstUnaryExpr>().nodeExprRef, outRoots, outImplicitMemberWrite);
                     break;
 

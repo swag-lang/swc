@@ -15,9 +15,9 @@ func copyEmptyDynamicStorage(value: EmptyDynamicStorage)->EmptyDynamicStorage =>
 {
     var owner: EmptyDynamicChild
     var base = copyEmptyDynamicStorage(owner.base)
-    Swag.require(not (&base is EmptyDynamicChild))
-    let embedded = &owner.base
-    Swag.require((catch cast(*EmptyDynamicChild?, embedded) orelse null) == &owner)
+    Swag.require(not (ref base is EmptyDynamicChild))
+    let embedded = ref owner.base
+    Swag.require((catch cast(maybe *EmptyDynamicChild, embedded) orelse null) == ref owner)
 }
 
 #[Swag.DynCast, Swag.Pack(1)]
@@ -31,7 +31,7 @@ struct PackedDynamicStorage
     var value: PackedDynamicStorage
     Swag.require(#sizeof(PackedDynamicStorage) == 9)
     Swag.require(#alignof(PackedDynamicStorage) == 1)
-    Swag.require(cast(*PackedDynamicStorage?, &value) == &value)
+    Swag.require(cast(maybe *PackedDynamicStorage, ref value) == ref value)
 }
 
 #[Swag.DynCast]
@@ -54,12 +54,12 @@ struct StorageContainer
 
 func checkStorage(value: *void, type: typeinfo)
 {
-    let info  = cast(const *Swag.TypeInfoStruct, cast(const *void, type))
+    let info  = cast(*const Swag.TypeInfoStruct, cast(*const void, type))
     let slots = unwrap info.dynamicSlots
     Swag.assert(slots.count == 1)
     let slot   = cast([*] u8, value) + slots[0].offset
-    let stored = cast(*u64, cast(*void, slot))[]
-    Swag.assert(stored == cast(u64, &slots[0]))
+    let stored = deref cast(*u64, cast(*void, slot))
+    Swag.assert(stored == cast(u64, ref slots[0]))
 }
 
 #test
@@ -69,9 +69,9 @@ func checkStorage(value: *void, type: typeinfo)
     var base:      StorageBase
     var child:     StorageChild
     var container: StorageContainer
-    checkStorage(&base, StorageBase)
-    checkStorage(&child, StorageChild)
-    checkStorage(&container.child, StorageChild)
+    checkStorage(ref base, StorageBase)
+    checkStorage(ref child, StorageChild)
+    checkStorage(ref container.child, StorageChild)
     Swag.require(child.prefix == 31)
     Swag.require(child.value == 12)
     Swag.require(child.extra == 45)
@@ -80,7 +80,7 @@ func checkStorage(value: *void, type: typeinfo)
 #test
 {
     var values: [3] StorageChild
-    for &value in values
+    for ref value in values
     {
         checkStorage(value, StorageChild)
     }

@@ -62,7 +62,7 @@ func openImage(wnd: *Wnd)
     }
 
     var outcome: Swag.Error
-    catch { setImage(try Image.load(dialog.selectedPath())) } as outcome
+    catch { setImage(try Image.load(dialog.selectedPath())) } into outcome
     if let error = outcome.value()
     {
         MessageDlg.error(surface, "Cannot open the image.", error)
@@ -112,5 +112,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(1040, 800, title: "ASCII Art", hook: &onEvent)
+    try runExample(1040, 800, title: "ASCII Art", hook: ref onEvent)
 }

@@ -78,7 +78,7 @@ impl CaptureResampledFeeder
     mtd const clockEstimateIsReady()->bool => .clock.estimateIsReady()
 
     // Adds one native PCM16 packet and its first raw frame position.
-    mtd pushPcm16(samples: const [..] s16, firstTick: u64, sourceFrame: u64, discontinuity: bool = false) fail
+    mtd pushPcm16(samples: [..] const s16, firstTick: u64, sourceFrame: u64, discontinuity: bool = false) fail
     {
         if .finished or not samples.count or samples.count % .sourceChannels
         {
@@ -119,7 +119,7 @@ impl CaptureResampledFeeder
             }
 
             .scratchOutput.clear()
-            try .resampler.addFrames(Swag.makeSlice(&.scratchInput[0], count * .channels), &.scratchOutput)
+            try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels), ref .scratchOutput)
             try .emit()
             offset += count
         }
@@ -128,7 +128,7 @@ impl CaptureResampledFeeder
     // Adds one native float32 packet and its first raw frame position.
     //
     // Non-finite samples are replaced with zero before resampling.
-    mtd pushFloat32(samples: const [..] f32, firstTick: u64, sourceFrame: u64, discontinuity: bool = false) fail
+    mtd pushFloat32(samples: [..] const f32, firstTick: u64, sourceFrame: u64, discontinuity: bool = false) fail
     {
         if .finished or not samples.count or samples.count % .sourceChannels
         {
@@ -149,8 +149,8 @@ impl CaptureResampledFeeder
                     .scratchInput[index] = .zeroNonFinite(samples[offset * .channels + index])
                 }
 
-                try .resampler.addFrames(Swag.makeSlice(&.scratchInput[0], count * .channels),
-                                         &.scratchOutput)
+                try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels),
+                                         ref .scratchOutput)
             }
             else
             {
@@ -174,8 +174,8 @@ impl CaptureResampledFeeder
                     }
                 }
 
-                try .resampler.addFrames(Swag.makeSlice(&.scratchInput[0], count * .channels),
-                                         &.scratchOutput)
+                try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels),
+                                         ref .scratchOutput)
             }
 
             try .emit()
@@ -202,7 +202,7 @@ impl CaptureResampledFeeder
             }
 
             .scratchOutput.clear()
-            try .resampler.addFrames(Swag.makeSlice(&.scratchInput[0], count * .channels), &.scratchOutput)
+            try .resampler.addFrames(Swag.makeSlice(ref .scratchInput[0], count * .channels), ref .scratchOutput)
             try .emit()
             offset += count
         }
@@ -222,7 +222,7 @@ impl CaptureResampledFeeder
         if .hasRun
         {
             .scratchOutput.clear()
-            try .resampler.end(&.scratchOutput)
+            try .resampler.end(ref .scratchOutput)
             try .emit()
         }
 
@@ -242,7 +242,7 @@ impl CaptureResampledFeeder
         }
 
         .scratchOutput.clear()
-        try .resampler.end(&.scratchOutput)
+        try .resampler.end(ref .scratchOutput)
         try .emit()
         .resampler.restart()
         .hasRun = false
@@ -268,14 +268,14 @@ private impl CaptureResampledFeeder
         }
 
         var clockError: Swag.Error
-        discard catch .clock.observe(firstTick, sourceFrame) as clockError
+        discard catch .clock.observe(firstTick, sourceFrame) into clockError
         if clockError.value() != null
         {
             try .restartRun(firstTick, sourceFrame)
             return
         }
 
-        discard try .clock.applyTo(&.resampler)
+        discard try .clock.applyTo(ref .resampler)
     }
 
     mtd startRun(firstTick: u64, sourceFrame: u64)
@@ -291,7 +291,7 @@ private impl CaptureResampledFeeder
         if not .queue.sourceIsLost()
         {
             .scratchOutput.clear()
-            try .resampler.end(&.scratchOutput)
+            try .resampler.end(ref .scratchOutput)
             try .emit()
             try .queue.markLost(firstTick)
         }

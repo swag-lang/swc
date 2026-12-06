@@ -14,13 +14,13 @@ struct GeneratedOuter
 }
 
 #[Swag.Operators(opEquals, opCompare)]
-struct(T) GeneratedGenericBox
+struct GeneratedGenericBox!{T}
 {
     value: T
 }
 
 #[Swag.Operators(opEquals, opCompare)]
-struct(T) GeneratedGenericPair
+struct GeneratedGenericPair!{T}
 {
     left, right: T
 }
@@ -78,7 +78,7 @@ struct GeneratedIgnoredField
 }
 
 #[Swag.Operators(opEquals, opCompare)]
-struct(T) GeneratedGenericIgnoredField
+struct GeneratedGenericIgnoredField!{T}
 {
     key: T
     #[Swag.OperatorIgnore]

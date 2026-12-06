@@ -125,21 +125,21 @@ internal enum HighPrediction
 }
 
 // Select the scan with predicted quantized LP coefficients, as used by JPEG XR writers.
-internal func highPredictor(low: const *[4][16]s64, plane: const *PlaneHeader)->HighPrediction
+internal func highPredictor(low: *const ([4][16]s64), plane: *const PlaneHeader)->HighPrediction
 {
-    let luma        = &low[][0]
-    var horizontal  = (Math.abs(luma[][1]) + Math.abs(luma[][2]) + Math.abs(luma[][3]))
-    var vertical    = (Math.abs(luma[][4]) + Math.abs(luma[][8]) + Math.abs(luma[][12]))
+    let luma        = ref (deref low)[0]
+    var horizontal  = (Math.abs((deref luma)[1]) + Math.abs((deref luma)[2]) + Math.abs((deref luma)[3]))
+    var vertical    = (Math.abs((deref luma)[4]) + Math.abs((deref luma)[8]) + Math.abs((deref luma)[12]))
     let chromaCount = plane.model == .Channels ? 1_u8 : Math.min(plane.channels, 3_u8)
     for component in 1 until chromaCount
     {
-        let chroma = &low[][component]
-        horizontal += Math.abs(chroma[][1])
-        vertical   += Math.abs(chroma[][subsampled(plane.model) ? 2 : 4])
+        let chroma = ref (deref low)[component]
+        horizontal += Math.abs((deref chroma)[1])
+        vertical   += Math.abs((deref chroma)[subsampled(plane.model) ? 2 : 4])
         if plane.model == .Yuv422
         {
-            horizontal += Math.abs(chroma[][5])
-            vertical   += Math.abs(chroma[][6])
+            horizontal += Math.abs((deref chroma)[5])
+            vertical   += Math.abs((deref chroma)[6])
         }
     }
 
@@ -162,7 +162,7 @@ private func refineHigh(input: *BitInput, values: *[16]s64, bits, trim: u32)
     for index in 1 until 16
     {
         let slot  = Transpose[index]
-        let value = values[][slot]
+        let value = (deref values)[slot]
         var fraction: s64
         if flexBits
         {
@@ -173,7 +173,7 @@ private func refineHigh(input: *BitInput, values: *[16]s64, bits, trim: u32)
             }
         }
 
-        values[][slot] = (value << bits) + (fraction << trim)
+        (deref values)[slot] = (value << bits) + (fraction << trim)
     }
 }
 
@@ -186,7 +186,7 @@ internal impl HighContext
         .scans[1].reset(true)
     }
 
-    mtd decodePattern(input: *BitInput, output: *[16]u32, left, above: const *[16]u32?, plane: const *PlaneHeader)
+    mtd decodePattern(input: *BitInput, output: *[16]u32, left, above: maybe *const ([16]u32), plane: *const PlaneHeader)
     {
         let joint         = plane.model == .Yuv444 or subsampled(plane.model)
         let encodedPlanes = joint ? 1_u8 : plane.channels
@@ -227,7 +227,7 @@ internal impl HighContext
                 }
 
                 let index = PatternStart[count] + (input.entropy(PatternExtraBits[count]))
-                output[][encoded] |= BlockPatterns[index] << (groupIndex * 4)
+                (deref output)[encoded] |= BlockPatterns[index] << (groupIndex * 4)
                 for component in 1 until plane.channels
                 {
                     if (chroma >> (component - 1)) & 1
@@ -235,16 +235,16 @@ internal impl HighContext
                         switch plane.model
                         {
                         case .Yuv420:
-                            output[][component] |= 1_u32 << groupIndex
+                            (deref output)[component] |= 1_u32 << groupIndex
 
                         case .Yuv422:
                             let mask = Chroma422Shifts[readVlc!{2}(input, ThreeLookup) + 1]
-                            output[][component] |= mask << Chroma422Shifts[groupIndex]
+                            (deref output)[component] |= mask << Chroma422Shifts[groupIndex]
 
                         default:
                             let code = readVlc!{3}(input, ChromaLookup)
                             let mask = refinePattern(input, code + 1)
-                            output[][component] |= mask << (groupIndex * 4)
+                            (deref output)[component] |= mask << (groupIndex * 4)
                         }
                     }
                 }
@@ -256,13 +256,13 @@ internal impl HighContext
             let blocks   = blockColumns(plane.model, component) * blockRows(plane.model, component)
             let upperBit = blocks == 16 ? 10 : blocks == 8 ? 6 : 2
             let leftBit  = blocks == 16 ? 5 : 1
-            let seed     = left ? (left[][component] >> leftBit) & 1 : above ? (above[][component] >> upperBit) & 1 : 1_u32
+            let seed     = left ? ((deref left)[component] >> leftBit) & 1 : above ? ((deref above)[component] >> upperBit) & 1 : 1_u32
             let context  = component ? 1 : 0
-            output[][component] = .patterns[context].predict(output[][component], seed, blocks)
+            (deref output)[component] = .patterns[context].predict((deref output)[component], seed, blocks)
         }
     }
 
-    mtd decode(input: *BitInput, flex: *BitInput?, plane: const *PlaneHeader, block: *HighMacroblock, prediction: HighPrediction, steps: [4]s64, trim: u32, reset, adapt: bool) fail
+    mtd decode(input: *BitInput, flex: maybe *BitInput, plane: *const PlaneHeader, block: *HighMacroblock, prediction: HighPrediction, steps: [4]s64, trim: u32, reset, adapt: bool) fail
     {
         if reset
         {
@@ -270,7 +270,7 @@ internal impl HighContext
             .scans[1].resetTotals()
         }
 
-        let scan = &.scans[prediction == .Above ? 1 : 0]
+        let scan = ref .scans[prediction == .Above ? 1 : 0]
         var count: [2]u32
         for component in plane.channels
         {
@@ -283,7 +283,7 @@ internal impl HighContext
             let direct        = keep and bits <= effectiveTrim
             let quantizer     = direct ? step << bits : step
             let bound         = 0x7FFFFFFF_s64 / quantizer
-            let blocks        = &block.coefficients[keep ? component : 0]
+            let blocks        = ref block.coefficients[keep ? component : 0]
             let pattern       = block.pattern[component]
             let width         = blockColumns(plane.model, component)
             let blockCount    = width * blockRows(plane.model, component)
@@ -298,7 +298,7 @@ internal impl HighContext
                 let index = width == 4 ? BlockOrder[encodedIndex] : encodedIndex
                 if direct
                 {
-                    count[group] += try .levels.decode!{true, s32}(input, group, 1, scan, &blocks[][index], quantizer, bound)
+                    count[group] += try .levels.decode!{true, s32}(input, group, 1, scan, ref (deref blocks)[index], quantizer, bound)
                     block.active[component] |= 1_u32 << index
                     continue
                 }
@@ -306,13 +306,13 @@ internal impl HighContext
                 var values: [16]s64
                 if nonzero
                 {
-                    let decoded = try .levels.decode!{true}(input, group, 1, scan, &values)
+                    let decoded = try .levels.decode!{true}(input, group, 1, scan, ref values)
                     count[group] += decoded
                 }
 
                 if bits
                 {
-                    refineHigh(refinement, &values, bits, effectiveTrim)
+                    refineHigh(refinement, ref values, bits, effectiveTrim)
                 }
 
                 if not keep
@@ -329,7 +329,7 @@ internal impl HighContext
                         fail InvalidFormatError{"JPEG XR highpass coefficient exceeds the supported range"}
                     }
 
-                    blocks[][index][coefficient] = cast(s32, value * step)
+                    (deref blocks)[index][coefficient] = cast(s32, value * step)
                 }
             }
 
@@ -348,13 +348,13 @@ internal impl HighContext
                     for axis in 1 until 4
                     {
                         let offset    = axis * (horizontal ? 4 : 1)
-                        let predicted = cast(s64, blocks[][index][offset]) + blocks[][index - stride][offset]
+                        let predicted = cast(s64, (deref blocks)[index][offset]) + (deref blocks)[index - stride][offset]
                         if predicted < -0x7FFFFFFF_s64 or predicted > 0x7FFFFFFF_s64
                         {
                             fail InvalidFormatError{"JPEG XR predicted highpass coefficient exceeds the supported range"}
                         }
 
-                        blocks[][index][offset] = cast(s32, predicted)
+                        (deref blocks)[index][offset] = cast(s32, predicted)
                         if predicted
                         {
                             block.active[component] |= 1_u32 << index

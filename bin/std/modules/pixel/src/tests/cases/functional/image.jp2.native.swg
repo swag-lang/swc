@@ -12,10 +12,10 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
 {
     Swag.require(Image.canLoad("photo.JP2") and Image.canLoad("raw.J2C"))
     var error: Swag.Error
-    discard catch Image.decode("invalid.jp2", "invalid") as error
+    discard catch Image.decode("invalid.jp2", "invalid") into error
     Swag.require(error.value() is InvalidFormatError)
     let bytes = expect Base64.decode(Jp2Rgb8)
-    discard catch Image.decode("limited.jp2", bytes.toSlice(), {maxInputBytes: 32}) as error
+    discard catch Image.decode("limited.jp2", bytes.toSlice(), {maxInputBytes: 32}) into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -39,9 +39,9 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     }
 
     var error: Swag.Error
-    discard catch Image.decode("limited.jp2", bytes.toSlice(), {maxPixels: 56}) as error
+    discard catch Image.decode("limited.jp2", bytes.toSlice(), {maxPixels: 56}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("truncated.jp2", bytes.toSlice()[until 40]) as error
+    discard catch Image.decode("truncated.jp2", bytes.toSlice()[until 40]) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -57,7 +57,7 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     let grayBytes = expect Base64.decode(Jp2Gray16)
     let gray      = expect Image.decode("raw.j2k", grayBytes.toSlice())
     Swag.require(gray.pixelFormat == .Gray16 and gray.width == 5 and gray.height == 3)
-    let samples = cast(const [*] u16, gray.pixels.storage())
+    let samples = cast([*] const u16, gray.pixels.storage())
     Swag.require(samples[0] == 38 * 557 and samples[14] == 52 * 557)
 }
 
@@ -90,7 +90,7 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     let probe = expect Jp2.loadPreview(path, 12, {decodePixels: false})
     Swag.require(probe.width == 10 and probe.height == 2 and probe.pixels.isEmpty())
     var error: Swag.Error
-    discard catch Jp2.loadPreview(path, 19) as error
+    discard catch Jp2.loadPreview(path, 19) into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -146,7 +146,7 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     Swag.require(Slice.equals(image.pixels.toSlice(), finalOpen.pixels.toSlice()))
     bytes[FinalPartOffset + 10] = 0
     var error: Swag.Error
-    discard catch Image.decode("duplicate-part.j2k", bytes.toSlice()) as error
+    discard catch Image.decode("duplicate-part.j2k", bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 

@@ -6,9 +6,9 @@ func dynamicCollectionComparable(type: typeinfo)->bool
     return type.kind != .Func and type.kind != .Lambda
 }
 
-struct(T) DynamicRecursiveCollection
+struct DynamicRecursiveCollection!{T}
 {
-    items: [..] T?
+    items: maybe [..] T
 }
 
 impl DynamicRecursiveCollection

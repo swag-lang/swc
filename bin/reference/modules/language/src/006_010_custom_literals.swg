@@ -30,7 +30,7 @@ impl Duration
 {
     // Handle literals like `5_s`, `500_ms`, `2_min`, `1_h`.
     #[Swag.ConstExpr, Swag.Implicit, Swag.Inline]
-    mtd(suffix: string) opSetLiteral(value: s32)
+    mtd opSetLiteral!{suffix: string}(value: s32)
     {
         #static switch suffix
         {

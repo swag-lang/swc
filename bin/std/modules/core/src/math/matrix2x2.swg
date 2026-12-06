@@ -72,7 +72,7 @@ impl Matrix2x2
     {
         let determinant = .determinant()
         Swag.assert(determinant != 0)
-        let source = me[]
+        let source = deref me
         .m[0, 0] = source.m[1, 1] / determinant
         .m[0, 1] = -source.m[0, 1] / determinant
         .m[1, 0] = -source.m[1, 0] / determinant
@@ -82,7 +82,7 @@ impl Matrix2x2
     // Returns the inverse matrix; its determinant must be nonzero.
     mtd const inverted()->Matrix2x2
     {
-        var result = me[]
+        var result = deref me
         result.invert()
         return result
     }

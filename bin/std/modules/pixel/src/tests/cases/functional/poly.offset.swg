@@ -14,8 +14,8 @@ func addOffsetRect(list: *Pixel.LinePathList, serial: s32, x, y: f32)
 #test
 {
     var paths: Pixel.LinePathList
-    addOffsetRect(&paths, 10, 0, 0)
-    addOffsetRect(&paths, 20, 100, 0)
+    addOffsetRect(ref paths, 10, 0, 0)
+    addOffsetRect(ref paths, 20, 100, 0)
     Swag.require(paths.paths[0].serial == 10 and paths.paths[1].serial == 20)
 
     paths.flatten(.Normal)
@@ -103,7 +103,7 @@ func offsetArea(contour: ClipperPath, delta: f64, joinType: JoinType)->{area: f6
     off.addPath(contour, joinType)
 
     var solution: ClipperPaths
-    off.execute(&solution, delta)
+    off.execute(ref solution, delta)
 
     result.area     = solutionArea(solution)
     result.contours = solution.count
@@ -171,6 +171,6 @@ func offsetArea(contour: ClipperPath, delta: f64, joinType: JoinType)->{area: f6
     off.addPath(pair, .Round)
 
     var solution: ClipperPaths
-    off.execute(&solution, 500)
+    off.execute(ref solution, 500)
     Swag.require(solution.isEmpty())
 }

@@ -5,7 +5,7 @@ struct iovec
 {
     public
     {
-        iov_base: [*] void?
+        iov_base: maybe [*] void
         iov_len:  u64
     }
 }
@@ -13,4 +13,4 @@ struct iovec
 #assert(#sizeof(iovec) == 16)
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func writev(fd: s32, iov: const [*] iovec, iovcnt: s32)->s64
+func writev(fd: s32, iov: [*] const iovec, iovcnt: s32)->s64

@@ -24,13 +24,13 @@ impl DocumentProperties
     func read(fileName: string)->DocumentProperties
     {
         let archive = catch Archive.Zip.load(fileName) { return {}; }
-        return read(fileName, &archive)
+        return read(fileName, ref archive)
     }
 
     // Reads the properties of the package `fileName` from its already opened `archive`, as a reader
     // does on its loading worker; a missing, oversized or damaged part leaves its fields empty
     // rather than failing.
-    func read(fileName: string, archive: const *Archive.Zip)->DocumentProperties
+    func read(fileName: string, archive: *const Archive.Zip)->DocumentProperties
     {
         var result: #returntype
 
@@ -105,7 +105,7 @@ impl DocumentProperties
 }
 
 // Returns the text of one bounded package part, or nothing.
-private func readPart(fileName: string, entry: const *Archive.ZipEntry)->String
+private func readPart(fileName: string, entry: *const Archive.ZipEntry)->String
 {
     var result: #returntype
     if entry.uncompressedSize > DocumentPropertiesLimit
@@ -125,7 +125,7 @@ private func elementText(source: String, name: string)->String
     var scanner = Scanner.create(source.toString())
     var token:  Token
     var inside  = false
-    while scanner.next(&token)
+    while scanner.next(ref token)
     {
         switch token.kind
         {

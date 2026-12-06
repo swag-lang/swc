@@ -31,7 +31,7 @@
 #test
 {
     var x: u8
-    var base = cast([*] u8, &x)
+    var base = cast([*] u8, ref x)
     var a    = base
     a += 1
     a -= 1
@@ -41,18 +41,18 @@
 #test
 {
     var data: [3] u16 = [10, 20, 30]
-    var ptr           = cast([*] u16, &data[0])
+    var ptr           = cast([*] u16, ref data[0])
     var count         = 0_u64
 
     ptr, count += 1
-    Swag.require(ptr[] == 20)
+    Swag.require(deref ptr == 20)
     Swag.require(count == 1)
 
     ptr, count += 1
-    Swag.require(ptr[] == 30)
+    Swag.require(deref ptr == 30)
     Swag.require(count == 2)
 
     ptr, count -= 1
-    Swag.require(ptr[] == 20)
+    Swag.require(deref ptr == 20)
     Swag.require(count == 1)
 }

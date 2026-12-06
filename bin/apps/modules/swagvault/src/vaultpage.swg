@@ -25,20 +25,20 @@ struct PageHead
         title: *Label
     }
 
-    help: *Label?
+    help: maybe *Label
 }
 
 impl PageHead
 {
     // Creates the head at the top of `column`. A null `help` leaves the title alone.
-    func create(column: *StackLayoutCtrl, title: string, help: string?)->PageHead
+    func create(column: *StackLayoutCtrl, title: string, help: maybe string)->PageHead
     {
         let back = createQuietLink(column, appStrings().ui_BackToVaults)
 
         let titleLabel = createPageTitle(column, title)
         titleLabel.margin.y = PageNavGap
 
-        var helpLabel: *Label?
+        var helpLabel: maybe *Label
         if help
         {
             with let label = Label.create(column, help, {}, null, .WordWrap | .SecondaryText | .AutoHeight)
@@ -54,7 +54,7 @@ impl PageHead
     }
 
     // Says the head again in the language now active.
-    mtd retranslate(title: string, help: string?)
+    mtd retranslate(title: string, help: maybe string)
     {
         .back.setText(appStrings().ui_BackToVaults)
         .title.setText(title)

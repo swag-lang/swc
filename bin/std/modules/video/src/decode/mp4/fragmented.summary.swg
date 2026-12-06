@@ -55,15 +55,15 @@ func summarizeFragmentedRecording(fileName: string)->FragmentedRecordingSummary 
     }
 
     var packet: FragmentedCursorPacket
-    while try cursor.nextPacket(&packet)
+    while try cursor.nextPacket(ref packet)
     {
         if packet.isVideo
         {
-            addFragmentedSummaryPacket(&result.video, packet.info)
+            addFragmentedSummaryPacket(ref result.video, packet.info)
         }
         else
         {
-            addFragmentedSummaryPacket(&result.audioTracks[packet.trackIndex], packet.info)
+            addFragmentedSummaryPacket(ref result.audioTracks[packet.trackIndex], packet.info)
         }
     }
 

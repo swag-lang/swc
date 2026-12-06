@@ -8,26 +8,26 @@ private struct FontGammaThreadRun
     rendered: bool
 }
 
-private func renderCpuFontOnThread(thread: const *Threading.Thread)
+private func renderCpuFontOnThread(thread: *const Threading.Thread)
 {
     let run = cast(*FontGammaThreadRun, unwrap thread.userParam)
     run.gate.wait()
 
     var cache:  FontCache
-    let font = makeTextTestFont(&cache, 16, .Bitmap)
+    let font = makeTextTestFont(ref cache, 16, .Bitmap)
     var text:   RichString = "A"
     var format: RichStringFormat
     format.font.regular = font
 
     var painter: Painter
     painter.begin()
-    painter.drawRichString({0, 0, 32, 32}, &text, format)
+    painter.drawRichString({0, 0, 32, 32}, ref text, format)
     painter.end()
 
     var renderer: RenderCpu
     renderer.begin(32, 32)
-    let render: IRenderer = &renderer
-    discard expect render.draw(&painter)
+    let render: IRenderer = ref renderer
+    discard expect render.draw(ref painter)
     render.end()
     run.rendered = true
 }
@@ -38,12 +38,12 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     var gate: Sync.Event
     gate.init(manual: true)
 
-    var runA:    FontGammaThreadRun = {gate: &gate}
-    var runB:    FontGammaThreadRun = {gate: &gate}
+    var runA:    FontGammaThreadRun = {gate: ref gate}
+    var runB:    FontGammaThreadRun = {gate: ref gate}
     var threadA: Threading.Thread
     var threadB: Threading.Thread
-    expect threadA.init(&renderCpuFontOnThread, &runA)
-    expect threadB.init(&renderCpuFontOnThread, &runB)
+    expect threadA.init(ref renderCpuFontOnThread, ref runA)
+    expect threadB.init(ref renderCpuFontOnThread, ref runB)
     expect threadA.start()
     expect threadB.start()
     gate.signal()
@@ -63,7 +63,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({2, 3, 8, 6}, Color.fromArgb(255_u8, 230_u8, 40_u8, 20_u8))
     painter.end()
 
-    let image = renderCpu(16, 16, &painter)
+    let image = renderCpu(16, 16, ref painter)
     assertImage(image, 16, 16, .BGRA8)
     assertPixel(image, 1, 3, Argb.Zero)
     assertPixel(image, 2, 3, Color.fromArgb(255_u8, 230_u8, 40_u8, 20_u8))
@@ -75,7 +75,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     let first = Color.fromArgb(255, 17, 35, 91)
     let next  = Color.fromArgb(90, 29, 11, 144)
     cpu.begin(7, 5, first)
@@ -94,13 +94,13 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 {
     var cpu: RenderCpu
     cpu.begin(8, 8)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     var painter:  Painter
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Red))
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     renderer.end()
 
     let image = cpu.takeSurfaceImage()
@@ -179,7 +179,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
                 expected.b = Destinations[index].b
             }
 
-            let image = renderCpu(7, 2, &painter)
+            let image = renderCpu(7, 2, ref painter)
             for x in 7
             {
                 assertPixel(image, x, 0, expected)
@@ -209,7 +209,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.drawLine(1, 2, 7, 2, Pen.createSolid(source, 2))
         painter.end()
 
-        let image = renderCpu(8, 4, &painter)
+        let image = renderCpu(8, 4, ref painter)
         let value = image.pixelColor(4, 2)
         Swag.require(value.r == Expected[index].r and
                      value.g == Expected[index].g and
@@ -230,7 +230,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({100, 800, 120, 24}, Color.fromArgb(Argb.DodgerBlue))
     painter.end()
 
-    let image = renderCpu(1400, 1000, &painter)
+    let image = renderCpu(1400, 1000, ref painter)
     assertPixel(image, 700, 101, Argb.Red)
     assertPixel(image, 700, 150, Argb.Zero)
     assertPixel(image, 120, 810, Argb.DodgerBlue)
@@ -244,14 +244,14 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     const Src = Color.fromArgb(128_u8, 192_u8, 64_u8, 128_u8)
 
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     var target = renderer.createRenderTarget(72, 12)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setBlendingMode(.Copy)
@@ -260,9 +260,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({60, 0, 12, 12}, Src)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let image    = renderer.readRenderTarget(&target, 0, 0, 72, 12)
+    let image    = renderer.readRenderTarget(ref target, 0, 0, 72, 12)
     let expected = image.pixelColor(60, 0)
     for y in 12
     {
@@ -283,7 +283,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({2, 2, 8, 8}, Color.fromArgb(128_u8, 255_u8, 0_u8, 0_u8))
     painter.end()
 
-    let image    = renderCpu(12, 12, &painter)
+    let image    = renderCpu(12, 12, ref painter)
     let diagonal = image.pixelColor(5, 5)
     let regular  = image.pixelColor(5, 4)
     Swag.require(diagonal == regular)
@@ -324,7 +324,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     painter.end()
 
-    let image = renderCpu(22, 2, &painter)
+    let image = renderCpu(22, 2, ref painter)
     for value, idx in expected
     {
         assertPixel(image, cast(s32, idx) * 2, 0, value)
@@ -358,7 +358,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     painter.end()
 
-    let image = renderCpu(8, 2, &painter)
+    let image = renderCpu(8, 2, ref painter)
     for value, idx in expected
     {
         assertPixel(image, cast(s32, idx) * 2, 0, value)
@@ -370,7 +370,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 {
     var cpu: RenderCpu
     cpu.begin(4, 2)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     let source   = Image.create(2, 2, .RGBA8)
     let textures = [renderer.addImage(source), renderer.addImage(source)]
     var painter  = Painter.create(renderer)
@@ -391,7 +391,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     }
 
     Swag.require(released == textures.count)
-    discard expect renderer.draw(&painter)
+    discard expect renderer.draw(ref painter)
     renderer.end()
 }
 
@@ -405,9 +405,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var renderer: RenderCpu
     renderer.begin(8, 8)
-    let render: IRenderer = &renderer
+    let render: IRenderer = ref renderer
     var texture = render.addImage(source)
-    defer render.removeTexture(&texture)
+    defer render.removeTexture(ref texture)
     defer render.end()
 
     var painter: Painter
@@ -417,7 +417,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.setInterpolationMode(.Pixel)
     painter.drawTexture({0, 0, 8, 8}, texture)
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
 
     let image = renderer.surfaceImage()
     assertPixel(image, 1, 1, Color.fromArgb(255_u8, 0_u8, 0_u8, 255_u8))
@@ -444,9 +444,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var renderer: RenderCpu
     renderer.begin(12, 12)
-    let render: IRenderer = &renderer
+    let render: IRenderer = ref renderer
     var texture = render.addImage(source)
-    defer render.removeTexture(&texture)
+    defer render.removeTexture(ref texture)
     defer render.end()
 
     var images: [2] Image
@@ -469,7 +469,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         }
 
         painter.end()
-        expect render.draw(&painter)
+        expect render.draw(ref painter)
         images[index] = renderer.surfaceImage()
     }
 
@@ -495,9 +495,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     {
         var renderer: RenderCpu
         renderer.begin(5, 5)
-        let render: IRenderer = &renderer
+        let render: IRenderer = ref renderer
         var texture = render.addImage(source.convertedTo(format))
-        defer render.removeTexture(&texture)
+        defer render.removeTexture(ref texture)
         defer render.end()
 
         var painter: Painter
@@ -507,7 +507,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setInterpolationMode(.Linear)
         painter.drawTexture({0, 0, 5, 5}, {0, 0, 2, 2}, texture)
         painter.end()
-        expect render.draw(&painter)
+        expect render.draw(ref painter)
 
         let image    = renderer.surfaceImage()
         let hasAlpha = format.hasAlpha()
@@ -535,9 +535,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var renderer: RenderCpu
     renderer.begin(8, 6)
-    let render: IRenderer = &renderer
+    let render: IRenderer = ref renderer
     var texture = render.addImage(source)
-    defer render.removeTexture(&texture)
+    defer render.removeTexture(ref texture)
     defer render.end()
 
     var painter: Painter
@@ -548,7 +548,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.setBlendingMode(.Copy)
     painter.drawTexture({2, 2, 4, 3}, {1, 0, 4, 3}, texture)
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
 
     let image = renderer.surfaceImage()
     for y in 3_s32
@@ -581,10 +581,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var cpu: RenderCpu
     cpu.begin(10, 8)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
     for scenario in 2
     {
@@ -619,7 +619,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
             }
 
             painter.end()
-            expect renderer.draw(&painter)
+            expect renderer.draw(ref painter)
             images[path] = cpu.surfaceImage()
         }
 
@@ -648,10 +648,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var cpu: RenderCpu
     cpu.begin(7, 5)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
     var painter = Painter.create(renderer)
     painter.begin()
@@ -661,7 +661,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.setClippingRect({2, 1, 2, 2})
     painter.drawTexture({1, 1, 5, 3}, {0, 0, 5, 3}, texture)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
     let image = cpu.surfaceImage()
     for y in image.height
@@ -703,10 +703,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         let source = bgra.convertedTo(format)
         var cpu: RenderCpu
         cpu.begin(7, 5)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(source)
-        defer renderer.removeTexture(&texture)
+        defer renderer.removeTexture(ref texture)
 
         var painter = Painter.create(renderer)
         painter.begin()
@@ -716,7 +716,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setClippingRect({2, 1, 2, 2})
         painter.drawTexture({1, 1, 5, 3}, {0, 0, 5, 3}, texture)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
 
         let image = cpu.surfaceImage()
         for y in image.height
@@ -754,10 +754,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var cpu: RenderCpu
     cpu.begin(7, 5)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
     var painter = Painter.create(renderer)
     painter.begin()
@@ -767,7 +767,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.setClippingRect({1, 1, 5, 3})
     painter.drawTexture({0, 0, 7, 5}, {0, 0, 3, 2}, texture)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
     let image = cpu.surfaceImage()
     for y in image.height
@@ -809,10 +809,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         let expected = source.convertedTo(format)
         var cpu: RenderCpu
         cpu.begin(11, 7)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(expected)
-        defer renderer.removeTexture(&texture)
+        defer renderer.removeTexture(ref texture)
 
         var painter = Painter.create(renderer)
         painter.begin()
@@ -822,7 +822,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setClippingRect({2, 1, 7, 5})
         painter.drawTexture({0, 0, 11, 7}, {0, 0, 5, 3}, texture)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
 
         let image = cpu.surfaceImage()
         for y in image.height
@@ -862,10 +862,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var cpu: RenderCpu
     cpu.begin(7, 5)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
     var images: [2] Image
     for index in images.count
@@ -884,7 +884,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setClippingRect({1, 1, 5, 3})
         painter.drawTexture({0, 0, 7, 5}, texture)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         images[index] = cpu.surfaceImage()
     }
 
@@ -900,7 +900,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let brush = Brush.createLinearGradient(2, 0, 5, 0, Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
     var cpu: RenderCpu
     cpu.begin(7, 5)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
 
     var images: [2] Image
@@ -919,7 +919,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setClippingRect({1, 1, 5, 3})
         painter.fillRect({0, 0, 7, 5}, brush)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         images[index] = cpu.surfaceImage()
     }
 
@@ -943,7 +943,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let brush = Brush.createLinearGradient(0, 1, 0, 4, Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
     var cpu: RenderCpu
     cpu.begin(7, 5)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
 
     var images: [2] Image
@@ -962,7 +962,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setClippingRect({1, 1, 5, 3})
         painter.fillRect({0, 0, 7, 5}, brush)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         images[index] = cpu.surfaceImage()
     }
 
@@ -998,10 +998,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 
     var cpu: RenderCpu
     cpu.begin(11, 9)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
     var images: [2] Image
     for i in images.count
@@ -1018,7 +1018,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setClippingRect({3, 2, 6, 5})
         painter.drawTexture({2, 2, 7, 5}, texture)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         images[i] = cpu.surfaceImage()
     }
 
@@ -1044,7 +1044,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.resetClippingRect()
     painter.end()
 
-    let image = renderCpu(12, 12, &painter)
+    let image = renderCpu(12, 12, ref painter)
     assertPixel(image, 1, 5, Argb.Zero)
     assertPixel(image, 3, 5, Argb.Zero)
     assertPixel(image, 5, 5, Argb.DodgerBlue)
@@ -1057,9 +1057,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let source = Image.create(1, 1, .RGBA8, [34_u8, 79, 212, 255])
     var cpu: RenderCpu
     cpu.begin(4, 4)
-    let render: IRenderer = &cpu
+    let render: IRenderer = ref cpu
     defer render.end()
-    var texture = cpu.addBorrowedImage(&source)
+    var texture = cpu.addBorrowedImage(ref source)
     const Other = [99_u8, 85, 76, 255]
     Swag.require(texture.isValid() and not render.updateTexture(texture, Other.buffer))
     let pixels = render.readTexturePixels(texture, .RGBA8)
@@ -1072,10 +1072,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.setColorMaskColor()
     painter.drawTexture({0, 0, 4, 4}, texture)
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
     assertPixel(cpu.surfaceImage(), 2, 2, Color.fromRgb(34, 79, 212))
 
-    render.removeTexture(&texture)
+    render.removeTexture(ref texture)
     Swag.require(source.pixelColor(0, 0) == Color.fromRgb(34, 79, 212))
 }
 
@@ -1086,12 +1086,12 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let green  = Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
     let blue   = Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255])
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
-    var first  = cpu.addBorrowedImage(&red)
-    let second = cpu.addBorrowedImage(&green)
-    let third  = cpu.addBorrowedImage(&blue)
-    renderer.removeTexture(&first)
-    let fourth = cpu.addBorrowedImage(&red)
+    let renderer: IRenderer = ref cpu
+    var first  = cpu.addBorrowedImage(ref red)
+    let second = cpu.addBorrowedImage(ref green)
+    let third  = cpu.addBorrowedImage(ref blue)
+    renderer.removeTexture(ref first)
+    let fourth = cpu.addBorrowedImage(ref red)
 
     let secondPixels = renderer.readTexturePixels(second, .RGBA8)
     let thirdPixels  = renderer.readTexturePixels(third, .RGBA8)
@@ -1116,15 +1116,15 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let rgb = gray.convertedTo(.RGB8)
     var cpu: RenderCpu
     cpu.begin(121, 83)
-    let render: IRenderer = &cpu
+    let render: IRenderer = ref cpu
     defer render.end()
 
     var results: [2] Image
     for index in results.count
     {
-        let source  = index == 0 ? &gray : &rgb
+        let source  = index == 0 ? ref gray : ref rgb
         var texture = cpu.addBorrowedImage(source)
-        var painter = Painter.createScanline(&cpu)
+        var painter = Painter.createScanline(ref cpu)
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromRgb(81, 90, 45))
@@ -1132,9 +1132,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setInterpolationMode(.Linear)
         painter.drawTexture({0.375, 0.25, 119.75, 81.625}, texture)
         painter.end()
-        expect render.draw(&painter)
+        expect render.draw(ref painter)
         results[index] = cpu.surfaceImage()
-        render.removeTexture(&texture)
+        render.removeTexture(ref texture)
     }
 
     Swag.require(Slice.equals(results[0].pixels.toSlice(), results[1].pixels.toSlice()))
@@ -1148,7 +1148,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let image    = Image.create(3, 2, .BGRA8, Samples)
     let x        = cast(Math.Simd.F32x4, [-0.5_f32, 0.375, 1.5, 2.5])
     let y        = cast(Math.Simd.F32x4, [0.25_f32, 0.875, 0.0, 1.5])
-    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.sampleBilinearTexels4(&image, x, y))
+    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.sampleBilinearTexels4(ref image, x, y))
     let expected = cast(Math.Simd.U32x4, [0x2E201008, 0x2E311F26, 0xB63A4985, 0xCD6D4EDC])
     Swag.require(Math.Simd.allTrue(actual == expected))
 }
@@ -1162,9 +1162,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let background = Color.fromArgb(231_u8, 140, 70, 193)
     var cpu: RenderCpu
     cpu.begin(47, 29)
-    let renderer: IRenderer = &cpu
-    var texture = cpu.addBorrowedImage(&source)
-    defer renderer.removeTexture(&texture)
+    let renderer: IRenderer = ref cpu
+    var texture = cpu.addBorrowedImage(ref source)
+    defer renderer.removeTexture(ref texture)
     defer renderer.end()
 
     for mode in [BlendingMode.Multiply, .Screen, .Hue, .Saturation, .Color, .Luminosity]
@@ -1172,7 +1172,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         var images: [2] Image
         for index in images.count
         {
-            var painter = Painter.createScanline(&cpu)
+            var painter = Painter.createScanline(ref cpu)
             painter.begin()
             painter.setColorMaskFull()
             painter.clear(background)
@@ -1196,7 +1196,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
             }
 
             painter.end()
-            expect renderer.draw(&painter)
+            expect renderer.draw(ref painter)
             images[index] = cpu.surfaceImage()
         }
 
@@ -1214,12 +1214,12 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let source = Image.create(2, 2, .RGBA8, Texels)
     var cpu: RenderCpu
     cpu.begin(16, 12)
-    let render: IRenderer = &cpu
+    let render: IRenderer = ref cpu
     var texture = render.addImage(source)
-    defer render.removeTexture(&texture)
+    defer render.removeTexture(ref texture)
     defer render.end()
 
-    var painter = Painter.createScanline(&cpu)
+    var painter = Painter.createScanline(ref cpu)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Black))
@@ -1232,7 +1232,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.drawTexture({0, 0, 16, 12}, texture)
     painter.resetClippingRegion()
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
 
     let image = cpu.surfaceImage()
     assertPixel(image, 1, 3, Argb.Black)
@@ -1260,7 +1260,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({0, 0, 12, 10}, Color.fromArgb(Argb.Red))
     painter.end()
 
-    let image = renderCpu(12, 10, &painter)
+    let image = renderCpu(12, 10, ref painter)
     assertPixel(image, 2, 5, Argb.Zero)
     assertPixel(image, 8, 5, Argb.Red)
 }
@@ -1269,18 +1269,18 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 #test
 {
     var renderer: RenderCpu
-    let render:   IRenderer = &renderer
+    let render:   IRenderer = ref renderer
     var outer = render.createRenderTarget(12, 12)
-    defer render.deleteRenderTarget(&outer)
+    defer render.deleteRenderTarget(ref outer)
     var inner = render.createRenderTarget(4, 4)
-    defer render.deleteRenderTarget(&inner)
+    defer render.deleteRenderTarget(ref inner)
 
     var painter: Painter
     painter.begin()
-    painter.bindRenderTarget(&outer)
+    painter.bindRenderTarget(ref outer)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Black))
-    painter.bindRenderTarget(&inner)
+    painter.bindRenderTarget(ref inner)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Red))
     painter.unbindRenderTarget()
@@ -1288,9 +1288,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.drawTexture({4, 4, 4, 4}, inner.colorBuffer)
     painter.unbindRenderTarget()
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
 
-    let image = render.readRenderTarget(&outer, 0, 0, 12, 12)
+    let image = render.readRenderTarget(ref outer, 0, 0, 12, 12)
     assertPixel(image, 2, 2, Argb.Black)
     assertPixel(image, 5, 5, Argb.Red)
 }
@@ -1299,9 +1299,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 #test
 {
     var renderer: RenderCpu
-    let render:   IRenderer = &renderer
+    let render:   IRenderer = ref renderer
     var target = render.createRenderTarget(32, 32)
-    defer render.deleteRenderTarget(&target)
+    defer render.deleteRenderTarget(ref target)
 
     var path: LinePath
     path.start(4, 16)
@@ -1316,17 +1316,17 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     // Geometry recorded before the target bind belongs to the parent surface. Replaying it
     // into the target's alpha pass would turn untouched transparent pixels opaque.
     painter.fillRect(0, 0, 32, 32, Color.fromArgb(Argb.White))
-    painter.bindRenderTarget(&target, true)
+    painter.bindRenderTarget(ref target, true)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setColorMaskColor()
     painter.setAntialiased(true)
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.unbindRenderTarget()
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
 
-    let image = render.readRenderTarget(&target, 0, 0, 32, 32)
+    let image = render.readRenderTarget(ref target, 0, 0, 32, 32)
     let hit   = image.pixelColor(16, 16)
     Swag.require(hit.r == 255 and hit.g > 200 and hit.a == 255)
     Swag.require(image.pixelColor(16, 2).a == 0)
@@ -1336,12 +1336,12 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 #test
 {
     var renderer: RenderCpu
-    let render:   IRenderer = &renderer
+    let render:   IRenderer = ref renderer
     var target = render.createRenderTarget(8, 8)
-    defer render.deleteRenderTarget(&target)
+    defer render.deleteRenderTarget(ref target)
     var painter = Painter.create(render)
     painter.begin()
-    painter.bindRenderTarget(&target, paintAlpha: true)
+    painter.bindRenderTarget(ref target, paintAlpha: true)
     painter.setColorMaskFull()
     painter.clear(Argb.Zero)
     painter.setColorMaskColor()
@@ -1349,8 +1349,8 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect(0, 0, 8, 8, Color.fromArgb(128_u8, Argb.White))
     painter.unbindRenderTarget()
     painter.end()
-    expect render.draw(&painter)
-    let image = render.readRenderTarget(&target, 0, 0, 8, 8)
+    expect render.draw(ref painter)
+    let image = render.readRenderTarget(ref target, 0, 0, 8, 8)
     Swag.require(image.pixelColor(4, 4).a == 128)
 }
 
@@ -1359,12 +1359,12 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 #test
 {
     var renderer: RenderCpu
-    let render:   IRenderer = &renderer
+    let render:   IRenderer = ref renderer
     var target = render.createRenderTarget(8, 8)
-    defer render.deleteRenderTarget(&target)
+    defer render.deleteRenderTarget(ref target)
     var painter = Painter.create(render)
     painter.begin()
-    painter.bindRenderTarget(&target, paintAlpha: true)
+    painter.bindRenderTarget(ref target, paintAlpha: true)
     painter.setColorMaskFull()
     painter.clear(Argb.Zero)
     painter.setColorMaskColor()
@@ -1374,8 +1374,8 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.resetClippingRect()
     painter.unbindRenderTarget()
     painter.end()
-    expect render.draw(&painter)
-    let image = render.readRenderTarget(&target, 0, 0, 8, 8)
+    expect render.draw(ref painter)
+    let image = render.readRenderTarget(ref target, 0, 0, 8, 8)
     Swag.require(image.pixelColor(4, 4).a == 255)
     Swag.require(image.pixelColor(0, 0).a == 0)
     Swag.require(image.pixelColor(7, 4).a == 0)
@@ -1390,15 +1390,15 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     white[0], white[1], white[2], white[3] = 255
 
     var renderer: RenderCpu
-    let render:   IRenderer = &renderer
+    let render:   IRenderer = ref renderer
     var texture = render.addImage(source)
-    defer render.removeTexture(&texture)
+    defer render.removeTexture(ref texture)
     var target = render.createRenderTarget(9, 9)
-    defer render.deleteRenderTarget(&target)
+    defer render.deleteRenderTarget(ref target)
 
     var painter: Painter
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setBlurShader(0, 2)
     painter.setBlendingMode(.Copy)
     painter.setColorMaskFull()
@@ -1407,9 +1407,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.setDefaultShader()
     painter.unbindRenderTarget()
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
 
-    let image = render.readRenderTarget(&target, 0, 0, 9, 9)
+    let image = render.readRenderTarget(ref target, 0, 0, 9, 9)
     Swag.require(image.pixelColor(4, 4).a > 0)
     Swag.require(image.pixelColor(3, 4).a > 0)
     Swag.require(image.pixelColor(4, 3).a == 0)
@@ -1428,7 +1428,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.resetClippingRect()
     painter.end()
 
-    let image = renderCpu(8, 8, &painter)
+    let image = renderCpu(8, 8, ref painter)
     assertPixel(image, 1, 3, Argb.Blue)
     assertPixel(image, 3, 3, Color.fromArgb(255_u8, 255_u8, 0_u8, 255_u8))
 }
@@ -1446,7 +1446,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({1, 0, 7, 3}, Color.fromArgb(Argb.White))
     painter.end()
 
-    let image = renderCpu(9, 3, &painter)
+    let image = renderCpu(9, 3, ref painter)
     for y in 3
     {
         assertPixel(image, 0, y, Color.fromArgb(37_u8, 90_u8, 80_u8, 70_u8))
@@ -1471,7 +1471,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({0, 0, 8, 4}, brush)
     painter.end()
 
-    let image = renderCpu(12, 8, &painter)
+    let image = renderCpu(12, 8, ref painter)
     assertPixel(image, 1, 2, Argb.Zero)
     let left  = image.pixelColor(2, 2)
     let right = image.pixelColor(9, 2)
@@ -1501,10 +1501,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.Zero))
-        painter.fillRect({0, 0, 64, 4}, paint[])
+        painter.fillRect({0, 0, 64, 4}, deref paint)
         painter.end()
 
-        let image = renderCpu(64, 4, &painter)
+        let image = renderCpu(64, 4, ref painter)
         for x in 33
         {
             assertPixel(image, cast(s32, x), 1, Argb.Red)
@@ -1531,7 +1531,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({0, 0, 5, 2}, paint)
     painter.end()
 
-    let image = renderCpu(5, 2, &painter)
+    let image = renderCpu(5, 2, ref painter)
     for x in 4
     {
         assertPixel(image, cast(s32, x), 0, Argb.Red)
@@ -1552,7 +1552,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({1, 2, 23, 9}, paint)
     painter.end()
 
-    let image = renderCpu(26, 13, &painter)
+    let image = renderCpu(26, 13, ref painter)
     for y in 2 until 11
     {
         for x in 1 until 24
@@ -1576,7 +1576,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         Brush.createLinearGradient(6.25, 4.75, 24.5, 15.25, first, last, .Repeat),
         Brush.createRadialGradient(33.75, 10.25, 9.125, first, last, .Mirror),
         Brush.createSweepGradient(45.625, 17.375, first, last, .Clamp)]
-    for &paint in paints
+    for ref paint in paints
     {
         paint.setOpacity(173)
         paint.addGradientStop(0.375, Color.fromArgb(0xA018_A884_u32))
@@ -1602,21 +1602,21 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         painter.setClippingRect({9, 15, 195, 96})
         painter.scaleTransform(3)
         painter.translateTransform(0.25, 0.375)
-        for &paint, index in paints
+        for ref paint, index in paints
         {
             let y = 5.125 + cast(f32, index) * 6.5
-            painter.fillRect({4.125, y, 63.375, 9.25}, paint[])
+            painter.fillRect({4.125, y, 63.375, 9.25}, deref paint)
 
             var path: LinePath
             path.start(7.125, y + 2.25)
             path.bezierTo(61.125, y + 11.125, 21.25, y - 4, 51.625, y + 24.75)
             path.lineTo(8.375, y + 12.625)
             path.close()
-            painter.fillPath(&path, paint[])
+            painter.fillPath(ref path, deref paint)
         }
 
         painter.end()
-        images[scalar] = renderCpu(219, 129, &painter)
+        images[scalar] = renderCpu(219, 129, ref painter)
     }
 
     Swag.require(images[0].isValid() and images[1].isValid())
@@ -1683,9 +1683,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     Swag.require(longest == 37)
 
     Swag.setWorkerCount(1)
-    let serial = renderCpu(137, 94, &painter)
+    let serial = renderCpu(137, 94, ref painter)
     Swag.setWorkerCount(4)
-    let parallelImage = renderCpu(137, 94, &painter)
+    let parallelImage = renderCpu(137, 94, ref painter)
     assertPixel(parallelImage, 2, 2, Argb.White)
     Swag.require(parallelImage.pixelColor(60, 55).argb != Argb.Black)
     Swag.require(Memory.compare(parallelImage.pixels.storage(), serial.pixels.storage(), serial.byteCount) == 0)
@@ -1707,7 +1707,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.fillRect({5, 5, 2, 2}, Color.fromArgb(Argb.Blue))
     painter.end()
 
-    let image = renderCpu(8, 8, &painter)
+    let image = renderCpu(8, 8, ref painter)
     assertPixel(image, 1, 1, Argb.Zero)
     assertPixel(image, 5, 5, Argb.Zero)
 }
@@ -1733,8 +1733,8 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     wholePainter.fillRect({0, 0, 16, 8}, brush)
     wholePainter.end()
 
-    let joined = renderCpu(16, 8, &joinedPainter)
-    let whole  = renderCpu(16, 8, &wholePainter)
+    let joined = renderCpu(16, 8, ref joinedPainter)
+    let whole  = renderCpu(16, 8, ref wholePainter)
     for y in 8
     {
         for x in 16
@@ -1770,15 +1770,15 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     }
 
     var renderer: RenderCpu
-    let render:   IRenderer = &renderer
+    let render:   IRenderer = ref renderer
     var texture = render.addImage(source)
-    defer render.removeTexture(&texture)
+    defer render.removeTexture(ref texture)
     var target = render.createRenderTarget(2, 2)
-    defer render.deleteRenderTarget(&target)
+    defer render.deleteRenderTarget(ref target)
 
     var painter: Painter
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setResolveShader(2)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
@@ -1786,9 +1786,9 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     painter.setDefaultShader()
     painter.unbindRenderTarget()
     painter.end()
-    expect render.draw(&painter)
+    expect render.draw(ref painter)
 
-    let image = render.readRenderTarget(&target, 0, 0, 2, 2)
+    let image = render.readRenderTarget(ref target, 0, 0, 2, 2)
     let gray  = image.pixelColor(0, 0)
     Swag.require(gray.r >= 127 and gray.r <= 128 and gray.g == gray.r and gray.b == gray.r and gray.a == 255)
     assertPixel(image, 1, 0, Argb.Blue)
@@ -1836,11 +1836,11 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     path.lineTo(7, 490)
     path.lineTo(920, 18)
     path.lineTo(4.1, 300)
-    painter.drawPath(&path, Pen.createSolid(Color.fromArgb(176_u8, 239_u8, 152_u8, 52_u8), 9))
+    painter.drawPath(ref path, Pen.createSolid(Color.fromArgb(176_u8, 239_u8, 152_u8, 52_u8), 9))
     painter.end()
 
-    let serial = renderCpu(Narrow, Height, &painter)
-    let banded = renderCpu(Wide, Height, &painter)
+    let serial = renderCpu(Narrow, Height, ref painter)
+    let banded = renderCpu(Wide, Height, ref painter)
     assertImage(serial, Narrow, Height, .BGRA8)
     assertImage(banded, Wide, Height, .BGRA8)
 
@@ -1893,9 +1893,9 @@ func circlePathList(anticlockwise: bool)->LinePathList
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.White))
-        painter.fillPath(&circle, Color.fromArgb(Argb.Blue), PathFillRule.NonZero)
+        painter.fillPath(ref circle, Color.fromArgb(Argb.Blue), PathFillRule.NonZero)
         painter.end()
-        images[index] = renderCpu(100, 100, &painter)
+        images[index] = renderCpu(100, 100, ref painter)
     }
 
     // The edge, where the circle runs diagonally, is a ramp on both.
@@ -1929,7 +1929,7 @@ private func checkSharedEdge(mode: s32)
     const Source   = Color.fromArgb(128_u8, 255_u8, 0_u8, 0_u8)
     const Expected = Color.fromArgb(255_u8, 128_u8, 0_u8, 0_u8)
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     cpu.begin(40, 40)
     defer renderer.end()
@@ -1937,7 +1937,7 @@ private func checkSharedEdge(mode: s32)
     var texel = Image.create(1, 1, .RGBA8)
     texel.fill(Source)
     var texture = renderer.addImage(texel)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
     var brush = Brush.createSolid(Source)
     if mode >= 3
@@ -1975,7 +1975,7 @@ private func checkSharedEdge(mode: s32)
     painter.fillPolygon(secondTriangle, brush)
     painter.end()
 
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     let image = cpu.surfaceImage()
     let last  = mode == 1 ? 22 : 28
     for coordinate in 17 until last
@@ -2013,14 +2013,14 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
     let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
     let font = cache.createFont(face, 40, .Msdf)
     var run  = Painter.shapeRun("e", font)
-    run.glyphs[0].desc = &g_MsdfRoundingGlyph
+    run.glyphs[0].desc = ref g_MsdfRoundingGlyph
 
     // Only these nine RGBA texels feed the four taps at the checked pixel.
     const Texels: [36] u8 = [
         125, 34, 125, 125, 138, 34, 138, 138, 150, 34, 150, 150,
         116, 19, 116, 116, 127, 19, 127, 127, 138, 19, 138, 138,
         105, 3, 105, 105, 116, 3, 116, 116, 126, 3, 126, 126]
-    let atlas = &font.cache.atlases[0]
+    let atlas = ref font.cache.atlases[0]
     Swag.require(atlas.width == 1024 and atlas.height == 256 and atlas.bytesPerPixel == 4)
     Memory.clear(atlas.data.storage(), atlas.data.count)
     for y in 3
@@ -2042,10 +2042,10 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
     painter.clear(Argb.Zero)
     painter.setBlendingMode(.Copy)
     painter.translateTransform(50, 195)
-    painter.drawShapedRun(0, -font.ascent, &run, font, {color: Color.fromArgb(0xFFE9E9ED)})
+    painter.drawShapedRun(0, -font.ascent, ref run, font, {color: Color.fromArgb(0xFFE9E9ED)})
     painter.end()
 
-    let image = renderCpu(160, 320, &painter)
+    let image = renderCpu(160, 320, ref painter)
     Swag.require(image.pixelColor(96, 271).a == 111)
 }
 
@@ -2063,17 +2063,17 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
 
     var renderer: RenderCpu
     renderer.begin(16, 10)
-    let backend: IRenderer = &renderer
-    var painter = Painter.createScanline(&renderer)
+    let backend: IRenderer = ref renderer
+    var painter = Painter.createScanline(ref renderer)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(background)
     painter.setColorMaskColor()
     painter.setBlendingMode(.Multiply)
-    painter.fillPath(&path, Color.fromArgb(128_u8, 128_u8, 255_u8, 0_u8), .NonZero)
+    painter.fillPath(ref path, Color.fromArgb(128_u8, 128_u8, 255_u8, 0_u8), .NonZero)
     painter.end()
 
-    discard expect backend.draw(&painter)
+    discard expect backend.draw(ref painter)
     backend.end()
     let image = renderer.surfaceImage()
     assertPixel(image, 1, 3, background)

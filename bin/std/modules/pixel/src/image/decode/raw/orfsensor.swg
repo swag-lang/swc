@@ -38,11 +38,11 @@ public func loadOlympusSensor(fileName: string, options: DecodeOptions = {})->Ol
 
 private struct OlympusBitReader
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     bit:   u64
 }
 
-private func readOlympusCfa(reader: *Reader, root: const *Directory)->[4] u8 fail
+private func readOlympusCfa(reader: *Reader, root: *const Directory)->[4] u8 fail
 {
     let exifOffset = try reader.scalar(root.exifDirectory)
     if not exifOffset
@@ -95,7 +95,7 @@ private func readOlympusBits(reader: *OlympusBitReader, count: u32)->u32 fail
     return value
 }
 
-private func readOlympusHuffman(reader: *OlympusBitReader, table: const [4096] u16)->u32 fail
+private func readOlympusHuffman(reader: *OlympusBitReader, table: [4096] const u16)->u32 fail
 {
     var prefix: u32
     for index in 12_u32
@@ -124,11 +124,11 @@ private struct OlympusCarryState
 }
 
 #[Swag.Inline]
-private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [4096] u16, state: *OlympusCarryState, rowLine, northLine: [*] u16, row, col: u32) fail
+private func decodeOlympusParitySample(reader: *OlympusBitReader, table: [4096] const u16, state: *OlympusCarryState, rowLine, northLine: [*] u16, row, col: u32) fail
 {
-    let i     = state[].count < 3 ? 2_u32 : 0_u32
+    let i     = (deref state).count < 3 ? 2_u32 : 0_u32
     var nbits = 2 + i
-    while cast(u16, state[].residual) >> (nbits + i)
+    while cast(u16, (deref state).residual) >> (nbits + i)
     {
         nbits += 1
     }
@@ -142,10 +142,10 @@ private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [
         high = try readOlympusBits(reader, 16 - nbits) >> 1
     }
 
-    state[].residual = (high << nbits) | try readOlympusBits(reader, nbits)
-    let diff = (state[].residual ^ cast(u32, sign)) + cast(u32, state[].correction)
-    state[].correction = cast(s32, (cast(s32, diff) * 3 + state[].correction) >> 5)
-    state[].count      = state[].residual > 16 ? 0 : state[].count + 1
+    (deref state).residual = (high << nbits) | try readOlympusBits(reader, nbits)
+    let diff = ((deref state).residual ^ cast(u32, sign)) + cast(u32, (deref state).correction)
+    (deref state).correction = cast(s32, (cast(s32, diff) * 3 + (deref state).correction) >> 5)
+    (deref state).count      = (deref state).residual > 16 ? 0 : (deref state).count + 1
 
     var predictor: s32
     if row < 2 and col < 2
@@ -184,7 +184,7 @@ private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [
     rowLine[col] = cast(u16, sample)
 }
 
-private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->OlympusSensor fail
+private func decodeOlympusSensor(bytes: [..] const u8, options: DecodeOptions)->OlympusSensor fail
 {
     try checkInputSize(bytes.count, options)
     if bytes.count < 8 or
@@ -201,7 +201,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     }
 
     let root = try reader.readDirectory(reader.read32(4))
-    let make = try readTiffRawText(&reader, root.make)
+    let make = try readTiffRawText(ref reader, root.make)
     if
         (not Utf8.startsWith(make, "OLYMP", .Latin1NoCase) and
          not Utf8.startsWith(make, "OM DIGITAL", .Latin1NoCase))
@@ -209,7 +209,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
         fail UnsupportedFormatError{"TIFF container has no supported Olympus sensor"}
     }
 
-    let fields = try DngSensorIfd.open(&reader, reader.read32(4))
+    let fields = try DngSensorIfd.open(ref reader, reader.read32(4))
     let width  = try fields.integer(256)
     let height = try fields.integer(257)
     if width < 2 or height < 2 or width > Swag.S32.Max / 2 or height > Swag.S32.Max
@@ -229,7 +229,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     let pixelWidth  = cast(s32, width)
     let pixelHeight = cast(s32, height)
     try options.checkImage(pixelWidth, pixelHeight, .Gray16)
-    let cfa         = try readOlympusCfa(&reader, &root)
+    let cfa         = try readOlympusCfa(ref reader, ref root)
     let orientation = try reader.orientationOf(root)
     var result      = OlympusSensor{width: pixelWidth, height: pixelHeight, bits: 12, orientation: orientation ? orientation : 1, cfa: cfa}
 
@@ -280,22 +280,22 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
         for pair in width >> 1
         {
             let evenCol = pair * 2
-            try decodeOlympusParitySample(&bits, table, &carryEven, rowLine, northLine, row, evenCol)
+            try decodeOlympusParitySample(ref bits, table, ref carryEven, rowLine, northLine, row, evenCol)
             let oddCol = evenCol + 1
-            try decodeOlympusParitySample(&bits, table, &carryOdd, rowLine, northLine, row, oddCol)
+            try decodeOlympusParitySample(ref bits, table, ref carryOdd, rowLine, northLine, row, oddCol)
         }
 
         if width & 1
         {
             let tailCol = width - 1
-            try decodeOlympusParitySample(&bits, table, &carryEven, rowLine, northLine, row, tailCol)
+            try decodeOlympusParitySample(ref bits, table, ref carryEven, rowLine, northLine, row, tailCol)
         }
     }
 
     return #move result
 }
 
-internal func isOrfInterlacedSensor(reader: const *Reader, root: const *Directory)->bool fail
+internal func isOrfInterlacedSensor(reader: *const Reader, root: *const Directory)->bool fail
 {
     return root.exifDirectory and
            root.stripOffsets and
@@ -306,7 +306,7 @@ internal func isOrfInterlacedSensor(reader: const *Reader, root: const *Director
            try reader.scalar(root.samplesPerPixel) == 1
 }
 
-private func readOrfCalibration(reader: const *Reader, exif, note: DngSensorIfd, layout: *DngSensorPreview) fail
+private func readOrfCalibration(reader: *const Reader, exif, note: DngSensorIfd, layout: *DngSensorPreview) fail
 {
     let mosaic = try exif.field(0xA302)
     let matrix = try note.field(0x1011)
@@ -398,7 +398,7 @@ private func readOrfCalibration(reader: const *Reader, exif, note: DngSensorIfd,
     }
 }
 
-private func readOrfInterlacedRows(reader: const *Reader, root: const *Directory, layout: *DngSensorPreview) fail
+private func readOrfInterlacedRows(reader: *const Reader, root: *const Directory, layout: *DngSensorPreview) fail
 {
     let rows    = try reader.scalar(root.rowsPerStrip)
     let offsets = try reader.values(root.stripOffsets)
@@ -456,13 +456,13 @@ private func readOrfInterlacedRows(reader: const *Reader, root: const *Directory
     }
 }
 
-internal func inspectOrfSensorPreview(bytes: const [..] u8, directory, orientation: u32)->DngSensorPreview fail
+internal func inspectOrfSensorPreview(bytes: [..] const u8, directory, orientation: u32)->DngSensorPreview fail
 {
     var reader     = Reader{bytes, littleEndian: bytes[0] == 'I'}
     let root       = try reader.readDirectory(directory)
     let exifOffset = try reader.scalar(root.exifDirectory)
     let exifRoot   = try reader.readDirectory(exifOffset)
-    let exif       = try DngSensorIfd.open(&reader, exifOffset)
+    let exif       = try DngSensorIfd.open(ref reader, exifOffset)
     if try exif.integer(0xA001) != 1
     {
         fail UnsupportedFormatError{"ORF sensor preview needs an sRGB camera profile"}
@@ -482,7 +482,7 @@ internal func inspectOrfSensorPreview(bytes: const [..] u8, directory, orientati
         fail UnsupportedFormatError{"ORF sensor preview needs a legacy Olympus maker note"}
     }
 
-    let note = try DngSensorIfd.open(&reader, cast(u32, field.offset + 8))
+    let note = try DngSensorIfd.open(ref reader, cast(u32, field.offset + 8))
     if cast(u64, note.count) * 12 > field.count - 14
     {
         fail InvalidFormatError{"ORF sensor maker note directory exceeds its declared bounds"}
@@ -511,7 +511,7 @@ internal func inspectOrfSensorPreview(bytes: const [..] u8, directory, orientati
     layout.cropY  = (layout.rawHeight - height) / 4 * 2
     layout.width  = width / 2
     layout.height = height / 2
-    try readOrfCalibration(&reader, exif, note, &layout)
-    try readOrfInterlacedRows(&reader, &root, &layout)
+    try readOrfCalibration(ref reader, exif, note, ref layout)
+    try readOrfInterlacedRows(ref reader, ref root, ref layout)
     return layout
 }

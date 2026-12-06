@@ -44,7 +44,7 @@ func renderAfter(warm: string)->Image
     var host: Testing.HeadlessHost
     host.setup(cast(f32, SampleWidth), cast(f32, SampleHeight))
 
-    let wnd   = Wnd.create!{DrawingOrderWnd}(&host.root, {0, 0, cast(f32, SampleWidth), cast(f32, SampleHeight)})
+    let wnd   = Wnd.create!{DrawingOrderWnd}(ref host.root, {0, 0, cast(f32, SampleWidth), cast(f32, SampleHeight)})
     let cache = host.app.renderer.fontCache()
     for size in [14_u32, 41, 67]
     {

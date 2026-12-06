@@ -7,7 +7,7 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
 {
     let image = expect Image.load(getTestDataPath(name))
     Swag.require(image.width == width and image.height == height and image.pixelFormat == format)
-    let raster  = cast(const [*] u16, image.pixels.storage())
+    let raster  = cast([*] const u16, image.pixels.storage())
     let maximum = (1_u32 << depth) - 1
     for y in height
     {
@@ -69,10 +69,10 @@ func checkIntegerFixture(name: string, width, height, depth, channels: u32, form
 func appendWord(out: *Array!{u8}, value: u32)
 {
     let word = Math.nativeToBigEndian(value)
-    out.add(Swag.makeSlice(cast(const [*] u8, &word), 4))
+    out.add(Swag.makeSlice(cast([*] const u8, ref word), 4))
 }
 
-func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
+func appendPart(out: *Array!{u8}, part: [..] const u8, index: u32)
 {
     appendWord(out, cast(u32, part.count) + 12)
     out.add("jxlp")
@@ -82,20 +82,20 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
 
 const TestExif: [14] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondPartStart: u64}
+func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondPartStart: u64}
 {
     const Header: [32] u8 = [0, 0, 0, 12, 0x4A, 0x58, 0x4C, 0x20, 13, 10, 0x87, 10,
                              0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x6A, 0x78, 0x6C, 0x20,
                              0, 0, 0, 0, 0x6A, 0x78, 0x6C, 0x20]
     var container: Array!{u8}
     container.add(Header)
-    appendWord(&container, 26)
+    appendWord(ref container, 26)
     container.add("Exif")
-    appendWord(&container, 0)
+    appendWord(ref container, 0)
     container.add(TestExif)
-    appendPart(&container, packet[until 7], 0)
+    appendPart(ref container, packet[until 7], 0)
     let secondPartStart = container.count
-    appendPart(&container, packet[7 to], 0x8000_0001)
+    appendPart(ref container, packet[7 to], 0x8000_0001)
     return {container, secondPartStart}
 }
 
@@ -137,14 +137,14 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
     let packet    = expect image.encodeToBytes("image.jxl")
     var container = createMetadataContainer(packet.toSlice())
     var error: Swag.Error
-    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxPixels: 14}) as error
+    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxPixels: 14}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxDecodedBytes: 59}) as error
+    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxDecodedBytes: 59}) into error
     Swag.require(error.value() is UnsupportedFormatError)
     container.bytes[container.secondPartStart + 11] = 2
-    discard catch Image.decode("image.jxl", container.bytes.toSlice()) as error
+    discard catch Image.decode("image.jxl", container.bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
-    discard catch Image.decode("image.jxl", packet.toSlice()[until packet.count - 1]) as error
+    discard catch Image.decode("image.jxl", packet.toSlice()[until packet.count - 1]) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -198,7 +198,7 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
     let decoded = expect Image.decode("metadata.jxl", packet.toSlice())
     Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
     Swag.require(decoded.metadata.count == 2)
-    for &record in decoded.metadata
+    for ref record in decoded.metadata
     {
         if record.isTag("Exif")
         {
@@ -218,7 +218,7 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
     Swag.require(header.width == 5 and header.height == 7 and not header.pixels.count)
     let picture = expect Image.load(path)
     Swag.require(picture.width == 5 and picture.height == 7 and picture.pixelFormat == .RGBA16)
-    let pixels = cast(const [*] u16, picture.pixels.storage())
+    let pixels = cast([*] const u16, picture.pixels.storage())
     for y in 7_u32
     {
         for x in 5_u32

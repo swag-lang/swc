@@ -51,8 +51,8 @@ func referencePrefix(left, right: [*] u8, count: u64, initial: bool)->bool
                     right[mismatch] = 0
                 }
 
-                let actual   = samePrefix(&left[0], &right[0], count, initial)
-                let expected = referencePrefix(&left[0], &right[0], count, initial)
+                let actual   = samePrefix(ref left[0], ref right[0], count, initial)
+                let expected = referencePrefix(ref left[0], ref right[0], count, initial)
                 Swag.require(actual == expected)
             }
         }

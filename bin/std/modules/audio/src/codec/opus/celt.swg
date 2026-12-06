@@ -346,7 +346,7 @@ private const CeltBandScales: [MaxPulseDimensions + 1] f32 = #run
     return scales
 }
 
-private func copyScaledBand(source: const [*] f32, dest: [*] f32, width: u32, scale: f32)
+private func copyScaledBand(source: [*] const f32, dest: [*] f32, width: u32, scale: f32)
 {
     let vectorEnd = width & ~3_u32
     for block in vectorEnd / 4
@@ -385,7 +385,7 @@ private const CeltNoiseSteps = #run
 }
 
 #[Swag.NoInline]
-private func fillFoldingNoise(x: [*] f32, lowband: const [*] f32?, n: u32, seed: u32)->u32
+private func fillFoldingNoise(x: [*] f32, lowband: maybe [*] const f32, n: u32, seed: u32)->u32
 {
     const Last = cast(Simd.U32x4, [3_u32, 3, 3, 3])
     let vectorEnd = n & ~3_u32
@@ -717,7 +717,7 @@ private impl CeltMdct
 
     // Reconstructs one block into each output, whose first half overlap still holds the
     // previous block's tail. The second lane pair can carry a second channel through the FFT.
-    mtd backward(spectrum: const [*] f32, stride: u32, out: [*] f32, shift: u32, right: const [*] f32? = null, rightOut: [*] f32? = null)
+    mtd backward(spectrum: [*] const f32, stride: u32, out: [*] f32, shift: u32, right: maybe [*] const f32 = null, rightOut: maybe [*] f32 = null)
     {
         func overlap(output: [*] f32)
         {
@@ -737,7 +737,7 @@ private impl CeltMdct
         func overlapPacked(output: [*] f32)
         {
             const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
-            let window = cast(const [*] f32, &CeltWindow[0])
+            let window = cast([*] const f32, ref CeltWindow[0])
             for block in CeltOverlap / 8
             {
                 let low  = 4 * block
@@ -757,7 +757,7 @@ private impl CeltMdct
         let n2     = n / 2
         let n4     = n / 4
         let t      = .trig[shift].storage()
-        let fft    = &.fft[shift]
+        let fft    = ref .fft[shift]
         let order  = fft.order.storage()
         let points = .scratch.storage()
         const Pair = cast(Simd.U32x4, [0_u32, 4, 0, 4])
@@ -862,7 +862,7 @@ private func rotateMonoPair(points, sin, cos: Simd.F32x4)->Simd.F32x4
 }
 
 #[Swag.NoInline]
-private func postRotateMonoPacked(points: const [*] Simd.F32x4, t: const [*] f32, yp: [*] f32, n4: u32)
+private func postRotateMonoPacked(points: [*] const Simd.F32x4, t: [*] const f32, yp: [*] f32, n4: u32)
 {
     let n2 = 2 * n4
 
@@ -1038,7 +1038,7 @@ internal impl CeltDecoder
         }
     }
 
-    mtd unquantFineEnergy(fineQuant: const [*] s32, dec: *RangeDecoder)
+    mtd unquantFineEnergy(fineQuant: [*] const s32, dec: *RangeDecoder)
     {
         for i in .startBand until .endBand
         {
@@ -1056,7 +1056,7 @@ internal impl CeltDecoder
         }
     }
 
-    mtd unquantEnergyFinalise(fineQuant, finePriority: const [*] s32, bitsLeft: s32, dec: *RangeDecoder)
+    mtd unquantEnergyFinalise(fineQuant, finePriority: [*] const s32, bitsLeft: s32, dec: *RangeDecoder)
     {
         var left = bitsLeft
         for priority in 2
@@ -1126,7 +1126,7 @@ internal impl CeltDecoder
     // Bit allocation, clause 4.3.3: interpolates between the static allocation rows that bracket
     // the budget and decides which bands are skipped or coded with intensity or dual stereo.
     mtd computeAllocation(offsets,
-                          cap: const [*] s32,
+                          cap: [*] const s32,
                           allocTrim: s32,
                           intensity: *u32,
                           dualStereo: *bool,
@@ -1359,20 +1359,20 @@ internal impl CeltDecoder
 
         if intensityRsv > 0
         {
-            intensity[] = start + dec.decodeUint(codedBands + 1 - start)
+            deref intensity = start + dec.decodeUint(codedBands + 1 - start)
         }
         else
         {
-            intensity[] = 0
+            deref intensity = 0
         }
 
-        if intensity[] <= start
+        if deref intensity <= start
         {
             total         += dualStereoRsv
             dualStereoRsv = 0
         }
 
-        dualStereo[] = dualStereoRsv > 0 ? dec.decodeBit(1) : false
+        deref dualStereo = dualStereoRsv > 0 ? dec.decodeBit(1) : false
 
         var left     = total - psum
         let span     = cast(s32, (CeltBands[codedBands] - CeltBands[start]))
@@ -1401,7 +1401,7 @@ internal impl CeltDecoder
             {
                 excess    = Math.max(bit - cap[k], 0)
                 pulses[k] = bit - excess
-                let den    = C * n + ((C == 2 and n > 2 and not dualStereo[] and k < intensity[]) ? 1 : 0)
+                let den    = C * n + ((C == 2 and n > 2 and not deref dualStereo and k < deref intensity) ? 1 : 0)
                 let nclogn = den * (cast(s32, CeltLogN[k]) + logM)
                 var offset = (nclogn >> 1) - den * FineOffset
                 if n == 2
@@ -1449,7 +1449,7 @@ internal impl CeltDecoder
             bal = excess
         }
 
-        balance[] = bal
+        deref balance = bal
         for k in codedBands until end
         {
             ebits[k]        = pulses[k] >> (stereo ? 1 : 0) >> BitRes
@@ -1501,7 +1501,7 @@ internal impl CeltDecoder
                 }
             }
 
-            let row       = cast(const [*] u32, &PulseArrangements[PulseLayout.offset[dimensions]])
+            let row       = cast([*] const u32, ref PulseArrangements[PulseLayout.offset[dimensions]])
             let threshold = row[remaining + 1]
             let negative  = -cast(s32, index >= threshold)
             index -= threshold & cast #bit(u32, negative)
@@ -1838,7 +1838,7 @@ internal impl CeltDecoder
 
     mtd deinterleaveHadamard(x: [*] f32, n0, stride: u32, hadamard: bool)
     {
-        let tmp = cast([*] f32, &.hadamard[0])
+        let tmp = cast([*] f32, ref .hadamard[0])
         let n   = n0 * stride
         if hadamard
         {
@@ -1867,7 +1867,7 @@ internal impl CeltDecoder
 
     mtd interleaveHadamard(x: [*] f32, n0, stride: u32, hadamard: bool)
     {
-        let tmp = cast([*] f32, &.hadamard[0])
+        let tmp = cast([*] f32, ref .hadamard[0])
         let n   = n0 * stride
         if hadamard
         {
@@ -1908,7 +1908,7 @@ internal impl CeltDecoder
         let i        = ctx.band
         let pulseCap = cast(s32, CeltLogN[i]) + lm * (1_s32 << BitRes)
         let offset   = (pulseCap >> 1) - cast(s32, (stereo and n == 2 ? QThetaOffsetTwoPhase : QThetaOffset))
-        var qn       = computeQn(cast(s32, n), b[], offset, pulseCap, stereo)
+        var qn       = computeQn(cast(s32, n), deref b, offset, pulseCap, stereo)
         if stereo and i >= ctx.intensity
         {
             qn = 1
@@ -1967,7 +1967,7 @@ internal impl CeltDecoder
         }
         else if stereo
         {
-            if b[] > 2_s32 << BitRes and ctx.remainingBits > 2_s32 << BitRes
+            if deref b > 2_s32 << BitRes and ctx.remainingBits > 2_s32 << BitRes
             {
                 inv = dec.decodeBit(2)
             }
@@ -1981,20 +1981,20 @@ internal impl CeltDecoder
         }
 
         let qalloc = cast(s32, dec.tellFrac()) - tell
-        b[] -= qalloc
+        deref b -= qalloc
         var imid, iside, delta: s32
         if itheta == 0
         {
             imid   = 32767
             iside  = 0
-            fill[] &= (1_u32 << bBlocks) - 1
+            deref fill &= (1_u32 << bBlocks) - 1
             delta  = -16384
         }
         else if itheta == 16384
         {
             imid   = 0
             iside  = 32767
-            fill[] &= ((1_u32 << bBlocks) - 1) << bBlocks
+            deref fill &= ((1_u32 << bBlocks) - 1) << bBlocks
             delta  = 16384
         }
         else
@@ -2012,7 +2012,7 @@ internal impl CeltDecoder
         sctx.qalloc = qalloc
     }
 
-    mtd quantBandN1(ctx: *BandContext, x: [*] f32, y: [*] f32?, lowbandOut: [*] f32?, dec: *RangeDecoder)->u32
+    mtd quantBandN1(ctx: *BandContext, x: [*] f32, y: maybe [*] f32, lowbandOut: maybe [*] f32, dec: *RangeDecoder)->u32
     {
         var target = x
         for (y ? 2_u32 : 1)
@@ -2044,7 +2044,7 @@ internal impl CeltDecoder
                        n: u32,
                        bBits: s32,
                        b: u32,
-                       lowband: [*] f32?,
+                       lowband: maybe [*] f32,
                        lm: s32,
                        gain: f32,
                        fill: u32,
@@ -2052,7 +2052,7 @@ internal impl CeltDecoder
     {
         let i    = ctx.band
         var cm   = 0_u32
-        let plan = &CeltPartitionPlans[cast(u32, (lm + 1)) * CeltBandCount + i]
+        let plan = ref CeltPartitionPlans[cast(u32, (lm + 1)) * CeltBandCount + i]
         if lm != -1 and bBits > cast(s32, plan.limit) and n > 2
         {
             var sctx: SplitContext
@@ -2067,7 +2067,7 @@ internal impl CeltDecoder
 
             let bNew = (b + 1) >> 1
             var bb   = bBits
-            .computeTheta(ctx, &sctx, half, &bb, bNew, b, lmNew, false, &fillNow, dec)
+            .computeTheta(ctx, ref sctx, half, ref bb, bNew, b, lmNew, false, ref fillNow, dec)
             let mid   = (1.0 / 32768.0) * cast(f32, sctx.imid)
             let side  = (1.0 / 32768.0) * cast(f32, sctx.iside)
             var delta = sctx.delta
@@ -2086,7 +2086,7 @@ internal impl CeltDecoder
             var mbits = Math.max(0_s32, Math.min(bb, (bb - delta) / 2))
             var sbits = bb - mbits
             ctx.remainingBits -= sctx.qalloc
-            var nextLowband: [*] f32?
+            var nextLowband: maybe [*] f32
             if lowband
             {
                 nextLowband = lowband + half
@@ -2156,9 +2156,9 @@ internal impl CeltDecoder
                   n: u32,
                   bBits: s32,
                   b: u32,
-                  lowbandIn: [*] f32?,
+                  lowbandIn: maybe [*] f32,
                   lm: u32,
-                  lowbandOut: [*] f32?,
+                  lowbandOut: maybe [*] f32,
                   gain: f32,
                   useScratch: bool,
                   fillIn: u32,
@@ -2274,9 +2274,9 @@ internal impl CeltDecoder
                         n: u32,
                         bBits: s32,
                         b: u32,
-                        lowband: [*] f32?,
+                        lowband: maybe [*] f32,
                         lm: u32,
-                        lowbandOut: [*] f32?,
+                        lowbandOut: maybe [*] f32,
                         useScratch: bool,
                         fillIn: u32,
                         dec: *RangeDecoder)->u32
@@ -2289,7 +2289,7 @@ internal impl CeltDecoder
         var sctx: SplitContext
         var fill = fillIn
         var bb   = bBits
-        .computeTheta(ctx, &sctx, n, &bb, b, b, cast(s32, lm), true, &fill, dec)
+        .computeTheta(ctx, ref sctx, n, ref bb, b, b, cast(s32, lm), true, ref fill, dec)
         let mid  = (1.0 / 32768.0) * cast(f32, sctx.imid)
         let side = (1.0 / 32768.0) * cast(f32, sctx.iside)
         if n > 2 and not sctx.itheta
@@ -2450,7 +2450,7 @@ internal impl CeltDecoder
                       spread: u32,
                       dualStereoIn: bool,
                       intensity: u32,
-                      tfRes: const [*] s32,
+                      tfRes: [*] const s32,
                       totalBits: s32,
                       balanceIn: s32,
                       dec: *RangeDecoder,
@@ -2484,7 +2484,7 @@ internal impl CeltDecoder
             ctx.band = i
             let last = i == .endBand - 1
             var x    = spectrum + M * cast(u32, CeltBands[i])
-            var y: [*] f32?
+            var y: maybe [*] f32
             if C == 2
             {
                 y = spectrum + N + M * cast(u32, CeltBands[i])
@@ -2588,16 +2588,16 @@ internal impl CeltDecoder
                 }
             }
 
-            var lowband:  [*] f32?
-            var lowband2: [*] f32?
+            var lowband:  maybe [*] f32
+            var lowband2: maybe [*] f32
             if effectiveLowband != Swag.U32.Max
             {
                 lowband  = norm + effectiveLowband
                 lowband2 = norm2 + effectiveLowband
             }
 
-            var lowbandOut:  [*] f32?
-            var lowbandOut2: [*] f32?
+            var lowbandOut:  maybe [*] f32
+            var lowbandOut2: maybe [*] f32
             if not last
             {
                 lowbandOut  = norm + M * cast(u32, CeltBands[i]) - normOffset
@@ -2606,18 +2606,18 @@ internal impl CeltDecoder
 
             if dualStereo
             {
-                xcm = .quantBand(&ctx, x, n, b / 2, B, lowband, lm, lowbandOut, 1.0, useScratch, xcm, dec)
-                ycm = .quantBand(&ctx, unwrap y, n, b / 2, B, lowband2, lm, lowbandOut2, 1.0, useScratch, ycm, dec)
+                xcm = .quantBand(ref ctx, x, n, b / 2, B, lowband, lm, lowbandOut, 1.0, useScratch, xcm, dec)
+                ycm = .quantBand(ref ctx, unwrap y, n, b / 2, B, lowband2, lm, lowbandOut2, 1.0, useScratch, ycm, dec)
             }
             else
             {
                 if y
                 {
-                    xcm = .quantBandStereo(&ctx, x, y, n, b, B, lowband, lm, lowbandOut, useScratch, xcm | ycm, dec)
+                    xcm = .quantBandStereo(ref ctx, x, y, n, b, B, lowband, lm, lowbandOut, useScratch, xcm | ycm, dec)
                 }
                 else
                 {
-                    xcm = .quantBand(&ctx, x, n, b, B, lowband, lm, lowbandOut, 1.0, useScratch, xcm | ycm, dec)
+                    xcm = .quantBand(ref ctx, x, n, b, B, lowband, lm, lowbandOut, 1.0, useScratch, xcm | ycm, dec)
                 }
 
                 ycm = xcm
@@ -2633,7 +2633,7 @@ internal impl CeltDecoder
         .rng = ctx.seed
     }
 
-    mtd antiCollapse(collapseMasks: const [*] u8, lm: u32, size: u32, seedIn: u32)
+    mtd antiCollapse(collapseMasks: [*] const u8, lm: u32, size: u32, seedIn: u32)
     {
         let C    = .streamChannels
         var seed = seedIn
@@ -2685,7 +2685,7 @@ internal impl CeltDecoder
         }
     }
 
-    mtd denormaliseBands(freq: [*] f32, x: const [*] f32, bandLogE: const [*] f32, effEnd, M: u32, silence: bool)
+    mtd denormaliseBands(freq: [*] f32, x: [*] const f32, bandLogE: [*] const f32, effEnd, M: u32, silence: bool)
     {
         let N     = M * CeltShortSize
         var bound = M * cast(u32, CeltBands[effEnd])
@@ -2743,7 +2743,7 @@ internal impl CeltDecoder
         let past0  = samples - (t0 + 2)
         let past1  = samples - (t1 + 2)
         let fade   = g0 == g1 and t0 == t1 and tapset0 == tapset1 ? 0 : overlap
-        let window = cast(const [*] f32, &CeltWindow[0])
+        let window = cast([*] const f32, ref CeltWindow[0])
         for block in fade / 4
         {
             let i      = 4 * block
@@ -2778,7 +2778,7 @@ internal impl CeltDecoder
 
     // A block's four de-emphasis steps form a weighted prefix sum. The next
     // block depends only on the final lane, so both channels can stay packed.
-    mtd deemphasizePcm16(left, right: const [*] f32, count: u32, pcm: [*] s16)
+    mtd deemphasizePcm16(left, right: [*] const f32, count: u32, pcm: [*] s16)
     {
         #[Swag.Inline]
         func filter(input, memory: Simd.F32x4)->Simd.F32x4
@@ -2830,7 +2830,7 @@ internal impl CeltDecoder
     // Decodes one frame of `frameSize` samples through `dec`, which reads `data`, and writes the
     // de-emphasized output interleaved over the output channels. A CELT-only
     // frame without gain can write directly to the caller's PCM16 buffer.
-    mtd decodeFrame(data: const [..] u8, dec: *RangeDecoder, frameSize: u32, pcm: [*] f32, direct: [*] s16? = null) fail
+    mtd decodeFrame(data: [..] const u8, dec: *RangeDecoder, frameSize: u32, pcm: [*] f32, direct: maybe [*] s16 = null) fail
     {
         var lm = 0_u32
         while lm <= CeltMaxLM and (CeltShortSize << lm) != frameSize
@@ -2909,7 +2909,7 @@ internal impl CeltDecoder
         .unquantCoarseEnergy(intra, dec, lm)
 
         var tfRes: [CeltBandCount] s32
-        .tfDecode(isTransient, &tfRes[0], lm, dec)
+        .tfDecode(isTransient, ref tfRes[0], lm, dec)
         tell = dec.tell()
         var spread = 2_u32
         if tell + 4 <= totalBits
@@ -2976,19 +2976,19 @@ internal impl CeltDecoder
         var fineQuant:    [CeltBandCount] s32
         var finePriority: [CeltBandCount] s32
         let pulses     = .pulses.storage()
-        let codedBands = .computeAllocation(&offsets[0],
-                                            &cap[0],
+        let codedBands = .computeAllocation(ref offsets[0],
+                                            ref cap[0],
                                             allocTrim,
-                                            &intensity,
-                                            &dualStereo,
+                                            ref intensity,
+                                            ref dualStereo,
                                             bits,
-                                            &balance,
+                                            ref balance,
                                             pulses,
-                                            &fineQuant[0],
-                                            &finePriority[0],
+                                            ref fineQuant[0],
+                                            ref finePriority[0],
                                             lm,
                                             dec)
-        .unquantFineEnergy(&fineQuant[0], dec)
+        .unquantFineEnergy(ref fineQuant[0], dec)
 
         // Append while the two channels still have room for the next frame.
         // At the end of the buffer keep just the pitch history and MDCT overlap.
@@ -3010,13 +3010,13 @@ internal impl CeltDecoder
                        spread,
                        dualStereo,
                        intensity,
-                       &tfRes[0],
+                       ref tfRes[0],
                        len * (8_s32 << BitRes) - antiCollapseRsv,
                        balance,
                        dec,
                        lm,
                        codedBands,
-                       &collapseMasks[0])
+                       ref collapseMasks[0])
 
         var antiCollapseOn = false
         if antiCollapseRsv > 0
@@ -3024,10 +3024,10 @@ internal impl CeltDecoder
             antiCollapseOn = dec.decodeBits(1) != 0
         }
 
-        .unquantEnergyFinalise(&fineQuant[0], &finePriority[0], len * 8 - dec.tell(), dec)
+        .unquantEnergyFinalise(ref fineQuant[0], ref finePriority[0], len * 8 - dec.tell(), dec)
         if antiCollapseOn
         {
-            .antiCollapse(&collapseMasks[0], lm, N, .rng)
+            .antiCollapse(ref collapseMasks[0], lm, N, .rng)
         }
 
         if silence
@@ -3044,13 +3044,13 @@ internal impl CeltDecoder
         let shift     = shortBlocks ? CeltMaxLM : CeltMaxLM - lm
         let spectrum  = .spectrum.storage()
         let left      = .frequency.storage()
-        .denormaliseBands(left, spectrum, &.oldBandE[0], effEnd, M, silence)
+        .denormaliseBands(left, spectrum, ref .oldBandE[0], effEnd, M, silence)
 
         var right = left
         if C == 2
         {
             right = left + CeltFrameMax
-            .denormaliseBands(right, spectrum + N, &.oldBandE[CeltBandCount], effEnd, M, silence)
+            .denormaliseBands(right, spectrum + N, ref .oldBandE[CeltBandCount], effEnd, M, silence)
             if CC == 1
             {
                 for i in N

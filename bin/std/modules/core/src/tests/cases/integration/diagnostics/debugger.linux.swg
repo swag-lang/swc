@@ -2,10 +2,10 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-func observeUntracedWorker(thread: const *Threading.Thread)
+func observeUntracedWorker(thread: *const Threading.Thread)
 {
     let traced = cast(*bool, unwrap thread.userParam)
-    traced[] = Debugger.isAttached()
+    deref traced = Debugger.isAttached()
 }
 
 // Select only when the test process has no attached debugger or syscall tracer.
@@ -16,7 +16,7 @@ func observeUntracedWorker(thread: const *Threading.Thread)
     Swag.require(not attached)
     var workerAttached = true
     var worker: Threading.Thread
-    expect worker.init(&observeUntracedWorker, &workerAttached)
+    expect worker.init(ref observeUntracedWorker, ref workerAttached)
     expect worker.start()
     worker.wait()
     Swag.require(not workerAttached)
@@ -32,7 +32,7 @@ func observeUntracedWorker(thread: const *Threading.Thread)
     Swag.require(attached)
     var workerAttached = true
     var worker: Threading.Thread
-    expect worker.init(&observeUntracedWorker, &workerAttached)
+    expect worker.init(ref observeUntracedWorker, ref workerAttached)
     expect worker.start()
     worker.wait()
     Swag.require(not workerAttached)

@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.NoInline]
-func maybeText(flag: bool)->string?
+func maybeText(flag: bool)->maybe string
 {
     if flag
     {

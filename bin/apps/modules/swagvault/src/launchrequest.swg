@@ -3,7 +3,7 @@ using Core, Gui
 const OpenVaultMessage = 2_u32
 
 // Resolves the file in the caller's working directory before handing it to another process.
-func vaultLaunchFile(arguments: const [..] string)->String
+func vaultLaunchFile(arguments: [..] const string)->String
 {
     if arguments.count <= 1
     {
@@ -47,7 +47,7 @@ impl LaunchRequest
         }
 
         Memory.copy(.bytes.buffer, path.buffer, path.count)
-        Atomic.exchange(&.size, cast(u32, path.count))
+        Atomic.exchange(ref .size, cast(u32, path.count))
 
         // The session lock can become visible before the first window has been created.
         var delivered = false
@@ -58,7 +58,7 @@ impl LaunchRequest
                 delivered = Surface.sendCustomMessage(surfaceId, OpenVaultMessage, token)
             }
 
-            if Atomic.get(&.accepted) != 0
+            if Atomic.get(ref .accepted) != 0
             {
                 return true
             }
@@ -71,8 +71,8 @@ impl LaunchRequest
 
     mtd receive()->String
     {
-        let size = Atomic.get(&.size)
-        if size == 0 or size > .bytes.count or Atomic.get(&.accepted) != 0
+        let size = Atomic.get(ref .size)
+        if size == 0 or size > .bytes.count or Atomic.get(ref .accepted) != 0
         {
             return {}
         }
@@ -84,7 +84,7 @@ impl LaunchRequest
         }
 
         let result = String.from(path)
-        Atomic.exchange(&.accepted, 1)
+        Atomic.exchange(ref .accepted, 1)
         return result
     }
 }

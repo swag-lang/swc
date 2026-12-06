@@ -42,8 +42,8 @@ internal var day6Instructions: Array!{Day6Instruction}
 
 internal func day6ParseNumber(line: string, cursorPtr: *u64)->u16
 {
-    var cursor = cursorPtr[]
-    defer cursorPtr[] = cursor
+    var cursor = deref cursorPtr
+    defer deref cursorPtr = cursor
 
     while cursor < line.count and (line[cursor] < '0' or line[cursor] > '9')
     {
@@ -90,10 +90,10 @@ internal func day6EnsureInstructions()
             instruction.action = .Toggle
         }
 
-        instruction.x0 = day6ParseNumber(line[], &cursor)
-        instruction.y0 = day6ParseNumber(line[], &cursor)
-        instruction.x1 = day6ParseNumber(line[], &cursor)
-        instruction.y1 = day6ParseNumber(line[], &cursor)
+        instruction.x0 = day6ParseNumber(deref line, ref cursor)
+        instruction.y0 = day6ParseNumber(deref line, ref cursor)
+        instruction.x1 = day6ParseNumber(deref line, ref cursor)
+        instruction.y1 = day6ParseNumber(deref line, ref cursor)
         day6Instructions.add(instruction)
     }
 

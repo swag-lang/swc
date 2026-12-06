@@ -40,16 +40,16 @@ struct GenericUsingWrapper
 
 // The returned interface borrows the storage it was created from, so the caller
 // provides storage that outlives the call.
-func(T) makeInterface(object: *T, value: s32)->IGenericUsingCast
+func makeInterface!{T}(object: *T, value: s32)->IGenericUsingCast
 {
     object.valueField = value
-    return cast(IGenericUsingCast, object[])
+    return cast(IGenericUsingCast, deref object)
 }
 
 #test
 {
     var wrapper: GenericUsingWrapper
-    let itf = makeInterface(&wrapper, 91)
+    let itf = makeInterface(ref wrapper, 91)
     Swag.require(itf.baseValue() == 91)
     Swag.require(itf.partialValue() == 101)
 }

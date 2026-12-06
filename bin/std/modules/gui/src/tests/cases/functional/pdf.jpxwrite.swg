@@ -24,13 +24,13 @@ using Core, Pixel, Pdf
     for extra, i in ["", " /Interpolate false", " /Interpolate true", "", " /Interpolate false", " /Interpolate true", " /Decode [1 0 1 0 1 0]"]
     {
         let properties = Format.toString("% %", Properties, extra)
-        addStreamObject(&objects, 5 + cast(u32, i), properties.toString(), compressed.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, i), properties.toString(), compressed.toSlice())
         resources.appendFormat(" /Im% % 0 R", i, 5 + i)
         content.appendFormat("q % 0 0 % % 0 cm /Im% Do Q ", Width, Height, Width * i, i)
     }
 
     resources += " >>"
-    let bytes    = singlePagePdf(resources.toString(), cast(const [..] u8, content.toString()), objects.toSlice(), "[0 0 448 48]")
+    let bytes    = singlePagePdf(resources.toString(), cast([..] const u8, content.toString()), objects.toSlice(), "[0 0 448 48]")
     let document = expect Document.decode(bytes.toSlice())
     Swag.require(not document.pages[0].items[6].image.encoded().bytes.count)
 

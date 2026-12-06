@@ -18,7 +18,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"PFM - Portable FloatMap", ".pfm"}
 
-    mtd impl encode(buf: *ConcatBuffer, img: Image, options: any?) fail
+    mtd impl encode(buf: *ConcatBuffer, img: Image, options: maybe any) fail
     {
         if img.pixelFormat != .GrayF32 and img.pixelFormat != .RGBF32
         {
@@ -33,7 +33,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"PFM encoder options must be Pfm.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, options.buffer)[]
+            settings = deref cast(*const EncodeOptions, options.buffer)
         }
 
         // Maximum header length for two positive s32 dimensions and a signed unit scale.

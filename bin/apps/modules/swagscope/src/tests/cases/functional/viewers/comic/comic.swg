@@ -12,7 +12,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(book.archive.entries[book.pages[0]].path == "2.png")
     Swag.require(book.archive.entries[book.pages[1]].path == "10.png")
 
-    let page = expect Archive.Zip.loadEntry(fileName, &book.archive.entries[book.pages[0]])
+    let page = expect Archive.Zip.loadEntry(fileName, ref book.archive.entries[book.pages[0]])
     Swag.require(page.count > 0)
 }
 
@@ -20,7 +20,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.book.pages.count == 2 and view.activePage == 0)
     Swag.require(not view.status.isVisible())
@@ -41,7 +41,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.goToTypedPage("0") == false)
     Swag.require(view.goToTypedPage("3") == false)
@@ -57,16 +57,16 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
 
     view.rightToLeft = true
     var nextPage = KeyEvent{kind: .Pressed, key: .Left}
-    view.sendEvent(&nextPage)
+    view.sendEvent(ref nextPage)
     Swag.require(view.activePage == 1)
 
     var previousPage = KeyEvent{kind: .Pressed, key: .Right}
-    view.sendEvent(&previousPage)
+    view.sendEvent(ref previousPage)
     Swag.require(view.activePage == 0 or view.pendingPage == 0)
     Swag.drainWork()
     host.pump()
@@ -80,8 +80,8 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(book.pages.count == 2)
     Swag.require(book.archive.entries[book.pages[0]].path == "chapter/2.png")
     Swag.require(book.archive.entries[book.pages[1]].path == "chapter/10.jpg")
-    let pngBytes = expect Archive.Zip.loadEntry(scopeTestDataPath("viewer.nested.cbz"), &book.archive.entries[book.pages[0]])
-    let jpgBytes = expect Archive.Zip.loadEntry(scopeTestDataPath("viewer.nested.cbz"), &book.archive.entries[book.pages[1]])
+    let pngBytes = expect Archive.Zip.loadEntry(scopeTestDataPath("viewer.nested.cbz"), ref book.archive.entries[book.pages[0]])
+    let jpgBytes = expect Archive.Zip.loadEntry(scopeTestDataPath("viewer.nested.cbz"), ref book.archive.entries[book.pages[1]])
     let pngPage  = expect Image.decode("chapter/2.png", pngBytes.toSlice())
     let jpgPage  = expect Image.decode("chapter/10.jpg", jpgBytes.toSlice())
     Swag.require(pngPage.width == 96 and pngPage.height == 128)
@@ -97,7 +97,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(book.archive.entries[book.pages[0]].path == "01.jpg")
     Swag.require(book.archive.entries[book.pages[2]].path == "03.jpg")
 
-    let entry = &book.archive.entries[book.pages[2]]
+    let entry = ref book.archive.entries[book.pages[2]]
     let bytes = expect Archive.Zip.loadEntry(fileName, entry)
     let image = expect Image.decode(entry.path, bytes.toSlice())
     Swag.require(image.isValid())
@@ -108,7 +108,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     let fileName = scopeTestDataPath("viewer.peppercarrot.ep36.cbz")
-    let window   = framedViewerWindow(&host, fileName, false)
+    let window   = framedViewerWindow(ref host, fileName, false)
     let view     = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.book.pages.count == 15 and view.activePage == 0)
     Swag.require(view.book.archive.entries[view.book.pages[0]].path == "01.jpg")
@@ -124,7 +124,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     window.lens.open(":2")
     host.finishAnimations()
@@ -147,7 +147,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.comic.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.activePage == 0)
 
@@ -164,7 +164,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
         for section in window.lens.results.sections
         {
-            for &entry in section!.entries
+            for ref entry in section!.entries
             {
                 if entry.title == Comic.texts().ui_Previous
                 {
@@ -185,12 +185,12 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
         return result
     }
 
-    let leftToRight = pageRows(window, &host)
+    let leftToRight = pageRows(window, ref host)
     Swag.require(leftToRight.previousDisabled and not leftToRight.nextDisabled)
     Swag.require(leftToRight.nextKey == Input.formatKeyShortcut(.None, .Right))
 
     view.rightToLeft = true
-    let rightToLeft = pageRows(window, &host)
+    let rightToLeft = pageRows(window, ref host)
     Swag.require(rightToLeft.nextKey == Input.formatKeyShortcut(.None, .Left))
 }
 
@@ -208,7 +208,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
   <Year>2014</Year>
   <Manga>YesAndRightToLeft</Manga>
 </ComicInfo>"""
-    let bytes    = storedZipBytes([{name: "ComicInfo.xml", bytes: cast(const [..] u8, Info)}, {name: "01.png", bytes: page.toSlice()}, {name: "02.png", bytes: page.toSlice()}])
+    let bytes    = storedZipBytes([{name: "ComicInfo.xml", bytes: cast([..] const u8, Info)}, {name: "01.png", bytes: page.toSlice()}, {name: "02.png", bytes: page.toSlice()}])
     let fileName = Gui.Testing.tempFilePath("scope-comic-info-", ".cbz")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes.toSlice())
@@ -222,10 +222,10 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(cover.pages.count == 2 and cover.info.isEmpty() and not cover.info.rightToLeft)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.rightToLeft)
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "2 pages"), text)

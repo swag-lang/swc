@@ -47,9 +47,9 @@ private func has4KDesktop()->bool fail
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 60 and reader.audioTrackCount() == 0)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 59)
+    expect reader.decodeFramePlanesInto(ref decoded, 59)
     var expected: Nv12Frame
-    expect expected.convertFrom(&session.picture)
+    expect expected.convertFrom(ref session.picture)
     Swag.require(Slice.equals(decoded.luma.toSlice(), expected.luma()))
 }
 
@@ -68,7 +68,7 @@ private func has4KDesktop()->bool fail
                             Format.toString("swag-capture-4k60-av-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
     let configs: [1] Mp4.SoftwareAudioConfig = [{48_000, 2, .Full}]
-    var session = expect VideoCaptureSession.create(path, {0, 0, Width, Height}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count))
+    var session = expect VideoCaptureSession.create(path, {0, 0, Width, Height}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count))
     var samples: [2 * 1_024] s16
     for frame in 1_024_u64
     {
@@ -86,7 +86,7 @@ private func has4KDesktop()->bool fail
         Swag.require(expect session.captureAt(frame * 16_667))
         while audioBlocks < 47 and audioBlocks * 1_024 < (frame + 1) * 800
         {
-            expect session.addAudioFrames(Swag.makeSlice(&samples[0], samples.count))
+            expect session.addAudioFrames(Swag.makeSlice(ref samples[0], samples.count))
             audioBlocks += 1
         }
     }
@@ -100,7 +100,7 @@ private func has4KDesktop()->bool fail
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleFrameCount() == 47 * 1_024)
     var pcm: Array!{s16}
-    expect sound.decodePcm16(func|pcm = &pcm|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|pcm = ref pcm|(part: [..] const s16)->bool
     {
         pcm.add(part)
         return true
@@ -148,7 +148,7 @@ private func has4KDesktop()->bool fail
     defer
     {
         var black: u32
-        Linux.free(check(connection, change(connection, x11.rootWindow(), 2, &black)))
+        Linux.free(check(connection, change(connection, x11.rootWindow(), 2, ref black)))
         Linux.free(check(connection, clear(connection, 0, x11.rootWindow(), 0, 0, 0, 0)))
         Linux.free(check(connection, freeGc(connection, gc)))
     }
@@ -187,7 +187,7 @@ private func has4KDesktop()->bool fail
     }
 
     let configs: [1] Mp4.SoftwareAudioConfig = [{48_000, 2, .Full}]
-    var session = expect VideoCaptureSession.create(path, {0, 0, Width, Height}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count), quantizationQp: quantizationQp, sliceCount: sliceCount)
+    var session = expect VideoCaptureSession.create(path, {0, 0, Width, Height}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count), quantizationQp: quantizationQp, sliceCount: sliceCount)
     var samples: [2 * 1_024] s16
     for frame in 1_024_u64
     {
@@ -203,7 +203,7 @@ private func has4KDesktop()->bool fail
     if localized
     {
         var black: u32
-        checkedDynamicX11(connection, check, change(connection, x11.rootWindow(), 2, &black))
+        checkedDynamicX11(connection, check, change(connection, x11.rootWindow(), 2, ref black))
         checkedDynamicX11(connection, check, clear(connection, 0, x11.rootWindow(), 0, 0, 0, 0))
     }
 
@@ -227,7 +227,7 @@ private func has4KDesktop()->bool fail
             let green      = cast(u32, (frame * 3) % 64)
             let blue       = cast(u32, (frame * 7) % 64)
             let background = red << 16 | green << 8 | blue
-            checkedDynamicX11(connection, check, change(connection, x11.rootWindow(), 2, &background))
+            checkedDynamicX11(connection, check, change(connection, x11.rootWindow(), 2, ref background))
             checkedDynamicX11(connection, check, clear(connection, 0, x11.rootWindow(), 0, 0, 0, 0))
         }
 
@@ -241,7 +241,7 @@ private func has4KDesktop()->bool fail
         Swag.require(expect session.captureAt(frame * 16_667))
         while audioBlocks < 47 and audioBlocks * 1_024 < (frame + 1) * 800
         {
-            expect session.addAudioFrames(Swag.makeSlice(&samples[0], samples.count))
+            expect session.addAudioFrames(Swag.makeSlice(ref samples[0], samples.count))
             audioBlocks += 1
         }
     }
@@ -259,13 +259,13 @@ private func has4KDesktop()->bool fail
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 60 and reader.audioTrackCount() == 1)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
     Swag.require(decoded.width == Width and
                  decoded.height == Height and
                  decoded.luma.count == cast(u64, Width) * Height)
     if quantizationQp
     {
-        expect reader.decodeFramePlanesInto(&decoded, 59)
+        expect reader.decodeFramePlanesInto(ref decoded, 59)
         Swag.require(decoded.width == Width and
                      decoded.height == Height and
                      decoded.luma.count == cast(u64, Width) * Height)
@@ -274,7 +274,7 @@ private func has4KDesktop()->bool fail
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleFrameCount() == 47 * 1_024)
     var pcm: Array!{s16}
-    expect sound.decodePcm16(func|pcm = &pcm|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|pcm = ref pcm|(part: [..] const s16)->bool
     {
         pcm.add(part)
         return true

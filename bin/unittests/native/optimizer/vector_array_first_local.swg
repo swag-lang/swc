@@ -6,14 +6,14 @@ using Swag
 // readers, in registers or not.
 
 #[Swag.Optimize(true)]
-func centerRows(dst: [*] u16, src: const [*] u8, stride: u64, height: u64)
+func centerRows(dst: [*] u16, src: [*] const u8, stride: u64, height: u64)
 {
     var sums: [21] #simd [8] u16
     for row in height + 5
     {
         let line = src + row * stride
-        let r0   = cast(const [*] #simd [16] u8, line)[0]
-        let r1   = cast(const [*] #simd [16] u8, (line + 1))[0]
+        let r0   = cast([*] const #simd [16] u8, line)[0]
+        let r1   = cast([*] const #simd [16] u8, (line + 1))[0]
         sums[row] = Swag.vecWidenLo(r0) + Swag.vecWidenLo(r1) + Swag.vecWidenHi(r0)
     }
 
@@ -24,7 +24,7 @@ func centerRows(dst: [*] u16, src: const [*] u8, stride: u64, height: u64)
 }
 
 #[Swag.Optimize(true)]
-func sumTable(values: const [*] u32, count: u64)->u32
+func sumTable(values: [*] const u32, count: u64)->u32
 {
     var table: [16] u32
     var total = 0_u32
@@ -47,7 +47,7 @@ func sumTable(values: const [*] u32, count: u64)->u32
     {
         plane[i] = cast(u8, (i & 0x3F))
     }
-    centerRows(&out[0], &plane[0], 64, 4)
+    centerRows(ref out[0], ref plane[0], 64, 4)
 
     // Lane 0 of row r of `sums` is p[r*64] + p[r*64 + 1] + p[r*64 + 8].
     var expected: [9] u16
@@ -64,5 +64,5 @@ func sumTable(values: const [*] u32, count: u64)->u32
     }
 
     var values: [6] u32 = [1, 2, 3, 4, 5, 6]
-    Swag.require(sumTable(&values[0], 6) == 42 + 6)
+    Swag.require(sumTable(ref values[0], 6) == 42 + 6)
 }

@@ -22,13 +22,13 @@ impl SemaNonNullRequiredOpCastBox
 }
 
 alias SemaNonNullPointerAlias = *SemaNonNullItem
-alias SemaConstPointerAlias   = const *SemaNonNullItem
+alias SemaConstPointerAlias   = *const SemaNonNullItem
 
 const SEMA_NONULL_POINTER_DEFAULT_TEXT = "fallback"
 
-const SEMA_NONULL_NULL_VALUE_POINTER: *void?    = null
+const SEMA_NONULL_NULL_VALUE_POINTER: maybe *void    = null
 const SEMA_NONULL_PRESENT_VALUE_POINTER         = cast(*void, 1_u64)
-const SEMA_NONULL_NULL_BLOCK_POINTER: [*] void? = null
+const SEMA_NONULL_NULL_BLOCK_POINTER: maybe [*] void = null
 const SEMA_NONULL_PRESENT_BLOCK_POINTER         = cast([*] void, 1_u64)
 
 #assert(SEMA_NONULL_NULL_VALUE_POINTER < SEMA_NONULL_PRESENT_VALUE_POINTER)
@@ -45,7 +45,7 @@ struct SemaNonNullStringDefault
     value: string = "fallback"
 }
 
-struct(T) SemaNonNullGenericBox
+struct SemaNonNullGenericBox!{T}
 {
     value: T
 }
@@ -72,8 +72,8 @@ const SEMA_NONULL_PARTIAL_ARRAY:     [2] SemaNonNullStringDefault = [SemaNonNull
 struct SemaNonNullHolder
 {
     required: *SemaNonNullItem
-    optional: *SemaNonNullItem?
-    legacy:   *SemaNonNullItem?
+    optional: maybe *SemaNonNullItem
+    legacy:   maybe *SemaNonNullItem
     count:    s32 = 7
 }
 
@@ -81,7 +81,7 @@ alias SemaNonNullHolderAlias = SemaNonNullHolder
 
 struct SemaNonNullPointerDefault
 {
-    required: const [*] u8 = SEMA_NONULL_POINTER_DEFAULT_TEXT.buffer
+    required: [*] const u8 = SEMA_NONULL_POINTER_DEFAULT_TEXT.buffer
 }
 
 struct SemaNonNullMoveDefault
@@ -144,20 +144,20 @@ func semaNonNullConstruction()
     var blockStorage:   [2] SemaNonNullItem = [SemaNonNullItem{value: 31}, SemaNonNullItem{value: 32}]
     var cstringStorage: [4] u8 = ['a'_u8, 'b'_u8, 'c'_u8, 0]
 
-    let direct:                *SemaNonNullItem              = &first
-    let readOnly:              const *SemaNonNullItem        = &first
-    let block:                 [*] SemaNonNullItem           = cast([*] SemaNonNullItem, &blockStorage[0])
+    let direct:                *SemaNonNullItem              = ref first
+    let readOnly:              *const SemaNonNullItem        = ref first
+    let block:                 [*] SemaNonNullItem           = cast([*] SemaNonNullItem, ref blockStorage[0])
     let slice:                 [..] SemaNonNullItem          = blockStorage
     let text:                  string                        = "nonull"
-    let ctext:                 cstring                       = cast(cstring, &cstringStorage[0])
+    let ctext:                 cstring                       = cast(cstring, ref cstringStorage[0])
     let boxed:                 any                           = 123
     let reflectedType:         typeinfo                      = SemaNonNullItem
     let legacyOpCast:          string                        = SemaNonNullLegacyOpCastBox{}
-    let widenedRequiredOpCast: string?                       = SemaNonNullRequiredOpCastBox{}
-    let aliasReadOnly:         const SemaNonNullPointerAlias = &first
-    let aliasRequired:         SemaConstPointerAlias         = &first
+    let widenedRequiredOpCast: maybe string                       = SemaNonNullRequiredOpCastBox{}
+    let aliasReadOnly:         const SemaNonNullPointerAlias = ref first
+    let aliasRequired:         SemaConstPointerAlias         = ref first
     #assert(#typeof(direct) == *SemaNonNullItem)
-    #assert(#typeof(readOnly) == const *SemaNonNullItem)
+    #assert(#typeof(readOnly) == *const SemaNonNullItem)
     #assert(#typeof(block) == [*] SemaNonNullItem)
     #assert(#typeof(slice) == [..] SemaNonNullItem)
     #assert(#typeof(text) == string)
@@ -165,9 +165,9 @@ func semaNonNullConstruction()
     #assert(#typeof(boxed) == any)
     #assert(#typeof(reflectedType) == typeinfo)
     #assert(#typeof(legacyOpCast) == string)
-    #assert(#typeof(widenedRequiredOpCast) == string?)
-    #assert(#typeof(aliasReadOnly) == const *SemaNonNullItem)
-    #assert(#typeof(aliasRequired) == const *SemaNonNullItem)
+    #assert(#typeof(widenedRequiredOpCast) == maybe string)
+    #assert(#typeof(aliasReadOnly) == *const SemaNonNullItem)
+    #assert(#typeof(aliasRequired) == *const SemaNonNullItem)
 
     var defaultItem: SemaNonNullStringDefault
     discard defaultItem
@@ -179,32 +179,32 @@ func semaNonNullConstruction()
     discard partialDefaults
 
     // A bare (non-null) pointer can widen to '?'.
-    let legacySource: *SemaNonNullItem  = &first
+    let legacySource: *SemaNonNullItem  = ref first
     let migrated:     *SemaNonNullItem  = migrateSemaLegacyPointer(legacySource)
-    var widened:      *SemaNonNullItem? = migrated
+    var widened:      maybe *SemaNonNullItem = migrated
     widened = null     // the qualifier is real: null flows into it below
     widened = migrated
-    let completeSet = cast(SemaNonNullCompleteSet, &first)
-    let genericRequired: SemaNonNullGenericBox!{*SemaNonNullItem} = {value: &first}
+    let completeSet = cast(SemaNonNullCompleteSet, ref first)
+    let genericRequired: SemaNonNullGenericBox!{*SemaNonNullItem} = {value: ref first}
     var genericDefault:  SemaNonNullGenericBox!{SemaNonNullStringDefault}
     #assert(#typeof(migrated) == *SemaNonNullItem)
-    #assert(#typeof(widened) == *SemaNonNullItem?)
+    #assert(#typeof(widened) == maybe *SemaNonNullItem)
     #assert(#typeof(completeSet.required) == *SemaNonNullItem)
     #assert(#typeof(genericRequired.value) == *SemaNonNullItem)
     #assert(#typeof(genericDefault.value) == SemaNonNullStringDefault)
 
-    let holder                            = SemaNonNullHolder{required: &first}
-    var moveSource                        = SemaNonNullHolder{required: &first}
+    let holder                            = SemaNonNullHolder{required: ref first}
+    var moveSource                        = SemaNonNullHolder{required: ref first}
     let moveTarget                        = #move moveSource
     let blockHolder                       = SemaNonNullBlockHolder{required: block}
-    let contextual: SemaNonNullHolder     = SemaNonNullHolder{required: &second, count: 9}
-    let nested                            = SemaNonNullNested{holder: SemaNonNullHolder{required: &first}}
+    let contextual: SemaNonNullHolder     = SemaNonNullHolder{required: ref second, count: 9}
+    let nested                            = SemaNonNullNested{holder: SemaNonNullHolder{required: ref first}}
     let array:      [2] SemaNonNullHolder = [
-        SemaNonNullHolder{required: &first},
-        SemaNonNullHolder{required: &second, count: 8}
+        SemaNonNullHolder{required: ref first},
+        SemaNonNullHolder{required: ref second, count: 8}
         ]
-    let pointerArray:  [2] *SemaNonNullItem   = [&first, &second]
-    let aliasedHolder: SemaNonNullHolderAlias = {required: &first}
+    let pointerArray:  [2] *SemaNonNullItem   = [ref first, ref second]
+    let aliasedHolder: SemaNonNullHolderAlias = {required: ref first}
     let pointerDefault                        = SemaNonNullPointerDefault{}
     var moveDefaultSource                     = SemaNonNullMoveDefault{required: "explicit"}
     let moveDefaultTarget                     = #move moveDefaultSource
@@ -218,12 +218,12 @@ func semaNonNullConstruction()
         reflectedType: reflectedType
         }
 
-    let nullableValuePointer:      *SemaNonNullItem?     = null
-    let nullableBlockPointer:      [*] SemaNonNullItem?  = null
-    let nullableSlice:             [..] SemaNonNullItem? = null
-    let nullableString:            string?               = null
-    let nullableCString:           cstring?              = null
-    let nullableTypeInfo:          typeinfo?             = null
+    let nullableValuePointer:      maybe *SemaNonNullItem     = null
+    let nullableBlockPointer:      maybe [*] SemaNonNullItem  = null
+    let nullableSlice:             maybe [..] SemaNonNullItem = null
+    let nullableString:            maybe string               = null
+    let nullableCString:           maybe cstring              = null
+    let nullableTypeInfo:          maybe typeinfo             = null
     let boxedNullableValuePointer: any                   = nullableValuePointer
     let boxedNullableBlockPointer: any                   = nullableBlockPointer
     let boxedNullableSlice:        any                   = nullableSlice
@@ -238,34 +238,34 @@ func semaNonNullConstruction()
     #assert(boxedNullableCString != null)
     #assert(boxedNullableTypeInfo != null)
 
-    acceptSemaNonNullHolder({required: &first})
+    acceptSemaNonNullHolder({required: ref first})
 
     var mutable = holder
-    Swag.init(mutable)(&second)
+    Swag.init(mutable)(ref second)
 
     // Non-null values are initialized explicitly; no uninitialized escape exists.
-    var initializedPointer: *SemaNonNullItem = &second
+    var initializedPointer: *SemaNonNullItem = ref second
     discard initializedPointer
-    var initializedHolder = SemaNonNullRequiredHolder{required: &second}
+    var initializedHolder = SemaNonNullRequiredHolder{required: ref second}
     discard initializedHolder
 
     // Explicitly nullable pointers retain their default.
-    var nullableDefault: *SemaNonNullItem?
-    var legacyDefault:   *SemaNonNullItem?
-    var legacyHolder:    struct {ptr: *SemaNonNullItem?}
+    var nullableDefault: maybe *SemaNonNullItem
+    var legacyDefault:   maybe *SemaNonNullItem
+    var legacyHolder:    struct {ptr: maybe *SemaNonNullItem}
 
     #assert(#typeof(holder.required) == *SemaNonNullItem)
     #assert(#typeof(moveTarget.required) == *SemaNonNullItem)
     #assert(#typeof(blockHolder.required) == [*] SemaNonNullItem)
-    #assert(#typeof(holder.optional) == *SemaNonNullItem?)
-    #assert(#typeof(holder.legacy) == *SemaNonNullItem?)
+    #assert(#typeof(holder.optional) == maybe *SemaNonNullItem)
+    #assert(#typeof(holder.legacy) == maybe *SemaNonNullItem)
     #assert(#typeof(contextual.required) == *SemaNonNullItem)
     #assert(#typeof(nested.holder.required) == *SemaNonNullItem)
     #assert(#typeof(array[0].required) == *SemaNonNullItem)
     #assert(#typeof(pointerArray[0]) == *SemaNonNullItem)
     #assert(#typeof(aliasedHolder) == SemaNonNullHolder)
     #assert(#typeof(aliasedHolder.required) == *SemaNonNullItem)
-    #assert(#typeof(pointerDefault.required) == const [*] u8)
+    #assert(#typeof(pointerDefault.required) == [*] const u8)
     #assert(#typeof(moveDefaultSource.required) == string)
     #assert(#typeof(moveDefaultTarget.required) == string)
     #assert(#typeof(families.valuePointer) == *SemaNonNullItem)
@@ -276,7 +276,7 @@ func semaNonNullConstruction()
     #assert(#typeof(families.boxed) == any)
     #assert(#typeof(families.reflectedType) == typeinfo)
     #assert(#typeof(mutable.required) == *SemaNonNullItem)
-    #assert(#typeof(nullableDefault) == *SemaNonNullItem?)
-    #assert(#typeof(legacyDefault) == *SemaNonNullItem?)
-    #assert(#typeof(legacyHolder.ptr) == *SemaNonNullItem?)
+    #assert(#typeof(nullableDefault) == maybe *SemaNonNullItem)
+    #assert(#typeof(legacyDefault) == maybe *SemaNonNullItem)
+    #assert(#typeof(legacyHolder.ptr) == maybe *SemaNonNullItem)
 }

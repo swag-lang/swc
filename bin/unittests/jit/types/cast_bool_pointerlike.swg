@@ -7,9 +7,9 @@
 {
     func stringToBool()->bool
     {
-        let empty         = cast(string?, null)
-        let text: string? = "x"
-        let none: string? = ""
+        let empty         = cast(maybe string, null)
+        let text: maybe string = "x"
+        let none: maybe string = ""
         return not cast(bool, empty) and cast(bool, text) and cast(bool, none)
     }
 
@@ -21,9 +21,9 @@
 {
     func sliceToBool()->bool
     {
-        let empty = cast([..] s32?, null)
+        let empty = cast(maybe [..] s32, null)
         var data:   [2] s32   = [1, 2]
-        let values: [..] s32? = data
+        let values: maybe [..] s32 = data
         return not cast(bool, empty) and cast(bool, values)
     }
 

@@ -32,16 +32,16 @@ struct DynamicPair
 
 struct ReadOnlyDynamicWrapper
 {
-    using base: const *DynamicBase
+    using base: *const DynamicBase
 }
 
 #test
 {
     var value: DynamicBase
-    var wrapper = ReadOnlyDynamicWrapper{&value}
-    Swag.require((catch cast(const *DynamicBase?, &wrapper) orelse null) == &value)
-    Swag.require((catch cast(*DynamicBase?, &wrapper) orelse null) == null)
-    Swag.require(&wrapper is DynamicBase)
+    var wrapper = ReadOnlyDynamicWrapper{ref value}
+    Swag.require((catch cast(maybe *const DynamicBase, ref wrapper) orelse null) == ref value)
+    Swag.require((catch cast(maybe *DynamicBase, ref wrapper) orelse null) == null)
+    Swag.require(ref wrapper is DynamicBase)
 }
 
 func copyDynamicBase(value: DynamicBase)->DynamicBase
@@ -52,12 +52,12 @@ func copyDynamicBase(value: DynamicBase)->DynamicBase
 #test
 {
     var owner: DynamicGrandchild
-    let base  = &owner.child.base
-    var moved = #relocate base[]
-    base[] = DynamicBase{value: 23}
-    Swag.require((catch cast(*DynamicGrandchild?, base) orelse null) == &owner)
+    let base  = ref owner.child.base
+    var moved = #relocate deref base
+    deref base = DynamicBase{value: 23}
+    Swag.require((catch cast(maybe *DynamicGrandchild, base) orelse null) == ref owner)
     Swag.require(base.value == 23)
-    Swag.require(not (&moved is DynamicChild))
+    Swag.require(not (ref moved is DynamicChild))
 }
 
 #[Swag.DynCast]
@@ -77,15 +77,15 @@ struct ResetDynamicChild
 #test
 {
     var owner: ResetDynamicChild
-    let base  = &owner.base
-    var moved = #move base[]
-    Swag.require((catch cast(*ResetDynamicChild?, base) orelse null) == &owner)
-    Swag.require(not (&moved is ResetDynamicChild))
+    let base  = ref owner.base
+    var moved = #move deref base
+    Swag.require((catch cast(maybe *ResetDynamicChild, base) orelse null) == ref owner)
+    Swag.require(not (ref moved is ResetDynamicChild))
 }
 
 func inspectDynamic(base: *DynamicBase)
 {
-    let child = catch cast(*DynamicChild?, base) orelse null
+    let child = catch cast(maybe *DynamicChild, base) orelse null
     Swag.assert(child != null)
     Swag.assert(child.extra == 45)
     Swag.assert(not (base is DynamicSibling))
@@ -96,18 +96,18 @@ func inspectDynamic(base: *DynamicBase)
 #test
 {
     var value: DynamicGrandchild
-    inspectDynamic(&value)
-    let base: *DynamicBase = &value
-    let grandchild         = catch cast(*DynamicGrandchild?, base) orelse null
-    Swag.require(grandchild == &value)
+    inspectDynamic(ref value)
+    let base: *DynamicBase = ref value
+    let grandchild         = catch cast(maybe *DynamicGrandchild, base) orelse null
+    Swag.require(grandchild == ref value)
     Swag.require(grandchild!.tail == 67)
 }
 
 #test
 {
     var base: DynamicBase
-    Swag.require(not (&base is DynamicChild))
-    let absent: *DynamicBase? = null
+    Swag.require(not (ref base is DynamicChild))
+    let absent: maybe *DynamicBase = null
     Swag.require(not (absent is DynamicChild))
 }
 
@@ -115,20 +115,20 @@ func inspectDynamic(base: *DynamicBase)
 {
     var value: DynamicGrandchild
     var copied = value.child.base
-    Swag.require(not (&copied is DynamicChild))
+    Swag.require(not (ref copied is DynamicChild))
     value.child.base = copied
-    let base: *DynamicBase = &value
-    Swag.require((catch cast(*DynamicGrandchild?, base) orelse null) == &value)
+    let base: *DynamicBase = ref value
+    Swag.require((catch cast(maybe *DynamicGrandchild, base) orelse null) == ref value)
     var moved = #move value
-    let movedBase: *DynamicBase = &moved
-    Swag.require((catch cast(*DynamicGrandchild?, movedBase) orelse null) == &moved)
+    let movedBase: *DynamicBase = ref moved
+    Swag.require((catch cast(maybe *DynamicGrandchild, movedBase) orelse null) == ref moved)
 }
 
-func inspectPresentDynamic(base: *DynamicBase?)->bool
+func inspectPresentDynamic(base: maybe *DynamicBase)->bool
 {
     while base
     {
-        let child = catch cast(*DynamicChild?, base) orelse null
+        let child = catch cast(maybe *DynamicChild, base) orelse null
         if child and child.extra == 45
         {
             return true
@@ -142,8 +142,8 @@ func inspectPresentDynamic(base: *DynamicBase?)->bool
 {
     var child: DynamicChild
     var base:  DynamicBase
-    Swag.require(inspectPresentDynamic(&child))
-    Swag.require(not inspectPresentDynamic(&base))
+    Swag.require(inspectPresentDynamic(ref child))
+    Swag.require(not inspectPresentDynamic(ref base))
     Swag.require(not inspectPresentDynamic(null))
 }
 
@@ -151,26 +151,26 @@ func inspectPresentDynamic(base: *DynamicBase?)->bool
 {
     var value: DynamicGrandchild
     var copied = copyDynamicBase(value.child.base)
-    Swag.require(not (&copied is DynamicChild))
+    Swag.require(not (ref copied is DynamicChild))
     Swag.require(copied.value == 12)
     var values: [3] DynamicGrandchild
     var copies = values
     copies = values
-    for &item in copies
+    for ref item in copies
     {
         let base: *DynamicBase = item
-        Swag.require((catch cast(*DynamicGrandchild?, base) orelse null) == item)
+        Swag.require((catch cast(maybe *DynamicGrandchild, base) orelse null) == item)
     }
 }
 
 #test
 {
     var pair:   DynamicPair
-    let first:  *DynamicBase = &pair.first
-    let second: *DynamicBase = &pair.second
-    Swag.require((catch cast(*DynamicChild?, first) orelse null) == &pair.first)
-    Swag.require((catch cast(*DynamicChild?, second) orelse null) == &pair.second)
-    Swag.require(assume cast (*DynamicChild, second) == &pair.second)
-    Swag.require(assume cast (*DynamicPair, second) == &pair)
-    Swag.require(cast(*DynamicBase?, second) == second)
+    let first:  *DynamicBase = ref pair.first
+    let second: *DynamicBase = ref pair.second
+    Swag.require((catch cast(maybe *DynamicChild, first) orelse null) == ref pair.first)
+    Swag.require((catch cast(maybe *DynamicChild, second) orelse null) == ref pair.second)
+    Swag.require(assume cast (*DynamicChild, second) == ref pair.second)
+    Swag.require(assume cast (*DynamicPair, second) == ref pair)
+    Swag.require(cast(maybe *DynamicBase, second) == second)
 }

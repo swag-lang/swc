@@ -76,18 +76,18 @@ func mixinAssignConstParam(values: [2] s32)
 #[Swag.Macro]
 func macroForeachWriteConstParam(values: [2] s32)
 {
-    for &value in values
+    for ref value in values
     {
-        value[] += 1     // swc-expected-error {{sema_err_assign_to_const}}
+        deref value += 1     // swc-expected-error {{sema_err_assign_to_const}}
     }
 }
 
 #[Swag.Mixin]
 func mixinForeachWriteConstParam(values: [2] s32)
 {
-    for &value in values
+    for ref value in values
     {
-        value[] += 1     // swc-expected-error {{sema_err_assign_to_const}}
+        deref value += 1     // swc-expected-error {{sema_err_assign_to_const}}
     }
 }
 
@@ -139,96 +139,96 @@ func plainAssignConstParam(payload: InlineConstAssignPayload)
 #test
 {
     var text: string = "abc"
-    for &value in text
+    for ref value in text
     {
-        value[] = 'A'_u8     // swc-expected-error {{sema_err_assign_to_const}}
+        deref value = 'A'_u8     // swc-expected-error {{sema_err_assign_to_const}}
     }
 }
 
 #test
 {
     var text: const cstring = cast(const cstring, ("abc").buffer)
-    for &value in text
+    for ref value in text
     {
-        value[] = 'A'_u8     // swc-expected-error {{sema_err_assign_to_const}}
+        deref value = 'A'_u8     // swc-expected-error {{sema_err_assign_to_const}}
     }
 }
 
 #test
 {
     var data:   [3] u8        = [1, 2, 3]
-    let values: const [..] u8 = cast(const [..] u8, data)
+    let values: [..] const u8 = cast([..] const u8, data)
     values[0] = 9_u8     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
-    let bytes = cast(const [..] u8, cast(const cstring, ("abc").buffer))
+    let bytes = cast([..] const u8, cast(const cstring, ("abc").buffer))
     bytes[0] = 'A'_u8     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var data: [3] u8       = [1, 2, 3]
-    let ptr:  const [*] u8 = cast(const [*] u8, &data[0])
+    let ptr:  [*] const u8 = cast([*] const u8, ref data[0])
     ptr[0] = 9_u8     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var value = 1_s32
-    let ptr: const *s32 = &value
-    ptr[] = 2_s32     // swc-expected-error {{sema_err_assign_to_const}}
+    let ptr: *const s32 = ref value
+    deref ptr = 2_s32     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var value = 1_s32
-    let ptr: const *s32 = &value
-    cast(const *u32, ptr)[] = 2_u32     // swc-expected-error {{sema_err_assign_to_const}}
+    let ptr: *const s32 = ref value
+    deref cast(*const u32, ptr) = 2_u32     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var data:   [2] ConstAssignPair        = [{value: 1}, {value: 2}]
-    let values: const [..] ConstAssignPair = cast(const [..] ConstAssignPair, data)
+    let values: [..] const ConstAssignPair = cast([..] const ConstAssignPair, data)
     values[0].value = 9     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var data: [2] ConstAssignPair       = [{value: 1}, {value: 2}]
-    let ptr:  const [*] ConstAssignPair = cast(const [*] ConstAssignPair, &data[0])
+    let ptr:  [*] const ConstAssignPair = cast([*] const ConstAssignPair, ref data[0])
     ptr[0].value = 9     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var value: ConstAssignPair        = {value: 1}
-    let ptr:   const *ConstAssignPair = &value
+    let ptr:   *const ConstAssignPair = ref value
     ptr.value = 9     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var data:   [2] ConstAssignPair        = [{value: 1}, {value: 2}]
-    let values: const [..] ConstAssignPair = cast(const [..] ConstAssignPair, data)
-    let ptr = &values[0].value
-    ptr[] = 9     // swc-expected-error {{sema_err_assign_to_const}}
+    let values: [..] const ConstAssignPair = cast([..] const ConstAssignPair, data)
+    let ptr = ref values[0].value
+    deref ptr = 9     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var data:   [2] ConstAssignPair       = [{value: 1}, {value: 2}]
-    let values: const [*] ConstAssignPair = cast(const [*] ConstAssignPair, &data[0])
-    let ptr = &values[0].value
-    ptr[] = 9     // swc-expected-error {{sema_err_assign_to_const}}
+    let values: [*] const ConstAssignPair = cast([*] const ConstAssignPair, ref data[0])
+    let ptr = ref values[0].value
+    deref ptr = 9     // swc-expected-error {{sema_err_assign_to_const}}
 }
 
 #test
 {
     var data:   [1] ConstAssignArrayBox        = [{bytes: [1_u8, 2_u8]}]
-    let values: const [..] ConstAssignArrayBox = cast(const [..] ConstAssignArrayBox, data)
+    let values: [..] const ConstAssignArrayBox = cast([..] const ConstAssignArrayBox, data)
     let ptr = (values[0].bytes).buffer
     ptr[0] = 9_u8     // swc-expected-error {{sema_err_assign_to_const}}
 }
@@ -236,7 +236,7 @@ func plainAssignConstParam(payload: InlineConstAssignPayload)
 #test
 {
     var data:   [1] ConstAssignArrayBox       = [{bytes: [1_u8, 2_u8]}]
-    let values: const [*] ConstAssignArrayBox = cast(const [*] ConstAssignArrayBox, &data[0])
+    let values: [*] const ConstAssignArrayBox = cast([*] const ConstAssignArrayBox, ref data[0])
     let ptr = (values[0].bytes).buffer
     ptr[0] = 9_u8     // swc-expected-error {{sema_err_assign_to_const}}
 }

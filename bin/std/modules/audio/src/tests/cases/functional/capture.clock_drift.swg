@@ -42,7 +42,7 @@ using Swag, Core, Core.Errors
         Swag.require(not expect clock.observe(0, 0))
 
         var rejected: Swag.Error
-        discard catch clock.observe(1_000_000_000, rejectedFrames) as rejected
+        discard catch clock.observe(1_000_000_000, rejectedFrames) into rejected
         Swag.require(rejected.value() is BadParameterError)
         Swag.require(not clock.estimateIsReady() and clock.inputClockDriftPpm() == 0)
 
@@ -60,9 +60,9 @@ using Swag, Core, Core.Errors
     Swag.require(expect clock.observe(1_000_100, 48_500))
     Swag.require(clock.estimateIsReady() and clock.inputClockDriftPpm() == 0)
     var rejected: Swag.Error
-    discard catch clock.observe(1_000_100, 49_000) as rejected
+    discard catch clock.observe(1_000_100, 49_000) into rejected
     Swag.require(rejected.value() is BadParameterError and clock.inputClockDriftPpm() == 0)
-    discard catch clock.observe(2_000_100, 100_000) as rejected
+    discard catch clock.observe(2_000_100, 100_000) into rejected
     Swag.require(rejected.value() is BadParameterError and clock.inputClockDriftPpm() == 0)
     Swag.require(expect clock.observe(2_000_100, 96_500))
     Swag.require(clock.inputClockDriftPpm() == 0)
@@ -98,11 +98,11 @@ using Swag, Core, Core.Errors
 {
     var clock     = expect CaptureClockDrift.create(48_000, 1_000_000_000)
     var resampler = expect Resampler.create(48_000, 48_000, 1)
-    Swag.require(not expect clock.applyTo(&resampler))
+    Swag.require(not expect clock.applyTo(ref resampler))
     Swag.require(not expect clock.observe(0, 0))
     Swag.require(expect clock.observe(2_000_000_000, 96_010))
     Swag.require(clock.inputClockDriftPpm() == 104)
-    Swag.require(expect clock.applyTo(&resampler))
+    Swag.require(expect clock.applyTo(ref resampler))
     var input: [48_000] f32
     for index in input.count
     {
@@ -110,12 +110,12 @@ using Swag, Core, Core.Errors
     }
 
     var output: Array!{f32}
-    expect resampler.addFrames(Swag.makeSlice(&input[0], input.count), &output)
-    expect resampler.end(&output)
+    expect resampler.addFrames(Swag.makeSlice(ref input[0], input.count), ref output)
+    expect resampler.end(ref output)
     Swag.require(output.count >= 47_994 and output.count <= 47_996)
     var different = expect Resampler.create(44_100, 48_000, 1)
     var rejected: Swag.Error
-    discard catch clock.applyTo(&different) as rejected
+    discard catch clock.applyTo(ref different) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
@@ -123,10 +123,10 @@ using Swag, Core, Core.Errors
 #test
 {
     var rejected: Swag.Error
-    discard catch CaptureClockDrift.create(0, 1_000_000) as rejected
+    discard catch CaptureClockDrift.create(0, 1_000_000) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureClockDrift.create(48_000, 0) as rejected
+    discard catch CaptureClockDrift.create(48_000, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureClockDrift.create(48_000, 1_000_000, 61) as rejected
+    discard catch CaptureClockDrift.create(48_000, 1_000_000, 61) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }

@@ -47,10 +47,10 @@ private struct IndexEntry
 }
 
 // Rewrites one value of a header the sink already accepted.
-private func(T) patchValue(sink: *ByteSink, offset: u64, value: T) fail
+private func patchValue!{T}(sink: *ByteSink, offset: u64, value: T) fail
 {
     var stored = value
-    try sink.patch(offset, Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(T)))
+    try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(T)))
 }
 
 // Writes AVI files one frame at a time, compressing each of them as a JPEG image.
@@ -88,7 +88,7 @@ impl IEncoder for Encoder
     mtd impl format()->StreamFormat => {"AVI - Audio Video Interleave", ".avi"}
 
     #[Swag.Propagate]
-    mtd impl begin(sink: *ByteSink, info: StreamInfo, options: any?) fail
+    mtd impl begin(sink: *ByteSink, info: StreamInfo, options: maybe any) fail
     {
         if info.width > MaxFrameSide or info.height > MaxFrameSide
         {
@@ -99,7 +99,7 @@ impl IEncoder for Encoder
         if options.buffer != null
         {
             Swag.assert(Swag.kindOf(options) == EncodeOptions)
-            .options = cast(const *EncodeOptions, unwrap options.buffer)[]
+            .options = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if .options.chroma != .Yuv444 and .options.chroma != .Yuv422 and .options.chroma != .Yuv420

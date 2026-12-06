@@ -53,8 +53,8 @@ impl KeyboardStateNative
 {
     internal mtd updateNative()
     {
-        Memory.clear(&.nativePressed, #sizeof(.nativePressed))
-        Memory.clear(&.nativeRunes, #sizeof(.nativeRunes))
+        Memory.clear(ref .nativePressed, #sizeof(.nativePressed))
+        Memory.clear(ref .nativeRunes, #sizeof(.nativeRunes))
         let context    = catch LinuxDesktop.ensure() { return; }
         let connection = unwrap context.connection
         let setup      = context.xcb_get_setup(connection)

@@ -35,16 +35,16 @@ internal func aesDoubleBigEndianBlock(value: *[AesBlockSize] u8)
         for index in AesBlockSize
         {
             let byteIndex = AesBlockSize - 1 - index
-            let next      = value[][byteIndex] >> 7
-            value[][byteIndex] = cast(u8, (value[][byteIndex] << 1) | carry)
+            let next      = (deref value)[byteIndex] >> 7
+            (deref value)[byteIndex] = cast(u8, ((deref value)[byteIndex] << 1) | carry)
             carry = next
         }
 
-        value[][AesBlockSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
+        (deref value)[AesBlockSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
     }
     else
     {
-        let words     = cast([*] u64, &value[][0])
+        let words     = cast([*] u64, ref (deref value)[0])
         let high      = Math.bigEndianToNative(words[0])
         let low       = Math.bigEndianToNative(words[1])
         let reduction = 0x87_u64 & (0_u64 - (high >> 63))
@@ -54,19 +54,19 @@ internal func aesDoubleBigEndianBlock(value: *[AesBlockSize] u8)
 }
 
 #[Swag.Inline]
-internal func(LastScheduleKey: bool) aesRoundKeyPair(schedule: const [*] u32, round: u32)->#simd [8] u32
+internal func aesRoundKeyPair!{LastScheduleKey: bool}(schedule: [*] const u32, round: u32)->#simd [8] u32
 {
     alias KeyPair = #simd [8] u32
     #static if LastScheduleKey
     {
         const Broadcast: KeyPair = [4, 5, 6, 7, 4, 5, 6, 7]
-        let keys = cast(const [*] KeyPair, schedule + (round - 1) * 4)[0]
+        let keys = cast([*] const KeyPair, schedule + (round - 1) * 4)[0]
         return Swag.vecShuffle(keys, Broadcast)
     }
     else
     {
         const Broadcast: KeyPair = [0, 1, 2, 3, 0, 1, 2, 3]
-        let keys = cast(const [*] KeyPair, schedule + round * 4)[0]
+        let keys = cast([*] const KeyPair, schedule + round * 4)[0]
         return Swag.vecShuffle(keys, Broadcast)
     }
 }
@@ -183,7 +183,7 @@ private func aesAdvanceHardwareKey(current, substituted: U8x16)->U8x16
 public impl Aes
 {
     // Creates an AES cipher from a 16, 24, or 32-byte key.
-    func create(key: const [..] u8)->Aes fail
+    func create(key: [..] const u8)->Aes fail
     {
         var result: #returntype
         try result.reset(key)
@@ -193,7 +193,7 @@ public impl Aes
     // Replaces the key schedule with AES-128, AES-192, or AES-256 key material.
     //
     // Fails with [[Core.Errors.BadParameterError]] when the key length is not 16, 24, or 32 bytes.
-    mtd reset(key: const [..] u8) fail
+    mtd reset(key: [..] const u8) fail
     {
         if key.count != 16 and key.count != 24 and key.count != 32
         {
@@ -221,7 +221,7 @@ public impl Aes
         }
 
         var expanded: [60] u32
-        Swag.memcpy(&expanded[0], key.buffer, key.count)
+        Swag.memcpy(ref expanded[0], key.buffer, key.count)
         #static if BIG_ENDIAN
         {
             for index in keyWords
@@ -266,8 +266,8 @@ public impl Aes
         }
 
         // Software rounds stay in the tower basis, including AddRoundKey and MixColumns.
-        let source = cast(const [*] u8, &expanded[0])
-        let output = cast([*] u8, &.roundKeys[0])
+        let source = cast([*] const u8, ref expanded[0])
+        let output = cast([*] u8, ref .roundKeys[0])
         for round in rounds + 1
         {
             let offset = round * AesBlockSize
@@ -282,7 +282,7 @@ public impl Aes
     // Encrypts exactly one 16-byte block. Source and destination may be the same range.
     //
     // Fails with [[Core.Errors.BadParameterError]] when no key is initialized or either slice is not 16 bytes.
-    mtd encryptBlock(source: const [..] u8, destination: [..] u8) fail
+    mtd encryptBlock(source: [..] const u8, destination: [..] u8) fail
     {
         try .validateBlockRanges(source, destination)
         if .useHardware
@@ -305,7 +305,7 @@ public impl Aes
     // Decrypts exactly one 16-byte block. Source and destination may be the same range.
     //
     // Fails with [[Core.Errors.BadParameterError]] when no key is initialized or either slice is not 16 bytes.
-    mtd decryptBlock(source: const [..] u8, destination: [..] u8) fail
+    mtd decryptBlock(source: [..] const u8, destination: [..] u8) fail
     {
         try .validateBlockRanges(source, destination)
         if .useHardware
@@ -336,7 +336,7 @@ public impl Aes
         .useHardware = false
     }
 
-    private mtd validateBlockRanges(source: const [..] u8, destination: [..] u8) fail
+    private mtd validateBlockRanges(source: [..] const u8, destination: [..] u8) fail
     {
         if not .ready
         {
@@ -350,7 +350,7 @@ public impl Aes
     }
 
     #[Swag.NoInline]
-    private mtd expandHardwareKey(key: const [..] u8)
+    private mtd expandHardwareKey(key: [..] const u8)
     {
         const RoundConstants: [10] u32 = [1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
         const Zero        = Swag.vecSplat(0_u8)
@@ -358,7 +358,7 @@ public impl Aes
         const LastWord    = cast(U8x16, [12_u8, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15])
 
         var left   = load(key.buffer)
-        let output = cast([*] u8, &.roundKeys[0])
+        let output = cast([*] u8, ref .roundKeys[0])
         if key.count == 16
         {
             store(output, left)
@@ -376,7 +376,7 @@ public impl Aes
         if key.count == 24
         {
             const RotateLast192Word = cast(U8x16, [5_u8, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4])
-            let tail = cast(const [*] u64, key.buffer + AesBlockSize)[0]
+            let tail = cast([*] const u64, key.buffer + AesBlockSize)[0]
             const LowerWord: U64x2 = [Swag.U64.Max, 0]
             var right = cast #bit (U8x16, Swag.vecSplat(tail) & LowerWord)
             store(output, left)
@@ -425,11 +425,11 @@ public impl Aes
     #[Swag.Inline]
     internal mtd roundKey(round: u32)->U8x16
     {
-        return load(cast(const [*] u8, &.roundKeys[round * 4]))
+        return load(cast([*] const u8, ref .roundKeys[round * 4]))
     }
 
     #[Swag.Inline]
-    internal mtd hardwareRoundKeyWords()->const [..] u32
+    internal mtd hardwareRoundKeyWords()->[..] const u32
     {
         return .roundKeys[until 4 * (cast(u64, .rounds) + 1)]
     }
@@ -447,15 +447,15 @@ public impl Aes
     }
 
     #[Swag.NoInline]
-    internal mtd encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: const [*] u8, blocks: u64)
+    internal mtd encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: [*] const u8, blocks: u64)
     {
-        var chained = load(&state[][0])
+        var chained = load(ref (deref state)[0])
         for block in blocks
         {
             chained = .encryptBlockHardware(chained ^ load(data + block * AesBlockSize))
         }
 
-        store(&state[][0], chained)
+        store(ref (deref state)[0], chained)
     }
 
     #[Swag.Inline]
@@ -467,7 +467,7 @@ public impl Aes
     // Converts the intermediate hardware round keys for use by the decryption rounds.
     internal mtd prepareHardwareDecryption()
     {
-        let bytes = cast([*] u8, &.roundKeys[0])
+        let bytes = cast([*] u8, ref .roundKeys[0])
         for round in 1 until .rounds
         {
             store(bytes + round * AesBlockSize, Swag.vecAesInverseMixColumns(.roundKey(round)))
@@ -477,7 +477,7 @@ public impl Aes
     // The caller provides four complete blocks and has selected the hardware rounds.
     // Decryption uses a schedule prepared by prepareHardwareDecryption.
     #[Swag.Inline]
-    internal mtd(Xts: bool, Decrypt: bool) xorFourHardware(first, second, third, fourth: U8x16, source: const [*] u8, destination: [*] u8)
+    internal mtd xorFourHardware!{Xts: bool, Decrypt: bool}(first, second, third, fourth: U8x16, source: [*] const u8, destination: [*] u8)
     {
         #[Swag.Inline]
         func round(value, key: U8x16)->U8x16
@@ -546,7 +546,7 @@ public impl Aes
 
     // The caller provides a complete batch of independent counter blocks.
     #[Swag.Inline]
-    internal mtd xorEightCountersHardware(first, second, third, fourth, fifth, sixth, seventh, eighth: U8x16, source: const [*] u8, destination: [*] u8)
+    internal mtd xorEightCountersHardware(first, second, third, fourth, fifth, sixth, seventh, eighth: U8x16, source: [*] const u8, destination: [*] u8)
     {
         let initial      = .roundKey(0)
         var firstState   = first ^ initial
@@ -590,7 +590,7 @@ public impl Aes
 
     // Encrypts two complete counters with the software key schedule.
     #[Swag.Inline]
-    internal mtd xorTwoCountersSoftware(first, second: U8x16, source: const [*] u8, destination: [*] u8)
+    internal mtd xorTwoCountersSoftware(first, second: U8x16, source: [*] const u8, destination: [*] u8)
     {
         let initial = .roundKey(0)
         var state: [2] U8x16 = [aesTowerEncode(first) ^ initial, aesTowerEncode(second) ^ initial]
@@ -610,7 +610,7 @@ public impl Aes
     }
 
     #[Swag.Inline]
-    internal mtd(Prepared: bool) decryptBlockHardware(value: U8x16)->U8x16
+    internal mtd decryptBlockHardware!{Prepared: bool}(value: U8x16)->U8x16
     {
         var state = value ^ .roundKey(.rounds)
         for round in 1 until .rounds

@@ -16,7 +16,7 @@ using Core, Viewers
 
         source += "}"
         var error: Swag.Error
-        discard catch Rtf.Catalog.parse(source.toSlice(), 0, 2, fontTable) as error
+        discard catch Rtf.Catalog.parse(source.toSlice(), 0, 2, fontTable) into error
         Swag.require(error.value() is Errors.UnsupportedFormatError)
     }
 }

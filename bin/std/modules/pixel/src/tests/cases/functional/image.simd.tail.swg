@@ -23,7 +23,7 @@ private func simdTailSeed(width, height: s32, pf: PixelFormat)->Array!{u8}
     return result
 }
 
-private func simdTailAssertBytes(image: const *Image, expected: const *Array!{u8}, stage: string, pf: PixelFormat, width: s32)
+private func simdTailAssertBytes(image: *const Image, expected: *const Array!{u8}, stage: string, pf: PixelFormat, width: s32)
 {
     Swag.require(image.byteCount == expected.count)
     if Memory.compare(image.pixels.storage(), expected.storage(), expected.count) != 0
@@ -57,7 +57,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
     }
 
     image.invert()
-    simdTailAssertBytes(&image, &expected, "invert", pf, width)
+    simdTailAssertBytes(ref image, ref expected, "invert", pf, width)
 
     expected = simdTailSeed(width, Height, pf)
     image    = Image.create(width, Height, pf, expected.toSlice())
@@ -71,7 +71,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
     }
 
     image.lightness(0.2)
-    simdTailAssertBytes(&image, &expected, "lightness", pf, width)
+    simdTailAssertBytes(ref image, ref expected, "lightness", pf, width)
 
     expected = simdTailSeed(width, Height, pf)
     image    = Image.create(width, Height, pf, expected.toSlice())
@@ -88,7 +88,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
     }
 
     image.grayscale()
-    simdTailAssertBytes(&image, &expected, "grayscale", pf, width)
+    simdTailAssertBytes(ref image, ref expected, "grayscale", pf, width)
 
     let source = simdTailSeed(width, Height, pf)
     expected.resize(source.count)
@@ -103,7 +103,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
     }
 
     let mirrored = Image.create(width, Height, pf, source.toSlice()).mirrored()
-    simdTailAssertBytes(&mirrored, &expected, "mirror", pf, width)
+    simdTailAssertBytes(ref mirrored, ref expected, "mirror", pf, width)
 
     expected = simdTailSeed(width, Height, pf)
     image    = Image.create(width, Height, pf, expected.toSlice())
@@ -116,7 +116,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
     }
 
     image.setChannel(.RGB, .Color, 73)
-    simdTailAssertBytes(&image, &expected, "setChannel", pf, width)
+    simdTailAssertBytes(ref image, ref expected, "setChannel", pf, width)
 
     if pf == .BGRA8
     {
@@ -128,7 +128,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
         }
 
         image.setAlpha(91)
-        simdTailAssertBytes(&image, &expected, "setAlpha", pf, width)
+        simdTailAssertBytes(ref image, ref expected, "setAlpha", pf, width)
     }
 
     if pf.hasAlpha()
@@ -147,7 +147,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
         }
 
         image.setTransparentColor(Color.fromRgb(23, 91, 177))
-        simdTailAssertBytes(&image, &expected, "setTransparentColor", pf, width)
+        simdTailAssertBytes(ref image, ref expected, "setTransparentColor", pf, width)
     }
 }
 
@@ -191,7 +191,7 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
     }
 
     let converted = Image.create(width, Height, srcPf, sourceBytes.toSlice()).convertedTo(dstPf)
-    simdTailAssertBytes(&converted, &expected, "conversion", dstPf, width)
+    simdTailAssertBytes(ref converted, ref expected, "conversion", dstPf, width)
 }
 
 #test

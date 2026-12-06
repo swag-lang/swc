@@ -36,7 +36,7 @@ impl ClonePayloadSetTarget
     }
 }
 
-func(T) genericClonePayloadOpCastBody(box: ClonePayloadCastBox, extra: T)->s32
+func genericClonePayloadOpCastBody!{T}(box: ClonePayloadCastBox, extra: T)->s32
 {
     let value: s32 = box
     return value
@@ -48,20 +48,20 @@ func localClonePayloadOpSet(value: s32)->ClonePayloadSetTarget
     return target
 }
 
-func(T) genericClonePayloadOpSetBody(value: s32, extra: T)->ClonePayloadSetTarget
+func genericClonePayloadOpSetBody!{T}(value: s32, extra: T)->ClonePayloadSetTarget
 {
     let target: ClonePayloadSetTarget = value
     return target
 }
 
-func(T) genericClonePayloadExplicitOpSetBody(value: s32, extra: T)->ClonePayloadSetTarget
+func genericClonePayloadExplicitOpSetBody!{T}(value: s32, extra: T)->ClonePayloadSetTarget
 {
     var target: ClonePayloadSetTarget
     target.opSet(value)
     return target
 }
 
-func(T) genericClonePayloadAssignBody(value: s32, extra: T)->ClonePayloadSetTarget
+func genericClonePayloadAssignBody!{T}(value: s32, extra: T)->ClonePayloadSetTarget
 {
     var target: ClonePayloadSetTarget
     target = value

@@ -19,7 +19,7 @@ struct MessageLateType
 }
 
 #[Swag.Strict]
-alias MessageStrictHandle = const *void
+alias MessageStrictHandle = *const void
 
 var MessageLateGlobal = 33
 var MessageUnknownCountArray: [?] s32
@@ -107,7 +107,7 @@ var MessageUnknownCountArrayCount = 0
     {
         MessageLateFunctionCount += 1
         MessageSawLateFunction   = true
-        let typeFunc = assume cast(const *TypeInfoFunc, msg.type)
+        let typeFunc = assume cast(*const TypeInfoFunc, msg.type)
         Swag.assert(typeFunc.parameters.count == 0)
         Swag.assert(typeFunc.returnType!.name == "s32")
     }
@@ -116,7 +116,7 @@ var MessageUnknownCountArrayCount = 0
     {
         MessagePlaceholderFunctionCount += 1
         MessageSawPlaceholderFunction   = true
-        let typeFunc = assume cast(const *TypeInfoFunc, msg.type)
+        let typeFunc = assume cast(*const TypeInfoFunc, msg.type)
         let params   = unwrap typeFunc.parameters
         Swag.assert(params.count == 1)
         Swag.assert(params[0].name == "value")
@@ -128,7 +128,7 @@ var MessageUnknownCountArrayCount = 0
     {
         MessageMarkedNoParamCount += 1
         MessageSawMarkedNoParam   = true
-        let typeFunc = assume cast(const *TypeInfoFunc, msg.type)
+        let typeFunc = assume cast(*const TypeInfoFunc, msg.type)
         Swag.assert(typeFunc.parameters.count == 0)
         Swag.assert(typeFunc.returnType!.name == "u32")
         var foundMarker = false
@@ -143,7 +143,7 @@ var MessageUnknownCountArrayCount = 0
     {
         MessagePlainNoParamCount += 1
         MessageSawPlainNoParam   = true
-        let typeFunc = assume cast(const *TypeInfoFunc, msg.type)
+        let typeFunc = assume cast(*const TypeInfoFunc, msg.type)
         Swag.assert(typeFunc.parameters.count == 0)
         Swag.assert(typeFunc.returnType!.name == "u32")
         for attribute in typeFunc.attributes
@@ -175,9 +175,9 @@ var MessageUnknownCountArrayCount = 0
         Swag.assert(msgType.kind == TypeInfoKind.Alias)
         Swag.assert(msgType.name == "MessageStrictHandle")
 
-        let aliasType = assume cast(const *TypeInfoAlias, msgType)
+        let aliasType = assume cast(*const TypeInfoAlias, msgType)
         let rawType   = aliasType.rawType
-        Swag.assert(rawType.name == "const *void")
+        Swag.assert(rawType.name == "*const void")
     }
 }
 
@@ -200,7 +200,7 @@ var MessageUnknownCountArrayCount = 0
         let msgType = unwrap msg.type
         Swag.assert(msgType.kind == TypeInfoKind.Array)
 
-        let typeArray = assume cast(const *TypeInfoArray, msgType)
+        let typeArray = assume cast(*const TypeInfoArray, msgType)
         Swag.assert(typeArray.pointedType.name == "s32")
         Swag.assert(typeArray.finalType.name == "s32")
         Swag.assert(typeArray.count == 0)

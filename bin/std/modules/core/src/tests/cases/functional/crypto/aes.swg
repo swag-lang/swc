@@ -51,21 +51,21 @@ func assertAesVector(keyText, expectedText: string)
 {
     var invalidKey: [17] u8
     var keyError:   Swag.Error
-    discard catch Crypto.Aes.create(invalidKey) as keyError
+    discard catch Crypto.Aes.create(invalidKey) into keyError
     Swag.require(keyError.value() is Errors.BadParameterError)
 
     var aes:    Crypto.Aes
     var block:  [16] u8
     var output: [16] u8
     var uninitializedError: Swag.Error
-    discard catch aes.encryptBlock(block, output) as uninitializedError
+    discard catch aes.encryptBlock(block, output) into uninitializedError
     Swag.require(uninitializedError.value() is Errors.BadParameterError)
 
     var key: [16] u8
     expect aes.reset(key)
     var shortBlock: [15] u8
     var inputError: Swag.Error
-    discard catch aes.encryptBlock(shortBlock, output) as inputError
+    discard catch aes.encryptBlock(shortBlock, output) into inputError
     Swag.require(inputError.value() is Errors.BadParameterError)
 }
 
@@ -76,7 +76,7 @@ func assertAesVector(keyText, expectedText: string)
     let expected  = aesHexBytes("69c4e0d86a7b0430d8cdb78070b4c55a")
     var aes       = expect Crypto.Aes.create(key.toSlice())
     var inPlace: [16] u8
-    Swag.memcpy(&inPlace[0], &plaintext[0], inPlace.count)
+    Swag.memcpy(ref inPlace[0], ref plaintext[0], inPlace.count)
     expect aes.encryptBlock(inPlace, inPlace)
     Swag.require(Crypto.constantTimeEqual(inPlace, expected.toSlice()))
     expect aes.decryptBlock(inPlace, inPlace)

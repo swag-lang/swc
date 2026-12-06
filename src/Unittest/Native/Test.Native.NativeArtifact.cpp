@@ -1703,7 +1703,7 @@ func addOne(value: s32)->s32
     return value + 1
 }
 
-var GAddOne: UnaryFn = &addOne
+var GAddOne: UnaryFn = ref addOne
 var GValue = 41
 var GZero: s32
 
@@ -1875,7 +1875,7 @@ func directlyUsed()->u32
 #[Swag.NoInline]
 func staticallyReferenced()->u32 => 17
 
-var GValueFn: ValueFn = &staticallyReferenced
+var GValueFn: ValueFn = ref staticallyReferenced
 var GHolder:  Holder
 
 #main
@@ -1943,17 +1943,17 @@ struct ExportedHolder
     text: string = ""
 }
 
-struct(T) GenericHolder
+struct GenericHolder!{T}
 {
     text: string = ""
     value: T
 }
 
 #[Swag.NoInline]
-func equalSmall(left, right: const *GenericHolder!{s32})->bool => left[] == right[]
+func equalSmall(left, right: *const GenericHolder!{s32})->bool => deref left == deref right
 
 #[Swag.NoInline]
-func equalLarge(left, right: const *GenericHolder!{u64})->bool => left[] == right[]
+func equalLarge(left, right: *const GenericHolder!{u64})->bool => deref left == deref right
 
 #[Swag.NoInline]
 internal func reachedFromExport()->u32 => 11

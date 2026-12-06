@@ -89,7 +89,7 @@ struct Application
         style:       ThemeStyle         // Root style inherited by surface window trees.
         keyboard:    Input.Keyboard     // Keyboard state for the current and previous frames.
         mouse:       Input.Mouse        // Mouse state for the current and previous frames.
-        mainSurface: *Surface?          // First surface, whose destruction requests application shutdown.
+        mainSurface: maybe *Surface          // First surface, whose destruction requests application shutdown.
 
         // Surfaces of the application, in creation order.
         //
@@ -112,18 +112,18 @@ struct Application
     }
 
     // Keyboard recipient and pointer routing state.
-    keyboardFocusWnd:     *Wnd?         // Window currently holding the keyboard focus.
+    keyboardFocusWnd:     maybe *Wnd         // Window currently holding the keyboard focus.
     pointerFocusEpoch:    u64           // Detects a pointer press during a focus callback.
     focusRevision:        u64           // Changes whenever the keyboard recipient changes.
-    mouseCaptureWnd:      *Wnd?         // Window currently holding the mouse capture.
-    mouseEnterWnd:        *Wnd?         // Window the mouse last entered.
+    mouseCaptureWnd:      maybe *Wnd         // Window currently holding the mouse capture.
+    mouseEnterWnd:        maybe *Wnd         // Window the mouse last entered.
     nativeMouseButtons:   bool          // The native adapter dispatches queued mouse-button transitions.
     nativeKeyboardEvents: bool          // The native adapter dispatches queued keyboard transitions.
-    nativeFocusSurface:   *Surface?     // Surface confirmed by the native keyboard-focus backend.
+    nativeFocusSurface:   maybe *Surface     // Surface confirmed by the native keyboard-focus backend.
 
     // Drag and drop tracking. A gesture carrying a payload gets no mouse events at all, so the
     // window it is over and the position it reached are followed apart from the pointer state.
-    dragEnterWnd:  *Wnd?          // Window the drag last entered, or `null` outside a gesture.
+    dragEnterWnd:  maybe *Wnd          // Window the drag last entered, or `null` outside a gesture.
     dragScreenPos: Math.Point     // Last position a drag reported, in physical screen pixels.
 
     public
@@ -153,7 +153,7 @@ struct Application
     postDestroy:              Array!{*Wnd}                    // Windows to destroy once the frame is over.
     pendingTaskNotifications: Swag.AtomicValue!{u32}          // Callbacks still able to post to this application.
     hookOnEvent:              Array!{*Wnd}                    // Windows watching every event of the application.
-    endModalExit:             WndId?                          // Result the innermost modal loop exits with.
+    endModalExit:             maybe WndId                          // Result the innermost modal loop exits with.
     inModalLoop:              u32                             // Depth of the modal loop nesting.
     quitCode:                 s32                             // Exit code the run loop returns.
     mustQuit:                 bool                            // Whether the run loop stops at the end of the frame.
@@ -165,8 +165,8 @@ struct Application
     timersToDelete:           Array!{*Timer}                  // Timers removed while callbacks were running.
     frameEvents:              Array!{*Wnd}                    // Windows asking for a per-frame event.
     modalSurfaces:            Array!{*Surface}                // Surface stack of the nested modal loops.
-    modalWatch:               (func||(*Surface)->String)?     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
-    toDelete:                 Array!{{ ptr: *void?, type: const *Swag.TypeInfo }}     // Deferred deletions.
+    modalWatch:               maybe func||(*Surface)->String     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
+    toDelete:                 Array!{{ ptr: maybe *void, type: *const Swag.TypeInfo }}     // Deferred deletions.
     systemReducedMotion:      bool                            // Platform client-area-animation preference.
     systemPrefersLight:       bool                            // Whether the platform asks applications for a light theme.
     inClockFrame:             bool                            // Whether a clock frame runs inside a desktop loop.
@@ -207,7 +207,7 @@ private impl Application
 
         for hook in .hookOnEvent
         {
-            hook.itf.onHookEvent(&evt)
+            hook.itf.onHookEvent(ref evt)
         }
 
         if not evt.target
@@ -216,11 +216,11 @@ private impl Application
         }
 
         evt.accepted = true
-        evt.target.processEvent(&evt)
+        evt.target.processEvent(ref evt)
     }
 
     // Sends an event through the global hooks, its target, then the owners of the target until one accepts it.
-    mtd sendEventPrivate(evt: IEvent, stopAt: *Wnd?)
+    mtd sendEventPrivate(evt: IEvent, stopAt: maybe *Wnd)
     {
         // Global hook events
         for hook in .hookOnEvent
@@ -321,7 +321,7 @@ private impl Application
         let mousePos = .mouse.position()
 
         // Wnd that will receive the message
-        var targetWnd: *Wnd?
+        var targetWnd: maybe *Wnd
         if .mouseCaptureWnd
         {
             targetWnd = .mouseCaptureWnd
@@ -353,7 +353,7 @@ private impl Application
             evt.kind       = .Accept
             evt.surfacePos = targetWnd.screenToSurface(mousePos)
             evt.target     = targetWnd
-            .sendEventPrivate(&evt, .mouseEnterWnd)
+            .sendEventPrivate(ref evt, .mouseEnterWnd)
             targetWnd = evt.target
         }
 
@@ -366,7 +366,7 @@ private impl Application
                 evt.kind       = .Enter
                 evt.surfacePos = targetWnd.screenToSurface(mousePos)
                 evt.target     = targetWnd
-                .sendEventPrivate(&evt, .mouseEnterWnd)
+                .sendEventPrivate(ref evt, .mouseEnterWnd)
 
                 if not targetWnd.toolTip.isEmpty()
                 {
@@ -380,7 +380,7 @@ private impl Application
                 evt.kind       = .Leave
                 evt.surfacePos = .mouseEnterWnd.screenToSurface(mousePos)
                 evt.target     = .mouseEnterWnd
-                .sendEventPrivate(&evt, .mouseCaptureWnd)
+                .sendEventPrivate(ref evt, .mouseCaptureWnd)
             }
 
             // The tip decides for itself whether this move ends it: one carrying a link has to
@@ -402,7 +402,7 @@ private impl Application
             evt.surfacePos = targetWnd.screenToSurface(mousePos)
             evt.kind       = .Move
             evt.delta      = move
-            targetWnd.sendEvent(&evt)
+            targetWnd.sendEvent(ref evt)
             if Math.abs(move.x) >= 0.5 or Math.abs(move.y) >= 0.5
             {
                 .toolTip.resetTimer(evt.surfacePos)
@@ -443,7 +443,7 @@ private impl Application
                 }
 
                 evt.button = button
-                targetWnd.sendEvent(&evt)
+                targetWnd.sendEvent(ref evt)
                 .toolTip.hide()
             }
             else if lastP and not curP
@@ -451,7 +451,7 @@ private impl Application
                 let button = Input.mouseButtonFromStorageIndex(i)
                 evt.kind   = .Released
                 evt.button = button
-                targetWnd.sendEvent(&evt)
+                targetWnd.sendEvent(ref evt)
             }
         }
     }
@@ -460,7 +460,7 @@ private impl Application
     //
     // Gives input from a native surface only to that surface. The software host can omit the
     // source because it has no window system to supply one.
-    internal mtd keyboardTarget(source: *Surface? = null, seed = false)->*Wnd?
+    internal mtd keyboardTarget(source: maybe *Surface = null, seed = false)->maybe *Wnd
     {
         if source and not .acceptsNativeKeyboard(source)
         {
@@ -513,7 +513,7 @@ private impl Application
 
     // Publishes the confirmation before notifying controls. A Lost callback may change the
     // native focus again, so only restore the requested surface if it still owns the keyboard.
-    internal mtd updateNativeFocus(surface: *Surface?)
+    internal mtd updateNativeFocus(surface: maybe *Surface)
     {
         if .nativeFocusSurface == surface
         {
@@ -574,7 +574,7 @@ private impl Application
         evt.surfacePos = targetWnd.screenToSurface(screenPos)
         evt.delta.y    = z
         evt.modifiers  = .keyboard.pressedModifiers()
-        targetWnd.sendEvent(&evt)
+        targetWnd.sendEvent(ref evt)
     }
 
     mtd sendKeyboardEvents()
@@ -628,7 +628,7 @@ private impl Application
                 var evt = KeyEvent{kind: .Pressed}
                 evt.key       = key
                 evt.modifiers = modifiers
-                targetWnd.sendEvent(&evt)
+                targetWnd.sendEvent(ref evt)
                 if not evt.accepted
                 {
                     .routeUnhandledKey(targetWnd, key, modifiers)
@@ -641,12 +641,12 @@ private impl Application
                 var evt = KeyEvent{kind: .Released}
                 evt.key       = key
                 evt.modifiers = modifiers
-                targetWnd.sendEvent(&evt)
+                targetWnd.sendEvent(ref evt)
             }
         }
     }
 
-    internal mtd sendRuneEvent(key: Input.Key, r: rune, modifiers: Input.KeyModifiers, source: *Surface? = null)
+    internal mtd sendRuneEvent(key: Input.Key, r: rune, modifiers: Input.KeyModifiers, source: maybe *Surface = null)
     {
         let targetWnd = .keyboardTarget(source, seed: source != null)
         if not targetWnd
@@ -661,7 +661,7 @@ private impl Application
 
         if modifiers.has(.Alt) and not modifiers.has(.Control)
         {
-            var menu: *Wnd? = targetWnd
+            var menu: maybe *Wnd = targetWnd
             while menu and not (menu is MenuCtrl)
             {
                 menu = menu.parent
@@ -669,7 +669,7 @@ private impl Application
 
             if menu
             {
-                targetWnd.sendEvent(&evt)
+                targetWnd.sendEvent(ref evt)
                 if not evt.accepted
                 {
                     if let surface = targetWnd.surface
@@ -689,7 +689,7 @@ private impl Application
             return
         }
 
-        targetWnd.sendEvent(&evt)
+        targetWnd.sendEvent(ref evt)
     }
 
     internal mtd sendPostedEvents()
@@ -772,7 +772,7 @@ private impl Application
         }
 
         surface.destroyNative()
-        .toDelete.add({ptr: surface, type: #typeof(surface[])})
+        .toDelete.add({ptr: surface, type: #typeof(deref surface)})
     }
 
     internal mtd unregisterWnd(wnd: *Wnd, keepActivities = false)
@@ -811,7 +811,7 @@ private impl Application
         }
 
         // Be sure there's no posted event for that window. Other threads can post meanwhile.
-        Sync.scopedLock(&.mutexPostedEvents)
+        Sync.scopedLock(ref .mutexPostedEvents)
         for e in .postedEvents
         {
             let ptr = assume cast (*Event, e)
@@ -865,7 +865,7 @@ private impl Application
             {
                 var evt = TimerEvent{}
                 evt.timer = t
-                t.target.sendEvent(&evt)
+                t.target.sendEvent(ref evt)
                 t.stopwatch.restart()
             }
         }
@@ -902,7 +902,7 @@ private impl Application
             let target = .frameEvents[index]
 
             var evt = FrameEvent{}
-            target.sendEvent(&evt)
+            target.sendEvent(ref evt)
 
             if index < .frameEvents.count and .frameEvents[index] == target
             {
@@ -1099,13 +1099,13 @@ private impl Application
     // raised it. It is asked for its own focus rather than being handed a position captured here,
     // because a box that opens ready for the keyboard has already moved it onto itself by the
     // time this runs.
-    public mtd doModalLoop(surface: *Surface?, cb: FrameCallback? = null, restoreTo: *Surface? = null)->WndId
+    public mtd doModalLoop(surface: maybe *Surface, cb: maybe FrameCallback = null, restoreTo: maybe *Surface = null)->WndId
     {
         return .runModalLoop(surface, cb, restoreTo, dim: true)
     }
 
     // A short wait can reserve input without tinting the newly disabled surfaces.
-    internal mtd runModalLoop(surface: *Surface?, cb: FrameCallback?, restoreTo: *Surface?, dim: bool)->WndId
+    internal mtd runModalLoop(surface: maybe *Surface, cb: maybe FrameCallback, restoreTo: maybe *Surface, dim: bool)->WndId
     {
         .endModal     = false
         .endModalExit = null
@@ -1208,7 +1208,7 @@ private impl Application
         // A box opened over another box gives the keyboard back to that one; otherwise it goes to
         // the surface that raised it. The last surface re-enabled is only a last resort: it is the
         // end of the application's list, which is not necessarily where the reader was.
-        var restoreSurface: *Surface?
+        var restoreSurface: maybe *Surface
         for candidate in .modalSurfaces.reversed() where .surfaces.contains(candidate)
         {
             restoreSurface = candidate
@@ -1322,7 +1322,7 @@ internal impl Application
     }
 
     // Finds the visible surface at a screen position.
-    mtd surfaceAt(x, y: f32)->*Surface?
+    mtd surfaceAt(x, y: f32)->maybe *Surface
     {
         if .renderer.needsNativeWindow()
         {
@@ -1403,7 +1403,7 @@ impl Application
     }
 
     // Publishes the accepted recipient and presentation before sending focus events.
-    internal mtd updateKeyboardFocus(wnd: *Wnd?, visible: bool)
+    internal mtd updateKeyboardFocus(wnd: maybe *Wnd, visible: bool)
     {
         if .keyboardFocusWnd != wnd
         {
@@ -1473,10 +1473,10 @@ impl Application
     #[Swag.Inline]
     {
         // Returns a mutable borrow of the keyboard state.
-        mtd keyboardRef() => &.keyboard
+        mtd keyboardRef() => ref .keyboard
 
         // Returns a mutable borrow of the mouse state.
-        mtd mouseRef() => &.mouse
+        mtd mouseRef() => ref .mouse
 
         // Returns the duration of the current frame, in seconds.
         mtd const deltaSeconds() => .timing.deltaSeconds
@@ -1530,7 +1530,7 @@ impl Application
     // exists, before it is shown. A smoke run stops on its own after the frame budget its
     // launcher set, so an example written with this needs nothing special to be exercised by the
     // test suite; `testFrames` is ignored.
-    func runSurface(x, y, width, height: s32, title: string? = null, view: *Wnd? = null, borders = true, canSize = true, hook: HookEvent? = null, init: (func(*Application))? = null, testFrames: u32 = 50)
+    func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50)
     {
         discard testFrames
         var app: Application
@@ -1550,7 +1550,7 @@ impl Application
         surface.setTitle(title)
         if init
         {
-            init(&app)
+            init(ref app)
         }
 
         surface.show()
@@ -1569,7 +1569,7 @@ impl Application
     // another process can reach it through [[Gui.Surface.sendCustomMessage]]. Fails when the
     // native window or its rendering context cannot be created. Returns a non-null surface
     // owned by the application; the pointer remains valid until that surface is destroyed.
-    mtd createSurface(x, y, width, height: s32, flags = SurfaceFlags.StandardWindow, view: *Wnd? = null, hook: HookEvent? = null, surfaceId: string? = null)->*Surface fail
+    mtd createSurface(x, y, width, height: s32, flags = SurfaceFlags.StandardWindow, view: maybe *Wnd = null, hook: maybe HookEvent = null, surfaceId: maybe string = null)->*Surface fail
     {
         let surface = Memory.new!{Surface}()
         var surfaceCreated: bool
@@ -1595,7 +1595,7 @@ impl Application
                 // USER32's window transaction. Synchronously waiting for that worker stalls even
                 // wglMakeCurrent and glFlush for seconds; moving only the swap off-thread is not
                 // an independent presentation path.
-                .setRenderer(&.rendererOgl)
+                .setRenderer(ref .rendererOgl)
             }
 
             if .theme == null
@@ -1604,8 +1604,8 @@ impl Application
             }
 
             .style.set(.theme)
-            registerDefaultThemeResources(&.resources)
-            registerDefaultStrings(&.resources)
+            registerDefaultThemeResources(ref .resources)
+            registerDefaultStrings(ref .resources)
         }
 
         try Surface.create(surface, x, y, width, height, flags, .mainSurface)
@@ -1616,7 +1616,7 @@ impl Application
             .renderer.setCurrentContext(surface.rc)
             .renderer.init()
 
-            .theme.setupDefault(.renderer, &.resources, surface.dpiScale)
+            .theme.setupDefault(.renderer, ref .resources, surface.dpiScale)
             .mainSurface = surface
         }
 
@@ -1685,7 +1685,7 @@ impl Application
         }
 
         .loadAppIconCuts()
-        let list = markReadsOn(ground) ? &.appIconList : &.appIconTileList
+        let list = markReadsOn(ground) ? ref .appIconList : ref .appIconTileList
         if not list.isValid()
         {
             return result
@@ -1715,7 +1715,7 @@ impl Application
         .loadAppIconCuts()
         if .appIconGlyphList.isValid()
         {
-            result = Icon.from(&.appIconGlyphList, 0, size, size)
+            result = Icon.from(ref .appIconGlyphList, 0, size, size)
         }
 
         return result
@@ -1746,7 +1746,7 @@ impl Application
         var icon = .renderer.addImage(mark)
         if not icon.isValid()
         {
-            .renderer.removeTexture(&tile)
+            .renderer.removeTexture(ref tile)
             return
         }
 
@@ -1760,8 +1760,8 @@ impl Application
         let glyph = .renderer.addImage(mark)
         if not glyph.isValid()
         {
-            .renderer.removeTexture(&tile)
-            .renderer.removeTexture(&icon)
+            .renderer.removeTexture(ref tile)
+            .renderer.removeTexture(ref icon)
             return
         }
 
@@ -1780,7 +1780,7 @@ impl Application
     mtd loadTheme(name: string) fail
     {
         Swag.assert(.theme != null, "the theme exists once the first surface is created")
-        try .theme.loadSheet(&.resources, Format.toString("themes/%.tweak", name).toString())
+        try .theme.loadSheet(ref .resources, Format.toString("themes/%.tweak", name).toString())
         .notifyThemeChanged()
     }
 
@@ -1799,7 +1799,7 @@ impl Application
     // notification or rebuilds itself.
     mtd setLanguage(tag: string) fail
     {
-        try applyLanguage(&.resources, tag)
+        try applyLanguage(ref .resources, tag)
         .notifyLanguageChanged()
     }
 
@@ -2005,12 +2005,12 @@ impl Application
         try ser.beginSection(.Unordered)
         if ser.isWrite
         {
-            try ser.serialize("keyboardShortcuts", &.shortcutOverrides)
+            try ser.serialize("keyboardShortcuts", ref .shortcutOverrides)
         }
         else
         {
             var bindings: Array!{ShortcutOverride}
-            try ser.serialize("keyboardShortcuts", &bindings)
+            try ser.serialize("keyboardShortcuts", ref bindings)
             .restoreShortcuts(#move bindings)
         }
 
@@ -2025,7 +2025,7 @@ impl Application
     private func stateId(text: string)->Guid128
     {
         var result: Guid128
-        let valid = Guid128.tryParse(text, &result)
+        let valid = Guid128.tryParse(text, ref result)
         Swag.assert(valid)
         return result
     }
@@ -2046,8 +2046,8 @@ impl Application
         var save: Encoder!{Write.TagBin}
         save.serializer.schema = "gui.application-state"
         var ser: Serializer
-        try ser.startWrite(&save, &buf)
-        try .serializeState(&ser)
+        try ser.startWrite(ref save, ref buf)
+        try .serializeState(ref ser)
         try ser.end()
 
         buf.makeLinear()
@@ -2057,7 +2057,7 @@ impl Application
 
         var writer: Scc.Writer
         writer.initialize(stateContainerKind())
-        writer.manifest()[] = #move manifest
+        deref writer.manifest() = #move manifest
         let chunkType = stateChunkType()
         let chunkRole = stateChunkRole()
         let stateId   = try writer.addChunk(unwrap buf.toSlice(), {typeId: chunkType, roleId: chunkRole, flags: .Required | .Metadata})
@@ -2110,19 +2110,19 @@ impl Application
         var load: Decoder!{Read.TagBin}
         load.serializer.schema = "gui.application-state"
         var ser: Serializer
-        try ser.startRead(&load, buf.toSlice())
-        try .serializeState(&ser)
+        try ser.startRead(ref load, buf.toSlice())
+        try .serializeState(ref ser)
         try ser.end()
     }
 
     // Returns the window currently holding mouse capture.
-    mtd const mouseCapture()->*Wnd? => .mouseCaptureWnd
+    mtd const mouseCapture()->maybe *Wnd => .mouseCaptureWnd
 
     // Sets the captured window without asking the platform for a real capture.
     //
     // 'captureMouse' is the way a window takes the mouse; this one exists for the headless
     // host and its tests, which simulate the platform side themselves.
-    internal mtd setMouseCaptureRaw(wnd: *Wnd?)
+    internal mtd setMouseCaptureRaw(wnd: maybe *Wnd)
     {
         .mouseCaptureWnd = wnd
     }
@@ -2133,7 +2133,7 @@ impl Application
     {
         .retireUserHotKeys(wnd)
         var evt = DestroyEvent{}
-        wnd.sendEvent(&evt)
+        wnd.sendEvent(ref evt)
 
         .unregisterWnd(wnd)
 
@@ -2152,7 +2152,7 @@ impl Application
         }
     }
 
-    internal mtd windowAtMouse()->*Wnd? => .windowAt(.mouse.position())
+    internal mtd windowAtMouse()->maybe *Wnd => .windowAt(.mouse.position())
 
     // Returns the deepest window under a physical screen position, or `null` when none is there.
     //
@@ -2160,7 +2160,7 @@ impl Application
     // has only a position — the pointer. A caller that already knows the surface asks it
     // directly through [[Gui.Surface.windowAt]]: the desktop's answer is about whatever window
     // happens to be topmost there, which during a drag is the shell's own drag image.
-    internal mtd windowAt(screenPos: Math.Point)->*Wnd?
+    internal mtd windowAt(screenPos: Math.Point)->maybe *Wnd
     {
         let targetSurface = .surfaceAt(screenPos.x, screenPos.y)
         if not targetSurface
@@ -2172,7 +2172,7 @@ impl Application
     }
 
     // Returns `wnd` or its closest enabled ancestor, or `null` when nothing there takes input.
-    internal func skipDisabled(wnd: *Wnd?)->*Wnd?
+    internal func skipDisabled(wnd: maybe *Wnd)->maybe *Wnd
     {
         if not wnd
         {
@@ -2232,7 +2232,7 @@ impl Application
         let hooks = .hookOnEvent
         for hook in hooks
         {
-            hook.itf.onHookEvent(&evt)
+            hook.itf.onHookEvent(ref evt)
         }
     }
 
@@ -2264,7 +2264,7 @@ impl Application
             command.retainId()
         }
 
-        Sync.scopedLock(&.mutexPostedEvents)
+        Sync.scopedLock(ref .mutexPostedEvents)
         .postedEvents.add(event)
     }
 
@@ -2328,7 +2328,7 @@ impl Application
     }
 
     // Reports whether this application still owns `timer`, without reading through it.
-    internal mtd const ownsTimer(timer: const *Timer)->bool
+    internal mtd const ownsTimer(timer: *const Timer)->bool
     {
         for t in .timers where t == timer
         {
@@ -2383,7 +2383,7 @@ impl Application
         .frameCursor = cursor
     }
 
-    internal mtd pointerCursor(target: *Wnd?)->Cursor
+    internal mtd pointerCursor(target: maybe *Wnd)->Cursor
     {
         if .cursorHidden
         {
@@ -2445,7 +2445,7 @@ impl Application
         {
             var evt = FrameEvent{}
             evt.firstFrame = true
-            s.wnd.view.sendEvent(&evt)
+            s.wnd.view.sendEvent(ref evt)
         }
 
         while not .mustQuit
@@ -2506,7 +2506,7 @@ impl Application
     // Registers or replaces a system-wide keyboard shortcut routed to `target` as `wndId`.
     mtd registerHotKey(modifiers: Input.KeyModifiers, key: Input.Key, wndId: WndId, target: *Wnd) fail
     {
-        for &c in .hotKeys
+        for ref c in .hotKeys
         {
             if c.modifiers == modifiers and c.key == key
             {
@@ -2558,7 +2558,7 @@ impl Application
         .hotKeys.clear()
     }
 
-    internal mtd hotKeyShortcut(modifiers: Input.KeyModifiers, key: Input.Key)->{ id: WndId?, wnd: *Wnd? }
+    internal mtd hotKeyShortcut(modifiers: Input.KeyModifiers, key: Input.Key)->{ id: maybe WndId, wnd: maybe *Wnd }
     {
         for c in .hotKeys
         {

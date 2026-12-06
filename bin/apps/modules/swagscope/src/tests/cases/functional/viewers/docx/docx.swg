@@ -27,7 +27,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.docx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.docx"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "docx")
     let view = assume cast(*Docx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.view != null and view.document.paragraphs == 4)
@@ -95,6 +95,6 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Docx.Document.load(scopeTestDataPath("viewer.damaged.docx")) as loadError
+    discard catch Docx.Document.load(scopeTestDataPath("viewer.damaged.docx")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }

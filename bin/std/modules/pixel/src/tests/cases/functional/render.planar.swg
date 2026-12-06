@@ -127,16 +127,16 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     const ChromaR = 200_u8
 
     var storage: Array!{u8}
-    var source = flatPlanarPicture(&storage, 16, 2, Luma, ChromaB, ChromaR)
+    var source = flatPlanarPicture(ref storage, 16, 2, Luma, ChromaB, ChromaR)
     source.matrix = .Bt709
 
     var image: Image
-    source.convertToRgb(&image)
+    source.convertToRgb(ref image)
     let studio = expectedPlanarColor(Luma, ChromaB, ChromaR, .Bt709, true)
     Swag.require(image.pixelColor(0, 0) == studio and image.pixelColor(15, 1) == studio)
 
     source.studioRange = false
-    source.convertToRgb(&image)
+    source.convertToRgb(ref image)
     let full = expectedPlanarColor(Luma, ChromaB, ChromaR, .Bt709, false)
     Swag.require(image.pixelColor(0, 0) == full and image.pixelColor(15, 1) == full)
     Swag.require(full != studio)
@@ -151,31 +151,31 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     const ChromaR = 200_u8
 
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var storage: Array!{u8}
-    let source  = flatPlanarPicture(&storage, 8, 6, Luma, ChromaB, ChromaR)
-    var texture = renderer.addImage(&source)
-    defer renderer.removeTexture(&texture)
+    let source  = flatPlanarPicture(ref storage, 8, 6, Luma, ChromaB, ChromaR)
+    var texture = renderer.addImage(ref source)
+    defer renderer.removeTexture(ref texture)
     Swag.require(texture.isValid() and texture.pixelFormat == .Yuv420)
     Swag.require(texture.width == 8 and texture.height == 6)
 
     var target = renderer.createRenderTarget(8, 6)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setBlendingMode(.Copy)
     painter.drawTexture({0, 0, 8, 6}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let image    = renderer.readRenderTarget(&target, 0, 0, 8, 6)
+    let image    = renderer.readRenderTarget(ref target, 0, 0, 8, 6)
     let expected = expectedPlanarColor(Luma, ChromaB, ChromaR)
     for y in 6_s32
     {
@@ -194,7 +194,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     // Four luma rows of eight bytes hold a four-wide picture followed by four bytes that must
@@ -225,25 +225,25 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         width: 4,
         height: 4}
 
-    var texture = renderer.addImage(&view)
-    defer renderer.removeTexture(&texture)
+    var texture = renderer.addImage(ref view)
+    defer renderer.removeTexture(ref texture)
 
     var target = renderer.createRenderTarget(4, 4)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setBlendingMode(.Copy)
     painter.drawTexture({0, 0, 4, 4}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
     // Studio-range 235 is white; the padding would have shown as black.
-    let image = renderer.readRenderTarget(&target, 0, 0, 4, 4)
+    let image = renderer.readRenderTarget(ref target, 0, 0, 4, 4)
     for y in 4_s32
     {
         for x in 4_s32
@@ -257,17 +257,17 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     for shift in [1_s32, 0]
     {
         var storage: Array!{u8}
-        var source = flatPlanarPicture(&storage, 3, 3, 16, 128, 128, shift)
+        var source = flatPlanarPicture(ref storage, 3, 3, 16, 128, 128, shift)
         source.matrix      = .Bt709
         source.studioRange = false
-        var texture = renderer.addImage(&source)
-        defer renderer.removeTexture(&texture)
+        var texture = renderer.addImage(ref source)
+        defer renderer.removeTexture(ref texture)
 
         var update: Array!{u8}
         update.resize(texture.byteCount())
@@ -285,20 +285,20 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 
         Swag.require(renderer.updateTexture(texture, update.storage()))
 
-        let updatedPlanes = cast(const [*] u8, update.storage())
+        let updatedPlanes = cast([*] const u8, update.storage())
         source.luma         = updatedPlanes
         source.chromaB      = updatedPlanes + 9
         source.chromaR      = updatedPlanes + 9 + chromaSize
         source.lumaStride   = 3
         source.chromaStride = shift == 1 ? 2 : 3
-        var referenceTexture = renderer.addImage(&source)
-        defer renderer.removeTexture(&referenceTexture)
+        var referenceTexture = renderer.addImage(ref source)
+        defer renderer.removeTexture(ref referenceTexture)
 
         var target = renderer.createRenderTarget(6, 3)
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
         var painter = Painter.create(renderer)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.Zero))
         painter.setBlendingMode(.Copy)
@@ -306,9 +306,9 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         painter.drawTexture({3, 0, 3, 3}, referenceTexture)
         painter.unbindRenderTarget()
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
 
-        let image = renderer.readRenderTarget(&target, 0, 0, 6, 3)
+        let image = renderer.readRenderTarget(ref target, 0, 0, 6, 3)
         for y in 3_s32
         {
             for x in 3_s32
@@ -325,33 +325,33 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var firstStorage: Array!{u8}
-    let first   = flatPlanarPicture(&firstStorage, 4, 4, 16, 128, 128)
-    var texture = renderer.addImage(&first)
-    defer renderer.removeTexture(&texture)
+    let first   = flatPlanarPicture(ref firstStorage, 4, 4, 16, 128, 128)
+    var texture = renderer.addImage(ref first)
+    defer renderer.removeTexture(ref texture)
 
     var secondStorage: Array!{u8}
-    let second = flatPlanarPicture(&secondStorage, 4, 4, 235, 128, 128)
-    Swag.require(renderer.updateTexture(texture, &second))
+    let second = flatPlanarPicture(ref secondStorage, 4, 4, 235, 128, 128)
+    Swag.require(renderer.updateTexture(texture, ref second))
 
     var target = renderer.createRenderTarget(4, 4)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setBlendingMode(.Copy)
     painter.drawTexture({0, 0, 4, 4}, texture)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let image = renderer.readRenderTarget(&target, 0, 0, 4, 4)
+    let image = renderer.readRenderTarget(ref target, 0, 0, 4, 4)
     Swag.require(image.pixelColor(0, 0).r >= 250)
     Swag.require(image.pixelColor(3, 3).r >= 250)
 }
@@ -360,22 +360,22 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var storage: Array!{u8}
-    let source = flatPlanarPicture(&storage, 2, 2, 16, 128, 128)
+    let source = flatPlanarPicture(ref storage, 2, 2, 16, 128, 128)
     storage.storage()[1] = 235
     storage.storage()[3] = 235
-    var texture = renderer.addImage(&source)
-    defer renderer.removeTexture(&texture)
+    var texture = renderer.addImage(ref source)
+    defer renderer.removeTexture(ref texture)
 
     var target = renderer.createRenderTarget(4, 2)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setBlendingMode(.Copy)
@@ -383,9 +383,9 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     painter.fillRect({0, 0, 4, 2}, Brush.createTiled(texture))
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let image = renderer.readRenderTarget(&target, 0, 0, 4, 2)
+    let image = renderer.readRenderTarget(ref target, 0, 0, 4, 2)
     for y in 2_s32
     {
         Swag.require(image.pixelColor(0, y).r <= 1)
@@ -395,16 +395,16 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     }
 
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setBlendingMode(.Copy)
     painter.setInterpolationMode(.Linear)
     painter.fillRect({0, 0, 4, 2}, Brush.createTiled(texture))
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let linearImage = renderer.readRenderTarget(&target, 0, 0, 4, 2)
+    let linearImage = renderer.readRenderTarget(ref target, 0, 0, 4, 2)
     for y in 2_s32
     {
         Swag.require(linearImage.pixelColor(0, y).r <= 1)
@@ -419,37 +419,37 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var firstStorage: Array!{u8}
-    let first   = flatPlanarPicture(&firstStorage, 2, 2, 16, 128, 128)
-    var texture = renderer.addImage(&first)
-    defer renderer.removeTexture(&texture)
+    let first   = flatPlanarPicture(ref firstStorage, 2, 2, 16, 128, 128)
+    var texture = renderer.addImage(ref first)
+    defer renderer.removeTexture(ref texture)
     let original = renderer.readTexturePixels(texture, .RGB8)
     Swag.require(texture.width == 2 and texture.height == 2 and original.count == 2 * 2 * 3)
 
     var secondStorage: Array!{u8}
-    let second = flatPlanarPicture(&secondStorage, 4, 4, 235, 128, 128)
-    Swag.require(not renderer.updateTexture(texture, &second))
+    let second = flatPlanarPicture(ref secondStorage, 4, 4, 235, 128, 128)
+    Swag.require(not renderer.updateTexture(texture, ref second))
     var pixels = renderer.readTexturePixels(texture, .RGB8)
     Swag.require(pixels.count == original.count and Memory.compare(pixels.storage(), original.storage(), original.count) == 0)
 
-    var differentChroma = flatPlanarPicture(&secondStorage, 2, 2, 235, 128, 128, 0)
+    var differentChroma = flatPlanarPicture(ref secondStorage, 2, 2, 235, 128, 128, 0)
     Swag.require(differentChroma.isValidLayout())
-    Swag.require(not renderer.updateTexture(texture, &differentChroma))
+    Swag.require(not renderer.updateTexture(texture, ref differentChroma))
     pixels = renderer.readTexturePixels(texture, .RGB8)
     Swag.require(pixels.count == original.count and Memory.compare(pixels.storage(), original.storage(), original.count) == 0)
 
-    var compatible = flatPlanarPicture(&secondStorage, 2, 2, 235, 128, 128)
-    Swag.require(renderer.updateTexture(texture, &compatible))
+    var compatible = flatPlanarPicture(ref secondStorage, 2, 2, 235, 128, 128)
+    Swag.require(renderer.updateTexture(texture, ref compatible))
     pixels = renderer.readTexturePixels(texture, .RGB8)
     Swag.require(pixels.count == original.count and pixels[0] >= 250)
 
-    var unsupportedLayout = flatPlanarPicture(&firstStorage, 2, 2, 235, 128, 128)
+    var unsupportedLayout = flatPlanarPicture(ref firstStorage, 2, 2, 235, 128, 128)
     unsupportedLayout.chromaShift = 2
     Swag.require(not unsupportedLayout.isValidLayout())
-    let rejected = renderer.addImage(&unsupportedLayout)
+    let rejected = renderer.addImage(ref unsupportedLayout)
     Swag.require(not rejected.isValid())
 }
 
@@ -457,7 +457,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     var storage: Array!{u8}
-    var view = flatPlanarPicture(&storage, 4, 4, 120, 128, 128)
+    var view = flatPlanarPicture(ref storage, 4, 4, 120, 128, 128)
     Swag.require(view.isValidLayout())
 
     view.chromaShift = -1
@@ -474,46 +474,46 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     var storage: Array!{u8}
-    var view          = flatPlanarPicture(&storage, 4, 4, 120, 128, 128)
+    var view          = flatPlanarPicture(ref storage, 4, 4, 120, 128, 128)
     var target        = Image.create(4, 4, .RGB8)
-    let viewPointer   = &view
-    let targetPointer = &target
+    let viewPointer   = ref view
+    let targetPointer = ref target
 
     let negativeStart = Swag.catchPanic(func|viewPointer, targetPointer|()
     {
-        viewPointer[].convertRowsToRgb(targetPointer, -1, 2)
+        (deref viewPointer).convertRowsToRgb(targetPointer, -1, 2)
     })
     let reversedRange = Swag.catchPanic(func|viewPointer, targetPointer|()
     {
-        viewPointer[].convertRowsToRgb(targetPointer, 3, 2)
+        (deref viewPointer).convertRowsToRgb(targetPointer, 3, 2)
     })
     let pastEnd = Swag.catchPanic(func|viewPointer, targetPointer|()
     {
-        viewPointer[].convertRowsToRgb(targetPointer, 0, 5)
+        (deref viewPointer).convertRowsToRgb(targetPointer, 0, 5)
     })
     Swag.require(negativeStart.raised and reversedRange.raised and pastEnd.raised)
 
     var wrongTarget        = Image.create(4, 4, .RGBA8)
-    let wrongTargetPointer = &wrongTarget
+    let wrongTargetPointer = ref wrongTarget
     let rejectedFormat     = Swag.catchPanic(func|viewPointer, wrongTargetPointer|()
     {
-        viewPointer[].convertRowsToRgb(wrongTargetPointer, 0, 4)
+        (deref viewPointer).convertRowsToRgb(wrongTargetPointer, 0, 4)
     })
     Swag.require(rejectedFormat.raised)
 
     wrongTarget = Image.create(2, 2, .RGB8)
     let rejectedSize = Swag.catchPanic(func|viewPointer, wrongTargetPointer|()
     {
-        viewPointer[].convertRowsToRgb(wrongTargetPointer, 0, 4)
+        (deref viewPointer).convertRowsToRgb(wrongTargetPointer, 0, 4)
     })
     Swag.require(rejectedSize.raised)
 
     var truncatedTarget = Image.create(4, 4, .RGB8)
     truncatedTarget.pixels.resize(3)
-    let truncatedTargetPointer = &truncatedTarget
+    let truncatedTargetPointer = ref truncatedTarget
     let rejectedStorage        = Swag.catchPanic(func|viewPointer, truncatedTargetPointer|()
     {
-        viewPointer[].convertRowsToRgb(truncatedTargetPointer, 0, 4)
+        (deref viewPointer).convertRowsToRgb(truncatedTargetPointer, 0, 4)
     })
     Swag.require(rejectedStorage.raised)
 }
@@ -523,7 +523,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 {
     const Height = 3_s32
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     for width in [18_s32, 19]
@@ -552,7 +552,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
             width: width, height: Height, fullHeightChroma: true}
         Swag.require(view.chromaHeight() == Height)
         var image: Image
-        view.convertToRgb(&image)
+        view.convertToRgb(ref image)
         for row in Height
         {
             for col in width
@@ -568,8 +568,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
             }
         }
 
-        var texture = renderer.addImage(&view)
-        defer renderer.removeTexture(&texture)
+        var texture = renderer.addImage(ref view)
+        defer renderer.removeTexture(ref texture)
         Swag.require(texture.pixelFormat == .Yuv422 and texture.byteCount() == storage.count)
         Swag.require(renderer.updateTexture(texture, storage.storage()))
         let pixels = renderer.readTexturePixels(texture, .RGB8)

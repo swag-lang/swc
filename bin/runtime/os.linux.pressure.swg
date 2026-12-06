@@ -18,7 +18,7 @@ private func __linuxReadProc(path: string, buffer: [..] u8, firstLine: bool = fa
     var count = 0_u64
     while count < buffer.count
     {
-        let amount = __LinuxRT.read(descriptor, &buffer[count], buffer.count - count)
+        let amount = __LinuxRT.read(descriptor, ref buffer[count], buffer.count - count)
         if amount == 0
         {
             return count
@@ -26,7 +26,7 @@ private func __linuxReadProc(path: string, buffer: [..] u8, firstLine: bool = fa
 
         if amount < 0
         {
-            if __LinuxRT.__errno_location()[] != __LinuxRT.Interrupted
+            if deref __LinuxRT.__errno_location() != __LinuxRT.Interrupted
             {
                 return 0
             }
@@ -50,18 +50,18 @@ private func __linuxReadProc(path: string, buffer: [..] u8, firstLine: bool = fa
     return 0
 }
 
-private func __linuxUnsigned(bytes: const [..] u8, offset: *u64)->(u64, bool)
+private func __linuxUnsigned(bytes: [..] const u8, offset: *u64)->(u64, bool)
 {
-    while offset[] < bytes.count and (bytes[offset[]] == 32 or bytes[offset[]] == 9)
+    while deref offset < bytes.count and (bytes[deref offset] == 32 or bytes[deref offset] == 9)
     {
-        offset[] += 1
+        deref offset += 1
     }
 
-    let start = offset[]
+    let start = deref offset
     var value = 0_u64
-    while offset[] < bytes.count
+    while deref offset < bytes.count
     {
-        let digit = bytes[offset[]]
+        let digit = bytes[deref offset]
         if digit < 48 or digit > 57
         {
             break
@@ -74,10 +74,10 @@ private func __linuxUnsigned(bytes: const [..] u8, offset: *u64)->(u64, bool)
         }
 
         value    = value * 10_u64 + number
-        offset[] += 1
+        deref offset += 1
     }
 
-    return (value, offset[] != start)
+    return (value, deref offset != start)
 }
 
 // System and process CPU counters use USER_HZ ticks. Memory has an independent validity bit:
@@ -87,16 +87,16 @@ func __hostWorkPressure()->Swag.WorkPressure
     var result: Swag.WorkPressure
     var buffer: [8192] u8
     let cpuLength = __linuxReadProc("/proc/stat", buffer, firstLine: true)
-    if cpuLength >= 4 and Swag.memcmp(&buffer[0], "cpu ".buffer, 4) == 0
+    if cpuLength >= 4 and Swag.memcmp(ref buffer[0], "cpu ".buffer, 4) == 0
     {
-        let line   = Swag.makeSlice(&buffer[0], cpuLength)
+        let line   = Swag.makeSlice(ref buffer[0], cpuLength)
         var offset = 4_u64
         var valid  = true
 
         // Guest counters are already included in user/nice; add only the first eight fields.
         for index in 8_u32
         {
-            let (value, present) = __linuxUnsigned(line, &offset)
+            let (value, present) = __linuxUnsigned(line, ref offset)
             if not present
             {
                 valid = false
@@ -112,7 +112,7 @@ func __hostWorkPressure()->Swag.WorkPressure
 
         var process: __LinuxRT.Timespec
         let frequency = __LinuxRT.sysconf(2)     // _SC_CLK_TCK
-        if valid and frequency > 0 and __LinuxRT.clock_gettime(2, &process) == 0
+        if valid and frequency > 0 and __LinuxRT.clock_gettime(2, ref process) == 0
         {
             let ticksPerSecond    = cast(u64, frequency)
             let wholeSecondsTicks = cast(u64, process.seconds) * ticksPerSecond
@@ -123,7 +123,7 @@ func __hostWorkPressure()->Swag.WorkPressure
     }
 
     let memoryLength = __linuxReadProc("/proc/meminfo", buffer)
-    let memory       = Swag.makeSlice(&buffer[0], memoryLength)
+    let memory       = Swag.makeSlice(ref buffer[0], memoryLength)
     var lineStart    = 0_u64
     var fields       = 0_u32
     var committed    = 0_u64
@@ -139,13 +139,13 @@ func __hostWorkPressure()->Swag.WorkPressure
         const Names = ["MemTotal:", "MemAvailable:", "CommitLimit:", "Committed_AS:"]
         for name, index in Names
         {
-            if lineLength < name.count or Swag.memcmp(&buffer[lineStart], name.buffer, name.count) != 0
+            if lineLength < name.count or Swag.memcmp(ref buffer[lineStart], name.buffer, name.count) != 0
             {
                 continue
             }
 
             var offset         = lineStart + name.count
-            let (value, valid) = __linuxUnsigned(memory, &offset)
+            let (value, valid) = __linuxUnsigned(memory, ref offset)
             if not valid or value > Swag.U64.Max / 1024
             {
                 break

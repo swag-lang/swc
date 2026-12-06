@@ -61,7 +61,7 @@ struct FileNotFoundError
     public
     {
         using base:    Swag.BaseError     // Embedded base state.
-        fileName:      string?            // Path that was not found, when known.
+        fileName:      maybe string            // Path that was not found, when known.
         nativeErrorID: u64                // Host error code, or zero for a Core-generated failure.
     }
 }
@@ -75,7 +75,7 @@ struct InvalidFileNameError
     public
     {
         using base:    Swag.BaseError     // Embedded base state.
-        fileName:      string?            // Rejected path, when known.
+        fileName:      maybe string            // Rejected path, when known.
         nativeErrorID: u64                // Host error code, or zero for a lexical rejection.
     }
 }
@@ -86,7 +86,7 @@ struct SandboxError
     public
     {
         using base: Swag.BaseError     // Embedded base state.
-        path:       string?            // Path the refused operation targeted.
+        path:       maybe string            // Path the refused operation targeted.
     }
 }
 
@@ -109,7 +109,7 @@ struct InvalidVersion
 //
 // The returned view does not retain the error. Copy it into [[Core.String]] before its
 // catch scope ends, or retain the typed error with [[Swag.Error]] and inspect a later capture.
-func message(err: any?)->string
+func message(err: maybe any)->string
 {
     if err == null
     {
@@ -125,12 +125,12 @@ func message(err: any?)->string
     {
         if type == Swag.BaseError
         {
-            let base = cast(const *Swag.BaseError, err.buffer)
+            let base = cast(*const Swag.BaseError, err.buffer)
             let text = base.message orelse ""
             return text.count ? text : name
         }
 
-        let structType = assume cast(const *Swag.TypeInfoStruct, type)
+        let structType = assume cast(*const Swag.TypeInfoStruct, type)
         let fields     = structType.fields
         if fields.count == 0 or fields![0].offset != 0
         {
@@ -159,7 +159,7 @@ func message(err: any?)->string
 //
 // A plain view published by an operation that then fails borrows that error's lifetime. Copy
 // it into [[Core.String]] to keep it independently. A null `str` returns null.
-func mkString(str: string?)->string?
+func mkString(str: maybe string)->maybe string
 {
     if str == null
     {
@@ -180,11 +180,11 @@ func mkString(str: string?)->string?
     }
 
     let count     = str.count
-    let allocator = Swag.makeInterface(&context.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
+    let allocator = Swag.makeInterface(ref context.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
     var request: Swag.AllocatorRequest
     request.size = count
-    allocator.alloc(&request)
-    let ptr = cast([*] u8?, request.address)
+    allocator.alloc(ref request)
+    let ptr = cast(maybe [*] u8, request.address)
     if not ptr
     {
         return null

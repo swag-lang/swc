@@ -36,14 +36,14 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.styles.docx"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.styles.docx"), false, 1040, 720)
     let view   = assume cast(*Docx.Panel, window.currentView)
     Swag.require(view.outline!.headings.count == 3)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.docx.styles.encre")
+    assertScopeImageGolden(ref image, "viewer.docx.styles.encre")
 }
 
 // Real Word-produced defaults, theme-tinted type and a page separator are visible in Papier.

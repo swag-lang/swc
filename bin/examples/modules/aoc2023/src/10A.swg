@@ -128,22 +128,22 @@ func day10A()
             switch pipeSymbol
             {
             case '-':
-                pipeConnections[] = .West | .East
+                deref pipeConnections = .West | .East
 
             case '|':
-                pipeConnections[] = .North | .South
+                deref pipeConnections = .North | .South
 
             case 'L':
-                pipeConnections[] = .North | .East
+                deref pipeConnections = .North | .East
 
             case 'J':
-                pipeConnections[] = .North | .West
+                deref pipeConnections = .North | .West
 
             case '7':
-                pipeConnections[] = .South | .West
+                deref pipeConnections = .South | .West
 
             case 'F':
-                pipeConnections[] = .South | .East
+                deref pipeConnections = .South | .East
 
             case 'S':
                 startX = column
@@ -154,24 +154,24 @@ func day10A()
 
     // Determine the shape of the start 'S'.
     let startConnections = pipeAt(startX, startY)
-    if pipeAt(startX - 1, startY)[] & .East
+    if deref pipeAt(startX - 1, startY) & .East
     {
-        startConnections[] |= .West
+        deref startConnections |= .West
     }
 
-    if pipeAt(startX + 1, startY)[] & .West
+    if deref pipeAt(startX + 1, startY) & .West
     {
-        startConnections[] |= .East
+        deref startConnections |= .East
     }
 
-    if pipeAt(startX, startY - 1)[] & .South
+    if deref pipeAt(startX, startY - 1) & .South
     {
-        startConnections[] |= .North
+        deref startConnections |= .North
     }
 
-    if pipeAt(startX, startY + 1)[] & .North
+    if deref pipeAt(startX, startY + 1) & .North
     {
-        startConnections[] |= .South
+        deref startConnections |= .South
     }
 
     var currentX = startX
@@ -181,24 +181,24 @@ func day10A()
     var loopSteps = 0
     for
     {
-        let connections = pipeAt(currentX, currentY)[]
+        let connections = deref pipeAt(currentX, currentY)
         switch
         {
         case connections & .East:
             currentX += 1
-            pipeAt(currentX, currentY)[] &= ~.West
+            deref pipeAt(currentX, currentY) &= ~.West
 
         case connections & .West:
             currentX -= 1
-            pipeAt(currentX, currentY)[] &= ~.East
+            deref pipeAt(currentX, currentY) &= ~.East
 
         case connections & .North:
             currentY -= 1
-            pipeAt(currentX, currentY)[] &= ~.South
+            deref pipeAt(currentX, currentY) &= ~.South
 
         case connections & .South:
             currentY += 1
-            pipeAt(currentX, currentY)[] &= ~.North
+            deref pipeAt(currentX, currentY) &= ~.North
         }
 
         loopSteps += 1

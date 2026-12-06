@@ -23,11 +23,11 @@
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.user0 = 0x5E7C0A7E
 
     Swag.setContext(cxt)
-    Swag.require(Swag.getContext() == &cxt)
+    Swag.require(Swag.getContext() == ref cxt)
     Swag.require(Swag.getContext().user0 == 0x5E7C0A7E)
 }
 

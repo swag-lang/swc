@@ -8,14 +8,14 @@ struct LinuxThreadProbe
     id:  u64
 }
 
-func linuxThreadBody(thread: const *Threading.Thread)
+func linuxThreadBody(thread: *const Threading.Thread)
 {
     let probe = cast(*LinuxThreadProbe, unwrap thread.userParam)
     probe.id = Env.Process.currentThreadId()
     probe.ran.raise()
 }
 
-func linuxCountedThreadBody(thread: const *Threading.Thread)
+func linuxCountedThreadBody(thread: *const Threading.Thread)
 {
     let completed = cast(*Swag.AtomicValue!{u32}, unwrap thread.userParam)
     discard completed.add(1)
@@ -29,13 +29,13 @@ func linuxCountedThreadBody(thread: const *Threading.Thread)
     var thread:    Threading.Thread
     for cycle in 64_u32
     {
-        expect thread.init(&linuxCountedThreadBody, &completed)
+        expect thread.init(ref linuxCountedThreadBody, ref completed)
         Swag.require(thread.isValid())
         expect thread.start()
         var rejected = false
-        catch thread.start()
+        catch thread.start() as e
         {
-            if Swag.err is Errors.BadParameterError
+            if e is Errors.BadParameterError
             {
                 rejected = true
             }
@@ -59,7 +59,7 @@ func linuxCountedThreadBody(thread: const *Threading.Thread)
     for 3
     {
         probe.ran.reset()
-        expect thread.init(&linuxThreadBody, &probe)
+        expect thread.init(ref linuxThreadBody, ref probe)
         Swag.require(thread.isValid() and thread.id > 0)
         let premature = thread.isDone()
         Swag.require(not premature and not probe.ran.isRaised())
@@ -75,7 +75,7 @@ func linuxCountedThreadBody(thread: const *Threading.Thread)
 {
     var probe:  LinuxThreadProbe
     var thread: Threading.Thread
-    expect thread.init(&linuxThreadBody, &probe)
+    expect thread.init(ref linuxThreadBody, ref probe)
     expect thread.start()
 
     // isDone may reap the pthread, but wait must still release the owner exactly once.
@@ -95,11 +95,11 @@ func linuxCountedThreadBody(thread: const *Threading.Thread)
 {
     var firstProbe, secondProbe: LinuxThreadProbe
     var first, second: Threading.Thread
-    expect first.init(&linuxThreadBody, &firstProbe)
-    expect second.init(&linuxThreadBody, &secondProbe)
+    expect first.init(ref linuxThreadBody, ref firstProbe)
+    expect second.init(ref linuxThreadBody, ref secondProbe)
     expect first.start()
     expect second.start()
-    Threading.wait(&first, &second)
+    Threading.wait(ref first, ref second)
     Swag.require(not first.isValid() and not second.isValid())
     Swag.require(firstProbe.ran.isRaised() and secondProbe.ran.isRaised())
 }

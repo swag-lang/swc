@@ -55,7 +55,7 @@ func scoreNameRecord(platformID, encodingID, languageID: u16)->s32
     return score
 }
 
-func decodeMacRoman(raw: const [..] u8)->String
+func decodeMacRoman(raw: [..] const u8)->String
 {
     var result: #returntype
     for byte in raw
@@ -74,7 +74,7 @@ func decodeMacRoman(raw: const [..] u8)->String
 }
 
 #[Swag.Propagate]
-func decodeNameRecord(nameTable: const [..] u8, stringOffset, recordOffset: u64)->String fail
+func decodeNameRecord(nameTable: [..] const u8, stringOffset, recordOffset: u64)->String fail
 {
     let platformID = readU16(nameTable, recordOffset + 0)
     let encodingID = readU16(nameTable, recordOffset + 2)
@@ -112,12 +112,12 @@ func decodeNameRecord(nameTable: const [..] u8, stringOffset, recordOffset: u64)
         return decodeMacRoman(raw)
     }
 
-    return String.from(cast(string?, raw))
+    return String.from(cast(maybe string, raw))
 }
 
 // Decodes the best-scoring record a 'name' table holds for 'nameID', or an empty
 // string when it declares none this module can read.
-func decodeBestName(nameTable: const [..] u8, nameID: u16)->String fail
+func decodeBestName(nameTable: [..] const u8, nameID: u16)->String fail
 {
     var result: #returntype
 
@@ -229,7 +229,7 @@ func parsePost(faceData: *FaceImpl, allowMissing: bool) fail
         faceData.sharedPostNames = try faceData.fontSource.cachedPostNames(postTable, glyphCount, format)
         if not faceData.sharedPostNames
         {
-            try parsePostGlyphNames(&faceData.postNames, glyphCount, postTable, format)
+            try parsePostGlyphNames(ref faceData.postNames, glyphCount, postTable, format)
         }
     }
 }
@@ -260,7 +260,7 @@ func parseOS2(faceData: *FaceImpl) fail
 }
 
 // Formats 12 and 13 share the packed group layout. Only the glyph calculation differs.
-private func(sequential: bool) validateCMapGroups(subTable: const [..] u8, glyphCount: u32) fail
+private func validateCMapGroups!{sequential: bool}(subTable: [..] const u8, glyphCount: u32) fail
 {
     let groupCount = try readU32(subTable, 12)
     if cast(u64, groupCount) > (subTable.count - 16) / 12
@@ -268,7 +268,7 @@ private func(sequential: bool) validateCMapGroups(subTable: const [..] u8, glyph
         try fault(0x03)
     }
 
-    var record          = cast(const [*] u32, subTable.buffer + 16)
+    var record          = cast([*] const u32, subTable.buffer + 16)
     var previousEndCode = 0_u32
     var checked         = 0_u32
     #static if Math.nativeToBigEndian(1_u32) != 1
@@ -352,14 +352,14 @@ private func(sequential: bool) validateCMapGroups(subTable: const [..] u8, glyph
 
 struct CMapSelection
 {
-    base:       const [..] u8?
-    variation:  const [..] u8?
+    base:       maybe [..] const u8
+    variation:  maybe [..] const u8
     format:     u16
     platformID: u16
     encodingID: u16
 }
 
-func selectCMap(cmapTable: const [..] u8, glyphCount: u32)->CMapSelection fail
+func selectCMap(cmapTable: [..] const u8, glyphCount: u32)->CMapSelection fail
 {
     let count = try readU16(cmapTable, 2)
 
@@ -705,7 +705,7 @@ func buildVerticalGlyphMetrics(faceData: *FaceImpl) fail
     }
 }
 
-func decodeVerticalMetrics(vmtx: const [..] u8, glyphCount, longMetricCount: u32, allocator: IAllocator? = null)->Array!{GlyphVerticalMetrics}
+func decodeVerticalMetrics(vmtx: [..] const u8, glyphCount, longMetricCount: u32, allocator: maybe IAllocator = null)->Array!{GlyphVerticalMetrics}
 {
     var result: #returntype
     result.allocator = allocator
@@ -767,7 +767,7 @@ func decodeVerticalMetrics(vmtx: const [..] u8, glyphCount, longMetricCount: u32
     return result
 }
 
-func validateGlyphEnd(locations: const [..] u8, glyphCount: u32, longFormat: bool)->u64 fail
+func validateGlyphEnd(locations: [..] const u8, glyphCount: u32, longFormat: bool)->u64 fail
 {
     if longFormat
     {
@@ -801,7 +801,7 @@ func buildGlyphLocations(faceData: *FaceImpl) fail
     faceData.glyphOutlines  = glyf
 }
 
-private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: const [..] u8)->bool
+private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: [..] const u8)->bool
 {
     var previous = -1_s64
     var values   = 0_u16
@@ -863,7 +863,7 @@ private func keepOrderedKernPairs(faceData: *FaceImpl, pairs: const [..] u8)->bo
     return true
 }
 
-private func addKernPairs(faceData: *FaceImpl, pairs: const [..] u8)
+private func addKernPairs(faceData: *FaceImpl, pairs: [..] const u8)
 {
     let count = pairs.count / 6
     faceData.kernPairs.reserve((faceData.kernPairs.count + count) * 2)
@@ -881,7 +881,7 @@ private func addKernPairs(faceData: *FaceImpl, pairs: const [..] u8)
     }
 }
 
-private func storeKernPairs(faceData: *FaceImpl, pairs: const [..] u8)
+private func storeKernPairs(faceData: *FaceImpl, pairs: [..] const u8)
 {
     if not faceData.kernData and faceData.kernPairs.isEmpty() and keepOrderedKernPairs(faceData, pairs)
     {
@@ -965,7 +965,7 @@ func parseKern(faceData: *FaceImpl) fail
     }
 }
 
-func lookupLegacyKerning(faceData: const *FaceImpl, key: u32)->s16
+func lookupLegacyKerning(faceData: *const FaceImpl, key: u32)->s16
 {
     if let pairs = faceData.kernData
     {
@@ -1005,7 +1005,7 @@ func initFaceRecords(faceData: *FaceImpl)
 // Rejects an offset table this module cannot read, naming the container it found
 // instead of reporting every one of them as an unknown format.
 #[Swag.Propagate]
-func checkSfntVersion(data: const [..] u8, offset: u64) fail
+func checkSfntVersion(data: [..] const u8, offset: u64) fail
 {
     let tag = readU32(data, offset)
     if tag == TAG_WOF2
@@ -1022,7 +1022,7 @@ func checkSfntVersion(data: const [..] u8, offset: u64) fail
 // Returns how many faces the font data holds: the face count of a `ttcf`
 // collection, and one for a bare font file.
 #[Swag.Propagate]
-func countFacesIn(data: const [..] u8)->u32 fail
+func countFacesIn(data: [..] const u8)->u32 fail
 {
     if data.count < 12
     {
@@ -1057,7 +1057,7 @@ func countFacesIn(data: const [..] u8)->u32 fail
 // table record inside a member still addresses the whole file, so only the
 // directory moves.
 #[Swag.Propagate]
-func findFaceOffset(data: const [..] u8, faceIndex: u32)->u64 fail
+func findFaceOffset(data: [..] const u8, faceIndex: u32)->u64 fail
 {
     if data.count < 12
     {
@@ -1084,7 +1084,7 @@ func findFaceOffset(data: const [..] u8, faceIndex: u32)->u64 fail
 }
 
 // Locates one table of the directory at 'faceOffset', without building a face.
-func findTableAt(data: const [..] u8, faceOffset: u64, tag: u32)->const [..] u8? fail
+func findTableAt(data: [..] const u8, faceOffset: u64, tag: u32)->maybe [..] const u8 fail
 {
     let numTables = try readU16(data, faceOffset + 4)
     for index in numTables
@@ -1106,7 +1106,7 @@ func findTableAt(data: const [..] u8, faceOffset: u64, tag: u32)->const [..] u8?
 // Only the offset table and the 'name' table are read, which is what lets a
 // collection be searched for a family without loading each of its faces in turn.
 #[Swag.Propagate]
-func familyNameIn(data: const [..] u8, faceIndex: u32)->String fail
+func familyNameIn(data: [..] const u8, faceIndex: u32)->String fail
 {
     if data.count >= 4 and readU32(data, 0) == TAG_WOFF
     {
@@ -1135,7 +1135,7 @@ func familyNameIn(data: const [..] u8, faceIndex: u32)->String fail
 
 // Catalog readers need names and style tables, not a glyph workspace or a copy of the file.
 #[Swag.Propagate]
-func metadataIn(data: const [..] u8, faceIndex: u32)->FaceMetadata fail
+func metadataIn(data: [..] const u8, faceIndex: u32)->FaceMetadata fail
 {
     if data.count >= 4 and readU32(data, 0) == TAG_WOFF
     {
@@ -1374,8 +1374,8 @@ func parseProgramFace(faceData: *FaceImpl, fallbackFamilyName: string) fail
     faceData.sharedProgramTables = try faceData.fontSource.cachedProgramTables(faceData)
     if not faceData.sharedProgramTables
     {
-        try buildCharstringMetrics(faceData, &faceData.programTables.advances)
-        buildSyntheticCMap(faceData, &faceData.programTables.cmap)
+        try buildCharstringMetrics(faceData, ref faceData.programTables.advances)
+        buildSyntheticCMap(faceData, ref faceData.programTables.cmap)
     }
 
     initFaceRecords(faceData)
@@ -1389,7 +1389,7 @@ func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string =
 
     let numTables = readU16(data, faceOffset + 4)
     let directory = getSlice(data, faceOffset + 12, cast(u64, numTables) * 16)
-    var entry     = cast(const [*] u32, directory.buffer)
+    var entry     = cast([*] const u32, directory.buffer)
 
     // Widen the packed offsets and lengths before adding the extents.
     let limit     = Math.Simd.splat(data.count)
@@ -1499,7 +1499,7 @@ func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string =
     parseCMap(faceData, isSubset)
     if not faceData.hasCMap and faceData.outlineSource == .Cff and not cff2
     {
-        buildSyntheticCMap(faceData, &faceData.programTables.cmap)
+        buildSyntheticCMap(faceData, ref faceData.programTables.cmap)
     }
 
     parseNames(faceData, fallbackFamilyName)

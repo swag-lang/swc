@@ -16,13 +16,13 @@ using Core, Gui, Pixel
     var app: Application
     app.setAppIcon(expect Image.decode(".png", AppIcon))
     app.setStatePath(stateFile)
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(40, 40, 1100, 790, surfaceId: "scope-document-recovery")
     let window  = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
     surface.show()
 
     window.openFile(brokenFile, remember: false)
-    let errorReady = func|window, &brokenFile|()->bool
+    let errorReady = func|window, ref brokenFile|()->bool
     {
         if window.currentFile != brokenFile or
            window.currentView == null or
@@ -51,9 +51,9 @@ using Core, Gui, Pixel
     Swag.require(errorPresented, "the broken image never reached the native error surface")
 
     var document = scopeTestDataPath("markdown.images.md", #curlocation)
-    Path.normalize(&document)
+    Path.normalize(ref document)
     window.openFile(document, remember: false)
-    let documentReady = func|window, &document|()->bool
+    let documentReady = func|window, ref document|()->bool
     {
         if window.currentFile != document or
            window.currentView == null or
@@ -85,7 +85,7 @@ using Core, Gui, Pixel
     if not documentPresented
     {
         Console.println("current=", window.currentFile, " pending=", window.pendingFile, " choices=", window.activeChoiceIndex, "/", window.instances.count)
-        for &instance, index in window.instances
+        for ref instance, index in window.instances
         {
             Console.println("viewer=",
                             window.choices[index].key,

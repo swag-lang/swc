@@ -14,7 +14,7 @@ using Swag, Core
     let native = cast(Win32.HWND, window.nativeRenderHandle())
     Swag.require(SetWindowDisplayAffinity(native, 0x11_u32))
     var affinity: Win32.DWORD
-    Swag.require(GetWindowDisplayAffinity(native, &affinity) and affinity == 0x11)
+    Swag.require(GetWindowDisplayAffinity(native, ref affinity) and affinity == 0x11)
 }
 
 // Full-screen OS capture is tested without creating a Swag Capture library file:

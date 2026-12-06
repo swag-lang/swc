@@ -21,7 +21,7 @@ private const ColumnBlockWidth  = 16_u64
 private func lowCount(length, phase: u64)->u64 => (length + 1 - phase) / 2
 
 #[Swag.Inline]
-private func(T) mirrorEndpoints(line: [*] T, length: u64)
+private func mirrorEndpoints!{T}(line: [*] T, length: u64)
 {
     // One reflected sample suffices for each lifting stage, since it updates only one parity.
     (line - 1)[0] = line[1]
@@ -57,7 +57,7 @@ private func lift53(line: [*] s64, length, phase: u64)
 }
 
 #[Swag.Inline]
-private func(T) liftFloat(line: [*] T, length, phase: u64, coefficient: f32)
+private func liftFloat!{T}(line: [*] T, length, phase: u64, coefficient: f32)
 {
     mirrorEndpoints(line, length)
     for i in lowCount(length, phase)
@@ -67,7 +67,7 @@ private func(T) liftFloat(line: [*] T, length, phase: u64, coefficient: f32)
     }
 }
 
-private func(T) lift97(line: [*] T, length, phase: u64)
+private func lift97!{T}(line: [*] T, length, phase: u64)
 {
     if length == 1
     {
@@ -176,7 +176,7 @@ private func analyze97Row(row: [*] f32, width: u64, scratch: [*] f32)
     let even   = scratch + 1
     let odd    = even + low + 2
     let groups = high / 4
-    let words  = cast(const [*] u32, row)
+    let words  = cast([*] const u32, row)
     for group in groups
     {
         let start = 4 * group
@@ -258,7 +258,7 @@ internal func forward97(samples: [..] f32, width, height, levels: u32)
 }
 
 #[Swag.Inline]
-private func(T) lift(line: [*] T, length, phase: u64)
+private func lift!{T}(line: [*] T, length, phase: u64)
 {
     #static if T == s64
     {
@@ -271,7 +271,7 @@ private func(T) lift(line: [*] T, length, phase: u64)
 }
 
 #[Swag.Inline]
-private func(T, Scratch) narrow(value: Scratch)->T fail
+private func narrow!{T, Scratch}(value: Scratch)->T fail
 {
     #static if T == s32
     {
@@ -288,7 +288,7 @@ private func(T, Scratch) narrow(value: Scratch)->T fail
 private func averageFloor(a, b: Math.Simd.S32x4)->Math.Simd.S32x4 => (a & b) + ((a ^ b) >> 1)
 
 #[Swag.Inline]
-private func(Update: bool, Fast: bool) lift53Vector(before, left, right: Math.Simd.S32x4, overflow: *Math.Simd.S32x4)->Math.Simd.S32x4
+private func lift53Vector!{Update: bool, Fast: bool}(before, left, right: Math.Simd.S32x4, overflow: *Math.Simd.S32x4)->Math.Simd.S32x4
 {
     #static if Fast
     {
@@ -302,18 +302,18 @@ private func(Update: bool, Fast: bool) lift53Vector(before, left, right: Math.Si
     {
         let correction = (middle >> 1) + (middle & 1)
         let after      = before - correction
-        overflow[] |= (before ^ correction) & (before ^ after)
+        deref overflow |= (before ^ correction) & (before ^ after)
         return after
     }
     else
     {
         let after = before + middle
-        overflow[] |= (before ^ after) & (middle ^ after)
+        deref overflow |= (before ^ after) & (middle ^ after)
         return after
     }
 }
 
-private func copyFloatBand(target: [*] f32, from: const [*] f32, count: u64, coefficient: f32)
+private func copyFloatBand(target: [*] f32, from: [*] const f32, count: u64, coefficient: f32)
 {
     let scale  = Math.Simd.splat(coefficient)
     let groups = count / 4
@@ -357,8 +357,8 @@ private func interleaveFloatRow(row, first, second: [*] f32, width: u64)
     for group in groups
     {
         let i     = group * 4
-        let left  = Math.Simd.load(cast(const [*] u32, first + i))
-        let right = Math.Simd.load(cast(const [*] u32, second + i))
+        let left  = Math.Simd.load(cast([*] const u32, first + i))
+        let right = Math.Simd.load(cast([*] const u32, second + i))
         Math.Simd.store(destination + i * 2, Math.Simd.interleaveLow(left, right))
         Math.Simd.store(destination + i * 2 + 4, Math.Simd.interleaveHigh(left, right))
     }
@@ -398,7 +398,7 @@ private func reconstructFloatRows(matrix: [*] f32, stride, width, height, phase:
 }
 
 #[Swag.Inline]
-private func scalarLow53(rawLow, rawHigh: const [*] s32, i, highCount, phase: u64)->s32 fail
+private func scalarLow53(rawLow, rawHigh: [*] const s32, i, highCount, phase: u64)->s32 fail
 {
     let next  = i + phase
     let left  = next ? Math.min(next - 1, highCount - 1) : 0_u64
@@ -407,7 +407,7 @@ private func scalarLow53(rawLow, rawHigh: const [*] s32, i, highCount, phase: u6
     return try narrow!{s32, s64}(cast(s64, rawLow[i]) - ((sum + 2) >> 2))
 }
 
-private func(Fast: bool) reconstructIntegerRows(matrix: [*] s32, stride, width, height, phase: u64, lowBand: [*] s32) fail
+private func reconstructIntegerRows!{Fast: bool}(matrix: [*] s32, stride, width, height, phase: u64, lowBand: [*] s32) fail
 {
     let low        = lowCount(width, phase)
     let high       = width - low
@@ -432,7 +432,7 @@ private func(Fast: bool) reconstructIntegerRows(matrix: [*] s32, stride, width, 
             let lowValue = Math.Simd.load(row + index)
             let left     = Math.Simd.load(delta)
             let right    = Math.Simd.load(delta + 1)
-            Math.Simd.store(lowBand + index, lift53Vector!{true, Fast}(lowValue, left, right, &overflow))
+            Math.Simd.store(lowBand + index, lift53Vector!{true, Fast}(lowValue, left, right, ref overflow))
         }
 
         for index in first + groups * 4 until low
@@ -451,7 +451,7 @@ private func(Fast: bool) reconstructIntegerRows(matrix: [*] s32, stride, width, 
             let index      = group * 4
             let evenValues = Math.Simd.load(lowBand + index)
             let oddValues  = lift53Vector!{false, Fast}(Math.Simd.load(rawHigh + index),
-                                                        Math.Simd.load(neighbor + index), Math.Simd.load(neighbor + index + 1), &overflow)
+                                                        Math.Simd.load(neighbor + index), Math.Simd.load(neighbor + index + 1), ref overflow)
             let left  = cast #bit(Math.Simd.U32x4, phase ? oddValues : evenValues)
             let right = cast #bit(Math.Simd.U32x4, phase ? evenValues : oddValues)
             Math.Simd.store(destination + index * 2, Math.Simd.interleaveLow(left, right))
@@ -488,7 +488,7 @@ private func(Fast: bool) reconstructIntegerRows(matrix: [*] s32, stride, width, 
     }
 }
 
-private func(T, Scratch, Fast: bool) reconstructRows(matrix: [*] T, stride, width, height, phase: u64, line: [*] Scratch) fail
+private func reconstructRows!{T, Scratch, Fast: bool}(matrix: [*] T, stride, width, height, phase: u64, line: [*] Scratch) fail
 {
     if width >= 16
     {
@@ -546,7 +546,7 @@ private func(T, Scratch, Fast: bool) reconstructRows(matrix: [*] T, stride, widt
     }
 }
 
-private func(Fast: bool) reconstructIntegerColumns(matrix: [*] s32, stride, blocks, height, phase: u64, scratch: [*] Math.Simd.S32x4) fail
+private func reconstructIntegerColumns!{Fast: bool}(matrix: [*] s32, stride, blocks, height, phase: u64, scratch: [*] Math.Simd.S32x4) fail
 {
     const VectorsPerBlock = ColumnBlockWidth / 4
     let low      = lowCount(height, phase)
@@ -566,11 +566,11 @@ private func(Fast: bool) reconstructIntegerColumns(matrix: [*] s32, stride, bloc
             let start   = lane * 4
             let delta   = Math.Simd.load(inputHigh + start)
             let right   = Math.Simd.load(inputHigh + Math.min(phase, lastHigh) * stride + start)
-            let initial = lift53Vector!{true, Fast}(Math.Simd.load(inputLow + start), delta, right, &overflow)
+            let initial = lift53Vector!{true, Fast}(Math.Simd.load(inputLow + start), delta, right, ref overflow)
             scratch[phase * count + lane] = initial
             if phase
             {
-                scratch[lane] = lift53Vector!{false, Fast}(delta, initial, initial, &overflow)
+                scratch[lane] = lift53Vector!{false, Fast}(delta, initial, initial, ref overflow)
             }
 
             previousLow[lane]  = initial
@@ -587,8 +587,8 @@ private func(Fast: bool) reconstructIntegerColumns(matrix: [*] s32, stride, bloc
             {
                 let delta = previousHigh[lane]
                 let right = Math.Simd.load(high + lane * 4)
-                let next  = lift53Vector!{true, Fast}(Math.Simd.load(source + lane * 4), delta, right, &overflow)
-                highOutput[lane]   = lift53Vector!{false, Fast}(delta, previousLow[lane], next, &overflow)
+                let next  = lift53Vector!{true, Fast}(Math.Simd.load(source + lane * 4), delta, right, ref overflow)
+                highOutput[lane]   = lift53Vector!{false, Fast}(delta, previousLow[lane], next, ref overflow)
                 lowOutput[lane]    = next
                 previousLow[lane]  = next
                 previousHigh[lane] = right
@@ -601,7 +601,7 @@ private func(Fast: bool) reconstructIntegerColumns(matrix: [*] s32, stride, bloc
             for lane in count
             {
                 let previous = previousLow[lane]
-                target[lane] = lift53Vector!{false, Fast}(previousHigh[lane], previous, previous, &overflow)
+                target[lane] = lift53Vector!{false, Fast}(previousHigh[lane], previous, previous, ref overflow)
             }
         }
 
@@ -677,7 +677,7 @@ private func reconstructFloatColumns(matrix: [*] f32, stride, blocks, height, ph
     }
 }
 
-private func(T, Scratch, Fast: bool) reconstructColumns(matrix: [*] T, stride, width, height, phase: u64, scratch: [*] Scratch, pitch: u64) fail
+private func reconstructColumns!{T, Scratch, Fast: bool}(matrix: [*] T, stride, width, height, phase: u64, scratch: [*] Scratch, pitch: u64) fail
 {
     if height == 1
     {
@@ -750,7 +750,7 @@ private func(T, Scratch, Fast: bool) reconstructColumns(matrix: [*] T, stride, w
     }
 }
 
-private func(T, Scratch, Fast: bool) synthesize(coefficients: [..] T, width, height, x0, y0, levels: u32) fail
+private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, height, x0, y0, levels: u32) fail
 {
     let stride = cast(u64, width)
     if stride * height != coefficients.count or levels > MaxDecompositions
@@ -793,7 +793,7 @@ private func(T, Scratch, Fast: bool) synthesize(coefficients: [..] T, width, hei
 
 // Coefficients are signed integer quadrants with full tile stride. On success the plane
 // contains top-down spatial samples, before the component's level shift or color transform.
-private func simpleAddsFit53(coefficients: const [..] s32, levels: u32)->bool
+private func simpleAddsFit53(coefficients: [..] const s32, levels: u32)->bool
 {
     if not levels or levels > MaxDecompositions
     {

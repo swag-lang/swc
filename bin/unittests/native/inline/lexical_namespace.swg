@@ -30,7 +30,7 @@ namespace CallSpace
     #[Swag.ConstExpr]
     func evaluate(value: s32)->s32 => DefinitionSpace.exposed(value)
 
-    func(T) generic(value: T)->s32
+    func generic!{T}(value: T)->s32
     {
         discard value
         const Result = #run evaluate(35)

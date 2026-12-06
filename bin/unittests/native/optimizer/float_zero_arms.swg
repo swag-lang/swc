@@ -122,18 +122,18 @@ func referenceSignChanges(values: [*] f32, count: u64)->u32
     let samples: [12] f32 = [0.0, negZero, 1.0, -1.0, nan, 0.0, 2.5, -0.5, 0.0, 3.0, negZero, -7.0]
     for start in 0 until 5
     {
-        Swag.require(countNonZero(&samples[start]) == referenceNonZero(&samples[start]))
-        Swag.require(signChanges(&samples[start], 8) == referenceSignChanges(&samples[start], 8))
+        Swag.require(countNonZero(ref samples[start]) == referenceNonZero(ref samples[start]))
+        Swag.require(signChanges(ref samples[start], 8) == referenceSignChanges(ref samples[start], 8))
     }
 
     var values: [9] f64 = [1.5, -2.0, 0.0, -0.25, 4.0, -8.0, 3.0, 0.5, -1.0]
-    Swag.require(sumScaledPositive(&values[0], 9) == referenceScaledPositive(&values[0], 9))
-    clampNegative(&values[0], 9)
+    Swag.require(sumScaledPositive(ref values[0], 9) == referenceScaledPositive(ref values[0], 9))
+    clampNegative(ref values[0], 9)
     for v in values
     {
         Swag.require(v >= 0.0)
     }
     Swag.require(values[0] == 1.5 and values[1] == 0.0 and values[4] == 4.0 and values[8] == 0.0)
-    clampNegative(&values[0], 0)
-    Swag.require(sumScaledPositive(&values[0], 9) == referenceScaledPositive(&values[0], 9))
+    clampNegative(ref values[0], 0)
+    Swag.require(sumScaledPositive(ref values[0], 9) == referenceScaledPositive(ref values[0], 9))
 }

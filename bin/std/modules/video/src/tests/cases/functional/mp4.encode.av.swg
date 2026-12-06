@@ -20,7 +20,7 @@ using Swag, Core, Audio, Pixel
 
     let image = Image.create(32, 16, .RGB8, rgb.toSlice())
     var nv12: Nv12Frame
-    expect nv12.convertFrom(&image)
+    expect nv12.convertFrom(ref image)
 
     var video  = expect H264.Encoder.create(32, 16, keyInterval: 2)
     let audio  = expect Aac.SilenceEncoder.create(48_000, 2)
@@ -33,7 +33,7 @@ using Swag, Core, Audio, Pixel
                                                                                        audio.decoderConfig()})
     for index in 3_u64
     {
-        expect writer.addPacket(expect video.encode(&nv12, index * 3_000, 3_000))
+        expect writer.addPacket(expect video.encode(ref nv12, index * 3_000, 3_000))
         expect writer.addAudioPacket(EncodedPacket{audio.packet(), index * 1_024,
                                                    index * 1_024, 1_024, true})
     }
@@ -47,7 +47,7 @@ using Swag, Core, Audio, Pixel
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 3 and reader.audioTrackCount() == 1)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 2)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
     Swag.require(Slice.equals(decoded.luma.toSlice(), nv12.luma()))
     let uv = nv12.chroma()
     for index in decoded.chromaB.count
@@ -59,7 +59,7 @@ using Swag, Core, Audio, Pixel
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleEncoding() == .AacLc and sound.sampleFrameCount() == 3 * 1_024)
     var pcm: Array!{s16}
-    expect sound.decodePcm16(func|pcm = &pcm|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|pcm = ref pcm|(part: [..] const s16)->bool
     {
         pcm.add(part)
         return true

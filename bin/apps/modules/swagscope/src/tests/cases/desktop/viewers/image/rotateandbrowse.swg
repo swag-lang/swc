@@ -17,8 +17,8 @@ using Core, Gui, Pixel, Viewers
     journey.waitForFile(first)
     Swag.require(window.choices[window.activeChoiceIndex].key == "image")
     let picture = assume cast(*Picture.Panel, window.currentView)
-    var input   = Testing.DesktopInput.create(&journey.app, journey.surface)
-    input.click(&picture.imageView.wnd)
+    var input   = Testing.DesktopInput.create(ref journey.app, journey.surface)
+    input.click(ref picture.imageView.wnd)
     input.shortcut(.R, .None)
     journey.waitFor("native rotation shortcut", func|picture|()->bool =>
                     picture.imageView.rotationQuarterTurns == 1)

@@ -43,9 +43,9 @@ impl Token
     }
 
     // Returns one attribute by its qualified or local name.
-    mtd const attribute(name: string)->string?
+    mtd const attribute(name: string)->maybe string
     {
-        for &item in .attributes
+        for ref item in .attributes
         {
             if item.name == name
             {
@@ -53,7 +53,7 @@ impl Token
             }
         }
 
-        for &item in .attributes
+        for ref item in .attributes
         {
             let source = item.name.toSlice()
             var start  = 0_u64
@@ -249,7 +249,7 @@ impl Scanner
     func create(source: string)->Scanner
     {
         var result: #returntype = {source: source}
-        result.damaged = not Utf8.isValid(cast(const [..] u8, source))
+        result.damaged = not Utf8.isValid(cast([..] const u8, source))
         return result
     }
 
@@ -263,7 +263,7 @@ impl Scanner
 
         while .offset < .source.count
         {
-            token[] = {}
+            deref token = {}
             if .source[.offset] != '<'_u8
             {
                 let start = .offset

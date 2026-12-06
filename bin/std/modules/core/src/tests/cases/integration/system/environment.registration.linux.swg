@@ -49,7 +49,7 @@ func registrationPeer() fail
     environment.set("SWAG_REGISTRATION_OPENED", marker)
     let quotedDesktop = Path.combine(applications, "swag-xdg-quoted.desktop")
     let arguments     = ["launch", quotedDesktop.toString(), document.toString()]
-    let launched      = try Env.runProcess(Env.StartInfo{fileName: "gio", arguments: arguments, environment: &environment,
+    let launched      = try Env.runProcess(Env.StartInfo{fileName: "gio", arguments: arguments, environment: ref environment,
                                                          standardOutput: .Pipe, standardError: .Pipe})
     Swag.require(launched.exitCode() == 0, String.from(launched.standardError()).toString())
     for 200 where not File.exists(marker)
@@ -137,7 +137,7 @@ func registrationPeer() fail
 
         let arguments  = ["--swag-registration-peer", mode]
         let executable = Env.executablePath()
-        with let info  = Env.StartInfo{fileName: executable, arguments: arguments, environment: &environment}
+        with let info  = Env.StartInfo{fileName: executable, arguments: arguments, environment: ref environment}
         {
             .standardOutput = .Pipe
             .standardError  = .Pipe

@@ -4,7 +4,7 @@
 using Swag
 
 // Locate the options editor in the actual dialog created by the application command.
-func findOptionsEditor(wnd: *Wnd)->*PropertiesCtrl?
+func findOptionsEditor(wnd: *Wnd)->maybe *PropertiesCtrl
 {
     if wnd is PropertiesCtrl as editor
     {
@@ -25,7 +25,7 @@ func findOptionsEditor(wnd: *Wnd)->*PropertiesCtrl?
 func assertOptionsGolden(kind: PropertiesKind, name: string, dark: bool, tab: u32, scrollToEnd = false)
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: dark, text: false)
+    let main = testSetupEditorSurface(ref host, dark: dark, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -36,16 +36,16 @@ func assertOptionsGolden(kind: PropertiesKind, name: string, dark: bool, tab: u3
     main.captureOptions = CaptureOptions{hideEditorBefore: false}
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured, kind, name, tab, scrollToEnd|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured, kind, name, tab, scrollToEnd|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         for surface in host.app.surfaces where surface.view() is Gui.Dialog
         {
-            captured[] = true
+            deref captured = true
             let editor = unwrap findOptionsEditor(surface.view())
             editor.setKind(kind)
             editor.tab.setSelectedIndex(tab)
@@ -57,7 +57,7 @@ func assertOptionsGolden(kind: PropertiesKind, name: string, dark: bool, tab: u3
             }
 
             let image = host.renderSurface(surface)
-            Pixel.Testing.assertImageGolden(&image, name)
+            Pixel.Testing.assertImageGolden(ref image, name)
             let dismissed = host.clickModalButton(Gui.Dialog.BtnCancel)
             Swag.require(dismissed)
             break

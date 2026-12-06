@@ -45,8 +45,8 @@ const TransparentFile = "edited-hevc-overlay-alpha.heic"
     Swag.require(bytes[references + 9] == 2)
     bytes[references + 9] = 1
     var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) as error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
-    let details = cast(const *InvalidFormatError, unwrap error.value().buffer)
+    let details = cast(*const InvalidFormatError, unwrap error.value().buffer)
     Swag.require(details.message == "HEIF overlay image references form a cycle")
 }

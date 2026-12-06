@@ -6,13 +6,13 @@ struct Box
     max: u32
 }
 
-func parseNumber(bytes: const [..] u8, index: *u32)->u32
+func parseNumber(bytes: [..] const u8, index: *u32)->u32
 {
     var result: u32
-    while index[] < bytes.count and bytes[index[]] >= '0' and bytes[index[]] <= '9'
+    while deref index < bytes.count and bytes[deref index] >= '0' and bytes[deref index] <= '9'
     {
-        result  = result * 10_u32 + cast(u32, (bytes[index[]] - '0'))
-        index[] += 1
+        result  = result * 10_u32 + cast(u32, (bytes[deref index] - '0'))
+        deref index += 1
     }
 
     return result
@@ -20,7 +20,7 @@ func parseNumber(bytes: const [..] u8, index: *u32)->u32
 
 #test
 {
-    let bytes = cast(const [..] u8, "3-5\n")
+    let bytes = cast([..] const u8, "3-5\n")
 
     var boxes: [16] Box
     var slot:  u32
@@ -28,9 +28,9 @@ func parseNumber(bytes: const [..] u8, index: *u32)->u32
 
     while index < bytes.count
     {
-        boxes[slot].min = parseNumber(bytes, &index)
+        boxes[slot].min = parseNumber(bytes, ref index)
         index += 1
-        boxes[slot].max = parseNumber(bytes, &index)
+        boxes[slot].max = parseNumber(bytes, ref index)
 
         if index < bytes.count and bytes[index] == '\n'_u8
         {
@@ -46,26 +46,26 @@ func parseNumber(bytes: const [..] u8, index: *u32)->u32
 
 func bumpForIndex(index: *u32)
 {
-    index[] += 2_u32
+    deref index += 2_u32
 }
 
-func parseForDigit(bytes: const [..] u8, index: *u64)->u32
+func parseForDigit(bytes: [..] const u8, index: *u64)->u32
 {
-    let value = cast(u32, (bytes[index[]] - '0'_u8))
-    index[] += 2_u64
+    let value = cast(u32, (bytes[deref index] - '0'_u8))
+    deref index += 2_u64
     return value
 }
 
-func parseForDigit32(bytes: const [..] u8, index: *u32)->u32
+func parseForDigit32(bytes: [..] const u8, index: *u32)->u32
 {
-    let value = cast(u32, (bytes[index[]] - '0'_u8))
-    index[] += 2_u32
+    let value = cast(u32, (bytes[deref index] - '0'_u8))
+    deref index += 2_u32
     return value
 }
 
 #test
 {
-    let bytes = cast(const [..] u8, "01234")
+    let bytes = cast([..] const u8, "01234")
     var seen: u8
     for i in bytes.count
     {
@@ -82,13 +82,13 @@ func parseForDigit32(bytes: const [..] u8, index: *u32)->u32
 
 #test
 {
-    let bytes = cast(const [..] u8, "01234")
+    let bytes = cast([..] const u8, "01234")
     var seen: u8
     for i in bytes.count
     {
         if i == 1_u32
         {
-            bumpForIndex(&i)
+            bumpForIndex(ref i)
             seen = bytes[i]
             break
         }
@@ -99,10 +99,10 @@ func parseForDigit32(bytes: const [..] u8, index: *u32)->u32
 
 #test
 {
-    let bytes = cast(const [..] u8, "2a4b")
+    let bytes = cast([..] const u8, "2a4b")
     for i in bytes.count
     {
-        let a = parseForDigit32(bytes, &i), b = parseForDigit32(bytes, &i)
+        let a = parseForDigit32(bytes, ref i), b = parseForDigit32(bytes, ref i)
         Swag.require(a == 2_u32)
         Swag.require(b == 4_u32)
         break
@@ -111,17 +111,17 @@ func parseForDigit32(bytes: const [..] u8, index: *u32)->u32
 
 #test
 {
-    func solveDigits(bytes: const [..] u8)->u32
+    func solveDigits(bytes: [..] const u8)->u32
     {
         for i in cast(u64, bytes.count)
         {
-            let a = parseForDigit(bytes, &i), b = parseForDigit(bytes, &i)
+            let a = parseForDigit(bytes, ref i), b = parseForDigit(bytes, ref i)
             return a * 10_u32 + b
         }
 
         return 0_u32
     }
 
-    let bytes = cast(const [..] u8, "2a4b")
+    let bytes = cast([..] const u8, "2a4b")
     Swag.require(solveDigits(bytes) == 24_u32)
 }

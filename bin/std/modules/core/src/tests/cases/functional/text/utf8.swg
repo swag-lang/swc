@@ -27,7 +27,7 @@ func firstNonAsciiRune(text: string)->rune
     return 0
 }
 
-func scalarUtf8FromUtf16(dest: [..] u8, src: const [..] u16)->u64
+func scalarUtf8FromUtf16(dest: [..] u8, src: [..] const u16)->u64
 {
     var count      = 0_u64
     var srcPtr     = src.buffer
@@ -48,7 +48,7 @@ func scalarUtf8FromUtf16(dest: [..] u8, src: const [..] u16)->u64
     return count
 }
 
-func scalarUtf8FromUnicode(dest: [..] u8, src: const [..] rune)->u64
+func scalarUtf8FromUnicode(dest: [..] u8, src: [..] const rune)->u64
 {
     var count = 0_u64
     for value in src
@@ -59,7 +59,7 @@ func scalarUtf8FromUnicode(dest: [..] u8, src: const [..] rune)->u64
     return count
 }
 
-func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..] u8)->bool
+func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const u8)->bool
 {
     var bytes: [32] u8
     for i in bytes.count
@@ -369,7 +369,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
     Swag.require(c == '\u20AC'_rune)
     Swag.require(eat == 3)
 
-    let emptyText = cast(const [..] u8, "")
+    let emptyText = cast([..] const u8, "")
     {c, eat} = Utf8.decodeRune(emptyText)
     Swag.require(c == Utf8.RuneError)
     Swag.require(eat == 0)
@@ -443,7 +443,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
 // Vector edges keep complete runes together and report the first byte of an invalid rune.
 #test
 {
-    func check(bytes: const [..] u8, prefix: u64)
+    func check(bytes: [..] const u8, prefix: u64)
     {
         Swag.require(Utf8.validPrefixLength(bytes) == prefix)
         Swag.require(Utf8.isValid(bytes) == (prefix == bytes.count))
@@ -502,7 +502,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
     for offset in AsciiEdges
     {
         let prefix = ascii[until offset + 1]
-        check(cast(const [..] u8, prefix[1 until prefix.count]), offset)
+        check(cast([..] const u8, prefix[1 until prefix.count]), offset)
         checkSequences(prefix, offset)
     }
 }
@@ -545,7 +545,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
         for index in (edge + run.blockSize) / width
         {
             let unit = index & 1 ? run.upper : run.lower
-            source.add(cast(const [..] u8, unit))
+            source.add(cast([..] const u8, unit))
         }
 
         Swag.require(Utf8.isValid(source.toSlice()))
@@ -769,9 +769,9 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
 #test
 {
     var ascii: [80] u8
-    for &value in ascii
+    for ref value in ascii
     {
-        value[] = 'a'
+        deref value = 'a'
     }
 
     for length in 66
@@ -793,9 +793,9 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
     const RuneNeedles: [1] rune = ['z']
     for position in 96
     {
-        for &value in values
+        for ref value in values
         {
-            value[] = 'a'
+            deref value = 'a'
         }
 
         values[position] = 'z'
@@ -811,9 +811,9 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
 
     for position in 94
     {
-        for &value in values
+        for ref value in values
         {
-            value[] = 'a'
+            deref value = 'a'
         }
 
         values[position + 0] = 'x'
@@ -826,9 +826,9 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
         Swag.require(Utf8.lastIndexOf(text, "XyZ", Utf8.ComparisonType.Latin1NoCase) == position)
     }
 
-    for &value in values
+    for ref value in values
     {
-        value[] = 'a'
+        deref value = 'a'
     }
 
     let repeated = Swag.makeString(values.buffer, values.count)
@@ -843,9 +843,9 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: const [..]
 #test
 {
     var ascii: [80] u8
-    for &value in ascii
+    for ref value in ascii
     {
-        value[] = 'a'
+        deref value = 'a'
     }
 
     for index in 81

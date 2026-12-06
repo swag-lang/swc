@@ -66,7 +66,7 @@ private func compareFontCatalogFaces(a, b: FontFileFace)->s32
     return a.faceIndex <=> b.faceIndex
 }
 
-internal func fontCatalogStyleScore(face: const *FontFileFace, style: FontFamilyStyle)->u32
+internal func fontCatalogStyleScore(face: *const FontFileFace, style: FontFamilyStyle)->u32
 {
     let italic     = (face.metadata.style & .Italic) != 0
     let wantItalic = style == .Italic or style == .BoldItalic
@@ -103,7 +103,7 @@ public impl FontCatalog
         let count = try .appendFileFaces(path)
         if count
         {
-            .entries.sort(&compareFontCatalogFaces)
+            .entries.sort(ref compareFontCatalogFaces)
         }
 
         return count
@@ -112,7 +112,7 @@ public impl FontCatalog
     private mtd appendFileFaces(path: string)->u32 fail
     {
         let absolute = try Path.absolute(path)
-        for &entry in .entries where Path.equals(entry.path.toString(), absolute.toString())
+        for ref entry in .entries where Path.equals(entry.path.toString(), absolute.toString())
         {
             return 0
         }
@@ -140,7 +140,7 @@ public impl FontCatalog
     {
         let entries = try Directory.enumerate(path, {recurse: true, wantDirectories: false})
         var added   = 0_u64
-        for &entry in entries
+        for ref entry in entries
         {
             let extension = Path.lowercaseExtension(entry.fullName)
             if extension != ".ttf" and
@@ -156,7 +156,7 @@ public impl FontCatalog
 
         if added
         {
-            .entries.sort(&compareFontCatalogFaces)
+            .entries.sort(ref compareFontCatalogFaces)
         }
 
         return added
@@ -168,7 +168,7 @@ public impl FontCatalog
     // Borrows all faces, sorted by family name, path, and collection index.
     //
     // The slice remains valid until this catalog is mutated or destroyed.
-    mtd const toSlice()->const [..] FontFileFace => .entries.toSlice()
+    mtd const toSlice()->[..] const FontFileFace => .entries.toSlice()
 
     // Returns owned family names in Unicode case-insensitive order.
     //
@@ -177,7 +177,7 @@ public impl FontCatalog
     mtd const familyNames()->Array!{String}
     {
         var result: #returntype
-        for &face in .entries
+        for ref face in .entries
         {
             if not result.isEmpty() and
                Utf8.compare(result.back().toString(), face.metadata.typographicFamilyName.toString(), .UnicodeNoCase) == 0
@@ -198,10 +198,10 @@ public impl FontCatalog
     // normal width, then the nearest weight (300 light, 400 regular, 600 semibold, 700 bold).
     // Ties follow the catalog's stable ordering, independently of insertion order. No synthetic
     // style is applied. The pointer remains valid until this catalog is mutated or destroyed.
-    mtd const findFace(family: string, style = FontFamilyStyle.Regular)->const *FontFileFace?
+    mtd const findFace(family: string, style = FontFamilyStyle.Regular)->maybe *const FontFileFace
     {
         var useTypographicName = false
-        for &face in .entries
+        for ref face in .entries
         {
             if Utf8.compare(face.metadata.typographicFamilyName.toString(), family, .UnicodeNoCase) == 0
             {
@@ -210,9 +210,9 @@ public impl FontCatalog
             }
         }
 
-        var result: const *FontFileFace?
+        var result: maybe *const FontFileFace
         var score = 0xFFFFFFFF_u32
-        for &face in .entries
+        for ref face in .entries
         {
             let name = useTypographicName ? face.metadata.typographicFamilyName.toString() : face.metadata.familyName.toString()
             if Utf8.compare(name, family, .UnicodeNoCase) != 0

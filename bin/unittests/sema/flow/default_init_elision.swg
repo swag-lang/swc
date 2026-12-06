@@ -43,7 +43,7 @@ func flowPartialRead()->s32
 func flowEscapedRead()->s32
 {
     var value: FlowPod
-    return flowReadThroughPointer(&value)
+    return flowReadThroughPointer(ref value)
 }
 
 func flowReadThroughPointer(value: *FlowPod)->s32 => value.b

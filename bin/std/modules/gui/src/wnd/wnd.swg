@@ -154,7 +154,7 @@ struct KeyShortcut
         modifiers: Input.KeyModifiers = None     // Required modifier-key combination.
         key:       Input.Key = None     // Required non-modifier key.
         id:        WndId     = ""       // Command identifier sent on a match.
-        target:    *Wnd?     // Explicit command target, or `null` to use normal routing.
+        target:    maybe *Wnd     // Explicit command target, or `null` to use normal routing.
     }
 }
 
@@ -284,10 +284,10 @@ struct Wnd
     public
     {
         late itf: IWnd           // Dynamic event receiver implemented by the concrete window type.
-        surface:  *Surface?      // Surface containing this window, or `null` while detached.
+        surface:  maybe *Surface      // Surface containing this window, or `null` while detached.
         style:    ThemeStyle     // Local style and inherited theme reference.
         wndFlags = WndFlags.ClipChildren     // Active state, clipping, and paint-order flags.
-        userData: *void?         // Opaque application-owned payload; never dereferenced by GUI.
+        userData: maybe *void         // Opaque application-owned payload; never dereferenced by GUI.
 
         position:      Math.Rectangle     // Logical rectangle relative to the parent client origin.
         preferredSize: Math.Point         // Natural layout size; non-positive components fall back to `position`.
@@ -309,8 +309,8 @@ struct Wnd
             hasPresentationClip: bool                        // Whether `presentationClip` limits painting.
         }
 
-        parent: *Wnd?     // Structural parent responsible for position, layout, and lifetime.
-        owner:  *Wnd?     // Logical owner used by popup and command routing when distinct from `parent`.
+        parent: maybe *Wnd     // Structural parent responsible for position, layout, and lifetime.
+        owner:  maybe *Wnd     // Logical owner used by popup and command routing when distinct from `parent`.
 
         // Child windows in paint order, back to front.
         //
@@ -323,7 +323,7 @@ struct Wnd
         accessKey: rune = 0       // Case-insensitive access key; zero means none, and Alt mode reveals its underline.
         // Optional stable command, lookup, and persistence identifier. `Wnd.create` copies this
         // value; assignments made directly to the public field remain caller-owned.
-        id:      WndId?
+        id:      maybe WndId
         cursor:  Cursor     // Cursor requested while the pointer is over this window.
         toolTip: String     // Plain tooltip text; empty disables the tooltip.
 
@@ -355,7 +355,7 @@ struct Wnd
         // A composite declares the policy on itself and delegates the focus to the inner window
         // that actually handles the keys, so a caller holding the composite never has to know
         // which part of it edits, scrolls, or draws a caret.
-        focusDelegate: *Wnd?
+        focusDelegate: maybe *Wnd
 
         backgroundStyle: BackgroundStyle = Transparent     // Semantic theme background painted before content.
 
@@ -384,7 +384,7 @@ struct Wnd
         layoutDebug:      LayoutDebugInfo     // Last layout decision, for diagnostics.
     }
 
-    internal shortcutLens: *Lens.View?
+    internal shortcutLens: maybe *Lens.View
 
     private
     {
@@ -396,8 +396,8 @@ struct Wnd
 
     public
     {
-        hookOnEvent:      HookEvent?     // Runs before this window processes an event; returning `true` consumes it.
-        hookOnChildEvent: HookEvent?     // Runs before a descendant or owned window processes an event; returning `true` consumes it.
+        hookOnEvent:      maybe HookEvent     // Runs before this window processes an event; returning `true` consumes it.
+        hookOnChildEvent: maybe HookEvent     // Runs before a descendant or owned window processes an event; returning `true` consumes it.
     }
 }
 
@@ -453,7 +453,7 @@ impl IWnd for Wnd
         case TaskEvent as ptr:
 
             // The notification ran just before its task read as done; let that moment pass.
-            let state = cast(const *Swag.TaskState, ptr.task)
+            let state = cast(*const Swag.TaskState, ptr.task)
             state.waitSubmission(ptr.submission)
             .itf.onTaskEvent(ptr)
 
@@ -634,16 +634,16 @@ impl Wnd
         mtd theme() => .style.refr!.theme
 
         // Returns the resolved theme metrics.
-        mtd themeMetrics() => &.style.refr!.theme.metrics
+        mtd themeMetrics() => ref .style.refr!.theme.metrics
 
         // Returns the resolved theme colors.
-        mtd themeColors() => &.style.refr!.theme.colors
+        mtd themeColors() => ref .style.refr!.theme.colors
 
         // Returns the resolved theme image rectangles.
-        mtd themeRects() => &.style.refr!.theme.rects
+        mtd themeRects() => ref .style.refr!.theme.rects
 
         // Returns the current frame timing.
-        mtd timing() => &.surface!.app.timing
+        mtd timing() => ref .surface!.app.timing
 
         // Returns the time between the last two painted frames of the surface, in seconds.
         mtd paintDeltaSeconds() => .surface!.paintDeltaSeconds
@@ -682,23 +682,23 @@ impl Wnd
 
     // Allocates a concrete window with an empty name and rectangle.
     #[Swag.Inline]
-    func(T) create(parent: *Wnd? = null, id: WndId? = null, hook: HookEvent? = null)->*T => create!{T}(parent, "", {}, id, hook)
+    func create!{T}(parent: maybe *Wnd = null, id: maybe WndId = null, hook: maybe HookEvent = null)->*T => create!{T}(parent, "", {}, id, hook)
 
     // Allocates a concrete window with an empty name at `position`.
     #[Swag.Inline]
-    func(T) create(parent: *Wnd?, position: Math.Rectangle, id: WndId? = null, hook: HookEvent? = null)->*T => create!{T}(parent, "", position, id, hook)
+    func create!{T}(parent: maybe *Wnd, position: Math.Rectangle, id: maybe WndId = null, hook: maybe HookEvent = null)->*T => create!{T}(parent, "", position, id, hook)
 
     // Allocates a concrete window of type `T` named `name` at `position`.
     //
     // With a `parent`, the window is attached at once and receives its create and resize
     // events; without one, it waits for [[Gui.Wnd.setParent]]. `position` also becomes the
     // preferred layout size. The application releases the window after [[Gui.Wnd.destroy]].
-    func(T) create(parent: *Wnd?, name: string?, position: Math.Rectangle, id: WndId? = null, hook: HookEvent? = null)->*T
+    func create!{T}(parent: maybe *Wnd, name: maybe string, position: Math.Rectangle, id: maybe WndId = null, hook: maybe HookEvent = null)->*T
     {
         with let res = Memory.new!{T}()
         {
             .isAllocated = true
-            .itf         = res[]
+            .itf         = deref res
             .name.set(name)
             .idStorage     = id orelse ""
             .id            = id ? .idStorage.toString() : null
@@ -718,7 +718,7 @@ impl Wnd
     }
 
     // Replaces the identifier with one copied into storage owned by this window.
-    internal mtd setId(id: WndId?)
+    internal mtd setId(id: maybe WndId)
     {
         .idStorage = id orelse ""
         .id        = id ? .idStorage.toString() : null
@@ -808,7 +808,7 @@ impl Wnd
         return Swag.U64.Max
     }
 
-    private mtd assignSurface(surface: *Surface?)
+    private mtd assignSurface(surface: maybe *Surface)
     {
         .surface = surface
         for child in .children
@@ -820,7 +820,7 @@ impl Wnd
     // Reparents this window, or detaches it when `who` is `null`.
     //
     // The complete subtree follows the new surface. Cycles are rejected.
-    mtd setParent(who: *Wnd?)
+    mtd setParent(who: maybe *Wnd)
     {
         if who == .parent
         {
@@ -882,7 +882,7 @@ impl Wnd
     }
 
     // Returns the explicit owner when present, otherwise the structural parent.
-    mtd ownerOrParent()->*Wnd? => .owner orelse .parent
+    mtd ownerOrParent()->maybe *Wnd => .owner orelse .parent
 
     // State
 
@@ -963,7 +963,7 @@ impl Wnd
     // Reports whether this window and every structural ancestor are visible.
     mtd isVisible()->bool
     {
-        var toCheck: *Wnd? = me
+        var toCheck: maybe *Wnd = me
         while toCheck
         {
             if toCheck.wndFlags.has(.Hidden)
@@ -986,7 +986,7 @@ impl Wnd
     // Reports whether this window and every structural ancestor are enabled.
     mtd isEnabled()->bool
     {
-        var toCheck: *Wnd? = me
+        var toCheck: maybe *Wnd = me
         while toCheck
         {
             if toCheck.wndFlags.has(.Disabled)
@@ -1016,7 +1016,7 @@ impl Wnd
         let srf = .surface
         if srf
         {
-            .style.compute(me, &srf.app.style)
+            .style.compute(me, ref srf.app.style)
         }
     }
 
@@ -1168,11 +1168,11 @@ impl Wnd
         case .Application:      painter.fillRect(.position, theme.colors.ground)
         case .Window:           painter.fillRect(.position, theme.colors.wnd_Bk)
         case .Surface:          painter.fillRect(.position, theme.colors.surface)
-        case .Panel:            theme.drawSubRect(painter, .position, &theme.rects.panel_Bk, .themeColors().wnd_Bk)
+        case .Panel:            theme.drawSubRect(painter, .position, ref theme.rects.panel_Bk, .themeColors().wnd_Bk)
         case .Dialog:           painter.fillRect(.position, theme.colors.dlg_Bk)
         case .View:             painter.fillRect(.position, theme.colors.view_Bk)
         case .InformationBar:   painter.fillRect(.position, theme.colors.informationBar_Bk)
-        case .InformationPanel: theme.drawSubRect(painter, .position, &theme.rects.panel_Bk, .themeColors().informationBar_Bk)
+        case .InformationPanel: theme.drawSubRect(painter, .position, ref theme.rects.panel_Bk, .themeColors().informationBar_Bk)
         case .CommandBar:       painter.fillRect(.position, theme.colors.commandBar_Bk)
         case .ToolBar:          painter.fillRect(.position, theme.colors.toolBar_Bk)
         case .Transparent:      break
@@ -1188,7 +1188,7 @@ impl Wnd
         {
             evt.kind = .Before
             painter.pushState()
-            .sendEvent(&evt)
+            .sendEvent(ref evt)
             painter.popState()
         }
 
@@ -1208,7 +1208,7 @@ impl Wnd
 
             evt.kind = .Content
             painter.pushState()
-            .sendEvent(&evt)
+            .sendEvent(ref evt)
             painter.popState()
             painter.setTransform(curTrs)
 
@@ -1244,7 +1244,7 @@ impl Wnd
             painter.setTransform(curTrs)
             evt.kind = .After
             painter.pushState()
-            .sendEvent(&evt)
+            .sendEvent(ref evt)
             painter.popState()
         }
 
@@ -1662,7 +1662,7 @@ impl Wnd
     {
         var pos    = rect
         let before = pos
-        .clampSize(&pos)
+        .clampSize(ref pos)
 
         .managedByLayout = true
         .setPosition(pos, false)
@@ -1869,7 +1869,7 @@ impl Wnd
     }
 
     // Returns this window's rectangle relative to `wnd`, or to the root when `null`.
-    mtd const rectRelativeTo(wnd: *Wnd?)->Math.Rectangle
+    mtd const rectRelativeTo(wnd: maybe *Wnd)->Math.Rectangle
     {
         var result: #returntype = .position
         var p = .parent
@@ -2087,7 +2087,7 @@ impl Wnd
         evt.oldPos  = Math.Point{.position.x, .position.y}
         .position.x = newX
         .position.y = newY
-        .sendEvent(&evt)
+        .sendEvent(ref evt)
     }
 
     // Returns the width of a band docked left or right, measured when none was authored.
@@ -2151,7 +2151,7 @@ impl Wnd
     mtd resize(width, height: f32, computeLayout = true)
     {
         var pos = Math.Rectangle{0, 0, Math.round(width), Math.round(height)}
-        .clampSize(&pos)
+        .clampSize(ref pos)
 
         if computeLayout and .preferredSize != Math.Point{pos.width, pos.height}
         {
@@ -2169,7 +2169,7 @@ impl Wnd
         .position.width  = pos.width
         .position.height = pos.height
 
-        .sendEvent(&evt)
+        .sendEvent(ref evt)
 
         if computeLayout
         {
@@ -2354,7 +2354,7 @@ impl Wnd
     // The result is this window when no child is there, and `null` when the position is outside
     // it. Hidden and disabled children are skipped unless `includeHidden` or `includeDisabled`
     // asks for them.
-    mtd windowAt(x, y: f32, includeDisabled = false, includeHidden = false)->*Wnd?
+    mtd windowAt(x, y: f32, includeDisabled = false, includeHidden = false)->maybe *Wnd
     {
         if not .position.contains(x, y)
         {
@@ -2392,7 +2392,7 @@ impl Wnd
     }
 
     // Reports whether `child` is a structural descendant of this window.
-    mtd isAncestorOf(child: *Wnd?)->bool
+    mtd isAncestorOf(child: maybe *Wnd)->bool
     {
         if not child
         {
@@ -2414,7 +2414,7 @@ impl Wnd
     }
 
     // Reports whether `child` reaches this window through owner-or-parent routing.
-    mtd isOwnerOf(child: *Wnd?)->bool
+    mtd isOwnerOf(child: maybe *Wnd)->bool
     {
         if not child
         {
@@ -2436,7 +2436,7 @@ impl Wnd
     }
 
     // Returns the first descendant whose identifier is `childId`, searched depth first, or `null`.
-    mtd childById(childId: string)->*Wnd?
+    mtd childById(childId: string)->maybe *Wnd
     {
         for c in .children
         {
@@ -2456,7 +2456,7 @@ impl Wnd
     }
 
     // Returns the nearest ancestor whose identifier is `parentId`, or `null`.
-    mtd ancestorById(parentId: string)->*Wnd?
+    mtd ancestorById(parentId: string)->maybe *Wnd
     {
         var p = .parent
         while p
@@ -2476,7 +2476,7 @@ impl Wnd
     //
     // Starts at the parent, so the result never denotes this window. The borrow remains valid
     // until that ancestor is destroyed; reparenting changes which ancestor a later lookup finds.
-    mtd(T) ancestorByType()->*T?
+    mtd ancestorByType!{T}()->maybe *T
         where #type *T is *Wnd
     {
         var ancestor = .parent
@@ -2508,7 +2508,7 @@ impl Wnd
     }
 
     // Returns the window that currently owns pointer capture.
-    mtd mouseCapture()->*Wnd? => .surface!.app.mouseCapture()
+    mtd mouseCapture()->maybe *Wnd => .surface!.app.mouseCapture()
 
     // Keyboard
 
@@ -2606,7 +2606,7 @@ impl Wnd
             return false
         }
 
-        var wnd: *Wnd? = me
+        var wnd: maybe *Wnd = me
         while wnd
         {
             if wnd.isPendingDestroy or
@@ -2675,7 +2675,7 @@ impl Wnd
         if last and lastSurface
         {
             var evt = FocusEvent{kind: FocusEvent.Kind.CanLose, other: me}
-            last.sendEvent(&evt)
+            last.sendEvent(ref evt)
             if app.focusRevision != revision
             {
                 return app.keyboardFocusWnd == me ? .Accepted : .Cancelled
@@ -2693,7 +2693,7 @@ impl Wnd
         }
 
         var query = FocusEvent{kind: FocusEvent.Kind.CanGain, other: last}
-        .sendEvent(&query)
+        .sendEvent(ref query)
         if app.focusRevision != revision
         {
             return app.keyboardFocusWnd == me ? .Accepted : .Cancelled
@@ -2729,7 +2729,7 @@ impl Wnd
         {
             last.invalidateFocusDecoration()
             var evt = FocusEvent{kind: FocusEvent.Kind.Lost, other: me}
-            last.sendEvent(&evt)
+            last.sendEvent(ref evt)
             if last.surface
             {
                 last.ownerNotifyEvent(.ChildFocusChanged)
@@ -2750,7 +2750,7 @@ impl Wnd
         }
 
         var evt = FocusEvent{kind: FocusEvent.Kind.Gained, other: last}
-        .sendEvent(&evt)
+        .sendEvent(ref evt)
         .invalidateFocusDecoration()
 
         // The dominant action of a surface is drawn on whichever action the keyboard would run,
@@ -2775,7 +2775,7 @@ impl Wnd
     //
     // The focus may stand on another surface of the same application. A detached window answers
     // `null`.
-    mtd focusedWindow()->*Wnd?
+    mtd focusedWindow()->maybe *Wnd
     {
         let surface = .surface
         if not surface
@@ -2891,7 +2891,7 @@ impl Wnd
     // "start here": a box whose answer is a default action opens on that action, so the first
     // Enter presses what the box says it will and not what happens to read first. It is ignored
     // when it is not a stop of this tree.
-    mtd setInitialFocus(preferred: *Wnd? = null)
+    mtd setInitialFocus(preferred: maybe *Wnd = null)
     {
         let focus = .focusedWindow()
         if focus and focus.focusPolicy != .None and FocusOrder.contains(me, focus)
@@ -2979,14 +2979,14 @@ impl Wnd
         var evt = KeyEvent{kind: .Pressed}
         evt.key       = key
         evt.modifiers = modifiers
-        .sendEvent(&evt)
+        .sendEvent(ref evt)
         return evt.accepted
     }
 
     // Registers or replaces a keyboard shortcut on this routing node.
     mtd registerKeyShortcut(modifiers: Input.KeyModifiers, key: Input.Key, wndId: WndId)
     {
-        for &c in .keyShortcuts
+        for ref c in .keyShortcuts
         {
             if c.modifiers == modifiers and c.key == key
             {
@@ -2999,14 +2999,14 @@ impl Wnd
     }
 
     // Resolves a shortcut locally, then through the owner or parent chain.
-    mtd keyShortcut(modifiers: Input.KeyModifiers, key: Input.Key)->WndId?
+    mtd keyShortcut(modifiers: Input.KeyModifiers, key: Input.Key)->maybe WndId
     {
-        var overrides: const [..] ShortcutOverride = []
+        var overrides: [..] const ShortcutOverride = []
         if let surface = .surface
         {
             let app = surface.app
             overrides = app.shortcutOverrides.toSlice()
-            for &binding in overrides where not binding.source and binding.key == key and binding.modifiers == modifiers
+            for ref binding in overrides where not binding.source and binding.key == key and binding.modifiers == modifiers
             {
                 let id = binding.command.toString()
                 if app.isUserHotKey(id)
@@ -3020,7 +3020,7 @@ impl Wnd
                     return id
                 }
 
-                var owner: *Wnd? = me
+                var owner: maybe *Wnd = me
                 while owner and not state.hidden
                 {
                     for chord in owner.keyShortcuts where chord.id == id
@@ -3033,7 +3033,7 @@ impl Wnd
             }
         }
 
-        var node: *Wnd? = me
+        var node: maybe *Wnd = me
         while node
         {
             for chord in node.keyShortcuts where chord.key == key and
@@ -3110,12 +3110,12 @@ impl Wnd
     // A window that may stop a timer early keeps it in a nullable field. This releases the timer
     // and forgets it in one step, so the field never names a timer that no longer runs. It is safe
     // after the destruction of the window has already retired its timers.
-    mtd stopTimer(timer: *(*Timer?))
+    mtd stopTimer(timer: *maybe *Timer)
     {
-        if let running = timer[]
+        if let running = deref timer
         {
             .removeTimer(running)
-            timer[] = null
+            deref timer = null
         }
     }
 
@@ -3148,7 +3148,7 @@ impl Wnd
     // window there. The event reaches [[Gui.IWnd.onTaskEvent]] on the GUI thread during a later
     // frame, and is dropped once the window's destruction has completed. The window must be on a
     // surface.
-    mtd taskNotifier(task: const *Swag.TaskState)->func||()
+    mtd taskNotifier(task: *const Swag.TaskState)->func||()
     {
         let app = .surface!.app
         let wnd = me
@@ -3185,7 +3185,7 @@ impl Wnd
     mtd sendStateEvent(kind: StateEvent.Kind)
     {
         var evt = StateEvent{kind: kind}
-        .sendEvent(&evt)
+        .sendEvent(ref evt)
     }
 
     // Sends a `Hide` state event to this window and to every locally visible descendant.
@@ -3220,7 +3220,7 @@ impl Wnd
         var evt = ResizeEvent{}
         evt.oldSize.x = .position.width
         evt.oldSize.y = .position.height
-        .sendEvent(&evt)
+        .sendEvent(ref evt)
     }
 
     // Queues a [[Gui.ResizeEvent]] for the current size, delivered during the next frame.
@@ -3242,11 +3242,11 @@ impl Wnd
 
         .createEventDone = true
         var evt = CreateEvent{}
-        .sendEvent(&evt)
+        .sendEvent(ref evt)
     }
 
     // Queues the command `cmdId` from this window for the next frame; a `null` identifier posts nothing.
-    mtd postCommandEvent(cmdId: WndId?)
+    mtd postCommandEvent(cmdId: maybe WndId)
     {
         if cmdId == null
         {
@@ -3280,7 +3280,7 @@ impl Wnd
     {
         var ntfy = NotifyEvent{}
         ntfy.kind = kind
-        .sendEvent(&ntfy)
+        .sendEvent(ref ntfy)
     }
 
     // Sends a [[Gui.NotifyEvent]] of `kind` to the owner of this window, or to its parent.
@@ -3307,7 +3307,7 @@ impl Wnd
         if evtState.accepted
         {
             evtState.kind = .Apply
-            .sendEvent(&evtState)
+            .sendEvent(ref evtState)
             return
         }
 
@@ -3320,7 +3320,7 @@ impl Wnd
     // Computes and returns the presentation state of `cmdId`, including its resolved shortcut.
     //
     // A `null` identifier returns an empty state.
-    mtd sendComputeCommandStateEvent(cmdId: WndId?)->CommandStateEvent
+    mtd sendComputeCommandStateEvent(cmdId: maybe WndId)->CommandStateEvent
     {
         if cmdId == null
         {
@@ -3335,7 +3335,7 @@ impl Wnd
         evtState.kind   = .Compute
         evtState.id     = safeCmdId
         evtState.source = me
-        .sendEvent(&evtState)
+        .sendEvent(ref evtState)
 
         // Add the first shortcut found in the local or application routing chain.
         var sk = .keyShortcutName(safeCmdId)
@@ -3356,7 +3356,7 @@ impl Wnd
     // Sends the command `cmdId` to this window, unless its computed state disables it.
     //
     // A `null` identifier sends nothing.
-    mtd sendCommandEvent(cmdId: WndId?)
+    mtd sendCommandEvent(cmdId: maybe WndId)
     {
         if cmdId == null
         {
@@ -3368,20 +3368,20 @@ impl Wnd
         var evtState: CommandStateEvent
         evtState.kind = .Compute
         evtState.id   = safeCmdId
-        .sendEvent(&evtState)
+        .sendEvent(ref evtState)
 
         if not evtState.updatedFields.has(.Disabled) or not evtState.disabled
         {
             var evtc = CommandEvent{}
             evtc.id = safeCmdId
-            .sendEvent(&evtc)
+            .sendEvent(ref evtc)
         }
     }
 
     // Actions
 
     // Registers the stateless action type `T`, which implements [[Gui.IActionUI]], on this window.
-    mtd(T) registerAction()
+    mtd registerAction!{T}()
     {
         .actions.add(Swag.makeInterface(null, #typeof(T), IActionUI))
     }
@@ -3433,7 +3433,7 @@ impl Wnd
         evt.accepted   = false
         evt.serializer = ser
         evt.target     = me
-        .processEvent(&evt)
+        .processEvent(ref evt)
 
         if not evt.accepted
         {

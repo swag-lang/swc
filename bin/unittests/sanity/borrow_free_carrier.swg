@@ -6,7 +6,7 @@ func allocate(size: u64)->*void
 {
     var req: AllocatorRequest
     req.size = size
-    Swag.getContext().allocator!.alloc(&req)
+    Swag.getContext().allocator!.alloc(ref req)
     return unwrap req.address
 }
 
@@ -16,7 +16,7 @@ func release(ptr: *void, size: u64)
     var req: AllocatorRequest
     req.address = ptr
     req.size    = size
-    Swag.getContext().allocator!.free(&req)
+    Swag.getContext().allocator!.free(ref req)
 }
 
 struct Carrier { late target: *s32 }
@@ -62,7 +62,7 @@ func identityWrapped(target: *s32)->*s32
 }
 
 #[Swag.NoInline]
-func nullableIdentity(target: *s32)->*s32? => target
+func nullableIdentity(target: *s32)->maybe *s32 => target
 
 #[Swag.NoInline]
 func identityComposed(target: *s32)->*s32 => identity(identityWrapped(target))
@@ -92,7 +92,7 @@ func independent(_: *s32)->*s32 => cast(*s32, allocate(#sizeof(s32)))
 #[Swag.NoInline]
 func independentComposed(target: *s32)->*s32 => identity(independent(target))
 
-var stash:       *s32?
+var stash:       maybe *s32
 var stableValue: s32
 
 #[Swag.NoInline]
@@ -109,10 +109,10 @@ func storeComposed(target: *s32) { stash = identity(identity(target)) }
 func rejectStoreComposedParameter()
 {
     var value: s32
-    storeComposed(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    storeComposed(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-struct Owner { data: [*] s32? }
+struct Owner { data: maybe [*] s32 }
 impl Owner
 {
     mtd opDrop()
@@ -141,45 +141,45 @@ func rejectReadAfterComposedPayloadRelease(owner: *Owner)->s32
 {
     let view = owner.forwardedView()
     owner.clearThroughView()     // swc-expected-error {{sanity_err_borrow_invalidated}}
-    return view[]
+    return deref view
 }
 
 func rejectEscapeComposedParameter()->*s32
 {
     var value: s32
-    return identityComposed(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return identityComposed(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func rejectReleaseBoundParameter()
 {
     var value: s32
-    release(identityBound(&value), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
+    release(identityBound(ref value), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 func rejectComposedRelease()
 {
     var value: s32
-    releaseComposed(&value)     // swc-expected-error {{sanity_err_free_borrowed}}
+    releaseComposed(ref value)     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 func rejectEscapeComposedCarrier()->*Carrier
 {
     var value: s32
-    return createComposed(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return createComposed(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 #test
 {
     var value: s32 = 31
-    release(createComposed(&value), #sizeof(Carrier))
-    release(createThroughIdentity(&value), #sizeof(Carrier))
-    release(independentComposed(&value), #sizeof(s32))
-    storeInFreshCarrier(&stableValue, &value)
+    release(createComposed(ref value), #sizeof(Carrier))
+    release(createThroughIdentity(ref value), #sizeof(Carrier))
+    release(independentComposed(ref value), #sizeof(s32))
+    storeInFreshCarrier(ref stableValue, ref value)
     Swag.require(value == 31)
 
     var owner = Owner{data: cast([*] s32, allocate(#sizeof(s32)))}
     owner.data![0] = 17
-    let before = owner.forwardedView()[]
+    let before = deref owner.forwardedView()
     owner.clearThroughView()
     Swag.require(before == 17 and not owner.data)
 }
@@ -188,8 +188,8 @@ func rejectEscapeComposedCarrier()->*Carrier
 #test
 {
     var value: s32 = 42
-    let carrier    = create(&value)
-    Swag.require(carrier.target[] == 42)
+    let carrier    = create(ref value)
+    Swag.require(deref carrier.target == 42)
     release(carrier, #sizeof(Carrier))
     Swag.require(value == 42)
 }
@@ -197,8 +197,8 @@ func rejectEscapeComposedCarrier()->*Carrier
 #test
 {
     var value: s32 = 17
-    let carrier    = createWrapped(&value)
-    Swag.require(carrier.target[] == 17)
+    let carrier    = createWrapped(ref value)
+    Swag.require(deref carrier.target == 17)
     release(carrier, #sizeof(Carrier))
     Swag.require(value == 17)
 }
@@ -208,7 +208,7 @@ func rejectEscapeComposedCarrier()->*Carrier
 {
     var value: s32 = 9
     let carrier    = cast(*Carrier, allocate(#sizeof(Carrier)))
-    carrier.target = &value
+    carrier.target = ref value
     release(carrier, #sizeof(Carrier))
     Swag.require(value == 9)
 }
@@ -217,39 +217,39 @@ func rejectEscapeComposedCarrier()->*Carrier
 func rejectReleaseAlias()
 {
     var value: s32
-    let borrowed = identityWrapped(&value)
+    let borrowed = identityWrapped(ref value)
     release(borrowed, #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 func rejectReleaseNestedAlias()
 {
     var value: s32
-    release(identity(&value), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
+    release(identity(ref value), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 func rejectReleaseDeepNestedAlias()
 {
     var value: s32
-    release(identity(identityWrapped(&value)), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
+    release(identity(identityWrapped(ref value)), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 func rejectReleaseAssertedNestedAlias()
 {
     var value: s32
-    release(unwrap nullableIdentity(&value), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
+    release(unwrap nullableIdentity(ref value), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 func rejectEscapeNestedAlias()->*s32
 {
     var value: s32
-    return identity(identityWrapped(&value))     // swc-expected-error {{sanity_err_borrow_escape}}
+    return identity(identityWrapped(ref value))     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A nested factory still returns a separate allocation, not the borrowed target.
 #test
 {
     var value: s32 = 23
-    release(createWrapped(identity(&value)), #sizeof(Carrier))
+    release(createWrapped(identity(ref value)), #sizeof(Carrier))
     Swag.require(value == 23)
 }
 
@@ -257,14 +257,14 @@ func rejectReleaseCarrierTarget()
 {
     var value: s32
     let carrier = cast(*Carrier, allocate(#sizeof(Carrier)))
-    carrier.target = &value
+    carrier.target = ref value
     release(carrier.target, #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 func rejectReleaseReturnedCarrierTarget()
 {
     var value: s32
-    let carrier = create(&value)
+    let carrier = create(ref value)
     release(carrier.target, #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
     release(carrier, #sizeof(Carrier))
 }
@@ -272,7 +272,7 @@ func rejectReleaseReturnedCarrierTarget()
 func rejectReleaseWrappedCarrierTarget()
 {
     var value: s32
-    let carrier = createWrapped(&value)
+    let carrier = createWrapped(ref value)
     release(carrier.target, #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
     release(carrier, #sizeof(Carrier))
 }
@@ -281,7 +281,7 @@ func rejectReleaseWrappedCarrierTarget()
 #test
 {
     var value: s32 = 57
-    let carrier    = createDual(&value)
+    let carrier    = createDual(ref value)
     release(carrier.owned, #sizeof(s32))
     release(carrier, #sizeof(DualCarrier))
     Swag.require(value == 57)
@@ -291,5 +291,5 @@ func rejectReleaseWrappedCarrierTarget()
 func rejectEscapingCarrier()->*Carrier
 {
     var value: s32
-    return createWrapped(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return createWrapped(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }

@@ -48,15 +48,15 @@ struct InlineForeachMoveValues
 impl InlineForeachMoveValues
 {
     #[Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item, index))
+    func opVisit!{ptr: bool}(me, stmt: #code(item, index))
     {
         #static if ptr
         {
-            #inject(stmt, item = &me.item, index = 0)
+            #inject(stmt, item = ref me.item, index = 0)
         }
         else
         {
-            #inject(stmt, item = cast(*InlineForeachMoveTracked, &me.item), index = 0)
+            #inject(stmt, item = cast(*InlineForeachMoveTracked, ref me.item), index = 0)
         }
     }
 }
@@ -64,7 +64,7 @@ impl InlineForeachMoveValues
 #[Swag.Inline]
 func inlineForeachMoveAssign(dst: *InlineForeachMoveTracked, src: #move InlineForeachMoveTracked)
 {
-    dst[] = #move src
+    deref dst = #move src
 }
 
 func inlineForeachMoveInfo()->InlineForeachMoveInfo
@@ -74,7 +74,7 @@ func inlineForeachMoveInfo()->InlineForeachMoveInfo
     resetInlineForeachMoveLifecycleHooks()
     for value in values
     {
-        inlineForeachMoveAssign(&dst, #move value[])
+        inlineForeachMoveAssign(ref dst, #move deref value)
     }
     return InlineForeachMoveInfo{dst.value, values.item.value, InlineForeachMoveDropCount, InlineForeachMoveDropTrace, InlineForeachMovePostMoveCount}
 }

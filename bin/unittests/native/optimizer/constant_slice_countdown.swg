@@ -19,7 +19,7 @@ func bumpCells(seed: s64)->s64
         cells[i] = Cell{seed + i, seed * i, 0}
     }
 
-    for &cell in cells
+    for ref cell in cells
     {
         cell.a += cell.b
         cell.c = cell.a * 3

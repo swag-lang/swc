@@ -24,7 +24,7 @@ alias xcb_xfixes_query_version_cookie_t = xcb_void_cookie_t
 alias xcb_xfixes_query_version_fn       = func(*void, u32, u32)->xcb_xfixes_query_version_cookie_t
 
 #[Swag.CallingConvention(.C)]
-alias xcb_xfixes_query_version_reply_fn = func(*void, xcb_xfixes_query_version_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_xfixes_query_version_reply_t?
+alias xcb_xfixes_query_version_reply_fn = func(*void, xcb_xfixes_query_version_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_xfixes_query_version_reply_t
 
 #[Swag.CallingConvention(.C)]
 alias xcb_xfixes_hide_cursor_checked_fn = func(*void, u32)->xcb_void_cookie_t

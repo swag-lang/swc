@@ -13,7 +13,7 @@ func putDpx32(bytes: [*] u8, value: u32, big: bool)
     cast([*] u32, bytes)[0] = big ? Math.nativeToBigEndian(value) : Math.nativeToLittleEndian(value)
 }
 
-func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8, packing, orientation: u16, big: bool, padding: u32 = 0)->Array!{u8}
+func makeDpx(raster: [..] const u8, columns, rows: u32, descriptor, depth: u8, packing, orientation: u16, big: bool, padding: u32 = 0)->Array!{u8}
 {
     const HeaderSize = 2048
     var result: Array!{u8}
@@ -107,7 +107,7 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8, p
             let dpx   = makeDpx(raster, 5, 1, 50, 10, packing, 0, big)
             let image = expect Image.decode("image.dpx", dpx.toSlice())
             Swag.require(image.pixelFormat == .RGB16)
-            let pixels = cast(const [*] u16, image.pixels.storage())
+            let pixels = cast([*] const u16, image.pixels.storage())
             for sample, i in Samples
             {
                 Swag.require(pixels[i] == cast(u16, (sample * 65535 + 511) / 1023))
@@ -147,7 +147,7 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8, p
             let dpx   = makeDpx(raster[until length], 3, 1, 50, 12, packing, 0, big)
             let image = expect Image.decode("image.dpx", dpx.toSlice())
             Swag.require(image.pixelFormat == .RGB16)
-            let pixels = cast(const [*] u16, image.pixels.storage())
+            let pixels = cast([*] const u16, image.pixels.storage())
             for sample, i in Samples
             {
                 Swag.require(pixels[i] == cast(u16, (sample * 65535 + 2047) / 4095))
@@ -169,7 +169,7 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8, p
         let dpx   = makeDpx(channels, 3, 1, 50, 16, 0, 0, big)
         let image = expect Image.decode("image.dpx", dpx.toSlice())
         Swag.require(image.pixelFormat == .RGB16)
-        let output = cast(const [*] u16, image.pixels.storage())
+        let output = cast([*] const u16, image.pixels.storage())
         for i in 9
         {
             Swag.require(output[i] == cast(u16, (i * 7543 + 377)))
@@ -185,7 +185,7 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8, p
         let floatDpx   = makeDpx(floatRaster, 5, 1, 6, 32, 0, 0, big)
         let floatImage = expect Image.decode("image.dpx", floatDpx.toSlice())
         Swag.require(floatImage.pixelFormat == .GrayF32)
-        let words = cast(const [*] u32, floatImage.pixels.storage())
+        let words = cast([*] const u32, floatImage.pixels.storage())
         for code, i in FloatCodes
         {
             Swag.require(words[i] == code)
@@ -197,18 +197,18 @@ func makeDpx(raster: const [..] u8, columns, rows: u32, descriptor, depth: u8, p
 {
     var dpx = makeDpx([1_u8, 2, 3, 0, 4, 5, 6, 0], 3, 2, 6, 8, 0, 0, true, 1)
     var error: Swag.Error
-    discard catch Image.decode("limited.dpx", dpx.toSlice(), {maxPixels: 5}) as error
+    discard catch Image.decode("limited.dpx", dpx.toSlice(), {maxPixels: 5}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("limited-input.dpx", dpx.toSlice(), {maxInputBytes: dpx.count - 1}) as error
+    discard catch Image.decode("limited-input.dpx", dpx.toSlice(), {maxInputBytes: dpx.count - 1}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("short.dpx", dpx.toSlice()[until dpx.count - 1], {decodePixels: false}) as error
+    discard catch Image.decode("short.dpx", dpx.toSlice()[until dpx.count - 1], {decodePixels: false}) into error
     Swag.require(error.value() is InvalidFormatError)
 
     putDpx32(dpx.storage() + 16, 2050, true)
     let staleSize = expect Image.decode("image.dpx", dpx.toSlice())
     Swag.require(staleSize.width == 3 and staleSize.height == 2)
     putDpx32(dpx.storage() + 808, Swag.U32.Max - 3, true)
-    discard catch Image.decode("offset.dpx", dpx.toSlice()) as error
+    discard catch Image.decode("offset.dpx", dpx.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 

@@ -114,10 +114,10 @@
 #test
 {
     var x: s32 = 10
-    var p      = &x
-    p[] += 5
+    var p      = ref x
+    deref p += 5
     Swag.require(x == 15)
-    p[] *= 2
+    deref p *= 2
     Swag.require(x == 30)
 }
 

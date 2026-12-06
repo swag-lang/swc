@@ -41,7 +41,7 @@ func advance(trace: *Trace, seed, steps: s64)->s64
                 current = next
             }
             var actual = Trace{}
-            let result = advance(&actual, seed, steps)
+            let result = advance(ref actual, seed, steps)
             Swag.require(result == seed + steps * (steps - 1) / 2 + 3 * steps)
             Swag.require(actual.checksum == expected.checksum)
             Swag.require(actual.calls == cast(u64, steps))

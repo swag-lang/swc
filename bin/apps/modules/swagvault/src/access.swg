@@ -26,7 +26,7 @@ impl VaultCredential
     mtd opDrop() { .clear() }
 
     // Returns a view of the key material, valid until the credential is cleared or dropped.
-    mtd const toSlice()->const [..] u8 => .bytes.toSlice()
+    mtd const toSlice()->[..] const u8 => .bytes.toSlice()
 }
 
 // Password and ordered key-file paths that together open a vault.
@@ -52,7 +52,7 @@ private func updateAccessWord(hash: *Core.Hash.Blake2b, value: u64)
     hash.update(bytes)
 }
 
-private func requireAccessRunning(progress: *VolumeProgress?) fail
+private func requireAccessRunning(progress: maybe *VolumeProgress) fail
 {
     if progress and progress.isCanceled()
     {
@@ -61,7 +61,7 @@ private func requireAccessRunning(progress: *VolumeProgress?) fail
 }
 
 // Binds one file length and its ordered chunk digests to the access digest.
-private func hashKeyFile(hash: *Core.Hash.Blake2b, path: string, progress: *VolumeProgress?) fail
+private func hashKeyFile(hash: *Core.Hash.Blake2b, path: string, progress: maybe *VolumeProgress) fail
 {
     try requireAccessRunning(progress)
     var stream = try File.openRead(path)
@@ -87,7 +87,7 @@ private func hashKeyFile(hash: *Core.Hash.Blake2b, path: string, progress: *Volu
 
         let data  = buffer[until length]
         let count = (length + KeyFileChunkSize - 1) / KeyFileChunkSize
-        try parallel for |data, &digests, progress| chunk in count
+        try parallel for |data, ref digests, progress| chunk in count
         {
             try requireAccessRunning(progress)
             let first = chunk * KeyFileChunkSize
@@ -105,13 +105,13 @@ private func hashKeyFile(hash: *Core.Hash.Blake2b, path: string, progress: *Volu
 impl VaultAccess
 {
     // Replaces this input with one snapshot of the controls the operation consumes.
-    mtd setInputs(password: const [..] u8, keyFiles: const [..] String)
+    mtd setInputs(password: [..] const u8, keyFiles: [..] const String)
     {
         .clear()
         .password.add(password)
-        for &path in keyFiles
+        for ref path in keyFiles
         {
-            .keyFiles.add(path[])
+            .keyFiles.add(deref path)
         }
     }
 
@@ -135,7 +135,7 @@ impl VaultAccess
     // of every file. Paths stay out of the digest, so moving an unchanged key file does not change what
     // opens the vault. Reports bytes processed for each key file and stops at a chunk boundary
     // when canceled. Fails when a key file cannot be read in full.
-    mtd const derive(progress: *VolumeProgress? = null)->VaultCredential fail
+    mtd const derive(progress: maybe *VolumeProgress = null)->VaultCredential fail
     {
         try requireAccessRunning(progress)
 
@@ -149,13 +149,13 @@ impl VaultAccess
         const Context = "swag vault access key files v2"
         var hash = try Core.Hash.Blake2b.create(KeyFileDigestSize)
         hash.update(Context)
-        updateAccessWord(&hash, .password.count)
+        updateAccessWord(ref hash, .password.count)
         hash.update(.password.toSlice())
-        updateAccessWord(&hash, .keyFiles.count)
+        updateAccessWord(ref hash, .keyFiles.count)
 
-        for &path in .keyFiles
+        for ref path in .keyFiles
         {
-            try hashKeyFile(&hash, path.toString(), progress)
+            try hashKeyFile(ref hash, path.toString(), progress)
         }
 
         try requireAccessRunning(progress)

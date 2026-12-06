@@ -72,14 +72,14 @@ struct HostServices
 {
     public
     {
-        reportFailure:            ReportFailure?                // Reports a decoder failure discovered after creation.
-        reportDetails:            ReportDetails?                // Replaces the host-owned format summary.
-        reportInformationChanged: ReportInformationChanged?     // Describes an open information sheet again.
-        reportChromeChanged:      ReportChromeChanged?          // Requests another contributed-group layout pass.
-        reportLoadingChanged:     ReportLoadingChanged?         // Notifies the host of changed loading state.
-        navigateFile:             NavigateFile?                 // Requests a neighboring file by signed direction.
-        reportFinished:           ReportFinished?               // Reports the end of a file that has one, and learns what follows.
-        reportShown:              ReportShown?                  // Reports content with no end of its own, for a slideshow to time.
+        reportFailure:            maybe ReportFailure                // Reports a decoder failure discovered after creation.
+        reportDetails:            maybe ReportDetails                // Replaces the host-owned format summary.
+        reportInformationChanged: maybe ReportInformationChanged     // Describes an open information sheet again.
+        reportChromeChanged:      maybe ReportChromeChanged          // Requests another contributed-group layout pass.
+        reportLoadingChanged:     maybe ReportLoadingChanged         // Notifies the host of changed loading state.
+        navigateFile:             maybe NavigateFile                 // Requests a neighboring file by signed direction.
+        reportFinished:           maybe ReportFinished               // Reports the end of a file that has one, and learns what follows.
+        reportShown:              maybe ReportShown                  // Reports content with no end of its own, for a slideshow to time.
         playback:                 PlaybackApi                   // Reads and changes the shared playback policy from viewer-owned controls.
     }
 }
@@ -223,7 +223,7 @@ interface Host
     // `parent` takes ownership of the child window. The returned interface borrows that child and
     // remains valid until `parent` is destroyed. An optional `readings` group, owned by the same
     // viewer session, places the child's controls on the outer reading line without a second footer.
-    mtd createEmbedded(parent: *Wnd, readings: *Wnd? = null)->Embedded
+    mtd createEmbedded(parent: *Wnd, readings: maybe *Wnd = null)->Embedded
 
     // Creates and registers the plugin's compact action-bar group.
     mtd createActionGroup(width: f32)->*Wnd

@@ -32,12 +32,12 @@ impl StringRefIndexBox
 {
     mtd opIndexPtr(index: s32)->*string
     {
-        return &.rows[index]
+        return ref .rows[index]
     }
 
-    mtd const opIndexPtr(index: s32)->const *string
+    mtd const opIndexPtr(index: s32)->*const string
     {
-        return &.rows[index]
+        return ref .rows[index]
     }
 }
 
@@ -612,7 +612,7 @@ func forStrictU8RefValue(value: ForStrictU8)->ForStrictU8
 
 #test
 {
-    var str: string?
+    var str: maybe string
     var count0 = 0
     for str.count { count0 += 1 }
     var v: u32

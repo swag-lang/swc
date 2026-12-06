@@ -11,10 +11,10 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "odt"
         .staticName   = "OpenDocument Text"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Odt)
-        .create       = &createViewer
+        .create       = ref createViewer
         .smokeFixture = "viewer.odt"
         .addSelectors(".odt")
     }
@@ -26,7 +26,7 @@ alias Panel = RichDocumentPage!{Document}
 
 func createViewer(host: Viewer.Host)
 {
-    let view = Panel.create(host, "scope.odt", &texts().ui_Preparing, func(doc)->HtmlStyle
+    let view = Panel.create(host, "scope.odt", ref texts().ui_Preparing, func(doc)->HtmlStyle
     {
         var style = HtmlStyle.theme()
         style.maxContentWidth = doc.readingWidth
@@ -36,7 +36,7 @@ func createViewer(host: Viewer.Host)
     host.setInformation(func|view|(sheet)
     {
         var data: MediaInfoData
-        view.document.properties.describe(&data)
+        view.document.properties.describe(ref data)
         data.describe(sheet)
     })
 }

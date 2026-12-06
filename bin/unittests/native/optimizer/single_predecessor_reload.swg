@@ -5,7 +5,7 @@
 // way must still force the read again.
 
 #[Swag.Optimize(true), Swag.NoInline]
-func maxAbsIndex(a: const [*] s32, n: u64)->u64
+func maxAbsIndex(a: [*] const s32, n: u64)->u64
 {
     var best    = 0_u64
     var bestVal = 0_s32
@@ -72,24 +72,24 @@ func armStore(p: [*] s32, c: bool)->s32
 #test
 {
     var values: [6] s32 = [3, -9, 4, 8, -2, 9]
-    Swag.require(maxAbsIndex(&values[0], 6) == 1)
-    Swag.require(maxAbsIndex(&values[0], 1) == 0)
-    Swag.require(maxAbsIndex(&values[0], 0) == 0)
+    Swag.require(maxAbsIndex(ref values[0], 6) == 1)
+    Swag.require(maxAbsIndex(ref values[0], 1) == 0)
+    Swag.require(maxAbsIndex(ref values[0], 0) == 0)
 
     var cell: [1] s32 = [5]
-    Swag.require(bumpThenRead(&cell[0]) == 6)
+    Swag.require(bumpThenRead(ref cell[0]) == 6)
     cell[0] = -5
-    Swag.require(bumpThenRead(&cell[0]) == 4)
+    Swag.require(bumpThenRead(ref cell[0]) == 4)
 
     cell[0] = 5
-    Swag.require(readAcrossCall(&cell[0], true) == 101)
+    Swag.require(readAcrossCall(ref cell[0], true) == 101)
     cell[0] = 5
-    Swag.require(readAcrossCall(&cell[0], false) == 100)
+    Swag.require(readAcrossCall(ref cell[0], false) == 100)
     cell[0] = -5
-    Swag.require(readAcrossCall(&cell[0], true) == -5)
+    Swag.require(readAcrossCall(ref cell[0], true) == -5)
 
     cell[0] = 7
-    Swag.require(armStore(&cell[0], true) == 21)
+    Swag.require(armStore(ref cell[0], true) == 21)
     cell[0] = 7
-    Swag.require(armStore(&cell[0], false) == 0)
+    Swag.require(armStore(ref cell[0], false) == 0)
 }

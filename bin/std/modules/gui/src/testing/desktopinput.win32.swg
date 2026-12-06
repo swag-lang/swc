@@ -19,7 +19,7 @@ private struct DesktopInputPacket
 }
 
 #[Foreign("user32", callconv: Swag.CallConv.C)]
-private func SendInput(count: u32, packets: const *DesktopInputPacket, size: s32)->u32
+private func SendInput(count: u32, packets: *const DesktopInputPacket, size: s32)->u32
 
 #[Foreign("user32", callconv: Swag.CallConv.C)]
 private func AttachThreadInput(attachThread, otherThread: u32, attach: BOOL)->BOOL
@@ -29,7 +29,7 @@ private func AttachThreadInput(attachThread, otherThread: u32, attach: BOOL)->BO
 func isTrayIconInOverflow(surface: *Surface)->bool
 {
     var bounds: RECT
-    if not surface.trayIconScreenRect(&bounds)
+    if not surface.trayIconScreenRect(ref bounds)
     {
         return false
     }
@@ -37,8 +37,8 @@ func isTrayIconInOverflow(surface: *Surface)->bool
     let point  = POINT{(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2}
     let window = GetAncestor(WindowFromPoint(point), GA_ROOT)
     var className: [128] CHAR
-    let length = GetClassNameA(window, &className[0], cast(s32, className.count))
-    let name   = String.from(Swag.makeString(&className[0], length))
+    let length = GetClassNameA(window, ref className[0], cast(s32, className.count))
+    let name   = String.from(Swag.makeString(ref className[0], length))
     return name == "TopLevelWindowForOverflowXamlIsland" or name == "NotifyIconOverflowWindow"
 }
 
@@ -49,7 +49,7 @@ func clickTrayIcon(app: *Application, surface: *Surface, button: Input.MouseButt
 {
     Swag.require(count > 0 and (button == .Left or button == .Right))
     var bounds: RECT
-    Swag.require(surface.trayIconScreenRect(&bounds), "the notification icon is not visible")
+    Swag.require(surface.trayIconScreenRect(ref bounds), "the notification icon is not visible")
     let saved = Input.mousePosition()
     defer Input.setMousePosition(cast(s32, saved.x), cast(s32, saved.y))
 
@@ -61,18 +61,18 @@ func clickTrayIcon(app: *Application, surface: *Surface, button: Input.MouseButt
     for count
     {
         var press = DesktopInputPacket{kind: 0, flags: down}
-        Swag.require(SendInput(1, &press, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(SendInput(1, ref press, #sizeof(DesktopInputPacket)) == 1,
                      "Windows could not press the notification icon")
         var held = true
         defer if held
         {
             var release = DesktopInputPacket{kind: 0, flags: up}
-            discard SendInput(1, &release, #sizeof(DesktopInputPacket))
+            discard SendInput(1, ref release, #sizeof(DesktopInputPacket))
         }
 
         app.runFrame()
         var release = DesktopInputPacket{kind: 0, flags: up}
-        Swag.require(SendInput(1, &release, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(SendInput(1, ref release, #sizeof(DesktopInputPacket)) == 1,
                      "Windows could not release the notification icon")
         held = false
         app.runFrame()
@@ -120,7 +120,7 @@ impl DesktopInput
         if .mousePressed
         {
             var mouseUp = DesktopInputPacket{kind: 0, flags: 0x0004}
-            discard SendInput(1, &mouseUp, #sizeof(DesktopInputPacket))
+            discard SendInput(1, ref mouseUp, #sizeof(DesktopInputPacket))
         }
 
         discard SetForegroundWindow(.priorForeground)
@@ -130,7 +130,7 @@ impl DesktopInput
     {
         let foreground       = GetForegroundWindow()
         var processId: DWORD
-        let foregroundThread = GetWindowThreadProcessId(foreground, &processId)
+        let foregroundThread = GetWindowThreadProcessId(foreground, ref processId)
         let currentThread    = GetCurrentThreadId()
         if foregroundThread != currentThread
         {
@@ -168,7 +168,7 @@ impl DesktopInput
     internal mtd sendNativeButton(pressed: bool)
     {
         var packet = DesktopInputPacket{kind: 0, flags: pressed ? 0x0002 : 0x0004}
-        Swag.require(SendInput(1, &packet, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(SendInput(1, ref packet, #sizeof(DesktopInputPacket)) == 1,
                      "Windows could not send the mouse button")
         .mousePressed = pressed
     }
@@ -204,13 +204,13 @@ impl DesktopInput
     private mtd sendRawKey(code: u32, pressed: bool)
     {
         var packet = DesktopInputPacket{kind: 1, x: cast(s32, code), y: pressed ? 0 : 0x0002}
-        Swag.require(SendInput(1, &packet, #sizeof(DesktopInputPacket)) == 1,
+        Swag.require(SendInput(1, ref packet, #sizeof(DesktopInputPacket)) == 1,
                      "Windows could not send the keyboard key")
     }
 
     private mtd releaseRawKey(code: u32)
     {
         var packet = DesktopInputPacket{kind: 1, x: cast(s32, code), y: 0x0002}
-        discard SendInput(1, &packet, #sizeof(DesktopInputPacket))
+        discard SendInput(1, ref packet, #sizeof(DesktopInputPacket))
     }
 }

@@ -11,14 +11,14 @@ func electricAllocator(allocator: *Allocator)->IAllocator
 {
     allocator.setup()
     allocator.configure(true, false, false, false, false)
-    return Swag.makeInterface(allocator, #typeof(allocator[]), IAllocator)
+    return Swag.makeInterface(allocator, #typeof(deref allocator), IAllocator)
 }
 
 func quarantineAllocator(allocator: *Allocator)->IAllocator
 {
     allocator.setup()
     allocator.configure(false, false, false, true, true)
-    return Swag.makeInterface(allocator, #typeof(allocator[]), IAllocator)
+    return Swag.makeInterface(allocator, #typeof(deref allocator), IAllocator)
 }
 
 func allocOne(itf: IAllocator, size: u64, alignment: u32 = 0)->u64
@@ -26,25 +26,25 @@ func allocOne(itf: IAllocator, size: u64, alignment: u32 = 0)->u64
     var request: AllocatorRequest
     request.size      = size
     request.alignment = alignment
-    itf.alloc(&request)
+    itf.alloc(ref request)
     Swag.assert(request.address != null)
     return cast(u64, request.address)
 }
 
 // Accesses through an integer address, which the static analysis does not follow: the stale and
 // out-of-bounds accesses below are the point of these tests.
-func readAt(address: u64)->u8 => cast(const *u8, address)[]
+func readAt(address: u64)->u8 => deref cast(*const u8, address)
 
 func writeAt(address: u64, value: u8)
 {
-    cast(*u8, address)[] = value
+    deref cast(*u8, address) = value
 }
 
 func freeAt(itf: IAllocator, address: u64)
 {
     var request: AllocatorRequest
     request.address = cast(*void, address)
-    itf.free(&request)
+    itf.free(ref request)
 }
 
 // A panic caught inside an allocator operation abandons the frame holding the diagnostic lock.
@@ -64,7 +64,7 @@ func recoverLock(allocator: *Allocator)
     }
 
     var allocator: Allocator
-    let itf = electricAllocator(&allocator)
+    let itf = electricAllocator(ref allocator)
     defer allocator.releaseAll()
 
     for size in [1_u64, 64, 129, 4096, 5000, 100_000]
@@ -79,7 +79,7 @@ func recoverLock(allocator: *Allocator)
         var seen: u8
         for offset in [0_u64, size / 2, size - 1]
         {
-            let read  = Swag.catchPanic(func|address, offset, &seen|() { seen = readAt(address + offset) })
+            let read  = Swag.catchPanic(func|address, offset, ref seen|() { seen = readAt(address + offset) })
             let write = Swag.catchPanic(func|address, offset|() { writeAt(address + offset, 1) })
             Swag.require(read.raised and read.message() == "memory access violation")
             Swag.require(write.raised and write.message() == "memory access violation")
@@ -94,14 +94,14 @@ func recoverLock(allocator: *Allocator)
 #test
 {
     var allocator: Allocator
-    let itf = electricAllocator(&allocator)
+    let itf = electricAllocator(ref allocator)
     defer allocator.releaseAll()
 
     let address = allocOne(itf, 48)
     freeAt(itf, address)
     let caught = Swag.catchPanic(func|itf, address|() { freeAt(itf, address) })
     Swag.require(caught.raised and caught.message() == "memory block is freed twice")
-    recoverLock(&allocator)
+    recoverLock(ref allocator)
 }
 
 // A write past the end of an electric block lands in the alignment slack before the guard page and
@@ -109,7 +109,7 @@ func recoverLock(allocator: *Allocator)
 #test
 {
     var allocator: Allocator
-    let itf = electricAllocator(&allocator)
+    let itf = electricAllocator(ref allocator)
     defer allocator.releaseAll()
 
     for alignment in [16_u32, 64, 4096]
@@ -124,7 +124,7 @@ func recoverLock(allocator: *Allocator)
         writeAt(address + 129, 1)
         let caught = Swag.catchPanic(func|itf, address|() { freeAt(itf, address) })
         Swag.require(caught.raised and caught.message() == "memory block was written past its end")
-        recoverLock(&allocator)
+        recoverLock(ref allocator)
     }
 
     if Swag.jit()
@@ -149,12 +149,12 @@ func recoverLock(allocator: *Allocator)
     }
 
     var allocator: Allocator
-    let itf = electricAllocator(&allocator)
+    let itf = electricAllocator(ref allocator)
     defer allocator.releaseAll()
 
     var request: AllocatorRequest
     request.size = 100
-    itf.alloc(&request)
+    itf.alloc(ref request)
     let old = cast(u64, request.address)
     for i in 100
     {
@@ -163,7 +163,7 @@ func recoverLock(allocator: *Allocator)
 
     request.oldSize = 100
     request.size    = 3000
-    itf.realloc(&request)
+    itf.realloc(ref request)
     let moved = cast(u64, request.address)
     Swag.require(moved != 0 and moved != old)
     for i in 100
@@ -172,9 +172,9 @@ func recoverLock(allocator: *Allocator)
     }
 
     var seen: u8
-    let caught = Swag.catchPanic(func|old, &seen|() { seen = readAt(old) })
+    let caught = Swag.catchPanic(func|old, ref seen|() { seen = readAt(old) })
     Swag.require(caught.raised and caught.message() == "memory access violation")
-    itf.free(&request)
+    itf.free(ref request)
 }
 
 // With memory filling on, a write into a quarantined payload is reported when the allocator next
@@ -182,7 +182,7 @@ func recoverLock(allocator: *Allocator)
 #test
 {
     var allocator: Allocator
-    let itf = quarantineAllocator(&allocator)
+    let itf = quarantineAllocator(ref allocator)
     defer allocator.releaseAll()
 
     let address = allocOne(itf, 200)
@@ -191,11 +191,11 @@ func recoverLock(allocator: *Allocator)
     allocator.checkAllMemory()
 
     writeAt(address + 100, 0x11)
-    let checked = Swag.catchPanic(func|&allocator|() { allocator.checkAllMemory() })
+    let checked = Swag.catchPanic(func|ref allocator|() { allocator.checkAllMemory() })
     Swag.require(checked.raised and checked.message() == "memory block was written after being freed")
 
     allocator.maxQuarantineBytes = 1
     let evicted = Swag.catchPanic(func|itf|() { freeAt(itf, allocOne(itf, 200)) })
     Swag.require(evicted.raised and evicted.message() == "memory block was written after being freed")
-    recoverLock(&allocator)
+    recoverLock(ref allocator)
 }

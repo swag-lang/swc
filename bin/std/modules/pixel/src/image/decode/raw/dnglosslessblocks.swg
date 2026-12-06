@@ -14,7 +14,7 @@ internal struct DngSensorBlocks
     tileRowBytes: u64
 }
 
-internal func readDngSensorBlocks(reader: const *Reader, offsets, lengths: DngSensorField, rows: u32, minimumBytes: u64 = 1)->DngSensorBlocks fail
+internal func readDngSensorBlocks(reader: *const Reader, offsets, lengths: DngSensorField, rows: u32, minimumBytes: u64 = 1)->DngSensorBlocks fail
 {
     var result: #returntype
     result.rows = rows
@@ -36,7 +36,7 @@ internal func readDngSensorBlocks(reader: const *Reader, offsets, lengths: DngSe
     return #move result
 }
 
-internal func readDngSensorTiles(reader: const *Reader, sensor: const *DngSensorIfd, offsets, lengths: DngSensorField, rawWidth, rawHeight, compression, bits: u32)->DngSensorBlocks fail
+internal func readDngSensorTiles(reader: *const Reader, sensor: *const DngSensorIfd, offsets, lengths: DngSensorField, rawWidth, rawHeight, compression, bits: u32)->DngSensorBlocks fail
 {
     const MaxTiles = 16_384_u32
     let width  = try sensor.integer(322)
@@ -79,9 +79,9 @@ internal func readDngSensorTiles(reader: const *Reader, sensor: const *DngSensor
     return #move result
 }
 
-private func decodeDngLosslessTileRange(destination: [..] u16, bytes: const [..] u8, layout: const *DngSensorPreview, first, last: u32) fail
+private func decodeDngLosslessTileRange(destination: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview, first, last: u32) fail
 {
-    let tiles       = &layout.blocks
+    let tiles       = ref layout.blocks
     let width       = tiles.tileWidth
     let height      = tiles.rows
     let tileSamples = cast(u64, width) * height
@@ -122,9 +122,9 @@ private func decodeDngLosslessTileRange(destination: [..] u16, bytes: const [..]
     }
 }
 
-private func decodeDngLosslessBlockRange(destination: [..] u16, bytes: const [..] u8, layout: const *DngSensorPreview, first, last: u32) fail
+private func decodeDngLosslessBlockRange(destination: [..] u16, bytes: [..] const u8, layout: *const DngSensorPreview, first, last: u32) fail
 {
-    let strips = &layout.blocks
+    let strips = ref layout.blocks
     if strips.tileWidth
     {
         try decodeDngLosslessTileRange(destination, bytes, layout, first, last)
@@ -141,9 +141,9 @@ private func decodeDngLosslessBlockRange(destination: [..] u16, bytes: const [..
     }
 }
 
-internal func decodeDngLosslessBlocks(bytes: const [..] u8, layout: const *DngSensorPreview, sampleCount: u64)->Array!{u16} fail
+internal func decodeDngLosslessBlocks(bytes: [..] const u8, layout: *const DngSensorPreview, sampleCount: u64)->Array!{u16} fail
 {
-    let blocks = &layout.blocks
+    let blocks = ref layout.blocks
     let count  = cast(u32, blocks.ranges.count)
     if count == 1 and blocks.tileWidth == layout.rawWidth and blocks.rows == layout.rawHeight
     {

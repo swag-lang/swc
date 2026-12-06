@@ -58,7 +58,7 @@ using Swag, Core, Core.Errors
     const LargeOffset = 0x1_0000_1000_u64
     let freeSize = LargeOffset - secondFragment
     var freeHeader: ConcatBuffer
-    var freeSink = ByteSink.createMemory(&freeHeader)
+    var freeSink = ByteSink.createMemory(ref freeHeader)
     expect freeSink.writeBigEndian(1_u32)
     expect freeSink.writeText("free")
     expect freeSink.writeBigEndian(freeSize)
@@ -93,25 +93,25 @@ using Swag, Core, Core.Errors
     let point = expect index.point(1)
     Swag.require(point.moofOffset == LargeOffset and point.decodeTime == 512)
     var later: Mp4.FragmentedSeekPoint
-    Swag.require(expect index.tryFindAtOrAfter(1, &later))
+    Swag.require(expect index.tryFindAtOrAfter(1, ref later))
     Swag.require(later.moofOffset == LargeOffset)
     var cursor = expect Mp4.FragmentedPacketCursor.open(sparsePath)
-    Swag.require(expect cursor.trySeekVideoAtOrBefore(&index, 512))
+    Swag.require(expect cursor.trySeekVideoAtOrBefore(ref index, 512))
     var found: Mp4.FragmentedCursorPacket
-    Swag.require(expect cursor.nextPacket(&found))
+    Swag.require(expect cursor.nextPacket(ref found))
     Swag.require(found.isVideo and found.info.isKeyFrame and found.info.decodeTime == 512)
     Swag.require(found.fragmentOffset == LargeOffset and found.sampleNumber == 1)
     var payload: Array!{u8}
-    expect cursor.readPayload(found, &payload)
+    expect cursor.readPayload(found, ref payload)
     Swag.require(payload.count == picture.count)
     Swag.require(Memory.compare(payload.storage(), picture.storage(), picture.count) == 0)
-    Swag.require(not expect cursor.nextPacket(&found))
+    Swag.require(not expect cursor.nextPacket(ref found))
 
     var sequential = expect Mp4.FragmentedPacketCursor.open(sparsePath)
-    Swag.require(expect sequential.nextPacket(&found))
-    Swag.require(expect sequential.nextPacket(&found))
+    Swag.require(expect sequential.nextPacket(ref found))
+    Swag.require(expect sequential.nextPacket(ref found))
     Swag.require(found.info.sourceOffset > Swag.U32.Max)
-    Swag.require(not expect sequential.nextPacket(&found))
+    Swag.require(not expect sequential.nextPacket(ref found))
     index.close()
     cursor.close()
     sequential.close()

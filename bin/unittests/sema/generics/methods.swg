@@ -1,31 +1,31 @@
 #global private
 
-struct(T, Count: s32) Sample
+struct Sample!{T, Count: s32}
 {
     values: [Count] T
 }
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
 }
 
-struct(A, B, C) Triple
+struct Triple!{A, B, C}
 {
     first:  A
     second: B
     third:  C
 }
 
-struct(A, B, Left: s32, Right: s32) IndexedPair
+struct IndexedPair!{A, B, Left: s32, Right: s32}
 {
     first:  A
     second: B
     total:  s32
 }
 
-struct(A, B, C, Left: s32, Right: s32) IndexedTriple
+struct IndexedTriple!{A, B, C, Left: s32, Right: s32}
 {
     first:  A
     second: B
@@ -33,29 +33,29 @@ struct(A, B, C, Left: s32, Right: s32) IndexedTriple
     total:  s32
 }
 
-struct(T) LocalWrap
+struct LocalWrap!{T}
 {
     value: T
 }
 
 impl Sample
 {
-    func(var U) pairWith(const me, other: U)->Pair!{T, U}
+    func pairWith!{U}(const me, other: U)->Pair!{T, U}
     {
         return {first: me.values[0], second: other}
     }
 
-    func(var U, var V) makeTriple(const me, other: U, tail: V)->Triple!{T, U, V}
+    func makeTriple!{U, V}(const me, other: U, tail: V)->Triple!{T, U, V}
     {
         return {first: me.values[0], second: other, third: tail}
     }
 
-    func(const Left: s32, const Right: s32) pickPair(const me)->IndexedPair!{T, T, Left, Right}
+    func pickPair!{Left: s32, Right: s32}(const me)->IndexedPair!{T, T, Left, Right}
     {
         return {first: me.values[Left], second: me.values[Right], total: Left + Right}
     }
 
-    func(var U, var V, const Left: s32, const Right: s32) makeIndexedTriple(const me, other: U, tail: V)->IndexedTriple!{T, U, V, Left, Right}
+    func makeIndexedTriple!{U, V, Left: s32, Right: s32}(const me, other: U, tail: V)->IndexedTriple!{T, U, V, Left, Right}
     {
         return {first: me.values[Left], second: other, third: tail, total: Left + Right}
     }
@@ -65,7 +65,7 @@ impl LocalWrap
 {
     mtd const cloneThroughHelper()->LocalWrap
     {
-        func(var U) make(value: U)->LocalWrap
+        func make!{U}(value: U)->LocalWrap
         {
             return {value: cast(T, value)}
         }

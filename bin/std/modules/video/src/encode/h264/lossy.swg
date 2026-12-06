@@ -106,7 +106,7 @@ impl LossyCoder
         .mbHeight = mbHeight
         .baseQp   = qp
         .setPictureQp(qp)
-        for &frame in .frames
+        for ref frame in .frames
         {
             frame.prepare(cast(s32, mbWidth), cast(s32, mbHeight), 1)
         }
@@ -115,7 +115,7 @@ impl LossyCoder
         let chromaSize = lumaSize / 4
         .sourceY.resize(lumaSize)
         .priorY.resize(lumaSize)
-        for plane in [&.sourceU, &.sourceV, &.priorU, &.priorV]
+        for plane in [ref .sourceU, ref .sourceV, ref .priorU, ref .priorV]
         {
             plane.resize(chromaSize)
         }
@@ -138,14 +138,14 @@ impl LossyCoder
         .lambda = Math.max(1, cast(s32, Math.round(Math.pow(2.0, (cast(f64, qp) - 12) / 6))))
     }
 
-    mtd current()->*Frame   => &.frames[.currentIndex]
-    mtd reference()->*Frame => &.frames[1 - .currentIndex]
+    mtd current()->*Frame   => ref .frames[.currentIndex]
+    mtd reference()->*Frame => ref .frames[1 - .currentIndex]
 
     mtd const lumaStride()->u64   => cast(u64, .mbWidth) * 16
     mtd const chromaStride()->u64 => cast(u64, .mbWidth) * 8
 
     // Copies the NV12 picture into padded planes, repeating its last column and row.
-    mtd loadSource(frame: const *Nv12Frame)
+    mtd loadSource(frame: *const Nv12Frame)
     {
         let width   = cast(u64, .width)
         let height  = cast(u64, .height)
@@ -200,22 +200,22 @@ impl LossyCoder
     }
 
     // Codes one picture into `packet`, one NAL per slice, and makes it the next reference.
-    mtd encodeFrame(frame: const *Nv12Frame, key: bool, frameNumber, sliceCount: u32, packet: *Array!{u8})
+    mtd encodeFrame(frame: *const Nv12Frame, key: bool, frameNumber, sliceCount: u32, packet: *Array!{u8})
     {
         .loadSource(frame)
 
         // Everything until the next key picture is predicted from this one, and what does not
         // move keeps its precision for nothing: a key picture is worth a finer quantizer.
         .setPictureQp(key ? cast(u32, Math.max(cast(s32, .baseQp) - LossyKeyQpGain, 1)) : .baseQp)
-        for &mb in .mbs
+        for ref mb in .mbs
         {
             mb.mvX   = 0
             mb.mvY   = 0
             mb.inter = false
             mb.coded = false
-            for &mode in mb.modes
+            for ref mode in mb.modes
             {
-                mode[] = cast(u8, IntraDc)
+                deref mode = cast(u8, IntraDc)
             }
         }
 
@@ -228,33 +228,33 @@ impl LossyCoder
         let slots = slices.storage()
         if sliceCount == 1
         {
-            coder.encodeSlice(key, frameNumber, 0, sliceCount, &slots[0].bytes)
+            coder.encodeSlice(key, frameNumber, 0, sliceCount, ref slots[0].bytes)
         }
         else
         {
             parallel for |coder, key, frameNumber, sliceCount, slots| sliceIndex in cast(u64, sliceCount)
             {
-                coder.encodeSlice(key, frameNumber, cast(u32, sliceIndex), sliceCount, &slots[sliceIndex].bytes)
+                coder.encodeSlice(key, frameNumber, cast(u32, sliceIndex), sliceCount, ref slots[sliceIndex].bytes)
             }
         }
 
-        for &slice in slices
+        for ref slice in slices
         {
             packet.add(slice.bytes.toSlice())
         }
 
         // The picture just rebuilt is what the next one predicts from, edges included.
         .current().extendEdges()
-        for &mb, index in .mbs
+        for ref mb, index in .mbs
         {
             .priorMotion[index * 2]     = mb.mvX
             .priorMotion[index * 2 + 1] = mb.mvY
         }
 
         .currentIndex = 1 - .currentIndex
-        Core.swap(&.sourceY, &.priorY)
-        Core.swap(&.sourceU, &.priorU)
-        Core.swap(&.sourceV, &.priorV)
+        Core.swap(ref .sourceY, ref .priorY)
+        Core.swap(ref .sourceU, ref .priorU)
+        Core.swap(ref .sourceV, ref .priorV)
         .hasPrior = true
     }
 
@@ -295,7 +295,7 @@ impl LossyCoder
             var motionWorkspace: LossyMotionWorkspace
             for region in (.lumaStride() + LossyRegionWidth - 1) / LossyRegionWidth
             {
-                regions.add(.regionMotion(firstRow, lastRow, region, &motionWorkspace))
+                regions.add(.regionMotion(firstRow, lastRow, region, ref motionWorkspace))
             }
         }
 
@@ -306,11 +306,11 @@ impl LossyCoder
             {
                 if key
                 {
-                    .encodeIntraMb(&bits, mbX, mbY, firstRow, false)
+                    .encodeIntraMb(ref bits, mbX, mbY, firstRow, false)
                 }
                 else
                 {
-                    .encodeInterMb(&bits, mbX, mbY, firstRow, regions[cast(u64, mbX) * 16 / LossyRegionWidth], &skipRun)
+                    .encodeInterMb(ref bits, mbX, mbY, firstRow, regions[cast(u64, mbX) * 16 / LossyRegionWidth], ref skipRun)
                 }
             }
         }
@@ -344,7 +344,7 @@ impl LossyCoder
 // ---------------------------------------------------------------------------------------------
 
 // Forward 4x4 core transform of `source` minus `prediction`, as raster coefficients.
-func lossyForward4x4(source: const [*] u8, sourceStride: u64, prediction: const [*] u8, predictionStride: u64, coefficients: [*] s32)
+func lossyForward4x4(source: [*] const u8, sourceStride: u64, prediction: [*] const u8, predictionStride: u64, coefficients: [*] s32)
 {
     var horizontal: [16] s32
     for row in 4_u64
@@ -384,7 +384,7 @@ func lossyForward4x4(source: const [*] u8, sourceStride: u64, prediction: const 
 
 // Four-point Hadamard in wide lanes: 8-bit residuals may put 65280 in the first
 // forward DC coefficient, which the decoder's signed-16-bit inverse helper would clamp.
-func forwardIntraDc4x4(input: const [*] s32, output: [*] s32)
+func forwardIntraDc4x4(input: [*] const s32, output: [*] s32)
 {
     var rows: [16] s32
     for row in 4_u64
@@ -424,7 +424,7 @@ func forwardIntraDc4x4(input: const [*] s32, output: [*] s32)
 // Quantizes raster `coefficients` into zigzag `levels` and writes dequantized coefficients into
 // `scaled` in the inverse transform's column-major order. AC-only blocks leave the DC at zero.
 // `rounding` is the dead zone as a fraction of one step, out of 65536. Returns the level count.
-func lossyQuantize4x4(coefficients: const [*] s32, acOnly: bool, qp: u32, rounding: s64, levels, scaled: [*] s16)->u32
+func lossyQuantize4x4(coefficients: [*] const s32, acOnly: bool, qp: u32, rounding: s64, levels, scaled: [*] s16)->u32
 {
     let qmod        = cast(u64, qp % 6)
     let qdiv        = qp / 6
@@ -476,7 +476,7 @@ func lossyQuantize4x4(coefficients: const [*] s32, acOnly: bool, qp: u32, roundi
                                 cast #bit(Simd.U32x4, q1 * oddScale),
                                 cast #bit(Simd.U32x4, q2 * evenScale),
                                 cast #bit(Simd.U32x4, q3 * oddScale)]
-    Simd.transpose4x4(&rows)
+    Simd.transpose4x4(ref rows)
     Simd.store(scaled, Simd.packSigned(cast #bit(Simd.S32x4, rows[0]), cast #bit(Simd.S32x4, rows[1])))
     Simd.store(scaled + 8, Simd.packSigned(cast #bit(Simd.S32x4, rows[2]), cast #bit(Simd.S32x4, rows[3])))
     let zero = Simd.splat(0_s16)
@@ -502,7 +502,7 @@ func lossyZeroBound(qp: u32, rounding: s64)->u32
 
 // Sum of the differences of a 4x4 block, which is its first coefficient, and of their absolute values.
 #[Swag.Inline]
-func lossySums4(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64, sum: *s32)->u32
+func lossySums4(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, sum: *s32)->u32
 {
     var total    = 0_s32
     var absolute = 0_u32
@@ -518,7 +518,7 @@ func lossySums4(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64, su
         }
     }
 
-    sum[] = total
+    deref sum = total
     return absolute
 }
 
@@ -527,7 +527,7 @@ const LossyIntraRounding = 21_845_s64
 const LossyInterRounding = 10_923_s64
 
 // Returns what eliminating a block of levels would lose, nine or more when it must stay.
-func lossyBlockScore(levels: const [*] s16, first: u64)->u32
+func lossyBlockScore(levels: [*] const s16, first: u64)->u32
 {
     var score = 0_u32
     var run   = 0_u32
@@ -567,7 +567,7 @@ func lossyOptimizeChromaDc(levels: [*] s16, scale: s64)
         return
     }
 
-    func samples(levels: const [*] s16, scale: s64)->[4] s32
+    func samples(levels: [*] const s16, scale: s64)->[4] s32
     {
         let a = cast(s32, levels[0]) + cast(s32, levels[1])
         let b = cast(s32, levels[0]) - cast(s32, levels[1])
@@ -628,7 +628,7 @@ impl LossyCoder
             // Most blocks of a well predicted picture differ too little to leave a single level:
             // their transform is not worth computing.
             var first: s32
-            if lossySums4(source + by * 4 * .lumaStride() + bx * 4, .lumaStride(), pixels + by * 4 * stride + bx * 4, stride, &first) <= quiet
+            if lossySums4(source + by * 4 * .lumaStride() + bx * 4, .lumaStride(), pixels + by * 4 * stride + bx * 4, stride, ref first) <= quiet
             {
                 residual.lumaCount[block] = 0
                 Memory.clear(residual.luma.buffer + block * 16, 16 * #sizeof(s16))
@@ -765,7 +765,7 @@ impl LossyCoder
                 let by     = block >> 1
                 let at     = plane64 * 4 + block
                 let levels = residual.chromaAc.buffer + at * 16
-                if lossySums4(source + by * 4 * .chromaStride() + bx * 4, .chromaStride(), pixels + by * 4 * stride + bx * 4, stride, &rawDc[block]) <= quiet
+                if lossySums4(source + by * 4 * .chromaStride() + bx * 4, .chromaStride(), pixels + by * 4 * stride + bx * 4, stride, ref rawDc[block]) <= quiet
                 {
                     residual.chromaCount[at] = 0
                     Memory.clear(levels, 16 * #sizeof(s16))
@@ -982,7 +982,7 @@ impl LossyCoder
 impl LossyCoder
 {
     // Returns the filter strength of the edge between two luma 4x4 blocks, section 8.7.2.1.
-    mtd const edgeStrength(p, q: const *LossyMb, pCount, qCount: u8, mbEdge: bool)->u32
+    mtd const edgeStrength(p, q: *const LossyMb, pCount, qCount: u8, mbEdge: bool)->u32
     {
         if not p.inter or not q.inter
         {
@@ -1008,7 +1008,7 @@ impl LossyCoder
     {
         let frame  = .current()
         let index  = .mbIndex(mbX, mbY)
-        let mb     = &.mbs[index]
+        let mb     = ref .mbs[index]
         let counts = .nonZero.storage() + index * 16
         let qpc    = cast(u64, ChromaQp[.qp])
         let alpha  = cast(s32, DeblockAlpha[.qp])
@@ -1025,7 +1025,7 @@ impl LossyCoder
                 continue
             }
 
-            let other       = edge == 0 ? &.mbs[index - 1] : mb
+            let other       = edge == 0 ? ref .mbs[index - 1] : mb
             let otherCounts = edge == 0 ? .nonZero.storage() + (index - 1) * 16 : counts
             var strengths: EdgeStrength
             var filtered    = false
@@ -1044,7 +1044,7 @@ impl LossyCoder
 
             if alpha and beta
             {
-                filterLumaVertical(frame.pixLuma(x + cast(s32, edge) * 4, y), frame.strideLuma, &strengths, cast(s32, .qp), alpha, beta)
+                filterLumaVertical(frame.pixLuma(x + cast(s32, edge) * 4, y), frame.strideLuma, ref strengths, cast(s32, .qp), alpha, beta)
             }
 
             if (edge == 0 or edge == 2) and cAlpha and cBeta
@@ -1058,11 +1058,11 @@ impl LossyCoder
                     let pix = frame.pixChroma(plane, x / 2 + cast(s32, edge) * 2, y / 2)
                     if weak
                     {
-                        filterChromaWeakVertical(pix, frame.strideChroma, &strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaWeakVertical(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
                     }
                     else
                     {
-                        filterChromaStrongVertical(pix, frame.strideChroma, &strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaStrongVertical(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
                     }
                 }
             }
@@ -1076,7 +1076,7 @@ impl LossyCoder
             }
 
             let above       = edge == 0 ? index - .mbWidth : index
-            let other       = edge == 0 ? &.mbs[above] : mb
+            let other       = edge == 0 ? ref .mbs[above] : mb
             let otherCounts = edge == 0 ? .nonZero.storage() + above * 16 : counts
             var strengths: EdgeStrength
             var filtered    = false
@@ -1102,11 +1102,11 @@ impl LossyCoder
                 let pix = frame.pixLuma(x, y + cast(s32, edge) * 4)
                 if weak
                 {
-                    filterLumaWeakHorizontal(pix, frame.strideLuma, &strengths, cast(s32, .qp), alpha, beta)
+                    filterLumaWeakHorizontal(pix, frame.strideLuma, ref strengths, cast(s32, .qp), alpha, beta)
                 }
                 else
                 {
-                    filterLumaStrongHorizontal(pix, frame.strideLuma, &strengths, cast(s32, .qp), alpha, beta)
+                    filterLumaStrongHorizontal(pix, frame.strideLuma, ref strengths, cast(s32, .qp), alpha, beta)
                 }
             }
 
@@ -1117,11 +1117,11 @@ impl LossyCoder
                     let pix = frame.pixChroma(plane, x / 2, y / 2 + cast(s32, edge) * 2)
                     if weak
                     {
-                        filterChromaWeakHorizontal(pix, frame.strideChroma, &strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaWeakHorizontal(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
                     }
                     else
                     {
-                        filterChromaStrongHorizontal(pix, frame.strideChroma, &strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaStrongHorizontal(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
                     }
                 }
             }
@@ -1134,7 +1134,7 @@ impl LossyCoder
 // ---------------------------------------------------------------------------------------------
 
 // Sum of absolute differences of a 16-wide block.
-func lossySad16(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64, rows: u64)->u32
+func lossySad16(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, rows: u64)->u32
 {
     var lanes: Simd.U64x2
     for row in rows
@@ -1146,7 +1146,7 @@ func lossySad16(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64, ro
 }
 
 // Exact SAD below a strict winner bound, or the bound itself when this candidate cannot win.
-func lossySad16Below(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64, rows: u64, bound: u32)->u32
+func lossySad16Below(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, rows: u64, bound: u32)->u32
 {
     // Try the first row alone so a poor match can still stop after one vector load per block.
     var sum = Simd.sumAbsoluteDifferences(Simd.load(a), Simd.load(b))
@@ -1184,7 +1184,7 @@ func lossySad16Below(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u6
 // Sum of the absolute Hadamard coefficients of the difference of two 16x16 blocks, halved. It
 // follows the bits a residual costs once transformed far closer than a plain difference does: a
 // shift of brightness lands in one coefficient per block, and noise spreads over all of them.
-func lossySatd16(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64)->u32
+func lossySatd16(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64)->u32
 {
     let ones: Simd.S16x8 = Simd.splat(1_s16)
     let alternate        = cast(Simd.S16x8, [1_s16, -1, 1, -1, 1, -1, 1, -1])
@@ -1226,13 +1226,13 @@ func lossySatd16(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64)->
 }
 
 #[Swag.Inline]
-private func loadLossy4x4(source: const [*] u8, stride: u64)->Simd.U8x16
+private func loadLossy4x4(source: [*] const u8, stride: u64)->Simd.U8x16
 {
     var rows: Simd.U32x4
-    rows[0] = cast(const [*] u32, source)[0]
-    rows[1] = cast(const [*] u32, source + stride)[0]
-    rows[2] = cast(const [*] u32, source + stride * 2)[0]
-    rows[3] = cast(const [*] u32, source + stride * 3)[0]
+    rows[0] = cast([*] const u32, source)[0]
+    rows[1] = cast([*] const u32, source + stride)[0]
+    rows[2] = cast([*] const u32, source + stride * 2)[0]
+    rows[3] = cast([*] const u32, source + stride * 3)[0]
     return cast #bit(Simd.U8x16, rows)
 }
 
@@ -1272,7 +1272,7 @@ private func lossySatd4(source, prediction: Simd.U8x16)->u32
 }
 
 // Sum of absolute differences of a block narrower than a vector.
-func lossySadSmall(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64, width, rows: u64)->u32
+func lossySadSmall(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, width, rows: u64)->u32
 {
     var sum = 0_u32
     for row in rows
@@ -1288,7 +1288,7 @@ func lossySadSmall(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64,
     return sum
 }
 
-func lossySadSmallBelow(a: const [*] u8, aStride: u64, b: const [*] u8, bStride: u64, width, rows: u64, bound: u32)->u32
+func lossySadSmallBelow(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, width, rows: u64, bound: u32)->u32
 {
     var sum = 0_u32
     for row in rows
@@ -1321,7 +1321,7 @@ impl LossyCoder
         let hasTop  = mbY > firstRow
         var best    = Swag.U32.Max
         var last    = Intra16Dc
-        bestMode[] = Intra16Dc
+        deref bestMode = Intra16Dc
         for mode in [Intra16Dc, Intra16Vertical, Intra16Horizontal, Intra16Plane]
         {
             if (mode == Intra16Vertical and not hasTop) or
@@ -1337,13 +1337,13 @@ impl LossyCoder
             if distance < best
             {
                 best       = distance
-                bestMode[] = mode
+                deref bestMode = mode
             }
         }
 
-        if last != bestMode[]
+        if last != deref bestMode
         {
-            intraPredict16x16(bestMode[], pixels, frame.strideLuma, hasLeft, hasTop)
+            intraPredict16x16(deref bestMode, pixels, frame.strideLuma, hasLeft, hasTop)
         }
 
         return best
@@ -1418,7 +1418,7 @@ impl LossyCoder
         let stride = frame.strideLuma
         let origin = frame.pixLuma(cast(s32, mbX) * 16, cast(s32, mbY) * 16)
         let source = .sourceY.storage() + cast(u64, mbY) * 16 * .lumaStride() + cast(u64, mbX) * 16
-        let mb     = &.mbs[.mbIndex(mbX, mbY)]
+        let mb     = ref .mbs[.mbIndex(mbX, mbY)]
         var cost   = 0_u32
 
         residual.cbpLuma = 0
@@ -1493,7 +1493,7 @@ impl LossyCoder
     {
         let frame  = .current()
         let pixels = frame.pixLuma(cast(s32, mbX) * 16, cast(s32, mbY) * 16)
-        let mb     = &.mbs[.mbIndex(mbX, mbY)]
+        let mb     = ref .mbs[.mbIndex(mbX, mbY)]
         var residual: LossyResidual
 
         // The whole-block prediction is measured first, unless the caller already left the best
@@ -1502,7 +1502,7 @@ impl LossyCoder
         var cost16 = knownCost
         if not known
         {
-            cost16 = .predictLuma16(mbX, mbY, firstRow, &mode16)
+            cost16 = .predictLuma16(mbX, mbY, firstRow, ref mode16)
         }
 
         cost16 += cast(u32, .lambda) * 2
@@ -1514,7 +1514,7 @@ impl LossyCoder
         {
             // Sixteen small predictions follow detail a single one cannot; they are kept unless
             // the whole-block prediction comes as close for fewer mode bits.
-            let cost4 = .codeLuma4(mbX, mbY, firstRow, &residual) + cast(u32, .lambda) * LossySmallBlocksBits
+            let cost4 = .codeLuma4(mbX, mbY, firstRow, ref residual) + cast(u32, .lambda) * LossySmallBlocksBits
             use16 = cost16 <= cost4
             if use16
             {
@@ -1524,16 +1524,16 @@ impl LossyCoder
 
         if use16
         {
-            for &mode in mb.modes
+            for ref mode in mb.modes
             {
-                mode[] = cast(u8, IntraDc)
+                deref mode = cast(u8, IntraDc)
             }
 
-            .codeLuma16(mbX, mbY, &residual)
+            .codeLuma16(mbX, mbY, ref residual)
         }
 
         let chromaMode = .predictChroma(mbX, mbY, firstRow)
-        .codeChroma(mbX, mbY, LossyIntraRounding, &residual)
+        .codeChroma(mbX, mbY, LossyIntraRounding, ref residual)
 
         mb.mvX   = 0
         mb.mvY   = 0
@@ -1546,8 +1546,8 @@ impl LossyCoder
             bits.unsigned(base + 1 + mode16 + residual.cbpChroma * 4 + (residual.cbpLuma ? 12_u32 : 0_u32))
             bits.unsigned(chromaMode)
             bits.signed(0)     // mb_qp_delta.
-            .writeLuma16(bits, mbX, mbY, firstRow, &residual)
-            .writeChroma(bits, mbX, mbY, firstRow, &residual)
+            .writeLuma16(bits, mbX, mbY, firstRow, ref residual)
+            .writeChroma(bits, mbX, mbY, firstRow, ref residual)
             return
         }
 
@@ -1577,8 +1577,8 @@ impl LossyCoder
             bits.signed(0)     // mb_qp_delta.
         }
 
-        .writeLumaBlocks(bits, mbX, mbY, firstRow, &residual)
-        .writeChroma(bits, mbX, mbY, firstRow, &residual)
+        .writeLumaBlocks(bits, mbX, mbY, firstRow, ref residual)
+        .writeChroma(bits, mbX, mbY, firstRow, ref residual)
     }
 }
 
@@ -1620,14 +1620,14 @@ impl LossyCoder
     // Returns the motion a neighbour offers for prediction; nothing outside the slice.
     mtd const neighbourMotion(mbX, mbY: s32, firstRow: u32, inter: *bool)->LossyVector
     {
-        inter[] = false
+        deref inter = false
         if mbX < 0 or mbX >= cast(s32, .mbWidth) or mbY < cast(s32, firstRow)
         {
             return {}
         }
 
-        let mb = &.mbs[.mbIndex(cast(u32, mbX), cast(u32, mbY))]
-        inter[] = mb.inter
+        let mb = ref .mbs[.mbIndex(cast(u32, mbX), cast(u32, mbY))]
+        deref inter = mb.inter
         return {mb.mvX, mb.mvY}
     }
 
@@ -1637,15 +1637,15 @@ impl LossyCoder
         let x = cast(s32, mbX)
         let y = cast(s32, mbY)
         var interA, interB, interC: bool
-        let a = .neighbourMotion(x - 1, y, firstRow, &interA)
-        let b = .neighbourMotion(x, y - 1, firstRow, &interB)
+        let a = .neighbourMotion(x - 1, y, firstRow, ref interA)
+        let b = .neighbourMotion(x, y - 1, firstRow, ref interB)
 
         // The top-right macroblock gives way to the top-left one where the picture ends.
-        var c        = .neighbourMotion(x + 1, y - 1, firstRow, &interC)
+        var c        = .neighbourMotion(x + 1, y - 1, firstRow, ref interC)
         let hasRight = mbY > firstRow and x + 1 < cast(s32, .mbWidth)
         if not hasRight
         {
-            c = .neighbourMotion(x - 1, y - 1, firstRow, &interC)
+            c = .neighbourMotion(x - 1, y - 1, firstRow, ref interC)
         }
 
         let availableB = mbY > firstRow
@@ -1682,8 +1682,8 @@ impl LossyCoder
             return {}
         }
 
-        let left = &.mbs[.mbIndex(mbX - 1, mbY)]
-        let top  = &.mbs[.mbIndex(mbX, mbY - 1)]
+        let left = ref .mbs[.mbIndex(mbX - 1, mbY)]
+        let top  = ref .mbs[.mbIndex(mbX, mbY - 1)]
         if (left.inter and left.mvX == 0 and left.mvY == 0) or (top.inter and top.mvY == 0 and top.mvX == 0)
         {
             return {}
@@ -1709,7 +1709,7 @@ impl LossyCoder
             mcLuma(scratch, 16, frame, 0, x, y, vector.x & 3, vector.y & 3, 16, 16)
         }
 
-        let other  = whole ? cast(const [*] u8, frame.pixLuma(x, y)) : cast(const [*] u8, scratch)
+        let other  = whole ? cast([*] const u8, frame.pixLuma(x, y)) : cast([*] const u8, scratch)
         let stride = whole ? frame.strideLuma : 16_u64
         if columns == 16
         {
@@ -1738,7 +1738,7 @@ impl LossyCoder
             mcLuma(scratch, 16, frame, 0, x, y, vector.x & 3, vector.y & 3, 16, 16)
         }
 
-        let other  = whole ? cast(const [*] u8, frame.pixLuma(x, y)) : cast(const [*] u8, scratch)
+        let other  = whole ? cast([*] const u8, frame.pixLuma(x, y)) : cast([*] const u8, scratch)
         let stride = whole ? frame.strideLuma : 16_u64
         if columns == 16
         {
@@ -1817,7 +1817,7 @@ impl LossyCoder
         // of the previous picture a shift can reach.
         let cellsX = (width + Cell - 1) / Cell
 
-        func rowCells(plane: const [*] u8, stride: u64, x, y, width: s64, cells: [*] s32)
+        func rowCells(plane: [*] const u8, stride: u64, x, y, width: s64, cells: [*] s32)
         {
             var zero: Simd.U8x16
             let line   = plane + cast(u64, y) * stride + cast(u64, x)
@@ -1908,7 +1908,7 @@ impl LossyCoder
 
         // Column profiles over the rows the vertical shift pairs up, in cells of rows. Each
         // cell sums at most eight samples per column, which fits in a 16-bit word.
-        func addColumns(columns: [*] u16, line: const [*] u8, count: u64)
+        func addColumns(columns: [*] u16, line: [*] const u8, count: u64)
         {
             for offset in count / 16
             {
@@ -2028,7 +2028,7 @@ impl LossyCoder
             let trial = skip.x == 0 and skip.y == 0 ? resting : .blockDistance(mbX, mbY, skip, scratch.buffer)
             if trial < quiet and trial <= resting
             {
-                bestCost[] = trial
+                deref bestCost = trial
                 return skip
             }
         }
@@ -2051,7 +2051,7 @@ impl LossyCoder
         const Neighbours: [3, 2] s32 = [[-1, 0], [0, -1], [1, -1]]
         for side in 3_u64
         {
-            let neighbour = .neighbourMotion(cast(s32, mbX) + Neighbours[side, 0], cast(s32, mbY) + Neighbours[side, 1], firstRow, &inter)
+            let neighbour = .neighbourMotion(cast(s32, mbX) + Neighbours[side, 0], cast(s32, mbY) + Neighbours[side, 1], firstRow, ref inter)
             if inter
             {
                 candidates[count] = whole(neighbour)
@@ -2199,7 +2199,7 @@ impl LossyCoder
             }
         }
 
-        bestCost[] = cost
+        deref bestCost = cost
         return best
     }
 
@@ -2289,7 +2289,7 @@ impl LossyCoder
     // nothing in the reference comes close.
     mtd encodeInterMb(bits: *EncoderBits, mbX, mbY, firstRow: u32, region: LossyRegionResult, skipRun: *u32)
     {
-        let mb        = &.mbs[.mbIndex(mbX, mbY)]
+        let mb        = ref .mbs[.mbIndex(mbX, mbY)]
         let predicted = .predictMotion(mbX, mbY, firstRow)
         let skip      = .skipMotion(mbX, mbY, firstRow, predicted)
         var residual: LossyResidual
@@ -2301,7 +2301,7 @@ impl LossyCoder
         var cost   = 0_u32
         if not still
         {
-            vector = .searchMotion(mbX, mbY, firstRow, predicted, skip, region.vector, &cost)
+            vector = .searchMotion(mbX, mbY, firstRow, predicted, skip, region.vector, ref cost)
 
             // What the reference predicts is compared with what the neighbours do, both as the
             // transform will see them. A cut or an uncovered area has no reference to speak of,
@@ -2314,11 +2314,11 @@ impl LossyCoder
                 mcLuma(moved.buffer, 16, .reference(), 0, cast(s32, mbX) * 16 + (vector.x >> 2), cast(s32, mbY) * 16 + (vector.y >> 2), vector.x & 3, vector.y & 3, 16, 16)
                 let inter  = lossySatd16(source, .lumaStride(), moved.buffer, 16) + .vectorCost(vector, predicted)
                 var mode16 = Intra16Dc
-                let intra  = .predictLuma16(mbX, mbY, firstRow, &mode16) + cast(u32, .lambda) * LossyIntraBits
+                let intra  = .predictLuma16(mbX, mbY, firstRow, ref mode16) + cast(u32, .lambda) * LossyIntraBits
                 if intra < inter
                 {
-                    bits.unsigned(skipRun[])
-                    skipRun[] = 0
+                    bits.unsigned(deref skipRun)
+                    deref skipRun = 0
                     .encodeIntraMb(bits, mbX, mbY, firstRow, true, true, mode16, intra - cast(u32, .lambda) * LossyIntraBits)
                     return
                 }
@@ -2329,8 +2329,8 @@ impl LossyCoder
         if not still
         {
             .padSourceWithPrediction(mbX, mbY)
-            .codeLumaBlocks(mbX, mbY, LossyInterRounding, true, &residual)
-            .codeChroma(mbX, mbY, LossyInterRounding, &residual)
+            .codeLumaBlocks(mbX, mbY, LossyInterRounding, true, ref residual)
+            .codeChroma(mbX, mbY, LossyInterRounding, ref residual)
         }
 
         mb.mvX   = cast(s16, vector.x)
@@ -2341,12 +2341,12 @@ impl LossyCoder
         let pattern = residual.cbpLuma | (residual.cbpChroma << 4)
         if not pattern and vector.x == skip.x and vector.y == skip.y
         {
-            skipRun[] += 1
+            deref skipRun += 1
             return
         }
 
-        bits.unsigned(skipRun[])
-        skipRun[] = 0
+        bits.unsigned(deref skipRun)
+        deref skipRun = 0
         bits.unsigned(0)     // P_L0_16x16.
         bits.signed(vector.x - predicted.x)
         bits.signed(vector.y - predicted.y)
@@ -2356,7 +2356,7 @@ impl LossyCoder
             bits.signed(0)     // mb_qp_delta.
         }
 
-        .writeLumaBlocks(bits, mbX, mbY, firstRow, &residual)
-        .writeChroma(bits, mbX, mbY, firstRow, &residual)
+        .writeLumaBlocks(bits, mbX, mbY, firstRow, ref residual)
+        .writeChroma(bits, mbX, mbY, firstRow, ref residual)
     }
 }

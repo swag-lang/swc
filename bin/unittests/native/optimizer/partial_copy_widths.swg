@@ -21,7 +21,7 @@ func truncatedSum(a, b: u64)->u32 => cast(u32, (a + b))
 func widenedSum(a, b: u64)->u64 => cast(u64, truncatedSum(a, b)) + 1
 
 #[Swag.Optimize(true), Swag.NoInline]
-func lowByteIndex(big: u64, table: const [*] u64)->u64
+func lowByteIndex(big: u64, table: [*] const u64)->u64
 {
     let index = cast(u8, big)
     return table[index] + cast(u64, index)
@@ -47,5 +47,5 @@ func checkedPair(a: u64, p: PairU32, b: u64)->u64 => a * 1000000 + cast(u64, p.x
 
     var table: [4] u64
     table[2] = 40
-    Swag.require(lowByteIndex(0x7700000000000002, &table[0]) == 42)
+    Swag.require(lowByteIndex(0x7700000000000002, ref table[0]) == 42)
 }

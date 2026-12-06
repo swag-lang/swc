@@ -265,12 +265,12 @@ private impl AnimationWriter
     mtd writeFrame(image: Image, area: AnimationRectangle, durationMs: u32) fail
     {
         var still:   Encoder
-        let encoder: IImageEncoder = &still
+        let encoder: IImageEncoder = ref still
         var output:  ConcatBuffer
-        try encoder.encode(&output, image, .options.webp)
+        try encoder.encode(ref output, image, .options.webp)
 
         let encoded  = output.moveToArray()
-        let bytes    = cast(const [*] u8, encoded.storage())
+        let bytes    = cast([*] const u8, encoded.storage())
         let kind     = readU32(bytes + 12)
         let extended = kind == WEBP_FOURCC_VP8X
 
@@ -285,7 +285,7 @@ private impl AnimationWriter
         }
 
         var header: [8 + FrameHeaderBytes] u8
-        let out = cast([*] u8, &header[0])
+        let out = cast([*] u8, ref header[0])
         Encoder.writeU32(out, WEBP_FOURCC_ANMF)
         Encoder.writeU32(out + 4, cast(u32, payload))
         let frame = out + 8
@@ -307,7 +307,7 @@ private impl AnimationWriter
     mtd const animationHeader(riffSize: u32)->[AnimationHeaderBytes] u8
     {
         var header: #returntype
-        let out = cast([*] u8, &header[0])
+        let out = cast([*] u8, ref header[0])
         Encoder.writeU32(out, WEBP_FOURCC_RIFF)
         Encoder.writeU32(out + 4, riffSize)
         Encoder.writeU32(out + 8, WEBP_FOURCC_WEBP)

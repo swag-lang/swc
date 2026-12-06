@@ -7,7 +7,7 @@ func decodeFirstFrame(fileName: string)->Image
 {
     var video = expect Reader.open(videoFixturePath(fileName), pictureOnly: true)
     var image: Image
-    expect video.decodeFrameInto(&image, 0)
+    expect video.decodeFrameInto(ref image, 0)
     return #move image
 }
 

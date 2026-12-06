@@ -13,13 +13,13 @@ struct CapturedBox
 func incrementThroughReturn()->u32
 {
     var box: CapturedBox
-    return callCapture(func|&box|()->u32 { box.value += 1; return box.value })
+    return callCapture(func|ref box|()->u32 { box.value += 1; return box.value })
 }
 
 func incrementThroughLocal()->u32
 {
     var box: CapturedBox
-    let result = callCapture(func|&box|()->u32 { box.value += 1; return box.value })
+    let result = callCapture(func|ref box|()->u32 { box.value += 1; return box.value })
     return result
 }
 

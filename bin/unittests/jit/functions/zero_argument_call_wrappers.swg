@@ -37,7 +37,7 @@ func callValue(callback: func()->Value)->Value
     Swag.require(box.value.number == 42)
     let value = (makeValue())
     Swag.require(value.number == 42)
-    let called = callValue(callback: &makeValue)
+    let called = callValue(callback: ref makeValue)
     Swag.require(called.number == 42)
     let wrapped = Box{value: (makeValue())}
     Swag.require(wrapped.value.number == 42)

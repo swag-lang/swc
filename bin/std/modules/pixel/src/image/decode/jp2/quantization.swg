@@ -31,7 +31,7 @@ internal struct BandQuantization
 }
 
 // Reads Sqcd or Sqcc and the subband steps. The caller consumes any QCC component index.
-internal func readQuantization(payload: const [..] u8)->Quantization fail
+internal func readQuantization(payload: [..] const u8)->Quantization fail
 {
     if payload.count < 2
     {
@@ -66,7 +66,7 @@ internal func readQuantization(payload: const [..] u8)->Quantization fail
 }
 
 // Index zero is LL. Remaining bands appear as HL, LH and HH for each resolution.
-internal func bandQuantization(quantization: const *Quantization, index, precision: u32)->BandQuantization fail
+internal func bandQuantization(quantization: *const Quantization, index, precision: u32)->BandQuantization fail
 {
     if index >= 97 or
        not precision or
@@ -111,7 +111,7 @@ private func checkBlock(targetCount, sourceCount: u64, stride, width, height: u3
     }
 }
 
-internal func storeQuantized53(target: [..] s32, stride: u32, source: const [..] s32, width, height: u32) fail
+internal func storeQuantized53(target: [..] s32, stride: u32, source: [..] const s32, width, height: u32) fail
 {
     try checkBlock(target.count, source.count, stride, width, height)
     for y in height
@@ -126,7 +126,7 @@ internal func storeQuantized53(target: [..] s32, stride: u32, source: const [..]
     }
 }
 
-internal func storeQuantized97(target: [..] f32, stride: u32, source: const [..] s32, width, height: u32, step: BandQuantization) fail
+internal func storeQuantized97(target: [..] f32, stride: u32, source: [..] const s32, width, height: u32, step: BandQuantization) fail
 {
     try checkBlock(target.count, source.count, stride, width, height)
     if step.halfStep <= 0 or not Math.isFinite(step.halfStep)

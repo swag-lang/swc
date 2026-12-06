@@ -14,8 +14,8 @@ private func homeDirectory()->String
     for
     {
         var entry: Linux.passwd
-        var found: *Linux.passwd?
-        let error = Linux.getpwuid_r(Linux.getuid(), &entry, buffer.storage(), buffer.count, &found)
+        var found: maybe *Linux.passwd
+        let error = Linux.getpwuid_r(Linux.getuid(), ref entry, buffer.storage(), buffer.count, ref found)
         if error == Linux.ERANGE
         {
             if buffer.count > Swag.U32.Max / 2

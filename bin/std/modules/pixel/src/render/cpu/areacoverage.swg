@@ -17,7 +17,7 @@ internal struct AreaScratch
 
 internal impl AreaScratch
 {
-    mtd rasterize(points: const [..] Vector2, width, height: s32, firstRow = 0_s32)
+    mtd rasterize(points: [..] const Vector2, width, height: s32, firstRow = 0_s32)
     {
         .rows.growResize(cast(u64, height))
         for i in firstRow until height
@@ -48,7 +48,7 @@ internal impl AreaScratch
                         let end   = Math.min(bottom, cast(f64, y + 1))
                         let x0    = ax + slope * (first - ay)
                         let x1    = ax + slope * (end - ay)
-                        accumulateArea(&.rows[y], Math.min(x0, x1), Math.max(x0, x1), (end - first) * sign, width)
+                        accumulateArea(ref .rows[y], Math.min(x0, x1), Math.max(x0, x1), (end - first) * sign, width)
                     }
                 }
             }
@@ -101,7 +101,7 @@ internal impl AreaScratch
     mtd resolve(row: s32, width: s32)->{values: [*] f32, first, end: u64}
     {
         let values = .coverage.storage()
-        let cells  = &.rows[row]
+        let cells  = ref .rows[row]
         if not cells.count
         {
             return {values, 0, 0}
@@ -178,7 +178,7 @@ internal impl AreaScratch
 
 // The winding magnitude of a simple contour is at most one, so the
 // absolute signed area gives its true coverage under either fill rule.
-internal func isSimpleAreaContour(points: const [..] Vector2)->bool
+internal func isSimpleAreaContour(points: [..] const Vector2)->bool
 {
     func turn(a, b, c: Vector2)->f64
     {

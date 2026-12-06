@@ -76,7 +76,7 @@ var g_AppStrings: AppStrings
 
 #main
 {
-    Gui.registerStrings!{AppStrings}(&g_AppStrings, "myapp")
+    Gui.registerStrings!{AppStrings}(ref g_AppStrings, "myapp")
     // ...
 }
 ```
@@ -92,7 +92,7 @@ language change, without a label-specific notification handler:
 
 ```swag
 let cancel = Gui.Label.create(parent)
-cancel.setLocalizedText(&Gui.strings().dlg_Cancel)
+cancel.setLocalizedText(ref Gui.strings().dlg_Cancel)
 ```
 
 The table must outlive the label. Calling [[Gui.Label.setText]],

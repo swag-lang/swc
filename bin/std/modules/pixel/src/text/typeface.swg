@@ -53,9 +53,9 @@ impl TypeFace
 {
     var lock: Swag.Mutex
 
-    func createCached(fullName: string, faceIndex: u32, bytes: const [..] u8, source: const *FontSource? = null)->*TypeFace fail
+    func createCached(fullName: string, faceIndex: u32, bytes: [..] const u8, source: maybe *const FontSource = null)->*TypeFace fail
     {
-        Sync.scopedLock(&lock)
+        Sync.scopedLock(ref lock)
 
         let key = TypeFaceCacheKey{String.from(fullName), faceIndex}
         if let here = g_HashTypeFace.tryFind(key)
@@ -84,7 +84,7 @@ impl TypeFace
         return tf
     }
 
-    func addOutlineToPathList(pathList: *LinePathList, commands: const [..] OutlineCommand)
+    func addOutlineToPathList(pathList: *LinePathList, commands: [..] const OutlineCommand)
     {
         for cmd in commands
         {
@@ -121,7 +121,7 @@ public impl TypeFace
         }
 
         .fullName.opDrop()
-        Swag.init(&.fullName, 1)
+        Swag.init(ref .fullName, 1)
     }
 
     // Reports whether the font declares a bold style.
@@ -137,7 +137,7 @@ public impl TypeFace
     //
     // The bytes are copied. `fullName` is both the cache identity and the fallback family name for a rendering-only
     // subset that legally omits standalone font metadata such as `name` and `post`.
-    func create(fullName: string, bytes: const [..] u8)->*TypeFace fail => try createAt(fullName, bytes, 0)
+    func create(fullName: string, bytes: [..] const u8)->*TypeFace fail => try createAt(fullName, bytes, 0)
 
     // Returns the shared typeface for one zero-based face in an in-memory font collection.
     //
@@ -145,7 +145,7 @@ public impl TypeFace
     // Bytes are copied on the first call. Index zero follows [[Pixel.TypeFace.create]], including
     // its rendering-subset fallback name. Other indices require a collection; invalid indices
     // fail without adding a cache entry. The returned pointer belongs to Pixel until shutdown.
-    func createAt(fullName: string, bytes: const [..] u8, faceIndex: u32)->*TypeFace fail =>
+    func createAt(fullName: string, bytes: [..] const u8, faceIndex: u32)->*TypeFace fail =>
         try createCached(fullName, faceIndex, bytes)
 
     // Returns the cached typeface for a zero-based face of an immutable font source.
@@ -154,7 +154,7 @@ public impl TypeFace
     // [[TrueType.FontSource.loadFace]]. The face retains the source bytes until Pixel shuts down,
     // so the source allocator must live that long. Later calls with the same key reuse the face.
     // Invalid input fails without creating a cache entry.
-    func createFromSource(fullName: string, source: const *FontSource, faceIndex: u32 = 0)->*TypeFace fail =>
+    func createFromSource(fullName: string, source: *const FontSource, faceIndex: u32 = 0)->*TypeFace fail =>
         try createCached(fullName, faceIndex, "", source)
 
     // Reports whether [[Pixel.TypeFace.load]] has a font to load for `fullName`.
@@ -167,7 +167,7 @@ public impl TypeFace
     {
         scope
         {
-            Sync.scopedLock(&lock)
+            Sync.scopedLock(ref lock)
             if g_HashTypeFace.tryFind(TypeFaceCacheKey{String.from(fullName), 0})
             {
                 return true
@@ -204,7 +204,7 @@ public impl TypeFace
 
     private func loadWithKey(key: TypeFaceCacheKey)->*TypeFace fail
     {
-        Sync.scopedLock(&lock)
+        Sync.scopedLock(ref lock)
 
         let fullName = key.name.toString()
         if let here = g_HashTypeFace.tryFind(key)
@@ -281,7 +281,7 @@ public impl TypeFace
     // Small sizes are slightly emboldened to offset antialiasing thinning, and outlines are
     // grid-fitted vertically. The bitmap belongs to the typeface and is overwritten by the next
     // rasterization.
-    mtd renderGlyph(c: rune, size: u32, forceBold = false, forceItalic = false)->const *Bitmap fail =>
+    mtd renderGlyph(c: rune, size: u32, forceBold = false, forceItalic = false)->*const Bitmap fail =>
         try .renderGlyphByIndex(.face.glyphIndex(c), size, forceBold, forceItalic)
 
     // Rasterizes one glyph index as a grayscale bitmap at `size` pixels, like [[Pixel.TypeFace.renderGlyph]].
@@ -290,15 +290,15 @@ public impl TypeFace
     // glyph drawn from a fractional pen position keeps its exact ink while its bitmap stays
     // aligned to whole pixels. The bitmap's left edge accounts for the offset.
     #[Swag.Propagate]
-    mtd renderGlyphByIndex(glyphIndex: u32, size: u32, forceBold = false, forceItalic = false, penOffsetX = 0.0_f32)->const *Bitmap fail
+    mtd renderGlyphByIndex(glyphIndex: u32, size: u32, forceBold = false, forceItalic = false, penOffsetX = 0.0_f32)->*const Bitmap fail
     {
-        Sync.scopedLock(&.glyphMutex)
+        Sync.scopedLock(ref .glyphMutex)
         return .renderGlyphByIndexLocked(glyphIndex, size, forceBold, forceItalic, penOffsetX)
     }
 
     // The caller holds glyphMutex until it has copied the bitmap and glyph metrics.
     #[Swag.Propagate]
-    internal mtd renderGlyphByIndexLocked(glyphIndex: u32, size: u32, forceBold, forceItalic: bool, penOffsetX: f32)->const *Bitmap fail
+    internal mtd renderGlyphByIndexLocked(glyphIndex: u32, size: u32, forceBold, forceItalic: bool, penOffsetX: f32)->*const Bitmap fail
     {
         .face.setPixelSize(0, size)
         .face.loadGlyph(glyphIndex)
@@ -307,33 +307,33 @@ public impl TypeFace
         .face.hintVertical()
         .face.glyph.outline.translate(cast(s32, Math.round(penOffsetX * 64)), 0)
         .face.renderGlyph()
-        return &.face.glyph.bitmap
+        return ref .face.glyph.bitmap
     }
 
     // Renders one rune as a multi-channel signed distance field at `size` pixels.
     //
     // `spread` is the distance range in pixels. The bitmap belongs to the typeface and is
     // overwritten by the next rasterization.
-    mtd renderGlyphMsdf(c: rune, size, spread: u32, forceBold = false, forceItalic = false)->const *Bitmap fail =>
+    mtd renderGlyphMsdf(c: rune, size, spread: u32, forceBold = false, forceItalic = false)->*const Bitmap fail =>
         try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
 
     // Renders one glyph index as a multi-channel signed distance field, like [[Pixel.TypeFace.renderGlyphMsdf]].
     #[Swag.Propagate]
-    mtd renderGlyphMsdfByIndex(glyphIndex: u32, size, spread: u32, forceBold = false, forceItalic = false)->const *Bitmap fail
+    mtd renderGlyphMsdfByIndex(glyphIndex: u32, size, spread: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
     {
-        Sync.scopedLock(&.glyphMutex)
+        Sync.scopedLock(ref .glyphMutex)
         return .renderGlyphMsdfByIndexLocked(glyphIndex, size, spread, forceBold, forceItalic)
     }
 
     // The caller holds glyphMutex until it has copied the bitmap and glyph metrics.
     #[Swag.Propagate]
-    internal mtd renderGlyphMsdfByIndexLocked(glyphIndex: u32, size, spread: u32, forceBold, forceItalic: bool)->const *Bitmap fail
+    internal mtd renderGlyphMsdfByIndexLocked(glyphIndex: u32, size, spread: u32, forceBold, forceItalic: bool)->*const Bitmap fail
     {
         .face.setPixelSize(0, size)
         .face.loadGlyph(glyphIndex)
         .transform(size, 0, forceBold, forceItalic)
         .face.renderGlyphMsdf(spread)
-        return &.face.glyph.bitmap
+        return ref .face.glyph.bitmap
     }
 
     // Builds the outline and advance of one rune at the requested size.
@@ -342,7 +342,7 @@ public impl TypeFace
     // widens the outline and the advance by that many pixels.
     mtd buildRuneOutline(c: rune, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
     {
-        Sync.scopedLock(&.glyphMutex)
+        Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
         try .face.loadChar(c)
         try .transform(size, embolden)
@@ -355,7 +355,7 @@ public impl TypeFace
     // Emboldening widens the outline and advance by the given number of pixels.
     mtd buildGlyphOutline(glyphIndex: u32, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
     {
-        Sync.scopedLock(&.glyphMutex)
+        Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
         try .face.loadGlyph(glyphIndex)
         try .transform(size, embolden)
@@ -366,7 +366,7 @@ public impl TypeFace
     {
         var result: #returntype
         let commands = .face.glyph.outline.decompose()
-        addOutlineToPathList(&result.outline, commands.toSlice())
+        addOutlineToPathList(ref result.outline, commands.toSlice())
         for path in result.outline.paths
         {
             path.assumeClosed()
@@ -382,7 +382,7 @@ public impl TypeFace
     // rune form one group, so path-list boolean operations keep the glyphs apart.
     mtd buildStringOutline(text: string, size: u32, embolden: u32 = 0)->LinePathList fail
     {
-        Sync.scopedLock(&.glyphMutex)
+        Sync.scopedLock(ref .glyphMutex)
         var result: #returntype
 
         try .face.setPixelSize(0, size)
@@ -399,7 +399,7 @@ public impl TypeFace
 
             let prevIdx  = result.paths.count
             let commands = .face.glyph.outline.decompose()
-            addOutlineToPathList(&result, commands.toSlice())
+            addOutlineToPathList(ref result, commands.toSlice())
 
             if prevIdx != result.paths.count
             {

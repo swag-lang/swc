@@ -264,7 +264,7 @@ func twice(v: s32)->s32 => v * 2
     Swag.require(total == 6)
 
     // A block pointer reaches the union as well as a plain one.
-    let first: [*] Value = &values[0]
+    let first: [*] Value = ref values[0]
     if first is .Number
     {
         Swag.require(first.number == 1)

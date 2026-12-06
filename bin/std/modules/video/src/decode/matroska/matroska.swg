@@ -54,7 +54,7 @@ private const DefaultTimestampScale    = 1_000_000_u64
 private const NoTrack                  = Swag.U64.Max
 private const NoOffset                 = Swag.U64.Max
 
-private func packetBits(bytes: const [..] u8, offset: u64, bitPosition, count: u32)->u32
+private func packetBits(bytes: [..] const u8, offset: u64, bitPosition, count: u32)->u32
 {
     var result: u32
     for bit in count
@@ -72,7 +72,7 @@ private func dolbySpeakerMask(acmod: u32, lfeon: bool)->u32
     return Masks[acmod] | (lfeon ? 0x0008 : 0)
 }
 
-private func dtsPacketBits(bytes: const [..] u8, bitPosition, count: u32, littleEndianWords, packed14: bool)->u32
+private func dtsPacketBits(bytes: [..] const u8, bitPosition, count: u32, littleEndianWords, packed14: bool)->u32
 {
     var result: u32
     for bit in count
@@ -95,7 +95,7 @@ private func dtsPacketBits(bytes: const [..] u8, bitPosition, count: u32, little
     return result
 }
 
-internal func dtsSpeakerMask(packet: const [..] u8)->u32 fail
+internal func dtsSpeakerMask(packet: [..] const u8)->u32 fail
 {
     if packet.count < 11
     {
@@ -192,7 +192,7 @@ private struct Track
 
 private impl Track
 {
-    mtd const attachedVp8()->const [..] SampleEntry
+    mtd const attachedVp8()->[..] const SampleEntry
         => .vp8Undisplayed.toSlice()[until .vp8Undisplayed.count - cast(u64, .pendingVp8)]
 
     // Adds the silence between the end of the sound indexed so far and a block starting at
@@ -321,7 +321,7 @@ private impl Track
     }
 
     // The setup headers of a picture track, wherever the file states them.
-    mtd const videoConfiguration()->const [..] u8
+    mtd const videoConfiguration()->[..] const u8
     {
         if .codecId != VfwCodecId
         {
@@ -458,7 +458,7 @@ private impl Track
         return cast(u64, Math.round(cast(f64, nanoseconds) * .decodedSampleRate() / 1_000_000_000.0))
     }
 
-    mtd const speakerMask(bytes: const [..] u8)->u32 fail
+    mtd const speakerMask(bytes: [..] const u8)->u32 fail
     {
         let encoding = .soundEncoding()
 
@@ -622,11 +622,11 @@ private impl Layout
     }
 
     // Parses the EBML hierarchy and indexes block payloads without reading them.
-    mtd parse(bytes: const [..] u8, cancelled: *u32? = null, indexPictures: bool = true)->bool fail
+    mtd parse(bytes: [..] const u8, cancelled: maybe *u32 = null, indexPictures: bool = true)->bool fail
     {
         .indexPictures = indexPictures
         var container = try .openContainer(bytes)
-        if not (try .parseSegment(&container.cursor, container.segment, cancelled))
+        if not (try .parseSegment(ref container.cursor, container.segment, cancelled))
         {
             return false
         }
@@ -638,13 +638,13 @@ private impl Layout
                 return false
             }
 
-            if not (try .parseCluster(&container.cursor, cluster, cancelled))
+            if not (try .parseCluster(ref container.cursor, cluster, cancelled))
             {
                 return false
             }
         }
 
-        let video = &.tracks[.selectedVideo]
+        let video = ref .tracks[.selectedVideo]
         if indexPictures and video.videoSamples.isEmpty()
         {
             fail InvalidFormatError{"Matroska video track has no blocks"}
@@ -654,10 +654,10 @@ private impl Layout
     }
 
     // Reads only the bounded metadata needed to choose and configure a decoder.
-    mtd parseMetadata(bytes: const [..] u8) fail
+    mtd parseMetadata(bytes: [..] const u8) fail
     {
         var container = try .openContainer(bytes)
-        let cursor    = &container.cursor
+        let cursor    = ref container.cursor
         let segment   = container.segment
         .segment      = segment
         .scanPosition = segment.data
@@ -730,7 +730,7 @@ private impl Layout
     }
 
     // Hands back the pages the walk has left far enough behind; see [[ScanReleaseKeepBytes]].
-    mtd releaseScanned(bytes: const [..] u8)
+    mtd releaseScanned(bytes: [..] const u8)
     {
         if .releasedThrough > .scanPosition
         {
@@ -748,7 +748,7 @@ private impl Layout
     }
 
     // Extends the block index by complete clusters until `sampleCount` pictures are available.
-    mtd indexUntil(bytes: const [..] u8, sampleCount: u64, cancelled: *u32? = null, paused: *u32? = null)->bool fail
+    mtd indexUntil(bytes: [..] const u8, sampleCount: u64, cancelled: maybe *u32 = null, paused: maybe *u32 = null)->bool fail
     {
         if .indexComplete
         {
@@ -774,8 +774,8 @@ private impl Layout
                 return false
             }
 
-            let element = try .readSegmentElement(&cursor, .segment)
-            if element.id == ClusterId and not (try .parseCluster(&cursor, element, cancelled, paused))
+            let element = try .readSegmentElement(ref cursor, .segment)
+            if element.id == ClusterId and not (try .parseCluster(ref cursor, element, cancelled, paused))
             {
                 return false
             }
@@ -816,7 +816,7 @@ private impl Layout
 
         for trackIndex in .audioTracks
         {
-            let track = &.tracks[trackIndex]
+            let track = ref .tracks[trackIndex]
             if not track.hasAudioStart or not track.audioFrameCount
             {
                 return false
@@ -848,7 +848,7 @@ private impl Layout
     }
 
     // Extends a sound and timed-text window until every playable track reaches the timestamp.
-    mtd indexAudioThrough(bytes: const [..] u8, timestampNanoseconds: s64, cancelled: *u32? = null, paused: *u32? = null)->bool fail
+    mtd indexAudioThrough(bytes: [..] const u8, timestampNanoseconds: s64, cancelled: maybe *u32 = null, paused: maybe *u32 = null)->bool fail
     {
         if .indexComplete or .hasMediaThrough(timestampNanoseconds)
         {
@@ -874,8 +874,8 @@ private impl Layout
                 return false
             }
 
-            let element = try .readSegmentElement(&cursor, .segment)
-            if element.id == ClusterId and not (try .parseCluster(&cursor, element, cancelled, paused))
+            let element = try .readSegmentElement(ref cursor, .segment)
+            if element.id == ClusterId and not (try .parseCluster(ref cursor, element, cancelled, paused))
             {
                 return false
             }
@@ -899,7 +899,7 @@ private impl Layout
     // The following cluster is the H.264 reorder queue: pictures stored just beyond a cluster
     // boundary may still be presented before its tail. Its size comes from the container rather
     // than from a time or frame-count heuristic.
-    mtd indexWindow(bytes: const [..] u8, sampleIndex: u64, cancelled: *u32? = null)->bool fail
+    mtd indexWindow(bytes: [..] const u8, sampleIndex: u64, cancelled: maybe *u32 = null)->bool fail
     {
         if .tracks[.selectedVideo].videoSamples.count <= sampleIndex
         {
@@ -950,7 +950,7 @@ private impl Layout
             fail InvalidFormatError{"Matroska cue position exceeds the segment"}
         }
 
-        for &track in .tracks
+        for ref track in .tracks
         {
             track.videoSamples.clear()
             track.vp8Undisplayed.clear()
@@ -979,7 +979,7 @@ private impl Layout
     // while that cluster starts after the target. Indexing then walks forward from it as it walks
     // from a cue, so the seek lands on the same picture; only the reading before it shrinks. Returns
     // the start of the segment when no cluster qualifies.
-    internal mtd clusterBefore(bytes: const [..] u8, timestampNanoseconds: u64, cancelled: *u32? = null)->u64 fail
+    internal mtd clusterBefore(bytes: [..] const u8, timestampNanoseconds: u64, cancelled: maybe *u32 = null)->u64 fail
     {
         let start    = .segment.data
         let end      = Math.min(.segment.end, bytes.count)
@@ -1027,7 +1027,7 @@ private impl Layout
     // Verifies a Cluster boundary by walking Segment-level headers as far as the candidate.
     // The verified prefix survives packet-window seeks. A known-size Cluster is skipped in
     // one step, so picture payloads never supply a candidate boundary.
-    internal mtd hasTopLevelClusterAt(bytes: const [..] u8, offset: u64, cancelled: *u32? = null)->bool fail
+    internal mtd hasTopLevelClusterAt(bytes: [..] const u8, offset: u64, cancelled: maybe *u32 = null)->bool fail
     {
         if offset < .segment.data or offset >= .segment.end
         {
@@ -1046,7 +1046,7 @@ private impl Layout
                 }
 
                 let position = cursor.position
-                let element  = try .readSegmentElement(&cursor, .segment)
+                let element  = try .readSegmentElement(ref cursor, .segment)
                 if element.id == ClusterId
                 {
                     .clusters.add(element)
@@ -1083,7 +1083,7 @@ private impl Layout
     }
 
     // Returns the latest verified cluster whose timestamp does not exceed the target.
-    mtd verifiedClusterBefore(bytes: const [..] u8, timestampNanoseconds: u64)->u64 fail
+    mtd verifiedClusterBefore(bytes: [..] const u8, timestampNanoseconds: u64)->u64 fail
     {
         let target = timestampNanoseconds / .timestampScale
         var index  = .clusters.count
@@ -1091,7 +1091,7 @@ private impl Layout
         {
             index -= 1
             var cursor = Cursor.open(bytes)
-            let time   = try .clusterTimestamp(&cursor, .clusters[index])
+            let time   = try .clusterTimestamp(ref cursor, .clusters[index])
             if time <= target
             {
                 return .clusterOffsets[index]
@@ -1120,7 +1120,7 @@ private impl Layout
     }
 
     // Returns the first cluster at or after `from`, within [[ClusterSearchWindow]], with its timestamp.
-    mtd nextClusterFrom(bytes: const [..] u8, from, end: u64)->{offset: u64, timestamp: u64}
+    mtd nextClusterFrom(bytes: [..] const u8, from, end: u64)->{offset: u64, timestamp: u64}
     {
         let limit    = Math.min(end, from + ClusterSearchWindow)
         var position = from
@@ -1147,7 +1147,7 @@ private impl Layout
     }
 
     // Reads the timestamp of the cluster at `offset`, failing when the bytes there are not one.
-    mtd clusterTimestampAt(bytes: const [..] u8, offset: u64)->u64 fail
+    mtd clusterTimestampAt(bytes: [..] const u8, offset: u64)->u64 fail
     {
         var cursor = Cursor.open(bytes)
         try cursor.seek(offset)
@@ -1167,7 +1167,7 @@ private impl Layout
     }
 
     // Finds the last cue not later than `timestampNanoseconds`.
-    mtd const cueAtOrBefore(timestampNanoseconds: u64)->const *CueEntry?
+    mtd const cueAtOrBefore(timestampNanoseconds: u64)->maybe *const CueEntry
     {
         if .cues.isEmpty()
         {
@@ -1190,11 +1190,11 @@ private impl Layout
             }
         }
 
-        return .cues[low].timestamp <= timestamp ? &.cues[low] : null
+        return .cues[low].timestamp <= timestamp ? ref .cues[low] : null
     }
 
     // Finds the first random-access point not earlier than `timestampNanoseconds`.
-    mtd const cueAtOrAfter(timestampNanoseconds: u64)->const *CueEntry?
+    mtd const cueAtOrAfter(timestampNanoseconds: u64)->maybe *const CueEntry
     {
         if .cues.isEmpty()
         {
@@ -1222,7 +1222,7 @@ private impl Layout
             }
         }
 
-        return low < .cues.count ? &.cues[low] : null
+        return low < .cues.count ? ref .cues[low] : null
     }
 
     // Returns the end of the complete cluster containing `sampleCount` pictures.
@@ -1236,7 +1236,7 @@ private impl Layout
         return .tracks[.selectedVideo].videoSamples.count
     }
 
-    mtd openContainer(bytes: const [..] u8)->Container fail
+    mtd openContainer(bytes: [..] const u8)->Container fail
     {
         var result: #returntype = Container{Cursor.open(bytes), {}}
         if not bytes.count
@@ -1250,7 +1250,7 @@ private impl Layout
             fail InvalidFormatError{"Matroska stream has no EBML header"}
         }
 
-        try .parseHeader(&result.cursor, header)
+        try .parseHeader(ref result.cursor, header)
         try result.cursor.seek(header.end)
 
         var hasSegment: bool
@@ -1379,7 +1379,7 @@ private impl Layout
     }
 
     // Records clusters in the first pass so tracks may legally follow media data.
-    mtd parseSegment(cursor: *Cursor, segment: Element, cancelled: *u32? = null)->bool fail
+    mtd parseSegment(cursor: *Cursor, segment: Element, cancelled: maybe *u32 = null)->bool fail
     {
         try cursor.seek(segment.data)
         while not cursor.atEnd(segment.end)
@@ -1463,7 +1463,7 @@ private impl Layout
             if element.id == TrackEntryId
             {
                 var track: Track
-                try .parseTrack(cursor, element, &track)
+                try .parseTrack(cursor, element, ref track)
                 for existing in .tracks where existing.number == track.number
                 {
                     fail InvalidFormatError{"Matroska track number is already declared"}
@@ -1810,7 +1810,7 @@ private impl Layout
     // headers are encountered. Matroska does not require that order: blocks seen first are kept
     // as tiny element descriptors until Timestamp arrives. This avoids the old full preliminary
     // pass over every block header and the repeated cursor jumps it imposed on a mapped file.
-    mtd parseCluster(cursor: *Cursor, cluster: Element, cancelled: *u32? = null, paused: *u32? = null)->bool fail
+    mtd parseCluster(cursor: *Cursor, cluster: Element, cancelled: maybe *u32 = null, paused: maybe *u32 = null)->bool fail
     {
         let firstVideoSample = .tracks[.selectedVideo].videoSamples.count
         var clusterTimestamp = 0_u64
@@ -1880,7 +1880,7 @@ private impl Layout
             // megabyte the read was meant to avoid.
             if .stopAtSync
             {
-                let samples = &.tracks[.selectedVideo].videoSamples
+                let samples = ref .tracks[.selectedVideo].videoSamples
                 if samples.count > firstVideoSample and samples.back().startsDecodableGroup()
                 {
                     break
@@ -2160,7 +2160,7 @@ private impl Layout
         }
 
         let payload = try .parseLaces(cursor, block.end, lacing)
-        let track   = &.tracks[trackIndex]
+        let track   = ref .tracks[trackIndex]
         if isVideo
         {
             let isSync         = keyFromContainer and (block.id != SimpleBlockId or flags & 0x80 != 0)
@@ -2332,7 +2332,7 @@ private impl Layout
         }
     }
 
-    mtd audioPacketFrames(bytes: const [..] u8, offset, size: u64, track: *Track)->u32 fail
+    mtd audioPacketFrames(bytes: [..] const u8, offset, size: u64, track: *Track)->u32 fail
     {
         if offset > bytes.count or size > bytes.count - offset
         {
@@ -2406,7 +2406,7 @@ internal struct PublishedSound
 #[Swag.NoCopy]
 internal struct FileIndex
 {
-    progressive:      *Layout?
+    progressive:      maybe *Layout
     region:           File.MappedRegion
     path:             String
     soundTracks:      Array!{SoundFile}
@@ -2429,21 +2429,21 @@ internal struct FileIndex
 
 internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track})
 {
-    Sync.scopedLock(&index.soundLock)
-    index.soundTracks    = #move tracks[]
-    index.subtitleTracks = #move subtitles[]
-    Atomic.exchange(&index.soundStage, 1)
-    if not Atomic.get(&index.soundPause)
+    Sync.scopedLock(ref index.soundLock)
+    index.soundTracks    = #move deref tracks
+    index.subtitleTracks = #move deref subtitles
+    Atomic.exchange(ref index.soundStage, 1)
+    if not Atomic.get(ref index.soundPause)
     {
-        Atomic.exchange(&index.currentSeekSound, 0)
+        Atomic.exchange(ref index.currentSeekSound, 0)
     }
 }
 
 // Selecting a new position invalidates a window still being built for an earlier one.
 internal func selectSoundWindow(index: *FileIndex, timestampNanoseconds: u64)
 {
-    Sync.scopedLock(&index.soundLock)
-    Atomic.exchange(&index.windowTarget, timestampNanoseconds)
+    Sync.scopedLock(ref index.soundLock)
+    Atomic.exchange(ref index.windowTarget, timestampNanoseconds)
 }
 
 internal func publishSeekSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track}, timestampNanoseconds: u64, coverEndHint: s64)
@@ -2457,30 +2457,30 @@ internal func publishSeekSound(index: *FileIndex, tracks: *Array!{SoundFile}, su
         coverEnd = Math.min(coverEnd, end)
     }
 
-    Sync.scopedLock(&index.soundLock)
+    Sync.scopedLock(ref index.soundLock)
 
     // Opening and run-ahead work may finish after a synchronous seek. Only the latest position
     // can replace its sound, and a completed full index already covers every position once the
     // foreground decoder has resumed it.
-    if timestampNanoseconds != Atomic.get(&index.windowTarget) or (Atomic.get(&index.soundStage) and not Atomic.get(&index.soundPause))
+    if timestampNanoseconds != Atomic.get(ref index.windowTarget) or (Atomic.get(ref index.soundStage) and not Atomic.get(ref index.soundPause))
     {
         return
     }
 
     let published = Memory.new!{PublishedSound}()
-    published.tracks    = #move tracks[]
-    published.subtitles = #move subtitles[]
+    published.tracks    = #move deref tracks
+    published.subtitles = #move deref subtitles
 
     index.seekSounds.add(published)
-    Atomic.exchange(&index.seekSoundEnd, coverEnd)
-    Atomic.exchange(&index.currentSeekSound, cast(u64, published))
+    Atomic.exchange(ref index.seekSoundEnd, coverEnd)
+    Atomic.exchange(ref index.currentSeekSound, cast(u64, published))
 }
 
 private impl FileIndex
 {
     mtd opDrop()
     {
-        Atomic.exchange(&.cancel, 1)
+        Atomic.exchange(ref .cancel, 1)
         .windowWorker.close()
         .soundWorker.close()
         for sound in .seekSounds
@@ -2495,12 +2495,12 @@ private impl FileIndex
     }
 }
 
-private func buildSoundTracks(path: string, bytes: const [..] u8, layout: *Layout, result: *Array!{SoundFile}) fail
+private func buildSoundTracks(path: string, bytes: [..] const u8, layout: *Layout, result: *Array!{SoundFile}) fail
 {
     result.reserve(layout.audioTracks.count)
     for trackIndex in layout.audioTracks
     {
-        let track = &layout.tracks[trackIndex]
+        let track = ref layout.tracks[trackIndex]
         if track.audioPackets.isEmpty()
         {
             continue
@@ -2527,12 +2527,12 @@ private func buildSoundTracks(path: string, bytes: const [..] u8, layout: *Layou
     }
 }
 
-private func buildSubtitleTracks(bytes: const [..] u8, layout: *Layout, result: *Array!{Subtitle.Track}) fail
+private func buildSubtitleTracks(bytes: [..] const u8, layout: *Layout, result: *Array!{Subtitle.Track}) fail
 {
     result.reserve(layout.subtitleTracks.count)
     for trackIndex in layout.subtitleTracks
     {
-        let source = &layout.tracks[trackIndex]
+        let source = ref layout.tracks[trackIndex]
         var track  = Subtitle.Track.create(source.name.toString(), source.language.toString(), source.subtitleFormat())
         for sample in source.subtitleSamples
         {
@@ -2571,13 +2571,13 @@ private func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
     // The run-ahead applies at the start of the file too: a window built without it holds only
     // whatever one cluster happened to carry, which is about two seconds of sound.
     let requestedEnd = timestampNanoseconds > cast(u64, Swag.S64.Max) - cast(u64, SoundSeekRunAheadNanoseconds) ? Swag.S64.Max : cast(s64, timestampNanoseconds) + SoundSeekRunAheadNanoseconds
-    if not (try layout.indexAudioThrough(bytes, requestedEnd, &index.cancel))
+    if not (try layout.indexAudioThrough(bytes, requestedEnd, ref index.cancel))
     {
         fail BadParameterError{"video reader operation was cancelled"}
     }
 
     var tracks: Array!{SoundFile}
-    try buildSoundTracks(index.path.toString(), bytes, &layout, &tracks)
+    try buildSoundTracks(index.path.toString(), bytes, ref layout, ref tracks)
     if tracks.count != layout.audioTracks.count
     {
         fail InvalidFormatError{"Matroska audio window has no packets"}
@@ -2594,8 +2594,8 @@ private func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
     }
 
     var subtitles: Array!{Subtitle.Track}
-    try buildSubtitleTracks(bytes, &layout, &subtitles)
-    publishSeekSound(index, &tracks, &subtitles, timestampNanoseconds, requestedEnd)
+    try buildSubtitleTracks(bytes, ref layout, ref subtitles)
+    publishSeekSound(index, ref tracks, ref subtitles, timestampNanoseconds, requestedEnd)
 }
 
 // Builds complete packet tables while the opening and seek windows remain playable.
@@ -2605,16 +2605,16 @@ private func buildSoundIndex(index: *FileIndex) fail
     let bytes = index.region.bytes()
     try layout.parseMetadata(bytes)
     layout.indexPictures = false
-    if not (try layout.indexUntil(bytes, 1, &index.cancel, &index.soundPause))
+    if not (try layout.indexUntil(bytes, 1, ref index.cancel, ref index.soundPause))
     {
         fail BadParameterError{"video reader operation was cancelled"}
     }
 
     var tracks: Array!{SoundFile}
-    try buildSoundTracks(index.path.toString(), bytes, &layout, &tracks)
+    try buildSoundTracks(index.path.toString(), bytes, ref layout, ref tracks)
     var subtitles: Array!{Subtitle.Track}
-    try buildSubtitleTracks(bytes, &layout, &subtitles)
-    publishFullSound(index, &tracks, &subtitles)
+    try buildSubtitleTracks(bytes, ref layout, ref subtitles)
+    publishFullSound(index, ref tracks, ref subtitles)
 }
 
 // Reads Matroska files carrying supported picture tracks and AAC-LC, AC-3, E-AC-3, DTS Core,
@@ -2631,7 +2631,7 @@ struct Decoder
     {
         info:                        StreamInfo
         video:                       PictureStream
-        fileIndex:                   *FileIndex?
+        fileIndex:                   maybe *FileIndex
         presentationOrigin:          s64
         durationSeconds:             f64
         streamSampleCount:           u64
@@ -2652,7 +2652,7 @@ struct Decoder
 
 private impl Decoder
 {
-    mtd configureVp8Metadata(track: const *Track) fail
+    mtd configureVp8Metadata(track: *const Track) fail
     {
         if track.width <= 0 or track.height <= 0 or track.width > 0x3FFF or track.height > 0x3FFF
         {
@@ -2669,7 +2669,7 @@ private impl Decoder
 
     mtd configureMetadata(layout: *Layout) fail
     {
-        var video        = &layout.tracks[layout.selectedVideo]
+        var video        = ref layout.tracks[layout.selectedVideo]
         var aspectWidth  = 1_u32
         var aspectHeight = 1_u32
         if video.needsInlineSetup() and video.setup.isEmpty()
@@ -2677,7 +2677,7 @@ private impl Decoder
             // A track that carries its layer in the stream needs one sample read before it can
             // answer anything about itself.
             discard try layout.indexUntil(.fileIndex!.region.bytes(), 1)
-            video = &layout.tracks[layout.selectedVideo]
+            video = ref layout.tracks[layout.selectedVideo]
         }
 
         if video.pictureKind() == PictureVp8
@@ -2756,7 +2756,7 @@ private impl Decoder
 
     mtd openMemory(layout: *Layout) fail
     {
-        let video = &layout.tracks[layout.selectedVideo]
+        let video = ref layout.tracks[layout.selectedVideo]
         if video.videoSamples.count > Swag.U32.Max
         {
             fail OverflowError{"Matroska video sample table is too large"}
@@ -2792,7 +2792,7 @@ private impl Decoder
         .memoryComplete = true
     }
 
-    mtd appendAvailableFrames(track: const *Track) fail
+    mtd appendAvailableFrames(track: *const Track) fail
     {
         let samples = track.videoSamples.toSlice()
         if samples.count <= .streamSampleCount
@@ -2818,7 +2818,7 @@ private impl Decoder
         .streamUndisplayedCount = undisplayed.count
     }
 
-    mtd replaceAvailableFrames(track: const *Track) fail
+    mtd replaceAvailableFrames(track: *const Track) fail
     {
         let samples     = track.videoSamples.toSlice()
         let undisplayed = track.attachedVp8()
@@ -2856,28 +2856,28 @@ private impl Decoder
     mtd startSoundIndex() fail
     {
         let fileIndex = .fileIndex
-        if not fileIndex or Atomic.get(&fileIndex.soundStatus) != SoundIndexIdle
+        if not fileIndex or Atomic.get(ref fileIndex.soundStatus) != SoundIndexIdle
         {
             return
         }
 
         if not fileIndex.progressive!.audioTracks.count and not fileIndex.progressive.subtitleTracks.count
         {
-            Atomic.exchange(&fileIndex.soundStatus, SoundIndexReady)
+            Atomic.exchange(ref fileIndex.soundStatus, SoundIndexReady)
             return
         }
 
         let index: *FileIndex = fileIndex
-        Atomic.exchange(&index.soundStatus, SoundIndexRunning)
+        Atomic.exchange(ref index.soundStatus, SoundIndexRunning)
         index.soundWorker.start(.Background)
         index.soundIndex.submit(func|index|()
         {
             var indexErrorOutcome: Swag.Error
-            catch buildSoundIndex(index) as indexErrorOutcome
+            catch buildSoundIndex(index) into indexErrorOutcome
             let indexError = indexErrorOutcome.value()
-            Atomic.exchange(&index.soundStatus, indexError != null ? SoundIndexFailed : SoundIndexReady)
+            Atomic.exchange(ref index.soundStatus, indexError != null ? SoundIndexFailed : SoundIndexReady)
         },
-                                executor: &index.soundWorker)
+                                executor: ref index.soundWorker)
     }
 
     // Restarts the single demux cursor on the key cluster advertised by Cues.
@@ -2885,7 +2885,7 @@ private impl Decoder
     {
         .keyWindow = false
         let fileIndex = unwrap .fileIndex
-        Atomic.exchange(&fileIndex.soundPause, 1)
+        Atomic.exchange(ref fileIndex.soundPause, 1)
         .resumeSoundIndexAfterDecode = true
         let layout = unwrap fileIndex.progressive
         let bytes  = fileIndex.region.bytes()
@@ -2907,12 +2907,12 @@ private impl Decoder
             // Cues give timestamps and byte offsets. VP8 can have undisplayed packets,
             // so its presentation rank also requires counting from the first cluster.
             try layout.resetMediaAt(layout.segment.data)
-            if not (try layout.indexWindow(bytes, index, &fileIndex.cancel))
+            if not (try layout.indexWindow(bytes, index, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
 
-            let video = &layout.tracks[layout.selectedVideo]
+            let video = ref layout.tracks[layout.selectedVideo]
             try .replaceAvailableFrames(video)
             if .video.kind == PictureVp8
             {
@@ -2940,14 +2940,14 @@ private impl Decoder
         var reachedTarget: bool
         while not layout.indexComplete and not reachedTarget
         {
-            let video = &layout.tracks[layout.selectedVideo]
+            let video = ref layout.tracks[layout.selectedVideo]
             let count = video.videoSamples.count
             if count == Swag.U64.Max
             {
                 fail OverflowError{"Matroska video sample table is too large"}
             }
 
-            if not (try layout.indexUntil(bytes, count + 1, &fileIndex.cancel))
+            if not (try layout.indexUntil(bytes, count + 1, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
@@ -2959,7 +2959,7 @@ private impl Decoder
             }
         }
 
-        let video = &layout.tracks[layout.selectedVideo]
+        let video = ref layout.tracks[layout.selectedVideo]
         if video.videoSamples.isEmpty()
         {
             fail BadParameterError{"Matroska frame index exceeds the stream frame count"}
@@ -2970,7 +2970,7 @@ private impl Decoder
         if not layout.indexComplete
         {
             let count = video.videoSamples.count
-            if not (try layout.indexUntil(bytes, count + 1, &fileIndex.cancel))
+            if not (try layout.indexUntil(bytes, count + 1, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
@@ -3004,7 +3004,7 @@ private impl Decoder
         }
 
         let fileIndex = unwrap .fileIndex
-        if Atomic.get(&fileIndex.cancel)
+        if Atomic.get(ref fileIndex.cancel)
         {
             fail BadParameterError{"video reader operation was cancelled"}
         }
@@ -3013,12 +3013,12 @@ private impl Decoder
         let bytes  = fileIndex.region.bytes()
         if not .streamOpen
         {
-            if not (try layout.indexWindow(bytes, 0, &fileIndex.cancel))
+            if not (try layout.indexWindow(bytes, 0, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
 
-            let video = &layout.tracks[layout.selectedVideo]
+            let video = ref layout.tracks[layout.selectedVideo]
             try .appendAvailableFrames(video)
             .presentationOrigin = .video.presentationTimeAtRank(0)
             .refineFrameRate()
@@ -3043,12 +3043,12 @@ private impl Decoder
         else
         {
             let localIndex = ahead
-            if not (try layout.indexWindow(bytes, localIndex, &fileIndex.cancel))
+            if not (try layout.indexWindow(bytes, localIndex, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
 
-            let video = &layout.tracks[layout.selectedVideo]
+            let video = ref layout.tracks[layout.selectedVideo]
             try .appendAvailableFrames(video)
         }
 
@@ -3134,7 +3134,7 @@ private impl Decoder
             return
         }
 
-        if not Atomic.get(&fileIndex.currentSeekSound)
+        if not Atomic.get(ref fileIndex.currentSeekSound)
         {
             return
         }
@@ -3145,7 +3145,7 @@ private impl Decoder
             return
         }
 
-        if target + SoundWindowRefreshNanoseconds < Atomic.get(&fileIndex.seekSoundEnd)
+        if target + SoundWindowRefreshNanoseconds < Atomic.get(ref fileIndex.seekSoundEnd)
         {
             return
         }
@@ -3181,9 +3181,9 @@ private impl Decoder
         // A synchronous seek may have moved the target since: the build follows the latest one.
         index.windowBuild.submit(func|index|()
         {
-            discard catch buildSoundWindow(index, Atomic.get(&index.windowTarget))
+            discard catch buildSoundWindow(index, Atomic.get(ref index.windowTarget))
         },
-                                 executor: &index.windowWorker)
+                                 executor: ref index.windowWorker)
     }
 
     mtd resumeSoundIndex()
@@ -3194,11 +3194,11 @@ private impl Decoder
         }
 
         .resumeSoundIndexAfterDecode = false
-        Sync.scopedLock(&.fileIndex!.soundLock)
-        Atomic.exchange(&.fileIndex.soundPause, 0)
-        if Atomic.get(&.fileIndex.soundStage)
+        Sync.scopedLock(ref .fileIndex!.soundLock)
+        Atomic.exchange(ref .fileIndex.soundPause, 0)
+        if Atomic.get(ref .fileIndex.soundStage)
         {
-            Atomic.exchange(&.fileIndex.currentSeekSound, 0)
+            Atomic.exchange(ref .fileIndex.currentSeekSound, 0)
         }
     }
 
@@ -3263,10 +3263,10 @@ impl IDecoder for Decoder
         discard try layout.parse(bytes)
         if not .pictureOnly
         {
-            try buildSubtitleTracks(bytes, &layout, &.memorySubtitleTracks)
+            try buildSubtitleTracks(bytes, ref layout, ref .memorySubtitleTracks)
         }
 
-        try .openMemory(&layout)
+        try .openMemory(ref layout)
         return .info
     }
 
@@ -3287,7 +3287,7 @@ impl IDecoder for Decoder
             // The cue table has timestamps but no display ranks; index from the start to answer
             // this rank exactly instead of returning a cue estimated from the average rate.
             var indexOutcome: Swag.Error
-            discard catch .ensureFrames(index) as indexOutcome
+            discard catch .ensureFrames(index) into indexOutcome
             if indexOutcome.value() != null
             {
                 let layout = unwrap fileIndex.progressive
@@ -3376,23 +3376,23 @@ impl IDecoder for Decoder
             }
 
             reach += 64
-            if not (try layout.indexWindow(bytes, reach, &fileIndex.cancel))
+            if not (try layout.indexWindow(bytes, reach, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
 
-            try .appendAvailableFrames(&layout.tracks[layout.selectedVideo])
+            try .appendAvailableFrames(ref layout.tracks[layout.selectedVideo])
         }
     }
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
-        if .fileIndex and Atomic.get(&.fileIndex.soundStatus) == SoundIndexRunning
+        if .fileIndex and Atomic.get(ref .fileIndex.soundStatus) == SoundIndexRunning
         {
             // Video reconstruction has the foreground deadline. The complete audio packet scan
             // can use every idle gap, but must not compete for a core or mapped pages while one
             // picture is being sought and decoded; the bounded sound window remains available.
-            Atomic.exchange(&.fileIndex.soundPause, 1)
+            Atomic.exchange(ref .fileIndex.soundPause, 1)
             .resumeSoundIndexAfterDecode = true
         }
 
@@ -3412,7 +3412,7 @@ impl IDecoder for Decoder
         if .fileIndex
         {
             var media = ByteSource.openMemory(.fileIndex.region.bytes())
-            try .video.decodeNext(&media, target)
+            try .video.decodeNext(ref media, target)
             return
         }
 
@@ -3432,12 +3432,12 @@ impl IKeyPictureDecoder for Decoder
 
         let layout = unwrap fileIndex.progressive
         let bytes  = fileIndex.region.bytes()
-        let video  = &layout.tracks[layout.selectedVideo]
+        let video  = ref layout.tracks[layout.selectedVideo]
         if video.codecId == Vp8CodecId and not .streamOpen and not fileIndex.vp8OriginKnown
         {
             // The first cue can name a key packet before the first displayed picture. Read
             // that displayed timestamp before converting the requested time to the cue timeline.
-            if not (try layout.indexUntil(bytes, 1, &fileIndex.cancel))
+            if not (try layout.indexUntil(bytes, 1, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
@@ -3459,7 +3459,7 @@ impl IKeyPictureDecoder for Decoder
         var clusterOffset = layout.segment.data
         if layout.cues.isEmpty()
         {
-            clusterOffset = try layout.clusterBefore(bytes, target, &fileIndex.cancel)
+            clusterOffset = try layout.clusterBefore(bytes, target, ref fileIndex.cancel)
         }
         else
         {
@@ -3469,7 +3469,7 @@ impl IKeyPictureDecoder for Decoder
                 return false
             }
 
-            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset, &fileIndex.cancel))
+            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset, ref fileIndex.cancel))
             {
                 return false
             }
@@ -3490,7 +3490,7 @@ impl IKeyPictureDecoder for Decoder
                 break
             }
 
-            if not (try layout.indexUntil(bytes, video.videoSamples.count + 1, &fileIndex.cancel))
+            if not (try layout.indexUntil(bytes, video.videoSamples.count + 1, ref fileIndex.cancel))
             {
                 fail BadParameterError{"video reader operation was cancelled"}
             }
@@ -3524,7 +3524,7 @@ impl IPlanarDecoder for Decoder
         if .fileIndex
         {
             var media = ByteSource.openMemory(.fileIndex.region.bytes())
-            try .video.decodeNextPlanes(&media, target)
+            try .video.decodeNextPlanes(ref media, target)
             return
         }
 
@@ -3542,16 +3542,16 @@ impl IAudioDecoder for Decoder
             return 0
         }
 
-        let seekSound = Atomic.get(&fileIndex.currentSeekSound)
+        let seekSound = Atomic.get(ref fileIndex.currentSeekSound)
         if seekSound
         {
             return cast(u32, cast(*PublishedSound, seekSound).tracks.count)
         }
 
-        return Atomic.get(&fileIndex.soundStage) ? cast(u32, fileIndex.soundTracks.count) : 0
+        return Atomic.get(ref fileIndex.soundStage) ? cast(u32, fileIndex.soundTracks.count) : 0
     }
 
-    mtd impl audioTrack(index: u32)->const *SoundFile?
+    mtd impl audioTrack(index: u32)->maybe *const SoundFile
     {
         let fileIndex = .fileIndex
         if not fileIndex
@@ -3559,19 +3559,19 @@ impl IAudioDecoder for Decoder
             return null
         }
 
-        let seekSound = Atomic.get(&fileIndex.currentSeekSound)
+        let seekSound = Atomic.get(ref fileIndex.currentSeekSound)
         if seekSound
         {
-            let tracks = &cast(*PublishedSound, seekSound).tracks
-            return index < tracks.count ? &tracks[index] : null
+            let tracks = ref cast(*PublishedSound, seekSound).tracks
+            return index < tracks.count ? ref tracks[index] : null
         }
 
-        if not Atomic.get(&fileIndex.soundStage)
+        if not Atomic.get(ref fileIndex.soundStage)
         {
             return null
         }
 
-        return index < fileIndex.soundTracks.count ? &fileIndex.soundTracks[index] : null
+        return index < fileIndex.soundTracks.count ? ref fileIndex.soundTracks[index] : null
     }
 }
 
@@ -3585,36 +3585,36 @@ impl ISubtitleDecoder for Decoder
             return cast(u32, .memorySubtitleTracks.count)
         }
 
-        let seekSound = Atomic.get(&fileIndex.currentSeekSound)
+        let seekSound = Atomic.get(ref fileIndex.currentSeekSound)
         if seekSound
         {
             return cast(u32, cast(*PublishedSound, seekSound).subtitles.count)
         }
 
-        return Atomic.get(&fileIndex.soundStage) ? cast(u32, fileIndex.subtitleTracks.count) : 0
+        return Atomic.get(ref fileIndex.soundStage) ? cast(u32, fileIndex.subtitleTracks.count) : 0
     }
 
-    mtd const impl subtitleTrack(index: u32)->const *Subtitle.Track?
+    mtd const impl subtitleTrack(index: u32)->maybe *const Subtitle.Track
     {
         let fileIndex = .fileIndex
         if not fileIndex
         {
-            return index < .memorySubtitleTracks.count ? &.memorySubtitleTracks[index] : null
+            return index < .memorySubtitleTracks.count ? ref .memorySubtitleTracks[index] : null
         }
 
-        let seekSound = Atomic.get(&fileIndex.currentSeekSound)
+        let seekSound = Atomic.get(ref fileIndex.currentSeekSound)
         if seekSound
         {
-            let tracks = &cast(*PublishedSound, seekSound).subtitles
-            return index < tracks.count ? &tracks[index] : null
+            let tracks = ref cast(*PublishedSound, seekSound).subtitles
+            return index < tracks.count ? ref tracks[index] : null
         }
 
-        if not Atomic.get(&fileIndex.soundStage)
+        if not Atomic.get(ref fileIndex.soundStage)
         {
             return null
         }
 
-        return index < fileIndex.subtitleTracks.count ? &fileIndex.subtitleTracks[index] : null
+        return index < fileIndex.subtitleTracks.count ? ref fileIndex.subtitleTracks[index] : null
     }
 }
 
@@ -3689,7 +3689,7 @@ impl IDeferredDecoder for Decoder
     {
         if .fileIndex
         {
-            Atomic.exchange(&.fileIndex.cancel, 1)
+            Atomic.exchange(ref .fileIndex.cancel, 1)
         }
     }
 }

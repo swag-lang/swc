@@ -10,7 +10,7 @@ public const ChaCha20Poly1305NonceSize = ChaCha20NonceSize
 public const ChaCha20Poly1305TagSize = Poly1305TagSize
 
 // Feeds one authenticated part, padding its end to a sixteen-byte block boundary.
-private func updatePadded(mac: *Poly1305, data: const [..] u8)
+private func updatePadded(mac: *Poly1305, data: [..] const u8)
 {
     mac.update(data)
 
@@ -22,7 +22,7 @@ private func updatePadded(mac: *Poly1305, data: const [..] u8)
     }
 }
 
-private func authenticatePolyKey(authKey, associatedData, ciphertext: const [..] u8)->Poly1305Tag fail
+private func authenticatePolyKey(authKey, associatedData, ciphertext: [..] const u8)->Poly1305Tag fail
 {
     let lengths = [Math.nativeToLittleEndian(associatedData.count),
                    Math.nativeToLittleEndian(ciphertext.count)]
@@ -51,9 +51,9 @@ private func authenticatePolyKey(authKey, associatedData, ciphertext: const [..]
     }
 
     var mac = try Poly1305.create(authKey)
-    updatePadded(&mac, associatedData)
-    updatePadded(&mac, ciphertext)
-    mac.update(Swag.makeSlice(cast(const [*] u8, lengths.buffer), #sizeof(lengths)))
+    updatePadded(ref mac, associatedData)
+    updatePadded(ref mac, ciphertext)
+    mac.update(Swag.makeSlice(cast([*] const u8, lengths.buffer), #sizeof(lengths)))
     return mac.finalize()
 }
 
@@ -61,7 +61,7 @@ private func authenticatePolyKey(authKey, associatedData, ciphertext: const [..]
 //
 // The trailing lengths are what stop an attacker from moving bytes between the
 // two parts while keeping the tag valid.
-func chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext: const [..] u8)->Poly1305Tag fail
+func chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext: [..] const u8)->Poly1305Tag fail
 {
     // The one-time Poly1305 key is the first half of key-stream block zero, so
     // every nonce gets a key it never shares with the payload it protects.
@@ -71,7 +71,7 @@ func chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext: const 
     return try authenticatePolyKey(stream[until Poly1305KeySize], associatedData, ciphertext)
 }
 
-private func chacha20SealOverlaps(input: const [..] u8, output: [..] u8)->bool
+private func chacha20SealOverlaps(input: [..] const u8, output: [..] u8)->bool
 {
     if not input.count or not output.count
     {
@@ -84,7 +84,7 @@ private func chacha20SealOverlaps(input: const [..] u8, output: [..] u8)->bool
 }
 
 #[Swag.Inline]
-private func chacha20SealTileCount(key, nonce, associatedData: const [..] u8, ciphertext: [..] u8)->u64
+private func chacha20SealTileCount(key, nonce, associatedData: [..] const u8, ciphertext: [..] u8)->u64
 {
     #static if not BIG_ENDIAN and not #safety(Swag.SafetyWhat.ValueBorrow)
     {
@@ -112,16 +112,16 @@ private func chacha20SealTileCount(key, nonce, associatedData: const [..] u8, ci
 }
 
 #[Swag.NoInline]
-private func chacha20SealTiled(key, nonce, plaintext, associatedData: const [..] u8, ciphertext: [..] u8, tileCount: u64)->Poly1305Tag fail
+private func chacha20SealTiled(key, nonce, plaintext, associatedData: [..] const u8, ciphertext: [..] u8, tileCount: u64)->Poly1305Tag fail
 {
     try validateChaCha20Xor(key, nonce, plaintext.count, ciphertext.count, 1)
     var stream = try chacha20Block(key, 0, nonce)
     defer secureClear(stream)
     var mac = try Poly1305.create(stream[until Poly1305KeySize])
-    updatePadded(&mac, associatedData)
+    updatePadded(ref mac, associatedData)
 
     let inputs = ChaCha20SealTiles{key.buffer, nonce.buffer, plaintext.buffer, ciphertext.buffer}
-    mac.absorbSealedTiles(&inputs, tileCount)
+    mac.absorbSealedTiles(ref inputs, tileCount)
 
     let fullBytes = tileCount * Poly1305TileSize
     if fullBytes < plaintext.count
@@ -130,12 +130,12 @@ private func chacha20SealTiled(key, nonce, plaintext, associatedData: const [..]
         let counter = 1 + cast(u32, fullBytes / ChaCha20BlockSize)
         let tail    = ciphertext[fullBytes until]
         try chacha20Xor(key, nonce, plaintext[fullBytes until], tail, counter)
-        updatePadded(&mac, tail)
+        updatePadded(ref mac, tail)
     }
 
     let lengths = [Math.nativeToLittleEndian(associatedData.count),
                    Math.nativeToLittleEndian(ciphertext.count)]
-    mac.update(Swag.makeSlice(cast(const [*] u8, lengths.buffer), #sizeof(lengths)))
+    mac.update(Swag.makeSlice(cast([*] const u8, lengths.buffer), #sizeof(lengths)))
     return mac.finalize()
 }
 
@@ -161,7 +161,7 @@ private func chacha20SealTiled(key, nonce, plaintext, associatedData: const [..]
 // var tag: Crypto.Poly1305Tag
 // try Crypto.chacha20Poly1305Seal(key, nonce, "hello", "", ciphertext, tag)
 // ```
-public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: const [..] u8, ciphertext: [..] u8, tag: [..] u8) fail
+public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] const u8, ciphertext: [..] u8, tag: [..] u8) fail
 {
     if tag.count != ChaCha20Poly1305TagSize
     {
@@ -181,7 +181,7 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: const [.
     {
         var authKey: [Poly1305KeySize] u8
         defer secureClear(authKey)
-        try chacha20SealShort(key, nonce, plaintext, ciphertext, &authKey)
+        try chacha20SealShort(key, nonce, plaintext, ciphertext, ref authKey)
         computed = try authenticatePolyKey(authKey, associatedData, ciphertext)
     }
     else if let tileCount = chacha20SealTileCount(key, nonce, associatedData, ciphertext) where tileCount != 0
@@ -195,7 +195,7 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: const [.
         computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
     }
 
-    Swag.memcpy(tag.buffer, &computed[0], ChaCha20Poly1305TagSize)
+    Swag.memcpy(tag.buffer, ref computed[0], ChaCha20Poly1305TagSize)
     secureClear(computed)
 }
 
@@ -207,7 +207,7 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: const [.
 // was sealed; it does not say which. A wrong tag size or a `plaintext` of another
 // length than `ciphertext` also returns false. Fails with
 // [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes or `nonce` 12.
-public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: const [..] u8, plaintext: [..] u8)->bool fail
+public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [..] const u8, plaintext: [..] u8)->bool fail
 {
     if tag.count != ChaCha20Poly1305TagSize or ciphertext.count != plaintext.count
     {

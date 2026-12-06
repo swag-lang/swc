@@ -2,11 +2,11 @@
 
 // Releases the copy a thread made of a thread-local global.
 #[Swag.CallingConvention(.C)]
-private func __releaseTlsVar(value: *void?)
+private func __releaseTlsVar(value: maybe *void)
 {
     if value
     {
-        __bootstrapFree(cast([*] void?, value))
+        __bootstrapFree(cast(maybe [*] void, value))
     }
 }
 
@@ -23,8 +23,8 @@ func __tlsAlloc()->u64
 }
 
 #[Swag.Inline]
-func __tlsGetValue(id: u64)->*void? => __hostTlsGet(id)
-func __tlsSetValue(id: u64, value: *void?)->bool => __hostTlsSet(id, value)
+func __tlsGetValue(id: u64)->maybe *void => __hostTlsGet(id)
+func __tlsSetValue(id: u64, value: maybe *void)->bool => __hostTlsSet(id, value)
 
 // Returns the current thread's runtime context, lazily creating it on a thread the runtime has
 // never seen (an operating-system-owned callback thread, for example).
@@ -32,7 +32,7 @@ func __tlsSetValue(id: u64, value: *void?)->bool => __hostTlsSet(id, value)
 // `threadOffset` is the calling module's record of where the slot sits from the thread pointer:
 // zero until learned, 1 when the platform has no such place. Once it holds a distance, generated
 // code reads the slot itself and lands here only for a thread without a context.
-func __tlsGetPtr(id: u64, threadOffset: *u64? = null)->*void?
+func __tlsGetPtr(id: u64, threadOffset: maybe *u64 = null)->maybe *void
 {
     var ptr = __tlsGetValue(id)
     if not ptr
@@ -40,15 +40,15 @@ func __tlsGetPtr(id: u64, threadOffset: *u64? = null)->*void?
         ptr = __tlsCreatePtr(id)
     }
 
-    if threadOffset and threadOffset[] == 0
+    if threadOffset and deref threadOffset == 0
     {
-        threadOffset[] = __hostTlsThreadOffset(id)
+        deref threadOffset = __hostTlsThreadOffset(id)
     }
 
     return ptr
 }
 
-private func __tlsCreatePtr(id: u64)->*void?
+private func __tlsCreatePtr(id: u64)->maybe *void
 {
     let size = #sizeof(Swag.Context)
     let ptr  = __bootstrapAlloc(size)
@@ -61,7 +61,7 @@ private func __tlsCreatePtr(id: u64)->*void?
     cast(*Swag.Context, ptr).runtimeTlsIdPlusOne = id + 1
     if not __tlsSetValue(id, ptr)
     {
-        __bootstrapFree(cast([*] void?, ptr))
+        __bootstrapFree(cast(maybe [*] void, ptr))
         return null
     }
 
@@ -76,12 +76,12 @@ private func __tlsCreatePtr(id: u64)->*void?
 //
 // `idSlot` is module storage holding the host slot for that global. The copy uses bootstrap
 // allocation because the normal Swag allocator itself reaches this path.
-func __tlsVarPtr(idSlot: *u64, size: u64, alignment: u32, init: const *void)->*void?
+func __tlsVarPtr(idSlot: *u64, size: u64, alignment: u32, init: *const void)->maybe *void
 {
     var id = Swag.atomicCompareExchange(idSlot, 0, 0)
     if id == 0
     {
-        let slot = __hostThreadStorageAlloc(&__releaseTlsVar)
+        let slot = __hostThreadStorageAlloc(ref __releaseTlsVar)
         if not slot
         {
             Swag.panic("too many thread-local globals for the platform", #curlocation)
@@ -114,7 +114,7 @@ func __tlsVarPtr(idSlot: *u64, size: u64, alignment: u32, init: const *void)->*v
     Swag.memcpy(created, init, size)
     if not __hostThreadStorageSet(id, created)
     {
-        __bootstrapFree(cast([*] void?, created))
+        __bootstrapFree(cast(maybe [*] void, created))
         return null
     }
 

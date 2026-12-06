@@ -24,10 +24,10 @@ func sumLocals(v: u64)->u64
 {
     var first:  Pair
     var second: Pair
-    fill(&first, v)
-    fill(&second, v + 1)
-    let other = &second
-    return first.a + other.b + pick(&first, false) + pick(other, true)
+    fill(ref first, v)
+    fill(ref second, v + 1)
+    let other = ref second
+    return first.a + other.b + pick(ref first, false) + pick(other, true)
 }
 
 #test

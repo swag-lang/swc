@@ -25,14 +25,14 @@ impl Rectangle
     // Returns this rectangle with its position and size multiplied by `value`.
     //
     // This scales the rectangle about the origin, like [[Core.Math.Rectangle.scaledFromOrigin]].
-    mtd(op: Swag.Operator) const opBinary(value: f32)->Rectangle
+    mtd const opBinary!{op: Swag.Operator}(value: f32)->Rectangle
         where op == .Mul
     {
         return Rectangle{.x * value, .y * value, .width * value, .height * value}
     }
 
     // Multiplies the position and size of this rectangle by `value`, as `*` does.
-    mtd(op: Swag.Operator) opAssign(value: f32)
+    mtd opAssign!{op: Swag.Operator}(value: f32)
         where op == .MulAssign
     {
         .x      *= value
@@ -290,7 +290,7 @@ impl Rectangle
     mtd intersect(other: Rectangle)
     {
         let current: Rectangle = me
-        me[] = intersect(current, other)
+        deref me = intersect(current, other)
     }
 
     // Returns the overlapping area of `a` and `b`.
@@ -328,7 +328,7 @@ impl Rectangle
     mtd combine(other: Rectangle)
     {
         let current: Rectangle = me
-        me[] = combined(current, other)
+        deref me = combined(current, other)
     }
 
     // Returns the smallest rectangle containing both `a` and `b`.

@@ -21,7 +21,7 @@ impl IMetadata for Fallback
     mtd impl answer()->u32 => 7
 }
 
-func metadata(type: const *Swag.TypeInfoStruct)->IMetadata?
+func metadata(type: *const Swag.TypeInfoStruct)->maybe IMetadata
 {
     return Swag.makeInterface(null, type, IMetadata)
 }
@@ -29,7 +29,7 @@ func metadata(type: const *Swag.TypeInfoStruct)->IMetadata?
 #test
 {
     let value = metadata(#typeof(Metadata))
-    let raw   = cast(const *Swag.Interface, &value)
+    let raw   = cast(*const Swag.Interface, ref value)
     Swag.require(raw.obj == null)
     Swag.require(raw.itable != null)
     let present = unwrap value
@@ -92,7 +92,7 @@ func metadata(type: const *Swag.TypeInfoStruct)->IMetadata?
     const missing = #run metadata(#typeof(Other))
     #assert(not cast(bool, missing))
     #assert(missing == null)
-    const aliasMissing = cast(MetadataAlias?, missing)
+    const aliasMissing = cast(maybe MetadataAlias, missing)
     #assert(aliasMissing == null)
     #assert(not cast(bool, aliasMissing))
     const fallback = #run metadata(#typeof(Fallback))
@@ -103,7 +103,7 @@ func metadata(type: const *Swag.TypeInfoStruct)->IMetadata?
 
 #test
 {
-    var value = cast(MetadataAlias?, metadata(#typeof(Metadata)))
+    var value = cast(maybe MetadataAlias, metadata(#typeof(Metadata)))
     Swag.require(cast(bool, value))
     Swag.require(value != null)
     Swag.require((value ? 1 : 2) == 1)
@@ -117,7 +117,7 @@ func metadata(type: const *Swag.TypeInfoStruct)->IMetadata?
         Swag.require(false)
     }
 
-    let boxed     = Swag.makeAny(&value, #typeof(value))
+    let boxed     = Swag.makeAny(ref value, #typeof(value))
     let extracted = assume cast (MetadataAlias, boxed)
     Swag.require(cast(IMetadata, extracted).answer() == 42)
     Swag.require(metadata(#typeof(Metadata))!.answer() == 42)

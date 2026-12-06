@@ -18,7 +18,7 @@ using Core, Viewers
 
         source += Format.toString("</%></styleSheet>", table)
         var error: Swag.Error
-        discard catch Xlsx.CellStyles.parse(source, &theme) as error
+        discard catch Xlsx.CellStyles.parse(source, ref theme) into error
         Swag.require(error.value() is Errors.UnsupportedFormatError)
     }
 }

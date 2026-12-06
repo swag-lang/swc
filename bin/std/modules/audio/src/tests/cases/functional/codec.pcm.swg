@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-private func audioPcmReferenceSample(encoding: SoundFileEncoding, source: const [*] u8)->s16
+private func audioPcmReferenceSample(encoding: SoundFileEncoding, source: [*] const u8)->s16
 {
     switch encoding
     {
@@ -19,10 +19,10 @@ private func audioPcmReferenceSample(encoding: SoundFileEncoding, source: const 
         return cast(s16, (cast #wrap (s32, sample) >> 8))
 
     case .Pcm32:
-        return cast(s16, (cast(const [*] s32, source)[0] >> 16))
+        return cast(s16, (cast([*] const s32, source)[0] >> 16))
 
     case .Float32:
-        let sample = cast(const [*] f32, source)[0] * 32768.0
+        let sample = cast([*] const f32, source)[0] * 32768.0
         return cast(s16, Math.clamp(cast #wrap (s32, sample), -32768, 32767))
 
     default:
@@ -57,7 +57,7 @@ private func audioCheckPcmTails(encoding: SoundFileEncoding, sampleSize: u64) fa
 
     var codec: CodecPcmToPcm16
     codec.configure(encoding, .Pcm16, #typeof(CodecPcmToPcm16), unwrap Swag.getContext().allocator)
-    let decoder: ICodec = &codec
+    let decoder: ICodec = ref codec
 
     // Every source tail crosses every vector boundary, while every destination byte count
     // checks truncation to whole samples, including odd capacities and zero space.
@@ -95,7 +95,7 @@ private func audioCheckPcmTails(encoding: SoundFileEncoding, sampleSize: u64) fa
 #test
 {
     var codec: CodecPcmToPcm16
-    let itf:   ICodec = &codec
+    let itf:   ICodec = ref codec
 
     Swag.require(itf.canEncode(.Pcm16))
     Swag.require(not itf.canEncode(.Pcm8))

@@ -12,7 +12,7 @@ private enum SortOrder
 // Returns whether `x` must come before `y`. A natural order compares the values in place, where
 // the comparison inlines into the sort; only `Compare` calls the caller's function.
 #[Swag.Inline]
-private func(T, Order: SortOrder) precedes(x, y: T, compare: func||(T, T)->s32)->bool
+private func precedes!{T, Order: SortOrder}(x, y: T, compare: func||(T, T)->s32)->bool
 {
     #static if Order == SortOrder.Ascending
     {
@@ -35,7 +35,7 @@ private const InsertionRun = 16_u64
 // quadratic, but the cheapest choice for a short range or a nearly sorted one. Without `Guarded`,
 // a value no greater than any after it lies before each value to insert, so the shift loop stops
 // on it without testing the index.
-private func(T, Order: SortOrder, Guarded: bool) insertionSort(values: [..] T, first: u64, compare: func||(T, T)->s32)
+private func insertionSort!{T, Order: SortOrder, Guarded: bool}(values: [..] T, first: u64, compare: func||(T, T)->s32)
 {
     var buffer = values.buffer
     let count  = values.count
@@ -70,7 +70,7 @@ private func(T, Order: SortOrder, Guarded: bool) insertionSort(values: [..] T, f
 // Partitions in place with a median-of-three quick sort that recurses only into the smaller
 // partition, and leaves every range of `InsertionRun` values or fewer unsorted. Every value of
 // such a range is no smaller than any value before the range, and no greater than any after it.
-private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T)->s32)
+private func quickSort!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)->s32)
 {
     var begin  = 0_s64
     var end    = cast(s64, values.count) - 1
@@ -89,20 +89,20 @@ private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T
         let mid = begin + (end - begin) / 2
         if precedes!{T, Order}(buffer[mid], buffer[begin], compare)
         {
-            swap(&buffer[mid], &buffer[begin])
+            swap(ref buffer[mid], ref buffer[begin])
         }
 
         if precedes!{T, Order}(buffer[end], buffer[begin], compare)
         {
-            swap(&buffer[end], &buffer[begin])
+            swap(ref buffer[end], ref buffer[begin])
         }
 
         if precedes!{T, Order}(buffer[end], buffer[mid], compare)
         {
-            swap(&buffer[end], &buffer[mid])
+            swap(ref buffer[end], ref buffer[mid])
         }
 
-        swap(&buffer[begin], &buffer[mid])
+        swap(ref buffer[begin], ref buffer[mid])
 
         // Stop both scans on equal values so duplicates split across the two partitions. Neither
         // scan needs a bound: the upward one stops at the latest on the largest of the three at
@@ -129,11 +129,11 @@ private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T
                 break
             }
 
-            swap(&buffer[low], &buffer[high])
+            swap(ref buffer[low], ref buffer[high])
         }
 
         // Move the pivot between the two partitions.
-        swap(&buffer[pivot], &buffer[high])
+        swap(ref buffer[pivot], ref buffer[high])
 
         // Recursing only into the smaller partition bounds the recursion depth to a logarithm of the count.
         if (high - begin) <= (end - high)
@@ -152,7 +152,7 @@ private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T
 // Sorts in place in `Order`. A long slice is partitioned by a quick sort into short unsorted
 // ranges, then finished by one insertion pass: the first `InsertionRun` values with a bound,
 // since they hold the smallest one, and the rest without.
-private func(T, Order: SortOrder) sortIn(values: [..] T, compare: func||(T, T)->s32)
+private func sortIn!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)->s32)
 {
     if values.count <= InsertionRun
     {
@@ -169,7 +169,7 @@ private func(T, Order: SortOrder) sortIn(values: [..] T, compare: func||(T, T)->
 //
 // Short slices use an insertion sort and longer ones a quick sort finished by an insertion
 // pass. The sort is not stable: equal elements can change their relative order.
-func(T) sort(values: [..] T, descending = false)
+func sort!{T}(values: [..] T, descending = false)
     where Reflection.canCompare(T)
 {
     // A natural order compares the values in place; its function only names the same order.
@@ -187,14 +187,14 @@ func(T) sort(values: [..] T, descending = false)
 //
 // `compare` returns a negative value when its first argument must come before the second, zero
 // when both are equivalent, and a positive value otherwise.
-func(T) sort(values: [..] T, compare: func||(T, T)->s32)
+func sort!{T}(values: [..] T, compare: func||(T, T)->s32)
 {
     Swag.assert(compare != null)
     sortIn!{T, SortOrder.Compare}(values, compare)
 }
 
 // Returns whether the slice is in ascending order.
-func(T) isSorted(values: const [..] T)->bool
+func isSorted!{T}(values: [..] const T)->bool
     where Reflection.canCompare(T)
 {
     return isSorted(values, func(x, y: T)->s32 => x <=> y)
@@ -203,7 +203,7 @@ func(T) isSorted(values: const [..] T)->bool
 // Returns whether the slice is in the order defined by `compare`.
 //
 // The slice is sorted when `compare` returns no positive value for any two adjacent elements.
-func(T) isSorted(values: const [..] T, compare: func||(T, T)->s32)->bool
+func isSorted!{T}(values: [..] const T, compare: func||(T, T)->s32)->bool
 {
     Swag.assert(compare != null)
     if values.count <= 1

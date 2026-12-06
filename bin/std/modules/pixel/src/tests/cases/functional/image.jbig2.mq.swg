@@ -11,11 +11,11 @@ using Swag
     var grouped      = initial
     var context      = Mq.Context.create(45)
     let firstContext = context.state
-    let accepted     = grouped.readEightZeros(&context)
+    let accepted     = grouped.readEightZeros(ref context)
     Swag.require(accepted)
     for 8
     {
-        let bit = scalar.read(&context)
+        let bit = scalar.read(ref context)
         Swag.require(bit == 0)
     }
 
@@ -27,16 +27,16 @@ using Swag
 
     grouped = initial
     grouped.interval -= 1
-    Swag.require(not grouped.readEightZeros(&context))
+    Swag.require(not grouped.readEightZeros(ref context))
     Swag.require(grouped.interval == 0x8007 and grouped.code == initial.code)
 
     grouped      = initial
     grouped.code -= 0x10000
-    Swag.require(not grouped.readEightZeros(&context))
+    Swag.require(not grouped.readEightZeros(ref context))
     Swag.require(grouped.interval == initial.interval and grouped.code == 0x0007_1234)
 
     grouped = initial
     context = Mq.Context.create(45, mostLikely: true)
-    Swag.require(not grouped.readEightZeros(&context))
+    Swag.require(not grouped.readEightZeros(ref context))
     Swag.require(grouped.interval == initial.interval and grouped.code == initial.code)
 }

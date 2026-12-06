@@ -17,7 +17,7 @@ func orientSample()->Image
 }
 
 // Returns the rows of `image`, top first, as their red values.
-func orientRows(image: const *Image)->String
+func orientRows(image: *const Image)->String
 {
     var result: #returntype
     for y in image.height
@@ -44,16 +44,16 @@ func orientRows(image: const *Image)->String
     {
         var image = orientSample()
         image.orient(orientation)
-        Swag.require(orientRows(&image) == expected[orientation - 1])
+        Swag.require(orientRows(ref image) == expected[orientation - 1])
     }
 
     var unknown = orientSample()
     unknown.orient(9)
-    Swag.require(orientRows(&unknown) == "12/34/56")
+    Swag.require(orientRows(ref unknown) == "12/34/56")
 
     var presentation = orientSample()
     presentation.orient(6, keepWorkingBuffer: false)
-    Swag.require(orientRows(&presentation) == expected[5] and presentation.workingBuffer == null)
+    Swag.require(orientRows(ref presentation) == expected[5] and presentation.workingBuffer == null)
 }
 
 // The value-returning orientation helper transforms a copy and leaves its source unchanged.
@@ -61,8 +61,8 @@ func orientRows(image: const *Image)->String
 {
     let source = orientSample()
     let result = source.oriented(6)
-    Swag.require(orientRows(&source) == "12/34/56")
-    Swag.require(orientRows(&result) == "531/642")
+    Swag.require(orientRows(ref source) == "12/34/56")
+    Swag.require(orientRows(ref result) == "531/642")
 }
 
 // The orientation is read from the EXIF record a decoder keeps, whatever prefix precedes its

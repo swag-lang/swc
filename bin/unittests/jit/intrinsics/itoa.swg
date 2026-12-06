@@ -9,7 +9,7 @@ func itoaCopy(result: [*] u8, value: s64)->[*] u8
     {
         let tmpValue = orgValue
         orgValue /= 10
-        ptr[]    = conv[35 + (tmpValue - (orgValue * 10))]
+        deref ptr    = conv[35 + (tmpValue - (orgValue * 10))]
         ptr      += 1
         if not orgValue
         {
@@ -19,21 +19,21 @@ func itoaCopy(result: [*] u8, value: s64)->[*] u8
 
     if value < 0
     {
-        ptr[] = '-'
+        deref ptr = '-'
         ptr   += 1
     }
 
     let retVal = ptr
-    ptr[] = 0
+    deref ptr = 0
     ptr   -= 1
 
     var ptr1 = result
     while ptr1 < ptr
     {
-        let tmpChar = ptr[]
-        ptr[]  = ptr1[]
+        let tmpChar = deref ptr
+        deref ptr  = deref ptr1
         ptr    -= 1
-        ptr1[] = tmpChar
+        deref ptr1 = tmpChar
         ptr1   += 1
     }
 
@@ -43,8 +43,8 @@ func itoaCopy(result: [*] u8, value: s64)->[*] u8
 func itoaTestZero()->bool
 {
     var buf: [32] u8
-    let End = itoaCopy(&buf[0], 0_s64)
-    return End == &buf[1] and
+    let End = itoaCopy(ref buf[0], 0_s64)
+    return End == ref buf[1] and
            buf[0] == '0' and
            buf[1] == 0
 }
@@ -52,8 +52,8 @@ func itoaTestZero()->bool
 func itoaTestPositive()->bool
 {
     var buf: [32] u8
-    let End = itoaCopy(&buf[0], 1234567890_s64)
-    return End == &buf[10] and
+    let End = itoaCopy(ref buf[0], 1234567890_s64)
+    return End == ref buf[10] and
            buf[0] == '1' and
            buf[1] == '2' and
            buf[2] == '3' and
@@ -70,8 +70,8 @@ func itoaTestPositive()->bool
 func itoaTestNegative()->bool
 {
     var buf: [32] u8
-    let End = itoaCopy(&buf[0], -987654321_s64)
-    return End == &buf[10] and
+    let End = itoaCopy(ref buf[0], -987654321_s64)
+    return End == ref buf[10] and
            buf[0] == '-' and
            buf[1] == '9' and
            buf[2] == '8' and

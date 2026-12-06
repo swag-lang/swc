@@ -48,12 +48,12 @@ internal struct PentaxSensorLayout
     noteLittleEndian: bool
 }
 
-internal func isPentaxPef(reader: const *Reader, root: const *Directory)->bool fail
+internal func isPentaxPef(reader: *const Reader, root: *const Directory)->bool fail
 {
     return not root.dngVersion and Utf8.startsWith(try readTiffRawText(reader, root.make), "PENTAX", .Latin1NoCase)
 }
 
-internal func readPentaxSensorNote(reader: *Reader, root: const *Directory)->Reader fail
+internal func readPentaxSensorNote(reader: *Reader, root: *const Directory)->Reader fail
 {
     var entry = root.makerNote
     if not entry
@@ -95,7 +95,7 @@ internal func readPentaxSensorNote(reader: *Reader, root: const *Directory)->Rea
     return {bytes: reader.bytes[0 until field.offset + field.count], littleEndian: little, headerBytes: offset}
 }
 
-internal func inspectPentaxSensor(reader: *Reader, root: const *Directory)->PentaxSensorLayout fail
+internal func inspectPentaxSensor(reader: *Reader, root: *const Directory)->PentaxSensorLayout fail
 {
     if not try isPentaxPef(reader, root) or
        try reader.scalar(root.photometric) != 32803 or
@@ -135,7 +135,7 @@ internal func inspectPentaxSensor(reader: *Reader, root: const *Directory)->Pent
     discard try reader.checkedRange(offset, length)
 
     let note     = try readPentaxSensorNote(reader, root)
-    let settings = try DngSensorIfd.open(&note, note.headerBytes + 6)
+    let settings = try DngSensorIfd.open(ref note, note.headerBytes + 6)
     let table    = try settings.field(0x0220)
     if table.kind != 7 or table.count < 14
     {
@@ -145,7 +145,7 @@ internal func inspectPentaxSensor(reader: *Reader, root: const *Directory)->Pent
     var cfa: [4] u8
     if (try fields.field(33421)).count or (try fields.field(33422)).count
     {
-        cfa = try readTiffBayerPattern(&fields)
+        cfa = try readTiffBayerPattern(ref fields)
     }
     else
     {
@@ -157,12 +157,12 @@ internal func inspectPentaxSensor(reader: *Reader, root: const *Directory)->Pent
         }
     }
 
-    let orientation = try reader.orientationOf(root[])
+    let orientation = try reader.orientationOf(deref root)
     return {data: {offset, length}, codebook: {table.data, table.count}, width, height, bits,
             orientation: orientation ? orientation : 1, cfa, noteLittleEndian: note.littleEndian}
 }
 
-internal func unpackPentaxSensor(bytes: const [..] u8, layout: const *PentaxSensorLayout, target: [*] u16) fail
+internal func unpackPentaxSensor(bytes: [..] const u8, layout: *const PentaxSensorLayout, target: [*] u16) fail
 {
     let data = layout.data
     let book = layout.codebook
@@ -175,12 +175,12 @@ internal func unpackPentaxSensor(bytes: const [..] u8, layout: const *PentaxSens
                             target)
 }
 
-internal func decodePentaxSensor(bytes: const [..] u8, options: DecodeOptions)->PentaxSensor fail
+internal func decodePentaxSensor(bytes: [..] const u8, options: DecodeOptions)->PentaxSensor fail
 {
     try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
-    let layout = try inspectPentaxSensor(&reader, &root)
+    let layout = try inspectPentaxSensor(ref reader, ref root)
     let width  = cast(s32, layout.width)
     let height = cast(s32, layout.height)
     try options.checkImage(width, height, .Gray16)
@@ -189,7 +189,7 @@ internal func decodePentaxSensor(bytes: const [..] u8, options: DecodeOptions)->
     {
         let count = cast(u64, layout.width) * layout.height
         result.samples.reserve(count)
-        try unpackPentaxSensor(bytes, &layout, result.samples.storage())
+        try unpackPentaxSensor(bytes, ref layout, result.samples.storage())
         result.samples.count = count
     }
 

@@ -30,7 +30,7 @@ impl Gzip
     // Compresses `buffer` into an owned gzip member without optional header fields.
     //
     // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
-    mtd compress(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
+    mtd compress(buffer: [..] const u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
         return try .compress(buffer, level, .Default)
     }
@@ -38,15 +38,15 @@ impl Gzip
     // Compresses one gzip member with the specified [[Core.Compress.Deflate.CompressionStrategy]].
     //
     // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
-    mtd compress(buffer: const [..] u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->Array!{u8} fail
+    mtd compress(buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->Array!{u8} fail
     {
         var result: #returntype
         result.add(GzipHeader)
 
         .encoder.init(level, strategy, flags: .Zero)
-        try .encoder.compress(&result, buffer)
+        try .encoder.compress(ref result, buffer)
 
-        appendGzipTrailer(&result, buffer)
+        appendGzipTrailer(ref result, buffer)
         return result
     }
 
@@ -56,7 +56,7 @@ impl Gzip
     // the stored level, serial runtimes and custom allocators use [[Core.Compress.Gzip.compress]].
     // The compressed member can differ from the serial form. Both forms decode to `buffer`.
     // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
-    mtd compressParallel(buffer: const [..] u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
+    mtd compressParallel(buffer: [..] const u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
         let allocator = Swag.getContext().allocator
         let count     = deflateFragmentCount(buffer.count, level, allocator)
@@ -66,7 +66,7 @@ impl Gzip
         }
 
         var parts: [MaxDeflateFragments] Array!{u8}
-        try encodeDeflateFragments(&parts, buffer, level, .Default, count, unwrap allocator)
+        try encodeDeflateFragments(ref parts, buffer, level, .Default, count, unwrap allocator)
 
         var total: u64 = GzipHeader.count + 8
         for index in count
@@ -83,7 +83,7 @@ impl Gzip
             parts[index].free()
         }
 
-        appendGzipTrailer(&result, buffer)
+        appendGzipTrailer(ref result, buffer)
         return result
     }
 
@@ -94,10 +94,10 @@ impl Gzip
     // Invalid member headers, Deflate data, CRCs, and sizes fail with
     // [[Core.Errors.InvalidFormatError]]. A hint or output beyond the limit fails with
     // [[Core.Errors.UnsupportedFormatError]].
-    mtd decompress(buffer: const [..] u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max)->Array!{u8} fail
+    mtd decompress(buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max)->Array!{u8} fail
     {
         var result: #returntype
-        try .decompress(&result, buffer, hintSize, maxOutputSize)
+        try .decompress(ref result, buffer, hintSize, maxOutputSize)
         return result
     }
 
@@ -105,11 +105,11 @@ impl Gzip
     //
     // Overlap fails with [[Core.Errors.BadParameterError]]. An undersized output fails with
     // [[Core.Errors.UnsupportedFormatError]]. The call may modify `output` before failing.
-    mtd decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
+    mtd decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
     {
         var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
         defer result.buffer = null
-        try .decompress(&result, buffer, maxOutputSize: output.count)
+        try .decompress(ref result, buffer, maxOutputSize: output.count)
         return result.count
     }
 
@@ -118,7 +118,7 @@ impl Gzip
     // `hintSize` and `maxOutputSize` apply only to appended bytes. Input overlapping the
     // array's storage fails with [[Core.Errors.BadParameterError]]. On failure the original
     // bytes and count are preserved. A growth can invalidate borrowed views even on failure.
-    mtd decompress(result: *Array!{u8}, buffer: const [..] u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
+    mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
         if buffer.count and
            result.buffer and
@@ -163,7 +163,7 @@ impl Gzip
                 fail InvalidFormatError{"truncated gzip trailer"}
             }
 
-            let fields  = cast(const [*] u32, member.buffer + trailer)
+            let fields  = cast([*] const u32, member.buffer + trailer)
             let decoded = result.toSlice()[decodedStart to]
             if Math.littleEndianToNative(fields[1]) != cast #wrap (u32, decoded.count) or
                Math.littleEndianToNative(fields[0]) != Hash.Crc32.compute(decoded)
@@ -176,14 +176,14 @@ impl Gzip
     }
 }
 
-private func appendGzipTrailer(result: *Array!{u8}, buffer: const [..] u8)
+private func appendGzipTrailer(result: *Array!{u8}, buffer: [..] const u8)
 {
     let trailer = cast([*] u32, result.emplaceAddress(8))
     trailer[0] = Math.nativeToLittleEndian(Hash.Crc32.compute(buffer))
     trailer[1] = Math.nativeToLittleEndian(cast(u32, buffer.count))
 }
 
-private func readGzipHeader(buffer: const [..] u8)->u64 fail
+private func readGzipHeader(buffer: [..] const u8)->u64 fail
 {
     const HeaderSize = 10_u64
     if buffer.count < HeaderSize or buffer[0] != 0x1F or buffer[1] != 0x8B or buffer[2] != 8
@@ -205,7 +205,7 @@ private func readGzipHeader(buffer: const [..] u8)->u64 fail
             fail InvalidFormatError{"truncated gzip extra field size"}
         }
 
-        let size = Math.littleEndianToNative(cast(const [*] u16, buffer.buffer + offset)[0])
+        let size = Math.littleEndianToNative(cast([*] const u16, buffer.buffer + offset)[0])
         offset += 2
         if size > buffer.count - offset
         {
@@ -241,7 +241,7 @@ private func readGzipHeader(buffer: const [..] u8)->u64 fail
             fail InvalidFormatError{"truncated gzip header checksum"}
         }
 
-        let checksum = Math.littleEndianToNative(cast(const [*] u16, buffer.buffer + offset)[0])
+        let checksum = Math.littleEndianToNative(cast([*] const u16, buffer.buffer + offset)[0])
         if checksum != cast #wrap (u16, Hash.Crc32.compute(buffer[until offset]))
         {
             fail InvalidFormatError{"gzip header checksum mismatch"}

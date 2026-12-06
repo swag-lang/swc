@@ -12,9 +12,9 @@ struct MusicChoice
     id:            String
 }
 
-func musicChoiceId(choices: const [..] MusicChoice, entry: const *ExplorerEntry)->string
+func musicChoiceId(choices: [..] const MusicChoice, entry: *const ExplorerEntry)->string
 {
-    for &choice in choices where choice.path == entry.path and
+    for ref choice in choices where choice.path == entry.path and
                                  choice.size == entry.size and
                                  choice.creationStamp == entry.creationStamp and
                                  choice.modifiedStamp == entry.modifiedStamp
@@ -25,7 +25,7 @@ func musicChoiceId(choices: const [..] MusicChoice, entry: const *ExplorerEntry)
     return ""
 }
 
-func setMusicChoice(choices: *Array!{MusicChoice}, entry: const *ExplorerEntry, id: string)
+func setMusicChoice(choices: *Array!{MusicChoice}, entry: *const ExplorerEntry, id: string)
 {
     for index in reversed(choices.count)
     {

@@ -15,12 +15,12 @@ using Core, Gui, Pixel
 func charterMixed(light: bool, name: string)
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, light, films: false)
+    let window   = boardWindow(ref host, light, films: false)
     let explorer = unwrap window.explorer
-    fillMixedFolder(&host, explorer)
-    showBoard(&host, window, "Documents", "Projects")
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, name)
+    fillMixedFolder(ref host, explorer)
+    showBoard(ref host, window, "Documents", "Projects")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, name)
 }
 
 #[Swag.TestTag("golden")]
@@ -33,13 +33,13 @@ func charterMixed(light: bool, name: string)
 func charterAlbum(light: bool, name: string)
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, light, films: false)
+    let window   = boardWindow(ref host, light, films: false)
     let explorer = unwrap window.explorer
-    fillAlbum(&host, explorer)
-    showBoard(&host, window, "Music / Daft Punk", "Discovery")
+    fillAlbum(ref host, explorer)
+    showBoard(ref host, window, "Music / Daft Punk", "Discovery")
     Swag.require(explorer.grid.board == .Album)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, name)
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, name)
 }
 
 #[Swag.TestTag("golden")]
@@ -53,17 +53,17 @@ func charterAlbum(light: bool, name: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: true)
+    let window   = boardWindow(ref host, false, films: true)
     let explorer = unwrap window.explorer
-    fillFilmFolder(&host, window, explorer)
-    showBoard(&host, window, "Videos", "Films")
+    fillFilmFolder(ref host, window, explorer)
+    showBoard(ref host, window, "Videos", "Films")
     window.applyLayout()
     explorer.showInformation()
     window.applyLayout()
     host.settleAnimations(window)
     Swag.require(explorer.grid.posters and window.infoSheet.beside)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "charter.scope.explorer.films")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "charter.scope.explorer.films")
 }
 
 // A music library of covers, in Encre.
@@ -71,13 +71,13 @@ func charterAlbum(light: bool, name: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false)
+    let window   = boardWindow(ref host, false, films: false)
     let explorer = unwrap window.explorer
-    fillMusicLibrary(&host, explorer)
-    showBoard(&host, window, "Music", "Albums")
+    fillMusicLibrary(ref host, explorer)
+    showBoard(ref host, window, "Music", "Albums")
     Swag.require(explorer.grid.board == .Covers)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "charter.scope.explorer.music")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "charter.scope.explorer.music")
 }
 
 // A folder of photographs as a mosaic, one of them under the pointer, in Encre.
@@ -85,25 +85,25 @@ func charterAlbum(light: bool, name: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false)
+    let window   = boardWindow(ref host, false, films: false)
     let explorer = unwrap window.explorer
-    fillPhotoFolder(&host, explorer)
-    showBoard(&host, window, "Pictures", "Brittany 2026")
+    fillPhotoFolder(ref host, explorer)
+    showBoard(ref host, window, "Pictures", "Brittany 2026")
     let grid = explorer.grid
     grid.hovered = 5
     grid.invalidate()
     Swag.require(grid.board == .Grid and grid.columns > 1)
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "charter.scope.explorer.photos")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "charter.scope.explorer.photos")
 }
 
 // An archive with a member chosen and its sheet open, on the palette of `light`.
 func charterArchive(light: bool, name: string)
 {
     var host: Testing.HeadlessHost
-    let window = archiveSheetPage(&host, light)
+    let window = archiveSheetPage(ref host, light)
     var image  = host.renderSettled(window)
-    Pixel.Testing.assertImageGolden(&image, name)
+    Pixel.Testing.assertImageGolden(ref image, name)
 }
 
 #[Swag.TestTag("golden")]
@@ -119,7 +119,7 @@ func charterArchive(light: bool, name: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 1280, height: 800)
+    let workspace = testWorkspace(ref host, light: true, width: 1280, height: 800)
     defer host.shutdown()
     let root   = Testing.tempFilePath("scope-charter-chain-", "")
     let nested = Path.combine(root, "Design")
@@ -132,7 +132,7 @@ func charterArchive(light: bool, name: string)
     let notes = Path.combine(nested, "Notes.md")
     discard expect File.writeAllText(notes, "# Design notes\n\nThe window shows the document and nothing else.\n\n## Motion\n\nWhat floats arrives and leaves.\n\n- Every command is an entry of the lens.\n- Every color comes from a palette token.\n")
     workspace.openScene([root, nested, notes], .SideBySide, manual: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     scene.linked         = true
     scene.links.explorer = true
@@ -140,14 +140,14 @@ func charterArchive(light: bool, name: string)
     for index in 2
     {
         let explorer = unwrap scene.views[index].document!.explorer
-        completeExplorer(&host, explorer)
+        completeExplorer(ref host, explorer)
         explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
         explorer.updateBreadcrumb()
         explorer.setMode(.Details)
     }
 
-    let image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "charter.scope.chain.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "charter.scope.chain.paper")
 }
 
 // A vacant cell of a grid scene, which invites instead of showing the home, in Encre.
@@ -155,17 +155,17 @@ func charterArchive(light: bool, name: string)
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: false, width: 1280, height: 800)
+    let workspace = testWorkspace(ref host, light: false, width: 1280, height: 800)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png"), scopeTestDataPath("viewer.srt")], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.vacancy and workspace.vacantCell == 3 and scene.views.count == 3)
-    let image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "charter.scope.vacant")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "charter.scope.vacant")
 }
 
 // The home of a first launch, without history: the mark, the invitation, the two actions and the
@@ -175,7 +175,7 @@ func charterArchive(light: bool, name: string)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 720)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
     host.theme.setDark()
     host.notify(.ThemeChanged)
@@ -185,7 +185,7 @@ func charterArchive(light: bool, name: string)
     expect Directory.create(Path.combine(root, "Pictures"), recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 720)
     window.recent.clear()
     window.recentOpened.clear()
@@ -196,8 +196,8 @@ func charterArchive(light: bool, name: string)
     window.home.now = HomeNow
     window.showEmpty(appStrings().ui_DropTitle)
     window.applyLayout()
-    completeHomePreviews(&host, window.home)
+    completeHomePreviews(ref host, window.home)
     Swag.require(window.home.places.count == 2 and window.home.layout().showPlaces)
     var image = host.renderSettled(window)
-    Pixel.Testing.assertImageGolden(&image, "charter.scope.home")
+    Pixel.Testing.assertImageGolden(ref image, "charter.scope.home")
 }

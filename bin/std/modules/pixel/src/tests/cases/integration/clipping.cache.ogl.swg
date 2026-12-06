@@ -9,9 +9,9 @@ using Core, Ogl
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IRenderer = &renderer
+    let gpu: IRenderer = ref renderer
     var context        = expect gpu.createContext(null, 16, 16)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.begin(context)
     gpu.init()
 
@@ -25,7 +25,7 @@ using Core, Ogl
     {
         for index in targets.count
         {
-            gpu.deleteRenderTarget(&targets[index])
+            gpu.deleteRenderTarget(ref targets[index])
         }
     }
 
@@ -35,7 +35,7 @@ using Core, Ogl
     {
         painter.startClippingRegion()
         painter.fillRect({0, 0, 16, 16}, Argb.White)
-        painter.bindRenderTarget(&targets[index])
+        painter.bindRenderTarget(ref targets[index])
     }
 
     painter.startClippingRegion()
@@ -43,10 +43,10 @@ using Core, Ogl
     painter.end()
 
     var failed = false
-    catch gpu.draw(&painter)
+    catch gpu.draw(ref painter) as e
     {
         failed = true
-        Swag.require(Errors.message(Swag.err) == "OpenGL cannot allocate a clipping mask while all cached masks are in use")
+        Swag.require(Errors.message(e) == "OpenGL cannot allocate a clipping mask while all cached masks are in use")
     }
 
     Swag.require(failed)

@@ -14,14 +14,14 @@ private func aacCheckExternalReference(name: string, channels: u32, frames: u64)
     Swag.require(reference.count == frames * channels * #sizeof(s16))
 
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|&decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
     })
     Swag.require(decoded.count == frames * channels)
 
-    let expected = cast(const [*] s16, reference.storage())
+    let expected = cast([*] const s16, reference.storage())
     for sample, index in decoded
     {
         Swag.require(Math.abs(cast(s32, sample) - cast(s32, expected[index])) <= 1)

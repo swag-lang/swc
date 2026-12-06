@@ -47,7 +47,7 @@ private struct EpsonSensorCancelledError
     using base: Swag.BaseError
 }
 
-private func readEpsonCfaPattern(fields: const *DngSensorIfd)->[4] u8 fail
+private func readEpsonCfaPattern(fields: *const DngSensorIfd)->[4] u8 fail
 {
     let repeat  = try fields.field(33421)
     let pattern = try fields.field(33422)
@@ -78,7 +78,7 @@ private func readEpsonCfaPattern(fields: const *DngSensorIfd)->[4] u8 fail
     return cfa
 }
 
-private func findEpsonCfa(reader: *Reader, root: const *Directory)->u32 fail
+private func findEpsonCfa(reader: *Reader, root: *const Directory)->u32 fail
 {
     let offsets = try reader.values(root.subDirectories)
     if offsets.count > 1024
@@ -121,7 +121,7 @@ private func unpackEpsonPair(packed: u32)->u32
     return (packed >> 12) | ((packed & 0xFFF) << 16)
 }
 
-private func unpackEpsonStrip(target: [*] u16, source: const [*] u8, width, rowCount: u32) fail
+private func unpackEpsonStrip(target: [*] u16, source: [*] const u8, width, rowCount: u32) fail
 {
     using Math.Simd
     const FirstPairs = cast(U8x16, [2_u8, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128])
@@ -144,13 +144,13 @@ private func unpackEpsonStrip(target: [*] u16, source: const [*] u8, width, rowC
             store(output, cast #bit(U16x8, pairs))
 
             // The sixteenth byte is padding after the last two samples.
-            let tail = Math.bigEndianToNative(cast(const [*] u32, input + 12)[0]) >> 8
+            let tail = Math.bigEndianToNative(cast([*] const u32, input + 12)[0]) >> 8
             cast([*] u32, output + 8)[0] = unpackEpsonPair(tail)
         }
     }
 }
 
-internal func decodeEpsonSensor(bytes: const [..] u8, options: DecodeOptions)->EpsonSensor fail
+internal func decodeEpsonSensor(bytes: [..] const u8, options: DecodeOptions)->EpsonSensor fail
 {
     try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes}
@@ -160,8 +160,8 @@ internal func decodeEpsonSensor(bytes: const [..] u8, options: DecodeOptions)->E
         fail UnsupportedFormatError{"Epson sensor decoder needs an ERF container"}
     }
 
-    let address = try findEpsonCfa(&reader, &root)
-    let fields  = try DngSensorIfd.open(&reader, address)
+    let address = try findEpsonCfa(ref reader, ref root)
+    let fields  = try DngSensorIfd.open(ref reader, address)
     if try fields.integer(259) != 32769 or
        try fields.integer(258) != 12 or
        try fields.integer(277, 1) != 1 or
@@ -208,7 +208,7 @@ internal func decodeEpsonSensor(bytes: const [..] u8, options: DecodeOptions)->E
     let inherited   = try reader.orientationOf(root)
     var result      = EpsonSensor{width: cast(s32, width), height: cast(s32, height), bits: 12,
                                   orientation: orientation and orientation <= 8 ? orientation : (inherited ? inherited : 1),
-                                  cfa: try readEpsonCfaPattern(&fields)}
+                                  cfa: try readEpsonCfaPattern(ref fields)}
     let rowBytes = cast(u64, width / 10) * 16
     for index in count
     {

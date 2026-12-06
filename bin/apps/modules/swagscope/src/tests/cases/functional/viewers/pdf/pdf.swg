@@ -54,11 +54,11 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     let fileName = createMultipagePdfFixture(1000)
     defer discard catch File.delete(fileName)
     var host: HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let window = workspace.primary
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     Swag.require(view.pdfView.pageCount() == 1000 and not view.gallery.isVisible())
     Swag.require(view.previewTextures.isEmpty() and not view.thumbnailTask.isPending())
@@ -66,7 +66,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     Swag.require(view.gallery.isVisible() and not view.navigationMode.isVisible())
     Swag.require(view.thumbnailScroll.position.y == view.outlinePanel.parent!.paddedClientRect().y)
     Swag.require(view.thumbnailScroll.surfaceRect().y <= window.documentPanel.surfaceRect().y + window.themeMetrics().floating_Inset)
-    settlePdfGallery(&host, view)
+    settlePdfGallery(ref host, view)
     Swag.require(view.thumbnailStart == 0 and view.previewTextures.count < 32)
     let zoom = view.pdfView.effectiveZoom()
     host.mouseWheel(view.gallery.surfaceRect().center(), -5)
@@ -80,7 +80,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     let reflow = view.gallery.visibleRange()
     Swag.require(reflow.first <= anchor and anchor < reflow.end and view.pdfView.pageIndex == 0)
     view.pdfView.showPage(999)
-    settlePdfGallery(&host, view)
+    settlePdfGallery(ref host, view)
     let range = view.gallery.visibleRange()
     Swag.require(range.end == 1000 and view.thumbnailStart > 960 and view.previewTextures.count < 40)
     for texture in view.previewTextures
@@ -93,7 +93,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     Swag.require(view.pdfView.pageIndex == 998)
     host.keyPress(.Home)
     Swag.require(view.pdfView.pageIndex == 0 and view.gallery.scrollPos.y == 0)
-    settlePdfGallery(&host, view)
+    settlePdfGallery(ref host, view)
 }
 
 // Exporting rasterizes one selected PDF page at the reader's stated 300 DPI without rewriting it.
@@ -109,9 +109,9 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     var reader        = expect Pdf.Reader.open(source)
     let originalPages = reader.pageCount()
     let originalSize  = (expect File.info(source)).size
-    var session       = openTestViewer(PdfDocument.viewerPlugin(), &host.root, source)
+    var session       = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, source)
     let view          = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 420)
     view.applyLayout()
     view.pdfView.showPage(1)
@@ -134,17 +134,17 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     expect Directory.create(rangeFolder)
     defer discard catch Directory.delete(rangeFolder, recurse: true)
     var range: PdfDocument.PageRange
-    Swag.require(PdfDocument.parsePageRange("1-2", originalPages, &range) and
+    Swag.require(PdfDocument.parsePageRange("1-2", originalPages, ref range) and
                  range.first == 0 and
                  range.last == 1)
     for invalid in ["", "0-1", "2-1", "1-3", "one-two", "1-51"]
     {
         var rejected: PdfDocument.PageRange
-        Swag.require(not PdfDocument.parsePageRange(invalid, originalPages, &rejected), invalid)
+        Swag.require(not PdfDocument.parsePageRange(invalid, originalPages, ref rejected), invalid)
     }
 
     var capped: PdfDocument.PageRange
-    Swag.require(not PdfDocument.parsePageRange("1-51", 100, &capped))
+    Swag.require(not PdfDocument.parsePageRange("1-51", 100, ref capped))
     view.startPageRangeExport(range, rangeFolder, "fixture", 150)
     view.pageExportTask.wait()
     view.finishPageExport()
@@ -152,12 +152,12 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     let lastExport  = expect Image.load(PdfDocument.pageRangeFileName(rangeFolder, "fixture", 1))
     Swag.require(firstExport.width == 667 and lastExport.width == 667 and firstExport.height == 459)
     var overwriteFailure: Swag.Error
-    discard catch PdfDocument.savePageRange(source, rangeFolder, "fixture", 0, 1, 150) as overwriteFailure
+    discard catch PdfDocument.savePageRange(source, rangeFolder, "fixture", 0, 1, 150) into overwriteFailure
     Swag.require(overwriteFailure.value() != null)
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "PDF", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "PDF", host.theme)
+    view.describeLens(ref entries)
     var found = false
     for entry in results.sections[0]!.entries where entry.title == PdfDocument.texts().ui_ExportPage
     {
@@ -167,8 +167,8 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     Swag.require(found)
     var rangeLens    = Lens.Results{}
-    var rangeEntries = Viewer.LensEntries.create(&rangeLens, "PDF", host.theme)
-    view.describeLens(&rangeEntries)
+    var rangeEntries = Viewer.LensEntries.create(ref rangeLens, "PDF", host.theme)
+    view.describeLens(ref rangeEntries)
     found = false
     for entry in rangeLens.sections[0]!.entries where entry.title == PdfDocument.texts().ui_ExportRange
     {
@@ -235,17 +235,17 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     var host: HeadlessHost
     host.setup(640, 450, dpiScale: 1.5)
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     host.theme.setDark()
     host.notify(.ThemeChanged)
 
-    var result = openTestViewer(PdfDocument.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.commands != null and result.info != null)
 
     let view = assume cast(*PdfDocument.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
 
     // The page view is the only content; the chevron of the page-turning margins waits hidden beside it.
     Swag.require(view.children.count == 2 and view.children.contains(cast(*Wnd, view.pdfView)))
@@ -273,16 +273,16 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     let beforeZoomOut = pdf.effectiveZoom()
     var zoomOut       = KeyEvent{kind: .Pressed, key: .Subtract, modifiers: .Control}
-    view.sendEvent(&zoomOut)
+    view.sendEvent(ref zoomOut)
     let zoomedOut = pdf.effectiveZoom()
     Swag.require(zoomedOut < beforeZoomOut)
 
     // The actual size takes Ctrl alone, as the zoom steps and the other viewers do.
     var shiftedActual = KeyEvent{kind: .Pressed, key: .D0, modifiers: .Control | .Shift}
-    view.sendEvent(&shiftedActual)
+    view.sendEvent(ref shiftedActual)
     Swag.require(pdf.effectiveZoom() == zoomedOut)
     var actual = KeyEvent{kind: .Pressed, key: .D0, modifiers: .Control}
-    view.sendEvent(&actual)
+    view.sendEvent(ref actual)
     Swag.require(Math.isEqualEpsilon(pdf.effectiveZoom(), 96.0_f32 / 72.0, 0.001))
 
     pdf.zoomToFit()
@@ -291,7 +291,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     // Fitting the width is the reading scale of a continuous document, and the shortcut the
     // viewer binds for it.
     var fitWidth = KeyEvent{kind: .Pressed, key: .W}
-    view.sendEvent(&fitWidth)
+    view.sendEvent(ref fitWidth)
     Swag.require(pdf.zoomMode == .FitWidth)
     pdf.zoomToFit()
 
@@ -321,11 +321,11 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 #test
 {
     var host: HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let window = workspace.primary
     window.openFile(scopeTestDataPath("document-outline.pdf"), remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     window.sendCommandEvent(ViewerCommands.Outline)
     Swag.require(view.outline!.isVisible() and view.navigationMode.isVisible() and not view.gallery.isVisible())
@@ -346,26 +346,26 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     view.navigationMode.setSelectedIndex(1)
     view.outline.list.selectLine(1)
     Swag.require(view.pdfView.pageIndex == 1 and not view.gallery.isVisible())
-    settlePdfGallery(&host, view)
+    settlePdfGallery(ref host, view)
 }
 
 // In a grid the outline shortcut and thumbnail navigation belong to the active document.
 #test
 {
     var host: HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let first  = scopeTestDataPath("viewer.mixed-text-scan.pdf")
     let second = scopeTestDataPath("document-outline.pdf")
     workspace.openScene([first, second], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let book  = assume cast(*PdfDocument.Panel, scene.views[0].document!.currentView)
     let other = assume cast(*PdfDocument.Panel, scene.views[1].document!.currentView)
     host.click(book.pdfView.surfaceRect().center())
     host.shortcut(.O, .Control | .Shift)
     Swag.require(book.gallery.isVisible() and not other.outline!.isVisible())
-    settlePdfGallery(&host, book)
+    settlePdfGallery(ref host, book)
     host.click(book.gallery.localToSurface(book.gallery.cellRect(1).center() - book.gallery.scrollPos))
     Swag.require(book.pdfView.pageIndex == 1 and other.pdfView.pageIndex == 0)
     host.shortcut(.O, .Control | .Shift)
@@ -380,10 +380,10 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     var host: HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(PdfDocument.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*PdfDocument.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(not view.failureReason.isEmpty())
 }
 
@@ -397,19 +397,19 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     var host: HeadlessHost
     host.setup(640, 450)
 
-    var result = openTestViewer(PdfDocument.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.collectMatches != null and
                  result.revealMatch != null and
                  result.searchBounds != null and
                  result.clearSearch != null)
 
     let view = assume cast(*PdfDocument.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 420)
     view.applyLayout()
 
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(result.collectMatches, "second", &matches)
+    collectViewerMatches(result.collectMatches, "second", ref matches)
     let revealed = matches.count == 1 and result.revealMatch(matches[0], "second")
     Swag.require(revealed)
     Swag.require(view.pdfView.pageIndex == 1)
@@ -422,7 +422,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     {
         discard host.render()
         host.fireTimers()
-        if result.searchBounds(matches[0], &bounds)
+        if result.searchBounds(matches[0], ref bounds)
         {
             break
         }
@@ -434,7 +434,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     result.clearSearch()
     Swag.require(view.pdfView.selectedText().isEmpty())
     matches.clear()
-    collectViewerMatches(result.collectMatches, "absent", &matches)
+    collectViewerMatches(result.collectMatches, "absent", ref matches)
     Swag.require(matches.isEmpty())
 }
 
@@ -453,9 +453,9 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
     Swag.require(view.pageLabels.count == 7)
@@ -470,7 +470,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     // The lens answers `:` with a page, named by its label and its position.
     var windowHost: HeadlessHost
-    let window = framedViewerWindow(&windowHost, fileName, false)
+    let window = framedViewerWindow(ref windowHost, fileName, false)
     let shown  = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
     window.lens.open(":ii")
     windowHost.finishAnimations()
@@ -488,18 +488,18 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 {
     var host: HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PdfDocument.viewerPlugin(), &host.root, scopeTestDataPath("viewer.pdf"))
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, scopeTestDataPath("viewer.pdf"))
     let view    = assume cast(*PdfDocument.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.resize(640, 360)
     view.applyLayout()
     discard host.render(view)
 
-    func row(view: *PdfDocument.Panel, host: *HeadlessHost, title: string, results: *Lens.Results)->*Lens.Entry?
+    func row(view: *PdfDocument.Panel, host: *HeadlessHost, title: string, results: *Lens.Results)->maybe *Lens.Entry
     {
         var entries = Viewer.LensEntries.create(results, "PDF", host.theme)
-        view.describeLens(&entries)
-        for &entry in results.sections[0]!.entries where entry.title == title
+        view.describeLens(ref entries)
+        for ref entry in results.sections[0]!.entries where entry.title == title
         {
             return entry
         }
@@ -509,32 +509,32 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     }
 
     var before: Lens.Results
-    Swag.require((unwrap row(view, &host, PdfDocument.texts().ui_CopyText, &before)).disabled)
+    Swag.require((unwrap row(view, ref host, PdfDocument.texts().ui_CopyText, ref before)).disabled)
     var select: Lens.Results
-    (unwrap row(view, &host, PdfDocument.texts().ui_SelectPage, &select)).run!()
+    (unwrap row(view, ref host, PdfDocument.texts().ui_SelectPage, ref select)).run!()
     Swag.require(view.pdfView.hasSelection())
 
     discard catch Clipboard.resetFake()
     var copy: Lens.Results
-    let entry = unwrap row(view, &host, PdfDocument.texts().ui_CopyText, &copy)
+    let entry = unwrap row(view, ref host, PdfDocument.texts().ui_CopyText, ref copy)
     Swag.require(not entry.disabled)
     entry.run!()
     Swag.require(not Clipboard.getString().isEmpty())
 
     // The zoom rows bear the names every reading viewer gives them.
     var zoom: Lens.Results
-    (unwrap row(view, &host, appStrings().cmd_ZoomIn, &zoom)).run!()
+    (unwrap row(view, ref host, appStrings().cmd_ZoomIn, ref zoom)).run!()
     Swag.require(view.pdfView.zoomMode == .Free)
 
     // Actual size, which `Ctrl 0` reaches, has its row too: a point shown as the 1/72 inch it
     // measures. The row reads as chosen once the pages show at it, as the readout's 100 %.
     var actual: Lens.Results
-    let actualRow = unwrap row(view, &host, appStrings().cmd_ZoomReset, &actual)
+    let actualRow = unwrap row(view, ref host, appStrings().cmd_ZoomReset, ref actual)
     Swag.require(not actualRow.checked)
     actualRow.run!()
     Swag.require(view.pdfView.zoomMode == .Free and view.pdfView.zoom == PdfView.ActualSizeZoom)
     var chosen: Lens.Results
-    Swag.require((unwrap row(view, &host, appStrings().cmd_ZoomReset, &chosen)).checked)
+    Swag.require((unwrap row(view, ref host, appStrings().cmd_ZoomReset, ref chosen)).checked)
 
     // The menu's percentages are of the same actual size the readout measures against.
     view.setZoomPercent(200)
@@ -543,12 +543,12 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     // At the page view's limits, the step that cannot be taken reads as unavailable.
     view.pdfView.setZoom(PdfView.MaxZoom)
     var largest: Lens.Results
-    Swag.require((unwrap row(view, &host, appStrings().cmd_ZoomIn, &largest)).disabled)
+    Swag.require((unwrap row(view, ref host, appStrings().cmd_ZoomIn, ref largest)).disabled)
     var shrinkable: Lens.Results
-    Swag.require(not (unwrap row(view, &host, appStrings().cmd_ZoomOut, &shrinkable)).disabled)
+    Swag.require(not (unwrap row(view, ref host, appStrings().cmd_ZoomOut, ref shrinkable)).disabled)
     view.pdfView.setZoom(PdfView.MinZoom)
     var smallest: Lens.Results
-    Swag.require((unwrap row(view, &host, appStrings().cmd_ZoomOut, &smallest)).disabled)
+    Swag.require((unwrap row(view, ref host, appStrings().cmd_ZoomOut, ref smallest)).disabled)
 }
 
 // The information sheet says whether the pages carry text, without a search: once the text is
@@ -559,15 +559,15 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     {
         var host: HeadlessHost
         host.setup(960, 680)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.resize(960, 680)
         window.openFile(scopeTestDataPath(name))
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         window.applyLayout()
         window.toggleInformation()
 
         let view = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
-        completeViewerBackgroundLoad(&host, &view.load)
+        completeViewerBackgroundLoad(ref host, ref view.load)
         var attempts = 0
         while not view.pdfView.textCoverage().complete and attempts < 5_000
         {
@@ -591,7 +591,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     let fileName = createPdfFixture()
     defer discard catch File.delete(fileName)
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, fileName, true)
+    let window = framedViewerWindow(ref host, fileName, true)
     Swag.require(window.currentView is PdfDocument.Panel)
     Swag.require(window.documentPanel.margin.w == 0 and window.usesTimedViewerBar())
     window.notePointer(window.pointerPosition + Math.Point{1, 0})

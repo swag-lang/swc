@@ -39,7 +39,7 @@ func reverseFromFirst(items: [*] u64)
         {
             items[i] = i * 5 + 17
         }
-        reversePrefix(cast([*] u64, &items), cast(s64, length) - 1)
+        reversePrefix(cast([*] u64, ref items), cast(s64, length) - 1)
         for i in items.count
         {
             let source = i < length ? length - 1 - i : i
@@ -55,7 +55,7 @@ func reverseFromFirst(items: [*] u64)
             items[i] = i * 5 + 17
         }
         items[0] = length - 1
-        reverseFromFirst(cast([*] u64, &items))
+        reverseFromFirst(cast([*] u64, ref items))
         for i in items.count
         {
             let source   = i < length ? length - 1 - i : i

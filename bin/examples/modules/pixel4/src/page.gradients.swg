@@ -83,7 +83,7 @@ func drawGradientStrokeCard(painter: *Pixel.Painter, rect: Math.Rectangle)
                                            Argb.Crimson)
     pen.brush.addGradientStop(0.5, Argb.Goldenrod)
     pen.joinStyle = .Round
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
 
     let star    = makeStarPolygon(body.x + body.width * 0.73, body.vertCenter() + 2, 72, 32, 7)
     var starPen = Pen.createSolid(Argb.White, 16)

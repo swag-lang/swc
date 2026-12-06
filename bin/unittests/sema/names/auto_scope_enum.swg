@@ -84,14 +84,14 @@ enum ConflictingFlagName
     Other
 }
 
-func(T) has(flags, value: T)->bool
+func has!{T}(flags, value: T)->bool
 {
     return flags & value != 0
 }
 
-func(T) add(flags: *T, value: T)
+func add!{T}(flags: *T, value: T)
 {
-    flags[] |= value
+    deref flags |= value
 }
 
 struct ConflictingFlagOwner {}

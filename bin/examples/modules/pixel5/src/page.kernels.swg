@@ -36,26 +36,26 @@ func buildSepiaImage(source: Image)->Image
 
 func buildKernelCards(source: Image)
 {
-    setImageCard(&g_KernelCards[0],
+    setImageCard(ref g_KernelCards[0],
                  "Sharpen 3x3",
                  "applyKernel(Sharpen3x3Strong)",
                  buildKernelImage(source, .Sharpen3x3Strong))
-    setImageCard(&g_KernelCards[1],
+    setImageCard(ref g_KernelCards[1],
                  "Blur 3x3",
                  "applyKernel(GaussianBlur3x3Light)",
                  buildKernelImage(source, .GaussianBlur3x3Light))
-    setImageCard(&g_KernelCards[2],
+    setImageCard(ref g_KernelCards[2],
                  "Blur 5x5",
                  "applyKernel(GaussianBlur5x5)",
                  buildKernelImage(source, .GaussianBlur5x5))
-    setImageCard(&g_KernelCards[3], "Edge detect", "applyKernel(Laplacian8)", buildKernelImage(source, .Laplacian8))
-    setImageCard(&g_KernelCards[4],
+    setImageCard(ref g_KernelCards[3], "Edge detect", "applyKernel(Laplacian8)", buildKernelImage(source, .Laplacian8))
+    setImageCard(ref g_KernelCards[4],
                  "Emboss left",
                  "applyKernel(EmbossLeft3x3Light)",
                  buildKernelImage(source, .EmbossLeft3x3Light))
-    setImageCard(&g_KernelCards[5], "Warm grade", "colorize + gamma + contrast", buildWarmGradeImage(source))
-    setImageCard(&g_KernelCards[6], "Cool grade", "colorize + gamma + contrast", buildCoolGradeImage(source))
-    setImageCard(&g_KernelCards[7], "Sepia blend", "grayscale + colorize", buildSepiaImage(source))
+    setImageCard(ref g_KernelCards[5], "Warm grade", "colorize + gamma + contrast", buildWarmGradeImage(source))
+    setImageCard(ref g_KernelCards[6], "Cool grade", "colorize + gamma + contrast", buildCoolGradeImage(source))
+    setImageCard(ref g_KernelCards[7], "Sepia blend", "grayscale + colorize", buildSepiaImage(source))
 }
 
 func drawKernelPage(painter: *Pixel.Painter)

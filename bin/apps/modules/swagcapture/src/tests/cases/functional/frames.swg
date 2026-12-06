@@ -32,13 +32,13 @@ using Swag, Core
 
     for i in 6
     {
-        Swag.require(testSamePixels(expect reader.read(i), &pictures[i]))
+        Swag.require(testSamePixels(expect reader.read(i), ref pictures[i]))
     }
 
     let shuffled = [5_u64, 1, 3, 0, 4]
     for i in shuffled
     {
-        Swag.require(testSamePixels(expect reader.read(i), &pictures[i]))
+        Swag.require(testSamePixels(expect reader.read(i), ref pictures[i]))
     }
 }
 
@@ -71,7 +71,7 @@ using Swag, Core
     Swag.require(reader.isRecovered)
     Swag.require(reader.frameCount() == 2)
     Swag.require(reader.endTime == 200_000)
-    Swag.require(testSamePixels(expect reader.read(1), &pictures[1]))
+    Swag.require(testSamePixels(expect reader.read(1), ref pictures[1]))
 }
 
 // Only the rectangle that changed is stored between key records.
@@ -106,6 +106,6 @@ using Swag, Core
     Swag.require(reader.index.isEmpty() and reader.mappedIndex.isOpen())
     Swag.require(reader.frameAt(3_000_000_000) == 60_000)
     Swag.require(reader.frameAt(3_599_999_999) == 71_999)
-    Swag.require(testSamePixels(expect reader.read(71_999), &picture))
-    Swag.require(testSamePixels(expect reader.read(20), &picture))
+    Swag.require(testSamePixels(expect reader.read(71_999), ref picture))
+    Swag.require(testSamePixels(expect reader.read(20), ref picture))
 }

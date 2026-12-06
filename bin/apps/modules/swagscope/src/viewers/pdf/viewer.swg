@@ -13,12 +13,12 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "pdf"
         .staticName   = "PDF"
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Pdf)
-        .create       = &createViewer
-        .thumbnail    = &loadThumbnail
-        .probe        = &pluginProbe
+        .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
+        .probe        = ref pluginProbe
         .smokeFixture = "viewer.pdf"
         .addSelectors(".pdf")
     }
@@ -98,8 +98,8 @@ func parsePageRange(source: string, pageCount: u64, result: *PageRange)->bool
     var lastResult:  #decltype(expect StrConv.parseU64(lastText))
     var firstError:  Swag.Error
     var lastError:   Swag.Error
-    catch { firstResult = try StrConv.parseU64(firstText) } as firstError
-    catch { lastResult = try StrConv.parseU64(lastText) } as lastError
+    catch { firstResult = try StrConv.parseU64(firstText) } into firstError
+    catch { lastResult = try StrConv.parseU64(lastText) } into lastError
     if firstError.value() != null or
        lastError.value() != null or
        firstResult.eat != firstText.count or
@@ -139,7 +139,7 @@ func renderPageAtDpi(fileName: string, index: u64, dpi: u32)->Image fail
     return try page.render({scale: scale, maxDimension: 16_384, maxPixels: 64 * 1024 * 1024})
 }
 
-private func writePageImage(image: const *Image, target: string, refuseExisting = false) fail
+private func writePageImage(image: *const Image, target: string, refuseExisting = false) fail
 {
     if refuseExisting and File.exists(target)
     {
@@ -158,7 +158,7 @@ private func writePageImage(image: const *Image, target: string, refuseExisting 
 func savePagePng(fileName, target: string, index: u64, dpi: u32 = PageExportDpi)->String fail
 {
     let image = try renderPageAtDpi(fileName, index, dpi)
-    try writePageImage(&image, target)
+    try writePageImage(ref image, target)
     return String.from(target)
 }
 
@@ -198,7 +198,7 @@ func savePageRange(fileName, folder, stem: string, first, last: u64, dpi: u32)->
 
         let page  = try reader.loadPage(index)
         let image = try page.render({scale: cast(f32, dpi) / 72, maxDimension: 16_384, maxPixels: 64 * 1024 * 1024})
-        try writePageImage(&image, pageRangeFileName(folder, stem, index), refuseExisting: true)
+        try writePageImage(ref image, pageRangeFileName(folder, stem, index), refuseExisting: true)
     }
 
     return Format.toString("%–% · % DPI", first + 1, last + 1, dpi)
@@ -284,7 +284,7 @@ func paperText(size: Math.Point)->String
 }
 
 // Builds the details line of a document in the active language.
-func detailsText(facts: const *DocumentFacts)->String
+func detailsText(facts: *const DocumentFacts)->String
 {
     var result: #returntype = "PDF"
     if facts.pageSize.x > 0 and facts.pageSize.y > 0
@@ -317,7 +317,7 @@ struct Panel
     services:         Viewer.HostServices
     load:             Viewer.BackgroundLoad!{ViewerContent}
     failureReason:    String
-    outline:          *DocumentOutline?
+    outline:          maybe *DocumentOutline
     bookmarks:        Array!{Pdf.OutlineEntry}
     pageLabels:       Array!{String}     // Labels the document gives its pages, one per page, or empty.
     history:          Viewer.History!{PdfReadingPosition}
@@ -332,7 +332,7 @@ struct Panel
     pageExportLast:   u64
     pageExportDpi:    u32 = PageExportDpi
     pageExportRange:  bool
-    pageExportToast:  *Toast?
+    pageExportToast:  maybe *Toast
     previewTextures:  Array!{Texture}
     thumbnailStart:   u64
     using navigation: DocumentPageNavigation
@@ -370,7 +370,7 @@ private impl IWnd for Panel
             .refreshNavigation()
             if .facts.pageCount
             {
-                .details = detailsText(&.facts)
+                .details = detailsText(ref .facts)
                 .services.showDetails(me, .details)
             }
         }
@@ -380,7 +380,7 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task == &.pageExportTask
+        if evt.task == ref .pageExportTask
         {
             .pageExportTask.waitSubmission(evt.submission)
             if evt.submission != .pageExportTask.currentSubmission() or not .pageExportTask.isDone()
@@ -392,7 +392,7 @@ private impl IWnd for Panel
             return
         }
 
-        if evt.task == &.thumbnailTask
+        if evt.task == ref .thumbnailTask
         {
             .thumbnailTask.waitSubmission(evt.submission)
             if evt.submission != .thumbnailTask.currentSubmission() or not .thumbnailTask.isDone()
@@ -402,11 +402,11 @@ private impl IWnd for Panel
 
             var loadErrorOutcome: Swag.Error
             var batch: ThumbnailBatch
-            catch { batch = try .thumbnailTask.take() } as loadErrorOutcome
+            catch { batch = try .thumbnailTask.take() } into loadErrorOutcome
             let loadError = loadErrorOutcome.value()
             if loadError == null
             {
-                .installThumbnails(&batch)
+                .installThumbnails(ref batch)
             }
 
             return
@@ -419,21 +419,21 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason = .load.finish(&content)
+        .failureReason = .load.finish(ref content)
         if not .failureReason.isEmpty()
         {
             .services.failed(me, .failureReason)
             return
         }
 
-        .pdfView.exchangeDocument(&content.reader, &content.page)
+        .pdfView.exchangeDocument(ref content.reader, ref content.page)
         .history.clear()
         .bookmarks  = #move content.outline
         .pageLabels = #move content.labels
         .publishBookmarks()
 
         .facts   = #move content.facts
-        .details = detailsText(&.facts)
+        .details = detailsText(ref .facts)
         .applyLayout()
         .refreshNavigation()
         .services.showDetails(me, .details)
@@ -506,7 +506,7 @@ private impl Panel
         }
 
         var matches: Array!{PdfTextMatch}
-        let complete = .pdfView.collectTextMatches(text, pdfOptions, progress, &matches)
+        let complete = .pdfView.collectTextMatches(text, pdfOptions, progress, ref matches)
         for match in matches
         {
             result.add(Viewer.SearchMatch{match.pageIndex, 0, match.byteOffset, match.byteLength})
@@ -734,7 +734,7 @@ private impl Panel
             return
         }
 
-        let entry = &.bookmarks[index]
+        let entry = ref .bookmarks[index]
         if entry.pageIndex >= .pdfView.pageCount()
         {
             return
@@ -762,7 +762,7 @@ private impl Panel
         }
     }
 
-    mtd handleHistoryKey(evt: const *KeyEvent)->bool
+    mtd handleHistoryKey(evt: *const KeyEvent)->bool
     {
         let direction = Viewer.historyKeyDirection(evt)
         if direction < 0
@@ -885,7 +885,7 @@ private impl Panel
         }
 
         var range: PageRange
-        if not parsePageRange(dialog.text(), .pdfView.pageCount(), &range)
+        if not parsePageRange(dialog.text(), .pdfView.pageCount(), ref range)
         {
             .showExportNotice(texts().ui_InvalidExportRange, .Failure)
             return
@@ -967,7 +967,7 @@ private impl Panel
         .pageExportPath  = String.from(target)
         .pageExportDpi   = dpi
         .exportPageButton.enable(false)
-        .pageExportTask.submit(func|view = me, index|()->String fail => try savePagePng(view.fileName.toString(), view.pageExportPath.toString(), index, view.pageExportDpi), me.taskNotifier(&.pageExportTask))
+        .pageExportTask.submit(func|view = me, index|()->String fail => try savePagePng(view.fileName.toString(), view.pageExportPath.toString(), index, view.pageExportDpi), me.taskNotifier(ref .pageExportTask))
     }
 
     internal mtd startPageRangeExport(range: PageRange, folder, stem: string, dpi: u32)
@@ -988,7 +988,7 @@ private impl Panel
         .pageExportLast   = range.last
         .pageExportDpi    = dpi
         .exportPageButton.enable(false)
-        .pageExportTask.submit(func|view = me|()->String fail => try savePageRange(view.fileName.toString(), view.pageExportFolder.toString(), view.pageExportStem.toString(), view.pageExportFirst, view.pageExportLast, view.pageExportDpi), me.taskNotifier(&.pageExportTask))
+        .pageExportTask.submit(func|view = me|()->String fail => try savePageRange(view.fileName.toString(), view.pageExportFolder.toString(), view.pageExportStem.toString(), view.pageExportFirst, view.pageExportLast, view.pageExportDpi), me.taskNotifier(ref .pageExportTask))
     }
 
     internal mtd finishPageExport()
@@ -1001,7 +1001,7 @@ private impl Panel
         .pageExporting = false
         var saved:       String
         var exportError: Swag.Error
-        catch { saved = try .pageExportTask.take() } as exportError
+        catch { saved = try .pageExportTask.take() } into exportError
         let failure = exportError.value()
         if failure != null
         {
@@ -1092,7 +1092,7 @@ private impl Panel
         result.createPageControls()
         result.createZoomControl()
         result.createPageView()
-        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
+        result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|view = result|(_, evt)->bool
         {
             if view.edges.claim(evt)
@@ -1125,7 +1125,7 @@ private impl Panel
 
         result.applyLayout()
         result.refreshZoom()
-        result.load.start(fileName, &loadViewerContent, result)
+        result.load.start(fileName, ref loadViewerContent, result)
         return result
     }
 

@@ -38,12 +38,12 @@ interface IEncoder
     mtd endSection() fail
 
     // Writes the value of type `type` stored at `data`.
-    mtd write(data: const [*] void, type: typeinfo) fail
+    mtd write(data: [*] const void, type: typeinfo) fail
 
     // Writes the `count` bytes at `data` as one byte sequence.
     //
     // `data` can be null only when `count` is zero.
-    mtd writeBufferU8(data: const [*] u8?, count: u64) fail
+    mtd writeBufferU8(data: maybe [*] const u8, count: u64) fail
 
     // Writes a `bool`.
     mtd writeBool(value: bool)
@@ -79,7 +79,7 @@ interface IEncoder
     mtd writeF64(value: f64)
 
     // Writes a string.
-    mtd writeString(value: string?)
+    mtd writeString(value: maybe string)
 }
 
 /*
@@ -88,7 +88,7 @@ Encodes reflected Swag values through a format backend such as [[Core.Serializat
 ```swag
 var buf:     ConcatBuffer
 var encoder: Encoder!{Write.TagBin}
-try encoder.writeAll(&buf, myStruct)
+try encoder.writeAll(ref buf, myStruct)
 try File.writeAllBytes(file, buf)
 ```
 
@@ -106,7 +106,7 @@ Can be serialized:
 
 A struct can implement [[Core.Serialization.ISerialize]] to drive its own serialization. Otherwise it is saved field by field.
 */
-struct(T) Encoder
+struct Encoder!{T}
 {
     public
     {
@@ -159,7 +159,7 @@ impl Encoder
     }
 
     // Writes the field or element `typeVal`, whose value is stored at `data`.
-    mtd writeTypeValue(typeVal: TypeValue, data: const [*] void?) fail
+    mtd writeTypeValue(typeVal: TypeValue, data: maybe [*] const void) fail
     {
         if not typeVal.pointedType
         {
@@ -185,7 +185,7 @@ impl Encoder
     }
 
     // Writes the value of type `dataType` stored at `data`.
-    mtd writeValue(data: const [*] void, dataType: typeinfo?) fail
+    mtd writeValue(data: [*] const void, dataType: maybe typeinfo) fail
     {
         if not dataType
         {
@@ -202,13 +202,13 @@ impl Encoder
         {
             if Reflection.isInterface(type)
             {
-                let itf = cast(const *Swag.Interface, data)
+                let itf = cast(*const Swag.Interface, data)
                 if not itf.itable and type.flags & .Nullable == 0
                 {
                     fail SerializationError{"non-null interface value is missing"}
                 }
 
-                let objType = itf.itable ? cast(const *Swag.TypeInfo?, itf.itable[]) : null
+                let objType = itf.itable ? cast(maybe *const Swag.TypeInfo, deref itf.itable) : null
                 discard try .serializer.interfaceTypeKey(objType)
             }
         }
@@ -219,56 +219,56 @@ impl Encoder
         // Native
         if type.kind == .Native
         {
-            let typeNative = assume cast(const *TypeInfoNative, type)
+            let typeNative = assume cast(*const TypeInfoNative, type)
             switch typeNative.nativeKind
             {
             case .Bool:
-                .serializer.writeNative(cast(const *bool, data)[])
+                .serializer.writeNative(deref cast(*const bool, data))
 
             case .U8:
-                .serializer.writeNative(cast(const *u8, data)[])
+                .serializer.writeNative(deref cast(*const u8, data))
 
             case .U16:
-                .serializer.writeNative(cast(const *u16, data)[])
+                .serializer.writeNative(deref cast(*const u16, data))
 
             case .U32:
-                .serializer.writeNative(cast(const *u32, data)[])
+                .serializer.writeNative(deref cast(*const u32, data))
 
             case .Rune:
                 #static if T == Write.TagBin2
                 {
-                    .serializer.writeRune(cast(const *rune, data)[])
+                    .serializer.writeRune(deref cast(*const rune, data))
                 }
                 else
                 {
-                    .serializer.writeNative(cast(const *u32, data)[])
+                    .serializer.writeNative(deref cast(*const u32, data))
                 }
 
             case .U64:
-                .serializer.writeNative(cast(const *u64, data)[])
+                .serializer.writeNative(deref cast(*const u64, data))
 
             case .S8:
-                .serializer.writeNative(cast(const *s8, data)[])
+                .serializer.writeNative(deref cast(*const s8, data))
 
             case .S16:
-                .serializer.writeNative(cast(const *s16, data)[])
+                .serializer.writeNative(deref cast(*const s16, data))
 
             case .S32:
-                .serializer.writeNative(cast(const *s32, data)[])
+                .serializer.writeNative(deref cast(*const s32, data))
 
             case .S64:
-                .serializer.writeNative(cast(const *s64, data)[])
+                .serializer.writeNative(deref cast(*const s64, data))
 
             case .F32:
-                .serializer.writeNative(cast(const *f32, data)[])
+                .serializer.writeNative(deref cast(*const f32, data))
 
             case .F64:
-                .serializer.writeNative(cast(const *f64, data)[])
+                .serializer.writeNative(deref cast(*const f64, data))
 
             case .String:
                 if Reflection.isEnum(declaredType)
                 {
-                    .serializer.writeNative(cast(const *(string?), data)[])
+                    .serializer.writeNative(deref cast(*const maybe string, data))
                 }
                 else
                 {
@@ -276,11 +276,11 @@ impl Encoder
                     {
                         if type.flags & .Nullable
                         {
-                            .serializer.writeString(cast(const *(string?), data)[])
+                            .serializer.writeString(deref cast(*const maybe string, data))
                         }
                         else
                         {
-                            .serializer.writeText(cast(const *string, data)[])
+                            .serializer.writeText(deref cast(*const string, data))
                         }
                     }
                 }
@@ -300,7 +300,7 @@ impl Encoder
             }
             else
             {
-                let typeType = cast(const *(typeinfo?), unwrap data)[]
+                let typeType = deref cast(*const maybe typeinfo, unwrap data)
                 .serializer.writeNative(typeType ? .serializer.typeCrcOf(typeType) : 0_u32)
                 return
             }
@@ -314,15 +314,15 @@ impl Encoder
             }
             else
             {
-                let itf = cast(const *Swag.Interface, data)
+                let itf = cast(*const Swag.Interface, data)
 
                 .serializer.beginSection(.Raw)
                 defer #nofail .serializer.endSection()
 
-                var objType, itfType: typeinfo?
+                var objType, itfType: maybe typeinfo
                 if itf.itable
                 {
-                    objType = cast(const *Swag.TypeInfo?, itf.itable![])
+                    objType = cast(maybe *const Swag.TypeInfo, deref unwrap itf.itable)
                     itfType = type
                 }
 
@@ -345,12 +345,12 @@ impl Encoder
                 }
 
                 var typeVal: TypeValue
-                typeVal.pointedType = #typeof(typeinfo?)
-                try .writeTypeValue(typeVal, &objType)
+                typeVal.pointedType = #typeof(maybe typeinfo)
+                try .writeTypeValue(typeVal, ref objType)
 
                 if objType
                 {
-                    try .writeTypeValue(typeVal, &itfType)
+                    try .writeTypeValue(typeVal, ref itfType)
                     typeVal.pointedType = objType
                     if not itf.obj
                     {
@@ -384,7 +384,7 @@ impl Encoder
             // Core.String
             if type == Core.String
             {
-                let strBuf = cast(const *String, data)
+                let strBuf = cast(*const String, data)
                 .serializer.writeNative(strBuf.toString())
                 return
             }
@@ -393,7 +393,7 @@ impl Encoder
             let valueType = Reflection.dynamicArrayElementType(type)
             if valueType
             {
-                let ptrArr = cast(const *Array!{u8}, data)
+                let ptrArr = cast(*const Array!{u8}, data)
 
                 #static if T == Write.TagBin2
                 {
@@ -416,7 +416,7 @@ impl Encoder
 
                     if not treated
                     {
-                        var bufArr = cast(const [*] u8?, ptrArr.buffer)
+                        var bufArr = cast(maybe [*] const u8, ptrArr.buffer)
                         for ptrArr.count
                         {
                             try .writeValue(unwrap bufArr, valueType)
@@ -433,7 +433,7 @@ impl Encoder
 
                     if not treated
                     {
-                        var bufArr = cast(const [*] u8?, ptrArr.buffer)
+                        var bufArr = cast(maybe [*] const u8, ptrArr.buffer)
                         for ptrArr.count
                         {
                             try .writeValue(unwrap bufArr, valueType)
@@ -446,7 +446,7 @@ impl Encoder
             }
 
             // Start a fields section
-            let structType = assume cast(const *TypeInfoStruct, type)
+            let structType = assume cast(*const TypeInfoStruct, type)
 
             #static if T == Write.TagBin2
             {
@@ -465,7 +465,7 @@ impl Encoder
                     }
                 }
 
-                var plan: const *TagBin2Plan
+                var plan: *const TagBin2Plan
                 if cachedPlan
                 {
                     plan = unwrap cachedPlan
@@ -482,14 +482,14 @@ impl Encoder
                     return
                 }
 
-                for &field in plan.fields
+                for ref field in plan.fields
                 {
                     if field.compressed
                     {
                         fail UnsupportedFormatError{"TagBin v2 field compression is not implemented"}
                     }
 
-                    let fieldData = cast(const [*]u8?, data) + field.value.offset
+                    let fieldData = cast(maybe [*] const u8, data) + field.value.offset
                     if not fieldData
                     {
                         fail SerializationError{"missing data for type value"}
@@ -516,7 +516,7 @@ impl Encoder
                     }
 
                     try .serializer.beginElementId(field.id)
-                    try .writeValue(cast(const [*] void, unwrap fieldData), field.value.pointedType)
+                    try .writeValue(cast([*] const void, unwrap fieldData), field.value.pointedType)
                     .serializer.endElementId()
                 }
 
@@ -554,14 +554,14 @@ impl Encoder
                 // filter, the crcs and the compression policy are computed once per type
                 // instead of once per instance.
                 let plan = try planFor(structType)
-                for &field in plan.fields
+                for ref field in plan.fields
                 {
                     if not itf or
                        not (try itf.writeElement(field.value,
-                                                 cast(const [*] u8?, data) + field.value.offset,
+                                                 cast(maybe [*] const u8, data) + field.value.offset,
                                                  me))
                     {
-                        try .writeTypeValue(field.value, cast(const [*] u8?, data) + field.value.offset)
+                        try .writeTypeValue(field.value, cast(maybe [*] const u8, data) + field.value.offset)
                     }
                 }
 
@@ -572,7 +572,7 @@ impl Encoder
         // A static array
         if Reflection.isStaticArray(type)
         {
-            let typeArr  = assume cast(const *TypeInfoArray, type)
+            let typeArr  = assume cast(*const TypeInfoArray, type)
             let elemType = typeArr.pointedType
 
             #static if T == Write.TagBin2
@@ -584,7 +584,7 @@ impl Encoder
 
                 if elemType == #typeof(u8)
                 {
-                    try .serializer.writeBufferU8(cast(const [*]u8, data), typeArr.count)
+                    try .serializer.writeBufferU8(cast([*] const u8, data), typeArr.count)
                     return
                 }
             }
@@ -598,7 +598,7 @@ impl Encoder
                     return
                 }
 
-                var bufArr = cast(const [*]u8, data)
+                var bufArr = cast([*] const u8, data)
                 for typeArr.count
                 {
                     try .writeValue(bufArr, elemType)
@@ -616,7 +616,7 @@ impl Encoder
                     return
                 }
 
-                var bufArr = cast(const [*] u8, data)
+                var bufArr = cast([*] const u8, data)
                 for typeArr.count
                 {
                     try .writeValue(bufArr, elemType)
@@ -664,13 +664,13 @@ impl Encoder
         #static if T == Write.TagBin2
         {
             // A plain record writes straight from its flat plan, with the same bytes.
-            let rootType = assume cast(const *TypeInfoStruct, Swag.kindOf(value))
+            let rootType = assume cast(*const TypeInfoStruct, Swag.kindOf(value))
             // Tuples stay unsupported here, as on the general path.
             let fastPlan = try Serialization.TagBin2.fastPlanFor(rootType)
             if fastPlan and not fastPlan.usesValueNodes
             {
                 var writer: Serialization.TagBin2.FastWriter
-                let document = try writer.encode(fastPlan, cast(const [*]u8, value.buffer))
+                let document = try writer.encode(fastPlan, cast([*] const u8, value.buffer))
                 result.addBytes(document.toSlice())
                 return
             }
@@ -748,12 +748,12 @@ impl IEncoder for Encoder
         .serializer.endSection()
     }
 
-    mtd impl write(data: const [*] void, type: typeinfo) fail
+    mtd impl write(data: [*] const void, type: typeinfo) fail
     {
         try .writeValue(data, type)
     }
 
-    mtd impl writeBufferU8(data: const [*] u8?, count: u64) fail
+    mtd impl writeBufferU8(data: maybe [*] const u8, count: u64) fail
     {
         #static if T == Write.TagBin2
         {
@@ -782,7 +782,7 @@ impl IEncoder for Encoder
                 for count
                 {
                     .serializer.beginValue()
-                    .serializer.writeNative(ptr[])
+                    .serializer.writeNative(deref ptr)
                     .serializer.endValue()
                     ptr += 1
                 }
@@ -889,7 +889,7 @@ impl IEncoder for Encoder
         }
     }
 
-    mtd impl writeString(value: string?)
+    mtd impl writeString(value: maybe string)
     {
         #static if T == Write.TagBin2 { .serializer.writeString(value) }
         else

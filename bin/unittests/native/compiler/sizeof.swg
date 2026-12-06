@@ -21,7 +21,7 @@ struct SizedPair
 #assert(#sizeof("r") == 16)
 #assert(#sizeof(*u8) == 8)
 #assert(#sizeof([4] u32) == 16)
-#assert(#sizeof(const [..] u32) == 16)
+#assert(#sizeof([..] const u32) == 16)
 #assert(#sizeof(SizedPair) == 16)
 
 // #sizeof on arrays and structs at runtime

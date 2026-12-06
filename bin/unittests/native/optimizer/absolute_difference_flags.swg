@@ -11,7 +11,7 @@ func distance32(a, b: u32)->u32 => a > b ? a - b : b - a
 func distance64(a, b: s64)->s64 => a > b ? a - b : b - a
 
 #[Swag.Optimize(true), Swag.NoInline, Swag.Safety(.Overflow, false)]
-func sumOfDistances(a, b: const [*] u8, count: u64)->u32
+func sumOfDistances(a, b: [*] const u8, count: u64)->u32
 {
     var total = 0_u32
     for i in count
@@ -68,5 +68,5 @@ func slowDistance(a, b: s64)->s64 => a > b ? a - b : b - a
 
     var left:  [6] u8 = [0, 255, 10, 7, 128, 3]
     var right: [6] u8 = [255, 0, 10, 9, 127, 200]
-    Swag.require(sumOfDistances(&left[0], &right[0], 6) == 255 + 255 + 0 + 2 + 1 + 197)
+    Swag.require(sumOfDistances(ref left[0], ref right[0], 6) == 255 + 255 + 0 + 2 + 1 + 197)
 }

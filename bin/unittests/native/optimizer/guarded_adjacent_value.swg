@@ -37,7 +37,7 @@ func siftOnce(values: [*] u64, current, left, count: u64)->u64
                 expected[0]      = input[picked]
                 expected[picked] = input[0]
             }
-            Swag.require(siftOnce(&actual[0], 0, 1, count) == picked)
+            Swag.require(siftOnce(ref actual[0], 0, 1, count) == picked)
             for i in 3
             {
                 Swag.require(actual[i] == expected[i])
@@ -46,6 +46,6 @@ func siftOnce(values: [*] u64, current, left, count: u64)->u64
     }
 
     var single = [50_u64, 7]
-    Swag.require(siftOnce(&single[0], 0, 1, 2) == 1)
+    Swag.require(siftOnce(ref single[0], 0, 1, 2) == 1)
     Swag.require(single[0] == 7 and single[1] == 50)
 }

@@ -29,8 +29,8 @@ private func prepareCursor(state: *Context) fail
 
     let query   = try symbol!{Linux.xcb_xfixes_query_version_fn}(library, "xcb_xfixes_query_version")
     let receive = try symbol!{Linux.xcb_xfixes_query_version_reply_fn}(library, "xcb_xfixes_query_version_reply")
-    var error: *Linux.xcb_generic_error_t?
-    let reply   = receive(unwrap state.connection, query(state.connection, 4, 0), &error)
+    var error: maybe *Linux.xcb_generic_error_t
+    let reply   = receive(unwrap state.connection, query(state.connection, 4, 0), ref error)
     defer if error
     {
         Linux.free(error)

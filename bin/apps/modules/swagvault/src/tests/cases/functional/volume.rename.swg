@@ -13,7 +13,7 @@ using Core
     discard expect volume.createNode("/source/child", true, 0, "")
     let destination = expect volume.createNode("/source/child/target", true, 0, "")
     var error: Swag.Error
-    catch volume.renameNode(source, "/source/child/target", true) as error
+    catch volume.renameNode(source, "/source/child/target", true) into error
     Swag.require(error.value() is Error)
     let preserved = volume.resolve("/source/child/target")
     Swag.require(preserved != null and preserved.id == destination)

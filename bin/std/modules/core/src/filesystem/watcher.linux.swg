@@ -20,7 +20,7 @@ private struct WatcherNative
 {
     descriptor            = -1_s32
     cancellation: [2] s32 = [-1, -1]
-    allocator:    Swag.IAllocator?
+    allocator:    maybe Swag.IAllocator
     buffer:       Array!{u8}
     directories:  Array!{WatchedDirectory}
     moves:        Array!{PendingWatchMove}
@@ -29,7 +29,7 @@ private struct WatcherNative
     rootDescriptor        = -1_s32
 }
 
-private func watcherNative(value: *void?)->*WatcherNative => cast(*WatcherNative, unwrap value)
+private func watcherNative(value: maybe *void)->*WatcherNative => cast(*WatcherNative, unwrap value)
 
 private func watchPathContains(parent, path: string)->bool
 {
@@ -256,7 +256,7 @@ internal impl Watcher
                 return false
             }
 
-            let event  = cast(const *Linux.inotify_event, state.buffer.storage() + offset)
+            let event  = cast(*const Linux.inotify_event, state.buffer.storage() + offset)
             let length = #sizeof(Linux.inotify_event) + cast(u64, event.len)
             if length > count - offset
             {
@@ -366,7 +366,7 @@ internal impl Watcher
 
                     if directory
                     {
-                        for &watched in state.directories
+                        for ref watched in state.directories
                         {
                             if watchPathContains(move.path.toString(), watched.path.toString())
                             {
@@ -380,7 +380,7 @@ internal impl Watcher
 
                     if report
                     {
-                        appendWatchChange(&batch.changes, .Renamed, path.toString(), move.path.toString())
+                        appendWatchChange(ref batch.changes, .Renamed, path.toString(), move.path.toString())
                     }
 
                     state.moves.removeAt(index)
@@ -392,7 +392,7 @@ internal impl Watcher
                 {
                     if report
                     {
-                        appendWatchChange(&batch.changes, .Added, path.toString())
+                        appendWatchChange(ref batch.changes, .Added, path.toString())
                     }
 
                     if directory and .options.recurse
@@ -406,7 +406,7 @@ internal impl Watcher
             {
                 if report or .options.filter.has(.Creation)
                 {
-                    appendWatchChange(&batch.changes, .Added, path.toString())
+                    appendWatchChange(ref batch.changes, .Added, path.toString())
                 }
 
                 if directory and .options.recurse
@@ -424,12 +424,12 @@ internal impl Watcher
 
                 if report
                 {
-                    appendWatchChange(&batch.changes, .Removed, path.toString())
+                    appendWatchChange(ref batch.changes, .Removed, path.toString())
                 }
             }
             else if (event.mask & (Linux.IN_MODIFY | Linux.IN_ATTRIB | Linux.IN_ACCESS)) != 0
             {
-                appendWatchChange(&batch.changes, .Modified, path.toString())
+                appendWatchChange(ref batch.changes, .Modified, path.toString())
             }
         }
 
@@ -461,7 +461,7 @@ internal impl Watcher
             let received = Linux.read(state.descriptor, state.buffer.storage(), state.buffer.count)
             if received > 0
             {
-                if not try .parseWatchEvents(state, cast(u64, received), &batch)
+                if not try .parseWatchEvents(state, cast(u64, received), ref batch)
                 {
                     completed = true
                     return .invalidateWatch()
@@ -519,7 +519,7 @@ internal impl Watcher
 
                     if move.report
                     {
-                        appendWatchChange(&batch.changes, .Removed, move.path.toString())
+                        appendWatchChange(ref batch.changes, .Removed, move.path.toString())
                     }
 
                     state.moves.removeAt(index)

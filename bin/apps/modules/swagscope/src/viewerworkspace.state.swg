@@ -45,8 +45,8 @@ impl ViewerWorkspace
     {
         if serializer.isReading()
         {
-            catch serializer.serialize("Scope.Scenes", &.restored)
-            catch serializer.serialize("Scope.ActiveScene", &.restoredTab)
+            catch serializer.serialize("Scope.Scenes", ref .restored)
+            catch serializer.serialize("Scope.ActiveScene", ref .restoredTab)
             return
         }
 
@@ -71,7 +71,7 @@ impl ViewerWorkspace
             record.links.leader = Swag.U64.Max
             record.links.solo   = Swag.U64.Max
             record.comparison   = scene.comparisonState
-            for &view, viewIndex in scene.views
+            for ref view, viewIndex in scene.views
             {
                 let owner = view.document orelse .primary
                 if not owner.privacy.mayRemember(view.path)
@@ -105,7 +105,7 @@ impl ViewerWorkspace
 
             if record.views.count != scene.views.count
             {
-                for &view in record.views
+                for ref view in record.views
                 {
                     view.cellPlusOne = 0
                 }
@@ -119,17 +119,17 @@ impl ViewerWorkspace
             saved.add(#move record)
         }
 
-        catch serializer.serialize("Scope.Scenes", &saved)
-        catch serializer.serialize("Scope.ActiveScene", &selected)
+        catch serializer.serialize("Scope.Scenes", ref saved)
+        catch serializer.serialize("Scope.ActiveScene", ref selected)
     }
 
     // Resolving an alias or an offline share can block inside the filesystem.
     mtd scanSavedScenes()
     {
-        for &record in .restored
+        for ref record in .restored
         {
             .activation = Math.max(.activation, record.recent)
-            for &view in record.views
+            for ref view in record.views
             {
                 .restoreScan.addPath(view.path)
             }
@@ -146,7 +146,7 @@ impl ViewerWorkspace
         }
 
         .restoreScan.wait()
-        for &source in .restoreScan.sources
+        for ref source in .restoreScan.sources
         {
             .primary.privacy.track(source.path, source.policy)
         }
@@ -161,7 +161,7 @@ impl ViewerWorkspace
         let liveCount = .scenes.count
         var restoredCount: u64
         defer .restored.clear()
-        for &record in .restored
+        for ref record in .restored
         {
             if .scenes.count >= MaxScenes
             {
@@ -179,7 +179,7 @@ impl ViewerWorkspace
             scene.rowCuts    = record.rowCuts
             scene.columnCuts.validate()
             scene.rowCuts.validate()
-            for &view in record.views
+            for ref view in record.views
             {
                 if scene.views.count >= MaxViews
                 {
@@ -229,7 +229,7 @@ impl ViewerWorkspace
 
             scene.comparisonState = record.comparison
             .activation           = Math.max(.activation, scene.recent)
-            .scenes.insertNew(restoredCount)[] = #move scene
+            deref .scenes.insertNew(restoredCount) = #move scene
             restoredCount         += 1
         }
 
@@ -241,9 +241,9 @@ impl ViewerWorkspace
         if liveCount
         {
             .active += restoredCount
-            for &index in .switchOrder
+            for ref index in .switchOrder
             {
-                index[] += restoredCount
+                deref index += restoredCount
             }
 
             return
@@ -397,7 +397,7 @@ impl ViewerWorkspace
         }
 
         image.resize(64, 40, .Bilinear)
-        renderer.removeTexture(&scene.preview)
+        renderer.removeTexture(ref scene.preview)
         scene.preview = renderer.addImage(image)
     }
 

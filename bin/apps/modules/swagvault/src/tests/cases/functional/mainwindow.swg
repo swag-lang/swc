@@ -15,7 +15,7 @@ using Swag, Core, Gui
     window.operation.kind = .Create
     window.operation.path = path
     window.operation.size = MinimumSize - 1
-    window.operation.task.submit(func|window = &window|() { window.runOperation() })
+    window.operation.task.submit(func|window = ref window|() { window.runOperation() })
     window.operation.task.wait()
     expect g_App.setLanguage("fr")
     let expectedFirst = Format.toString(appStrings().msg_SizeMinimum, (MinimumSize + 1024 * 1024 - 1) / (1024 * 1024))
@@ -23,7 +23,7 @@ using Swag, Core, Gui
     scope
     {
         var firstErrorOutcome: Swag.Error
-        catch window.operation.error.raise() as firstErrorOutcome
+        catch window.operation.error.raise() into firstErrorOutcome
         let firstError = firstErrorOutcome.value()
         Swag.require(firstError != null and not isCanceledError(firstError))
         firstMessage = caughtMessage(firstError)
@@ -34,12 +34,12 @@ using Swag, Core, Gui
     expect g_App.setLanguage(ReferenceLanguage)
     window.operation.size = MinimumSize
     window.operation.progress.cancel()
-    window.operation.task.submit(func|window = &window|() { window.runOperation() })
+    window.operation.task.submit(func|window = ref window|() { window.runOperation() })
     window.operation.task.wait()
     scope
     {
         var canceledErrorOutcome: Swag.Error
-        catch window.operation.error.raise() as canceledErrorOutcome
+        catch window.operation.error.raise() into canceledErrorOutcome
         let canceledError = canceledErrorOutcome.value()
         Swag.require(canceledError != null and isCanceledError(canceledError))
         let message = caughtMessage(canceledError)
@@ -51,7 +51,7 @@ using Swag, Core, Gui
 
     window.operation.error.reset()
     window.operation.kind = .Unmount
-    window.operation.task.submit(func|window = &window|() { window.runOperation() })
+    window.operation.task.submit(func|window = ref window|() { window.runOperation() })
     window.operation.task.wait()
     Swag.require(window.operation.error.isEmpty())
     window.operation.kind = .None
@@ -60,7 +60,7 @@ using Swag, Core, Gui
 func useReferenceVaultStrings()
 {
     Gui.registerLanguage("fr", "Français")
-    registerAppStrings(&g_App.resources)
+    registerAppStrings(ref g_App.resources)
     expect g_App.setLanguage(ReferenceLanguage)
 }
 
@@ -81,7 +81,7 @@ func useReferenceVaultStrings()
 
     useReferenceVaultStrings()
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer host.shutdown()
     window.showPage(.Create, animate: false)
     const MiB = 1024_u64 * 1024
@@ -137,17 +137,17 @@ internal func testSetupMainWindow(host: *Testing.HeadlessHost, scale = 1.0_f32, 
 
     // The strip starts with the application's glyph, as the shipped window does.
     host.app.setAppIcon(expect Pixel.Image.decode(".png", AppIcon))
-    host.bindApplication(&g_App)
+    host.bindApplication(ref g_App)
 
     // The window resolves its application through its surface, so that is the one a language
     // switch travels through and the one that has to be able to find the translations. The
     // module global gets them too, because the code under test reads `g_App` directly.
-    registerAppStrings(&g_App.resources)
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref g_App.resources)
+    registerAppStrings(ref host.app.resources)
 
     // Built on the surface root, the way the application builds it: the window installs itself
     // as the view of its surface, which destroys whatever view was there before.
-    let result = MainWindow.create(&host.surfaceWnd)
+    let result = MainWindow.create(ref host.surfaceWnd)
 
     result.applyLayout()
     return result
@@ -187,26 +187,26 @@ internal func saveMainWindowState(window: *MainWindow)->String
     var result:     ConcatBuffer
     var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
     var serializer: Serialization.Serializer
-    expect serializer.startWrite(&encoder, &result)
+    expect serializer.startWrite(ref encoder, ref result)
     expect serializer.beginSection(.Unordered)
-    expect window.serializeState(&serializer)
+    expect window.serializeState(ref serializer)
     expect serializer.endSection()
     expect serializer.end()
     return result.toString()
 }
 
-internal func loadMainWindowState(window: *MainWindow, bytes: const [..] u8)
+internal func loadMainWindowState(window: *MainWindow, bytes: [..] const u8)
 {
     var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
     var serializer: Serialization.Serializer
-    expect serializer.startRead(&decoder, bytes)
+    expect serializer.startRead(ref decoder, bytes)
     expect serializer.beginSection(.Unordered)
-    expect window.serializeState(&serializer)
+    expect window.serializeState(ref serializer)
     expect serializer.endSection()
     expect serializer.end()
 }
 
-func containsStateBytes(bytes, needle: const [..] u8)->bool
+func containsStateBytes(bytes, needle: [..] const u8)->bool
 {
     if not needle.count or needle.count > bytes.count
     {
@@ -229,7 +229,7 @@ internal func lensHasEntry(window: *MainWindow, title: string)->bool
 {
     for section in window.lens.results.sections
     {
-        for &entry in section!.entries where entry.title == title
+        for ref entry in section!.entries where entry.title == title
         {
             return true
         }
@@ -250,7 +250,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     Swag.require(activeLanguage() == ReferenceLanguage)
     Swag.require(window.page == .List)
@@ -259,7 +259,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(window.language == ReferenceLanguage)
 
     // The caption and lens share the owner that keeps and applies the appearance choices.
-    Swag.require(window.appearanceButton.parent == &host.surfaceWnd)
+    Swag.require(window.appearanceButton.parent == ref host.surfaceWnd)
     Swag.require(window.appearanceButton.isLocallyVisible())
 
     window.themeIndex = cast(u32, AppearanceTheme.Dark)
@@ -277,7 +277,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     Swag.require(window.privacyMode and window.privacyModeControl.isChecked())
     Swag.require(host.surfaceWnd.name.text == "Swag Vault — Privacy Mode")
     Swag.require(not window.protectHiddenOnMount)
@@ -310,7 +310,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 
     host.shutdown()
     var restoredHost: Testing.HeadlessHost
-    let restored = testSetupMainWindow(&restoredHost)
+    let restored = testSetupMainWindow(ref restoredHost)
     loadMainWindowState(restored, saved.toSlice())
     Swag.require(restored.privacyMode and restored.vaults.isEmpty() and restored.list.rows.isEmpty())
     Swag.require(restoredHost.surfaceWnd.name.text == "Swag Vault — Privacy Mode")
@@ -323,7 +323,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     Swag.require(not window.appearanceButton.sigAboutRequested.isEmpty())
     host.clickModalButtonWhenShown(Dialog.BtnCancel)
@@ -343,11 +343,11 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     for scale in [1.0_f32, 1.5_f32]
     {
         var host: Testing.HeadlessHost
-        let window = testSetupMainWindow(&host, scale)
+        let window = testSetupMainWindow(ref host, scale)
         useTestDestination(window)
         window.openVault("C:\\vaults\\one")
 
-        for &one in languages()
+        for ref one in languages()
         {
             expect g_App.setLanguage(one.tag)
             host.notify(.LanguageChanged)
@@ -359,7 +359,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 
             window.showPage(.List, animate: false)
             Testing.assertContentFits(window)
-            let card = &window.list.card
+            let card = ref window.list.card
             Swag.require(card.panel.isLocallyVisible())
             let modify = unwrap card.header.modify
             Swag.require(modify.icon.isValid() and modify.flags.has(.IconOnly))
@@ -413,7 +413,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     host.setReducedMotion(false)
     host.settleAnimations(window)
 
@@ -430,14 +430,14 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer discard catch g_App.setLanguage(ReferenceLanguage)
 
     fillPictureList(window)
     let row = window.list.rows[0]
 
     window.chooseVault(PictureLockedPath)
-    let card = &window.list.card
+    let card = ref window.list.card
     card.toggleKeyFiles()
 
     host.activateOptionRowWhenShown(Gui.strings().appearance_Language)
@@ -481,7 +481,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer expect host.app.setLanguage(ReferenceLanguage)
 
     let progress = window.progressPage
@@ -510,7 +510,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer discard catch g_App.setLanguage(ReferenceLanguage)
 
     Swag.require(window.appearanceButton.language == ReferenceLanguage)
@@ -536,7 +536,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     useTestDestination(window)
 
     window.privacyMode = false
@@ -552,11 +552,11 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 
     // Put unmistakable bytes in the password storage. Persistent state must never observe them.
     let secret = "not a setting"
-    Swag.memcpy(&window.mountPassword.storage[0], secret.buffer, secret.count)
+    Swag.memcpy(ref window.mountPassword.storage[0], secret.buffer, secret.count)
     window.mountPassword.byteCount = secret.count
 
     var state       = saveMainWindowState(window)
-    let secretBytes = cast(const [..] u8, secret)
+    let secretBytes = cast([..] const u8, secret)
     Swag.require(not containsStateBytes(state.toSlice(), secretBytes))
 
     window.unlockKeyFiles.add("C:\\private\\access.key")
@@ -584,17 +584,17 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     var legacy:     ConcatBuffer
     var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
     var serializer: Serialization.Serializer
     var privacy  = false
     var settings = MountSettings{"C:\\vaults\\legacy", "mount-x", true}
-    expect serializer.startWrite(&encoder, &legacy)
+    expect serializer.startWrite(ref encoder, ref legacy)
     expect serializer.beginSection(.Unordered)
-    expect serializer.serialize("MainWindow.privacyMode", &privacy)
-    expect serializer.serialize("MainWindow.mountSettings", &settings)
+    expect serializer.serialize("MainWindow.privacyMode", ref privacy)
+    expect serializer.serialize("MainWindow.mountSettings", ref settings)
     expect serializer.endSection()
     expect serializer.end()
 
@@ -610,7 +610,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     Swag.require(window.unmountOnLock.isChecked())
     Swag.require(window.unmountOnSuspend.isChecked())
@@ -643,7 +643,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     window.mountedDrives.drives.add(MountedDrive{null, "C:\\protected", "mount-x", "X:", true, false, true, 0, 0})
     window.mountedDrives.drives.add(MountedDrive{null, "C:\\open", "mount-y", "Y:", false, false, false, 0, 0})
@@ -670,7 +670,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     useTestDestination(window)
 
     Swag.require(window.focusedWindow() == null)
@@ -723,7 +723,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     window.showPage(.Create, animate: false)
     Swag.require(window.focusedWindow() == null)
@@ -738,23 +738,23 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     // rather than pumping frames until the runner gives up on it.
     var frames = 0_s32
     var forced: bool
-    host.app.sigFrame += func|host = &host, window, frames = &frames, forced = &forced|(app)
+    host.app.sigFrame += func|host = ref host, window, frames = ref frames, forced = ref forced|(app)
     {
         if not host.openedSurfaceCount()
         {
             return
         }
 
-        frames[] += 1
-        if frames[] <= 2
+        deref frames += 1
+        if deref frames <= 2
         {
             let focused = unwrap window.focusedWindow()
             Swag.require(focused.surface != window.surface, "dialog did not take keyboard focus")
             host.keyPress(Input.Key.Escape)
         }
-        else if frames[] > 30
+        else if deref frames > 30
         {
-            forced[] = true
+            deref forced = true
             app.exitModal(Gui.Dialog.BtnCancel)
         }
     }
@@ -778,7 +778,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer discard catch g_App.setLanguage(ReferenceLanguage)
 
     Swag.require(window.statusText() == "Ready — create a vault or choose one to open.")
@@ -797,7 +797,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer host.shutdown()
     fillPictureList(window)
     window.chooseVault(PictureLockedPath)
@@ -864,7 +864,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     useTestDestination(window)
 
     Swag.require(not window.canCreate())
@@ -885,7 +885,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     useTestDestination(window)
     window.privacyMode = false
     window.applyPrivacyControl()
@@ -954,7 +954,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer host.shutdown()
 
     let path = Testing.tempFilePath("vault-modify-", ".bin")
@@ -978,7 +978,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer host.shutdown()
     window.privacyMode = false
     window.applyPrivacyControl()
@@ -1003,11 +1003,11 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     {
         window.foldVault()
         host.finishAnimations()
-        cancelFromContextMenu(&host, unwrap window.list.rowOf(path), id)
+        cancelFromContextMenu(ref host, unwrap window.list.rowOf(path), id)
         Swag.require(window.chosenLockedPath() == path)
 
         host.finishAnimations()
-        cancelFromContextMenu(&host, window.list.card.header, id)
+        cancelFromContextMenu(ref host, window.list.card.header, id)
         Swag.require(window.chosenLockedPath() == path and window.operation.kind == .None)
     }
 }
@@ -1018,12 +1018,12 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 {
     var host: Testing.HeadlessHost
     host.setup(520, 360)
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
 
     let texts = appStrings()
 
     var options: FormDlgOptions
-    let change = FormDlg.create(&host.surface, options)
+    let change = FormDlg.create(ref host.surface, options)
     let fields = buildPasswordChangeForm(change)
 
     Swag.require(change.form.rows.count == 2)
@@ -1031,7 +1031,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(change.form.rows[0].label.name.text == texts.ui_NewPassword)
     Swag.require(change.form.rows[1].field == cast(*Wnd, fields.confirm))
 
-    let resize       = FormDlg.create(&host.surface, options)
+    let resize       = FormDlg.create(ref host.surface, options)
     let resizeFields = buildVaultResizeForm(resize)
 
     Swag.require(resize.form.rows.count == 2)
@@ -1049,7 +1049,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 
     var currentFiles: Array!{String}
     currentFiles.add("C:\\keys\\first.key")
-    let keyFiles      = FormDlg.create(&host.surface, options)
+    let keyFiles      = FormDlg.create(ref host.surface, options)
     let keyFileFields = buildKeyFileChangeForm(keyFiles, currentFiles.toSlice())
     Swag.require(keyFiles.form.rows.count == 1)
     Swag.require(keyFiles.form.rows[0].field == cast(*Wnd, keyFileFields))
@@ -1065,7 +1065,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 {
     var host: Testing.HeadlessHost
     host.setup(520, 360)
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     defer expect g_App.setLanguage(ReferenceLanguage)
 
     func assertFormFits(host: *Testing.HeadlessHost, dialog: *FormDlg)
@@ -1078,36 +1078,36 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
         Swag.require(needed <= form.position.height + 0.5, "form does not fit inside its dialog")
     }
 
-    for &one in languages()
+    for ref one in languages()
     {
         expect host.app.setLanguage(one.tag)
 
         var options: FormDlgOptions
 
-        let change = FormDlg.create(&host.surface, options)
+        let change = FormDlg.create(ref host.surface, options)
         discard buildPasswordChangeForm(change)
-        assertFormFits(&host, change)
+        assertFormFits(ref host, change)
 
-        let resize = FormDlg.create(&host.surface, options)
+        let resize = FormDlg.create(ref host.surface, options)
         discard buildVaultResizeForm(resize)
-        assertFormFits(&host, resize)
+        assertFormFits(ref host, resize)
 
         var currentFiles: Array!{String}
         currentFiles.add("C:\\keys\\first.key")
-        let keyFiles = FormDlg.create(&host.surface, options)
+        let keyFiles = FormDlg.create(ref host.surface, options)
         let field    = buildKeyFileChangeForm(keyFiles, currentFiles.toSlice())
-        assertFormFits(&host, keyFiles)
+        assertFormFits(ref host, keyFiles)
         Swag.require(field.remove.position.right() <= field.actions.clientRect().right() + 0.5)
 
         options.title = appStrings().dlg_TitleCreateHidden
-        let hidden = FormDlg.create(&host.surface, options)
+        let hidden = FormDlg.create(ref host.surface, options)
         discard buildHiddenCreateForm(hidden)
-        assertFormFits(&host, hidden)
+        assertFormFits(ref host, hidden)
 
         options.title = appStrings().ui_ProtectHidden
-        let protection = FormDlg.create(&host.surface, options)
+        let protection = FormDlg.create(ref host.surface, options)
         discard buildHiddenProtectionForm(protection)
-        assertFormFits(&host, protection)
+        assertFormFits(ref host, protection)
     }
 }
 
@@ -1115,7 +1115,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     fillPictureList(window)
     Swag.require(window.list.rows.count == 3)
@@ -1156,7 +1156,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     fillPictureList(window)
 
     // A vault mounted after the others still heads the list.
@@ -1197,7 +1197,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let list   = window.list
 
     for french in [false, true]
@@ -1242,7 +1242,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     let path = createProtectedVaultFixture()
     defer discard catch File.delete(path)
     Swag.require(host.dropFilesOnWnd(list, [path.toString()]) != DropEffect.None)
-    finishAutomaticMountRequest(&host, window)
+    finishAutomaticMountRequest(ref host, window)
     Swag.require(window.chosenPath == path.toString() and list.card.panel.isLocallyVisible())
     window.foldVault()
     Swag.require(list.rows.count == 1)
@@ -1254,7 +1254,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     fillPictureList(window)
     host.setReducedMotion(false)
     host.settleAnimations(window)
@@ -1311,7 +1311,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     useTestDestination(window)
     window.privacyMode = false
     window.applyPrivacyControl()
@@ -1352,7 +1352,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     window.privacyMode = false
     window.applyPrivacyControl()
@@ -1412,7 +1412,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     let path = Testing.tempFilePath("vault-vault-", "")
     host.acceptModalFileDialog(path)
@@ -1426,7 +1426,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     let path = createProtectedVaultFixture(".vault")
     defer discard catch File.delete(path)
@@ -1458,7 +1458,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let first  = createProtectedVaultFixture()
     defer discard catch File.delete(first)
     let second = createProtectedVaultFixture()
@@ -1471,7 +1471,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
         Swag.require(host.autoHandled and window.chosenPath.isEmpty())
     }
 
-    finishAutomaticMountRequest(&host, window)
+    finishAutomaticMountRequest(ref host, window)
     Swag.require(window.privacyMode and window.vaults.count == 2)
     Swag.require(window.chosenLockedPath() == second)
     Swag.require(window.list.rowOf(first)!.isLocallyVisible())
@@ -1481,7 +1481,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let first  = createProtectedVaultFixture()
     defer discard catch File.delete(first)
     let second = createProtectedVaultFixture()
@@ -1506,7 +1506,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let first  = createProtectedVaultFixture()
     defer discard catch File.delete(first)
     let second = createProtectedVaultFixture()
@@ -1534,7 +1534,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     host.acceptModalFileDialog(second)
     window.openVaultFile()
     Swag.require(host.autoHandled)
-    finishAutomaticMountRequest(&host, window)
+    finishAutomaticMountRequest(ref host, window)
     Swag.require(window.chosenLockedPath() == second and window.vaults.count == 2)
     Swag.require(window.statusMessage == .Ready and not window.list.notice.isLocallyVisible())
     Swag.require(window.list.rowOf(first)!.isLocallyVisible())
@@ -1552,7 +1552,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let field  = KeyFileField.create(window)
     Swag.require(not field.remove.isEnabled())
     Swag.require(field.empty.isLocallyVisible() and not field.files.isLocallyVisible())
@@ -1587,7 +1587,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     // A Linux mount destination can be a long absolute path.
     let destination = "/home/user/.local/share/swag/vault/mounts/a-very-long-mounted-vault-destination"
@@ -1598,7 +1598,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     window.drive.setSelectedIndex(0, notify: false)
     window.openVault("C:\\vaults\\keyed")
 
-    let card = &window.list.card
+    let card = ref window.list.card
     Swag.require(card.options.position.x + card.readOnly.position.right() <= card.mount.position.x)
     Swag.require(card.keyFiles.arrowPosition == .RightDownward)
     host.clickWnd(card.keyFiles)
@@ -1625,7 +1625,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
 
     window.showPage(.Create, animate: false)
     Swag.require(host.dropFilesOnWnd(window.createPath, ["c:/vaults/private"]) == DropEffect.Copy)
@@ -1656,13 +1656,13 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let path   = createProtectedVaultFixture()
     defer discard catch File.delete(path)
 
     window.showPage(.Options, animate: false)
     var point = window.surfaceRect().center()
-    window.surface!.surfaceToScreen(&point)
+    window.surface!.surfaceToScreen(ref point)
     Swag.require(host.dragFilesOver(point, [path.toString()]) == DropEffect.Copy)
     Swag.require(window.dropHighlight.isLocallyVisible())
     Swag.require(window.dropHighlight.parent == window)
@@ -1675,7 +1675,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
     Swag.require(not window.dropHighlight.isLocallyVisible())
 
     Swag.require(host.dropFilesOnWnd(window, [path.toString()]) == DropEffect.Copy)
-    finishAutomaticMountRequest(&host, window)
+    finishAutomaticMountRequest(ref host, window)
 
     Swag.require(not window.dropHighlight.isLocallyVisible())
     Swag.require(window.page == .List)
@@ -1688,12 +1688,12 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let path   = createProtectedVaultFixture(".anything")
     defer discard catch File.delete(path)
 
     Swag.require(host.dropFilesOnWnd(window, [path.toString()]) == DropEffect.Copy)
-    finishAutomaticMountRequest(&host, window)
+    finishAutomaticMountRequest(ref host, window)
     Swag.require(window.chosenLockedPath() == path.toString())
 
     // Two files name no single vault to open.
@@ -1710,7 +1710,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let path   = createProtectedVaultFixture()
     defer discard catch File.delete(path)
 
@@ -1719,7 +1719,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
     window.refreshVaults()
     let row = unwrap window.list.rowOf(path)
     host.clickWnd(row)
-    finishAutomaticMountRequest(&host, window)
+    finishAutomaticMountRequest(ref host, window)
 
     Swag.require(window.chosenLockedPath() == path.toString())
     Swag.require(window.list.card.panel.isLocallyVisible() and window.mountPassword.hasFocus())
@@ -1729,7 +1729,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
     host.finishAnimations()
     row.setFocus()
     host.keyPress(Input.Key.Return)
-    finishAutomaticMountRequest(&host, window)
+    finishAutomaticMountRequest(ref host, window)
     Swag.require(window.chosenLockedPath() == path.toString() and window.mountPassword.hasFocus())
 }
 
@@ -1738,7 +1738,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     window.privacyMode = false
     window.startupVaults.add(StartupVault{PictureLockedPath, "mount-x", true, false, true})
     var keyFiles: Array!{String}
@@ -1757,7 +1757,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     for french in [false, true]
     {
@@ -1776,7 +1776,7 @@ func finishAutomaticMountRequest(host: *Testing.HeadlessHost, window: *MainWindo
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     host.settleAnimations(window)
     host.click(window.list.newVault.surfaceRect().center())
     host.settleAnimations(window)

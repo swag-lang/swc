@@ -118,7 +118,7 @@ impl Adler32
         .adler = 1
     }
 
-    mtd update(buffer: const [..] u8)
+    mtd update(buffer: [..] const u8)
     {
         var s1 = .adler & 0xFFFF
         var s2 = (.adler >> 16) & 0xFFFF
@@ -207,7 +207,7 @@ impl Adler32
         .adler = s1 | (s2 << 16)
     }
 
-    func compute(buffer: const [..] u8)->u32
+    func compute(buffer: [..] const u8)->u32
     {
         var v: Adler32
         v.init()
@@ -228,7 +228,7 @@ struct IntegrityReport
     reversedLast:   u8
 }
 
-func analyze(data: const [..] u8)->IntegrityReport
+func analyze(data: [..] const u8)->IntegrityReport
 {
     var report: IntegrityReport
     report.byteCount = data.count
@@ -423,7 +423,7 @@ func analyze(data: const [..] u8)->IntegrityReport
     const message = "Swag-lang integrity check: 2024-03-15T08:30:00Z"
     let report = analyze(message)
 
-    let bytes = cast(const [..] u8, message)
+    let bytes = cast([..] const u8, message)
     Swag.require(report.byteCount == bytes.count)
     Swag.require(report.checksum == Adler32.compute(message))
     Swag.require(report.reversedFirst == reverse8(cast(u8, 'S')))
@@ -445,7 +445,7 @@ func analyze(data: const [..] u8)->IntegrityReport
     Swag.require(report.checksum != report2.checksum)
 
     // Verify the relationship: popcount of reversed byte == popcount of original
-    let testBytes = cast(const [..] u8, message)
+    let testBytes = cast([..] const u8, message)
     for b in testBytes
     {
         Swag.require(Swag.countOnes(b) == Swag.countOnes(reverse8(b)))

@@ -11,7 +11,7 @@ var contextEscapeGlobal: Context
 // error machinery, the allocator - dies far from here.
 func contextEscapeLeaksLocal()
 {
-    var cxt = Swag.getContext()[]     // swc-expected-note {{sema_note_borrow_source_declared_here}}
+    var cxt = deref Swag.getContext()     // swc-expected-note {{sema_note_borrow_source_declared_here}}
     cxt.user0 = 1
     Swag.setContext(cxt)     // swc-expected-error {{sanity_err_context_escape}}
 }
@@ -19,7 +19,7 @@ func contextEscapeLeaksLocal()
 // Installing the same frame-local context again is not a restore.
 func contextEscapeRepeatedLocalInstall()
 {
-    var cxt = Swag.getContext()[]     // swc-expected-note {{sema_note_borrow_source_declared_here}}
+    var cxt = deref Swag.getContext()     // swc-expected-note {{sema_note_borrow_source_declared_here}}
     Swag.setContext(cxt)
     Swag.setContext(cxt)     // swc-expected-error {{sanity_err_context_escape}}
 }
@@ -29,7 +29,7 @@ func contextEscapeLeaksFromInnerScope(patch: bool)
 {
     if patch
     {
-        var cxt = Swag.getContext()[]
+        var cxt = deref Swag.getContext()
         cxt.user1 = 2
         Swag.setContext(cxt)     // swc-expected-error {{sanity_err_context_escape}}
     }
@@ -38,16 +38,16 @@ func contextEscapeLeaksFromInnerScope(patch: bool)
 // A pointer parameter is opaque while the macro is declared. At the expansion site it is
 // bound to a caller local, and the compiler must use that newly visible provenance.
 #[Swag.Macro]
-func contextEscapeMacroInstalls(context: const *Context)
+func contextEscapeMacroInstalls(context: *const Context)
 {
     Swag.setContext(context)     // swc-expected-error {{sanity_err_context_escape}}
 }
 
 func contextEscapeCallsLeakingMacro()
 {
-    var cxt = Swag.getContext()[]
+    var cxt = deref Swag.getContext()
     cxt.user0 = 3
-    contextEscapeMacroInstalls(&cxt)     // swc-expected-note {{sema_note_expansion_invoked_here}}
+    contextEscapeMacroInstalls(ref cxt)     // swc-expected-note {{sema_note_expansion_invoked_here}}
 }
 
 // ---------------------------------------------------------------------------
@@ -61,14 +61,14 @@ func contextEscapeScoped()
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.user0 = 1
     Swag.setContext(cxt)
 }
 
 // The matching expansion is safe when it restores the previous context itself.
 #[Swag.Macro]
-func contextEscapeMacroScoped(context: const *Context, prev: const *Context)
+func contextEscapeMacroScoped(context: *const Context, prev: *const Context)
 {
     defer Swag.setContext(prev)
     Swag.setContext(context)
@@ -77,28 +77,28 @@ func contextEscapeMacroScoped(context: const *Context, prev: const *Context)
 func contextEscapeCallsScopedMacro()
 {
     let prev = Swag.getContext()
-    var cxt  = prev[]
+    var cxt  = deref prev
     cxt.user1 = 4
-    contextEscapeMacroScoped(&cxt, prev)
+    contextEscapeMacroScoped(ref cxt, prev)
 }
 
 // A restore in the surrounding macro cannot repair a context leaked by a nested
 // function: that function has a distinct frame and lifetime boundary.
 #[Swag.Macro]
-func(var T) contextEscapeMacroWithNestedLeak(_: T)
+func contextEscapeMacroWithNestedLeak!{T}(_: T)
 {
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
     func leak()
     {
-        var cxt = Swag.getContext()[]
+        var cxt = deref Swag.getContext()
         Swag.setContext(cxt)     // swc-expected-error {{sanity_err_context_escape}}
     }
 }
 
 // A context the runtime owns roots nowhere in this frame.
-func contextEscapeRestoreOnly(prev: const *Context)
+func contextEscapeRestoreOnly(prev: *const Context)
 {
     Swag.setContext(prev)
 }
@@ -106,12 +106,12 @@ func contextEscapeRestoreOnly(prev: const *Context)
 // A global outlives every frame, which is how a thread installs its own context.
 func contextEscapeGlobalContext()
 {
-    Swag.setContext(&contextEscapeGlobal)
+    Swag.setContext(ref contextEscapeGlobal)
 }
 
 struct ContextEscapeHolder
 {
-    context: *Context?
+    context: maybe *Context
 }
 
 // A pointer read out of a value is not this frame's storage either.

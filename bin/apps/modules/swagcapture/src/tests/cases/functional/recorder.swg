@@ -15,12 +15,12 @@ using Swag, Core, Video
     recorder.main      = f.main
     recorder.videoMode = true
     recorder.state     = .Recording
-    catch { fail Errors.BadParameterError{"video producer test failure"} }
+    catch { fail Errors.BadParameterError{"video producer test failure"} } as e
     {
-        recorder.videoProducer.error.capture(Swag.err)
+        recorder.videoProducer.error.capture(e)
     }
 
-    Atomic.exchange(&recorder.videoProducer.failed, 1)
+    Atomic.exchange(ref recorder.videoProducer.failed, 1)
 
     recorder.advance()
 

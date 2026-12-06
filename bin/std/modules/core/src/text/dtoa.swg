@@ -22,7 +22,7 @@ func dtoa(dst: *ConcatBuffer, precision: s64, fmt: u8, neg, forceSign: bool, man
     let shortest = prec < 0
     if shortest
     {
-        roundShortest(&d, mant, exp)
+        roundShortest(ref d, mant, exp)
         digs.d  = d.d
         digs.nd = d.nd
         digs.dp = d.dp
@@ -61,7 +61,7 @@ private func copyDigits(destination: [*] u8, d: DecimalSlice, from, count: s64)
     let source = d.d.buffer + from
     if cast(u64, from) + 24 <= d.d.count
     {
-        let words  = cast(const [*] u64, source)
+        let words  = cast([*] const u64, source)
         let target = cast([*] u64, destination)
         target[0] = words[0]
         target[1] = words[1]
@@ -78,22 +78,22 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
 {
     // A token fits in 32 bytes, and a digit copy starting within it may write 24 bytes.
     var token: [48] u8
-    let start = cast([*] u8, &token[0])
+    let start = cast([*] u8, ref token[0])
     var next  = start
     if neg or forceSign
     {
-        next[] = neg ? numberFormat.negativeSign : numberFormat.positiveSign
+        deref next = neg ? numberFormat.negativeSign : numberFormat.positiveSign
         next   += 1
     }
 
     let exponent = d.dp - 1
     if exponent < -4 or exponent >= 6
     {
-        next[] = d.nd ? d.d[0] : '0'_u8
+        deref next = d.nd ? d.d[0] : '0'_u8
         next   += 1
         if d.nd > 1
         {
-            next[] = numberFormat.decimalSeparator
+            deref next = numberFormat.decimalSeparator
             copyDigits(next + 1, d, 1, d.nd - 1)
             next += cast(u64, d.nd)
         }
@@ -104,7 +104,7 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
         next    += 2
         if magnitude >= 100
         {
-            next[] = '0'_u8 + cast(u8, magnitude / 100)
+            deref next = '0'_u8 + cast(u8, magnitude / 100)
             next   += 1
         }
 
@@ -131,7 +131,7 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
 
         if d.nd > point
         {
-            next[] = numberFormat.decimalSeparator
+            deref next = numberFormat.decimalSeparator
             next   += 1
             let leadingZeros = cast(u64, -Math.min(d.dp, 0))
             if leadingZeros
@@ -229,7 +229,7 @@ func fmtE(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
         let m = Math.min(d.nd, prec + 1)
         if i < m
         {
-            dst.addBytes(Swag.makeSlice(&d.d[i], m - i))
+            dst.addBytes(Swag.makeSlice(ref d.d[i], m - i))
             i = m
         }
 
@@ -294,7 +294,7 @@ func fmtF(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
     if d.dp > 0
     {
         var m = Math.min(d.nd, d.dp)
-        dst.addBytes(Swag.makeSlice(&d.d[0], m))
+        dst.addBytes(Swag.makeSlice(ref d.d[0], m))
         while m < d.dp
         {
             dst.addNative('0'_u8)
@@ -564,12 +564,12 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
             if integer < 1_000_000 and integer << shift == mant
             {
                 var digits: [8] u8
-                let end   = cast([*] u8, &digits[0]) + digits.count
+                let end   = cast([*] u8, ref digits[0]) + digits.count
                 var start = StrConv.writeAsciiDecimal(end, integer, false)
                 if neg or forceSign
                 {
                     start   -= 1
-                    start[] = neg ? numberFormat.negativeSign : numberFormat.positiveSign
+                    deref start = neg ? numberFormat.negativeSign : numberFormat.positiveSign
                 }
 
                 buf.addBytes(Swag.makeSlice(start, cast(u64, end - start)), contiguous: false)
@@ -584,7 +584,7 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
         digs.nd  = 0
         digs.dp  = 0
         digs.neg = false
-        ryuShortest(&digs, mant, exp - cast(s64, Swag.F64.MantBits))
+        ryuShortest(ref digs, mant, exp - cast(s64, Swag.F64.MantBits))
         if fmt == 'g' or fmt == 'G'
         {
             return formatShortestGeneral(buf, neg, forceSign, digs, fmt, numberFormat)
@@ -628,7 +628,7 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
             digs.dp  = 0
             digs.neg = false
             var f = FloatExt{mant, exp - cast(s64, Swag.F64.MantBits), neg}
-            ok = f.fixedDecimal(&digs, digits)
+            ok = f.fixedDecimal(ref digs, digits)
             if ok
             {
                 return formatDigits(buf, shortest, neg, forceSign, digs, prec, fmt, numberFormat)

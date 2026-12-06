@@ -7,7 +7,7 @@ struct BranchKillNode
 
 struct BranchKillOwner
 {
-    node: *BranchKillNode?
+    node: maybe *BranchKillNode
 }
 
 func lendBranchKillOwner(owner: *BranchKillOwner) { discard owner }
@@ -17,7 +17,7 @@ func lendBranchKillOwner(owner: *BranchKillOwner) { discard owner }
 func afterLend(lend: bool)->s32
 {
     var node:  BranchKillNode  = {value: 7}
-    var owner: BranchKillOwner = {node: &node}
+    var owner: BranchKillOwner = {node: ref node}
     if not owner.node
     {
         return 0
@@ -25,7 +25,7 @@ func afterLend(lend: bool)->s32
 
     if lend
     {
-        lendBranchKillOwner(&owner)
+        lendBranchKillOwner(ref owner)
     }
     else
     {

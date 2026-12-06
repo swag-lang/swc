@@ -8,9 +8,9 @@ using Swag
 // come from the array's allocator. Dropping or clearing the array deletes every object it holds.
 // Store each object only once and allocate it with this array's allocator. Inherited insertion
 // methods such as [[Core.Array.add]] copy pointer values without checking either condition.
-struct(T) ArrayPtr
+struct ArrayPtr!{T}
 {
-    public using base: Array!{*T?}     // Embedded base state.
+    public using base: Array!{maybe *T}     // Embedded base state.
 }
 
 impl ArrayPtr
@@ -45,7 +45,7 @@ impl ArrayPtr
                 }
 
                 let newPtr = Memory.new!{T}(.allocator)
-                newPtr[]  = oldPtr[]
+                deref newPtr  = deref oldPtr
                 buffer[i] = newPtr
             }
         }
@@ -81,7 +81,7 @@ impl ArrayPtr
     // `item` must come from this array's allocator, typically through [[allocate]]. A null `item`
     // does nothing. Remove its entry before clearing or dropping the array, or it will be deleted
     // again. Use [[deleteAt]], [[deleteAtUnordered]], or [[deleteBack]] to delete and remove it together.
-    mtd destroy(item: *T?)
+    mtd destroy(item: maybe *T)
     {
         Memory.delete(item, .allocator)
     }
@@ -109,7 +109,7 @@ impl ArrayPtr
     }
 
     // Returns the first pointer, or null when the array is empty.
-    mtd const first()->*T?
+    mtd const first()->maybe *T
     {
         if .isEmpty()
         {
@@ -120,7 +120,7 @@ impl ArrayPtr
     }
 
     // Returns the last pointer, or null when the array is empty.
-    mtd const last()->*T?
+    mtd const last()->maybe *T
     {
         if .isEmpty()
         {
@@ -133,10 +133,10 @@ impl ArrayPtr
     // Returns the index of the first pointer equal to `item`, or `Swag.U64.Max` when it is absent.
     //
     // Pointers are compared by address, not by the objects they point to.
-    mtd const indexOf(item: *T?)->u64 => Slice.findLinear(.toSlice(), item)
+    mtd const indexOf(item: maybe *T)->u64 => Slice.findLinear(.toSlice(), item)
 
     // Returns whether the array holds `item`, compared by address.
-    mtd const contains(item: *T?)->bool => .indexOf(item) != Swag.U64.Max
+    mtd const contains(item: maybe *T)->bool => .indexOf(item) != Swag.U64.Max
 
     // Deletes the `num` objects starting at `index` and removes their pointers, preserving the order of the rest.
     //

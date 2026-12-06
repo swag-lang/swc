@@ -3,16 +3,16 @@
 
 using Core, Viewers
 
-func readWordRun(source: string, theme: const *Package.OfficeTheme)->Docx.RunFormat
+func readWordRun(source: string, theme: *const Package.OfficeTheme)->Docx.RunFormat
 {
     var result: #returntype
     var scan = Package.Scanner.create(source)
     var token:  Package.Token
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Start
         {
-            result.read(&token, theme)
+            result.read(ref token, theme)
         }
     }
 
@@ -25,11 +25,11 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
     var result: #returntype
     var scan = Package.Scanner.create(source)
     var token:  Package.Token
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Start
         {
-            result.read(&token)
+            result.read(ref token)
         }
     }
 
@@ -46,7 +46,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
         <style type="paragraph" styleId="Chapter"><basedOn val="Normal"/><pPr><outlineLvl val="0"/><spacing before="240" after="120"/></pPr><rPr><b/><sz val="32"/></rPr></style>
         <style type="paragraph" styleId="QuietChapter"><basedOn val="Chapter"/><rPr><b/></rPr></style>
         <style type="character" styleId="Strong"><rPr><b/><i/></rPr></style></styles>"""
-    let styles = expect Docx.StyleCatalog.parse(source, &theme)
+    let styles = expect Docx.StyleCatalog.parse(source, ref theme)
     Swag.require(styles.defaultRun.size == 22 and styles.defaultParagraphId == "Normal")
     let chapter = unwrap styles.lookup(String.from("Chapter"), .Paragraph)
     Swag.require(not chapter.limited and chapter.paragraph.heading() == 1)
@@ -65,7 +65,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
     let source = """<styles><style type="paragraph" styleId="A"><basedOn val="B"/><rPr><sz val="24"/></rPr></style>
         <style type="paragraph" styleId="B"><basedOn val="A"/></style>
         <style type="paragraph" styleId="Missing"><basedOn val="Absent"/><rPr><i/></rPr></style></styles>"""
-    let styles = expect Docx.StyleCatalog.parse(source, &theme)
+    let styles = expect Docx.StyleCatalog.parse(source, ref theme)
     let cycle  = unwrap styles.lookup(String.from("A"), .Paragraph)
     Swag.require(cycle.limited and cycle.run.size == 24)
     let missing = unwrap styles.lookup(String.from("Missing"), .Paragraph)
@@ -77,14 +77,14 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var theme = Package.OfficeTheme.defaults()
-    var run   = readWordRun("<rPr><b/><i/><sz val=\"28\"/></rPr>", &theme)
-    let reset = readWordRun("<rPr><b val=\"0\"/><i val=\"false\"/><sz val=\"22\"/></rPr>", &theme)
-    run.overlay(&reset)
+    var run   = readWordRun("<rPr><b/><i/><sz val=\"28\"/></rPr>", ref theme)
+    let reset = readWordRun("<rPr><b val=\"0\"/><i val=\"false\"/><sz val=\"22\"/></rPr>", ref theme)
+    run.overlay(ref reset)
     Swag.require(run.bold == .Off and run.italic == .Off and run.size == 22)
-    let toggle = readWordRun("<rPr><b/></rPr>", &theme)
-    run.applyStyle(&toggle)
+    let toggle = readWordRun("<rPr><b/></rPr>", ref theme)
+    run.applyStyle(ref toggle)
     Swag.require(run.bold == .On)
-    run.applyStyle(&toggle)
+    run.applyStyle(ref toggle)
     Swag.require(run.bold == .Off)
 }
 
@@ -92,9 +92,9 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var theme  = Package.OfficeTheme.defaults()
-    let single = readWordRun("<rPr><u val=\"single\"/></rPr>", &theme)
-    let double = readWordRun("<rPr><u val=\"double\"/></rPr>", &theme)
-    let none   = readWordRun("<rPr><u val=\"none\"/></rPr>", &theme)
+    let single = readWordRun("<rPr><u val=\"single\"/></rPr>", ref theme)
+    let double = readWordRun("<rPr><u val=\"double\"/></rPr>", ref theme)
+    let none   = readWordRun("<rPr><u val=\"none\"/></rPr>", ref theme)
     Swag.require(single.underline == .On and not single.limited)
     Swag.require(double.underline == .On and double.limited)
     Swag.require(none.underline == .Off and not none.limited)
@@ -105,16 +105,16 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 {
     var theme = Package.OfficeTheme.defaults()
     theme.read("""<a:theme><a:themeElements><a:clrScheme><a:dk2><a:srgbClr val="1F497D"/></a:dk2></a:clrScheme><a:fontScheme><a:majorFont><a:latin typeface="Georgia"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>""")
-    let run = readWordRun("""<rPr><rFonts asciiTheme="majorHAnsi"/><color val="548DD4" themeColor="text2" themeTint="99"/><sz val="32"/></rPr>""", &theme)
+    let run = readWordRun("""<rPr><rFonts asciiTheme="majorHAnsi"/><color val="548DD4" themeColor="text2" themeTint="99"/><sz val="32"/></rPr>""", ref theme)
     Swag.require(not run.limited and run.family == "Georgia" and run.size == 32)
     Swag.require(run.color == "548DD4", run.color)
     Swag.require(Utf8.contains(run.css(), "font-size:16.0pt;"))
-    let white = readWordRun("<color themeColor=\"text2\" themeTint=\"00\"/>", &theme)
+    let white = readWordRun("<color themeColor=\"text2\" themeTint=\"00\"/>", ref theme)
     Swag.require(not white.limited and white.color == "FFFFFF")
-    let black = readWordRun("<color themeColor=\"text2\" themeShade=\"00\"/>", &theme)
+    let black = readWordRun("<color themeColor=\"text2\" themeShade=\"00\"/>", ref theme)
     Swag.require(not black.limited and black.color == "000000")
     var absent   = Package.OfficeTheme.defaults()
-    let fallback = readWordRun("<color val=\"548DD4\" themeColor=\"text2\" themeTint=\"99\"/>", &absent)
+    let fallback = readWordRun("<color val=\"548DD4\" themeColor=\"text2\" themeTint=\"99\"/>", ref absent)
     Swag.require(fallback.color == "548DD4")
 }
 
@@ -122,10 +122,10 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var theme = Package.OfficeTheme.defaults()
-    let run   = readWordRun("""<rPr><rFonts ascii="Bad';position:absolute"/><sz val="999999"/></rPr>""", &theme)
+    let run   = readWordRun("""<rPr><rFonts ascii="Bad';position:absolute"/><sz val="999999"/></rPr>""", ref theme)
     Swag.require(run.limited and run.family.isEmpty() and run.size == 0)
     Swag.require(run.css().isEmpty())
-    let color = readWordRun("<color val=\"red;display:none\"/>", &theme)
+    let color = readWordRun("<color val=\"red;display:none\"/>", ref theme)
     Swag.require(color.limited and color.color.isEmpty())
 }
 
@@ -134,7 +134,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 {
     var parent = readWordParagraph("<pPr><outlineLvl val=\"0\"/><ind left=\"720\" right=\"360\" firstLine=\"360\"/><spacing before=\"240\" after=\"120\" line=\"276\"/></pPr>")
     let child  = readWordParagraph("<pPr><outlineLvl val=\"9\"/><ind left=\"0\" hanging=\"360\"/><spacing before=\"0\"/></pPr>")
-    parent.overlay(&child)
+    parent.overlay(ref child)
     Swag.require(parent.heading() == 0 and parent.before == 0 and parent.after == 120)
     Swag.require(parent.left == 0 and parent.right == 360 and parent.first == -360)
     let css = parent.css()
@@ -188,7 +188,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let window  = framedViewerWindow(&host, scopeTestDataPath("viewer.styles.docx"), false)
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.styles.docx"), false)
     let view    = assume cast(*Docx.Panel, window.currentView)
     let outline = unwrap view.outline
     Swag.require(outline.headings.count == 3)
@@ -254,13 +254,13 @@ func wordStyleVariant(part, before, after: string)->String
 #test
 {
     var theme = Package.OfficeTheme.defaults()
-    var run   = readWordRun("<rPr><vanish/></rPr>", &theme)
+    var run   = readWordRun("<rPr><vanish/></rPr>", ref theme)
     var html: String
-    run.appendHtml(&html, "Hidden editing note")
+    run.appendHtml(ref html, "Hidden editing note")
     Swag.require(html.isEmpty())
-    let visible = readWordRun("<vanish val=\"0\"/>", &theme)
-    run.overlay(&visible)
-    run.appendHtml(&html, "Visible body")
+    let visible = readWordRun("<vanish val=\"0\"/>", ref theme)
+    run.overlay(ref visible)
+    run.appendHtml(ref html, "Visible body")
     Swag.require(Utf8.contains(html, "Visible body"))
 }
 

@@ -3,7 +3,7 @@
 
 using Swag
 
-func scalarCountZeroPositions(bytes: const [..] u8)->{ even: u64, odd: u64 }
+func scalarCountZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
 {
     var result: #returntype
     for value, index in bytes where not value
@@ -70,7 +70,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // Long ASCII runs and mixed Unicode tails use the expected wire bytes in both byte orders.
 #test
 {
-    func check(encoding: Text.Encoding, asciiIndex: u64, bom, tail: const [..] u8)
+    func check(encoding: Text.Encoding, asciiIndex: u64, bom, tail: [..] const u8)
     {
         const Ascii  = "_jTs43PlmM~OfYhKZ0-tJczI7qUXGdWbVHQN9A8DgyvBF6pSnCxa.1oREriukwe2L5"
         const Ending = "\x00\u20AC\U0001F642!"
@@ -91,7 +91,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 
             var expected: Array!{u8}
             var unit:     [4] u8
-            for value in cast(const [..] u8, prefix)
+            for value in cast([..] const u8, prefix)
             {
                 unit[asciiIndex] = value
                 expected.add(unit[until bom.count])
@@ -112,7 +112,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
                 let payload = bytes[payloadStart until bytes.count]
                 Swag.require(Slice.equals(payload, expected.toSlice()))
                 let decoded = Text.decode(payload, encoding)
-                Swag.require(Slice.equals(decoded.toSlice(), cast(const [..] u8, text)))
+                Swag.require(Slice.equals(decoded.toSlice(), cast([..] const u8, text)))
             }
         }
     }
@@ -129,7 +129,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     struct Run
     {
         text:         string
-        utf16, utf32: const [..] u32
+        utf16, utf32: [..] const u32
         repeat:       u64
     }
 
@@ -171,7 +171,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     func requireInvalid(text: string, encoding: Text.Encoding)
     {
         var outcome: Swag.Error
-        catch encodeText(text, encoding) as outcome
+        catch encodeText(text, encoding) into outcome
         Swag.require(outcome.value() is Errors.InvalidFormatError)
     }
 
@@ -244,13 +244,13 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     const ExtensionBytes = [0x80_u8, 0x9A, 0x99, 0x9C, 0x93, 0x9F, 0x81, 0x8D, 0x8F, 0x90, 0x9D]
     let latin   = String.join(Latin, Latin, Latin, Latin)
     var backing: [192] u8
-    let aligned = (32 - (cast(u64, &backing[0]) & 31)) & 31
+    let aligned = (32 - (cast(u64, ref backing[0]) & 31)) & 31
     for prefixSize in [0_u64, 15, 16, 17, 31, 32, 33, 65]
     {
         let prefix = Ascii[until prefixSize]
         let text   = String.join(prefix, latin, Extensions)
         var expected: Array!{u8}
-        expected.add(cast(const [..] u8, prefix))
+        expected.add(cast([..] const u8, prefix))
         for 4
         {
             expected.add(LatinBytes)
@@ -271,7 +271,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     {
         let text = String.join(Ascii, latin, unsupported, Extensions)
         var outcome: Swag.Error
-        catch encodeText(text, .Windows1252) as outcome
+        catch encodeText(text, .Windows1252) into outcome
         Swag.require(outcome.value() is Errors.InvalidFormatError)
     }
 }
@@ -281,11 +281,11 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 {
     let invalidBytes: [2] u8 = [0xC0, 0x80]
     var utf8Outcome:  Swag.Error
-    catch encodeText(Swag.makeString(&invalidBytes[0], invalidBytes.count), .Utf8) as utf8Outcome
+    catch encodeText(Swag.makeString(ref invalidBytes[0], invalidBytes.count), .Utf8) into utf8Outcome
     Swag.require(utf8Outcome.value() is Errors.InvalidFormatError)
 
     var windowsOutcome: Swag.Error
-    catch encodeText("😀", .Windows1252) as windowsOutcome
+    catch encodeText("😀", .Windows1252) into windowsOutcome
     Swag.require(windowsOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -313,9 +313,9 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // UTF-16 names its byte order, and a byte sequence that is none of those is a single-byte page.
 #test
 {
-    Swag.require(Text.detectEncoding(cast(const [..] u8, "plain ascii line\n")) == .Utf8)
+    Swag.require(Text.detectEncoding(cast([..] const u8, "plain ascii line\n")) == .Utf8)
     Swag.require(Text.detectEncoding([0x66_u8, 0x6F, 0x00, 0x6F]) == .Windows1252)
-    Swag.require(Text.detectEncoding(cast(const [..] u8, "café naïve\n")) == .Utf8)
+    Swag.require(Text.detectEncoding(cast([..] const u8, "café naïve\n")) == .Utf8)
 
     let le: [12] u8 = ['H', 0, 'e', 0, 'l', 0, 'l', 0, 'o', 0, '!', 0]
     let be: [12] u8 = [0, 'H', 0, 'e', 0, 'l', 0, 'l', 0, 'o', 0, '!']
@@ -330,10 +330,10 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // A probe is a prefix, so a multi-byte sequence cut by its end must not demote a UTF-8 file.
 #test
 {
-    let full = cast(const [..] u8, "aaaaé")
+    let full = cast([..] const u8, "aaaaé")
     Swag.require(Text.detectEncoding(full[0 until full.count - 1]) == .Utf8)
 
-    let fourByte = cast(const [..] u8, "aaaa😀")
+    let fourByte = cast([..] const u8, "aaaa😀")
     Swag.require(Text.detectEncoding(fourByte[0 until fourByte.count - 1]) == .Utf8)
 
     let invalidTail: [4] u8 = ['c', 'a', 'f', 0xFF]
@@ -374,7 +374,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // A malformed complete unit and an incomplete final unit each become a replacement character.
 #test
 {
-    func checkPartial(bytes: const [..] u8, encoding: Text.Encoding)
+    func checkPartial(bytes: [..] const u8, encoding: Text.Encoding)
     {
         let complete = Text.unitSize(encoding) * 3
         for length in complete + 1 until bytes.count + 1
@@ -398,7 +398,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // UTF-8 recovery emits one replacement for each malformed byte across scanning boundaries.
 #test
 {
-    func appendInvalid(source, expected: *Array!{u8}, bytes: const [..] u8)
+    func appendInvalid(source, expected: *Array!{u8}, bytes: [..] const u8)
     {
         const Replacement: [3] u8 = [0xEF, 0xBF, 0xBD]
         source.add(bytes)
@@ -417,22 +417,22 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     tail.add(Acute)
     expected.add(Acute)
     Memory.set(run.buffer, 0xFF, run.count)
-    appendInvalid(&tail, &expected, run)
+    appendInvalid(ref tail, ref expected, run)
     tail.add(Astral)
     expected.add(Astral)
     Memory.set(run.buffer, 0x80, run.count)
-    appendInvalid(&tail, &expected, run)
+    appendInvalid(ref tail, ref expected, run)
     tail.add(Acute)
     expected.add(Acute)
-    appendInvalid(&tail, &expected, Restricted)
+    appendInvalid(ref tail, ref expected, Restricted)
     tail.add('z'_u8)
     expected.add('z'_u8)
-    appendInvalid(&tail, &expected, Astral[until 3])
+    appendInvalid(ref tail, ref expected, Astral[until 3])
 
     var ascii: [129] u8
-    for &byte, index in ascii
+    for ref byte, index in ascii
     {
-        byte[] = cast(u8, ('a'_u64 + index % 26))
+        deref byte = cast(u8, ('a'_u64 + index % 26))
     }
 
     for prefixSize in [31_u64, 32, 33, 127, 128, 129]
@@ -453,9 +453,9 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     }
 
     var invalid: [65] u8
-    for &byte, index in invalid
+    for ref byte, index in invalid
     {
-        byte[] = index % 2 ? 0x80 : 0xFF
+        deref byte = index % 2 ? 0x80 : 0xFF
     }
 
     // Keep at least one full vector after each restart, including at the first scan boundary.
@@ -463,7 +463,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     for count in [7_u64, 8, 9, 23, 24, 25, 63, 64, 65]
     {
         var wire, wanted: Array!{u8}
-        appendInvalid(&wire, &wanted, invalid[until count])
+        appendInvalid(ref wire, ref wanted, invalid[until count])
         let replacementBytes = wanted.count
         let terminal         = Text.decode(wire.toSlice(), .Utf8)
         Swag.require(Slice.equals(terminal.toSlice(), wanted.toSlice()))
@@ -471,7 +471,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 
         for restart in ["Z", "\u00E9", "\u20AC", "\U0001F600"]
         {
-            let valid = cast(const [..] u8, restart)
+            let valid = cast([..] const u8, restart)
             wire.resize(count)
             wanted.resize(replacementBytes)
             wire.add(valid)
@@ -546,10 +546,10 @@ func encodeText(text: string, encoding: Text.Encoding) fail
         0x80, 0, 0, 0]
 
     var backing: [Utf32.count + 15] u8
-    let base   = cast(u64, &backing[0])
+    let base   = cast(u64, ref backing[0])
     let offset = (17 - (base & 15)) & 15
     var bytes  = backing[offset to]
-    Swag.require((cast(u64, &bytes[0]) & 15) == 1)
+    Swag.require((cast(u64, ref bytes[0]) & 15) == 1)
 
     // The pair straddles the eighth unit, while the later high surrogate leaves H intact.
     Memory.copy(bytes.buffer, Utf16.buffer, Utf16.count)
@@ -566,7 +566,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // unused controls.
 #test
 {
-    func checkRoundTrip(bytes: const [..] u8, mapped: const [..] rune)
+    func checkRoundTrip(bytes: [..] const u8, mapped: [..] const rune)
     {
         let actual   = Text.decode(bytes, .Windows1252)
         let expected = Utf8.fromUnicode(mapped)
@@ -610,7 +610,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // decoder: a null character or a crowd of controls is what says binary.
 #test
 {
-    Swag.require(Text.looksLikeText(cast(const [..] u8, "a line\tand\r\nanother\n"), .Utf8))
+    Swag.require(Text.looksLikeText(cast([..] const u8, "a line\tand\r\nanother\n"), .Utf8))
 
     let invalidUtf8: [8] u8 = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
     Swag.require(not Text.looksLikeText(invalidUtf8, .Utf8))
@@ -633,7 +633,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 // The text heuristic permits form feed and accepts exactly one other control per twenty runes.
 #test
 {
-    Swag.require(Text.looksLikeText(cast(const [..] u8, "page one\fpage two"), .Utf8))
+    Swag.require(Text.looksLikeText(cast([..] const u8, "page one\fpage two"), .Utf8))
 
     var atLimit:   [20] u8
     var overLimit: [19] u8

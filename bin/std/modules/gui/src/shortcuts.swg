@@ -9,9 +9,9 @@ internal struct ShortcutOverride
     source:    bool
 }
 
-internal func shortcutOverride(bindings: const [..] ShortcutOverride, id: WndId)->const *ShortcutOverride?
+internal func shortcutOverride(bindings: [..] const ShortcutOverride, id: WndId)->maybe *const ShortcutOverride
 {
-    for &binding in bindings where binding.command == id
+    for ref binding in bindings where binding.command == id
     {
         return binding
     }
@@ -21,7 +21,7 @@ internal func shortcutOverride(bindings: const [..] ShortcutOverride, id: WndId)
 
 internal func setShortcutOverride(bindings: *Array!{ShortcutOverride}, id: WndId, modifiers: Input.KeyModifiers, key: Input.Key, source = false)
 {
-    for &binding in bindings[] where binding.command == id
+    for ref binding in deref bindings where binding.command == id
     {
         binding.modifiers = modifiers
         binding.key       = key
@@ -34,7 +34,7 @@ internal func setShortcutOverride(bindings: *Array!{ShortcutOverride}, id: WndId
 
 internal func resetShortcutOverride(bindings: *Array!{ShortcutOverride}, id: WndId)
 {
-    for binding, index in bindings[] where binding.command == id
+    for binding, index in deref bindings where binding.command == id
     {
         bindings.removeAtOrdered(index)
         return
@@ -43,7 +43,7 @@ internal func resetShortcutOverride(bindings: *Array!{ShortcutOverride}, id: Wnd
 
 internal func sameChord(a, b: KeyShortcut)->bool => a.key == b.key and a.modifiers == b.modifiers
 
-internal func hasShortcutChord(shortcuts: const [..] KeyShortcut, shortcut: KeyShortcut)->bool
+internal func hasShortcutChord(shortcuts: [..] const KeyShortcut, shortcut: KeyShortcut)->bool
 {
     for existing in shortcuts where sameChord(existing, shortcut)
     {
@@ -53,14 +53,14 @@ internal func hasShortcutChord(shortcuts: const [..] KeyShortcut, shortcut: KeyS
     return false
 }
 
-internal func effectiveShortcuts(defaults: const [..] KeyShortcut, bindings: const [..] ShortcutOverride, result: *Array!{KeyShortcut})
+internal func effectiveShortcuts(defaults: [..] const KeyShortcut, bindings: [..] const ShortcutOverride, result: *Array!{KeyShortcut})
 {
     for shortcut in defaults where not shortcutOverride(bindings, shortcut.id)
     {
         result.add(shortcut)
     }
 
-    for &binding in bindings where binding.key != .None
+    for ref binding in bindings where binding.key != .None
     {
         for shortcut in defaults where shortcut.id == binding.command
         {
@@ -121,7 +121,7 @@ public impl Application
     mtd unavailableUserHotKeys()->Array!{String}
     {
         var wanted: Array!{KeyShortcut}
-        effectiveShortcuts(.defaultUserHotKeys.toSlice(), .shortcutOverrides.toSlice(), &wanted)
+        effectiveShortcuts(.defaultUserHotKeys.toSlice(), .shortcutOverrides.toSlice(), ref wanted)
         var result: #returntype
         for shortcut in wanted
         {
@@ -167,7 +167,7 @@ public impl Application
         catch .updateShortcuts(bindings, persist: false)
     }
 
-    internal mtd routeCustomizedShortcut(target: *Wnd, key: const *KeyEvent)->bool
+    internal mtd routeCustomizedShortcut(target: *Wnd, key: *const KeyEvent)->bool
     {
         if .shortcutOverrides.isEmpty() or target is EditBox
         {
@@ -176,7 +176,7 @@ public impl Application
 
         let overrides = .shortcutOverrides.toSlice()
         var hasSources, matchesLocal: bool
-        for &binding in overrides
+        for ref binding in overrides
         {
             if binding.source
             {
@@ -191,8 +191,8 @@ public impl Application
         }
 
         var replacesDefault: bool
-        var lens: *Lens.View?
-        var node: *Wnd? = target
+        var lens: maybe *Lens.View
+        var node: maybe *Wnd = target
         while node
         {
             if hasSources and not lens and node.shortcutLens and not node.shortcutLens.isPendingDestroy
@@ -232,8 +232,8 @@ public impl Application
     internal mtd updateShortcuts(bindings: Array!{ShortcutOverride}, persist = true) fail
     {
         var previous, wanted: Array!{KeyShortcut}
-        effectiveShortcuts(.defaultUserHotKeys.toSlice(), .shortcutOverrides.toSlice(), &previous)
-        effectiveShortcuts(.defaultUserHotKeys.toSlice(), bindings.toSlice(), &wanted)
+        effectiveShortcuts(.defaultUserHotKeys.toSlice(), .shortcutOverrides.toSlice(), ref previous)
+        effectiveShortcuts(.defaultUserHotKeys.toSlice(), bindings.toSlice(), ref wanted)
 
         var active, claimed: Array!{KeyShortcut}
         var committed = false
@@ -288,10 +288,10 @@ public impl Application
         .shortcutOverrides = bindings
         if persist
         {
-            catch .saveState()
+            catch .saveState() as e
             {
                 .shortcutOverrides = old
-                fail Swag.err
+                fail e
             }
         }
 

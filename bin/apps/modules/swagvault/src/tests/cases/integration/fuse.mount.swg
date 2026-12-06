@@ -27,15 +27,15 @@ using Core
     var opened = expect File.open(path, .Open, .ReadWrite, .ReadWrite)
     expect opened.flush()
     var error: Swag.Error
-    catch mount.close() as error
+    catch mount.close() into error
     Swag.require(isBusyError(error.value()) and mount.handle != null)
     var bytes: [12] u8
     Swag.require(expect opened.readExact(bytes))
-    Swag.require(Slice.equals(bytes, cast(const [..] u8, "mounted data")))
+    Swag.require(Slice.equals(bytes, cast([..] const u8, "mounted data")))
     expect mount.close(force: true)
     Swag.require(mount.handle == null and not Directory.exists(destination))
     var flushError: Swag.Error
-    catch opened.flush() as flushError
+    catch opened.flush() into flushError
     Swag.require(flushError.value() != null)
     opened.close()
     expect mount.open(container, "", destination, true)
@@ -76,7 +76,7 @@ using Core
         Swag.require(not File.exists(renamed))
         var buffer: [12] u8
         Swag.require(expect openFile.readExact(buffer))
-        Swag.require(Slice.equals(buffer, cast(const [..] u8, "mounted data")))
+        Swag.require(Slice.equals(buffer, cast([..] const u8, "mounted data")))
         expect openFile.writeAllAt(0, "kept until close")
         expect openFile.flush()
     }
@@ -90,7 +90,7 @@ using Core
     expect mount.open(container, "mounted fuse password", destination, true)
     Swag.require(expect File.readAllText(durable) == "survives remount")
     var error: Swag.Error
-    discard catch File.writeAllText(durable, "forbidden") as error
+    discard catch File.writeAllText(durable, "forbidden") into error
     Swag.require(error.value() != null)
     expect mount.close()
     expect mount.close()
@@ -110,10 +110,10 @@ using Core
     defer discard catch File.delete(secondPath)
     for path, index in [firstPath, secondPath]
     {
-        var volume = expect Volume.create(path[], "shared runtime password", MinimumSize)
+        var volume = expect Volume.create(deref path, "shared runtime password", MinimumSize)
         let node   = expect volume.createNode("/value", false, 0, "")
         let text   = index == 0 ? "first" : "second"
-        discard expect volume.writeNode(node, 0, cast(const [..]u8, text), false, false)
+        discard expect volume.writeNode(node, 0, cast([..] const u8, text), false, false)
         expect volume.commit()
         volume.close()
     }
@@ -122,12 +122,12 @@ using Core
     let secondDestination = Path.combine(base, "second")
     var first, second: MountedVault
     var error:         Swag.Error
-    catch first.open(firstPath, "wrong password", firstDestination) as error
+    catch first.open(firstPath, "wrong password", firstDestination) into error
     Swag.require(error.value() != null and not Directory.exists(firstDestination))
     expect Directory.create(firstDestination)
     let sentinel = Path.combine(firstDestination, "keep")
     discard expect File.writeAllText(sentinel, "existing file")
-    catch first.open(firstPath, "shared runtime password", firstDestination) as error
+    catch first.open(firstPath, "shared runtime password", firstDestination) into error
     Swag.require(error.value() != null and (expect File.readAllText(sentinel)) == "existing file")
     expect File.delete(sentinel)
     expect Directory.delete(firstDestination)

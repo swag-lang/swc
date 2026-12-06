@@ -38,8 +38,8 @@ func assertVideoTimelineEndpoints(light: bool, golden: string)
 
     host.notify(.ThemeChanged)
 
-    let start = Wnd.create!{Film.VideoTimeline}(&host.root, {24, 12, 372, 24})
-    let end   = Wnd.create!{Film.VideoTimeline}(&host.root, {24, 54, 372, 24})
+    let start = Wnd.create!{Film.VideoTimeline}(ref host.root, {24, 12, 372, 24})
+    let end   = Wnd.create!{Film.VideoTimeline}(ref host.root, {24, 54, 372, 24})
     start.setBounds(0, 100, 0)
     end.setBounds(0, 100, 0)
     start.setValueWithoutGesture(0)
@@ -49,8 +49,8 @@ func assertVideoTimelineEndpoints(light: bool, golden: string)
     Swag.require(room.right() - end.positionOf(100) >= 7.99)
     host.root.applyLayout()
 
-    var image = host.render(&host.root)
-    Pixel.Testing.assertImageGolden(&image, golden)
+    var image = host.render(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, dpiScale: f32, golden: string)
@@ -63,14 +63,14 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
 
     var host: Testing.HeadlessHost
     host.setup(900, 240, dpiScale)
-    let backdrop = Wnd.create!{SubtitleBackdropProbe}(&host.root)
+    let backdrop = Wnd.create!{SubtitleBackdropProbe}(ref host.root)
     backdrop.dockStyle = .Center
     let overlay = Film.SubtitleOverlay.create(backdrop)
     overlay.setSubtitle("Vous ne passerez pas, dit Gandalf.\nTout le monde descend, Jérôme !")
     host.root.applyLayout()
 
-    var image = host.render(&host.root)
-    Pixel.Testing.assertImageGolden(&image, golden)
+    var image = host.render(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 // Film shares the window title and bottom facts. Moving the pointer shows the transport and
@@ -85,7 +85,7 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), false)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), false)
     let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
 
     // The film names itself on the strip's chip with its cross, shares the statistics, and the
@@ -96,15 +96,15 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     waitForVideoFrame(view)
     waitForVideoAudio(view, 2)
     pinVideoFrame(view, 5)
-    view.stopTimer(&view.timer)
+    view.stopTimer(ref view.timer)
     view.timeline.setBuffered(cast(f32, view.frameSeconds(19)))
     view.timeline.setValueWithoutGesture(cast(f32, view.elapsed))
     window.concealViewerBar()
     Swag.require(not window.viewerBar.isVisible())
     host.settleAnimations(window, 4)
 
-    var rest = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&rest, "viewer.video.ink")
+    var rest = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref rest, "viewer.video.ink")
 
     // The first movement brings the veils, the next one reads a time on the timeline.
     let timeline   = view.timeline.surfaceRect()
@@ -114,21 +114,21 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     host.moveMouse(Math.Point{trackX + trackWidth * 0.62, timeline.vertCenter()})
     view.veilsHeld = true
     host.settleAnimations(window, 4)
-    var hover = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&hover, "viewer.video.hover.ink")
+    var hover = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref hover, "viewer.video.hover.ink")
 
     // Muting leaves the chosen level in place while the volume control turns inactive.
     view.setMuted(true)
     Swag.require(not view.volumeSlider.isEnabled())
-    var muted = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&muted, "viewer.video.muted.ink")
+    var muted = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref muted, "viewer.video.muted.ink")
     view.setMuted(false)
 
     // Returning to Explorer adds a leading action; the film's chip stays centred in the strip.
     window.returnExplorerCaptionButton.show()
     Swag.require(host.surfaceWnd.titleHidden and window.cellCaption.isVisible())
-    var returning = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&returning, "viewer.video.return.ink")
+    var returning = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref returning, "viewer.video.return.ink")
 }
 
 // The playhead and its outline stay whole when the track is at its first or last frame.
@@ -172,14 +172,14 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    with let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 0, 88})
+    with let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 0, 88})
     {
         .dockStyle       = .Bottom
         .backgroundStyle = .Window
         .padding         = {16, 8, 16, 8}
     }
 
-    var result = openTestViewer(Film.viewerPlugin(), &host.root, videoMatroskaFixturePath(), commandParent: commands)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, videoMatroskaFixturePath(), commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -189,24 +189,24 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
 
     view.dockStyle = .Center
     host.root.applyLayout()
-    host.settleAnimations(&host.root, 4)
+    host.settleAnimations(ref host.root, 4)
 
     var rendered: u32
-    host.app.sigFrame += func|host = &host, rendered = &rendered|(_)
+    host.app.sigFrame += func|host = ref host, rendered = ref rendered|(_)
     {
         let sheet = host.capturedOptionSheet()
-        if not sheet or rendered[] == 2
+        if not sheet or deref rendered == 2
         {
             return
         }
 
         host.finishAnimations()
 
-        if rendered[] == 0
+        if deref rendered == 0
         {
             Swag.require(sheet.page.rows.count == 5 and sheet.page.rows[1].value == "1.5×")
             var first = host.render()
-            Pixel.Testing.assertImageGolden(&first, "viewer.video.options")
+            Pixel.Testing.assertImageGolden(ref first, "viewer.video.options")
             Swag.require(sheet.activateRow(Film.texts().ui_OptionSpeed))
             host.finishAnimations()
         }
@@ -214,11 +214,11 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
         {
             Swag.require(sheet.page.rows[5].checked)
             var speeds = host.render()
-            Pixel.Testing.assertImageGolden(&speeds, "viewer.video.options.speed")
+            Pixel.Testing.assertImageGolden(ref speeds, "viewer.video.options.speed")
             sheet.close()
         }
 
-        rendered[] += 1
+        deref rendered += 1
     }
 
     view.showOptions()

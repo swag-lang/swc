@@ -24,8 +24,8 @@ using Core, Core.Errors, Pixel, Pdf
         }
 
         var extra: Array!{u8}
-        addStreamObject(&extra, 5, Dictionary, samples.toSlice())
-        let bytes    = singlePagePdf(Resources, cast(const [..] u8, Content), extra.toSlice(), "[0 0 399 400]")
+        addStreamObject(ref extra, 5, Dictionary, samples.toSlice())
+        let bytes    = singlePagePdf(Resources, cast([..] const u8, Content), extra.toSlice(), "[0 0 399 400]")
         let document = expect Document.decode(bytes.toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
         Swag.require(image.width == 399 and image.height == 400 and image.pixelFormat == .Gray8)
@@ -35,11 +35,11 @@ using Core, Core.Errors, Pixel, Pdf
 
     var outcome: Swag.Error
     samples[samples.count - 1] = 0
-    discard catch decodeJbig2Bitmap(samples.toSlice(), 399, 400) as outcome
+    discard catch decodeJbig2Bitmap(samples.toSlice(), 399, 400) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     samples[samples.count - 1] = 0x80
     samples[406] = 0
-    discard catch decodeJbig2Bitmap(samples.toSlice(), 399, 400) as outcome
+    discard catch decodeJbig2Bitmap(samples.toSlice(), 399, 400) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

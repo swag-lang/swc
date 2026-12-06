@@ -116,7 +116,7 @@ impl IRichEditLexer for RichEditLexerSwag
 
         .addWords(.Keyword, [
             "using", "with", "cast", "assume", "try", "catch", "expect", "unwrap", "fail", "discard",
-            "late", "tls", "global", "export", "generated", "location", "link", "version"])
+            "late", "tls", "global", "ref", "deref", "export", "generated", "location", "link", "version"])
 
         .addWords(.Declaration, [
             "enum", "struct", "union", "impl", "interface", "func", "mtd", "namespace", "alias", "attr",
@@ -265,7 +265,7 @@ impl IRichEditLexer for RichEditLexerSwag
         return false
     }
 
-    mtd impl compute(linePrev: *RichEditLine?, line: *RichEditLine, lineNext: *RichEditLine?)
+    mtd impl compute(linePrev: maybe *RichEditLine, line: *RichEditLine, lineNext: maybe *RichEditLine)
     {
         let previous = linePrev ? linePrev.lexerState() : 0
         var state    = cast(State, previous & StateMask)
@@ -444,7 +444,7 @@ private impl RichEditLexerSwag
     const RawNextFlag = 1_s32 << 8
     const StateMask   = RawNextFlag - 1
 
-    mtd addWords(state: State, words: const [..] string)
+    mtd addWords(state: State, words: [..] const string)
     {
         for word in words
         {

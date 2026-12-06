@@ -43,7 +43,7 @@ internal struct CanonSensorLayout
     cfa:         [4] u8
 }
 
-internal func readCanonCr2Note(reader: *Reader, root: const *Directory)->Reader fail
+internal func readCanonCr2Note(reader: *Reader, root: *const Directory)->Reader fail
 {
     let exif = try reader.scalar(root.exifDirectory)
     if not exif
@@ -69,7 +69,7 @@ internal func readCanonCr2Note(reader: *Reader, root: const *Directory)->Reader 
             headerBytes: cast(u32, field.offset)}
 }
 
-internal func inspectCanonSensor(reader: *Reader, root: const *Directory)->CanonSensorLayout fail
+internal func inspectCanonSensor(reader: *Reader, root: *const Directory)->CanonSensorLayout fail
 {
     let fields = try DngSensorIfd.open(reader, reader.read32(12))
     if try fields.integer(259) != 6 or try fields.integer(254) or try fields.integer(284, 1) != 1
@@ -87,7 +87,7 @@ internal func inspectCanonSensor(reader: *Reader, root: const *Directory)->Canon
     discard try reader.checkedRange(offset, length)
 
     let note       = try readCanonCr2Note(reader, root)
-    let noteFields = try DngSensorIfd.open(&note, note.headerBytes)
+    let noteFields = try DngSensorIfd.open(ref note, note.headerBytes)
     let geometry   = try noteFields.field(0x00E0)
     if geometry.kind != 3 or geometry.count < 3
     {
@@ -136,7 +136,7 @@ internal func inspectCanonSensor(reader: *Reader, root: const *Directory)->Canon
     default: fail UnsupportedFormatError{"Canon CR2 has no supported Bayer phase order"}
     }
 
-    let orientation = try reader.orientationOf(root[])
+    let orientation = try reader.orientationOf(deref root)
     return {data: {offset, length}, slices, orientation: orientation ? orientation : 1, cfa}
 }
 
@@ -152,24 +152,24 @@ internal func readCanonSensorRoot(reader: *Reader)->Directory fail
     return try reader.readExifRoot()
 }
 
-internal func decodeCanonSensor(bytes: const [..] u8, options: DecodeOptions)->CanonSensor fail
+internal func decodeCanonSensor(bytes: [..] const u8, options: DecodeOptions)->CanonSensor fail
 {
     try checkInputSize(bytes.count, options)
     var reader = Reader{bytes: bytes}
-    let root   = try readCanonSensorRoot(&reader)
-    let layout = try inspectCanonSensor(&reader, &root)
+    let root   = try readCanonSensorRoot(ref reader)
+    let layout = try inspectCanonSensor(ref reader, ref root)
     let width  = cast(s32, layout.slices.width)
     let height = cast(s32, layout.slices.height)
     try options.checkImage(width, height, .Gray16)
 
     let image  = bytes[layout.data.offset until layout.data.offset + layout.data.length]
     var result = CanonSensor{width, height, orientation: layout.orientation, cfa: layout.cfa}
-    result.bits = try inspectCanonLossless(image, &layout.slices)
+    result.bits = try inspectCanonLossless(image, ref layout.slices)
     if options.decodePixels
     {
         let count = cast(u64, layout.slices.width) * layout.slices.height
         result.samples.reserve(count)
-        discard try decodeCanonLossless(image, &layout.slices, result.samples.storage())
+        discard try decodeCanonLossless(image, ref layout.slices, result.samples.storage())
         result.samples.count = count
     }
 

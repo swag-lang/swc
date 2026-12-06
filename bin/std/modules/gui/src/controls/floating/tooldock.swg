@@ -54,7 +54,7 @@ struct ToolDockMember
 
 impl ToolDockMember
 {
-    private mtd idView()->WndId? => .hasId ? .idStorage.toString() : null
+    private mtd idView()->maybe WndId => .hasId ? .idStorage.toString() : null
 }
 
 // The tools one cell of a [[Gui.ToolDock]] stands for.
@@ -121,7 +121,7 @@ impl IWnd for ToolDock
         let colors  = .themeColors()
         let inset   = .themeMetrics().toolDock_Padding * 0.75
         painter.setParams(.Antialiased)
-        for &group in .groups
+        for ref group in .groups
         {
             let r    = group.cell.position
             let x1   = r.right() - inset
@@ -137,7 +137,7 @@ impl ToolDock
 {
     // Creates an empty dock floating over `parent`.
     #[Swag.Discardable]
-    func create(parent: *Wnd, id: WndId? = null)->*ToolDock
+    func create(parent: *Wnd, id: maybe WndId = null)->*ToolDock
     {
         with let result = Wnd.create!{ToolDock}(parent, null, {}, id)
         {
@@ -154,7 +154,7 @@ impl ToolDock
     // The glyph is drawn at [[Gui.ThemeMetrics.toolDock_Glyph]]; `toolTip` names the tool, since
     // the dock writes no word beside a glyph. The first tool added becomes the active one.
     #[Swag.Discardable]
-    mtd addTool(icon: Icon, id: WndId? = null, toolTip: string? = null)->*IconButton
+    mtd addTool(icon: Icon, id: maybe WndId = null, toolTip: maybe string = null)->*IconButton
     {
         let metrics = .themeMetrics()
         var glyph   = icon
@@ -189,7 +189,7 @@ impl ToolDock
     // The cell shows its current tool until another of its group is chosen. The tool keeps its
     // command and key; the dock shows it in the cell when it becomes active through them
     // ([[Gui.ToolDock.selectTool]]).
-    mtd addToGroup(cell: *IconButton, icon: Icon, id: WndId? = null, toolTip: string? = null)
+    mtd addToGroup(cell: *IconButton, icon: Icon, id: maybe WndId = null, toolTip: maybe string = null)
     {
         Swag.assert(.tools.contains(cell), "the cell belongs to another dock")
         if not .groupOf(cell)
@@ -236,9 +236,9 @@ impl ToolDock
             return true
         }
 
-        for &group in .groups
+        for ref group in .groups
         {
-            for &member in group.members where member.idView() == id
+            for ref member in group.members where member.idView() == id
             {
                 .showMember(group, member)
                 .activate(group.cell, notify: false)
@@ -262,7 +262,7 @@ impl ToolDock
 
         with let menu = MenuCtrl.createPopup(me)
         {
-            for &member in group.members
+            for ref member in group.members
             {
                 let memberId = member.idView()
 
@@ -300,7 +300,7 @@ impl ToolDock
             return
         }
 
-        for &member in group.members where member.idView() == id
+        for ref member in group.members where member.idView() == id
         {
             .showMember(group, member)
             .activate(cell, notify: true)
@@ -310,7 +310,7 @@ impl ToolDock
     }
 
     // Returns the active tool, or `null` when the dock is empty.
-    mtd activeTool()->*IconButton?
+    mtd activeTool()->maybe *IconButton
     {
         for tool in .tools where tool.isChecked
         {
@@ -340,9 +340,9 @@ impl ToolDock
     }
 
     // Returns the group the cell `cell` stands for, or null.
-    private mtd groupOf(cell: *IconButton)->*ToolDockGroup?
+    private mtd groupOf(cell: *IconButton)->maybe *ToolDockGroup
     {
-        for &group in .groups where group.cell == cell
+        for ref group in .groups where group.cell == cell
         {
             return group
         }

@@ -16,9 +16,9 @@ func commandMenuWorkspace(host: *Testing.HeadlessHost)->*ViewerWorkspace
 func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, visit: func||(*MenuCtrl))
 {
     var seen: bool
-    host.app.sigFrame += func|host, visit = &visit, seen = &seen|(_)
+    host.app.sigFrame += func|host, visit = ref visit, seen = ref seen|(_)
     {
-        if seen[]
+        if deref seen
         {
             return
         }
@@ -29,8 +29,8 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
             return
         }
 
-        seen[] = true
-        visit[](menu)
+        deref seen = true
+        (deref visit)(menu)
     }
 
     let button = workspace.primary.commandsCaptionButton
@@ -45,13 +45,13 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = commandMenuWorkspace(&host)
+    let workspace = commandMenuWorkspace(ref host)
     defer host.shutdown()
     let document = workspace.activeDocument()
     let button   = workspace.primary.commandsCaptionButton
     Swag.require(button.toolTip == Gui.strings().lens_Commands)
 
-    openCommandMenu(&host, workspace, func|host = &host, document, button|(menu)
+    openCommandMenu(ref host, workspace, func|host = ref host, document, button|(menu)
     {
         host.finishAnimations()
         let texts    = appStrings()
@@ -81,14 +81,14 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = commandMenuWorkspace(&host)
+    let workspace = commandMenuWorkspace(ref host)
     defer host.shutdown()
     let texts  = appStrings()
     let height = host.surfaceWnd.position.height
     for name in [texts.lens_File, texts.scene_SceneList, texts.lens_View, texts.lens_Find, texts.lens_Playback, Gui.strings().lens_Application]
     {
         var groups: Array!{String}
-        openCommandMenu(&host, workspace, func|host = &host, name, height, groups = &groups|(_)
+        openCommandMenu(ref host, workspace, func|host = ref host, name, height, groups = ref groups|(_)
         {
             Swag.require(host.openPopupSubMenu(name), name)
             host.finishAnimations()
@@ -109,7 +109,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
         for group in groups
         {
             let label = group.toString()
-            openCommandMenu(&host, workspace, func|host = &host, name, label, height|(_)
+            openCommandMenu(ref host, workspace, func|host = ref host, name, label, height|(_)
             {
                 Swag.require(host.openPopupSubMenu(name) and host.openPopupSubMenu(label), label)
                 host.finishAnimations()
@@ -125,7 +125,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = commandMenuWorkspace(&host)
+    let workspace = commandMenuWorkspace(ref host)
     defer host.shutdown()
     let document = workspace.activeDocument()
     Swag.require(not document.informationOpen())
@@ -134,7 +134,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
     Swag.require(document.lens.chosenEntry()!.id == ViewerCommands.Information)
     document.lens.close()
 
-    openCommandMenu(&host, workspace, func|host = &host|(_)
+    openCommandMenu(ref host, workspace, func|host = ref host|(_)
     {
         Swag.require(host.openPopupSubMenu(appStrings().lens_View))
         Swag.require(host.clickPopupMenuItem(ViewerCommands.Information))
@@ -148,7 +148,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = commandMenuWorkspace(&host)
+    let workspace = commandMenuWorkspace(ref host)
     defer host.shutdown()
     let document = workspace.activeDocument()
     Swag.require(not document.needsSelectedCell(ViewerCommands.Quit))
@@ -157,7 +157,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
     Swag.require(document.lens.chosenEntry()!.id == ViewerCommands.Quit)
     document.lens.close()
 
-    openCommandMenu(&host, workspace, func|host = &host|(_)
+    openCommandMenu(ref host, workspace, func|host = ref host|(_)
     {
         Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
         let application = unwrap host.capturedPopupMenu()
@@ -176,7 +176,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = commandMenuWorkspace(&host)
+    let workspace = commandMenuWorkspace(ref host)
     defer host.shutdown()
     Swag.require(workspace.primary.keyShortcut(.Alt, .F4) == ViewerCommands.Quit)
 }
@@ -185,14 +185,14 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = commandMenuWorkspace(&host)
+    let workspace = commandMenuWorkspace(ref host)
     defer host.shutdown()
 
-    openCommandMenu(&host, workspace, func|host = &host|(_)
+    openCommandMenu(ref host, workspace, func|host = ref host|(_)
     {
         Swag.require(host.openPopupSubMenu(appStrings().scene_SceneList))
         let tabs = unwrap host.capturedPopupMenu()
-        var closeOthers: *PopupMenuItem?
+        var closeOthers: maybe *PopupMenuItem
         for item in tabs.items where item and item.id == TabCommands.CloseOthers
         {
             closeOthers = item
@@ -237,13 +237,13 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = commandMenuWorkspace(&host)
+    let workspace = commandMenuWorkspace(ref host)
     defer host.shutdown()
     let document = workspace.activeDocument()
 
     // The key reaches the menu as it would from the keyboard: the popup holds the input.
     // The key reaches the menu as it would from the keyboard: the popup holds the input.
-    openCommandMenu(&host, workspace, func|host = &host|(_) { host.keyPress(.Escape) })
+    openCommandMenu(ref host, workspace, func|host = ref host|(_) { host.keyPress(.Escape) })
     Swag.require(host.capturedPopupMenu() == null and not document.lens.isOpen())
 
     host.keyPress(.Space, .Control)

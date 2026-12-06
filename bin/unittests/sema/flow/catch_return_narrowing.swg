@@ -2,7 +2,7 @@
 
 struct CatchNarrowHolder
 {
-    value: *s32?
+    value: maybe *s32
 }
 
 func catchNarrowValue()->s32 fail => 1

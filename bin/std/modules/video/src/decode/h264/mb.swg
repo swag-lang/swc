@@ -131,14 +131,14 @@ struct Mb
     decodedMask:  u32           // Raster 4x4 blocks already reconstructed, for intra prediction.
     motionMask:   [2] u32       // Raster 4x4 blocks whose motion is assigned, per reference list.
     firstJob:     McJob
-    extraJobs:    *MbExtraJobs?
+    extraJobs:    maybe *MbExtraJobs
     jobCount:     u32
     cbpLuma:      u32
     cbpChroma:    u32
     qp:           s32
 
-    residual:      *MbResidual?
-    extraResidual: *void?     // The colour plane storage of a 4:2:2 or 4:4:4 macroblock.
+    residual:      maybe *MbResidual
+    extraResidual: maybe *void     // The colour plane storage of a 4:2:2 or 4:4:4 macroblock.
 
     // Nonzero bookkeeping, CAVLC count semantics.
     nzLuma: [16] u8     // Per raster 4x4 block.
@@ -167,7 +167,7 @@ struct NeighborMotion
 struct MbNeighbor
 {
     available:  bool
-    info:       *MbInfo?     // Null when unavailable.
+    info:       maybe *MbInfo     // Null when unavailable.
     mbIndex:    u64
     blockBase:  u64     // Grid index of its top-left 4x4 block.
     chromaBase: u64     // Chroma grid index of its top-left chroma block.
@@ -207,10 +207,10 @@ impl Slice
         .neighbors.blockBase = block
 
         // An unavailable neighbor's indexes wrap below zero and are never read.
-        fillNeighbor(&.neighbors.a, mbX > 0, mbInfo, sliceId, index - #wrap 1, block - #wrap 4, chroma - #wrap 2)
-        fillNeighbor(&.neighbors.b, mbY > 0, mbInfo, sliceId, index - #wrap row, block - #wrap row * 16, chroma - #wrap chromaRow)
-        fillNeighbor(&.neighbors.c, mbY > 0 and mbX + 1 < mbWidth, mbInfo, sliceId, index - #wrap row + #wrap 1, block - #wrap row * 16 + #wrap 4, chroma - #wrap chromaRow + #wrap 2)
-        fillNeighbor(&.neighbors.d, mbX > 0 and mbY > 0, mbInfo, sliceId, index - #wrap row - #wrap 1, block - #wrap row * 16 - #wrap 4, chroma - #wrap chromaRow - #wrap 2)
+        fillNeighbor(ref .neighbors.a, mbX > 0, mbInfo, sliceId, index - #wrap 1, block - #wrap 4, chroma - #wrap 2)
+        fillNeighbor(ref .neighbors.b, mbY > 0, mbInfo, sliceId, index - #wrap row, block - #wrap row * 16, chroma - #wrap chromaRow)
+        fillNeighbor(ref .neighbors.c, mbY > 0 and mbX + 1 < mbWidth, mbInfo, sliceId, index - #wrap row + #wrap 1, block - #wrap row * 16 + #wrap 4, chroma - #wrap chromaRow + #wrap 2)
+        fillNeighbor(ref .neighbors.d, mbX > 0 and mbY > 0, mbInfo, sliceId, index - #wrap row - #wrap 1, block - #wrap row * 16 - #wrap 4, chroma - #wrap chromaRow - #wrap 2)
     }
 
     // Fills one neighbor macroblock, available when it lies in the picture and this slice
@@ -229,7 +229,7 @@ impl Slice
             return
         }
 
-        let info = &mbInfo[index]
+        let info = ref mbInfo[index]
         if info.sliceId != sliceId
         {
             return
@@ -260,7 +260,7 @@ impl Slice
     mtd const mbInfoAt(mbX, mbY: s32)->*MbInfo
     {
         let dec = unwrap .dec
-        return &dec.mbInfo[cast(u64, (mbY * dec.sps!.mbWidth + mbX))]
+        return ref dec.mbInfo[cast(u64, (mbY * dec.sps!.mbWidth + mbX))]
     }
 
     // Fetches the motion of the 4x4 block at `rx`, `ry` relative to the macroblock's top-left
@@ -276,25 +276,25 @@ impl Slice
         let dec = unwrap .dec
         let gw  = dec.sps!.mbWidth * 4
 
-        var neighbor: const *MbNeighbor?
+        var neighbor: maybe *const MbNeighbor
         if ry < 0
         {
             if rx < 0
             {
-                neighbor = &.neighbors.d
+                neighbor = ref .neighbors.d
             }
             else if rx >= 4
             {
-                neighbor = &.neighbors.c
+                neighbor = ref .neighbors.c
             }
             else
             {
-                neighbor = &.neighbors.b
+                neighbor = ref .neighbors.b
             }
         }
         else if rx < 0
         {
-            neighbor = &.neighbors.a
+            neighbor = ref .neighbors.a
         }
         else if rx >= 4
         {
@@ -337,7 +337,7 @@ impl Slice
                 // (deriveSkipP), and its vector is in the compact lanes it published for the
                 // filter, sixteen bytes a macroblock, rather than in its whole parsed record,
                 // which the macroblock above has long left the cache with.
-                let lanes = cast(const [*] s16, (dec.skipMotion.storage() + other.mbIndex))
+                let lanes = cast([*] const s16, (dec.skipMotion.storage() + other.mbIndex))
                 result.available = true
                 result.refIdx    = list == 0 ? 0 : -1
                 result.mvX       = list == 0 ? lanes[0] : 0
@@ -348,7 +348,7 @@ impl Slice
             index = other.blockBase + cast(u64, ((ry & 3) * gw + (rx & 3)))
         }
 
-        let motion = list == 0 ? &dec.motionL0[index] : &dec.motionL1[index]
+        let motion = list == 0 ? ref dec.motionL0[index] : ref dec.motionL1[index]
         result.available = true
         result.refIdx    = motion.refIdx
         result.mvX       = motion.mvX
@@ -376,7 +376,7 @@ impl Slice
         }
         else
         {
-            let other = rx < 0 ? &.neighbors.a : &.neighbors.b
+            let other = rx < 0 ? ref .neighbors.a : ref .neighbors.b
             if not other.available
             {
                 return result
@@ -607,7 +607,7 @@ impl Slice
     {
         if index == 0
         {
-            return &mb.firstJob
+            return ref mb.firstJob
         }
 
         if not mb.extraJobs
@@ -615,17 +615,17 @@ impl Slice
             let dec = unwrap .dec
             if dec.inlineRecon
             {
-                mb.extraJobs = &.scratchExtraJobs
+                mb.extraJobs = ref .scratchExtraJobs
             }
             else
             {
                 let entry = dec.parsedExtraJobs.count
                 dec.parsedExtraJobs.resize(entry + 1)
-                mb.extraJobs = &dec.parsedExtraJobs[entry]
+                mb.extraJobs = ref dec.parsedExtraJobs[entry]
             }
         }
 
-        return &mb.extraJobs.jobs[index - 1]
+        return ref mb.extraJobs.jobs[index - 1]
     }
 
     // Derives the motion of a P-skip macroblock, section 8.4.1.1.
@@ -1028,7 +1028,7 @@ impl Slice
 
                     try .validateUncoveredMb()
                     .resolveNeighbors()
-                    try .decodeSkipMb(dec.inlineRecon ? &.scratchMb : &dec.parsedMbs[.mbAddr])
+                    try .decodeSkipMb(dec.inlineRecon ? ref .scratchMb : ref dec.parsedMbs[.mbAddr])
                     skipRun -= 1
                 }
 
@@ -1045,7 +1045,7 @@ impl Slice
 
             try .validateUncoveredMb()
             .resolveNeighbors()
-            let mb = dec.inlineRecon ? &.scratchMb : &dec.parsedMbs[.mbAddr]
+            let mb = dec.inlineRecon ? ref .scratchMb : ref dec.parsedMbs[.mbAddr]
             if inter and .isCabac and .decodeSkipFlagCabac()
             {
                 try .decodeSkipMb(mb)
@@ -1125,7 +1125,7 @@ impl Slice
     // parse. Other chroma layouts clear their scratch when they start.
     mtd releaseScratchResidual(mb: *Mb)
     {
-        if mb.residual != &.scratchResidual or mb.extraResidual != null
+        if mb.residual != ref .scratchResidual or mb.extraResidual != null
         {
             return
         }
@@ -1133,7 +1133,7 @@ impl Slice
         let residual = unwrap mb.residual
         if mb.class == MbClassIntra16x16
         {
-            Memory.clear(&residual.lumaDc, #sizeof(residual.lumaDc))
+            Memory.clear(ref residual.lumaDc, #sizeof(residual.lumaDc))
         }
 
         for quad in 4_u64
@@ -1145,25 +1145,25 @@ impl Slice
 
             if mb.transform8x8
             {
-                Memory.clear(&residual.lumaCoeffs[quad * 64], 64 * #sizeof(s16))
+                Memory.clear(ref residual.lumaCoeffs[quad * 64], 64 * #sizeof(s16))
             }
             else
             {
                 // The quadrant's two block rows are two pairs of adjacent 4x4 blocks.
                 let first = (quad >> 1) * 8 + (quad & 1) * 2
-                Memory.clear(&residual.lumaCoeffs[first * 16], 32 * #sizeof(s16))
-                Memory.clear(&residual.lumaCoeffs[(first + 4) * 16], 32 * #sizeof(s16))
+                Memory.clear(ref residual.lumaCoeffs[first * 16], 32 * #sizeof(s16))
+                Memory.clear(ref residual.lumaCoeffs[(first + 4) * 16], 32 * #sizeof(s16))
             }
         }
 
         if mb.cbpChroma != 0
         {
-            Memory.clear(&residual.chromaDc, #sizeof(residual.chromaDc))
+            Memory.clear(ref residual.chromaDc, #sizeof(residual.chromaDc))
         }
 
         if mb.cbpChroma == 2
         {
-            Memory.clear(&residual.chromaAc, #sizeof(residual.chromaAc))
+            Memory.clear(ref residual.chromaAc, #sizeof(residual.chromaAc))
         }
 
         .scratchClean = true
@@ -1189,17 +1189,17 @@ impl Slice
         mb.cbpChroma     = 0
         mb.chromaMode    = 0
         mb.i16Mode       = 0
-        Memory.clear(&mb.nzLuma, #sizeof(mb.nzLuma))
-        Memory.clear(&mb.nzCb, #sizeof(mb.nzCb))
-        Memory.clear(&mb.nzCr, #sizeof(mb.nzCr))
+        Memory.clear(ref mb.nzLuma, #sizeof(mb.nzLuma))
+        Memory.clear(ref mb.nzCb, #sizeof(mb.nzCb))
+        Memory.clear(ref mb.nzCr, #sizeof(mb.nzCr))
         mb.extraResidual = null
-        Memory.clear(&mb.dcFlags, #sizeof(mb.dcFlags))
-        Memory.clear(&mb.codedBlocks, #sizeof(mb.codedBlocks))
-        Memory.set(&mb.refIdx, 0xFF, #sizeof(mb.refIdx))
-        Memory.set(&mb.ctxRef, 0xFF, #sizeof(mb.ctxRef))
-        Memory.clear(&mb.subType, #sizeof(mb.subType))
-        Memory.clear(&mb.subShape, #sizeof(mb.subShape))
-        Memory.clear(&mb.subDirect, #sizeof(mb.subDirect))
+        Memory.clear(ref mb.dcFlags, #sizeof(mb.dcFlags))
+        Memory.clear(ref mb.codedBlocks, #sizeof(mb.codedBlocks))
+        Memory.set(ref mb.refIdx, 0xFF, #sizeof(mb.refIdx))
+        Memory.set(ref mb.ctxRef, 0xFF, #sizeof(mb.ctxRef))
+        Memory.clear(ref mb.subType, #sizeof(mb.subType))
+        Memory.clear(ref mb.subShape, #sizeof(mb.subShape))
+        Memory.clear(ref mb.subDirect, #sizeof(mb.subDirect))
 
         if clearResiduals
         {
@@ -1208,17 +1208,17 @@ impl Slice
             // residual by definition, so their zero bookkeeping keeps these arrays unreachable.
             if dec.inlineRecon
             {
-                mb.residual = &.scratchResidual
+                mb.residual = ref .scratchResidual
             }
             else
             {
                 let entry = dec.parsedResiduals.count
                 dec.parsedResiduals.resize(entry + 1)
-                mb.residual = &dec.parsedResiduals[entry]
+                mb.residual = ref dec.parsedResiduals[entry]
             }
 
-            Memory.set(&mb.intraModes, cast(u8, IntraDc), #sizeof(mb.intraModes))
-            if mb.residual == &.scratchResidual and not .scratchClean
+            Memory.set(ref mb.intraModes, cast(u8, IntraDc), #sizeof(mb.intraModes))
+            if mb.residual == ref .scratchResidual and not .scratchClean
             {
                 Memory.clear(mb.residual, #sizeof(MbResidual))
             }
@@ -1229,13 +1229,13 @@ impl Slice
             {
                 if dec.inlineRecon
                 {
-                    mb.extraResidual = &.scratchResidual444
+                    mb.extraResidual = ref .scratchResidual444
                 }
                 else
                 {
                     let entry = dec.parsedResiduals444.count
                     dec.parsedResiduals444.resize(entry + 1)
-                    mb.extraResidual = &dec.parsedResiduals444[entry]
+                    mb.extraResidual = ref dec.parsedResiduals444[entry]
                 }
 
                 Memory.clear(mb.extraResidual, #sizeof(MbResidual444))
@@ -1244,13 +1244,13 @@ impl Slice
             {
                 if dec.inlineRecon
                 {
-                    mb.extraResidual = &.scratchResidual422
+                    mb.extraResidual = ref .scratchResidual422
                 }
                 else
                 {
                     let entry = dec.parsedResiduals422.count
                     dec.parsedResiduals422.resize(entry + 1)
-                    mb.extraResidual = &dec.parsedResiduals422[entry]
+                    mb.extraResidual = ref dec.parsedResiduals422[entry]
                 }
 
                 Memory.clear(mb.extraResidual, #sizeof(MbResidual422))
@@ -1600,7 +1600,7 @@ impl Slice
             return cast(s32, mb.intraModes[cast(u64, (ry * 4 + rx))])
         }
 
-        let neighbor = rx < 0 ? &.neighbors.a : &.neighbors.b
+        let neighbor = rx < 0 ? ref .neighbors.a : ref .neighbors.b
         if not neighbor.available
         {
             return -1
@@ -1672,24 +1672,24 @@ impl Slice
         }
 
         // A PCM macroblock counts as fully coded for every prediction that looks at it.
-        for &value in mb.nzLuma
+        for ref value in mb.nzLuma
         {
-            value[] = 16
+            deref value = 16
         }
 
-        for &value in mb.nzCb
+        for ref value in mb.nzCb
         {
-            value[] = 16
+            deref value = 16
         }
 
-        for &value in mb.nzCr
+        for ref value in mb.nzCr
         {
-            value[] = 16
+            deref value = 16
         }
 
-        for &value in mb.codedBlocks
+        for ref value in mb.codedBlocks
         {
-            value[] = 1
+            deref value = 1
         }
 
         mb.qp = .qp
@@ -2205,9 +2205,9 @@ impl Slice
         // way, so a row moves as a word instead of four bytes.
         let perBlockModes = mb.class == MbClassIntra4x4 or mb.class == MbClassIntra8x8
         let dcModes       = IntraDc * 0x01010101
-        let modeWords     = cast(const [*] u32, &mb.intraModes[0])
-        let nzWords       = cast(const [*] u32, &mb.nzLuma[0])
-        let codedWords    = cast(const [*] u32, &mb.codedBlocks[0])
+        let modeWords     = cast([*] const u32, ref mb.intraModes[0])
+        let nzWords       = cast([*] const u32, ref mb.nzLuma[0])
+        let codedWords    = cast([*] const u32, ref mb.codedBlocks[0])
 
         // The grids are addressed from the macroblock's first block, a row further each time;
         // their storage is read once rather than on every row.
@@ -2241,8 +2241,8 @@ impl Slice
             let cw       = cast(u64, (dec.sps.mbWidth * 2))
             let rows     = cast(u64, dec.sps.chromaBlockRows())
             let index    = cast(u64, mb.mbY) * rows * cw + cast(u64, (mb.mbX * 2))
-            let countsCb = cast([*] u16, &mb.nzCb[0])
-            let countsCr = cast([*] u16, &mb.nzCr[0])
+            let countsCb = cast([*] u16, ref mb.nzCb[0])
+            let countsCr = cast([*] u16, ref mb.nzCr[0])
             let targetCb = dec.nonZeroCb.storage()
             let targetCr = dec.nonZeroCr.storage()
             cast([*] u16, (targetCb + index))[0]      = countsCb[0]
@@ -2307,7 +2307,7 @@ impl Slice
         let intra = mb.class != MbClassInter
         if intra or mb.jobCount == 1
         {
-            let job       = &mb.firstJob
+            let job       = ref mb.firstJob
             var ref:   s8 = -1
             var mvX:   s16
             var mvY:   s16
@@ -2363,11 +2363,11 @@ impl Slice
             {
                 let index = rowIndex + column
                 var list  = 0_u64
-                var entry = &motions0[index]
+                var entry = ref motions0[index]
                 if entry.refIdx < 0
                 {
                     list  = 1
-                    entry = &motions1[index]
+                    entry = ref motions1[index]
                 }
 
                 let ref = entry.refIdx
@@ -2375,7 +2375,7 @@ impl Slice
                 colMv[index]  = cast(u32, cast #bit (u16, entry.mvX)) | (cast(u32, cast #bit (u16, entry.mvY)) << 16)
                 if ref >= 0
                 {
-                    let picture = &.refs[list, cast(u64, ref)]
+                    let picture = ref .refs[list, cast(u64, ref)]
                     colPoc[index]   = picture.poc
                     colShort[index] = picture.isLong ? 0 : 1
                 }
@@ -2394,7 +2394,7 @@ impl Slice
     mtd bookkeepSkippedPMb(mb: *Mb)
     {
         let dec   = unwrap .dec
-        let job   = &mb.firstJob
+        let job   = ref mb.firstJob
         let ref   = job.refIdx[0]
         let poc   = ref >= 0 ? .refs[0, cast(u64, ref)].poc : 0
         let gw    = dec.sps!.mbWidth * 4
@@ -2461,12 +2461,12 @@ impl Slice
         }
     }
 
-    func(const Blocks: u32) parseChromaResidualCavlc(me, mb: *Mb, dc, ac: [*] s16) fail
+    func parseChromaResidualCavlc!{Blocks: u32}(me, mb: *Mb, dc, ac: [*] s16) fail
     {
         // Chroma DC, both planes.
         for plane in 2_u64
         {
-            let count = try residualCavlc!{Blocks}(&.bits, Blocks == 8 ? -2 : -1, dc + plane * Blocks)
+            let count = try residualCavlc!{Blocks}(ref .bits, Blocks == 8 ? -2 : -1, dc + plane * Blocks)
             mb.dcFlags[1 + plane] = count > 0 ? 1 : 0
         }
 
@@ -2480,10 +2480,10 @@ impl Slice
                 {
                     let nC    = .chromaNc(mb, cast(u32, plane), block & 1, block >> 1)
                     var levels: [16] s16
-                    let count = try residualCavlc!{15}(&.bits, nC, levels.buffer)
+                    let count = try residualCavlc!{15}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{15}(&levels, ac + (plane * Blocks + cast(u64, block)) * 16, ResidualOrderAc, scale, 4)
+                        storeLevels!{15}(ref levels, ac + (plane * Blocks + cast(u64, block)) * 16, ResidualOrderAc, scale, 4)
                     }
 
                     if plane == 0
@@ -2512,7 +2512,7 @@ impl Slice
         if isIntra16
         {
             let nC    = .planeNc(mb, plane, 0, 0)
-            let count = try residualCavlc!{16}(&.bits, nC, storage.dc)
+            let count = try residualCavlc!{16}(ref .bits, nC, storage.dc)
             mb.dcFlags[cast(u64, plane)] = count > 0 ? 1 : 0
             if count > 0 and isLuma
             {
@@ -2544,17 +2544,17 @@ impl Slice
                 var count:  u32
                 if isIntra16
                 {
-                    count = try residualCavlc!{15}(&.bits, nC, levels.buffer)
+                    count = try residualCavlc!{15}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{15}(&levels, storage.ac + cast(u64, raster) * 16, ResidualOrderAc, scale4, 4)
+                        storeLevels!{15}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrderAc, scale4, 4)
                     }
                 }
                 else if mb.transform8x8
                 {
                     // CAVLC codes an 8x8 block as four interleaved 4x4 blocks: the levels of
                     // this cell sit at every fourth position of the 8x8 scan.
-                    count = try residualCavlc!{16}(&.bits, nC, levels.buffer)
+                    count = try residualCavlc!{16}(ref .bits, nC, levels.buffer)
                     let block = storage.t8 + cast(u64, quad) * 64
                     for coefficient in 16_u64
                     {
@@ -2570,10 +2570,10 @@ impl Slice
                 }
                 else
                 {
-                    count = try residualCavlc!{16}(&.bits, nC, levels.buffer)
+                    count = try residualCavlc!{16}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{16}(&levels, storage.ac + cast(u64, raster) * 16, ResidualOrder4x4, scale4, 4)
+                        storeLevels!{16}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrder4x4, scale4, 4)
                     }
                 }
 
@@ -2616,10 +2616,10 @@ impl Slice
 
     // TransformBypassModeFlag is selected by the luma QP, including for chroma residuals.
     #[Swag.Inline]
-    mtd const usesTransformBypass(mb: const *Mb)->bool => mb.qp == 0 and .dec!.sps!.transformBypass
+    mtd const usesTransformBypass(mb: *const Mb)->bool => mb.qp == 0 and .dec!.sps!.transformBypass
 
     // Returns the 4x4 dequantization factors of one colour plane of `mb`, in raster order.
-    mtd dequantRow4(mb: *Mb, plane: u32)->const [*] u32
+    mtd dequantRow4(mb: *Mb, plane: u32)->[*] const u32
     {
         if .usesTransformBypass(mb)
         {
@@ -2627,12 +2627,12 @@ impl Slice
         }
 
         let list = cast(u64, plane + cast(u32, .header.colourPlaneId)) + (mb.class == MbClassInter ? 3_u64 : 0_u64)
-        return cast([*] u32, &.pps!.dequant4[list, cast(u64, .planeQp(mb, plane)), 0])
+        return cast([*] u32, ref .pps!.dequant4[list, cast(u64, .planeQp(mb, plane)), 0])
     }
 
     // Returns the 8x8 dequantization factors of one colour plane of `mb`, in raster order;
     // the list is the plane's intra one of Table 7-2, or the inter one beside it.
-    mtd dequantRow8(mb: *Mb, plane: u32)->const [*] u32
+    mtd dequantRow8(mb: *Mb, plane: u32)->[*] const u32
     {
         if .usesTransformBypass(mb)
         {
@@ -2640,7 +2640,7 @@ impl Slice
         }
 
         let list = cast(u64, plane + cast(u32, .header.colourPlaneId)) * 2 + (mb.class == MbClassInter ? 1_u64 : 0_u64)
-        return cast([*] u32, &.pps!.dequant8[list, cast(u64, .planeQp(mb, plane)), 0])
+        return cast([*] u32, ref .pps!.dequant8[list, cast(u64, .planeQp(mb, plane)), 0])
     }
 
     // Returns where one colour plane of `mb` keeps its coefficients and nonzero counts.
@@ -2676,7 +2676,7 @@ impl Slice
             return value
         }
 
-        let neighbor = rx < 0 ? &.neighbors.a : &.neighbors.b
+        let neighbor = rx < 0 ? ref .neighbors.a : ref .neighbors.b
         return neighbor.info!.transform8x8 ? value : 0
     }
 
@@ -2719,7 +2719,7 @@ impl Slice
             return cast(s32, (plane == 1 ? mb.nzCb[local] : mb.nzCr[local]))
         }
 
-        let neighbor = rx < 0 ? &.neighbors.a : &.neighbors.b
+        let neighbor = rx < 0 ? ref .neighbors.a : ref .neighbors.b
         if not neighbor.available
         {
             return -1
@@ -2773,7 +2773,7 @@ impl Slice
             return cast(s32, (plane == 0 ? mb.nzCb[local] : mb.nzCr[local]))
         }
 
-        let neighbor = rx < 0 ? &.neighbors.a : &.neighbors.b
+        let neighbor = rx < 0 ? ref .neighbors.a : ref .neighbors.b
         if not neighbor.available
         {
             return -1

@@ -35,7 +35,7 @@ public struct Plan
 {
     public
     {
-        structType: const *Swag.TypeInfoStruct?     // The type this plan describes.
+        structType: maybe *const Swag.TypeInfoStruct     // The type this plan describes.
         version:    u32                             // Value of the [[Core.Serialization.Version]] attribute, 0 when absent.
         hasVersion: bool                            // Whether the type carries a [[Core.Serialization.Version]] attribute.
         podFinal:   bool                            // Whether a final struct uses an unversioned field section.
@@ -55,7 +55,7 @@ public struct Plan
 
 public impl Plan
 {
-    private mtd build(structType: const *Swag.TypeInfoStruct) fail
+    private mtd build(structType: *const Swag.TypeInfoStruct) fail
     {
         .structType = structType
 
@@ -114,7 +114,7 @@ public impl Plan
     }
 
     // Numeric bodies are valid when every field has a native encoding and separate storage.
-    private mtd setNumericLayout(structType: const *Swag.TypeInfoStruct)
+    private mtd setNumericLayout(structType: *const Swag.TypeInfoStruct)
     {
         if .podFinal or
            .hasCustom or
@@ -128,7 +128,7 @@ public impl Plan
         let stride    = cast(u64, structType.sizeof)
         var memoryEnd = 0_u64
         var wireSize  = 0_u64
-        for &field in .fields
+        for ref field in .fields
         {
             let type   = Reflection.resolveAliases(unwrap field.value.pointedType)
             let offset = cast(u64, field.value.offset)
@@ -155,7 +155,7 @@ public impl Plan
 
         .numericOffsets.reserve(.fields.count)
         var wireOffset = 0_u64
-        for &field in .fields
+        for ref field in .fields
         {
             let offset = cast(u64, field.value.offset)
             let width  = cast(u64, field.value.pointedType!.sizeof)
@@ -181,7 +181,7 @@ public impl Plan
     }
 
     // Returns the plan field whose wire key is `key`, or null when there is none.
-    mtd const fieldByKey(key: string)->const *PlanField?
+    mtd const fieldByKey(key: string)->maybe *const PlanField
     {
         let entry = .keyToIndex.tryFind(key)
         if not entry
@@ -204,14 +204,14 @@ private
 }
 
 // Returns the shared serialization plan of a struct type, building it on first use.
-public func planFor(structType: const *Swag.TypeInfoStruct)->const *Plan fail
+public func planFor(structType: *const Swag.TypeInfoStruct)->*const Plan fail
 {
     let key = cast(u64, structType)
 
     // Fast path: the plan already exists.
     scope
     {
-        Sync.sharedLock(&g_PlanLock)
+        Sync.sharedLock(ref g_PlanLock)
         let existing = g_Plans.tryFind(key)
         if existing
         {
@@ -219,7 +219,7 @@ public func planFor(structType: const *Swag.TypeInfoStruct)->const *Plan fail
         }
     }
 
-    Sync.scopedLock(&g_PlanLock)
+    Sync.scopedLock(ref g_PlanLock)
 
     // Another thread can have built the plan between the two locks.
     let existing = g_Plans.tryFind(key)
@@ -231,7 +231,7 @@ public func planFor(structType: const *Swag.TypeInfoStruct)->const *Plan fail
     var built: Plan
     try built.build(structType)
     let plan = g_PlanPool.addNew()
-    plan[] = #move built
+    deref plan = #move built
     g_Plans.add(key, plan)
     return plan
 }

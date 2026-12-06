@@ -155,7 +155,7 @@ using Swag, Core
     painter.begin(layoutOnly: true)
     var cxt: FormPaintContext
     cxt.z = 1
-    cf.IForm.paint(&painter, cxt)
+    cf.IForm.paint(ref painter, cxt)
     painter.end()
     Swag.require(painter.commandBuffer.count > 0)
 
@@ -178,13 +178,13 @@ using Swag, Core
     }
 
     var copy: FormCallout
-    cf.IForm.copy(&copy, cf)
-    Swag.require(cf.IForm.isSame(&copy))
+    cf.IForm.copy(ref copy, cf)
+    Swag.require(cf.IForm.isSame(ref copy))
     Swag.require(copy.roundSize == 22)
     Swag.require(copy.text.isEmpty())
 
     copy.roundSize += 1
-    Swag.require(not cf.IForm.isSame(&copy))
+    Swag.require(not cf.IForm.isSame(ref copy))
 }
 
 // The tail base stays on the straight part of an edge, clear of the rounded corners,

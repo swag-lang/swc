@@ -65,49 +65,49 @@ enum ParseState: u8
 
 // Parse a number from bytes starting at pos; advances pos past the digits.
 #[Swag.NoInline]
-func parseNum(bytes: const [..] u8, pos: *u32)->s64
+func parseNum(bytes: [..] const u8, pos: *u32)->s64
 {
     var neg = false
-    if pos[] < bytes.count and bytes[pos[]] == '-'
+    if deref pos < bytes.count and bytes[deref pos] == '-'
     {
         neg   = true
-        pos[] += 1
+        deref pos += 1
     }
 
     var val: s64
     for
     {
-        if pos[] >= bytes.count or bytes[pos[]] < '0' or bytes[pos[]] > '9'
+        if deref pos >= bytes.count or bytes[deref pos] < '0' or bytes[deref pos] > '9'
         {
             break
         }
-        val   = val * 10 + cast(s64, (bytes[pos[]] - '0'))
-        pos[] += 1
+        val   = val * 10 + cast(s64, (bytes[deref pos] - '0'))
+        deref pos += 1
     }
     return neg ? -val : val
 }
 
 // Skip forward until the next digit or '-'.
-func skipToNum(bytes: const [..] u8, pos: *u32)
+func skipToNum(bytes: [..] const u8, pos: *u32)
 {
     for
     {
-        if pos[] >= bytes.count
+        if deref pos >= bytes.count
         {
             break
         }
-        let ch = bytes[pos[]]
+        let ch = bytes[deref pos]
         if ch == '-' or (ch >= '0' and ch <= '9')
         {
             break
         }
-        pos[] += 1
+        deref pos += 1
     }
 }
 
 func parseMachines(text: string, out: [*] Machine)->u32
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos:   u32
     var count: u32
     var state = ParseState.WantA
@@ -119,15 +119,15 @@ func parseMachines(text: string, out: [*] Machine)->u32
             break
         }
 
-        skipToNum(bytes, &pos)
+        skipToNum(bytes, ref pos)
         if pos >= bytes.count
         {
             break
         }
 
-        let v1 = parseNum(bytes, &pos)
-        skipToNum(bytes, &pos)
-        let v2 = parseNum(bytes, &pos)
+        let v1 = parseNum(bytes, ref pos)
+        skipToNum(bytes, ref pos)
+        let v2 = parseNum(bytes, ref pos)
 
         // Switch with fallthrough to advance state machine
         switch #complete state
@@ -198,7 +198,7 @@ struct Result
 func solve(text: string)->Result
 {
     var machines: [MaxMachines] Machine
-    let n = parseMachines(text, &machines[0])
+    let n = parseMachines(text, ref machines[0])
     var result:   Result
 
     // Part 1: solve each machine as-is
@@ -288,14 +288,14 @@ func costTier(cost: u64)->u32
 // Parse number with ternary, negative, while..do
 #test
 {
-    let bytes    = cast(const [..] u8, "X+94")
+    let bytes    = cast([..] const u8, "X+94")
     var pos: u32 = 2
-    let v        = parseNum(bytes, &pos)
+    let v        = parseNum(bytes, ref pos)
     Swag.require(v == 94)
 
-    let bytes2    = cast(const [..] u8, "-42rest")
+    let bytes2    = cast([..] const u8, "-42rest")
     var pos2: u32 = 0
-    let v2        = parseNum(bytes2, &pos2)
+    let v2        = parseNum(bytes2, ref pos2)
     Swag.require(v2 == -42)
 }
 
@@ -303,7 +303,7 @@ func costTier(cost: u64)->u32
 #test
 {
     var machines: [MaxMachines] Machine
-    let n = parseMachines(SampleInput, &machines[0])
+    let n = parseMachines(SampleInput, ref machines[0])
     Swag.require(n == 4_u32)
     Swag.require(vec2Eq(machines[0].a, {x: 94, y: 34}))
     Swag.require(vec2Eq(machines[0].b, {x: 22, y: 67}))
@@ -349,12 +349,12 @@ func costTier(cost: u64)->u32
 #test
 {
     var machines: [MaxMachines] Machine
-    let n = parseMachines(SampleInput, &machines[0])
+    let n = parseMachines(SampleInput, ref machines[0])
 
     // Machines 0 and 2 are solvable (indices 0 to 3 inclusive)
-    Swag.require(countSolvable(&machines[0], 0, n - 1) == 2_u32)
+    Swag.require(countSolvable(ref machines[0], 0, n - 1) == 2_u32)
     // Only machine 0 in range [0, 0]
-    Swag.require(countSolvable(&machines[0], 0, 0) == 1_u32)
+    Swag.require(countSolvable(ref machines[0], 0, 0) == 1_u32)
 
     // Determinant magnitude
     Swag.require(detMagnitude(machines[0]) > 0)

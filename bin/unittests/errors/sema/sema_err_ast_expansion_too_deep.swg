@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.Compiler]
-func(const Depth: s32) expandDeeper()->string
+func expandDeeper!{Depth: s32}()->string
 {
     let next   = Depth + 1
     let source = #stringof("#ast expandDeeper!{", next, "}()")

@@ -5,7 +5,7 @@ struct CrossFileAssignBox
 
 impl CrossFileAssignBox
 {
-    mtd(op: Swag.Operator) opAssign(rhs: s32)
+    mtd opAssign!{op: Swag.Operator}(rhs: s32)
         where op == .AddAssign
     {
         .value += rhs

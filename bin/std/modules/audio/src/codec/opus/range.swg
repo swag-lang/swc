@@ -77,7 +77,7 @@ internal func ilog(value: u32)->u32 => value ? 32 - cast(u32, Swag.leadingZeros(
 // back as raw bits.
 internal struct RangeDecoder
 {
-    data:      const [*] u8?
+    data:      maybe [*] const u8
     storage:   u32
     offset:    u32     // Next byte read from the front.
     endOffset: u32     // Bytes consumed from the back.
@@ -93,7 +93,7 @@ internal struct RangeDecoder
 
 internal impl RangeDecoder
 {
-    func create(frame: const [..] u8)->RangeDecoder
+    func create(frame: [..] const u8)->RangeDecoder
     {
         with var result: #returntype
         {
@@ -193,7 +193,7 @@ internal impl RangeDecoder
     }
 
     // Decodes one symbol against an inverse cumulative distribution scaled to `1 << bits`.
-    mtd decodeIcdf(icdf: const [..] u8, bits: u32)->u32
+    mtd decodeIcdf(icdf: [..] const u8, bits: u32)->u32
     {
         var lowerBound     = .range
         let currentValue   = .value
@@ -272,7 +272,7 @@ internal impl RangeDecoder
                 let bytes   = (WindowBits - pending) / SymBits
                 let unused  = WindowBits - bytes * SymBits
                 let tail    = (unwrap .data) + .storage - .endOffset
-                let reverse = Swag.byteSwap(cast(const [*] u32, tail - 4)[0])
+                let reverse = Swag.byteSwap(cast([*] const u32, tail - 4)[0])
                 window        |= ((reverse << unused) >> unused) << pending
                 .endOffset    += bytes
                 availableBits += cast(s32, bytes * SymBits)

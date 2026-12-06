@@ -71,13 +71,13 @@ interface ISerialize
     mtd write(encoder: IEncoder)->bool fail
 
     // Reads the field `type` into `data` and returns true, or returns false to have the decoder read it.
-    mtd readElement(type: TypeValue, data: *void?, decoder: IDecoder)->bool fail
+    mtd readElement(type: TypeValue, data: maybe *void, decoder: IDecoder)->bool fail
 
     // Writes the field `type` from `data` and returns true, or returns false to have the encoder write it.
-    mtd writeElement(type: TypeValue, data: const *void?, encoder: IEncoder)->bool fail
+    mtd writeElement(type: TypeValue, data: maybe *const void, encoder: IEncoder)->bool fail
 
     // Runs after the decoder has read every field of the value at `data`, so derived state can be rebuilt.
-    mtd postRead(data: *void?, decoder: IDecoder) fail
+    mtd postRead(data: maybe *void, decoder: IDecoder) fail
 }
 
 // Drives a read or a write through one code path, so a single function can both save and load a value.
@@ -101,8 +101,8 @@ struct Serializer
 
     internal
     {
-        encode: IEncoder?     // Encoder used while writing.
-        decode: IDecoder?     // Decoder used while reading.
+        encode: maybe IEncoder     // Encoder used while writing.
+        decode: maybe IDecoder     // Decoder used while reading.
     }
 }
 
@@ -125,7 +125,7 @@ impl Serializer
     }
 
     // Starts reading the borrowed `input` through `decoder`.
-    mtd startRead(decoder: IDecoder, input: const [..] u8) fail
+    mtd startRead(decoder: IDecoder, input: [..] const u8) fail
     {
         .decode  = decoder
         .isWrite = false
@@ -176,7 +176,7 @@ impl Serializer
     // `crc` identifies the field on the wire. When reading, a field the input does not contain
     // leaves `res` unchanged.
     #[Swag.Optimize(false)]
-    mtd(MT) serialize(name: string, crc: u32, res: *MT) fail
+    mtd serialize!{MT}(name: string, crc: u32, res: *MT) fail
     {
         with var value: Swag.TypeValue
         {
@@ -193,17 +193,17 @@ impl Serializer
 
             #static switch MT
             {
-            case s8:        encode.writeS8(res[])
-            case s16:       encode.writeS16(res[])
-            case s32:       encode.writeS32(res[])
-            case s64:       encode.writeS64(res[])
-            case u8:        encode.writeU8(res[])
-            case u16:       encode.writeU16(res[])
-            case u32, rune: encode.writeU32(res[])
-            case u64:       encode.writeU64(res[])
-            case bool:      encode.writeBool(res[])
-            case f32:       encode.writeF32(res[])
-            case f64:       encode.writeF64(res[])
+            case s8:        encode.writeS8(deref res)
+            case s16:       encode.writeS16(deref res)
+            case s32:       encode.writeS32(deref res)
+            case s64:       encode.writeS64(deref res)
+            case u8:        encode.writeU8(deref res)
+            case u16:       encode.writeU16(deref res)
+            case u32, rune: encode.writeU32(deref res)
+            case u64:       encode.writeU64(deref res)
+            case bool:      encode.writeBool(deref res)
+            case f32:       encode.writeF32(deref res)
+            case f64:       encode.writeF64(deref res)
             default:        try encode.write(res, #typeof(MT))
             }
         }
@@ -219,17 +219,17 @@ impl Serializer
 
             #static switch MT
             {
-            case s8:        res[] = try decode.readS8()
-            case s16:       res[] = try decode.readS16()
-            case s32:       res[] = try decode.readS32()
-            case s64:       res[] = try decode.readS64()
-            case u8:        res[] = try decode.readU8()
-            case u16:       res[] = try decode.readU16()
-            case u32, rune: res[] = try decode.readU32()
-            case u64:       res[] = try decode.readU64()
-            case bool:      res[] = try decode.readBool()
-            case f32:       res[] = try decode.readF32()
-            case f64:       res[] = try decode.readF64()
+            case s8:        deref res = try decode.readS8()
+            case s16:       deref res = try decode.readS16()
+            case s32:       deref res = try decode.readS32()
+            case s64:       deref res = try decode.readS64()
+            case u8:        deref res = try decode.readU8()
+            case u16:       deref res = try decode.readU16()
+            case u32, rune: deref res = try decode.readU32()
+            case u64:       deref res = try decode.readU64()
+            case bool:      deref res = try decode.readBool()
+            case f32:       deref res = try decode.readF32()
+            case f64:       deref res = try decode.readF64()
             default:        try decode.read(res, #typeof(MT))
             }
         }
@@ -237,7 +237,7 @@ impl Serializer
 
     // Serializes `res` as the field `name`, identified by the CRC-32 of `name`.
     #[Swag.Mixin]
-    mtd(MT) serialize(name: string, res: *MT) fail
+    mtd serialize!{MT}(name: string, res: *MT) fail
     {
         try .serialize(name, Hash.Crc32.compute(name), res)
     }

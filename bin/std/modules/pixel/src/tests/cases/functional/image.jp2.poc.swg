@@ -23,6 +23,6 @@ const Encoded = "/0//UQAvAAAAAAARAAAAEwAAAAMAAAAFAAAAEwAAABQAAAAAAAAAAAADBwEBBwE
     Swag.require(input[FirstPocOrder] == 4)
     input[FirstPocOrder] = 5
     var outcome: Swag.Error
-    discard catch Image.decode("invalid-progression.j2k", input.toSlice()) as outcome
+    discard catch Image.decode("invalid-progression.j2k", input.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

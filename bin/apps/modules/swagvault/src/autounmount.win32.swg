@@ -43,7 +43,7 @@ impl AutoUnmountMonitor
             return
         }
 
-        if not SetWindowSubclass(hwnd, cast(SUBCLASSPROC, &autoUnmountSubclass), AutoUnmountSubclassId, cast(u64, window))
+        if not SetWindowSubclass(hwnd, cast(SUBCLASSPROC, ref autoUnmountSubclass), AutoUnmountSubclassId, cast(u64, window))
         {
             return
         }
@@ -60,7 +60,7 @@ impl AutoUnmountMonitor
         }
 
         discard WTSUnRegisterSessionNotification(.hwnd)
-        discard RemoveWindowSubclass(.hwnd, cast(SUBCLASSPROC, &autoUnmountSubclass), AutoUnmountSubclassId)
+        discard RemoveWindowSubclass(.hwnd, cast(SUBCLASSPROC, ref autoUnmountSubclass), AutoUnmountSubclassId)
         .hwnd = null
     }
 }
@@ -70,7 +70,7 @@ func autoUnmountIdleMilliseconds()->u64
 {
     var info: LASTINPUTINFO
     info.cbSize = #sizeof(LASTINPUTINFO)
-    if not GetLastInputInfo(&info)
+    if not GetLastInputInfo(ref info)
     {
         return 0
     }

@@ -60,7 +60,7 @@ private struct TextRunSeed
 impl TextIndex
 {
     // Indexes every upright and rotated text item of a page.
-    func build(page: const *Page, includeRuns = true)->TextIndex
+    func build(page: *const Page, includeRuns = true)->TextIndex
     {
         var result: #returntype
 
@@ -122,7 +122,7 @@ impl TextIndex
                     lineEnd += 1
                 }
 
-                result.emitLine(&seeds, scan, lineEnd, lineStart != 0, includeRuns)
+                result.emitLine(ref seeds, scan, lineEnd, lineStart != 0, includeRuns)
                 lineStart = 1
                 scan      = lineEnd
                 continue
@@ -137,8 +137,8 @@ impl TextIndex
                 lineEnd    += 1
             }
 
-            sortLineByX(&seeds, scan, lineEnd)
-            result.emitLine(&seeds, scan, lineEnd, lineStart != 0, includeRuns)
+            sortLineByX(ref seeds, scan, lineEnd)
+            result.emitLine(ref seeds, scan, lineEnd, lineStart != 0, includeRuns)
             lineStart = 1
             scan      = lineEnd
         }
@@ -146,7 +146,7 @@ impl TextIndex
         return result
     }
 
-    private func continuesColumn(previous, next: const *TextRunSeed)->bool
+    private func continuesColumn(previous, next: *const TextRunSeed)->bool
     {
         let em = Math.min(previous.em, next.em)
         return next.vertical and
@@ -165,7 +165,7 @@ impl TextIndex
         var previousRight = seeds[first].run.rect.right()
         for index in first until last
         {
-            let seed = &seeds[index]
+            let seed = ref seeds[index]
             if index != first and not seed.vertical
             {
                 let gap = seed.run.rect.x - previousRight
@@ -200,7 +200,7 @@ impl TextIndex
             var j = i
             while j > first and seeds[j].x < seeds[j - 1].x
             {
-                swap(&seeds[j], &seeds[j - 1])
+                swap(ref seeds[j], ref seeds[j - 1])
                 j -= 1
             }
 
@@ -209,7 +209,7 @@ impl TextIndex
     }
 
     // Builds the geometry of one text item.
-    private func seedRun(page: const *Page, item: const *Item, itemIndex: u32, includeRuns: bool)->TextRunSeed
+    private func seedRun(page: *const Page, item: *const Item, itemIndex: u32, includeRuns: bool)->TextRunSeed
     {
         var result: #returntype
         result.run.item = itemIndex
@@ -222,7 +222,7 @@ impl TextIndex
         // occupies local y in [0, fontSize].
         var codes: Array!{TextCode}
         let vertical = item.verticalOffsets.hasValues()
-        let local    = vertical ? item.verticalTextBounds() : Rectangle{0, 0, itemLocalWidth(page, item, axisAligned and includeRuns ? &codes : null), item.fontSize}
+        let local    = vertical ? item.verticalTextBounds() : Rectangle{0, 0, itemLocalWidth(page, item, axisAligned and includeRuns ? ref codes : null), item.fontSize}
 
         if axisAligned and not vertical
         {
@@ -279,7 +279,7 @@ impl TextIndex
     //
     // A run whose font resource is missing has no decoded codes; its geometry is estimated from
     // the standard face the decoder matched, one rune per code.
-    private func itemLocalWidth(page: const *Page, item: const *Item, codes: *Array!{TextCode}?)->f32
+    private func itemLocalWidth(page: *const Page, item: *const Item, codes: maybe *Array!{TextCode})->f32
     {
         var x = 0.0_f32
         if item.textCodes.count and
@@ -296,7 +296,7 @@ impl TextIndex
                 return x
             }
 
-            let font      = &page.fonts[item.fontIndex]
+            let font      = ref page.fonts[item.fontIndex]
             var byteStart = 0_u64
             for code, index in item.textCodes
             {
@@ -375,7 +375,7 @@ impl TextIndex
         return result
     }
 
-    private mtd const offsetInRun(run: const *TextRun, pageX: f32)->u64
+    private mtd const offsetInRun(run: *const TextRun, pageX: f32)->u64
     {
         if not run.axisAligned or not run.codes.count or run.scaleX <= 0
         {

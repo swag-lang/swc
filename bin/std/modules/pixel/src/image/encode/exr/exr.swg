@@ -24,7 +24,7 @@ func writeText(result: *ConcatBuffer, value: string)
     result.addNative(0_u8)
 }
 
-func writeAttribute(result: *ConcatBuffer, name, type: string, payload: const [..] u8)
+func writeAttribute(result: *ConcatBuffer, name, type: string, payload: [..] const u8)
 {
     writeText(result, name)
     writeText(result, type)
@@ -56,7 +56,7 @@ private func planeShuffle(sampleBytes, channels, channel, block: u64)->Simd.U8x1
 }
 
 #[Swag.Inline]
-private func(SAMPLE_BYTES: u64, CHANNELS: u64, CHANNEL: u64) unpackPlane(first, second, third: Simd.U8x16)->Simd.U8x16
+private func unpackPlane!{SAMPLE_BYTES: u64, CHANNELS: u64, CHANNEL: u64}(first, second, third: Simd.U8x16)->Simd.U8x16
 {
     const First  = planeShuffle(SAMPLE_BYTES, CHANNELS, CHANNEL, 0)
     const Second = planeShuffle(SAMPLE_BYTES, CHANNELS, CHANNEL, 1)
@@ -73,7 +73,7 @@ private func(SAMPLE_BYTES: u64, CHANNELS: u64, CHANNEL: u64) unpackPlane(first, 
 }
 
 #[Swag.Inline]
-private func(T, BLUE_FIRST: bool) unpackRgbaVectors(destination: [*] u8, planeBytes: u64, first, second, third, fourth: T)
+private func unpackRgbaVectors!{T, BLUE_FIRST: bool}(destination: [*] u8, planeBytes: u64, first, second, third, fourth: T)
 {
     let low0  = Simd.interleaveLow(first, second)
     let high0 = Simd.interleaveHigh(first, second)
@@ -105,7 +105,7 @@ private func(T, BLUE_FIRST: bool) unpackRgbaVectors(destination: [*] u8, planeBy
 }
 
 #[Swag.Inline]
-func(T) unpackRgba(destination: [*] u8, planeBytes: u64, source: const [*] u8)
+func unpackRgba!{T}(destination: [*] u8, planeBytes: u64, source: [*] const u8)
 {
     let first  = cast #bit(T, Simd.load(source))
     let second = cast #bit(T, Simd.load(source + 16))
@@ -115,7 +115,7 @@ func(T) unpackRgba(destination: [*] u8, planeBytes: u64, source: const [*] u8)
 }
 
 #[Swag.Inline]
-func(T, CHANNELS: u64) writeScanlinePlanes(destination: [*] u8, source: const [*] u8, width: u64)
+func writeScanlinePlanes!{T, CHANNELS: u64}(destination: [*] u8, source: [*] const u8, width: u64)
 {
     const SampleBytes = #sizeof(T)
     #static if CHANNELS == 1
@@ -165,7 +165,7 @@ func(T, CHANNELS: u64) writeScanlinePlanes(destination: [*] u8, source: const [*
             x += Block
         }
 
-        let packed = cast(const [*] T, source)
+        let packed = cast([*] const T, source)
         let planes = cast([*] T, destination)
         for tail in x until width
         {
@@ -200,7 +200,7 @@ private func makeByteToHalfTable()->[256] u16
 private const ByteToHalf = makeByteToHalfTable()
 
 #[Swag.Inline]
-private func(INPUT, GRAY: bool) integerToHalf(value: INPUT)->u16
+private func integerToHalf!{INPUT, GRAY: bool}(value: INPUT)->u16
 {
     #static if INPUT == u8
     {
@@ -235,8 +235,8 @@ private func encodeGray16Sample(value: u16)->u16
 {
     var source = value
     var target: u16
-    let color  = readPixelValue(cast(const [*] u8, &source), .Gray16)
-    writePixelValue(cast([*] u8, &target), .GrayF16, color)
+    let color  = readPixelValue(cast([*] const u8, ref source), .Gray16)
+    writePixelValue(cast([*] u8, ref target), .GrayF16, color)
     return target
 }
 
@@ -267,7 +267,7 @@ private func makeGrayMidpointTable()->[128] u32
 private const GrayMidpoints = makeGrayMidpointTable()
 
 #[Swag.Inline]
-private func(INPUT, GRAY: bool) unsignedSamplesToHalf(values: Simd.U32x4)->Simd.S32x4
+private func unsignedSamplesToHalf!{INPUT, GRAY: bool}(values: Simd.U32x4)->Simd.S32x4
 {
     // Adding the bits of 2^23 converts these unsigned words to exact floats.
     let integral = cast #bit(Simd.F32x4, values | Simd.splat(0x4B00_0000_u32)) - Simd.splat(8388608_f32)
@@ -291,7 +291,7 @@ private func(INPUT, GRAY: bool) unsignedSamplesToHalf(values: Simd.U32x4)->Simd.
             let nearTie  = (fraction - GrayMidpointStart) <= Simd.splat(GrayMidpointSpan)
             if Simd.anyTrue(nearTie)
             {
-                let table   = cast(const [*] s32, GrayMidpoints.buffer)
+                let table   = cast([*] const s32, GrayMidpoints.buffer)
                 let slots   = (values >> 5) & 127_u32
                 let samples = cast #bit(Simd.U32x4, Simd.gather(table, slots))
                 return cast #bit(Simd.S32x4, Simd.select(nearTie, samples, half))
@@ -303,7 +303,7 @@ private func(INPUT, GRAY: bool) unsignedSamplesToHalf(values: Simd.U32x4)->Simd.
 }
 
 #[Swag.Inline]
-private func(INPUT, GRAY: bool) packIntegerHalf(words: Simd.U16x8)->Simd.U16x8
+private func packIntegerHalf!{INPUT, GRAY: bool}(words: Simd.U16x8)->Simd.U16x8
 {
     let low  = unsignedSamplesToHalf!{INPUT, GRAY}(Simd.widenLow(words))
     let high = unsignedSamplesToHalf!{INPUT, GRAY}(Simd.widenHigh(words))
@@ -311,36 +311,36 @@ private func(INPUT, GRAY: bool) packIntegerHalf(words: Simd.U16x8)->Simd.U16x8
 }
 
 #[Swag.Inline]
-private func(INPUT) integerHalfVector(source: const [*] u8)->Simd.U16x8
+private func integerHalfVector!{INPUT}(source: [*] const u8)->Simd.U16x8
 {
     var words: Simd.U16x8
     #static if INPUT == u8
     {
         var packedBytes: u64
-        Memory.copy(&packedBytes, source, 8)
+        Memory.copy(ref packedBytes, source, 8)
         words = Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(packedBytes)))
     }
     else
     {
-        words = Simd.load(cast(const [*] u16, source))
+        words = Simd.load(cast([*] const u16, source))
     }
 
     return packIntegerHalf!{INPUT, false}(words)
 }
 
 #[Swag.Inline]
-private func(INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeIntegerBlock(destination: [*] u8, source: const [*] u8, planeBytes: u64)
+private func writeIntegerBlock!{INPUT, CHANNELS: u64, BLUE_FIRST: bool}(destination: [*] u8, source: [*] const u8, planeBytes: u64)
 {
     #static if INPUT == u16 and CHANNELS < 3
     {
-        let firstWords = Simd.load(cast(const [*] u16, source))
+        let firstWords = Simd.load(cast([*] const u16, source))
         #static if CHANNELS == 1
         {
             Simd.store(cast([*] u16, destination), packIntegerHalf!{u16, true}(firstWords))
         }
         else
         {
-            let secondWords = Simd.load(cast(const [*] u16, source + 16))
+            let secondWords = Simd.load(cast([*] const u16, source + 16))
             let gray        = Simd.deinterleaveEven(firstWords, secondWords)
             let alpha       = Simd.deinterleaveOdd(firstWords, secondWords)
             Simd.store(cast([*] u16, destination), packIntegerHalf!{u16, false}(alpha))
@@ -390,14 +390,14 @@ private func(INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeIntegerBlock(destinati
 }
 
 #[Swag.Inline]
-private func(INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeIntegerPlanes(destination: [*] u8, source: const [*] u8, width: u64)
+private func writeIntegerPlanes!{INPUT, CHANNELS: u64, BLUE_FIRST: bool}(destination: [*] u8, source: [*] const u8, width: u64)
 {
     const FirstColor = CHANNELS == 4 ? 1_u64 : 0_u64
     const Blue       = BLUE_FIRST ? 0_u64 : 2_u64
     const Red        = 2 - Blue
     let planes = cast([*] u16, destination)
     let colors = planes + FirstColor * width
-    let packed = cast(const [*] INPUT, source)
+    let packed = cast([*] const INPUT, source)
     var start: u64
     while width - start >= 8
     {
@@ -434,7 +434,7 @@ private func(INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeIntegerPlanes(destinat
     }
 }
 
-private func(T, INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeScanlineRange(destination: [*] u8, source: const *Image, fileOffset, first, end: u64)
+private func writeScanlineRange!{T, INPUT, CHANNELS: u64, BLUE_FIRST: bool}(destination: [*] u8, source: *const Image, fileOffset, first, end: u64)
 {
     let width      = cast(u64, source.width)
     let rows       = cast(u64, source.height)
@@ -466,7 +466,7 @@ private func(T, INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeScanlineRange(desti
     }
 }
 
-func(T) writeChannelLayout(destination: [*] u8, source: const *Image, fileOffset: u64)
+func writeChannelLayout!{T}(destination: [*] u8, source: *const Image, fileOffset: u64)
 {
     switch source.pixelFormat.channels()
     {
@@ -477,7 +477,7 @@ func(T) writeChannelLayout(destination: [*] u8, source: const *Image, fileOffset
     }
 }
 
-func(T, INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeScanlines(destination: [*] u8, source: const *Image, fileOffset: u64)
+func writeScanlines!{T, INPUT, CHANNELS: u64, BLUE_FIRST: bool}(destination: [*] u8, source: *const Image, fileOffset: u64)
 {
     const ParallelOutputBytes = 64_u64 * 1024 * 1024
     let rows     = cast(u64, source.height)
@@ -504,7 +504,7 @@ func(T, INPUT, CHANNELS: u64, BLUE_FIRST: bool) writeScanlines(destination: [*] 
     writeScanlineRange!{T, INPUT, CHANNELS, BLUE_FIRST}(destination, source, fileOffset, 0, rows)
 }
 
-private func writeIntegerScanlines(destination: [*] u8, source: const *Image, fileOffset: u64) fail
+private func writeIntegerScanlines(destination: [*] u8, source: *const Image, fileOffset: u64) fail
 {
     switch source.pixelFormat
     {
@@ -526,7 +526,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"EXR - OpenEXR", ".exr"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
     {
         if not image.isValid() or not image.pixelFormat.isPacked()
         {
@@ -573,11 +573,11 @@ internal impl IImageEncoder for Encoder
                            image.pixelFormat == .RGB16 or
                            image.pixelFormat == .RGBA16
         var converted: Image
-        var source:    const *Image = &image
+        var source:    *const Image = ref image
         if image.pixelFormat != target and not integerInput
         {
             converted = image.convertedTo(target)
-            source    = &converted
+            source    = ref converted
         }
 
         let pixelType   = fullFloat ? 2_u32 : 1_u32
@@ -586,7 +586,7 @@ internal impl IImageEncoder for Encoder
         const RgbaNames:      [4] string = ["A", "B", "G", "R"]
         const GrayNames:      [1] string = ["Y"]
         const GrayAlphaNames: [2] string = ["A", "Y"]
-        var names: const [..] string
+        var names: [..] const string
         if grayscale
         {
             names = source.pixelFormat.hasAlpha() ? GrayAlphaNames : GrayNames
@@ -615,7 +615,7 @@ internal impl IImageEncoder for Encoder
         var channels: ConcatBuffer
         for name in names
         {
-            channelEntry(&channels, name, pixelType)
+            channelEntry(ref channels, name, pixelType)
         }
 
         channels.addNative(0_u8)
@@ -624,10 +624,10 @@ internal impl IImageEncoder for Encoder
         writeAttribute(result, "compression", "compression", NoCompression)
 
         var box: ConcatBuffer
-        writeU32(&box, 0)
-        writeU32(&box, 0)
-        writeU32(&box, cast(u32, source.width) - 1)
-        writeU32(&box, cast(u32, source.height) - 1)
+        writeU32(ref box, 0)
+        writeU32(ref box, 0)
+        writeU32(ref box, cast(u32, source.width) - 1)
+        writeU32(ref box, cast(u32, source.height) - 1)
         writeAttribute(result, "dataWindow", "box2i", unwrap box.toSlice())
         writeAttribute(result, "displayWindow", "box2i", unwrap box.toSlice())
         const IncreasingY: [1] u8 = [0]

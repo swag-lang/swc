@@ -10,7 +10,7 @@ using Swag, Core.Errors
 #[Swag.NoDoc]
 struct FastReader
 {
-    input:           const [..]u8
+    input:           [..] const u8
     valueNodes:      u64
     fieldNodeCount:  u64
     allocationBytes: u64
@@ -20,7 +20,7 @@ impl FastReader
 {
     private mtd charge(bytes: u64) fail
     {
-        try Serialization.TagBin2.chargeDecodedAllocationBudget(&.allocationBytes, bytes)
+        try Serialization.TagBin2.chargeDecodedAllocationBudget(ref .allocationBytes, bytes)
     }
 
     private mtd chargeElements(count, elementSize: u64) fail
@@ -37,7 +37,7 @@ impl FastReader
     private mtd varint(pos: *u64, end: u64)->u64 fail
     {
         let buffer = .input.buffer
-        var index  = pos[]
+        var index  = deref pos
         if index >= end
         {
             fail SerializationError{"TagBin v2 varint is truncated"}
@@ -47,7 +47,7 @@ impl FastReader
         index += 1
         if first < 0x80
         {
-            pos[] = index
+            deref pos = index
             return first
         }
 
@@ -75,7 +75,7 @@ impl FastReader
                     fail SerializationError{"TagBin v2 contains a noncanonical varint"}
                 }
 
-                pos[] = index
+                deref pos = index
                 return value
             }
 
@@ -89,28 +89,28 @@ impl FastReader
     #[Inline]
     private mtd header(pos: *u64, end: u64, kind: *u8)->u64 fail
     {
-        if pos[] >= end
+        if deref pos >= end
         {
             fail SerializationError{"TagBin v2 value is truncated"}
         }
 
         let buffer = .input.buffer
-        kind[] = buffer[pos[]]
-        pos[] += 1
+        deref kind = buffer[deref pos]
+        deref pos += 1
 
         // Most value payloads are shorter than 128 bytes: a one-byte length needs no varint call.
         var length: u64
-        if pos[] < end and buffer[pos[]] < 0x80
+        if deref pos < end and buffer[deref pos] < 0x80
         {
-            length = buffer[pos[]]
-            pos[]  += 1
+            length = buffer[deref pos]
+            deref pos  += 1
         }
         else
         {
             length = try .varint(pos, end)
         }
 
-        if length > Serialization.TagBin2.MaxValueBytes or length > end - pos[]
+        if length > Serialization.TagBin2.MaxValueBytes or length > end - deref pos
         {
             fail SerializationError{"TagBin v2 value length is invalid"}
         }
@@ -121,7 +121,7 @@ impl FastReader
             fail SerializationError{"TagBin v2 node count exceeds the limit"}
         }
 
-        return pos[] + length
+        return deref pos + length
     }
 
     private mtd signed(pos: *u64, end: u64, kind: u8, exact: bool)->s64 fail
@@ -132,7 +132,7 @@ impl FastReader
         }
 
         let encoded = try .varint(pos, end)
-        if exact and pos[] != end
+        if exact and deref pos != end
         {
             fail SerializationError{"TagBin v2 integer payload has trailing bytes"}
         }
@@ -148,7 +148,7 @@ impl FastReader
         }
 
         let decoded = try .varint(pos, end)
-        if exact and pos[] != end
+        if exact and deref pos != end
         {
             fail SerializationError{"TagBin v2 integer payload has trailing bytes"}
         }
@@ -168,7 +168,7 @@ impl FastReader
                 fail SerializationError{"TagBin v2 signed value does not fit s8"}
             }
 
-            cast(*s8, destination)[] = cast(s8, value)
+            deref cast(*s8, destination) = cast(s8, value)
 
         case .S16, .PackedS16:
             let value = try .signed(pos, end, nodeKind, exact)
@@ -177,7 +177,7 @@ impl FastReader
                 fail SerializationError{"TagBin v2 signed value does not fit s16"}
             }
 
-            cast(*s16, destination)[] = cast(s16, value)
+            deref cast(*s16, destination) = cast(s16, value)
 
         case .S32, .PackedS32:
             let value = try .signed(pos, end, nodeKind, exact)
@@ -186,10 +186,10 @@ impl FastReader
                 fail SerializationError{"TagBin v2 signed value does not fit s32"}
             }
 
-            cast(*s32, destination)[] = cast(s32, value)
+            deref cast(*s32, destination) = cast(s32, value)
 
         case .S64, .PackedS64:
-            cast(*s64, destination)[] = try .signed(pos, end, nodeKind, exact)
+            deref cast(*s64, destination) = try .signed(pos, end, nodeKind, exact)
 
         case .U8, .PackedU8:
             let value = try .unsigned(pos, end, nodeKind, exact)
@@ -198,7 +198,7 @@ impl FastReader
                 fail SerializationError{"TagBin v2 unsigned value does not fit u8"}
             }
 
-            cast(*u8, destination)[] = cast(u8, value)
+            deref cast(*u8, destination) = cast(u8, value)
 
         case .U16, .PackedU16:
             let value = try .unsigned(pos, end, nodeKind, exact)
@@ -207,7 +207,7 @@ impl FastReader
                 fail SerializationError{"TagBin v2 unsigned value does not fit u16"}
             }
 
-            cast(*u16, destination)[] = cast(u16, value)
+            deref cast(*u16, destination) = cast(u16, value)
 
         case .U32, .PackedU32:
             let value = try .unsigned(pos, end, nodeKind, exact)
@@ -216,28 +216,28 @@ impl FastReader
                 fail SerializationError{"TagBin v2 unsigned value does not fit u32"}
             }
 
-            cast(*u32, destination)[] = cast(u32, value)
+            deref cast(*u32, destination) = cast(u32, value)
 
         case .U64, .PackedU64:
-            cast(*u64, destination)[] = try .unsigned(pos, end, nodeKind, exact)
+            deref cast(*u64, destination) = try .unsigned(pos, end, nodeKind, exact)
 
         case .F32, .PackedF32:
-            if nodeKind != 5 or end - pos[] != 4
+            if nodeKind != 5 or end - deref pos != 4
             {
                 fail SerializationError{"TagBin v2 binary32 payload must contain four bytes"}
             }
 
-            Memory.copy(destination, .input.buffer + pos[], 4)
-            pos[] += 4
+            Memory.copy(destination, .input.buffer + deref pos, 4)
+            deref pos += 4
 
         case .F64, .PackedF64:
-            if nodeKind != 6 or end - pos[] != 8
+            if nodeKind != 6 or end - deref pos != 8
             {
                 fail SerializationError{"TagBin v2 binary64 payload must contain eight bytes"}
             }
 
-            Memory.copy(destination, .input.buffer + pos[], 8)
-            pos[] += 8
+            Memory.copy(destination, .input.buffer + deref pos, 8)
+            deref pos += 8
 
         default:
             fail SerializationError{"TagBin v2 native type is unsupported"}
@@ -275,7 +275,7 @@ impl FastReader
 
     // Prepares an array field to receive `count` elements and returns its first element. A static
     // array is filled in place and must have exactly its schema count.
-    private mtd openArray(field: const *FastField, destination: [*]u8, count, size: u64)->[*]u8 fail
+    private mtd openArray(field: *const FastField, destination: [*]u8, count, size: u64)->[*]u8 fail
     {
         if field.fixedCount
         {
@@ -292,11 +292,11 @@ impl FastReader
         let array   = cast(*Array!{u8}, destination)
         Reflection.clearDynamicArray(array, element)
         Reflection.reserveDynamicArray(array, element, count)
-        return cast([*]u8?, array.buffer) orelse destination
+        return cast(maybe [*]u8, array.buffer) orelse destination
     }
 
     // Records how many elements a dynamic array field now holds.
-    private func closeArray(field: const *FastField, destination: [*]u8, count: u64)
+    private func closeArray(field: *const FastField, destination: [*]u8, count: u64)
     {
         if not field.fixedCount
         {
@@ -305,7 +305,7 @@ impl FastReader
     }
 
     // Returns the slot of element `index`: in place for a static array, appended for a dynamic one.
-    private func arraySlot(field: const *FastField, destination, first: [*]u8, index: u64, initialize: bool)->[*]u8
+    private func arraySlot(field: *const FastField, destination, first: [*]u8, index: u64, initialize: bool)->[*]u8
     {
         let element = unwrap field.element
         if field.fixedCount
@@ -317,7 +317,7 @@ impl FastReader
     }
 
     // Checks decoded array elements that carry a closed enum or rune constraint.
-    private func checkElements(field: const *FastField, values: [*]u8, count: u64) fail
+    private func checkElements(field: *const FastField, values: [*]u8, count: u64) fail
     {
         if field.enumType
         {
@@ -345,18 +345,18 @@ impl FastReader
     }
 
     // Reads a numeric array: a packed kind-14 node, or the legacy kind-9 form.
-    private mtd readNumericArray(field: const *FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8) fail
+    private mtd readNumericArray(field: *const FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8) fail
     {
         let size    = .elementSize(field.kind)
         if nodeKind == 14
         {
-            if pos[] >= end
+            if deref pos >= end
             {
                 fail SerializationError{"TagBin v2 value is truncated"}
             }
 
-            let subtype = .input.buffer[pos[]]
-            pos[] += 1
+            let subtype = .input.buffer[deref pos]
+            deref pos += 1
             let count = try .varint(pos, end)
             if not count or count > Serialization.TagBin2.MaxItems
             {
@@ -383,7 +383,7 @@ impl FastReader
                 fail SerializationError{"TagBin v2 node count exceeds the limit"}
             }
 
-            let remaining = end - pos[]
+            let remaining = end - deref pos
             if expected == Serialization.TagBin2.PackedFloat32 or expected == Serialization.TagBin2.PackedFloat64
             {
                 if count > remaining / size or count * size != remaining
@@ -395,8 +395,8 @@ impl FastReader
             var values = try .openArray(field, destination, count, size)
             if expected == Serialization.TagBin2.PackedFloat32 or expected == Serialization.TagBin2.PackedFloat64
             {
-                Memory.copy(values, .input.buffer + pos[], remaining)
-                pos[] += remaining
+                Memory.copy(values, .input.buffer + deref pos, remaining)
+                deref pos += remaining
             }
             else if field.kind == .PackedS32
             {
@@ -404,7 +404,7 @@ impl FastReader
                 // values dominate: while five bytes remain they skip the per-byte bound checks.
                 let buffer    = .input.buffer
                 let fastLimit = end >= 5 ? end - 4 : 0
-                var cursor    = pos[]
+                var cursor    = deref pos
                 var out       = cast([*]s32, values)
                 var index     = 0_u64
                 while index < count
@@ -479,7 +479,7 @@ impl FastReader
                     index      += 1
                 }
 
-                pos[] = cursor
+                deref pos = cursor
             }
             else
             {
@@ -492,7 +492,7 @@ impl FastReader
                 }
             }
 
-            if pos[] != end
+            if deref pos != end
             {
                 fail SerializationError{"TagBin v2 packed array payload contains trailing bytes"}
             }
@@ -520,9 +520,9 @@ impl FastReader
         for index in count
         {
             var itemKind: u8
-            let itemEnd = try .header(pos, end, &itemKind)
+            let itemEnd = try .header(pos, end, ref itemKind)
             try .storeScalar(scalar, out, pos, itemEnd, itemKind, true)
-            if pos[] != itemEnd
+            if deref pos != itemEnd
             {
                 fail SerializationError{"TagBin v2 array element contains trailing bytes"}
             }
@@ -535,7 +535,7 @@ impl FastReader
     }
 
     // Reads an array of booleans or of strings: a packed kind-14 node, or the legacy kind-9 form.
-    private mtd readBoolOrTextArray(field: const *FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8) fail
+    private mtd readBoolOrTextArray(field: *const FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8) fail
     {
         let element  = unwrap field.element
         let isText   = field.kind == .PackedText
@@ -547,13 +547,13 @@ impl FastReader
         var count: u64
         if nodeKind == 14
         {
-            if pos[] >= end
+            if deref pos >= end
             {
                 fail SerializationError{"TagBin v2 value is truncated"}
             }
 
-            let subtype = .input.buffer[pos[]]
-            pos[] += 1
+            let subtype = .input.buffer[deref pos]
+            deref pos += 1
             count = try .varint(pos, end)
             if not count or count > Serialization.TagBin2.MaxItems
             {
@@ -575,7 +575,7 @@ impl FastReader
             if not isText
             {
                 let byteCount = (count + 7) / 8
-                if end - pos[] != byteCount
+                if end - deref pos != byteCount
                 {
                     fail SerializationError{"TagBin v2 packed boolean array length is invalid"}
                 }
@@ -603,7 +603,7 @@ impl FastReader
         let first = try .openArray(field, destination, count, element.sizeof)
         if nodeKind == 14 and not isText
         {
-            let bits = .input.buffer + pos[]
+            let bits = .input.buffer + deref pos
             let out  = first
             for index in count
             {
@@ -611,7 +611,7 @@ impl FastReader
             }
 
             .closeArray(field, destination, count)
-            pos[]       = end
+            deref pos       = end
             .valueNodes += count
             return
         }
@@ -622,18 +622,18 @@ impl FastReader
             if nodeKind == 14
             {
                 let length = try .varint(pos, end)
-                if length > Serialization.TagBin2.MaxStringBytes or length > end - pos[]
+                if length > Serialization.TagBin2.MaxStringBytes or length > end - deref pos
                 {
                     fail SerializationError{"TagBin v2 packed text length is invalid"}
                 }
 
                 let slot = .arraySlot(field, destination, first, index, initialize)
-                try .readText(cast(*String, slot), pos, pos[] + length, 7)
+                try .readText(cast(*String, slot), pos, deref pos + length, 7)
                 continue
             }
 
             var itemKind: u8
-            let itemEnd = try .header(pos, end, &itemKind)
+            let itemEnd = try .header(pos, end, ref itemKind)
             let slot    = .arraySlot(field, destination, first, index, initialize)
             if isText
             {
@@ -641,12 +641,12 @@ impl FastReader
             }
             else
             {
-                if (itemKind != 1 and itemKind != 2) or pos[] != itemEnd
+                if (itemKind != 1 and itemKind != 2) or deref pos != itemEnd
                 {
                     fail SerializationError{"TagBin v2 boolean payload is invalid"}
                 }
 
-                cast(*bool, slot)[] = itemKind == 2
+                deref cast(*bool, slot) = itemKind == 2
             }
         }
 
@@ -656,11 +656,11 @@ impl FastReader
         }
     }
 
-    private mtd readBytes(field: const *FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8) fail
+    private mtd readBytes(field: *const FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8) fail
     {
         if nodeKind == 8
         {
-            let count = end - pos[]
+            let count = end - deref pos
             if count > Serialization.TagBin2.MaxValueBytes
             {
                 fail SerializationError{"TagBin v2 byte value exceeds the value limit"}
@@ -669,11 +669,11 @@ impl FastReader
             let out = try .openArray(field, destination, count, 1)
             if count
             {
-                Memory.copy(out, .input.buffer + pos[], count)
+                Memory.copy(out, .input.buffer + deref pos, count)
             }
 
             .closeArray(field, destination, count)
-            pos[] = end
+            deref pos = end
             return
         }
 
@@ -692,9 +692,9 @@ impl FastReader
         for index in count
         {
             var itemKind: u8
-            let itemEnd = try .header(pos, end, &itemKind)
+            let itemEnd = try .header(pos, end, ref itemKind)
             try .storeScalar(.U8, out, pos, itemEnd, itemKind, true)
-            if pos[] != itemEnd
+            if deref pos != itemEnd
             {
                 fail SerializationError{"TagBin v2 array element contains trailing bytes"}
             }
@@ -708,13 +708,13 @@ impl FastReader
     {
         if nodeKind == 0
         {
-            if pos[] != end
+            if deref pos != end
             {
                 fail SerializationError{"TagBin v2 null payload must be empty"}
             }
 
             Swag.drop(destination, 1)
-            destination[] = #nodrop String{}
+            deref destination = #nodrop String{}
             return
         }
 
@@ -723,13 +723,13 @@ impl FastReader
             fail SerializationError{"TagBin v2 text has the wrong kind"}
         }
 
-        let count = end - pos[]
+        let count = end - deref pos
         if count > Serialization.TagBin2.MaxStringBytes
         {
             fail SerializationError{"TagBin v2 text exceeds the string limit"}
         }
 
-        let bytes = Swag.makeSlice(.input.buffer + pos[], count)
+        let bytes = Swag.makeSlice(.input.buffer + deref pos, count)
         if not fastIsValidText(bytes)
         {
             fail SerializationError{"TagBin v2 text is invalid UTF-8"}
@@ -738,8 +738,8 @@ impl FastReader
         try .charge(count)
         var decoded = String.from(cast(string, bytes))
         Swag.drop(destination, 1)
-        destination[] = #nodrop #move decoded
-        pos[]         = end
+        deref destination = #nodrop #move decoded
+        deref pos         = end
     }
 
     // Removes the string owners a borrowed field kept in the sidecar, up to index `limit`.
@@ -761,19 +761,19 @@ impl FastReader
         }
     }
 
-    // Reads a borrowed `string` or `string?` field. Its text is owned by a sidecar entry, and the
+    // Reads a borrowed `string` or `maybe string` field. Its text is owned by a sidecar entry, and the
     // owners an earlier decode left for the same field are released once the view is replaced.
-    private mtd readBorrowedText(field: const *FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8,
-                                 sidecar: *Array!{Serialization.UnknownField}?) fail
+    private mtd readBorrowedText(field: *const FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8,
+                                 sidecar: maybe *Array!{Serialization.UnknownField}) fail
     {
         if nodeKind == 0
         {
-            if not field.nullable or pos[] != end
+            if not field.nullable or deref pos != end
             {
                 fail SerializationError{"TagBin v2 null is not valid for this borrowed string field"}
             }
 
-            cast(*(string?), destination)[] = null
+            deref cast(*maybe string, destination) = null
             if sidecar
             {
                 .dropOwners(sidecar, field.id, sidecar.count)
@@ -787,13 +787,13 @@ impl FastReader
             fail SerializationError{"TagBin v2 borrowed string has a non-text value"}
         }
 
-        let count = end - pos[]
+        let count = end - deref pos
         if count > Serialization.TagBin2.MaxStringBytes
         {
             fail SerializationError{"TagBin v2 text exceeds the string limit"}
         }
 
-        let bytes = Swag.makeSlice(.input.buffer + pos[], count)
+        let bytes = Swag.makeSlice(.input.buffer + deref pos, count)
         if not fastIsValidText(bytes)
         {
             fail SerializationError{"TagBin v2 text is invalid UTF-8"}
@@ -812,31 +812,31 @@ impl FastReader
         try .charge(#typeof(Serialization.UnknownField).sizeof)
         sidecar.add(Serialization.UnknownField{id: field.id, value: Serialization.Value.nullValue(),
                                                ownsStringView: true, stringOwner: #move owner})
-        cast(*string, destination)[] = sidecar.backPtr().stringOwner.toString()
+        deref cast(*string, destination) = sidecar.backPtr().stringOwner.toString()
         .dropOwners(sidecar, field.id, sidecar.count - 1)
-        pos[] = end
+        deref pos = end
     }
 
     // Reads one field value whose bytes are exactly `[pos, fieldEnd)`.
-    private mtd readField(field: const *FastField, destination: [*]u8, pos: *u64, fieldEnd: u64, depth: u64,
-                          sidecar: *Array!{Serialization.UnknownField}?) fail
+    private mtd readField(field: *const FastField, destination: [*]u8, pos: *u64, fieldEnd: u64, depth: u64,
+                          sidecar: maybe *Array!{Serialization.UnknownField}) fail
     {
-        let nodeStart = pos[]
+        let nodeStart = deref pos
         var nodeKind: u8
-        let end = try .header(pos, fieldEnd, &nodeKind)
+        let end = try .header(pos, fieldEnd, ref nodeKind)
         switch field.kind
         {
         case .ValueNode:
-            pos[] = nodeStart
+            deref pos = nodeStart
             try .readValueNode(field, destination, pos, fieldEnd, depth)
 
         case .Bool:
-            if (nodeKind != 1 and nodeKind != 2) or pos[] != end
+            if (nodeKind != 1 and nodeKind != 2) or deref pos != end
             {
                 fail SerializationError{"TagBin v2 boolean payload is invalid"}
             }
 
-            cast(*bool, destination)[] = nodeKind == 2
+            deref cast(*bool, destination) = nodeKind == 2
 
         case .S8, .S16, .S32, .S64, .U8, .U16, .U32, .U64, .F32, .F64:
             try .storeScalar(field.kind, destination, pos, end, nodeKind, true)
@@ -845,7 +845,7 @@ impl FastReader
                 fail SerializationError{"serialized value is not a member of the requested enum"}
             }
 
-            if field.isRune and not Utf8.isValidRune(cast(rune, cast(*u32, destination)[]))
+            if field.isRune and not Utf8.isValidRune(cast(rune, deref cast(*u32, destination)))
             {
                 fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
             }
@@ -890,7 +890,7 @@ impl FastReader
             for index in count
             {
                 var itemKind: u8
-                let itemEnd = try .header(pos, end, &itemKind)
+                let itemEnd = try .header(pos, end, ref itemKind)
                 var slot: [*]u8
                 if cleared
                 {
@@ -908,27 +908,27 @@ impl FastReader
             }
         }
 
-        if pos[] != end or end != fieldEnd
+        if deref pos != end or end != fieldEnd
         {
             fail SerializationError{"TagBin v2 field contains trailing value bytes"}
         }
     }
 
     // Reads a nested record node: type ID, version, then the record body.
-    private mtd readRecordNode(record: const *FastRecord, destination: [*]u8, pos: *u64, end: u64,
+    private mtd readRecordNode(record: *const FastRecord, destination: [*]u8, pos: *u64, end: u64,
                                nodeKind: u8, depth: u64) fail
     {
-        if nodeKind != 11 or end - pos[] < 16
+        if nodeKind != 11 or end - deref pos < 16
         {
             fail SerializationError{"TagBin v2 struct value is not a record"}
         }
 
-        if not Slice.equals(Swag.makeSlice(.input.buffer + pos[], 16), record.typeId.bytes)
+        if not Slice.equals(Swag.makeSlice(.input.buffer + deref pos, 16), record.typeId.bytes)
         {
             fail SerializationError{"TagBin v2 record type ID does not match the requested schema"}
         }
 
-        pos[] += 16
+        deref pos += 16
         let version = try .varint(pos, end)
         if version > Swag.U32.Max
         {
@@ -940,12 +940,12 @@ impl FastReader
 
     // Validates an unknown field and keeps it in the sidecar when the record has one. It lives out
     // of the field loop so that the loop does not carry the decoded value's storage.
-    private mtd readUnknown(id: u32, start, length, depth: u64, sidecar: *Array!{Serialization.UnknownField}?) fail
+    private mtd readUnknown(id: u32, start, length, depth: u64, sidecar: maybe *Array!{Serialization.UnknownField}) fail
     {
         // Unknown fields are skipped, but they must still be well-formed values.
         let raw   = Swag.makeSlice(.input.buffer + start, length)
-        var value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes,
-                                                                               &.allocationBytes, depth)
+        var value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, ref .valueNodes,
+                                                                               ref .allocationBytes, depth)
         if sidecar
         {
             try .charge(#typeof(Serialization.UnknownField).sizeof)
@@ -954,20 +954,20 @@ impl FastReader
     }
 
     // Reads a tuple field through the generic `Value` reader and its typed conversion.
-    private mtd readValueNode(field: const *FastField, destination: [*]u8, pos: *u64, fieldEnd, depth: u64) fail
+    private mtd readValueNode(field: *const FastField, destination: [*]u8, pos: *u64, fieldEnd, depth: u64) fail
     {
-        let raw   = Swag.makeSlice(.input.buffer + pos[], fieldEnd - pos[])
-        let value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes,
-                                                                               &.allocationBytes, depth + 1)
-        pos[] = fieldEnd
-        try Serialization.TagBin2.decodeTypedValue(destination, field.element, &value, depth + 1)
+        let raw   = Swag.makeSlice(.input.buffer + deref pos, fieldEnd - deref pos)
+        let value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, ref .valueNodes,
+                                                                               ref .allocationBytes, depth + 1)
+        deref pos = fieldEnd
+        try Serialization.TagBin2.decodeTypedValue(destination, field.element, ref value, depth + 1)
     }
 
     // Reads the field count and field entries of a record body ending at `end`.
-    private mtd readBody(record: const *FastRecord, destination: [*]u8, pos: *u64, end: u64, depth: u64) fail
+    private mtd readBody(record: *const FastRecord, destination: [*]u8, pos: *u64, end: u64, depth: u64) fail
     {
         // Entries kept from an earlier decode are replaced; owned string views stay alive.
-        var sidecar: *Array!{Serialization.UnknownField}?
+        var sidecar: maybe *Array!{Serialization.UnknownField}
         if record.hasSidecar
         {
             let list = cast(*Array!{Serialization.UnknownField}, destination + record.sidecarOffset)
@@ -988,7 +988,7 @@ impl FastReader
         let count = try .varint(pos, end)
 
         // A field needs a one-byte ID, a one-byte frame length, and a two-byte value.
-        if count > Serialization.TagBin2.MaxItems or count > (end - pos[]) / 4
+        if count > Serialization.TagBin2.MaxItems or count > (end - deref pos) / 4
         {
             fail SerializationError{"TagBin v2 record count or framing is invalid"}
         }
@@ -1008,12 +1008,12 @@ impl FastReader
         {
             // A field ID and a frame length below 128 are one byte each: read both without a call.
             var id, length: u64
-            let at = pos[]
+            let at = deref pos
             if end - at >= 2 and buffer[at] < 0x80 and buffer[at + 1] < 0x80
             {
                 id     = buffer[at]
                 length = buffer[at + 1]
-                pos[]  = at + 2
+                deref pos  = at + 2
             }
             else
             {
@@ -1025,13 +1025,13 @@ impl FastReader
                id > Swag.U32.Max or
                id <= previous or
                length > Serialization.TagBin2.MaxValueBytes or
-               length > end - pos[]
+               length > end - deref pos
             {
                 fail SerializationError{"TagBin v2 record field framing is invalid"}
             }
 
             previous = id
-            let fieldEnd = pos[] + length
+            let fieldEnd = deref pos + length
             while cursor < record.fields.count and fields[cursor].id < id
             {
                 cursor += 1
@@ -1045,20 +1045,20 @@ impl FastReader
             }
             else
             {
-                try .readUnknown(cast(u32, id), pos[], length, depth, sidecar)
+                try .readUnknown(cast(u32, id), deref pos, length, depth, sidecar)
             }
 
-            pos[] = fieldEnd
+            deref pos = fieldEnd
         }
 
-        if pos[] != end
+        if deref pos != end
         {
             fail SerializationError{"TagBin v2 record payload contains trailing bytes"}
         }
     }
 
     // Decodes a complete document into `destination`, a record of the type `root` describes.
-    mtd decode(root: const *FastRecord, destination: [*]u8) fail
+    mtd decode(root: *const FastRecord, destination: [*]u8) fail
     {
         let input = .input
         if input.count < Serialization.TagBin2.HeaderSize or
@@ -1083,7 +1083,7 @@ impl FastReader
         }
 
         var typeId: Guid128
-        Memory.copy(&typeId.bytes, input.buffer + 16, 16)
+        Memory.copy(ref typeId.bytes, input.buffer + 16, 16)
         if typeId.isNull()
         {
             fail SerializationError{"TagBin v2 root type ID cannot be null"}
@@ -1109,6 +1109,6 @@ impl FastReader
         }
 
         var pos = Serialization.TagBin2.HeaderSize
-        try .readBody(root, destination, &pos, input.count, 0)
+        try .readBody(root, destination, ref pos, input.count, 0)
     }
 }

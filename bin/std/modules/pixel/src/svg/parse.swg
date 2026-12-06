@@ -63,7 +63,7 @@ private enum DeferredKind: u8
 
 private struct DeferredContours
 {
-    paths: *LinePathList?
+    paths: maybe *LinePathList
 }
 
 private impl DeferredContours
@@ -81,7 +81,7 @@ private impl DeferredContours
         if let original = .paths
         {
             let copy = Memory.new!{LinePathList}()
-            copy[] = original[]
+            deref copy = deref original
             .paths = copy
         }
     }
@@ -362,7 +362,7 @@ private struct PaintIndex
 
 private struct SvgTextMeasure
 {
-    font:    *Font?
+    font:    maybe *Font
     metrics: StringMetrics
     letterSpacing, wordSpacing: u32
 }
@@ -522,7 +522,7 @@ private struct ElementScope
     state:        GroupState
     firstShape, firstItem: u64
     pathLength:   f32
-    definitionId: string?
+    definitionId: maybe string
     isSvg:        bool
 }
 
@@ -579,7 +579,7 @@ private struct Parser
     lastEmbeddedIndex: u64
     externalImages:    HashTable!{string, CachedExternalRaster}     // Encoded bytes and raster indices for small files.
     options:           ParseOptions
-    typeFaces:         [FontFamilyKind.count] (*TypeFace?)
+    typeFaces:         [FontFamilyKind.count] maybe *TypeFace
     svgDepth:          u32
     inDefs:            bool     // Whether parsing currently sits inside a `defs` element.
     dimensionsOnly:    bool
@@ -688,7 +688,7 @@ private impl AttributeMap
     }
 
     #[Swag.Inline]
-    mtd const tryFind(kind: AttributeKind)->const *AttributeValue?
+    mtd const tryFind(kind: AttributeKind)->maybe *const AttributeValue
     {
         let index = cast(u64, kind)
         if not (.present & (1_u64 << index))
@@ -696,7 +696,7 @@ private impl AttributeMap
             return null
         }
 
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
@@ -852,7 +852,7 @@ private func fitViewBox(viewport: Rectangle, sourceWidth, sourceHeight: f64, asp
     return {rect: rect, scaleX: cast(f32, scale), scaleY: cast(f32, scale)}
 }
 
-private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: string)->{rect, paintRect: Rectangle}
+private func rasterPlacement(viewport: Rectangle, raster: *const Image, aspect: string)->{rect, paintRect: Rectangle}
 {
     let rasterWidth  = cast(f64, raster.width)
     let rasterHeight = cast(f64, raster.height)
@@ -1018,7 +1018,7 @@ private func skipNumberSeparators(text: string, start: u64)->u64
 private func readNumber(s: string, pos: *u64)->f32
 {
     let len   = s.count
-    var i     = pos[]
+    var i     = deref pos
     let start = i
     if i >= len
     {
@@ -1041,7 +1041,7 @@ private func readNumber(s: string, pos: *u64)->f32
         let suffix         = s[end]
         if not Latin1.isDigit(suffix) and suffix != '.' and (suffix | ' ') != 'e'
         {
-            pos[] = end
+            deref pos = end
             let first = cast(s32, s[i] - '0')
             let value = cast(f32, hasSecondDigit ? first * 10 + cast(s32, second - '0') : first)
             return negative ? -value : value
@@ -1113,7 +1113,7 @@ private func readNumber(s: string, pos: *u64)->f32
         }
     }
 
-    pos[] = i
+    deref pos = i
 
     // The integer mantissa and decimal divisor of a short coordinate are exact in f64.
     if exact and i == mantissaEnd and (integerDigits or divisor > 1)
@@ -1132,7 +1132,7 @@ private func readNumber(s: string, pos: *u64)->f32
 
 private func scanNumber(s: string, pos: *u64)->f32
 {
-    pos[] = skipNumberSeparators(s, pos[])
+    deref pos = skipNumberSeparators(s, deref pos)
     return readNumber(s, pos)
 }
 
@@ -1150,7 +1150,7 @@ private func parseLength(value: string, defaultValue: SvgLength = {})->SvgLength
     }
 
     var result: #returntype
-    result.value = readNumber(value, &pos)
+    result.value = readNumber(value, ref pos)
     while pos < value.count and value[pos] == ' '
     {
         pos += 1
@@ -1175,7 +1175,7 @@ private func parseImageLength(value: string)->f32
     }
 
     var pos    = 0_u64
-    let number = readNumber(text, &pos)
+    let number = readNumber(text, ref pos)
     if number <= 0
     {
         return 0
@@ -1287,7 +1287,7 @@ private func spacingLength(value: string)->FontSpacing
     }
 
     var pos    = 0_u64
-    let amount = readNumber(text, &pos)
+    let amount = readNumber(text, ref pos)
     while pos < text.count and text[pos] == ' '
     {
         pos += 1
@@ -1316,7 +1316,7 @@ private func spacingLength(value: string)->FontSpacing
 // Zero leaves the following bytes untouched so malformed references stay literal.
 private func scanTextReference(text: string, pos: *u64)->rune
 {
-    let rest = text[pos[] to]
+    let rest = text[deref pos to]
     if not rest.count or rest[0] != '#'
     {
         const Names = ["lt;", "gt;", "amp;", "quot;", "apos;"]
@@ -1325,7 +1325,7 @@ private func scanTextReference(text: string, pos: *u64)->rune
         {
             if Utf8.startsWith(rest, Names[index])
             {
-                pos[] += Names[index].count
+                deref pos += Names[index].count
                 return cast(rune, Chars[index])
             }
         }
@@ -1377,7 +1377,7 @@ private func scanTextReference(text: string, pos: *u64)->rune
         return 0
     }
 
-    pos[] += offset + 1
+    deref pos += offset + 1
     return cast(rune, value)
 }
 
@@ -1388,20 +1388,20 @@ private func appendNormalizedText(value: string, result: *String, pendingSpace: 
     {
         let byte = value[pos]
         pos += 1
-        let reference = byte == '&' and decodeReferences ? scanTextReference(value, &pos) : cast(rune, 0)
+        let reference = byte == '&' and decodeReferences ? scanTextReference(value, ref pos) : cast(rune, 0)
         let c         = reference ? reference : cast(rune, byte)
         if c == ' ' or c == '\t' or c == '\r' or c == '\n'
         {
-            pendingSpace[] = not result.isEmpty()
+            deref pendingSpace = not result.isEmpty()
             continue
         }
 
-        if pendingSpace[]
+        if deref pendingSpace
         {
-            result[] += ' '
+            deref result += ' '
         }
 
-        pendingSpace[] = false
+        deref pendingSpace = false
         if reference > 0x7F
         {
             result.append(reference)
@@ -1438,10 +1438,10 @@ private func hexNibble(c: u8)->u8
 private func scanCssComponent(value: string, pos: *u64, scale: f32)->f32
 {
     var result = scanNumber(value, pos)
-    if pos[] < value.count and value[pos[]] == '%'
+    if deref pos < value.count and value[deref pos] == '%'
     {
         result *= 0.01 * scale
-        pos[]  += 1
+        deref pos  += 1
     }
 
     return Math.clamp(result, 0, scale)
@@ -1525,10 +1525,10 @@ private func readColor(text: string)->{ color: Color, enabled: bool }
     if isRgb or isRgba
     {
         var pos = isRgba ? 5_u64 : 4_u64
-        let r   = scanCssComponent(text, &pos, 255)
-        let g   = scanCssComponent(text, &pos, 255)
-        let b   = scanCssComponent(text, &pos, 255)
-        let a   = isRgba ? scanCssComponent(text, &pos, 1) : 1.0
+        let r   = scanCssComponent(text, ref pos, 255)
+        let g   = scanCssComponent(text, ref pos, 255)
+        let b   = scanCssComponent(text, ref pos, 255)
+        let a   = isRgba ? scanCssComponent(text, ref pos, 1) : 1.0
         result.color = Color.fromArgb(cast(u8, Math.round(a * 255)),
                                       cast(u8, Math.round(r)),
                                       cast(u8, Math.round(g)),
@@ -1541,11 +1541,11 @@ private func readColor(text: string)->{ color: Color, enabled: bool }
     if isHsl or isHsla
     {
         var pos = isHsla ? 5_u64 : 4_u64
-        var hue = scanNumber(text, &pos)
+        var hue = scanNumber(text, ref pos)
         hue -= Math.floor(hue / 360) * 360
-        let saturation = scanCssComponent(text, &pos, 1)
-        let lightness  = scanCssComponent(text, &pos, 1)
-        let alpha      = isHsla ? scanCssComponent(text, &pos, 1) : 1.0
+        let saturation = scanCssComponent(text, ref pos, 1)
+        let lightness  = scanCssComponent(text, ref pos, 1)
+        let alpha      = isHsla ? scanCssComponent(text, ref pos, 1) : 1.0
         result.color   = Color.fromHsl(hue / 360, saturation, lightness)
         result.color.a = cast(u8, Math.round(alpha * 255))
         return result
@@ -1557,7 +1557,7 @@ private func readColor(text: string)->{ color: Color, enabled: bool }
     while first < end
     {
         let middle = first + (end - first) / 2
-        let entry  = &entries[middle]
+        let entry  = ref entries[middle]
         let order  = Latin1.compare(unwrap entry.name, text, ignoreCase: true)
         if order < 0
         {
@@ -1569,7 +1569,7 @@ private func readColor(text: string)->{ color: Color, enabled: bool }
         }
         else
         {
-            result.color = Color.fromArgb(cast(const *Argb, unwrap entry.value)[])
+            result.color = Color.fromArgb(deref cast(*const Argb, unwrap entry.value))
             break
         }
     }
@@ -1596,7 +1596,7 @@ private func parseDashPattern(value: string)->Array!{SvgLength}
             break
         }
 
-        var length = SvgLength{value: readNumber(text, &pos)}
+        var length = SvgLength{value: readNumber(text, ref pos)}
         if pos < text.count and text[pos] == '%'
         {
             length.value     *= 0.01
@@ -1737,7 +1737,7 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     case "font-weight":
         let weight = Latin1.trim(value)
         var pos    = 0_u64
-        let number = scanNumber(weight, &pos)
+        let number = scanNumber(weight, ref pos)
         state.forceBold = not Latin1.compare(weight, "bold", ignoreCase: true) or number >= 600
 
     case "font-style":
@@ -1754,7 +1754,7 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
 
     case "stroke-width":
         var pos = 0_u64
-        state.strokeWidth = scanNumber(value, &pos)
+        state.strokeWidth = scanNumber(value, ref pos)
 
     case "stroke-dasharray":
         state.strokePattern = value
@@ -1764,7 +1764,7 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
 
     case "stroke-miterlimit":
         var pos = 0_u64
-        state.strokeMiter = Math.max(scanNumber(value, &pos), 1)
+        state.strokeMiter = Math.max(scanNumber(value, ref pos), 1)
 
     case "fill-rule":
         state.evenOdd = value == "evenodd"
@@ -1842,7 +1842,7 @@ private func composeTransformList(value: string, parent: Math.Transform2)->Math.
             }
 
             pos   = look
-            arguments[count] = readNumber(value, &pos)
+            arguments[count] = readNumber(value, ref pos)
             count += 1
         }
 
@@ -1899,16 +1899,16 @@ private func composeTransformList(value: string, parent: Math.Transform2)->Math.
 // Reads the next name/value pair and leaves the cursor on the following declaration.
 private func nextStyleDeclaration(text: string, cursor: *u64)->StyleDeclaration
 {
-    while cursor[] < text.count
+    while deref cursor < text.count
     {
-        let start = cursor[]
+        let start = deref cursor
         var end   = start
         while end < text.count and text[end] != ';'
         {
             end += 1
         }
 
-        cursor[] = end < text.count ? end + 1 : end
+        deref cursor = end < text.count ? end + 1 : end
 
         var colon = start
         while colon < end and text[colon] != ':'
@@ -1938,7 +1938,7 @@ private func applyAttribute(state: *GroupState, name, value: string)
         var cursor = 0_u64
         while cursor < value.count
         {
-            let declaration = nextStyleDeclaration(value, &cursor)
+            let declaration = nextStyleDeclaration(value, ref cursor)
             if declaration.name.count
             {
                 applyStyleProperty(state, declaration.name, declaration.value)
@@ -1956,7 +1956,7 @@ private func styleValue(style, property: string)->string
     var cursor = 0_u64
     while cursor < style.count
     {
-        let declaration = nextStyleDeclaration(style, &cursor)
+        let declaration = nextStyleDeclaration(style, ref cursor)
         if not Latin1.compare(declaration.name, property, ignoreCase: true)
         {
             return declaration.value
@@ -1981,7 +1981,7 @@ private func prependTranslation(transform: Math.Transform2, x, y: f32)->Math.Tra
 #[Swag.Inline]
 private func mapPoint(state: *GroupState, x, y: f32)->Vector2
 {
-    let transform = &state.transform
+    let transform = ref state.transform
     return {x * transform.m11 + y * transform.m21 + transform.tx,
             x * transform.m12 + y * transform.m22 + transform.ty}
 }
@@ -2259,7 +2259,7 @@ private struct MarkerVertex
 }
 
 // Records the vertex a segment just reached, and the direction it left the previous one along.
-private func addMarkerVertex(vertices: *Array!{MarkerVertex}?, point, inDir, previousOutDir: Vector2)
+private func addMarkerVertex(vertices: maybe *Array!{MarkerVertex}, point, inDir, previousOutDir: Vector2)
 {
     if not vertices
     {
@@ -2293,23 +2293,23 @@ private func readPathNumber(data: string, pos: *u64, valid: *bool)->f32
         // Longer fractions and exponents need the general reader's complete token.
         if cursor < limit and (Latin1.isDigit(data[cursor]) or (data[cursor] | ' ') == 'e')
         {
-            pos[] = start
+            deref pos = start
             return readNumber(data, pos)
         }
 
-        pos[] = cursor
+        deref pos = cursor
         let number = cast(f32, cast(f64, value) / cast(f64, divisor))
         return negative ? -number : number
     }
 
-    if not valid[]
+    if not deref valid
     {
         return 0
     }
 
     // Most path coordinates are short integers with at most one separator.
     // Five available bytes cover one separator, a sign, two digits, and a suffix.
-    var cursor = pos[]
+    var cursor = deref pos
     let limit  = data.count
     if cursor < limit and limit - cursor >= 5
     {
@@ -2343,20 +2343,20 @@ private func readPathNumber(data: string, pos: *u64, valid: *bool)->f32
                     return readFraction(data, pos, start, next, value, negative)
                 }
 
-                pos[] = next
+                deref pos = next
                 return negative ? -cast(f32, value) : cast(f32, value)
             }
         }
     }
 
-    let start = skipNumberSeparators(data, pos[])
+    let start = skipNumberSeparators(data, deref pos)
     if start >= data.count or not isNumberStart(data[start])
     {
-        valid[] = false
+        deref valid = false
         return 0
     }
 
-    pos[] = start
+    deref pos = start
     return readNumber(data, pos)
 }
 
@@ -2372,8 +2372,8 @@ private func readStraightStroke(data: string, state: *GroupState)->DeferredGeome
     pos += 1
 
     var valid  = true
-    let startX = readPathNumber(data, &pos, &valid)
-    let startY = readPathNumber(data, &pos, &valid)
+    let startX = readPathNumber(data, ref pos, ref valid)
+    let startY = readPathNumber(data, ref pos, ref valid)
     pos = skipNumberSeparators(data, pos)
     if not valid or pos >= data.count
     {
@@ -2387,22 +2387,22 @@ private func readStraightStroke(data: string, state: *GroupState)->DeferredGeome
     switch command
     {
     case 'H', 'h':
-        endX = readPathNumber(data, &pos, &valid)
+        endX = readPathNumber(data, ref pos, ref valid)
         if command == 'h'
         {
             endX += startX
         }
 
     case 'V', 'v':
-        endY = readPathNumber(data, &pos, &valid)
+        endY = readPathNumber(data, ref pos, ref valid)
         if command == 'v'
         {
             endY += startY
         }
 
     case 'L', 'l':
-        endX = readPathNumber(data, &pos, &valid)
-        endY = readPathNumber(data, &pos, &valid)
+        endX = readPathNumber(data, ref pos, ref valid)
+        endY = readPathNumber(data, ref pos, ref valid)
         if command == 'l'
         {
             endX += startX
@@ -2478,7 +2478,7 @@ private func appendPathLine(path: *LinePath, target: Vector2, linear: bool, segm
     {
         if path.appendLinear(target)
         {
-            segments[] += 1
+            deref segments += 1
         }
     }
     else
@@ -2491,7 +2491,7 @@ private func appendPathLine(path: *LinePath, target: Vector2, linear: bool, segm
 //
 // `vertices` collects the authored vertices markers are placed on; pass null when the element
 // carries none, which is the common case and skips the bookkeeping entirely.
-private func parsePathData(list: *LinePathList, data: string, state: *GroupState, vertices: *Array!{MarkerVertex}?, linear: bool, segments: *u64)
+private func parsePathData(list: *LinePathList, data: string, state: *GroupState, vertices: maybe *Array!{MarkerVertex}, linear: bool, segments: *u64)
 {
     let len = data.count
     var pos = 0_u64
@@ -2502,25 +2502,25 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
     var ctlX, ctlY: f32     // Last cubic/quadratic control point, for S/T reflection.
     var lastCurve:  u8      // 'c' when the previous command was cubic-ish, 'q' for quadratic.
 
-    var path:    *LinePath?
+    var path:    maybe *LinePath
     var started: bool
 
     func flag(data: string, pos: *u64, valid: *bool)->bool
     {
-        if not valid[]
+        if not deref valid
         {
             return false
         }
 
-        pos[] = skipNumberSeparators(data, pos[])
-        if pos[] >= data.count or (data[pos[]] != '0' and data[pos[]] != '1')
+        deref pos = skipNumberSeparators(data, deref pos)
+        if deref pos >= data.count or (data[deref pos] != '0' and data[deref pos] != '1')
         {
-            valid[] = false
+            deref valid = false
             return false
         }
 
-        let f = data[pos[]] == '1'
-        pos[] += 1
+        let f = data[deref pos] == '1'
+        deref pos += 1
         return f
     }
 
@@ -2559,7 +2559,7 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
                     {
                         if path.closeLinear()
                         {
-                            segments[] += 1
+                            deref segments += 1
                         }
                     }
                     else
@@ -2590,8 +2590,8 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
         switch cmd
         {
         case 'M', 'm':
-            var x = readPathNumber(data, &pos, &valid)
-            var y = readPathNumber(data, &pos, &valid)
+            var x = readPathNumber(data, ref pos, ref valid)
+            var y = readPathNumber(data, ref pos, ref valid)
             if not valid
             {
                 return
@@ -2625,8 +2625,8 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
             cmd = rel ? cast(u8, 'l') : cast(u8, 'L')
 
         case 'L', 'l':
-            var x = readPathNumber(data, &pos, &valid)
-            var y = readPathNumber(data, &pos, &valid)
+            var x = readPathNumber(data, ref pos, ref valid)
+            var y = readPathNumber(data, ref pos, ref valid)
             if not valid
             {
                 return
@@ -2652,7 +2652,7 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
             curY = y
 
         case 'H', 'h':
-            var x = readPathNumber(data, &pos, &valid)
+            var x = readPathNumber(data, ref pos, ref valid)
             if not valid
             {
                 return
@@ -2669,7 +2669,7 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
             curX = x
 
         case 'V', 'v':
-            var y = readPathNumber(data, &pos, &valid)
+            var y = readPathNumber(data, ref pos, ref valid)
             if not valid
             {
                 return
@@ -2689,8 +2689,8 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
             var c1x, c1y: f32
             if cmd == 'C' or cmd == 'c'
             {
-                c1x = readPathNumber(data, &pos, &valid)
-                c1y = readPathNumber(data, &pos, &valid)
+                c1x = readPathNumber(data, ref pos, ref valid)
+                c1y = readPathNumber(data, ref pos, ref valid)
                 if rel
                 {
                     c1x += curX
@@ -2709,10 +2709,10 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
                 }
             }
 
-            var c2x = readPathNumber(data, &pos, &valid)
-            var c2y = readPathNumber(data, &pos, &valid)
-            var x   = readPathNumber(data, &pos, &valid)
-            var y   = readPathNumber(data, &pos, &valid)
+            var c2x = readPathNumber(data, ref pos, ref valid)
+            var c2y = readPathNumber(data, ref pos, ref valid)
+            var x   = readPathNumber(data, ref pos, ref valid)
+            var y   = readPathNumber(data, ref pos, ref valid)
             if not valid
             {
                 return
@@ -2753,8 +2753,8 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
             var c1x, c1y: f32
             if cmd == 'Q' or cmd == 'q'
             {
-                c1x = readPathNumber(data, &pos, &valid)
-                c1y = readPathNumber(data, &pos, &valid)
+                c1x = readPathNumber(data, ref pos, ref valid)
+                c1y = readPathNumber(data, ref pos, ref valid)
                 if rel
                 {
                     c1x += curX
@@ -2772,8 +2772,8 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
                 }
             }
 
-            var x = readPathNumber(data, &pos, &valid)
-            var y = readPathNumber(data, &pos, &valid)
+            var x = readPathNumber(data, ref pos, ref valid)
+            var y = readPathNumber(data, ref pos, ref valid)
             if not valid
             {
                 return
@@ -2797,13 +2797,13 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
             continue
 
         case 'A', 'a':
-            let rx       = readPathNumber(data, &pos, &valid)
-            let ry       = readPathNumber(data, &pos, &valid)
-            let rotation = readPathNumber(data, &pos, &valid)
-            let largeArc = flag(data, &pos, &valid)
-            let sweepF   = flag(data, &pos, &valid)
-            var x        = readPathNumber(data, &pos, &valid)
-            var y        = readPathNumber(data, &pos, &valid)
+            let rx       = readPathNumber(data, ref pos, ref valid)
+            let ry       = readPathNumber(data, ref pos, ref valid)
+            let rotation = readPathNumber(data, ref pos, ref valid)
+            let largeArc = flag(data, ref pos, ref valid)
+            let sweepF   = flag(data, ref pos, ref valid)
+            var x        = readPathNumber(data, ref pos, ref valid)
+            var y        = readPathNumber(data, ref pos, ref valid)
             if not valid
             {
                 return
@@ -2832,7 +2832,7 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
 
 // Dense solid fills can scan-convert their original winding directly, avoiding both the
 // contour-containment walk and the triangulation of regions with thousands of holes.
-private func usesScanFill(list: const *LinePathList, state: const *GroupState, linearSegments: u64, preferScanFills: bool)->bool
+private func usesScanFill(list: *const LinePathList, state: *const GroupState, linearSegments: u64, preferScanFills: bool)->bool
 {
     if not state.hasFill or
        state.hasStroke or
@@ -2867,7 +2867,7 @@ private func usesScanFill(list: const *LinePathList, state: const *GroupState, l
 }
 
 #[Swag.Inline]
-private func(Candidates) containerCount(paths: const *LinePathList, probe: Vector2, excluded: u64, candidates: Candidates)->s32
+private func containerCount!{Candidates}(paths: *const LinePathList, probe: Vector2, excluded: u64, candidates: Candidates)->s32
 {
     var depth = 0
     for j in candidates where j != excluded
@@ -2882,9 +2882,9 @@ private func(Candidates) containerCount(paths: const *LinePathList, probe: Vecto
 }
 
 #[Swag.Inline]
-private func(Candidates) appendHoles(group: *LinePathList, paths: const *LinePathList, depth: const [..] s32, root: u64, candidates: Candidates)
+private func appendHoles!{Candidates}(group: *LinePathList, paths: *const LinePathList, depth: [..] const s32, root: u64, candidates: Candidates)
 {
-    let outer     = &paths.paths[root].polygon
+    let outer     = ref paths.paths[root].polygon
     let holeDepth = depth[root] + 1
     for j in candidates where depth[j] == holeDepth
     {
@@ -2903,7 +2903,7 @@ private func applyPaintOpacity(color: Color, opacity: f32)->Color
 
 private impl Parser
 {
-    mtd appendDashValues(lengths: const [..] SvgLength, geometryScale, viewportDiagonal: f32)->DashRange
+    mtd appendDashValues(lengths: [..] const SvgLength, geometryScale, viewportDiagonal: f32)->DashRange
     {
         let first = .drawing.dashValues.count
         .drawing.dashValues.resize(first + lengths.count)
@@ -2939,7 +2939,7 @@ private impl Parser
             entry = .dashPatterns.add(key, {lengths: #move lengths})
         }
 
-        let pattern = &entry.value
+        let pattern = ref entry.value
         if pattern.lengths.isEmpty()
         {
             return
@@ -2979,7 +2979,7 @@ private impl Parser
         if stroke.sharedPattern
         {
             let factor = cast #bit(u32, scale)
-            let last   = &.lastDashScaling
+            let last   = ref .lastDashScaling
             if last.source.first == range.first and
                last.source.count == range.count and
                last.scale == factor
@@ -2996,7 +2996,7 @@ private impl Parser
             }
 
             stroke.pattern.first = first
-            last[] = DashScaling{range, stroke.pattern, factor}
+            deref last = DashScaling{range, stroke.pattern, factor}
         }
         else
         {
@@ -3021,7 +3021,7 @@ private impl Parser
 
         // A triangulated fill needs one outer contour followed by its holes. Split separate islands
         // by containment depth, keeping the source order of both islands and holes.
-        let scanFill = usesScanFill(&list, state, linearSegments, .options.preferScanFills)
+        let scanFill = usesScanFill(ref list, state, linearSegments, .options.preferScanFills)
         if state.hasFill and list.paths.count > 1 and not scanFill
         {
             var work  = #move list
@@ -3035,14 +3035,14 @@ private impl Parser
             var index: ContourIndex
             if indexed
             {
-                index.build(&work)
+                index.build(ref work)
             }
 
             var depth: Array!{s32}
             depth.resize(count)
             for i in count
             {
-                let points = &work.paths[i].polygon.points
+                let points = ref work.paths[i].polygon.points
                 if points.isEmpty()
                 {
                     continue
@@ -3051,11 +3051,11 @@ private impl Parser
                 let probe = points[0]
                 if indexed
                 {
-                    depth[i] = containerCount(&work, probe, i, index.candidateContainers(probe))
+                    depth[i] = containerCount(ref work, probe, i, index.candidateContainers(probe))
                 }
                 else
                 {
-                    depth[i] = containerCount(&work, probe, i, count)
+                    depth[i] = containerCount(ref work, probe, i, count)
                 }
             }
 
@@ -3077,11 +3077,11 @@ private impl Parser
                 group.paths.add(work.paths[i])
                 if indexed
                 {
-                    appendHoles(&group, &work, depth.toSlice(), i, index.candidateHoles(i))
+                    appendHoles(ref group, ref work, depth.toSlice(), i, index.candidateHoles(i))
                 }
                 else
                 {
-                    appendHoles(&group, &work, depth.toSlice(), i, count)
+                    appendHoles(ref group, ref work, depth.toSlice(), i, count)
                 }
 
                 .emitShape(#move group, state)
@@ -3095,7 +3095,7 @@ private impl Parser
         .emitShapeOne(#move list, state, scanFill)
     }
 
-    mtd storeStroke(state: const *GroupState)->u64
+    mtd storeStroke(state: *const GroupState)->u64
     {
         var stroke: ShapeStroke
         stroke.color   = state.strokeUsesCurrentColor ? state.currentColor : state.strokeColor
@@ -3109,7 +3109,7 @@ private impl Parser
                        0_f32
         stroke.offset = (state.strokeOffset.isPercent ? state.strokeOffset.value * diagonal : state.strokeOffset.value) * geometryScale
         stroke.miter  = state.strokeMiter
-        .resolveStrokePattern(&stroke, state.strokePattern, geometryScale, diagonal)
+        .resolveStrokePattern(ref stroke, state.strokePattern, geometryScale, diagonal)
         stroke.capStyle  = state.capStyle
         stroke.joinStyle = state.joinStyle
 
@@ -3121,7 +3121,7 @@ private impl Parser
                 stroke.sharedStyle = true
                 if .lastSolidStroke
                 {
-                    let previous = &.drawing.strokes[.lastSolidStroke - 1]
+                    let previous = ref .drawing.strokes[.lastSolidStroke - 1]
                     if previous.color.argb == stroke.color.argb and
                        cast #bit(u32, previous.width) == cast #bit(u32, stroke.width) and
                        cast #bit(u32, previous.miter) == cast #bit(u32, stroke.miter) and
@@ -3147,7 +3147,7 @@ private impl Parser
         if scanFill
         {
             let cache = .drawing.scanFills.emplaceInitAddress()
-            cache.measureGeometry(&list)
+            cache.measureGeometry(ref list)
             shape.scanFill = .drawing.scanFills.count
         }
 
@@ -3188,7 +3188,7 @@ private impl Parser
         let stroke = .drawing.strokeFor(shape)
         if shape.fillPaintId or (stroke and stroke.paintId)
         {
-            shape.paintTransform = .storePaintTransform(&state.transform)
+            shape.paintTransform = .storePaintTransform(ref state.transform)
         }
 
         shape.filterId = .internReference(state.filterId)
@@ -3312,8 +3312,8 @@ private impl Parser
             }
 
             pos = look
-            let x = readNumber(points, &pos)
-            let y = scanNumber(points, &pos)
+            let x = readNumber(points, ref pos)
+            let y = scanNumber(points, ref pos)
             if path
             {
                 let point = mapPoint(state, x, y)
@@ -3375,9 +3375,9 @@ private impl Parser
             }
             else
             {
-                var strokeOnly = state[]
+                var strokeOnly = deref state
                 strokeOnly.hasFill = false
-                .emitShape(#move list, &strokeOnly)
+                .emitShape(#move list, ref strokeOnly)
             }
         }
 
@@ -3400,17 +3400,17 @@ private impl StyleSheet
         case '.':
             if selector.count > 1
             {
-                .appendRule(&.byClass.findOrAdd(selector[1 to]).value, declarations)
+                .appendRule(ref .byClass.findOrAdd(selector[1 to]).value, declarations)
             }
 
         case '#':
             if selector.count > 1
             {
-                .appendRule(&.byId.findOrAdd(selector[1 to]).value, declarations)
+                .appendRule(ref .byId.findOrAdd(selector[1 to]).value, declarations)
             }
 
         default:
-            .appendRule(&.byTag.findOrAdd(String.toLower(selector)).value, declarations)
+            .appendRule(ref .byTag.findOrAdd(String.toLower(selector)).value, declarations)
         }
     }
 
@@ -3432,7 +3432,7 @@ private impl StyleSheet
         var cursor = 0_u64
         while cursor < declarations.count
         {
-            let declaration = nextStyleDeclaration(declarations, &cursor)
+            let declaration = nextStyleDeclaration(declarations, ref cursor)
             if declaration.name.count
             {
                 .declarations.add(declaration)
@@ -3442,21 +3442,21 @@ private impl StyleSheet
         .rules.add(StyleRule{first: first, count: .declarations.count - first})
     }
 
-    mtd const applyRule(rule: const *StyleRule, state: *GroupState)
+    mtd const applyRule(rule: *const StyleRule, state: *GroupState)
     {
         for i in rule.first until rule.first + rule.count
         {
-            let declaration = &.declarations[i]
+            let declaration = ref .declarations[i]
             applyStyleProperty(state, declaration.name, declaration.value)
         }
     }
 
-    mtd const applyRules(list: const *StyleRuleList, state: *GroupState)
+    mtd const applyRules(list: *const StyleRuleList, state: *GroupState)
     {
         var index = list.first
         while index != Swag.U64.Max
         {
-            let rule = &.rules[index]
+            let rule = ref .rules[index]
             .applyRule(rule, state)
             index = rule.next
         }
@@ -3511,7 +3511,7 @@ private impl StyleSheet
 
         for index in .classMatches
         {
-            .applyRule(&.rules[index], state)
+            .applyRule(ref .rules[index], state)
         }
     }
 
@@ -3535,15 +3535,15 @@ private impl StyleSheet
         }
 
         // Adjacent shapes often inherit the same presentation and match the same rules.
-        let last = &.lastApplication
+        let last = ref .lastApplication
         if last.valid
         {
             if last.tag == tag and
                last.classes == classes and
                last.id == id and
-               Memory.compare(&last.input, state, #sizeof(GroupState)) == 0
+               Memory.compare(ref last.input, state, #sizeof(GroupState)) == 0
             {
-                state[]       = last.output
+                deref state       = last.output
                 .replayMisses = 0
                 return
             }
@@ -3563,9 +3563,9 @@ private impl StyleSheet
         last.tag     = tag
         last.classes = classes
         last.id      = id
-        last.input   = state[]
+        last.input   = deref state
         .applyIndexed(tag, classes, id, state)
-        last.output = state[]
+        last.output = deref state
         last.valid  = true
     }
 
@@ -3576,7 +3576,7 @@ private impl StyleSheet
         {
             if let rules = .byTag.tryFind(String.toLower(tag))
             {
-                .applyRules(&rules.value, state)
+                .applyRules(ref rules.value, state)
             }
         }
 
@@ -3589,7 +3589,7 @@ private impl StyleSheet
         {
             if let rules = .byId.tryFind(id)
             {
-                .applyRules(&rules.value, state)
+                .applyRules(ref rules.value, state)
             }
         }
     }
@@ -3743,8 +3743,8 @@ private impl Parser
                     fail Errors.InvalidFormatError{}
                 }
 
-                parseRules(&.styles, .text[start until end])
-                parseRules(&.styles, .text[bodyStart until bodyEnd])
+                parseRules(ref .styles, .text[start until end])
+                parseRules(ref .styles, .text[bodyStart until bodyEnd])
                 .pos  = bodyEnd + CDataEnd.count
                 start = .pos
                 continue
@@ -3755,12 +3755,12 @@ private impl Parser
                (.text[.pos] == '!' or .text[.pos] == '?') and
                .skipCommentOrInstruction()
             {
-                parseRules(&.styles, .text[start until end])
+                parseRules(ref .styles, .text[start until end])
                 start = .pos
             }
         }
 
-        parseRules(&.styles, .text[start until .pos])
+        parseRules(ref .styles, .text[start until .pos])
         .skipUntil('>')
         if .pos < len
         {
@@ -3796,7 +3796,7 @@ private impl Parser
             var cursor = 0_u64
             while cursor < value.count
             {
-                let declaration = nextStyleDeclaration(value, &cursor)
+                let declaration = nextStyleDeclaration(value, ref cursor)
                 if declaration.name.count
                 {
                     .inlineDeclarations.add(declaration)
@@ -3806,7 +3806,7 @@ private impl Parser
             .inlineCacheReady = true
         }
 
-        for &declaration in .inlineDeclarations
+        for ref declaration in .inlineDeclarations
         {
             applyStyleProperty(state, declaration.name, declaration.value)
         }
@@ -3859,7 +3859,7 @@ private impl Parser
         }
 
         if value == .lastTransform and
-           Memory.compare(&state.transform, &.lastTransformParent, #sizeof(Math.Transform2)) == 0
+           Memory.compare(ref state.transform, ref .lastTransformParent, #sizeof(Math.Transform2)) == 0
         {
             state.transform  = .lastTransformResult
             .transformMisses = 0
@@ -3975,7 +3975,7 @@ private impl Parser
         }
 
         var pos = 0_u64
-        return scanNumber(here.value, &pos)
+        return scanNumber(here.value, ref pos)
     }
 
     mtd geoLength(geo: *AttributeMap, kind: AttributeKind, defaultValue: SvgLength)->SvgLength
@@ -3993,7 +3993,7 @@ private impl Parser
     {
         if shape.deferred == .Rect or shape.deferred == .Line
         {
-            let primitive = &.drawing.primitives[shape.geometry - 1]
+            let primitive = ref .drawing.primitives[shape.geometry - 1]
             let first     = primitive.first
             let last      = primitive.second
             let size      = last - first
@@ -4001,7 +4001,7 @@ private impl Parser
             {
                 if Math.abs(size.x) >= 0.0001 or Math.abs(size.y) >= 0.0001
                 {
-                    length[] += first.distanceTo(last)
+                    deref length += first.distanceTo(last)
                 }
 
                 return
@@ -4013,10 +4013,10 @@ private impl Parser
             {
                 let horizontal = first.distanceTo(Vector2{last.x, first.y})
                 let vertical   = first.distanceTo(Vector2{first.x, last.y})
-                length[] += horizontal
-                length[] += vertical
-                length[] += horizontal
-                length[] += vertical
+                deref length += horizontal
+                deref length += vertical
+                deref length += horizontal
+                deref length += vertical
                 return
             }
         }
@@ -4028,12 +4028,12 @@ private impl Parser
             let pointCount = path.polygon.points.count
             for j in 1 until pointCount
             {
-                length[] += path.polygon.points[j - 1].distanceTo(path.polygon.points[j])
+                deref length += path.polygon.points[j - 1].distanceTo(path.polygon.points[j])
             }
 
             if path.isClosed and pointCount > 1
             {
-                length[] += path.polygon.points[pointCount - 1].distanceTo(path.polygon.points[0])
+                deref length += path.polygon.points[pointCount - 1].distanceTo(path.polygon.points[0])
             }
         }
     }
@@ -4049,7 +4049,7 @@ private impl Parser
         var calibrateStroke = false
         for i in count
         {
-            let stroke = .drawing.strokeFor(&.drawing.shapes[first + i])
+            let stroke = .drawing.strokeFor(ref .drawing.shapes[first + i])
             if stroke and (stroke.pattern.count or stroke.offset != 0)
             {
                 calibrateStroke = true
@@ -4062,7 +4062,7 @@ private impl Parser
             // Keep the original tolerance for curves before a draft-quality paint.
             for i in count
             {
-                let shape = &.drawing.shapes[first + i]
+                let shape = ref .drawing.shapes[first + i]
                 if shape.deferred == .Rect or shape.deferred == .Line
                 {
                     continue
@@ -4081,7 +4081,7 @@ private impl Parser
         var actualLength: f32
         for i in count
         {
-            .accumulatePathLength(&.drawing.shapes[first + i], &actualLength)
+            .accumulatePathLength(ref .drawing.shapes[first + i], ref actualLength)
         }
 
         if actualLength <= 0
@@ -4092,7 +4092,7 @@ private impl Parser
         let scale = actualLength / (authoredLength * Math.abs(geometryScale))
         for i in count
         {
-            let shape  = &.drawing.shapes[first + i]
+            let shape  = ref .drawing.shapes[first + i]
             let stroke = .drawing.strokeFor(shape)
             if stroke and not stroke.sharedStyle
             {
@@ -4148,7 +4148,7 @@ private impl Parser
             let name = .text[nameStart until .pos]
 
             var state: GroupState
-            let {selfClosed} = .scanAttributes(&state, &geo)
+            let {selfClosed} = .scanAttributes(ref state, ref geo)
             if name == "stop"
             {
                 var offset     = SvgLength{}
@@ -4299,7 +4299,7 @@ private impl Parser
         if not selfClosed
         {
             gradient.stops.clear()
-            try .parseGradientStops(&gradient)
+            try .parseGradientStops(ref gradient)
             gradient.specified.stops = not gradient.stops.isEmpty()
         }
 
@@ -4441,7 +4441,7 @@ private impl Parser
         // flattened into an upright rectangle.
         let viewport  = Rectangle{.geoNumber(geo, .X), .geoNumber(geo, .Y), width, height}
         let aspect    = geo.tryFind(.PreserveAspectRatio)
-        let placement = rasterPlacement(viewport, &.drawing.rasterImages[item.rasterIndex], aspect ? aspect.value : "")
+        let placement = rasterPlacement(viewport, ref .drawing.rasterImages[item.rasterIndex], aspect ? aspect.value : "")
         item.rect      = placement.rect
         item.paintRect = placement.paintRect
         item.transform = state.transform
@@ -4524,7 +4524,7 @@ private impl Parser
         run.forceItalic   = state.forceItalic
     }
 
-    mtd setTextLength(run: *SvgTextRun, state: const *GroupState, geo: *AttributeMap)
+    mtd setTextLength(run: *SvgTextRun, state: *const GroupState, geo: *AttributeMap)
     {
         if let authored = geo.tryFind(.TextLength)
         {
@@ -4539,7 +4539,7 @@ private impl Parser
     }
 
     // Normalizes a text run across XML nodes, interpreting references only in ordinary text.
-    mtd readTextContent(state: const *GroupState)->{text: String, hasContent: bool} fail
+    mtd readTextContent(state: *const GroupState)->{text: String, hasContent: bool} fail
     {
         const CDataStart = "![CDATA["
         const CDataEnd   = "]]>"
@@ -4557,7 +4557,7 @@ private impl Parser
                 result.hasContent = true
                 if drawable
                 {
-                    appendNormalizedText(.text[start until end], &result.text, &pendingSpace, decodeReferences: true)
+                    appendNormalizedText(.text[start until end], ref result.text, ref pendingSpace, decodeReferences: true)
                 }
             }
 
@@ -4591,7 +4591,7 @@ private impl Parser
                 result.hasContent = true
                 if drawable
                 {
-                    appendNormalizedText(.text[literalStart until literalEnd], &result.text, &pendingSpace, decodeReferences: false)
+                    appendNormalizedText(.text[literalStart until literalEnd], ref result.text, ref pendingSpace, decodeReferences: false)
                 }
             }
         }
@@ -4610,13 +4610,13 @@ private impl Parser
         var continuationGeo: AttributeMap
         while .pos < len
         {
-            var content = try .readTextContent(&state)
+            var content = try .readTextContent(ref state)
             if content.hasContent
             {
                 // Later direct text continues from the preceding glyph.
                 let first  = block.runs.isEmpty()
-                let runGeo = first ? geo : &continuationGeo
-                try .addTextRun(#move content.text, &state, runGeo, &block, first)
+                let runGeo = first ? geo : ref continuationGeo
+                try .addTextRun(#move content.text, ref state, runGeo, ref block, first)
             }
 
             if .pos >= len
@@ -4648,13 +4648,13 @@ private impl Parser
 
             var childState = state
             childState.opacity = 1
-            let {selfClosed: childClosed} = .scanAttributes(&childState, &childGeo)
+            let {selfClosed: childClosed} = .scanAttributes(ref childState, ref childGeo)
             if childClosed
             {
                 continue
             }
 
-            .applyStyles(name, &childGeo, &childState)
+            .applyStyles(name, ref childGeo, ref childState)
             childState.opacity *= state.opacity
             if name != "tspan"
             {
@@ -4662,7 +4662,7 @@ private impl Parser
                 continue
             }
 
-            var childText = try .readTextContent(&childState)
+            var childText = try .readTextContent(ref childState)
             let first     = block.runs.isEmpty()
             if first and not childText.text.isEmpty()
             {
@@ -4678,8 +4678,8 @@ private impl Parser
 
             if not childText.text.isEmpty()
             {
-                try .addTextRun(#move childText.text, &childState, &childGeo, &block, first)
-                .setTextLength(block.runs.backPtr(), &childState, &childGeo)
+                try .addTextRun(#move childText.text, ref childState, ref childGeo, ref block, first)
+                .setTextLength(block.runs.backPtr(), ref childState, ref childGeo)
             }
 
             .skipUntil('>')
@@ -4689,7 +4689,7 @@ private impl Parser
         // An ancestor's requested length covers all its runs as a unit.
         if block.runs.count == 1 and not block.runs[0].textLength
         {
-            .setTextLength(block.runs.backPtr(), &state, geo)
+            .setTextLength(block.runs.backPtr(), ref state, geo)
         }
 
         if block.runs.count and not state.inDefs
@@ -4772,7 +4772,7 @@ private impl Parser
 
                 let name = .text[nameStart until .pos]
                 var state: GroupState
-                let {selfClosed: childClosed} = .scanAttributes(&state, &attrs)
+                let {selfClosed: childClosed} = .scanAttributes(ref state, ref attrs)
 
                 var primitive: FilterPrimitive
                 var keep = true
@@ -4780,18 +4780,18 @@ private impl Parser
                 {
                 case "feGaussianBlur":
                     primitive.kind   = .GaussianBlur
-                    primitive.radius = Math.max(.geoNumber(&attrs, .StdDeviation), 0)
+                    primitive.radius = Math.max(.geoNumber(ref attrs, .StdDeviation), 0)
 
                 case "feOffset":
                     primitive.kind = .Offset
-                    primitive.x    = .geoNumber(&attrs, .Dx)
-                    primitive.y    = .geoNumber(&attrs, .Dy)
+                    primitive.x    = .geoNumber(ref attrs, .Dx)
+                    primitive.y    = .geoNumber(ref attrs, .Dy)
 
                 case "feDropShadow":
                     primitive.kind   = .DropShadow
-                    primitive.x      = .geoNumber(&attrs, .Dx)
-                    primitive.y      = .geoNumber(&attrs, .Dy)
-                    primitive.radius = Math.max(.geoNumber(&attrs, .StdDeviation), 0)
+                    primitive.x      = .geoNumber(ref attrs, .Dx)
+                    primitive.y      = .geoNumber(ref attrs, .Dy)
+                    primitive.radius = Math.max(.geoNumber(ref attrs, .StdDeviation), 0)
                     let flood = attrs.tryFind(.FloodColor)
                     if flood
                     {
@@ -4815,7 +4815,7 @@ private impl Parser
 
                 if not childClosed
                 {
-                    .finishStyles(&attrs, &state)
+                    .finishStyles(ref attrs, ref state)
                     try .parseContent(state)
                 }
             }
@@ -4834,7 +4834,7 @@ private impl Parser
         let len       = (.text).count
         var geo:    AttributeMap
         var scopes: Array!{ElementScope}
-        var inherited = &parent
+        var inherited = ref parent
         while .pos < len
         {
             .skipUntil('<')
@@ -4858,8 +4858,8 @@ private impl Parser
                     return
                 }
 
-                .closeScope(&scopes)
-                inherited = scopes.isEmpty() ? &parent : &scopes.backPtr().state
+                .closeScope(ref scopes)
+                inherited = scopes.isEmpty() ? ref parent : ref scopes.backPtr().state
                 continue
             }
 
@@ -4884,14 +4884,14 @@ private impl Parser
 
             let name = .text[nameStart until .pos]
 
-            var state = inherited[]
+            var state = deref inherited
 
             // The property is not inherited. Ancestor clips are applied to the completed
             // subtree below, after any clip that a descendant declares for itself.
             state.clipPathId = ""
             state.opacity    = 1
-            let {selfClosed} = .scanAttributes(&state, &geo)
-            .applyStyles(name, &geo, &state)
+            let {selfClosed} = .scanAttributes(ref state, ref geo)
+            .applyStyles(name, ref geo, ref state)
             state.opacity *= inherited.opacity
 
             // A clip is stated in the user space of the element that names it, and children may
@@ -4929,10 +4929,10 @@ private impl Parser
                     if vb
                     {
                         var pos   = 0_u64
-                        let viewX = scanNumber(vb.value, &pos)
-                        let viewY = scanNumber(vb.value, &pos)
-                        .drawing.width  = scanNumber(vb.value, &pos)
-                        .drawing.height = scanNumber(vb.value, &pos)
+                        let viewX = scanNumber(vb.value, ref pos)
+                        let viewY = scanNumber(vb.value, ref pos)
+                        .drawing.width  = scanNumber(vb.value, ref pos)
+                        .drawing.height = scanNumber(vb.value, ref pos)
                         state.transform = prependTranslation(state.transform, -viewX, -viewY)
 
                         let aspect = geo.tryFind(.PreserveAspectRatio)
@@ -4952,8 +4952,8 @@ private impl Parser
                     {
                         // Without a view box, user units are CSS pixels.
                         let size = .drawing.imageSize
-                        .drawing.width  = size.x > 0 ? size.x : .geoNumber(&geo, .Width)
-                        .drawing.height = size.y > 0 ? size.y : .geoNumber(&geo, .Height)
+                        .drawing.width  = size.x > 0 ? size.x : .geoNumber(ref geo, .Width)
+                        .drawing.height = size.y > 0 ? size.y : .geoNumber(ref geo, .Height)
                     }
 
                     if .dimensionsOnly
@@ -4963,7 +4963,7 @@ private impl Parser
                 }
                 else
                 {
-                    state.transform = prependTranslation(state.transform, .geoNumber(&geo, .X), .geoNumber(&geo, .Y))
+                    state.transform = prependTranslation(state.transform, .geoNumber(ref geo, .X), .geoNumber(ref geo, .Y))
                 }
 
             case "g", "a":
@@ -4981,13 +4981,13 @@ private impl Parser
                        state.canDeferPrimitive() and
                        d.value.count <= 64
                     {
-                        segment = readStraightStroke(d.value, &state)
+                        segment = readStraightStroke(d.value, ref state)
                     }
 
                     if segment.kind == .Line
                     {
                         var list: LinePathList
-                        .emitShapeOne(#move list, &state, geometry: segment)
+                        .emitShapeOne(#move list, ref state, geometry: segment)
                     }
                     else
                     {
@@ -4999,11 +4999,11 @@ private impl Parser
                                      state.canDeferPrimitive() and
                                      not hasPathCurveCommand(d.value)
                         var segments: u64
-                        parsePathData(&list, d.value, &state, hasMarkers ? &vertices : null, linear, &segments)
-                        .emitShape(#move list, &state, segments)
+                        parsePathData(ref list, d.value, ref state, hasMarkers ? ref vertices : null, linear, ref segments)
+                        .emitShape(#move list, ref state, segments)
                         if hasMarkers
                         {
-                            .applyMarkers(&state, vertices.toSlice())
+                            .applyMarkers(ref state, vertices.toSlice())
                         }
                     }
                 }
@@ -5011,8 +5011,8 @@ private impl Parser
             case "rect":
                 if state.drawsShape()
                 {
-                    var rx = .geoNumber(&geo, .Rx, -1)
-                    var ry = .geoNumber(&geo, .Ry, -1)
+                    var rx = .geoNumber(ref geo, .Rx, -1)
+                    var ry = .geoNumber(ref geo, .Ry, -1)
                     if rx < 0
                     {
                         rx = ry
@@ -5023,11 +5023,11 @@ private impl Parser
                         ry = rx
                     }
 
-                    .emitRect(&state,
-                              .geoNumber(&geo, .X),
-                              .geoNumber(&geo, .Y),
-                              .geoNumber(&geo, .Width),
-                              .geoNumber(&geo, .Height),
+                    .emitRect(ref state,
+                              .geoNumber(ref geo, .X),
+                              .geoNumber(ref geo, .Y),
+                              .geoNumber(ref geo, .Width),
+                              .geoNumber(ref geo, .Height),
                               Math.max(rx, 0),
                               Math.max(ry, 0))
                 }
@@ -5035,18 +5035,18 @@ private impl Parser
             case "circle":
                 if state.drawsShape()
                 {
-                    let r = .geoNumber(&geo, .R)
-                    .emitEllipse(&state, .geoNumber(&geo, .Cx), .geoNumber(&geo, .Cy), r, r)
+                    let r = .geoNumber(ref geo, .R)
+                    .emitEllipse(ref state, .geoNumber(ref geo, .Cx), .geoNumber(ref geo, .Cy), r, r)
                 }
 
             case "ellipse":
                 if state.drawsShape()
                 {
-                    .emitEllipse(&state,
-                                 .geoNumber(&geo, .Cx),
-                                 .geoNumber(&geo, .Cy),
-                                 .geoNumber(&geo, .Rx),
-                                 .geoNumber(&geo, .Ry))
+                    .emitEllipse(ref state,
+                                 .geoNumber(ref geo, .Cx),
+                                 .geoNumber(ref geo, .Cy),
+                                 .geoNumber(ref geo, .Rx),
+                                 .geoNumber(ref geo, .Ry))
                 }
 
             case "line":
@@ -5054,15 +5054,15 @@ private impl Parser
                 let hasMarkers = state.hasMarkers()
                 if drawsLine or hasMarkers
                 {
-                    let x1 = .geoNumber(&geo, .X1)
-                    let y1 = .geoNumber(&geo, .Y1)
-                    let x2 = .geoNumber(&geo, .X2)
-                    let y2 = .geoNumber(&geo, .Y2)
+                    let x1 = .geoNumber(ref geo, .X1)
+                    let y1 = .geoNumber(ref geo, .Y1)
+                    let x2 = .geoNumber(ref geo, .X2)
+                    let y2 = .geoNumber(ref geo, .Y2)
                     if drawsLine
                     {
                         var list: LinePathList
-                        let from       = mapPoint(&state, x1, y1)
-                        let target     = mapPoint(&state, x2, y2)
+                        let from       = mapPoint(ref state, x1, y1)
+                        let target     = mapPoint(ref state, x2, y2)
                         var strokeOnly = state
                         strokeOnly.hasFill = false
                         if strokeOnly.canDeferPrimitive() and
@@ -5070,14 +5070,14 @@ private impl Parser
                            target.isFinite() and
                            (target - from).isFinite()
                         {
-                            .emitShapeOne(#move list, &strokeOnly, geometry: DeferredGeometry{.Line, from, target})
+                            .emitShapeOne(#move list, ref strokeOnly, geometry: DeferredGeometry{.Line, from, target})
                         }
                         else
                         {
                             let path = list.newPath()
                             path.start(from.x, from.y)
                             path.lineTo(target.x, target.y)
-                            .emitShape(#move list, &strokeOnly)
+                            .emitShape(#move list, ref strokeOnly)
                         }
                     }
 
@@ -5086,7 +5086,7 @@ private impl Parser
                         let direction = Vector2{x2 - x1, y2 - y1}
                         let vertices  = [MarkerVertex{Vector2{x1, y1}, Vector2{}, direction},
                                          MarkerVertex{Vector2{x2, y2}, direction, Vector2{}}]
-                        .applyMarkers(&state, vertices)
+                        .applyMarkers(ref state, vertices)
                     }
                 }
 
@@ -5147,10 +5147,10 @@ private impl Parser
                     if box
                     {
                         var boxPos = 0_u64
-                        viewport.viewX      = scanNumber(box.value, &boxPos)
-                        viewport.viewY      = scanNumber(box.value, &boxPos)
-                        viewport.viewWidth  = scanNumber(box.value, &boxPos)
-                        viewport.viewHeight = scanNumber(box.value, &boxPos)
+                        viewport.viewX      = scanNumber(box.value, ref boxPos)
+                        viewport.viewY      = scanNumber(box.value, ref boxPos)
+                        viewport.viewWidth  = scanNumber(box.value, ref boxPos)
+                        viewport.viewHeight = scanNumber(box.value, ref boxPos)
                         viewport.hasViewBox = true
                     }
 
@@ -5174,24 +5174,24 @@ private impl Parser
                 let markerId = geo.tryFind(.Id)
                 if markerId and .drawing.shapes.count > markerFirst
                 {
-                    .markers.add(.sourceView(markerId.value), .readMarkerDefinition(&geo, markerFirst, .drawing.shapes.count - markerFirst))
+                    .markers.add(.sourceView(markerId.value), .readMarkerDefinition(ref geo, markerFirst, .drawing.shapes.count - markerFirst))
                 }
 
             case "linearGradient":
                 consumedChildren = true
-                try .parseGradient(.Linear, &geo, selfClosed)
+                try .parseGradient(.Linear, ref geo, selfClosed)
 
             case "radialGradient":
                 consumedChildren = true
-                try .parseGradient(.Radial, &geo, selfClosed)
+                try .parseGradient(.Radial, ref geo, selfClosed)
 
             case "pattern":
                 consumedChildren = true
-                try .parsePattern(state, &geo, selfClosed)
+                try .parsePattern(state, ref geo, selfClosed)
 
             case "filter":
                 consumedChildren = true
-                try .parseFilter(&geo, selfClosed)
+                try .parseFilter(ref geo, selfClosed)
 
             case "style":
                 consumedChildren = true
@@ -5202,10 +5202,10 @@ private impl Parser
 
             case "text":
                 consumedChildren = true
-                try .parseText(state, &geo, selfClosed)
+                try .parseText(state, ref geo, selfClosed)
 
             case "image":
-                try .emitImage(&state, &geo)
+                try .emitImage(ref state, ref geo)
 
             case "use":
                 var href = geo.tryFind(.Href)
@@ -5226,7 +5226,7 @@ private impl Parser
                     if here
                     {
                         var useState = state
-                        useState.transform = prependTranslation(state.transform, .geoNumber(&geo, .X), .geoNumber(&geo, .Y))
+                        useState.transform = prependTranslation(state.transform, .geoNumber(ref geo, .X), .geoNumber(ref geo, .Y))
 
                         // A referenced `symbol` brings its own viewport: its view box is fitted
                         // into the width and height the instance states, which is what makes one
@@ -5234,8 +5234,8 @@ private impl Parser
                         let symbol = .symbols.tryFind(target)
                         if symbol and symbol.value.hasViewBox
                         {
-                            let width  = .geoNumber(&geo, .Width, symbol.value.viewWidth)
-                            let height = .geoNumber(&geo, .Height, symbol.value.viewHeight)
+                            let width  = .geoNumber(ref geo, .Width, symbol.value.viewWidth)
+                            let height = .geoNumber(ref geo, .Height, symbol.value.viewHeight)
                             if symbol.value.viewWidth > 0 and
                                symbol.value.viewHeight > 0 and
                                width > 0 and
@@ -5248,7 +5248,7 @@ private impl Parser
                             }
                         }
 
-                        discard .instantiate(here.value.first, here.value.count, &useState, deferGeometry: true)
+                        discard .instantiate(here.value.first, here.value.count, ref useState, deferGeometry: true)
                     }
                 }
 
@@ -5256,7 +5256,7 @@ private impl Parser
                 let pts = geo.tryFind(.Points)
                 if pts
                 {
-                    .emitPoly(&state, pts.value, name == "polygon")
+                    .emitPoly(ref state, pts.value, name == "polygon")
                 }
             }
 
@@ -5272,10 +5272,10 @@ private impl Parser
                     frame.state        = #move state
                     frame.firstShape   = firstShape
                     frame.firstItem    = firstItem
-                    frame.pathLength   = .geoNumber(&geo, .PathLength, -1)
-                    frame.definitionId = .elementDefinitionId(&frame.state, &geo)
+                    frame.pathLength   = .geoNumber(ref geo, .PathLength, -1)
+                    frame.definitionId = .elementDefinitionId(ref frame.state, ref geo)
                     frame.isSvg        = isSvg
-                    inherited          = &frame.state
+                    inherited          = ref frame.state
                     continue
                 }
             }
@@ -5285,13 +5285,13 @@ private impl Parser
                 .svgDepth -= 1
             }
 
-            .finishElement(&state, firstShape, firstItem, .geoNumber(&geo, .PathLength, -1), .elementDefinitionId(&state, &geo))
+            .finishElement(ref state, firstShape, firstItem, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
         }
 
         // As before, end of input completes any open scopes from the innermost out.
         while not scopes.isEmpty()
         {
-            .closeScope(&scopes)
+            .closeScope(ref scopes)
         }
     }
 
@@ -5303,11 +5303,11 @@ private impl Parser
             .svgDepth -= 1
         }
 
-        .finishElement(&frame.state, frame.firstShape, frame.firstItem, frame.pathLength, frame.definitionId)
+        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.pathLength, frame.definitionId)
         scopes.removeBack()
     }
 
-    mtd const elementDefinitionId(state: const *GroupState, geo: const *AttributeMap)->string?
+    mtd const elementDefinitionId(state: *const GroupState, geo: *const AttributeMap)->maybe string
     {
         if state.inDefs
         {
@@ -5320,7 +5320,7 @@ private impl Parser
         return null
     }
 
-    mtd finishElement(state: *GroupState, firstShape, firstItem: u64, pathLength: f32, definitionId: string?)
+    mtd finishElement(state: *GroupState, firstShape, firstItem: u64, pathLength: f32, definitionId: maybe string)
     {
         if .drawing.shapes.count > firstShape
         {
@@ -5361,10 +5361,10 @@ private impl Parser
         if box
         {
             var boxPos = 0_u64
-            result.viewX      = scanNumber(box.value, &boxPos)
-            result.viewY      = scanNumber(box.value, &boxPos)
-            result.viewWidth  = scanNumber(box.value, &boxPos)
-            result.viewHeight = scanNumber(box.value, &boxPos)
+            result.viewX      = scanNumber(box.value, ref boxPos)
+            result.viewY      = scanNumber(box.value, ref boxPos)
+            result.viewWidth  = scanNumber(box.value, ref boxPos)
+            result.viewHeight = scanNumber(box.value, ref boxPos)
             result.hasViewBox = true
         }
 
@@ -5384,7 +5384,7 @@ private impl Parser
             else
             {
                 var anglePos = 0_u64
-                let value    = scanNumber(text, &anglePos)
+                let value    = scanNumber(text, ref anglePos)
                 let unit     = text[anglePos to]
                 if not Latin1.compare(unit, "rad", ignoreCase: true)
                 {
@@ -5413,7 +5413,7 @@ private impl Parser
     // The first vertex takes `marker-start`, the last takes `marker-end`, and every other one
     // takes `marker-mid`; a contour of a single point is a start, which is what makes a lone
     // `moveto` still show its marker.
-    mtd applyMarkers(state: *GroupState, vertices: const [..] MarkerVertex)
+    mtd applyMarkers(state: *GroupState, vertices: [..] const MarkerVertex)
     {
         if not vertices.count or not state.hasMarkers()
         {
@@ -5444,7 +5444,7 @@ private impl Parser
                 continue
             }
 
-            .placeMarker(&definition.value, state, vertex, isStart)
+            .placeMarker(ref definition.value, state, vertex, isStart)
         }
     }
 
@@ -5454,7 +5454,7 @@ private impl Parser
     // vertex, then the stroke width scales it and the tangent turns it. `auto` splits the angle
     // between the directions the outline arrives and leaves along, which is what keeps a marker
     // aligned on a corner instead of on one of its two sides.
-    mtd placeMarker(definition: const *MarkerDefinition, state: *GroupState, vertex: MarkerVertex, isStart: bool)
+    mtd placeMarker(definition: *const MarkerDefinition, state: *GroupState, vertex: MarkerVertex, isStart: bool)
     {
         var angle = definition.angle
         if definition.orientAuto
@@ -5506,10 +5506,10 @@ private impl Parser
 
         var markerState: GroupState
         markerState.transform = placement
-        discard .instantiate(definition.first, definition.count, &markerState, deferGeometry: true)
+        discard .instantiate(definition.first, definition.count, ref markerState, deferGeometry: true)
     }
 
-    func clipHasCurves(paths: const *LinePathList)->bool
+    func clipHasCurves(paths: *const LinePathList)->bool
     {
         for path in paths.paths where path.hasCurves()
         {
@@ -5523,11 +5523,11 @@ private impl Parser
     // Keep the hidden shapes in parse order because a parent pathLength traverses that range.
     mtd instantiateClip(first, count: u64, state: *GroupState)->ClipRange
     {
-        let previous       = &.lastClip
+        let previous       = ref .lastClip
         let sameDefinition = previous.definition.first == first and previous.definition.count == count
         if sameDefinition and
            previous.shareable and
-           Memory.compare(&previous.transform, &state.transform, #sizeof(Math.Transform2)) == 0
+           Memory.compare(ref previous.transform, ref state.transform, #sizeof(Math.Transform2)) == 0
         {
             let firstCopy = .drawing.shapes.count
             for i in previous.placement.count
@@ -5546,7 +5546,7 @@ private impl Parser
             previous.shareable  = true
             for i in range.count
             {
-                let shape = &.drawing.shapes[range.first + i]
+                let shape = ref .drawing.shapes[range.first + i]
                 if shape.stroke or shape.fillPaintId or shape.filterId
                 {
                     previous.shareable = false
@@ -5587,7 +5587,7 @@ private impl Parser
 
         var clipState: GroupState
         clipState.transform = state.clipTransform
-        let clip = .instantiateClip(definition.value.first, definition.value.count, &clipState)
+        let clip = .instantiateClip(definition.value.first, definition.value.count, ref clipState)
         if clip.count == 0
         {
             return
@@ -5599,7 +5599,7 @@ private impl Parser
         var hasOutside = false
         for i in .drawing.items.count - firstItem
         {
-            let item = &.drawing.items[firstItem + i]
+            let item = ref .drawing.items[firstItem + i]
             if not item.clip
             {
                 item.clip = outer
@@ -5621,7 +5621,7 @@ private impl Parser
                 hasOutside = true
             }
 
-            inside.intersect(&outside)
+            inside.intersect(ref outside)
             var shape: Shape
             .drawing.storeContours(shape, #move inside)
             shape.hidden = true
@@ -5640,12 +5640,12 @@ private impl Parser
         var result: #returntype
         for index in first until first + count
         {
-            var shape = .drawing.pathsFor(&.drawing.shapes[index])[]
+            var shape = deref .drawing.pathsFor(ref .drawing.shapes[index])
             shape.flatten(.High)
             shape.clean(.drawing.shapes[index].evenOdd ? .EvenOdd : .NonZero)
             for path in shape.paths
             {
-                result.newPath()[] = path[]
+                deref result.newPath() = deref path
             }
         }
 
@@ -5657,21 +5657,21 @@ private impl Parser
         return index ? .paintTransforms[index - 1] : Math.Transform2.Identity
     }
 
-    mtd storePaintTransform(transform: const *Math.Transform2)->u64
+    mtd storePaintTransform(transform: *const Math.Transform2)->u64
     {
         let identity = Math.Transform2.Identity
-        if Memory.compare(transform, &identity, #sizeof(Math.Transform2)) == 0
+        if Memory.compare(transform, ref identity, #sizeof(Math.Transform2)) == 0
         {
             return 0
         }
 
         let count = .paintTransforms.count
-        if count and Memory.compare(transform, &.paintTransforms[count - 1], #sizeof(Math.Transform2)) == 0
+        if count and Memory.compare(transform, ref .paintTransforms[count - 1], #sizeof(Math.Transform2)) == 0
         {
             return count
         }
 
-        .paintTransforms.add(transform[])
+        .paintTransforms.add(deref transform)
         return count + 1
     }
 
@@ -5685,7 +5685,7 @@ private impl Parser
         return begin + length.value * extent
     }
 
-    mtd gradientPoint(gradient: const *Gradient, transform: const *Math.Transform2, x, y: SvgLength, boundsMin, boundsSize: Vector2)->Vector2
+    mtd gradientPoint(gradient: *const Gradient, transform: *const Math.Transform2, x, y: SvgLength, boundsMin, boundsSize: Vector2)->Vector2
     {
         let px = .gradientCoordinate(x, boundsMin.x, boundsSize.x, .drawing.width, gradient.userSpace)
         let py = .gradientCoordinate(y, boundsMin.y, boundsSize.y, .drawing.height, gradient.userSpace)
@@ -5703,7 +5703,7 @@ private impl Parser
         return Vector2{boundsMin.x + unit.x * boundsSize.x, boundsMin.y + unit.y * boundsSize.y}
     }
 
-    mtd gradientBrush(gradient: const *Gradient, transform: const *Math.Transform2, min, max: Vector2)->Brush
+    mtd gradientBrush(gradient: *const Gradient, transform: *const Math.Transform2, min, max: Vector2)->Brush
     {
         if gradient.stops.isEmpty()
         {
@@ -5732,7 +5732,7 @@ private impl Parser
                 let viewportDiagonal = Math.sqrt(.drawing.width * .drawing.width + .drawing.height * .drawing.height) / Math.ConstF32.Sqrt2
                 let radius           = gradient.r.isPercent ? gradient.r.value * viewportDiagonal : gradient.r.value
                 let inner            = gradient.fr.isPercent ? gradient.fr.value * viewportDiagonal : gradient.fr.value
-                let radiusScale      = transformScale(gradient.transform) * transformScale(transform[])
+                let radiusScale      = transformScale(gradient.transform) * transformScale(deref transform)
                 result.gradientRadius0 = Math.max(inner * radiusScale, 0)
                 result.gradientRadius1 = Math.max(radius * radiusScale, result.gradientRadius0)
             }
@@ -5757,10 +5757,10 @@ private impl Parser
         const MaxInheritanceDepth = 16_u64
 
         // Values can be edited in slot order while the keys and table capacity stay fixed.
-        let lookup: const *HashTable!{string, Gradient} = &.gradients
-        for &id, resolved in .gradients where resolved.href.count and resolved.href != id[]
+        let lookup: *const HashTable!{string, Gradient} = ref .gradients
+        for ref id, resolved in .gradients where resolved.href.count and resolved.href != deref id
         {
-            var visited: StaticArray!{const *Gradient?, MaxInheritanceDepth + 1}
+            var visited: StaticArray!{maybe *const Gradient, MaxInheritanceDepth + 1}
             visited.add(resolved)
 
             var current = resolved.href
@@ -5772,7 +5772,7 @@ private impl Parser
                     break
                 }
 
-                let from = &base.value
+                let from = ref base.value
                 if visited.contains(from)
                 {
                     break
@@ -5875,7 +5875,7 @@ private impl Parser
         var max = Vector2.Min
         if shape.deferred == .Rect
         {
-            let rect = &.drawing.primitives[shape.geometry - 1]
+            let rect = ref .drawing.primitives[shape.geometry - 1]
             min = rect.first
             max = rect.second
         }
@@ -5905,13 +5905,13 @@ private impl Parser
         if gradient.userSpace and
            gradient.cachedBrush and
            gradient.cachedOpacity == opacity and
-           Memory.compare(&gradient.cachedTransform, &transform, #sizeof(Math.Transform2)) == 0
+           Memory.compare(ref gradient.cachedTransform, ref transform, #sizeof(Math.Transform2)) == 0
         {
             return gradient.cachedBrush
         }
 
         var entry: SvgGradientBrush
-        entry.brush = .gradientBrush(gradient, &transform, min, max)
+        entry.brush = .gradientBrush(gradient, ref transform, min, max)
         entry.brush.multiplyOpacity(opacity)
         if gradient.stops.count
         {
@@ -5938,7 +5938,7 @@ private impl Parser
 
     mtd resolvePaints()
     {
-        for &shape in .drawing.shapes
+        for ref shape in .drawing.shapes
         {
             let paintTransform = shape.paintTransform
             if paintTransform
@@ -5950,7 +5950,7 @@ private impl Parser
             {
                 if let gradient = .gradients.tryFind(.referenceNames[shape.fillPaintId - 1])
                 {
-                    shape.fillGradient = .storeGradient(&gradient.value, shape, shape.fillOpacity, paintTransform)
+                    shape.fillGradient = .storeGradient(ref gradient.value, shape, shape.fillOpacity, paintTransform)
                 }
                 else if .patterns.tryFind(shape.fillPaintId)
                 {
@@ -5967,7 +5967,7 @@ private impl Parser
             {
                 if let gradient = .gradients.tryFind(.referenceNames[stroke.paintId - 1])
                 {
-                    stroke.gradient = .storeGradient(&gradient.value, shape, stroke.opacity, paintTransform)
+                    stroke.gradient = .storeGradient(ref gradient.value, shape, stroke.opacity, paintTransform)
                 }
                 else
                 {
@@ -5983,7 +5983,7 @@ private impl Parser
     // `symbol` viewport and a clip reference all reach here the same way. `hidden` withholds the
     // copies from the paint order, which is what a clip needs: its shapes exist as geometry and
     // are never drawn.
-    mtd deferInstance(source: u64, paths: const *LinePathList, transform: Math.Transform2)->u64
+    mtd deferInstance(source: u64, paths: *const LinePathList, transform: Math.Transform2)->u64
     {
         if paths.paths.isEmpty()
         {
@@ -6012,7 +6012,7 @@ private impl Parser
             // at most 0.553 radii, so they stay within 1.143 radii on either source axis.
             for path in paths.paths
             {
-                for &element in path.elements where element.type == .Arc
+                for ref element in path.elements where element.type == .Arc
                 {
                     bounds.arcPadding = Vector2.max(bounds.arcPadding, Vector2{Math.abs(element.p2.x), Math.abs(element.p2.y)} * 0.25)
                 }
@@ -6073,7 +6073,7 @@ private impl Parser
 
             scope
             {
-                let src = &.drawing.shapes[first + i]
+                let src = ref .drawing.shapes[first + i]
                 fillPaintId = src.fillPaintId
                 filterId    = src.filterId
                 if fillPaintId
@@ -6098,7 +6098,7 @@ private impl Parser
                     }
                     else
                     {
-                        var stroke = original[]
+                        var stroke = deref original
                         stroke.sharedStyle = false
                         stroke.width       *= scale
                         stroke.offset      *= scale
@@ -6108,7 +6108,7 @@ private impl Parser
                             // Later calibrations must leave that source unchanged.
                             stroke.sharedPattern   = true
                             original.sharedPattern = true
-                            .scaleDashValues(&stroke, scale)
+                            .scaleDashValues(ref stroke, scale)
                         }
 
                         .drawing.strokes.add(stroke)
@@ -6121,7 +6121,7 @@ private impl Parser
                     // Compose the definition's paint space with the instance's, including its offset.
                     var transform = .paintTransformAt(src.paintTransform)
                     transform.multiply(state.transform)
-                    paintTransform = .storePaintTransform(&transform)
+                    paintTransform = .storePaintTransform(ref transform)
                 }
 
                 let paths = .drawing.pathsFor(src)
@@ -6135,7 +6135,7 @@ private impl Parser
 
                 if not instance
                 {
-                    copyContours(&list, paths, state)
+                    copyContours(ref list, paths, state)
                 }
             }
 
@@ -6181,14 +6181,14 @@ private impl Parser
 }
 
 #[Swag.Inline]
-private func copyContours(destination: *LinePathList, source: const *LinePathList, state: *GroupState)
+private func copyContours(destination: *LinePathList, source: *const LinePathList, state: *GroupState)
 {
     for srcPath in source.paths
     {
         let path   = destination.newPath()
         let origin = mapPoint(state, srcPath.startPoint.x, srcPath.startPoint.y)
         path.start(origin.x, origin.y)
-        for &element in srcPath.elements
+        for ref element in srcPath.elements
         {
             switch element.type
             {
@@ -6231,10 +6231,10 @@ private const InkFringeMargin = 2.0_f32
 
 private impl Drawing
 {
-    mtd const pathsFor(shape: const *Shape)->*LinePathList
+    mtd const pathsFor(shape: *const Shape)->*LinePathList
     {
         let index = shape.geometry - 1
-        return &.contours[index / ContourChunkSize][index % ContourChunkSize]
+        return ref .contours[index / ContourChunkSize][index % ContourChunkSize]
     }
 
     mtd storeContours(shape: *Shape, paths: #move LinePathList)
@@ -6249,7 +6249,7 @@ private impl Drawing
         shape.geometry = .contourCount
     }
 
-    mtd const materializeShape(shape: const *Shape)->*LinePathList
+    mtd const materializeShape(shape: *const Shape)->*LinePathList
     {
         if shape.deferred == .None
         {
@@ -6258,19 +6258,19 @@ private impl Drawing
 
         if shape.deferred == .Instance
         {
-            let instance = &.instances[shape.geometry - 1]
+            let instance = ref .instances[shape.geometry - 1]
             if not instance.contours.paths
             {
                 let paths = Memory.new!{LinePathList}()
                 var state = GroupState{transform: instance.transform}
-                copyContours(paths, .pathsFor(&.shapes[instance.source]), &state)
+                copyContours(paths, .pathsFor(ref .shapes[instance.source]), ref state)
                 instance.contours.paths = paths
             }
 
             return instance.contours.paths
         }
 
-        let primitive = &.primitives[shape.geometry - 1]
+        let primitive = ref .primitives[shape.geometry - 1]
         if not primitive.contours.paths
         {
             let paths  = Memory.new!{LinePathList}()
@@ -6297,14 +6297,14 @@ private impl Drawing
         return primitive.contours.paths
     }
 
-    mtd const strokeFor(shape: const *Shape)->*ShapeStroke?
+    mtd const strokeFor(shape: *const Shape)->maybe *ShapeStroke
     {
-        return shape.stroke ? &.strokes[shape.stroke - 1] : null
+        return shape.stroke ? ref .strokes[shape.stroke - 1] : null
     }
 
     // Returns the rectangle this shape can ink, its contours plus whatever a stroke adds
     // around them.
-    mtd const shapeInkBounds(shape: const *Shape, materialized = false)->Rectangle
+    mtd const shapeInkBounds(shape: *const Shape, materialized = false)->Rectangle
     {
         var result: #returntype
         if materialized
@@ -6316,13 +6316,13 @@ private impl Drawing
             var min, max: Vector2
             if shape.deferred == .Instance
             {
-                let instance = &.instances[shape.geometry - 1]
+                let instance = ref .instances[shape.geometry - 1]
                 min = instance.min
                 max = instance.max
             }
             else
             {
-                let primitive = &.primitives[shape.geometry - 1]
+                let primitive = ref .primitives[shape.geometry - 1]
                 let first     = primitive.first
                 let second    = primitive.second
                 min = first
@@ -6372,7 +6372,7 @@ private impl Drawing
 func parseImageSize(text: string)->Vector2 fail
 {
     var drawing: Drawing
-    var parser = Parser{text: text, drawing: &drawing, dimensionsOnly: true}
+    var parser = Parser{text: text, drawing: ref drawing, dimensionsOnly: true}
     var root:    GroupState
     try parser.parseContent(root)
     if drawing.width <= 0 or drawing.height <= 0
@@ -6396,12 +6396,12 @@ impl Drawing
 {
     mtd opDrop()
     {
-        for &primitive in .primitives
+        for ref primitive in .primitives
         {
             primitive.contours.release()
         }
 
-        for &instance in .instances
+        for ref instance in .instances
         {
             instance.contours.release()
         }
@@ -6409,12 +6409,12 @@ impl Drawing
 
     mtd opPostCopy()
     {
-        for &primitive in .primitives
+        for ref primitive in .primitives
         {
             primitive.contours.duplicate()
         }
 
-        for &instance in .instances
+        for ref instance in .instances
         {
             instance.contours.duplicate()
         }
@@ -6475,7 +6475,7 @@ impl Drawing
         var result: #returntype
         result.preferScanFills = options.preferScanFills
 
-        var parser = Parser{text: text, drawing: &result, options: options}
+        var parser = Parser{text: text, drawing: ref result, options: options}
 
         var root: GroupState
         try parser.parseContent(root)
@@ -6504,7 +6504,7 @@ impl Drawing
         if result.items.count >= PaintBlockSize * 64
         {
             var index: PaintIndex
-            result.measurePaintBins(&index.bins)
+            result.measurePaintBins(ref index.bins)
             if not index.bins.isEmpty() or result.texts.count
             {
                 result.paintIndex.add(#move index)
@@ -6523,7 +6523,7 @@ impl Drawing
     {
         var clip:       s64
         var clipBounds: Rectangle
-        for &item in .items
+        for ref item in .items
         {
             switch item.kind
             {
@@ -6531,7 +6531,7 @@ impl Drawing
 
                 // A filter spreads ink past the shape that carries it — a blur by its radius,
                 // an offset by its distance — so a filtered shape is never rejected.
-                let shape  = &.shapes[item.index]
+                let shape  = ref .shapes[item.index]
                 let filter = .filters.tryFind(shape.filterId)
                 if filter and filter.value.primitives.count
                 {
@@ -6542,7 +6542,7 @@ impl Drawing
                 item.hasBounds = true
 
             case .Image:
-                let image = &.images[item.index]
+                let image = ref .images[item.index]
                 item.bounds    = image.transform.transformBounds(image.rect)
                 item.hasBounds = true
 
@@ -6570,7 +6570,7 @@ impl Drawing
         var result: #returntype = {minimum: Vector2.Max, maximum: Vector2.Min, bounded: true}
         for i in first until end
         {
-            let item = &.items[i]
+            let item = ref .items[i]
             if not item.hasBounds
             {
                 return {}
@@ -6616,7 +6616,7 @@ impl Drawing
         var minimum = Vector2.Max
         var maximum = Vector2.Min
         var spanX, spanY: f64
-        for &block in .paintBlocks
+        for ref block in .paintBlocks
         {
             if not block.bounded
             {
@@ -6658,7 +6658,7 @@ impl Drawing
         bins.resize(PaintBinCount)
         let density  = cast(f64, PaintBinCount) / extent
         var occupied = 0
-        for &item, index in .items
+        for ref item, index in .items
         {
             let first = Vector2{item.bounds.x, item.bounds.y}
             let last  = Vector2{item.bounds.right(), item.bounds.bottom()}
@@ -6677,7 +6677,7 @@ impl Drawing
                 bucket = cast(u64, Math.clamp((centre - origin) * density, 0.0_f64, cast(f64, PaintBinCount - 1)))
             }
 
-            let bin   = &bins[bucket]
+            let bin   = ref bins[bucket]
             let lower = Vector2.min(first, last)
             let upper = Vector2.max(first, last)
             if bin.indices.isEmpty()
@@ -6716,7 +6716,7 @@ impl Drawing
 
         var selected: StaticArray!{u64, PaintBinCount}
         var count = 0_u64
-        for &bin, index in bins where bin.indices.count and not bin.bounds.misses(transform, visible, axisAligned)
+        for ref bin, index in bins where bin.indices.count and not bin.bounds.misses(transform, visible, axisAligned)
         {
             count += bin.indices.count
             if count > .items.count / 4
@@ -6792,7 +6792,7 @@ impl Drawing
         var result: #returntype
         for i in range.count
         {
-            let bounds = .pathsFor(&.shapes[range.first + i]).controlBounds()
+            let bounds = .pathsFor(ref .shapes[range.first + i]).controlBounds()
             if not i
             {
                 result = bounds
@@ -6833,13 +6833,13 @@ impl Drawing
     // Materializes the shared stops when this placement first reaches the painter.
     private mtd const gradientBrushAt(index: u64)->*Brush
     {
-        let entry = &.gradientBrushes[index - 1]
+        let entry = ref .gradientBrushes[index - 1]
         if entry.stops and entry.brush.gradientStops.isEmpty()
         {
             entry.brush.gradientStops = .gradientStops[entry.stops - 1]
         }
 
-        return &entry.brush
+        return ref entry.brush
     }
 
     private mtd const paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true)
@@ -6853,7 +6853,7 @@ impl Drawing
             }
             else if shape.fillGradient
             {
-                painter.fillPath(paths, .gradientBrushAt(shape.fillGradient)[])
+                painter.fillPath(paths, deref .gradientBrushAt(shape.fillGradient))
             }
             else if not painter.recordScanFill(paths, shape.fillColor, shape.evenOdd ? .EvenOdd : .NonZero)
             {
@@ -6867,7 +6867,7 @@ impl Drawing
             var pen: Pen
             if stroke.gradient
             {
-                pen.brush = .gradientBrushAt(stroke.gradient)[]
+                pen.brush = deref .gradientBrushAt(stroke.gradient)
             }
             else
             {
@@ -6886,9 +6886,9 @@ impl Drawing
                 pen.pattern.add(.dashValues.toSlice()[range.first until range.first + range.count])
                 if Math.abs(stroke.width) > 0.000001
                 {
-                    for &value in pen.pattern
+                    for ref value in pen.pattern
                     {
-                        value[] /= Math.abs(stroke.width)
+                        deref value /= Math.abs(stroke.width)
                     }
                 }
 
@@ -6899,15 +6899,15 @@ impl Drawing
         }
     }
 
-    private mtd const rasterizePatternTile(pattern: const *Pattern, key: const *PatternTileKey, pixelWidth, pixelHeight: s32)->Image
+    private mtd const rasterizePatternTile(pattern: *const Pattern, key: *const PatternTileKey, pixelWidth, pixelHeight: s32)->Image
     {
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         cpu.begin(pixelWidth, pixelHeight)
         var target      = renderer.createRenderTarget(pixelWidth, pixelHeight)
         var tilePainter = Painter.create(renderer)
         tilePainter.begin()
-        tilePainter.bindRenderTarget(&target, paintAlpha: false)
+        tilePainter.bindRenderTarget(ref target, paintAlpha: false)
         tilePainter.setColorMaskFull()
         tilePainter.clear(Color.fromArgb(Argb.Zero))
         for copyY in 3
@@ -6921,22 +6921,22 @@ impl Drawing
                 tilePainter.setTransform(tileTransform)
                 for i in pattern.count
                 {
-                    .paintShapeCore(&tilePainter, &.shapes[pattern.first + i])
+                    .paintShapeCore(ref tilePainter, ref .shapes[pattern.first + i])
                 }
             }
         }
 
         tilePainter.unbindRenderTarget()
         tilePainter.end()
-        expect renderer.draw(&tilePainter)
+        expect renderer.draw(ref tilePainter)
 
-        let result = renderer.readRenderTarget(&target, 0, 0, pixelWidth, pixelHeight)
-        renderer.deleteRenderTarget(&target)
+        let result = renderer.readRenderTarget(ref target, 0, 0, pixelWidth, pixelHeight)
+        renderer.deleteRenderTarget(ref target)
         renderer.end()
         return result
     }
 
-    private mtd const paintPattern(painter: *Painter, shape: *Shape, pattern: const *Pattern, cache: *PatternRaster? = null)
+    private mtd const paintPattern(painter: *Painter, shape: *Shape, pattern: *const Pattern, cache: maybe *PatternRaster = null)
     {
         let paths = .materializeShape(shape)
         paths.flatten(.Normal)
@@ -6965,7 +6965,7 @@ impl Drawing
         let phaseY      = min.y - tileY - Math.floor((min.y - tileY) / tileHeight) * tileHeight
         let key         = PatternTileKey{shape.fillPaintId, Vector2{tileX, tileY}, Vector2{phaseX, phaseY}, Vector2{tileWidth, tileHeight}, rasterScale}
         var localImage: Image
-        var tile:       const *Image = &localImage
+        var tile:       *const Image = ref localImage
 
         // Small user-space tiles can repeat across aligned shapes in the same paint.
         if cache and
@@ -6975,20 +6975,20 @@ impl Drawing
            pixelWidth <= 256 and
            pixelHeight <= 256
         {
-            if not cache.image.isValid() or Memory.compare(&cache.key, &key, #sizeof(PatternTileKey)) != 0
+            if not cache.image.isValid() or Memory.compare(ref cache.key, ref key, #sizeof(PatternTileKey)) != 0
             {
-                cache.image = .rasterizePatternTile(pattern, &key, pixelWidth, pixelHeight)
+                cache.image = .rasterizePatternTile(pattern, ref key, pixelWidth, pixelHeight)
                 cache.key   = key
             }
 
-            tile = &cache.image
+            tile = ref cache.image
         }
         else
         {
-            localImage = .rasterizePatternTile(pattern, &key, pixelWidth, pixelHeight)
+            localImage = .rasterizePatternTile(pattern, ref key, pixelWidth, pixelHeight)
         }
 
-        let texture = painter.renderer().addImage(tile[])
+        let texture = painter.renderer().addImage(deref tile)
         var brush   = Brush.createTiled(texture)
 
         painter.fillPath(paths, brush)
@@ -6996,7 +6996,7 @@ impl Drawing
     }
 
     // Paints one text block and returns the drawing-space rectangle its runs covered.
-    private mtd const paintText(painter: *Painter, text: const *SvgText, scratch: *SvgTextScratch, visible: Rectangle, clipRuns: bool)->Rectangle
+    private mtd const paintText(painter: *Painter, text: *const SvgText, scratch: *SvgTextScratch, visible: Rectangle, clipRuns: bool)->Rectangle
     {
         // The pen is a point plus a distance along the baseline, because a rotated element
         // runs its text along a direction rather than along the drawing's x axis. With no
@@ -7051,8 +7051,8 @@ impl Drawing
             }
             else
             {
-                Painter.shapeRunInto(&scratch.shaped, authored, font, letterSpacing: run.letterSpacing, wordSpacing: run.wordSpacing)
-                metrics = Painter.measureString(&scratch.shaped)
+                Painter.shapeRunInto(ref scratch.shaped, authored, font, letterSpacing: run.letterSpacing, wordSpacing: run.wordSpacing)
+                metrics = Painter.measureString(ref scratch.shaped)
                 if canCache and (cached or scratch.measurements.count < TextMeasureCacheSize)
                 {
                     var primary = true
@@ -7087,7 +7087,7 @@ impl Drawing
                     let spacing = run.letterSpacing + (run.textLength - metrics.width) / gaps
                     if Math.isFinite(spacing)
                     {
-                        Painter.shapeRunInto(&scratch.shaped, authored, font, letterSpacing: spacing, wordSpacing: run.wordSpacing)
+                        Painter.shapeRunInto(ref scratch.shaped, authored, font, letterSpacing: spacing, wordSpacing: run.wordSpacing)
                         metrics.width = run.textLength
                     }
                 }
@@ -7169,10 +7169,10 @@ impl Drawing
             let color = run.color.withAlphaF32(run.opacity)
             if reuse
             {
-                Painter.shapeRunInto(&scratch.shaped, authored, font, letterSpacing: run.letterSpacing, wordSpacing: run.wordSpacing)
+                Painter.shapeRunInto(ref scratch.shaped, authored, font, letterSpacing: run.letterSpacing, wordSpacing: run.wordSpacing)
             }
 
-            painter.drawShapedRun(origin.x + offset, origin.y - font.ascent, &scratch.shaped, font, Brush.createSolid(color))
+            painter.drawShapedRun(origin.x + offset, origin.y - font.ascent, ref scratch.shaped, font, Brush.createSolid(color))
             if transformed
             {
                 painter.popState()
@@ -7182,7 +7182,7 @@ impl Drawing
         return inked
     }
 
-    private mtd const paintImage(painter: *Painter, image: const *SvgImage)
+    private mtd const paintImage(painter: *Painter, image: *const SvgImage)
     {
         // Embedded pictures follow the SVG transform, so nearest-neighbor sampling loses
         // their antialiased detail when the document scales them to its viewport.
@@ -7214,7 +7214,7 @@ impl Drawing
         painter.releaseTexture(texture)
     }
 
-    private mtd const paintFilteredShape(painter: *Painter, shape: *Shape, filter: const *SvgFilter, x, y, scale: f32, outerTransform, drawingTransform: Transform2)
+    private mtd const paintFilteredShape(painter: *Painter, shape: *Shape, filter: *const SvgFilter, x, y, scale: f32, outerTransform, drawingTransform: Transform2)
     {
         var layer: Layer
         var begin: LayerBeginInfo
@@ -7228,7 +7228,7 @@ impl Drawing
         let pattern = .patterns.tryFind(shape.fillPaintId)
         if pattern
         {
-            .paintPattern(painter, shape, &pattern.value)
+            .paintPattern(painter, shape, ref pattern.value)
             .paintShapeCore(painter, shape, false)
         }
         else
@@ -7328,7 +7328,7 @@ impl Drawing
         let axisAligned  = tr.m12 == 0 and tr.m21 == 0
         let useBlocks    = .paintBlocks.count and painter.hasClippingRect()
         var candidates:    Array!{u32}
-        let useBins      = useBlocks and .collectPaintCandidates(tr, visible, axisAligned, &candidates)
+        let useBins      = useBlocks and .collectPaintCandidates(tr, visible, axisAligned, ref candidates)
         let useRuns      = useBlocks and not useBins
         var textScratch:   SvgTextScratch
         var patternRaster: PatternRaster
@@ -7351,7 +7351,7 @@ impl Drawing
             for i in first until end
             {
                 let itemIndex = useBins ? cast(u64, candidates[i]) : i
-                let item      = &.items[itemIndex]
+                let item      = ref .items[itemIndex]
                 if item.hasBounds
                 {
                     if missesPaintViewport(item.bounds, tr, visible, useBlocks and axisAligned)
@@ -7363,7 +7363,7 @@ impl Drawing
                     // clip. Use the bounds of an eager contour copy before changing the clip.
                     if item.refineBounds
                     {
-                        item.bounds = .shapeInkBounds(&.shapes[item.index], materialized: true)
+                        item.bounds = .shapeInkBounds(ref .shapes[item.index], materialized: true)
                         if item.clip
                         {
                             item.bounds.intersect(.clipRangeBounds(item.clip))
@@ -7386,18 +7386,18 @@ impl Drawing
                 switch item.kind
                 {
                 case .Shape:
-                    let shape  = &.shapes[item.index]
+                    let shape  = ref .shapes[item.index]
                     let filter = .filters.tryFind(shape.filterId)
                     if filter and filter.value.primitives.count
                     {
-                        .paintFilteredShape(painter, shape, &filter.value, x, y, scale, outerTransform, tr)
+                        .paintFilteredShape(painter, shape, ref filter.value, x, y, scale, outerTransform, tr)
                         continue
                     }
 
                     let pattern = .patterns.tryFind(shape.fillPaintId)
                     if pattern
                     {
-                        .paintPattern(painter, shape, &pattern.value, &patternRaster)
+                        .paintPattern(painter, shape, ref pattern.value, ref patternRaster)
                         .paintShapeCore(painter, shape, false)
                     }
                     else
@@ -7406,7 +7406,7 @@ impl Drawing
                     }
 
                 case .Text:
-                    let inked = .paintText(painter, &.texts[item.index], &textScratch, visible, painter.hasClippingRect())
+                    let inked = .paintText(painter, ref .texts[item.index], ref textScratch, visible, painter.hasClippingRect())
 
                     // Where the runs landed is what the block covers, and it is the same at every
                     // scale because a run is shaped in its own upright space.
@@ -7423,7 +7423,7 @@ impl Drawing
                     }
 
                 case .Image:
-                    .paintImage(painter, &.images[item.index])
+                    .paintImage(painter, ref .images[item.index])
                 }
             }
         }
@@ -7433,14 +7433,14 @@ impl Drawing
         // Use the new text bounds to cull both authored runs and spatial bins.
         if measuredText
         {
-            for &block, index in .paintBlocks where not block.bounded
+            for ref block, index in .paintBlocks where not block.bounded
             {
-                block[] = .measurePaintBlock(index * PaintBlockSize)
+                deref block = .measurePaintBlock(index * PaintBlockSize)
             }
 
             if .paintIndex.count and .paintIndex[0].bins.isEmpty()
             {
-                .measurePaintBins(&.paintIndex[0].bins, measuredText: true)
+                .measurePaintBins(ref .paintIndex[0].bins, measuredText: true)
             }
         }
     }
@@ -7459,7 +7459,7 @@ impl Drawing
         painter.startClippingRegion(.Set)
         for i in range.count
         {
-            let shape = &.shapes[range.first + i]
+            let shape = ref .shapes[range.first + i]
             let paths = .pathsFor(shape)
             if not painter.recordScanFill(paths, white.color, shape.evenOdd ? .EvenOdd : .NonZero)
             {
@@ -7488,9 +7488,9 @@ impl Drawing
         Swag.assert(width > 0 and height > 0)
 
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         renderer.init()
-        var result = .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide, &cpu)
+        var result = .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide, ref cpu)
         renderer.end()
         return result
     }
@@ -7565,10 +7565,10 @@ impl Drawing
         }
 
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         renderer.init()
         defer renderer.end()
-        return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, &cpu, transform, viewport: true)
+        return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu, transform, viewport: true)
     }
 
     private mtd const rasterViewBoxTransform(width, height: f32)->Transform2
@@ -7585,7 +7585,7 @@ impl Drawing
     }
 
     // Rasterizes with an explicit sampled-tile bound for module tests.
-    internal mtd const rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: *RenderCpu? = null)->Image
+    internal mtd const rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: maybe *RenderCpu = null)->Image
     {
         Swag.assert(width > 0 and height > 0)
         Swag.assert(sampleTileSide > 0)
@@ -7595,7 +7595,7 @@ impl Drawing
         return .rasterizeTransformed(renderer, width, height, ss, sampleTileSide, cpu, transform)
     }
 
-    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: *RenderCpu?, transform: Transform2, viewport = false)->Image
+    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false)->Image
     {
         if cpu and
            .scanInk != Swag.U32.Max and
@@ -7608,7 +7608,7 @@ impl Drawing
                 return samples
             }
 
-            return resolveScanFillSamples(&samples, width, height, ss, .scanInk)
+            return resolveScanFillSamples(ref samples, width, height, ss, .scanInk)
         }
 
         let tileWidth     = Math.min(width, Math.max(sampleTileSide / ss, 1))
@@ -7629,7 +7629,7 @@ impl Drawing
         // and padding would land inside the box filter. Every tile reuses these same two
         // target sizes, including a partial tile at the right or bottom edge.
         var sampled = renderer.createRenderTarget(sampledWidth, sampledHeight)
-        defer renderer.deleteRenderTarget(&sampled)
+        defer renderer.deleteRenderTarget(ref sampled)
         if not sampled.colorBuffer.isValid()
         {
             return {}
@@ -7643,7 +7643,7 @@ impl Drawing
 
         defer if ss > 1
         {
-            renderer.deleteRenderTarget(&resolved)
+            renderer.deleteRenderTarget(ref resolved)
         }
 
         if ss > 1 and not resolved.colorBuffer.isValid()
@@ -7659,7 +7659,7 @@ impl Drawing
 
         defer if paired
         {
-            renderer.deleteRenderTarget(&whiteMatte)
+            renderer.deleteRenderTarget(ref whiteMatte)
         }
 
         if paired and not whiteMatte.colorBuffer.isValid()
@@ -7675,7 +7675,7 @@ impl Drawing
 
         defer if pairedResolve
         {
-            renderer.deleteRenderTarget(&whiteResolved)
+            renderer.deleteRenderTarget(ref whiteResolved)
         }
 
         if pairedResolve and not whiteResolved.colorBuffer.isValid()
@@ -7693,13 +7693,13 @@ impl Drawing
                 let copyWidth  = Math.min(tileWidth, width - tileX)
                 var mattes: [2] Image
                 let matteCount = mask != .Color or paired ? 1_u64 : 2_u64
-                let readTarget = ss == 1 ? &sampled : &resolved
+                let readTarget = ss == 1 ? ref sampled : ref resolved
                 for matte in matteCount
                 {
                     var painter = Painter.create(renderer)
                     painter.useScanlineFills = cpu != null and .preferScanFills and ss == 1
                     painter.begin()
-                    painter.bindRenderTarget(&sampled)
+                    painter.bindRenderTarget(ref sampled)
                     painter.setColorMaskFull()
                     painter.clear(Color.fromArgb(matte == 0 and mask != .Black ? Argb.Black : Argb.White))
                     painter.setColorMaskColor()
@@ -7715,14 +7715,14 @@ impl Drawing
                     let y = transform.ty - cast(f32, tileY * ss)
                     if transform.m11 == transform.m22
                     {
-                        .paintImpl(&painter, x, y, transform.m11)
+                        .paintImpl(ref painter, x, y, transform.m11)
                     }
                     else
                     {
                         // `paintImpl` uses one scale for its vector and filter layers. Apply
                         // the remaining vertical scale and tile offset when composing them.
                         painter.setTransform(Transform2{1, 0, 0, transform.m22 / transform.m11, x, y})
-                        .paintImpl(&painter, 0, 0, transform.m11)
+                        .paintImpl(ref painter, 0, 0, transform.m11)
                         painter.setTransform(Transform2.Identity)
                     }
 
@@ -7745,7 +7745,7 @@ impl Drawing
                     {
                         let dstRect = Math.Rectangle{0, 0, cast(f32, tileWidth), cast(f32, tileHeight)}
                         let srcRect = Math.Rectangle{0, 0, cast(f32, sampledWidth), cast(f32, sampledHeight)}
-                        painter.bindRenderTarget(&resolved)
+                        painter.bindRenderTarget(ref resolved)
                         painter.setResolveShader(ss)
                         painter.setColorMaskFull()
                         painter.setBlendingMode(.Copy)
@@ -7766,7 +7766,7 @@ impl Drawing
                         cpu!.endSvgMattes()
                     }
 
-                    catch renderer.draw(&painter) { return {} }
+                    catch renderer.draw(ref painter) { return {} }
 
                     // Preserve a snapshot when the next draw will overwrite this target.
                     if not cpu or matte + 1 < matteCount
@@ -7783,12 +7783,12 @@ impl Drawing
                 {
                     // Both mattes are complete before either target is sampled.
                     let software = unwrap cpu
-                    software.resolveSvgTarget(&sampled, &resolved, ss)
-                    software.resolveSvgTarget(&whiteMatte, &whiteResolved, ss)
+                    software.resolveSvgTarget(ref sampled, ref resolved, ss)
+                    software.resolveSvgTarget(ref whiteMatte, ref whiteResolved, ss)
                 }
 
-                var first:  const *Image = &mattes[0]
-                var second: const *Image = &mattes[1]
+                var first:  *const Image = ref mattes[0]
+                var second: *const Image = ref mattes[1]
                 if cpu
                 {
                     // Both borrowed images are consumed before the next renderer operation.
@@ -7809,7 +7809,7 @@ impl Drawing
 
                     if paired
                     {
-                        let white = cpu.renderTargetImage(pairedResolve ? &whiteResolved : &whiteMatte)
+                        let white = cpu.renderTargetImage(pairedResolve ? ref whiteResolved : ref whiteMatte)
                         if not white or not white.isValid()
                         {
                             return {}
@@ -7832,7 +7832,7 @@ impl Drawing
                     // four coverage values to straight-alpha pixels together.
                     if mask != .Color
                     {
-                        let firstWords = cast(const [*] u32, firstMatte)
+                        let firstWords = cast([*] const u32, firstMatte)
                         let whiteRgb   = Math.Simd.splat(0x00FF_FFFF_u32)
                         let full       = Math.Simd.splat(255_u32)
                         var column     = 0_s32
@@ -7858,8 +7858,8 @@ impl Drawing
 
                     let black      = firstMatte
                     let white      = second.pixels.storage() + cast(u64, second.height - copyHeight + cast(s32, row)) * cast(u64, second.rowStride)
-                    let blackWords = cast(const [*] u32, black)
-                    let whiteWords = cast(const [*] u32, white)
+                    let blackWords = cast([*] const u32, black)
+                    let whiteWords = cast([*] const u32, white)
                     var start      = 0_s32
                     while copyWidth - start >= 4
                     {
@@ -7972,7 +7972,7 @@ impl Drawing
                 return Swag.U32.Max
             }
 
-            let shape = &.shapes[item.index]
+            let shape = ref .shapes[item.index]
             if not shape.scanFill or shape.stroke or shape.filterId or shape.fillPaintId
             {
                 return Swag.U32.Max
@@ -7992,14 +7992,14 @@ impl Drawing
 
     struct ScanFillWork
     {
-        scan:    const *ScanFill
+        scan:    *const ScanFill
         paths:   *LinePathList
         tile:    Rectangle
         color:   Color
         evenOdd: bool
     }
 
-    private mtd const blendScanShapesInRows(result: *Image, transform: Transform2, tileSide: s32, items: const [..] DrawingItem)->bool
+    private mtd const blendScanShapesInRows(result: *Image, transform: Transform2, tileSide: s32, items: [..] const DrawingItem)->bool
     {
         let workers = Math.min(cast(u64, Swag.workerCount()), 8_u64)
         if workers < 2 or
@@ -8024,7 +8024,7 @@ impl Drawing
         var previous: u64
         for item in items
         {
-            let shape = &.shapes[item.index]
+            let shape = ref .shapes[item.index]
 
             // Each geometry list belongs to a single shape preparation job.
             if shape.deferred != .None or shape.geometry <= previous
@@ -8038,7 +8038,7 @@ impl Drawing
                 continue
             }
 
-            let scan = &.scanFills[shape.scanFill - 1]
+            let scan = ref .scanFills[shape.scanFill - 1]
             var area = transform.transformBounds(scan.bounds)
             area.intersect(imageBounds)
             if area.isEmpty()
@@ -8090,7 +8090,7 @@ impl Drawing
         let count      = cast(u64, (height - 1) / bandHeight + 1)
         var indices:    [32] Array!{u32}
         var references: u64
-        for &item, index in work
+        for ref item, index in work
         {
             let first = cast(s32, item.tile.y) / bandHeight
             let last  = (cast(s32, item.tile.bottom()) - 1) / bandHeight
@@ -8128,18 +8128,18 @@ impl Drawing
 
         // Each row range consumes the prepared geometry in the drawing's order.
         var state = {result: result, transform: transform, height: height, bandHeight: bandHeight}
-        parallel for |&state, &work, &indices| band in count
+        parallel for |ref state, ref work, ref indices| band in count
         {
             var scratch: ScanScratch
             let top    = cast(s32, band) * state.bandHeight
             let bottom = top + Math.min(state.bandHeight, state.height - top)
             for index in indices[band]
             {
-                let item  = &work[index]
+                let item  = ref work[index]
                 let y     = cast(s32, item.tile.y)
                 let first = Math.max(0, top - y)
                 let end   = Math.min(cast(s32, item.tile.height), bottom - y)
-                item.scan.blendPreparedRows(item.paths, state.transform, state.result, &scratch, item.tile, item.color, item.evenOdd, first, end)
+                item.scan.blendPreparedRows(item.paths, state.transform, state.result, ref scratch, item.tile, item.color, item.evenOdd, first, end)
             }
         }
 
@@ -8160,7 +8160,7 @@ impl Drawing
         var candidates: Array!{u32}
         var selected:   Array!{DrawingItem}
         var items   = .items.toSlice()
-        if .collectPaintCandidates(transform, visible, true, &candidates)
+        if .collectPaintCandidates(transform, visible, true, ref candidates)
         {
             selected.reserve(candidates.count)
             for index in candidates
@@ -8176,7 +8176,7 @@ impl Drawing
         {
             for item in items
             {
-                .blendScanShape(&result, &scratch, transform, sampleTileSide, item.index)
+                .blendScanShape(ref result, ref scratch, transform, sampleTileSide, item.index)
             }
 
             return result
@@ -8185,27 +8185,27 @@ impl Drawing
         var first = 0_u64
         while first < items.count
         {
-            let shape = &.shapes[items[first].index]
+            let shape = ref .shapes[items[first].index]
             if .pathsFor(shape).paths.count >= 1024
             {
-                .blendScanShape(&result, &scratch, transform, sampleTileSide, items[first].index)
+                .blendScanShape(ref result, ref scratch, transform, sampleTileSide, items[first].index)
                 first += 1
                 continue
             }
 
             var end   = first + 1
             let limit = Math.min(first + 65_536, items.count)
-            while end < limit and .pathsFor(&.shapes[items[end].index]).paths.count < 1024
+            while end < limit and .pathsFor(ref .shapes[items[end].index]).paths.count < 1024
             {
                 end += 1
             }
 
             let span = items[first until end]
-            if not .blendScanShapesInRows(&result, transform, sampleTileSide, span)
+            if not .blendScanShapesInRows(ref result, transform, sampleTileSide, span)
             {
                 for item in span
                 {
-                    .blendScanShape(&result, &scratch, transform, sampleTileSide, item.index)
+                    .blendScanShape(ref result, ref scratch, transform, sampleTileSide, item.index)
                 }
             }
 
@@ -8217,12 +8217,12 @@ impl Drawing
 
     private mtd const blendScanShape(result: *Image, scratch: *ScanScratch, transform: Transform2, tileSide: s32, index: u64)
     {
-        let shape = &.shapes[index]
+        let shape = ref .shapes[index]
         .scanFills[shape.scanFill - 1].blend(.pathsFor(shape), transform, result, scratch, tileSide, shape.fillColor, shape.evenOdd)
     }
 
     // Match the sampled grid's box resolve after the ordered fills have composed.
-    private func resolveScanFillSamples(samples: const *Image, width, height, factor: s32, ink: u32)->Image
+    private func resolveScanFillSamples(samples: *const Image, width, height, factor: s32, ink: u32)->Image
     {
         var result = Image.create(width, height, .BGRA8)
         if not result.isValid()
@@ -8284,7 +8284,7 @@ impl Drawing
                 return .Color
             }
 
-            let shape = &.shapes[item.index]
+            let shape = ref .shapes[item.index]
             if shape.filterId or shape.fillPaintId
             {
                 return .Color

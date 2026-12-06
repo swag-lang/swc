@@ -26,7 +26,7 @@ const PackedGrayscaleAlphaThreshold = 256_u64
 const SimdRgbTransparencyThreshold = 4096_u64
 
 // Checks the expanded indices before the palette conversion looks them up.
-func hasInvalidPaletteIndex(indices: const [*] u8, count: u64, paletteCount: u8)->bool
+func hasInvalidPaletteIndex(indices: [*] const u8, count: u64, paletteCount: u8)->bool
 {
     using Math.Simd
 
@@ -52,7 +52,7 @@ func hasInvalidPaletteIndex(indices: const [*] u8, count: u64, paletteCount: u8)
 }
 
 // Converts big-endian PNG samples to native 16-bit words, including in-place conversion.
-func convert16Samples(source: const [*] u8, destination: [*] u8, sampleCount: u64)
+func convert16Samples(source: [*] const u8, destination: [*] u8, sampleCount: u64)
 {
     var src       = source
     var dst       = destination
@@ -79,7 +79,7 @@ func convert16Samples(source: const [*] u8, destination: [*] u8, sampleCount: u6
 // Expand each gray sample with an alpha derived from its full 16-bit key.
 // The source may occupy the upper half of the destination. Each step loads
 // its gray samples before writing their expanded output.
-func convertGray16Transparency(source: const [*] u8, destination: [*] u8, sampleCount: u64, key: u16)
+func convertGray16Transparency(source: [*] const u8, destination: [*] u8, sampleCount: u64, key: u16)
 {
     var src       = source
     var dst       = destination
@@ -110,7 +110,7 @@ func convertGray16Transparency(source: const [*] u8, destination: [*] u8, sample
 // Expand two RGB16 pixels and compare each complete 48-bit color to the key.
 // A source at the end of the destination is safe because each step reads the
 // complete input colors before it stores their expanded values.
-func convertRgb16Transparency(source: const [*] u8, destination: [*] u8, pixelCount: u64, red, green, blue: u16)
+func convertRgb16Transparency(source: [*] const u8, destination: [*] u8, pixelCount: u64, red, green, blue: u16)
 {
     var src       = source
     var dst       = destination
@@ -145,7 +145,7 @@ func convertRgb16Transparency(source: const [*] u8, destination: [*] u8, pixelCo
     }
 }
 
-func reduce16Samples(source: const [*] u8, destination: [*] u8, sampleCount: u64)
+func reduce16Samples(source: [*] const u8, destination: [*] u8, sampleCount: u64)
 {
     var src   = source
     var dst   = destination
@@ -174,24 +174,24 @@ func reduce16Samples(source: const [*] u8, destination: [*] u8, sampleCount: u64
 }
 
 #[Swag.NoInline]
-private func(HAS_ALPHA: bool) convertSmallPalette(source: const [*] u8, destination: [*] u8, count: u64, palette: const [*] u32, paletteSize: s32)->u64
+private func convertSmallPalette!{HAS_ALPHA: bool}(source: [*] const u8, destination: [*] u8, count: u64, palette: [*] const u32, paletteSize: s32)->u64
 {
     var tables   = PackedPixel.smallPaletteTables(palette, cast(u64, paletteSize))
     var combined = Math.Simd.splat(0_u8)
 
     // The 2 GiB output limit keeps the signed pixel and byte offsets in range.
-    return cast(u64, PackedPixel.writeSmallPaletteRow!{HAS_ALPHA}(source, destination, cast(s32, count), &tables[0], &combined))
+    return cast(u64, PackedPixel.writeSmallPaletteRow!{HAS_ALPHA}(source, destination, cast(s32, count), ref tables[0], ref combined))
 }
 
 impl Decoder
 {
-    func read16(src: const [*] u8)->u16 => (cast(u16, src[0]) << 8) | src[1]
+    func read16(src: [*] const u8)->u16 => (cast(u16, src[0]) << 8) | src[1]
 
     func reduce16(value: u16)->u8 => cast(u8, ((cast(u32, value) + 128) / 257))
 
     // For a complete one-bit palette, map packed samples directly to output.
     // Each table entry holds a group of packed RGB or RGBA pixels.
-    mtd(CHANNELS: u32) writeOneBitPalette(result: *Image, packed: const [*] u8, rowBytes: u64)
+    mtd writeOneBitPalette!{CHANNELS: u32}(result: *Image, packed: [*] const u8, rowBytes: u64)
     {
         const GroupPixels = 8
         const GroupBytes  = GroupPixels * CHANNELS
@@ -215,7 +215,7 @@ impl Decoder
             for sample in GroupPixels
             {
                 let index = (entry >> (GroupPixels - sample - 1)) & 1
-                Memory.copy(&groups[entry, sample * CHANNELS], &colors[index, 0], CHANNELS)
+                Memory.copy(ref groups[entry, sample * CHANNELS], ref colors[index, 0], CHANNELS)
             }
         }
 
@@ -230,13 +230,13 @@ impl Decoder
             var dest   = image + (.header.height - row - 1) * stride
             for index in whole
             {
-                Memory.copy(dest, &groups[source[index], 0], GroupBytes)
+                Memory.copy(dest, ref groups[source[index], 0], GroupBytes)
                 dest += GroupBytes
             }
 
             if tail
             {
-                Memory.copy(dest, &groups[source[whole], 0], tail * CHANNELS)
+                Memory.copy(dest, ref groups[source[whole], 0], tail * CHANNELS)
             }
         }
     }
@@ -296,7 +296,7 @@ impl Decoder
 
         if .paletteCount <= 16
         {
-            let written = convertSmallPalette!{false}(src, dst, remaining, &packedPalette[0], .paletteCount)
+            let written = convertSmallPalette!{false}(src, dst, remaining, ref packedPalette[0], .paletteCount)
             src       += written
             dst       += written * 3
             remaining -= written
@@ -370,7 +370,7 @@ impl Decoder
         var remaining = pixelCount
         if .paletteCount <= 16
         {
-            let written = convertSmallPalette!{true}(src, cast([*] u8, dst), remaining, &packedPalette[0], .paletteCount)
+            let written = convertSmallPalette!{true}(src, cast([*] u8, dst), remaining, ref packedPalette[0], .paletteCount)
             src       += written
             dst       += written
             remaining -= written
@@ -402,7 +402,7 @@ impl Decoder
         Memory.copy(result.pixels.storage(), src, pixelCount)
     }
 
-    func convertGrayscaleTransparencyRgba(result: *Image, pixels: const [*] u8, key: u8)
+    func convertGrayscaleTransparencyRgba(result: *Image, pixels: [*] const u8, key: u8)
     {
         using Math.Simd
 
@@ -454,7 +454,7 @@ impl Decoder
         Memory.copy(result.pixels.storage(), src, pixelCount * 2)
     }
 
-    func convertRgbTransparencyRgba(result: *Image, source: const [*] u8, key0, key1, key2: u8)
+    func convertRgbTransparencyRgba(result: *Image, source: [*] const u8, key0, key1, key2: u8)
     {
         let key       = Math.Simd.splat(cast(u32, key0) | (cast(u32, key1) << 8) | (cast(u32, key2) << 16))
         let colorMask = Math.Simd.splat(0x00FFFFFF_u32)
@@ -491,7 +491,7 @@ impl Decoder
         }
     }
 
-    mtd convert16(result: *Image, src: const [*] u8)
+    mtd convert16(result: *Image, src: [*] const u8)
     {
         let dst = result.pixels.storage()
 
@@ -502,7 +502,7 @@ impl Decoder
             convertGray16Transparency(src, dst, cast(u64, result.width) * cast(u64, result.height), transparent)
 
         case 2:
-            let key = cast(const [*] u8, (.safeTRNSData()).buffer)
+            let key = cast([*] const u8, (.safeTRNSData()).buffer)
             let transparentR = read16(key)
             let transparentG = read16(key + 2)
             let transparentB = read16(key + 4)
@@ -511,7 +511,7 @@ impl Decoder
         }
     }
 
-    mtd convert8(result: *Image, source: const [*] u8)
+    mtd convert8(result: *Image, source: [*] const u8)
     {
         // Paletted, no transparency
         if .inChannels == 1 and .seenPLTE and not .seenTRSN
@@ -552,7 +552,7 @@ impl Decoder
         // Color without alpha but transparency
         else if .inChannels == 3 and .seenTRSN
         {
-            let key  = cast(const [*] u8, (.safeTRNSData()).buffer)
+            let key  = cast([*] const u8, (.safeTRNSData()).buffer)
             let key0 = key[1]
             let key1 = key[3]
             let key2 = key[5]

@@ -9,11 +9,11 @@ const GradientUploadTestHeight = 64
 func renderGradientUploadScene(renderer: IRenderer)->Image
 {
     var target = renderer.createRenderTarget(GradientUploadTestWidth, GradientUploadTestHeight)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Argb.Black)
@@ -57,8 +57,8 @@ func renderGradientUploadScene(renderer: IRenderer)->Image
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, GradientUploadTestWidth, GradientUploadTestHeight)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, GradientUploadTestWidth, GradientUploadTestHeight)
 }
 
 #[Swag.TestTag("integration.renderer.opengl")]
@@ -66,17 +66,17 @@ func renderGradientUploadScene(renderer: IRenderer)->Image
 {
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, GradientUploadTestWidth, GradientUploadTestHeight)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
 
     let expected = renderGradientUploadScene(reference)
     let actual   = renderGradientUploadScene(gpu)
-    Testing.assertRenderersAgree(&expected, &actual, "gradient.upload.ogl", {maxChannelDelta: 3})
+    Testing.assertRenderersAgree(ref expected, ref actual, "gradient.upload.ogl", {maxChannelDelta: 3})
 }

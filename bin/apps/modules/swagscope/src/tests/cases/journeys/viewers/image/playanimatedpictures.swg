@@ -17,7 +17,7 @@ using Core, Gui, Pixel, Viewers
     window.openFile(first)
     for file in [first, second, third]
     {
-        journey.waitForFile(file[])
+        journey.waitForFile(deref file)
         Swag.require(window.choices[window.activeChoiceIndex].key == "image")
         let panel = assume cast(*Picture.Panel, window.currentView)
         Swag.require(panel.imageView.movie.frameCount > 1)
@@ -28,7 +28,7 @@ using Core, Gui, Pixel, Viewers
         journey.waitFor("second animation frame", func|panel|()->bool => panel.imageView.movie.frameIndex == 1)
         panel.rotateClockwise()
         Swag.require(panel.imageView.rotationQuarterTurns == 1)
-        if file[] != third
+        if deref file != third
         {
             window.sendCommandEvent(ViewerCommands.NextFile)
         }

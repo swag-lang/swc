@@ -107,7 +107,7 @@ struct FontResource
 
 impl FontResource
 {
-    mtd const programBytes()->const [..] u8 => .programData.bytes.toSlice()
+    mtd const programBytes()->[..] const u8 => .programData.bytes.toSlice()
     mtd const programKey()->string => .programData.key.toString()
 
     // Text runs use character mappings and widths. Leave the embedded outline data in the reader.
@@ -486,7 +486,7 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
     let subtype = parser.name(parser.dict(fontId, "Subtype"))
     if subtype == "Type3"
     {
-        readType3Font(parser, &result, fontId)
+        readType3Font(parser, ref result, fontId)
     }
     else if subtype == "Type0"
     {
@@ -509,7 +509,7 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
             {
                 metrics = cid
                 result.defaultWidth = cast(f32, parser.number(parser.dict(cid, "DW"), 1000.0)) / 1000.0
-                readCidWidths(parser, &result, parser.dict(cid, "W"))
+                readCidWidths(parser, ref result, parser.dict(cid, "W"))
 
                 if parser.name(parser.dict(cid, "Subtype")) == "CIDFontType2"
                 {
@@ -554,17 +554,17 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
 
                 if result.usesVerticalText()
                 {
-                    readCidVerticalMetrics(parser, &result, cid)
+                    readCidVerticalMetrics(parser, ref result, cid)
                 }
             }
         }
     }
 
-    readEncoding(parser, &result, parser.dictRaw(fontId, "Encoding"))
-    readSimpleWidths(parser, &result, metrics)
+    readEncoding(parser, ref result, parser.dictRaw(fontId, "Encoding"))
+    readSimpleWidths(parser, ref result, metrics)
 
     let descriptor = parser.dict(metrics, "FontDescriptor")
-    readDescriptorTraits(parser, &result, descriptor)
+    readDescriptorTraits(parser, ref result, descriptor)
     if descriptor != InvalidNode
     {
         let missing = parser.dict(descriptor, "MissingWidth")
@@ -576,7 +576,7 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
         result.pendingProgramDescriptor = descriptor
         if decode == .Complete
         {
-            try loadFontProgram(parser, &result)
+            try loadFontProgram(parser, ref result)
         }
     }
 
@@ -584,7 +584,7 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
     if toUnicode != InvalidNode
     {
         var cmap = #move try parser.decodeStream(toUnicode)
-        readToUnicode(&result, cmap.toSlice())
+        readToUnicode(ref result, cmap.toSlice())
         if result.cidMap.isActive()
         {
             result.cidMap.setUnicode(#move cmap)
@@ -677,7 +677,7 @@ internal func loadFontProgram(parser: *PdfParser, font: *FontResource) fail
     try readFontProgram(parser, font, descriptor)
     if (font.identityHorizontal or font.cidMap.isActive()) and font.program == .TrueType
     {
-        font.hasCidDescriptor = readCidDescriptor(parser, descriptor, &font.cidDescriptor)
+        font.hasCidDescriptor = readCidDescriptor(parser, descriptor, ref font.cidDescriptor)
     }
 
     font.pendingProgramDescriptor = InvalidNode
@@ -861,7 +861,7 @@ private func verticalNumber(parser: *PdfParser, node: u32, fallback: f32)->f32
     return Math.abs(number) <= 1_000_000 ? cast(f32, number) / 1000 : fallback
 }
 
-private func readVerticalMetric(parser: *PdfParser, values: const [..] u32, fallback: VerticalMetric)->VerticalMetric
+private func readVerticalMetric(parser: *PdfParser, values: [..] const u32, fallback: VerticalMetric)->VerticalMetric
 {
     return {verticalNumber(parser, values[0], fallback.advance),
             verticalNumber(parser, values[1], fallback.originX),
@@ -1044,7 +1044,7 @@ private enum CMapSection
 // writers that produce most documents give a simple font's map the two-byte codespace of an
 // identity encoding while writing its codes one byte wide. Reading a width from it turns every
 // single-byte show string into no text at all, which is a page that silently loses its words.
-private func readToUnicode(font: *FontResource, bytes: const [..] u8)
+private func readToUnicode(font: *FontResource, bytes: [..] const u8)
 {
     var scanner = PdfParser{bytes: bytes}
     var pending: Array!{u32}
@@ -1072,7 +1072,7 @@ private func readToUnicode(font: *FontResource, bytes: const [..] u8)
         {
             var hexErrorOutcome: Swag.Error
             var id: #decltype(expect scanner.parseHexString())
-            catch { id = try scanner.parseHexString() } as hexErrorOutcome
+            catch { id = try scanner.parseHexString() } into hexErrorOutcome
             let hexError = hexErrorOutcome.value()
             if hexError != null
             {
@@ -1090,7 +1090,7 @@ private func readToUnicode(font: *FontResource, bytes: const [..] u8)
         {
             var arrayErrorOutcome: Swag.Error
             var id: #decltype(expect scanner.parseArray())
-            catch { id = try scanner.parseArray() } as arrayErrorOutcome
+            catch { id = try scanner.parseArray() } into arrayErrorOutcome
             let arrayError = arrayErrorOutcome.value()
             if arrayError != null
             {
@@ -1138,7 +1138,7 @@ private func readToUnicode(font: *FontResource, bytes: const [..] u8)
         case "endbfchar":
             if section == .Char
             {
-                applyCMapChars(font, &scanner, pending.toSlice())
+                applyCMapChars(font, ref scanner, pending.toSlice())
             }
 
             pending.clear()
@@ -1147,7 +1147,7 @@ private func readToUnicode(font: *FontResource, bytes: const [..] u8)
         case "endbfrange":
             if section == .Range
             {
-                applyCMapRanges(font, &scanner, pending.toSlice())
+                applyCMapRanges(font, ref scanner, pending.toSlice())
             }
 
             pending.clear()
@@ -1156,29 +1156,29 @@ private func readToUnicode(font: *FontResource, bytes: const [..] u8)
     }
 }
 
-private func applyCMapChars(font: *FontResource, scanner: *PdfParser, pending: const [..] u32)
+private func applyCMapChars(font: *FontResource, scanner: *PdfParser, pending: [..] const u32)
 {
     for i in pending.count / 2
     {
-        let source = &scanner.nodes[pending[i * 2]]
-        let target = &scanner.nodes[pending[i * 2 + 1]]
+        let source = ref scanner.nodes[pending[i * 2]]
+        let target = ref scanner.nodes[pending[i * 2 + 1]]
         if source.kind != .String or target.kind != .String
         {
             continue
         }
 
-        var decoded = #move Text.decode(cast(const [..] u8, target.text.toString()), .Utf16Be)
+        var decoded = #move Text.decode(cast([..] const u8, target.text.toString()), .Utf16Be)
         font.unicode[cmapCode(source.text.toString())] = #move decoded
     }
 }
 
-private func applyCMapRanges(font: *FontResource, scanner: *PdfParser, pending: const [..] u32)
+private func applyCMapRanges(font: *FontResource, scanner: *PdfParser, pending: [..] const u32)
 {
     for i in pending.count / 3
     {
-        let low  = &scanner.nodes[pending[i * 3]]
-        let high = &scanner.nodes[pending[i * 3 + 1]]
-        let dest = &scanner.nodes[pending[i * 3 + 2]]
+        let low  = ref scanner.nodes[pending[i * 3]]
+        let high = ref scanner.nodes[pending[i * 3 + 1]]
+        let dest = ref scanner.nodes[pending[i * 3 + 2]]
         if low.kind != .String or high.kind != .String
         {
             continue
@@ -1197,10 +1197,10 @@ private func applyCMapRanges(font: *FontResource, scanner: *PdfParser, pending: 
         {
             for value, offset in dest.values where offset <= cast(u64, (last - first))
             {
-                let entry = &scanner.nodes[value]
+                let entry = ref scanner.nodes[value]
                 if entry.kind == .String
                 {
-                    var decoded = #move Text.decode(cast(const [..] u8, entry.text.toString()), .Utf16Be)
+                    var decoded = #move Text.decode(cast([..] const u8, entry.text.toString()), .Utf16Be)
                     font.unicode[first + cast(u32, offset)] = #move decoded
                 }
             }
@@ -1215,7 +1215,7 @@ private func applyCMapRanges(font: *FontResource, scanner: *PdfParser, pending: 
 
         if dest.text.length > 2
         {
-            var decoded = #move Text.decode(cast(const [..] u8, dest.text.toString()), .Utf16Be)
+            var decoded = #move Text.decode(cast([..] const u8, dest.text.toString()), .Utf16Be)
             font.unicode[first] = #move decoded
             continue
         }
@@ -1234,7 +1234,7 @@ private func applyCMapRanges(font: *FontResource, scanner: *PdfParser, pending: 
 private func cmapCode(bytes: string)->u32
 {
     var result = 0_u32
-    for value in cast(const [..] u8, bytes)
+    for value in cast([..] const u8, bytes)
     {
         result = result << 8 | value
     }

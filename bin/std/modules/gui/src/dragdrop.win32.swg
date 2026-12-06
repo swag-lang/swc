@@ -16,9 +16,9 @@ using Core, Win32, Win32.Gdi32, Pixel
 #[Swag.NoCopy]
 internal struct SurfaceDropTarget
 {
-    lpVtbl:   *IDropTargetVtbl?     // Interface header OLE calls through; must stay first.
+    lpVtbl:   maybe *IDropTargetVtbl     // Interface header OLE calls through; must stay first.
     refCount: ULONG      = 1        // OLE reference count; the surface holds one of them.
-    surface:  *Surface?             // Surface the gesture is routed into.
+    surface:  maybe *Surface             // Surface the gesture is routed into.
     data:     DragData              // Payload read once per gesture and reused until it ends.
     allowed:  DropEffect = None     // Effects the source published for the running gesture.
 }
@@ -54,8 +54,8 @@ private func startOle()
 // creating it is a COM activation, so a process that never drags never pays for one, and a target
 // asks for its half on every pointer move of every gesture. A machine where it cannot be created
 // simply drags with no picture, which is what happened before it existed.
-private var g_DropTargetHelper: *IDropTargetHelper?
-private var g_DragSourceHelper: *IDragSourceHelper?
+private var g_DropTargetHelper: maybe *IDropTargetHelper
+private var g_DragSourceHelper: maybe *IDragSourceHelper
 private var g_DragHelperTried:  bool
 
 private func loadDragHelper()
@@ -71,7 +71,7 @@ private func loadDragHelper()
     var raw: LPVOID
     var clsid = CLSID_DragDropHelper
     var iid   = IID_IDropTargetHelper
-    if CoCreateInstance(&clsid, null, CLSCTX_INPROC_SERVER, &iid, &raw) != S_OK
+    if CoCreateInstance(ref clsid, null, CLSCTX_INPROC_SERVER, ref iid, ref raw) != S_OK
     {
         return
     }
@@ -81,7 +81,7 @@ private func loadDragHelper()
     let target = unwrap g_DropTargetHelper
     var srcRaw: LPVOID
     var srcIid = IID_IDragSourceHelper
-    if target.lpVtbl.QueryInterface(target, &srcIid, &srcRaw) == S_OK
+    if target.lpVtbl.QueryInterface(target, ref srcIid, ref srcRaw) == S_OK
     {
         g_DragSourceHelper = cast(*IDragSourceHelper, unwrap srcRaw)
     }
@@ -91,7 +91,7 @@ private func loadDragHelper()
 //
 // Answers `null` when no native window backs the surface, which is what a headless test is: the
 // helper paints on the desktop, and there is no desktop under it.
-private func dropTargetHelper(surface: *Surface)->*IDropTargetHelper?
+private func dropTargetHelper(surface: *Surface)->maybe *IDropTargetHelper
 {
     if not surface.hWnd
     {
@@ -103,7 +103,7 @@ private func dropTargetHelper(surface: *Surface)->*IDropTargetHelper?
 }
 
 // Returns the half of the drag helper that gives the gesture its picture in the first place.
-private func dragSourceHelper()->*IDragSourceHelper?
+private func dragSourceHelper()->maybe *IDragSourceHelper
 {
     loadDragHelper()
     return g_DragSourceHelper
@@ -186,7 +186,7 @@ private func requestMedium(dataObj: *IDataObject, format: u32, tymed: u32, index
     fmt.lindex   = index
     fmt.tymed    = tymed
 
-    return dataObj.lpVtbl.GetData(dataObj, &fmt, med) == S_OK
+    return dataObj.lpVtbl.GetData(dataObj, ref fmt, med) == S_OK
 }
 
 // Reads a stream from its start to its end into `dest`.
@@ -202,7 +202,7 @@ private func readStream(stream: *IStream, dest: *Array!{u8})
     for
     {
         var read: ULONG
-        let hr = stream.lpVtbl.Read(stream, cast([*] void, &chunk[0]), chunk.count, &read)
+        let hr = stream.lpVtbl.Read(stream, cast([*] void, ref chunk[0]), chunk.count, ref read)
         if hr != S_OK and hr != S_FALSE
         {
             return
@@ -213,7 +213,7 @@ private func readStream(stream: *IStream, dest: *Array!{u8})
             return
         }
 
-        dest.add(Swag.makeSlice(cast(const [*] u8, &chunk[0]), cast(u64, read)))
+        dest.add(Swag.makeSlice(cast([*] const u8, ref chunk[0]), cast(u64, read)))
     }
 }
 
@@ -227,18 +227,18 @@ private func readFormat(dataObj: *IDataObject, format: u32, index: s32 = -1)->Ar
     var result: #returntype
 
     var med: STGMEDIUM
-    if not requestMedium(dataObj, format, TYMED_HGLOBAL | TYMED_ISTREAM, index, &med)
+    if not requestMedium(dataObj, format, TYMED_HGLOBAL | TYMED_ISTREAM, index, ref med)
     {
         return result
     }
 
-    defer ReleaseStgMedium(&med)
+    defer ReleaseStgMedium(ref med)
 
     if med.tymed == TYMED_ISTREAM
     {
         if med.pstm
         {
-            readStream(med.pstm, &result)
+            readStream(med.pstm, ref result)
         }
 
         return result
@@ -250,7 +250,7 @@ private func readFormat(dataObj: *IDataObject, format: u32, index: s32 = -1)->Ar
         return result
     }
 
-    let buf = cast([*] u8?, GlobalLock(med.hGlobal))
+    let buf = cast(maybe [*] u8, GlobalLock(med.hGlobal))
     if not buf
     {
         return result
@@ -280,16 +280,16 @@ private func readFileContents(obj: *IDataObject, data: *DragData, withContents: 
         return
     }
 
-    let count = cast(u64, cast(const *UINT, block.storage())[])
+    let count = cast(u64, deref cast(*const UINT, block.storage()))
     if not count or #sizeof(UINT) + count * #sizeof(FILEDESCRIPTORW) > block.count
     {
         return
     }
 
-    let descriptors = cast(const [*] FILEDESCRIPTORW, (block.storage() + #sizeof(UINT)))
+    let descriptors = cast([*] const FILEDESCRIPTORW, (block.storage() + #sizeof(UINT)))
     for i in count
     {
-        let name = cast(const [*] u16, &descriptors[i].cFileName[0])
+        let name = cast([*] const u16, ref descriptors[i].cFileName[0])
 
         var bytes: Array!{u8}
         if withContents
@@ -305,7 +305,7 @@ private func readFileContents(obj: *IDataObject, data: *DragData, withContents: 
 //
 // `withContents` is what separates a gesture hovering a window from one released on it: only the
 // second asks a source to produce the content of a file it holds in memory.
-private func readDragData(dataObj: *IDataObject?, data: *DragData, withContents: bool)
+private func readDragData(dataObj: maybe *IDataObject, data: *DragData, withContents: bool)
 {
     data.clear()
     if not dataObj
@@ -317,12 +317,12 @@ private func readDragData(dataObj: *IDataObject?, data: *DragData, withContents:
     scope(Files)
     {
         var med: STGMEDIUM
-        if not requestMedium(dataObj, CF_HDROP, TYMED_HGLOBAL, -1, &med)
+        if not requestMedium(dataObj, CF_HDROP, TYMED_HGLOBAL, -1, ref med)
         {
             break to Files
         }
 
-        defer ReleaseStgMedium(&med)
+        defer ReleaseStgMedium(ref med)
 
         let hDrop = cast(HDROP, med.hGlobal)
         let count = DragQueryFileW(hDrop, Swag.U32.Max, null, 0)
@@ -393,17 +393,17 @@ private func readDragData(dataObj: *IDataObject?, data: *DragData, withContents:
 private func dropTargetOf(itf: *IDropTarget)->*SurfaceDropTarget => cast(*SurfaceDropTarget, cast(*void, itf))
 
 #[Swag.CallingConvention(.C)]
-private func comQueryInterface(itf: *IDropTarget, riid: const *GUID, ppv: *LPVOID)->HRESULT
+private func comQueryInterface(itf: *IDropTarget, riid: *const GUID, ppv: *LPVOID)->HRESULT
 {
-    ppv[] = null
-    if not isEqualGuid(riid[], IID_IUnknown) and not isEqualGuid(riid[], IID_IDropTarget)
+    deref ppv = null
+    if not isEqualGuid(deref riid, IID_IUnknown) and not isEqualGuid(deref riid, IID_IDropTarget)
     {
         return E_NOINTERFACE
     }
 
     let target = dropTargetOf(itf)
     target.refCount += 1
-    ppv[] = cast([*] void, itf)
+    deref ppv = cast([*] void, itf)
     return S_OK
 }
 
@@ -429,21 +429,21 @@ private func comRelease(itf: *IDropTarget)->ULONG
 }
 
 #[Swag.CallingConvention(.C)]
-private func comDragEnter(itf: *IDropTarget, dataObj: *IDataObject?, grfKeyState: DWORD, pt: POINTL, pdwEffect: *DWORD)->HRESULT
+private func comDragEnter(itf: *IDropTarget, dataObj: maybe *IDataObject, grfKeyState: DWORD, pt: POINTL, pdwEffect: *DWORD)->HRESULT
 {
     let target = dropTargetOf(itf)
-    readDragData(dataObj, &target.data, false)
-    target.allowed = toDropEffect(pdwEffect[])
+    readDragData(dataObj, ref target.data, false)
+    target.allowed = toDropEffect(deref pdwEffect)
 
     let surface = unwrap target.surface
-    let effect  = surface.app.dragUpdate(surface, Math.Point{pt.x, pt.y}, &target.data, target.allowed, toKeyModifiers(grfKeyState))
-    pdwEffect[] = fromDropEffect(effect)
+    let effect  = surface.app.dragUpdate(surface, Math.Point{pt.x, pt.y}, ref target.data, target.allowed, toKeyModifiers(grfKeyState))
+    deref pdwEffect = fromDropEffect(effect)
 
     let helper = dropTargetHelper(surface)
     if helper
     {
         var cursor = POINT{pt.x, pt.y}
-        discard helper.lpVtbl.DragEnter(helper, surface.hWnd, dataObj, &cursor, pdwEffect[])
+        discard helper.lpVtbl.DragEnter(helper, surface.hWnd, dataObj, ref cursor, deref pdwEffect)
     }
 
     return S_OK
@@ -453,17 +453,17 @@ private func comDragEnter(itf: *IDropTarget, dataObj: *IDataObject?, grfKeyState
 private func comDragOver(itf: *IDropTarget, grfKeyState: DWORD, pt: POINTL, pdwEffect: *DWORD)->HRESULT
 {
     let target = dropTargetOf(itf)
-    target.allowed = toDropEffect(pdwEffect[])
+    target.allowed = toDropEffect(deref pdwEffect)
 
     let surface = unwrap target.surface
-    let effect  = surface.app.dragUpdate(surface, Math.Point{pt.x, pt.y}, &target.data, target.allowed, toKeyModifiers(grfKeyState))
-    pdwEffect[] = fromDropEffect(effect)
+    let effect  = surface.app.dragUpdate(surface, Math.Point{pt.x, pt.y}, ref target.data, target.allowed, toKeyModifiers(grfKeyState))
+    deref pdwEffect = fromDropEffect(effect)
 
     let helper = dropTargetHelper(surface)
     if helper
     {
         var cursor = POINT{pt.x, pt.y}
-        discard helper.lpVtbl.DragOver(helper, &cursor, pdwEffect[])
+        discard helper.lpVtbl.DragOver(helper, ref cursor, deref pdwEffect)
     }
 
     return S_OK
@@ -474,7 +474,7 @@ private func comDragLeave(itf: *IDropTarget)->HRESULT
 {
     let target  = dropTargetOf(itf)
     let surface = unwrap target.surface
-    surface.app.dragLeave(&target.data)
+    surface.app.dragLeave(ref target.data)
     target.data.clear()
 
     let helper = dropTargetHelper(surface)
@@ -487,25 +487,25 @@ private func comDragLeave(itf: *IDropTarget)->HRESULT
 }
 
 #[Swag.CallingConvention(.C)]
-private func comDrop(itf: *IDropTarget, dataObj: *IDataObject?, grfKeyState: DWORD, pt: POINTL, pdwEffect: *DWORD)->HRESULT
+private func comDrop(itf: *IDropTarget, dataObj: maybe *IDataObject, grfKeyState: DWORD, pt: POINTL, pdwEffect: *DWORD)->HRESULT
 {
     let target = dropTargetOf(itf)
 
     // The object handed to Drop is the authoritative one: a source may publish more on release
     // than it announced while hovering, and a source that produces on demand only produces here.
-    readDragData(dataObj, &target.data, true)
-    target.allowed = toDropEffect(pdwEffect[])
+    readDragData(dataObj, ref target.data, true)
+    target.allowed = toDropEffect(deref pdwEffect)
 
     let surface = unwrap target.surface
-    let effect  = surface.app.dragDrop(surface, Math.Point{pt.x, pt.y}, &target.data, target.allowed, toKeyModifiers(grfKeyState))
-    pdwEffect[] = fromDropEffect(effect)
+    let effect  = surface.app.dragDrop(surface, Math.Point{pt.x, pt.y}, ref target.data, target.allowed, toKeyModifiers(grfKeyState))
+    deref pdwEffect = fromDropEffect(effect)
     target.data.clear()
 
     let helper = dropTargetHelper(surface)
     if helper
     {
         var cursor = POINT{pt.x, pt.y}
-        discard helper.lpVtbl.Drop(helper, dataObj, &cursor, pdwEffect[])
+        discard helper.lpVtbl.Drop(helper, dataObj, ref cursor, deref pdwEffect)
     }
 
     return S_OK
@@ -570,7 +570,7 @@ private func offeredFormats(data: *DragData)->Array!{FORMATETC}
 //
 // Ownership goes to whoever receives the medium: the target releases it through
 // `ReleaseStgMedium`, so nothing here frees it.
-private func toGlobalBlock(bytes: const [..] u8)->HGLOBAL
+private func toGlobalBlock(bytes: [..] const u8)->HGLOBAL
 {
     let hglob = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.count)
     if not hglob
@@ -578,7 +578,7 @@ private func toGlobalBlock(bytes: const [..] u8)->HGLOBAL
         return null
     }
 
-    let buf = cast([*] u8?, GlobalLock(hglob))
+    let buf = cast(maybe [*] u8, GlobalLock(hglob))
     if not buf
     {
         discard GlobalFree(hglob)
@@ -592,10 +592,10 @@ private func toGlobalBlock(bytes: const [..] u8)->HGLOBAL
 
 // Builds the DROPFILES block the shell reads a dropped file list out of: a fixed header, then
 // every path as zero-terminated UTF-16, then one more zero to end the list.
-internal func buildHDrop(files: const [..] String)->HGLOBAL
+internal func buildHDrop(files: [..] const String)->HGLOBAL
 {
     var chars = 1_u64
-    for &f in files
+    for ref f in files
     {
         chars += cast(u64, Utf16.fromUtf8(f.toString()).count) + 1
     }
@@ -607,7 +607,7 @@ internal func buildHDrop(files: const [..] String)->HGLOBAL
         return null
     }
 
-    let base = cast([*] u8?, GlobalLock(hglob))
+    let base = cast(maybe [*] u8, GlobalLock(hglob))
     if not base
     {
         discard GlobalFree(hglob)
@@ -619,16 +619,16 @@ internal func buildHDrop(files: const [..] String)->HGLOBAL
     header.fWide  = TRUE
 
     var cursor = cast([*] u16, (base + #sizeof(DROPFILES)))
-    for &f in files
+    for ref f in files
     {
         let wide = Utf16.fromUtf8(f.toString())
         Memory.copy(cursor, wide.storage(), wide.count * 2)
         cursor   += wide.count
-        cursor[] = 0
+        deref cursor = 0
         cursor   += 1
     }
 
-    cursor[] = 0
+    deref cursor = 0
     discard GlobalUnlock(hglob)
     return hglob
 }
@@ -663,25 +663,25 @@ private func buildFileGroupDescriptor(data: *DragData)->HGLOBAL
         return null
     }
 
-    let base = cast([*] u8?, GlobalLock(hglob))
+    let base = cast(maybe [*] u8, GlobalLock(hglob))
     if not base
     {
         discard GlobalFree(hglob)
         return null
     }
 
-    cast(*UINT, base)[] = cast(UINT, count)
+    deref cast(*UINT, base) = cast(UINT, count)
 
     let descriptors = cast([*] FILEDESCRIPTORW, (base + #sizeof(UINT)))
     for i in count
     {
-        let item = &data.contents[i]
+        let item = ref data.contents[i]
         let wide = Utf16.fromUtf8(item.name.toString())
         let kept = Math.min(wide.count, cast(u64, MAX_PATH) - 1)
 
-        let entry = &descriptors[i]
+        let entry = ref descriptors[i]
         entry.dwFlags = FD_UNICODE | FD_PROGRESSUI
-        Memory.copy(&entry.cFileName[0], wide.storage(), kept * 2)
+        Memory.copy(ref entry.cFileName[0], wide.storage(), kept * 2)
 
         if item.isReady()
         {
@@ -704,7 +704,7 @@ private func buildUnicodeText(data: *DragData)->HGLOBAL
         return null
     }
 
-    let buf = cast([*] u16?, GlobalLock(hglob))
+    let buf = cast(maybe [*] u16, GlobalLock(hglob))
     if not buf
     {
         discard GlobalFree(hglob)
@@ -732,9 +732,9 @@ internal struct DragStoredFormat
 #[Swag.NoCopy]
 internal struct DragDataObject
 {
-    lpVtbl:   *IDataObjectVtbl?            // Interface header OLE calls through; must stay first.
+    lpVtbl:   maybe *IDataObjectVtbl            // Interface header OLE calls through; must stay first.
     refCount: ULONG = 1                    // Reference count; the session owns the storage.
-    data:     *DragData?                   // Payload the formats below are produced from.
+    data:     maybe *DragData                   // Payload the formats below are produced from.
     formats:  Array!{FORMATETC}            // What this object can produce, and through which medium.
     stored:   Array!{DragStoredFormat}     // What was handed to it through `SetData`.
 }
@@ -747,9 +747,9 @@ internal impl DragDataObject
     // to this object, and the gesture is over by the time this runs.
     mtd opDrop()
     {
-        for &s in .stored
+        for ref s in .stored
         {
-            ReleaseStgMedium(&s.medium)
+            ReleaseStgMedium(ref s.medium)
         }
     }
 }
@@ -761,7 +761,7 @@ internal impl DragDataObject
 #[Swag.NoCopy]
 internal struct DragFormatEnum
 {
-    lpVtbl:   *IEnumFORMATETCVtbl?     // Interface header OLE calls through; must stay first.
+    lpVtbl:   maybe *IEnumFORMATETCVtbl     // Interface header OLE calls through; must stay first.
     refCount: ULONG = 1                // Reference count; reaching zero releases the object.
     formats:  Array!{FORMATETC}        // Snapshot of what the data object offers.
     index:    u64                      // Next entry the enumeration returns.
@@ -772,9 +772,9 @@ internal struct DragFormatEnum
 #[Swag.NoCopy]
 internal struct DragDropSource
 {
-    lpVtbl:   *IDropSourceVtbl?     // Interface header OLE calls through; must stay first.
+    lpVtbl:   maybe *IDropSourceVtbl     // Interface header OLE calls through; must stay first.
     refCount: ULONG = 1             // Reference count; the session owns the storage.
-    app:      *Application?         // Application to keep painting for the length of the gesture.
+    app:      maybe *Application         // Application to keep painting for the length of the gesture.
 }
 
 // One outgoing drag, alive for exactly the call that runs it.
@@ -801,16 +801,16 @@ private func formatEnumOf(itf: *IEnumFORMATETC)->*DragFormatEnum => cast(*DragFo
 private func dropSourceOf(itf: *IDropSource)->*DragDropSource    => cast(*DragDropSource, cast(*void, itf))
 
 #[Swag.CallingConvention(.C)]
-private func srcQueryInterface(itf: *IDataObject, riid: const *GUID, ppv: *LPVOID)->HRESULT
+private func srcQueryInterface(itf: *IDataObject, riid: *const GUID, ppv: *LPVOID)->HRESULT
 {
-    ppv[] = null
-    if not isEqualGuid(riid[], IID_IUnknown) and not isEqualGuid(riid[], IID_IDataObject)
+    deref ppv = null
+    if not isEqualGuid(deref riid, IID_IUnknown) and not isEqualGuid(deref riid, IID_IDataObject)
     {
         return E_NOINTERFACE
     }
 
     dataObjectOf(itf).refCount += 1
-    ppv[] = cast([*] void, itf)
+    deref ppv = cast([*] void, itf)
     return S_OK
 }
 
@@ -841,14 +841,14 @@ private func srcRelease(itf: *IDataObject)->ULONG
 // means "the whole of it" and a target is free to spell that as an index. An entry that is one
 // item inside a multi-item format has to be named exactly, or a request for the second file
 // would answer the first.
-private func srcOfferedIndex(obj: *DragDataObject, fmt: const *FORMATETC)->s64
+private func srcOfferedIndex(obj: *DragDataObject, fmt: *const FORMATETC)->s64
 {
     if fmt.dwAspect != DVASPECT_CONTENT
     {
         return -1
     }
 
-    for &f, i in obj.formats
+    for ref f, i in obj.formats
     {
         if f.cfFormat != fmt.cfFormat or not (fmt.tymed & f.tymed)
         {
@@ -867,9 +867,9 @@ private func srcOfferedIndex(obj: *DragDataObject, fmt: const *FORMATETC)->s64
 }
 
 // Returns the index of the format handed over through `SetData` that answers `fmt`, or `-1` when none does.
-private func srcStoredIndex(obj: *DragDataObject, fmt: const *FORMATETC)->s64
+private func srcStoredIndex(obj: *DragDataObject, fmt: *const FORMATETC)->s64
 {
-    for &s, i in obj.stored
+    for ref s, i in obj.stored
     {
         if s.format.cfFormat != fmt.cfFormat or s.format.lindex != fmt.lindex
         {
@@ -888,7 +888,7 @@ private func srcStoredIndex(obj: *DragDataObject, fmt: const *FORMATETC)->s64
 }
 
 #[Swag.CallingConvention(.C)]
-private func srcQueryGetData(itf: *IDataObject, fmt: const *FORMATETC)->HRESULT
+private func srcQueryGetData(itf: *IDataObject, fmt: *const FORMATETC)->HRESULT
 {
     let obj = dataObjectOf(itf)
     if srcOfferedIndex(obj, fmt) < 0 and srcStoredIndex(obj, fmt) < 0
@@ -905,14 +905,14 @@ private func srcQueryGetData(itf: *IDataObject, fmt: const *FORMATETC)->HRESULT
 // medium of any other shape would need its own ownership rule to be handed out safely.
 private func srcGetStored(obj: *DragDataObject, entry: s64, med: *STGMEDIUM)->HRESULT
 {
-    let source = &obj.stored[cast(u64, entry)].medium
+    let source = ref obj.stored[cast(u64, entry)].medium
     if source.tymed != TYMED_HGLOBAL
     {
         return DV_E_TYMED
     }
 
     let size = GlobalSize(source.hGlobal)
-    let buf  = cast([*] u8?, GlobalLock(source.hGlobal))
+    let buf  = cast(maybe [*] u8, GlobalLock(source.hGlobal))
     if not buf
     {
         return E_OUTOFMEMORY
@@ -920,7 +920,7 @@ private func srcGetStored(obj: *DragDataObject, entry: s64, med: *STGMEDIUM)->HR
 
     defer discard GlobalUnlock(source.hGlobal)
 
-    let hglob = toGlobalBlock(Swag.makeSlice(cast(const [*] u8, buf), size))
+    let hglob = toGlobalBlock(Swag.makeSlice(cast([*] const u8, buf), size))
     if not hglob
     {
         return E_OUTOFMEMORY
@@ -933,7 +933,7 @@ private func srcGetStored(obj: *DragDataObject, entry: s64, med: *STGMEDIUM)->HR
 }
 
 #[Swag.CallingConvention(.C)]
-private func srcGetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIUM)->HRESULT
+private func srcGetData(itf: *IDataObject, fmt: *const FORMATETC, med: *STGMEDIUM)->HRESULT
 {
     let obj    = dataObjectOf(itf)
     let stored = srcStoredIndex(obj, fmt)
@@ -995,7 +995,7 @@ private func srcGetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIU
     if (fmt.tymed & TYMED_ISTREAM) and (obj.formats[cast(u64, entry)].tymed & TYMED_ISTREAM)
     {
         var raw: LPVOID
-        if CreateStreamOnHGlobal(hglob, TRUE, &raw) != S_OK
+        if CreateStreamOnHGlobal(hglob, TRUE, ref raw) != S_OK
         {
             discard GlobalFree(hglob)
             return E_OUTOFMEMORY
@@ -1014,13 +1014,13 @@ private func srcGetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIU
 }
 
 #[Swag.CallingConvention(.C)]
-private func srcGetDataHere(_: *IDataObject, _: const *FORMATETC, _: *STGMEDIUM)->HRESULT
+private func srcGetDataHere(_: *IDataObject, _: *const FORMATETC, _: *STGMEDIUM)->HRESULT
 {
     return E_NOTIMPL
 }
 
 #[Swag.CallingConvention(.C)]
-private func srcGetCanonicalFormatEtc(_: *IDataObject, _: const *FORMATETC, fmtOut: *FORMATETC)->HRESULT
+private func srcGetCanonicalFormatEtc(_: *IDataObject, _: *const FORMATETC, fmtOut: *FORMATETC)->HRESULT
 {
     fmtOut.ptd = null
     return DATA_S_SAMEFORMATETC
@@ -1032,7 +1032,7 @@ private func srcGetCanonicalFormatEtc(_: *IDataObject, _: const *FORMATETC, fmtO
 // lending it, which is the `fRelease` case. Lending would mean copying a medium of any shape, so
 // that case is refused instead of half-supported.
 #[Swag.CallingConvention(.C)]
-private func srcSetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIUM, release: BOOL)->HRESULT
+private func srcSetData(itf: *IDataObject, fmt: *const FORMATETC, med: *STGMEDIUM, release: BOOL)->HRESULT
 {
     if not release
     {
@@ -1045,20 +1045,20 @@ private func srcSetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIU
     let already = srcStoredIndex(obj, fmt)
     if already >= 0
     {
-        let slot = &obj.stored[cast(u64, already)]
-        ReleaseStgMedium(&slot.medium)
-        slot.medium = med[]
+        let slot = ref obj.stored[cast(u64, already)]
+        ReleaseStgMedium(ref slot.medium)
+        slot.medium = deref med
         return S_OK
     }
 
-    obj.stored.add({format: fmt[], medium: med[]})
+    obj.stored.add({format: deref fmt, medium: deref med})
     return S_OK
 }
 
 #[Swag.CallingConvention(.C)]
 private func srcEnumFormatEtc(itf: *IDataObject, direction: DWORD, ppenum: *LPVOID)->HRESULT
 {
-    ppenum[] = null
+    deref ppenum = null
     if direction != DATADIR_GET
     {
         return E_NOTIMPL
@@ -1068,19 +1068,19 @@ private func srcEnumFormatEtc(itf: *IDataObject, direction: DWORD, ppenum: *LPVO
     // to find the drag picture there too, not only through a request that names it.
     let obj = dataObjectOf(itf)
     let res = Memory.new!{DragFormatEnum}()
-    res.lpVtbl  = &g_FormatEnumVtbl
+    res.lpVtbl  = ref g_FormatEnumVtbl
     res.formats = obj.formats
-    for &s in obj.stored
+    for ref s in obj.stored
     {
         res.formats.add(s.format)
     }
 
-    ppenum[] = cast([*] void, res)
+    deref ppenum = cast([*] void, res)
     return S_OK
 }
 
 #[Swag.CallingConvention(.C)]
-private func srcDAdvise(_: *IDataObject, _: const *FORMATETC, _: DWORD, _: *void?, _: *DWORD)->HRESULT
+private func srcDAdvise(_: *IDataObject, _: *const FORMATETC, _: DWORD, _: maybe *void, _: *DWORD)->HRESULT
 {
     return OLE_E_ADVISENOTSUPPORTED
 }
@@ -1094,21 +1094,21 @@ private func srcDUnadvise(_: *IDataObject, _: DWORD)->HRESULT
 #[Swag.CallingConvention(.C)]
 private func srcEnumDAdvise(_: *IDataObject, ppenum: *LPVOID)->HRESULT
 {
-    ppenum[] = null
+    deref ppenum = null
     return OLE_E_ADVISENOTSUPPORTED
 }
 
 #[Swag.CallingConvention(.C)]
-private func enumQueryInterface(itf: *IEnumFORMATETC, riid: const *GUID, ppv: *LPVOID)->HRESULT
+private func enumQueryInterface(itf: *IEnumFORMATETC, riid: *const GUID, ppv: *LPVOID)->HRESULT
 {
-    ppv[] = null
-    if not isEqualGuid(riid[], IID_IUnknown) and not isEqualGuid(riid[], IID_IEnumFORMATETC)
+    deref ppv = null
+    if not isEqualGuid(deref riid, IID_IUnknown) and not isEqualGuid(deref riid, IID_IEnumFORMATETC)
     {
         return E_NOINTERFACE
     }
 
     formatEnumOf(itf).refCount += 1
-    ppv[] = cast([*] void, itf)
+    deref ppv = cast([*] void, itf)
     return S_OK
 }
 
@@ -1139,7 +1139,7 @@ private func enumRelease(itf: *IEnumFORMATETC)->ULONG
 }
 
 #[Swag.CallingConvention(.C)]
-private func enumNext(itf: *IEnumFORMATETC, count: ULONG, entries: *FORMATETC, fetched: *ULONG?)->HRESULT
+private func enumNext(itf: *IEnumFORMATETC, count: ULONG, entries: *FORMATETC, fetched: maybe *ULONG)->HRESULT
 {
     let obj  = formatEnumOf(itf)
     let dest = cast([*] FORMATETC, entries)
@@ -1154,7 +1154,7 @@ private func enumNext(itf: *IEnumFORMATETC, count: ULONG, entries: *FORMATETC, f
 
     if fetched
     {
-        fetched[] = cast(ULONG, done)
+        deref fetched = cast(ULONG, done)
     }
 
     return done == count ? S_OK : S_FALSE
@@ -1181,24 +1181,24 @@ private func enumClone(itf: *IEnumFORMATETC, ppenum: *LPVOID)->HRESULT
 {
     let obj = formatEnumOf(itf)
     let res = Memory.new!{DragFormatEnum}()
-    res.lpVtbl  = &g_FormatEnumVtbl
+    res.lpVtbl  = ref g_FormatEnumVtbl
     res.formats = obj.formats
     res.index   = obj.index
-    ppenum[]    = cast([*] void, res)
+    deref ppenum    = cast([*] void, res)
     return S_OK
 }
 
 #[Swag.CallingConvention(.C)]
-private func dropSrcQueryInterface(itf: *IDropSource, riid: const *GUID, ppv: *LPVOID)->HRESULT
+private func dropSrcQueryInterface(itf: *IDropSource, riid: *const GUID, ppv: *LPVOID)->HRESULT
 {
-    ppv[] = null
-    if not isEqualGuid(riid[], IID_IUnknown) and not isEqualGuid(riid[], IID_IDropSource)
+    deref ppv = null
+    if not isEqualGuid(deref riid, IID_IUnknown) and not isEqualGuid(deref riid, IID_IDropSource)
     {
         return E_NOINTERFACE
     }
 
     dropSourceOf(itf).refCount += 1
-    ppv[] = cast([*] void, itf)
+    deref ppv = cast([*] void, itf)
     return S_OK
 }
 
@@ -1270,11 +1270,11 @@ private const DragImageMaxSide = 160_s32
 // The section is 32-bit and top-down, with alpha already multiplied in, because the helper blends
 // it against the desktop the way a layered window is blended. Ownership goes to the helper the
 // moment `InitializeFromBitmap` succeeds, so nothing here deletes it on that path.
-private func buildDragBitmap(image: const *Image)->{ bmp: HBITMAP, width, height: s32 }
+private func buildDragBitmap(image: *const Image)->{ bmp: HBITMAP, width, height: s32 }
 {
     var result: #returntype
 
-    var img = image[]
+    var img = deref image
     if not img.isValid()
     {
         return result
@@ -1299,10 +1299,10 @@ private func buildDragBitmap(image: const *Image)->{ bmp: HBITMAP, width, height
         .bmiHeader.biCompression = BI_RGB
     }
 
-    var raw:        *void?
+    var raw:        maybe *void
     var errOutcome: Swag.Error
-    var bmp:        #decltype(expect CreateDIBSection(null, &info, DIB_RGB_COLORS, &raw, null, 0))
-    catch { bmp = try CreateDIBSection(null, &info, DIB_RGB_COLORS, &raw, null, 0) } as errOutcome
+    var bmp:        #decltype(expect CreateDIBSection(null, ref info, DIB_RGB_COLORS, ref raw, null, 0))
+    catch { bmp = try CreateDIBSection(null, ref info, DIB_RGB_COLORS, ref raw, null, 0) } into errOutcome
     let err = errOutcome.value()
     if err != null or not bmp or not raw
     {
@@ -1334,7 +1334,7 @@ private func buildDragBitmap(image: const *Image)->{ bmp: HBITMAP, width, height
 // The helper publishes what it is going to draw by calling `SetData` on the data object, which is
 // why that object takes formats it did not produce. A machine or a payload that cannot provide a
 // picture simply drags with an arrow, the way it did before this existed.
-private func attachDragImage(dataObj: *IDataObject, image: const *Image)
+private func attachDragImage(dataObj: *IDataObject, image: *const Image)
 {
     let helper = dragSourceHelper()
     if not helper
@@ -1357,7 +1357,7 @@ private func attachDragImage(dataObj: *IDataObject, image: const *Image)
     }
 
     // The bitmap is the helper's from here, and only on the path where it took it.
-    if helper.lpVtbl.InitializeFromBitmap(helper, &shape, dataObj) != S_OK
+    if helper.lpVtbl.InitializeFromBitmap(helper, ref shape, dataObj) != S_OK
     {
         catch DeleteObject(cast(HGDIOBJ, picture.bmp))
     }
@@ -1366,14 +1366,14 @@ private func attachDragImage(dataObj: *IDataObject, image: const *Image)
 internal impl DragSession
 {
     // Wires both interfaces onto `data`, which has to outlive the gesture.
-    mtd setup(data: *DragData, app: *Application? = null)
+    mtd setup(data: *DragData, app: maybe *Application = null)
     {
-        .dataObj.lpVtbl   = &g_DataObjectVtbl
+        .dataObj.lpVtbl   = ref g_DataObjectVtbl
         .dataObj.refCount = 1
         .dataObj.data     = data
         .dataObj.formats  = offeredFormats(data)
 
-        .dropSrc.lpVtbl   = &g_DropSourceVtbl
+        .dropSrc.lpVtbl   = ref g_DropSourceVtbl
         .dropSrc.refCount = 1
         .dropSrc.app      = app
     }
@@ -1401,7 +1401,7 @@ impl Wnd
     //
     // Returns `None` at once when `data` offers nothing, or when the window has no native surface,
     // which is what a headless test gets.
-    mtd startDrag(data: *DragData, allowed = DropEffect.Copy, picture: const *Pixel.Image? = null)->DropEffect
+    mtd startDrag(data: *DragData, allowed = DropEffect.Copy, picture: maybe *const Pixel.Image = null)->DropEffect
     {
         let surface = .surface
         if not surface or not surface.app.renderer.needsNativeWindow()
@@ -1426,15 +1426,15 @@ impl Wnd
         var session: DragSession
         session.setup(data, surface.app)
 
-        let dataObj = cast(*IDataObject, cast(*void, &session.dataObj))
-        let shown: const *Pixel.Image? = picture orelse data.image()
+        let dataObj = cast(*IDataObject, cast(*void, ref session.dataObj))
+        let shown: maybe *const Pixel.Image = picture orelse data.image()
         if shown
         {
             attachDragImage(dataObj, shown)
         }
 
         var effect = DROPEFFECT_NONE
-        let result = DoDragDrop(dataObj, cast(*IDropSource, cast(*void, &session.dropSrc)), fromDropEffect(allowed), &effect)
+        let result = DoDragDrop(dataObj, cast(*IDropSource, cast(*void, ref session.dropSrc)), fromDropEffect(allowed), ref effect)
         if result != DRAGDROP_S_DROP
         {
             return .None
@@ -1467,8 +1467,8 @@ internal impl Surface
     {
         // The interface is wired whether or not a window backs it, so the COM entry points can
         // be driven directly by a test that has no desktop to drag over.
-        let target = &.dropTarget
-        target.lpVtbl   = &g_DropTargetVtbl
+        let target = ref .dropTarget
+        target.lpVtbl   = ref g_DropTargetVtbl
         target.surface  = me
         target.refCount = 1
 
@@ -1515,40 +1515,40 @@ internal impl Surface
 
 #init
 {
-    g_DropTargetVtbl.QueryInterface = &comQueryInterface
-    g_DropTargetVtbl.AddRef         = &comAddRef
-    g_DropTargetVtbl.Release        = &comRelease
-    g_DropTargetVtbl.DragEnter      = &comDragEnter
-    g_DropTargetVtbl.DragOver       = &comDragOver
-    g_DropTargetVtbl.DragLeave      = &comDragLeave
-    g_DropTargetVtbl.Drop           = &comDrop
+    g_DropTargetVtbl.QueryInterface = ref comQueryInterface
+    g_DropTargetVtbl.AddRef         = ref comAddRef
+    g_DropTargetVtbl.Release        = ref comRelease
+    g_DropTargetVtbl.DragEnter      = ref comDragEnter
+    g_DropTargetVtbl.DragOver       = ref comDragOver
+    g_DropTargetVtbl.DragLeave      = ref comDragLeave
+    g_DropTargetVtbl.Drop           = ref comDrop
 
-    g_DataObjectVtbl.QueryInterface        = &srcQueryInterface
-    g_DataObjectVtbl.AddRef                = &srcAddRef
-    g_DataObjectVtbl.Release               = &srcRelease
-    g_DataObjectVtbl.GetData               = &srcGetData
-    g_DataObjectVtbl.GetDataHere           = &srcGetDataHere
-    g_DataObjectVtbl.QueryGetData          = &srcQueryGetData
-    g_DataObjectVtbl.GetCanonicalFormatEtc = &srcGetCanonicalFormatEtc
-    g_DataObjectVtbl.SetData               = &srcSetData
-    g_DataObjectVtbl.EnumFormatEtc         = &srcEnumFormatEtc
-    g_DataObjectVtbl.DAdvise               = &srcDAdvise
-    g_DataObjectVtbl.DUnadvise             = &srcDUnadvise
-    g_DataObjectVtbl.EnumDAdvise           = &srcEnumDAdvise
+    g_DataObjectVtbl.QueryInterface        = ref srcQueryInterface
+    g_DataObjectVtbl.AddRef                = ref srcAddRef
+    g_DataObjectVtbl.Release               = ref srcRelease
+    g_DataObjectVtbl.GetData               = ref srcGetData
+    g_DataObjectVtbl.GetDataHere           = ref srcGetDataHere
+    g_DataObjectVtbl.QueryGetData          = ref srcQueryGetData
+    g_DataObjectVtbl.GetCanonicalFormatEtc = ref srcGetCanonicalFormatEtc
+    g_DataObjectVtbl.SetData               = ref srcSetData
+    g_DataObjectVtbl.EnumFormatEtc         = ref srcEnumFormatEtc
+    g_DataObjectVtbl.DAdvise               = ref srcDAdvise
+    g_DataObjectVtbl.DUnadvise             = ref srcDUnadvise
+    g_DataObjectVtbl.EnumDAdvise           = ref srcEnumDAdvise
 
-    g_FormatEnumVtbl.QueryInterface = &enumQueryInterface
-    g_FormatEnumVtbl.AddRef         = &enumAddRef
-    g_FormatEnumVtbl.Release        = &enumRelease
-    g_FormatEnumVtbl.Next           = &enumNext
-    g_FormatEnumVtbl.Skip           = &enumSkip
-    g_FormatEnumVtbl.Reset          = &enumReset
-    g_FormatEnumVtbl.Clone          = &enumClone
+    g_FormatEnumVtbl.QueryInterface = ref enumQueryInterface
+    g_FormatEnumVtbl.AddRef         = ref enumAddRef
+    g_FormatEnumVtbl.Release        = ref enumRelease
+    g_FormatEnumVtbl.Next           = ref enumNext
+    g_FormatEnumVtbl.Skip           = ref enumSkip
+    g_FormatEnumVtbl.Reset          = ref enumReset
+    g_FormatEnumVtbl.Clone          = ref enumClone
 
-    g_DropSourceVtbl.QueryInterface    = &dropSrcQueryInterface
-    g_DropSourceVtbl.AddRef            = &dropSrcAddRef
-    g_DropSourceVtbl.Release           = &dropSrcRelease
-    g_DropSourceVtbl.QueryContinueDrag = &dropSrcQueryContinueDrag
-    g_DropSourceVtbl.GiveFeedback      = &dropSrcGiveFeedback
+    g_DropSourceVtbl.QueryInterface    = ref dropSrcQueryInterface
+    g_DropSourceVtbl.AddRef            = ref dropSrcAddRef
+    g_DropSourceVtbl.Release           = ref dropSrcRelease
+    g_DropSourceVtbl.QueryContinueDrag = ref dropSrcQueryContinueDrag
+    g_DropSourceVtbl.GiveFeedback      = ref dropSrcGiveFeedback
 
     g_PngDragFormat        = catch RegisterClipboardFormatA(("PNG").buffer) orelse 0
     g_FileDescriptorFormat = catch RegisterClipboardFormatA(CFSTR_FILEDESCRIPTORW.buffer) orelse 0

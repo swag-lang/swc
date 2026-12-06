@@ -42,9 +42,9 @@ enum ReflectedEnum: u8
 func reflectedFunction( #[ParamReflectionAttr("payload")]
 _: s32) {}
 
-const REFLECTED_FUNCTION_INFO = cast(const *Swag.TypeInfoFunc, #typeof(reflectedFunction))
-const REFLECTED_STRUCT_INFO   = cast(const *Swag.TypeInfoStruct, #typeof(ReflectedStruct))
-const REFLECTED_ENUM_INFO     = cast(const *Swag.TypeInfoEnum, #typeof(ReflectedEnum))
+const REFLECTED_FUNCTION_INFO = cast(*const Swag.TypeInfoFunc, #typeof(reflectedFunction))
+const REFLECTED_STRUCT_INFO   = cast(*const Swag.TypeInfoStruct, #typeof(ReflectedStruct))
+const REFLECTED_ENUM_INFO     = cast(*const Swag.TypeInfoEnum, #typeof(ReflectedEnum))
 
 #test
 {
@@ -65,7 +65,7 @@ const REFLECTED_ENUM_INFO     = cast(const *Swag.TypeInfoEnum, #typeof(Reflected
             Swag.require(params[0].name == "tag")
             Swag.require(assume cast(s32, params[0].value) == 7)
             Swag.require(params[1].name == "label")
-            Swag.require(assume cast(string?, params[1].value) == "hello")
+            Swag.require(assume cast(maybe string, params[1].value) == "hello")
             continue
         }
 
@@ -125,7 +125,7 @@ const REFLECTED_ENUM_INFO     = cast(const *Swag.TypeInfoEnum, #typeof(Reflected
         Swag.require(attribute.params.count == 1)
         let params = unwrap attribute.params
         Swag.require(params[0].name == "name")
-        Swag.require(assume cast(string?, params[0].value) == "payload")
+        Swag.require(assume cast(maybe string, params[0].value) == "payload")
     }
 
     Swag.require(foundParamAttribute)
@@ -140,7 +140,7 @@ const REFLECTED_ENUM_INFO     = cast(const *Swag.TypeInfoEnum, #typeof(Reflected
     Swag.require(attribute.params.count == 1)
     let params = unwrap attribute.params
     Swag.require(params[0].name == "name")
-    Swag.require(assume cast(string?, params[0].value) == "demo")
+    Swag.require(assume cast(maybe string, params[0].value) == "demo")
 
     Swag.require(REFLECTED_STRUCT_INFO.fields.count == 1)
 
@@ -173,7 +173,7 @@ const REFLECTED_ENUM_INFO     = cast(const *Swag.TypeInfoEnum, #typeof(Reflected
     Swag.require(enumAttribute.params.count == 1)
     let enumParams = unwrap enumAttribute.params
     Swag.require(enumParams[0].name == "label")
-    Swag.require(assume cast(string?, enumParams[0].value) == "state")
+    Swag.require(assume cast(maybe string, enumParams[0].value) == "state")
 
     var foundFirstValueAttribute  = false
     var foundSecondValueAttribute = false

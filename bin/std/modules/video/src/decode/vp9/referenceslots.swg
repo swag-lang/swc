@@ -20,7 +20,7 @@ struct ReferenceSlots
 impl ReferenceSlots
 {
     // Resolves the coded and render sizes without replacing any references.
-    mtd const resolve(header: const *ParsedFrameHeader, decodeIndex: u64)->ReferencePicture fail
+    mtd const resolve(header: *const ParsedFrameHeader, decodeIndex: u64)->ReferencePicture fail
     {
         if header.kind == .ShowExisting
         {
@@ -61,11 +61,11 @@ impl ReferenceSlots
     }
 
     // Applies the refresh mask only after the caller has decoded the coded picture successfully.
-    mtd refresh(flags: u8, picture: const *ReferencePicture)
+    mtd refresh(flags: u8, picture: *const ReferencePicture)
     {
         for slot in .pictures.count where flags & (1_u8 << slot)
         {
-            .pictures[slot] = picture[]
+            .pictures[slot] = deref picture
         }
     }
 }

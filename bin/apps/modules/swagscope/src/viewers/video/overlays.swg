@@ -39,7 +39,7 @@ private func subtitleFontSize(size: SubtitleSize)->u32
 // Each line gets its own box, as wide as its text, and the boxes of consecutive lines meet
 // halfway across the gap between them. The whole block is one contour, so a translucent fill
 // covers every pixel once: separate boxes would darken the band where they overlap or touch.
-private func subtitleBackdrop(lines: const [..] string, font: *Font, centerX, top: f32)->LinePath
+private func subtitleBackdrop(lines: [..] const string, font: *Font, centerX, top: f32)->LinePath
 {
     let padX    = Math.round(cast(f32, font.size) * SubtitleBackdropPadX)
     let padY    = Math.round(cast(f32, font.size) * SubtitleBackdropPadY)
@@ -168,7 +168,7 @@ private impl IWnd for SubtitleOverlay
 
         case .Background:
             var backdrop = subtitleBackdrop(lines.toSlice(), font, rect.horzCenter(), y)
-            painter.fillPolygon(&backdrop, Color.fromArgb(SubtitleBackdropColor))
+            painter.fillPolygon(ref backdrop, Color.fromArgb(SubtitleBackdropColor))
 
         case .None:
             break
@@ -245,7 +245,7 @@ struct SeekOverlay
     text:       String
     direction:  s32
     fontReady:  bool
-    timer:      *Timer?
+    timer:      maybe *Timer
     offsetAni:  AnimationHandle
     scaleAni:   AnimationHandle
     opacityAni: AnimationHandle
@@ -275,14 +275,14 @@ private impl IWnd for SeekOverlay
             return
         }
 
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
         .hide()
         .resetPresentation()
     }
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
     }
 }
 
@@ -308,7 +308,7 @@ impl SeekOverlay
             return
         }
 
-        let animator = &.app().animator
+        let animator = ref .app().animator
         if animator.isActive(.offsetAni)
         {
             animator.cancel(.offsetAni)
@@ -324,7 +324,7 @@ impl SeekOverlay
             animator.cancel(.opacityAni)
         }
 
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
 
         .direction = seconds < 0 ? -1 : 1
         .text      = Format.toString(seconds < 0 ? "-%" : "+%", cast(u64, Math.round(Math.abs(seconds))))

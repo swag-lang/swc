@@ -329,7 +329,7 @@ impl PresetPopover
 struct QuickButton
 {
     using iconBtn: IconButton
-    formItf:       IForm?
+    formItf:       maybe IForm
     late quickWnd: *QuickWnd
 
     // The chip beside an unsaved current style, which keeps it as a new preset.
@@ -352,7 +352,7 @@ struct QuickButton
 // text and points, so it never works on the style itself.
 struct QuickStylePaintForm
 {
-    itf:   IForm?
+    itf:   maybe IForm
     zoom:  f32  = 1        // The zoom the copy is painted at: a stroke is laid out larger and painted smaller.
     quick: bool = true     // Whether the copy is painted with the sizes the quick mode normalizes.
 }
@@ -541,7 +541,7 @@ impl QuickStylePaintForm
 // printed there, it would overflow the cell on both axes and cross the sample it names.
 func quickStyleTip(itf: IForm)->string
 {
-    let image = catch cast(*FormImage?, itf) orelse null
+    let image = catch cast(maybe *FormImage, itf) orelse null
     if not image
     {
         return ""
@@ -584,9 +584,9 @@ struct QuickWnd
     qsPixSel:    QuickStyle
     qsCallout:   QuickStyle
 
-    currentStyle: *QuickStyle?
-    moreButton:   *QuickButton?     // The chip opening every preset, in the row of the tool.
-    allPresets:   *Wnd?             // The cells of every preset, while the popover "•••" opens is up.
+    currentStyle: maybe *QuickStyle
+    moreButton:   maybe *QuickButton     // The chip opening every preset, in the row of the tool.
+    allPresets:   maybe *Wnd             // The cells of every preset, while the popover "•••" opens is up.
     keyCell:      u64               // The chip of the row the keys stand on, among those shown; past the end while the row does not hold the keyboard.
 }
 
@@ -627,18 +627,18 @@ impl IWnd for QuickWnd
         {
             with evt.serializer
             {
-                try .serialize("QuickWnd.qsArrow", &me.qsArrow)
-                try .serialize("QuickWnd.qsShape", &me.qsShape)
-                try .serialize("QuickWnd.qsImage", &me.qsImage)
-                try .serialize("QuickWnd.qsStep", &me.qsStep)
-                try .serialize("QuickWnd.qsLine", &me.qsLine)
-                try .serialize("QuickWnd.qsPolygon", &me.qsPolygon)
-                try .serialize("QuickWnd.qsText", &me.qsText)
-                try .serialize("QuickWnd.qsFavorites", &me.qsFavorites)
-                try .serialize("QuickWnd.qsDraw", &me.qsDraw)
-                try .serialize("QuickWnd.qsHighlight", &me.qsHighlight)
-                try .serialize("QuickWnd.qsPixSel", &me.qsPixSel)
-                try .serialize("QuickWnd.qsCallout", &me.qsCallout)
+                try .serialize("QuickWnd.qsArrow", ref me.qsArrow)
+                try .serialize("QuickWnd.qsShape", ref me.qsShape)
+                try .serialize("QuickWnd.qsImage", ref me.qsImage)
+                try .serialize("QuickWnd.qsStep", ref me.qsStep)
+                try .serialize("QuickWnd.qsLine", ref me.qsLine)
+                try .serialize("QuickWnd.qsPolygon", ref me.qsPolygon)
+                try .serialize("QuickWnd.qsText", ref me.qsText)
+                try .serialize("QuickWnd.qsFavorites", ref me.qsFavorites)
+                try .serialize("QuickWnd.qsDraw", ref me.qsDraw)
+                try .serialize("QuickWnd.qsHighlight", ref me.qsHighlight)
+                try .serialize("QuickWnd.qsPixSel", ref me.qsPixSel)
+                try .serialize("QuickWnd.qsCallout", ref me.qsCallout)
             }
         }
     }
@@ -687,7 +687,7 @@ impl QuickWnd
     }
 
     // Shows the quick-style menu at `pos`: keep the current style, edit a saved preset, or reset.
-    mtd btnPopup(btn: *Button?, pos: Math.Point)
+    mtd btnPopup(btn: maybe *Button, pos: Math.Point)
     {
         let canAdd    = .canAddCurrentStyle()
         with let menu = MenuCtrl.createPopup(me)
@@ -1282,22 +1282,22 @@ impl QuickWnd
     }
 
     // The presets of the tool `mode`; the selection tool has none of its own.
-    mtd styleOf(mode: EditMode)->*QuickStyle?
+    mtd styleOf(mode: EditMode)->maybe *QuickStyle
     {
         switch #complete mode
         {
-        case .Arrow:     return &.qsArrow
-        case .Shape:     return &.qsShape
-        case .Image:     return &.qsImage
-        case .Step:      return &.qsStep
-        case .Line:      return &.qsLine
-        case .Polygon:   return &.qsPolygon
-        case .Text:      return &.qsText
-        case .Favorites: return &.qsFavorites
-        case .Draw:      return &.qsDraw
-        case .Highlight: return &.qsHighlight
-        case .PixSel:    return &.qsPixSel
-        case .Callout:   return &.qsCallout
+        case .Arrow:     return ref .qsArrow
+        case .Shape:     return ref .qsShape
+        case .Image:     return ref .qsImage
+        case .Step:      return ref .qsStep
+        case .Line:      return ref .qsLine
+        case .Polygon:   return ref .qsPolygon
+        case .Text:      return ref .qsText
+        case .Favorites: return ref .qsFavorites
+        case .Draw:      return ref .qsDraw
+        case .Highlight: return ref .qsHighlight
+        case .PixSel:    return ref .qsPixSel
+        case .Callout:   return ref .qsCallout
         case .Selection: return null
         }
     }
@@ -1528,7 +1528,7 @@ impl QuickWnd
     // Adds the cell of one preset to `parent`, the row when null; checking it applies the preset to
     // the tool and to the selection.
     #[Swag.Discardable]
-    mtd addPresetButton(form: IForm, parent: *Wnd? = null, isTransient = false)->*QuickButton
+    mtd addPresetButton(form: IForm, parent: maybe *Wnd = null, isTransient = false)->*QuickButton
     {
         with let button = Wnd.create!{QuickButton}(parent orelse me.layout, null, {0, 0, QuickChipWidth, QuickChipHeight})
         {
@@ -1718,7 +1718,7 @@ impl QuickWnd
             return false
         }
 
-        let key = catch cast(*KeyEvent?, evt) orelse null
+        let key = catch cast(maybe *KeyEvent, evt) orelse null
         if not key or key.kind != .Pressed or not key.modifiers.equals(.None)
         {
             return false
@@ -1883,7 +1883,7 @@ impl QuickWnd
     // Adds the chip keeping the current style of the tool as a new preset to `parent`, the row
     // when null.
     #[Swag.Discardable]
-    mtd addModelButton(form: IForm, parent: *Wnd? = null)->*QuickButton
+    mtd addModelButton(form: IForm, parent: maybe *Wnd = null)->*QuickButton
     {
         with let btn = Wnd.create!{QuickButton}(parent orelse me.layout, null, {0, 0, QuickChipWidth, QuickChipHeight})
         {
@@ -2008,9 +2008,9 @@ impl QuickWnd
         }
 
         var presets:   Array!{*Wnd}
-        var transient: *Wnd?
-        var more:      *Wnd?
-        var model:     *Wnd?
+        var transient: maybe *Wnd
+        var more:      maybe *Wnd
+        var model:     maybe *Wnd
         for c in .layout.children where not c.isPendingDestroy
         {
             let button = assume cast(*QuickButton, c)
@@ -2050,7 +2050,7 @@ impl QuickWnd
         // Keep fixed cells visible and put remaining saved styles behind "more".
         let total      = presets.count + fixed
         let sparseTail = total == perRow + 1 and perRow > fixed + 1
-        let textRow    = .currentStyle == &.qsText and perRow > fixed
+        let textRow    = .currentStyle == ref .qsText and perRow > fixed
         let capacity   = textRow or sparseTail ? perRow : perRow * QuickVisibleRows
         let all        = presets.count + fixed <= capacity
         let shown      = all ? presets.count : (capacity > fixed ? capacity - fixed - 1 : 0)

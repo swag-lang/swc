@@ -18,7 +18,7 @@ using Core, Viewers
             <a:solidFill><a:srgbClr val="336699"/></a:solidFill>
           </p:spPr><p:txBody><a:p><a:r><a:rPr sz="1800"/><a:t>Grouped label</a:t></a:r></a:p></p:txBody></p:sp>
         </p:grpSp></p:spTree></p:sld>
-        """, &theme, &images)
+        """, ref theme, ref images)
 
     Swag.require(not page.simplified and page.shapes.count == 1)
     Swag.require(page.shapes[0].bounds == Math.Rectangle{120, 220, 80, 40})
@@ -35,14 +35,14 @@ using Core, Viewers
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
           <a:xfrm rot="5400000"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Rotated text stays readable</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
-        """, &theme, &images)
+        """, ref theme, ref images)
     let nested  = expect Pptx.SlidePage.parse("""
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
           <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:grpSp><p:grpSpPr>
           <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:grpSp></p:spTree></p:sld>
-        """, &theme, &images)
+        """, ref theme, ref images)
 
     Swag.require(rotated.simplified and nested.simplified)
     Swag.require(Utf8.contains(rotated.readingHtml(), "Rotated text stays readable"))

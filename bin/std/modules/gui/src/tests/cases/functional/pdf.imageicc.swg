@@ -2,21 +2,21 @@
 
 using Core, Pixel, Pdf
 
-private func iccImageDocument(samples: const [..] u8, iccBased: bool)->Document
+private func iccImageDocument(samples: [..] const u8, iccBased: bool)->Document
 {
     var objects: Array!{u8}
     if iccBased
     {
         // The decoder selects CMYK conversion from N; the profile payload is opaque here.
-        addStreamObject(&objects, 6, "/N 4 /Alternate /DeviceCMYK", cast(const [..] u8, "profile payload"))
-        addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace [/ICCBased 6 0 R] /BitsPerComponent 8", samples)
+        addStreamObject(ref objects, 6, "/N 4 /Alternate /DeviceCMYK", cast([..] const u8, "profile payload"))
+        addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace [/ICCBased 6 0 R] /BitsPerComponent 8", samples)
     }
     else
     {
-        addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceCMYK /BitsPerComponent 8", samples)
+        addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceCMYK /BitsPerComponent 8", samples)
     }
 
-    let content = cast(const [..] u8, "q 3 0 0 2 0 0 cm /Im0 Do Q")
+    let content = cast([..] const u8, "q 3 0 0 2 0 0 cm /Im0 Do Q")
     return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice(), "[0 0 3 2]").toSlice())
 }
 

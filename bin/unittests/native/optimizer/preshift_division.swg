@@ -72,10 +72,10 @@ func reference64(value, divisor: u64, output: [*] u64)
         {
             value = boundaries[sample]
         }
-        results32(value, &actual[0])
+        results32(value, ref actual[0])
         for divisor, i in divisors
         {
-            reference32(value, divisor, &expected[0])
+            reference32(value, divisor, ref expected[0])
             Swag.require(actual[i * 2] == expected[0])
             Swag.require(actual[i * 2 + 1] == expected[1])
         }
@@ -90,10 +90,10 @@ func reference64(value, divisor: u64, output: [*] u64)
         let lastMultiple = 0xFFFFFFFF_u32 - 0xFFFFFFFF_u32 % divisor
         for value in [divisor - 1, divisor, divisor + 1, lastMultiple - 1, lastMultiple, lastMultiple + 1]
         {
-            results32(value, &actual[0])
+            results32(value, ref actual[0])
             for tested, i in divisors
             {
-                reference32(value, tested, &expected[0])
+                reference32(value, tested, ref expected[0])
                 Swag.require(actual[i * 2] == expected[0])
                 Swag.require(actual[i * 2 + 1] == expected[1])
             }
@@ -115,10 +115,10 @@ func reference64(value, divisor: u64, output: [*] u64)
         {
             value = boundaries[sample]
         }
-        results64(value, &actual[0])
+        results64(value, ref actual[0])
         for divisor, i in divisors
         {
-            reference64(value, divisor, &expected[0])
+            reference64(value, divisor, ref expected[0])
             Swag.require(actual[i * 2] == expected[0])
             Swag.require(actual[i * 2 + 1] == expected[1])
         }
@@ -133,10 +133,10 @@ func reference64(value, divisor: u64, output: [*] u64)
         let lastMultiple = 0xFFFFFFFFFFFFFFFF_u64 - 0xFFFFFFFFFFFFFFFF_u64 % divisor
         for value in [divisor - 1, divisor, divisor + 1, lastMultiple - 1, lastMultiple, lastMultiple + 1]
         {
-            results64(value, &actual[0])
+            results64(value, ref actual[0])
             for tested, i in divisors
             {
-                reference64(value, tested, &expected[0])
+                reference64(value, tested, ref expected[0])
                 Swag.require(actual[i * 2] == expected[0])
                 Swag.require(actual[i * 2 + 1] == expected[1])
             }

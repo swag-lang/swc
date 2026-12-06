@@ -14,7 +14,7 @@ struct RouteReport
 
 func lineWidth(line: string)->u32
 {
-    return cast(u32, cast(const [..] u8, line).count)
+    return cast(u32, cast([..] const u8, line).count)
 }
 
 func cellIndex(x, y, width: u32)->u32
@@ -53,7 +53,7 @@ func forwardY(y: s32, direction: u32)->s32
     }
 }
 
-func analyzeRoute(layout: const [..] string)->RouteReport
+func analyzeRoute(layout: [..] const string)->RouteReport
 {
     let height     = cast(u32, layout.count)
     let width      = lineWidth(layout[0])
@@ -68,7 +68,7 @@ func analyzeRoute(layout: const [..] string)->RouteReport
     for _, rowIndex in layout
     {
         Swag.assert(lineWidth(layout[rowIndex]) == width)
-        let row = cast(const [..] u8, layout[rowIndex])
+        let row = cast([..] const u8, layout[rowIndex])
 
         for idx in width
         {

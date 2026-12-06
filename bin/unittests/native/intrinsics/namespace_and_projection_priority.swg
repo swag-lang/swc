@@ -23,7 +23,7 @@ struct BufferMemberWins
 
 impl BufferMemberWins
 {
-    mtd opData()->[*] u8 => &.data[0]
+    mtd opData()->[*] u8 => ref .data[0]
 }
 
 #test
@@ -43,8 +43,8 @@ impl BufferMemberWins
 #test
 {
     var external: [1] u8 = [42]
-    var value = BufferMemberWins{buffer: &external[0], data: [1, 2]}
+    var value = BufferMemberWins{buffer: ref external[0], data: [1, 2]}
 
-    Swag.require(value.buffer == &external[0])
-    Swag.require(value.buffer[] == 42)
+    Swag.require(value.buffer == ref external[0])
+    Swag.require(deref value.buffer == 42)
 }

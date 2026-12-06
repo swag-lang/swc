@@ -94,18 +94,18 @@ const MapCap = 16384_u32
 
 struct Memo
 {
-    keys:  [*] u64?
-    vals:  [*] u64?
-    alive: [*] bool?
+    keys:  maybe [*] u64
+    vals:  maybe [*] u64
+    alive: maybe [*] bool
     used:  u32
 }
 
 func memoInit()->Memo
 {
     var m: Memo
-    m.keys  = cast([*] u64?, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
-    m.vals  = cast([*] u64?, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
-    m.alive = cast([*] bool?, testAlloc(cast(u64, MapCap) * #sizeof(bool)))
+    m.keys  = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    m.vals  = cast(maybe [*] u64, testAlloc(cast(u64, MapCap) * #sizeof(u64)))
+    m.alive = cast(maybe [*] bool, testAlloc(cast(u64, MapCap) * #sizeof(bool)))
     let alive = unwrap m.alive
     for index in MapCap { alive[index] = false }
     return m
@@ -155,10 +155,10 @@ func memoGet(m: *Memo, key: u64, found: *bool)->u64
     let vals  = unwrap m.vals
     if alive[idx] and keys[idx] == key
     {
-        found[] = true
+        deref found = true
         return vals[idx]
     }
-    found[] = false
+    deref found = false
     return 0
 }
 
@@ -194,7 +194,7 @@ func moveCost(from: u32, dst: u32, depth: u32, isNum: bool, memo: *Memo)->u64
 {
     let key    = packKey(from, dst, depth, isNum)
     var found: bool
-    let cached = memoGet(memo, key, &found)
+    let cached = memoGet(memo, key, ref found)
     if found
     {
         return cached
@@ -334,7 +334,7 @@ func charToNumIdx(ch: u8)->u32
 }
 
 // Extract numeric value from a code (e.g. "029A" → 29)
-func codeNumericValue(code: const [..] u8, codeLen: u32)->u64
+func codeNumericValue(code: [..] const u8, codeLen: u32)->u64
 {
     var val: u64
     for i in codeLen
@@ -348,7 +348,7 @@ func codeNumericValue(code: const [..] u8, codeLen: u32)->u64
     return val
 }
 
-func solveCode(code: const [..] u8, codeLen: u32, depth: u32, memo: *Memo)->u64
+func solveCode(code: [..] const u8, codeLen: u32, depth: u32, memo: *Memo)->u64
 {
     var totalCost: u64
     var cur:       u32 = 10     // start at 'A' on numeric pad
@@ -372,10 +372,10 @@ struct SolveResult
 func solve(text: string)->SolveResult
 {
     var memo = memoInit()
-    defer memoFree(&memo)
+    defer memoFree(ref memo)
 
     var result: SolveResult
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos:    u32
 
     for
@@ -424,13 +424,13 @@ func solve(text: string)->SolveResult
             continue
         }
 
-        let codeSlice = Swag.makeSlice(&bytes[codeStart], cast(u64, codeLen))
+        let codeSlice = Swag.makeSlice(ref bytes[codeStart], cast(u64, codeLen))
         let numVal    = codeNumericValue(codeSlice, codeLen)
 
-        let cost1 = solveCode(codeSlice, codeLen, 2, &memo)
+        let cost1 = solveCode(codeSlice, codeLen, 2, ref memo)
         result.part1 += cost1 * numVal
 
-        let cost2 = solveCode(codeSlice, codeLen, 25, &memo)
+        let cost2 = solveCode(codeSlice, codeLen, 25, ref memo)
         result.part2 += cost2 * numVal
     }
 
@@ -492,14 +492,14 @@ func solve(text: string)->SolveResult
 #test
 {
     var m = memoInit()
-    defer memoFree(&m)
+    defer memoFree(ref m)
 
     var found: bool
-    discard memoGet(&m, 42, &found)
+    discard memoGet(ref m, 42, ref found)
     Swag.require(not found)
 
-    memoPut(&m, 42, 100)
-    let v = memoGet(&m, 42, &found)
+    memoPut(ref m, 42, 100)
+    let v = memoGet(ref m, 42, ref found)
     Swag.require(found)
     Swag.require(v == 100_u64)
 }
@@ -517,7 +517,7 @@ func solve(text: string)->SolveResult
 {
     var buf: [4] u8
     buf[0] = '0'; buf[1] = '2'; buf[2] = '9'; buf[3] = 'A'
-    let sl = Swag.makeSlice(&buf[0], 4_u64)
+    let sl = Swag.makeSlice(ref buf[0], 4_u64)
     Swag.require(codeNumericValue(sl, 4) == 29_u64)
 }
 
@@ -525,9 +525,9 @@ func solve(text: string)->SolveResult
 #test
 {
     var m = memoInit()
-    defer memoFree(&m)
+    defer memoFree(ref m)
     // A(10) to 0(0): A at (3,2), 0 at (3,1) → manhattan 1 + press = 2
-    let c = moveCost(10, 0, 0, true, &m)
+    let c = moveCost(10, 0, 0, true, ref m)
     Swag.require(c == 2_u64)
 }
 
@@ -542,11 +542,11 @@ func solve(text: string)->SolveResult
 #test
 {
     var m = memoInit()
-    defer memoFree(&m)
+    defer memoFree(ref m)
     var buf: [4] u8
     buf[0] = '0'; buf[1] = '2'; buf[2] = '9'; buf[3] = 'A'
-    let sl   = Swag.makeSlice(&buf[0], 4_u64)
-    let cost = solveCode(sl, 4, 2, &m)
+    let sl   = Swag.makeSlice(ref buf[0], 4_u64)
+    let cost = solveCode(sl, 4, 2, ref m)
     Swag.require(cost == 68_u64)
 }
 
@@ -561,7 +561,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var c: Coord
-    with &c
+    with ref c
     {
         .r = 5
         .c = 10

@@ -40,10 +40,10 @@ impl JournalRecord
 {
     // Encodes one change. `upserted` borrows the live nodes, so a record costs
     // no copy of a block map on the way out.
-    func encode(sequence, nextNodeId: u64, label: string, removed: const [..] u64, upserted, metadata: const [..] *Node)->Array!{u8}
+    func encode(sequence, nextNodeId: u64, label: string, removed: [..] const u64, upserted, metadata: [..] const (*Node))->Array!{u8}
     {
         var result: #returntype
-        var writer = ByteStream.openWrite(&result)
+        var writer = ByteStream.openWrite(ref result)
 
         writer.writeLittleEndian(sequence)
         writer.writeLittleEndian(nextNodeId)
@@ -58,7 +58,7 @@ impl JournalRecord
         writer.writeLittleEndian(upserted.count)
         for node in upserted
         {
-            node.serialize(&writer)
+            node.serialize(ref writer)
         }
 
         writer.writeLittleEndian(metadata.count)
@@ -80,7 +80,7 @@ impl JournalRecord
     // Decodes one record. Every count is checked against the container geometry
     // before it drives an allocation, because the plaintext is
     // attacker-controlled once the password is known.
-    func decode(plain: const [..] u8, blockCount: u64)->JournalRecord fail
+    func decode(plain: [..] const u8, blockCount: u64)->JournalRecord fail
     {
         var result: #returntype
         var reader = ByteStream.openRead(plain)
@@ -110,7 +110,7 @@ impl JournalRecord
         result.upserted.reserve(upsertCount)
         for upsertCount
         {
-            let node = try Node.deserialize(&reader, blockCount)
+            let node = try Node.deserialize(ref reader, blockCount)
             result.upserted.add(#move node)
         }
 

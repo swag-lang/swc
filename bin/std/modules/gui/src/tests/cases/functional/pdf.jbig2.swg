@@ -2,12 +2,12 @@
 
 using Core, Core.Errors, Pixel, Pdf
 
-private func mmrImagePdf(samples: const [..] u8, decode = "[0 1]")->Array!{u8}
+private func mmrImagePdf(samples: [..] const u8, decode = "[0 1]")->Array!{u8}
 {
     var extra: Array!{u8}
     let dictionary = Format.toString("/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 17 /Height 7 /BitsPerComponent 1 /Filter /JBIG2Decode /Decode %", decode)
-    addStreamObject(&extra, 5, dictionary.toString(), samples)
-    return singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 17 0 0 7 0 0 cm /Im Do Q"), extra.toSlice(), "[0 0 17 7]")
+    addStreamObject(ref extra, 5, dictionary.toString(), samples)
+    return singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, "q 17 0 0 7 0 0 cm /Im Do Q"), extra.toSlice(), "[0 0 17 7]")
 }
 
 // Three MMR regions cross byte boundaries and use OR, XOR, and replace composition.
@@ -33,6 +33,6 @@ private func mmrImagePdf(samples: const [..] u8, decode = "[0 1]")->Array!{u8}
 
     var error: Swag.Error
     let truncated = mmrImagePdf(samples.toSlice()[until samples.count - 1])
-    discard catch Document.decode(truncated.toSlice()) as error
+    discard catch Document.decode(truncated.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }

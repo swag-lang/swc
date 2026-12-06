@@ -15,10 +15,10 @@ var completed: Swag.AtomicFlag
 
 #test
 {
-    for &owner in owners
+    for ref owner in owners
     {
-        let base = &owner.base
-        Swag.require((catch cast(*GlobalOwner?, base) orelse null) == owner)
+        let base = ref owner.base
+        Swag.require((catch cast(maybe *GlobalOwner, base) orelse null) == owner)
         Swag.require(assume cast (*GlobalOwner, base) == owner)
         Swag.require(base.value == 12)
         Swag.require(owner.prefix == 31)

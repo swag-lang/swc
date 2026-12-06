@@ -10,7 +10,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), true)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), true)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     pinVideoFrame(view, 0)
@@ -21,7 +21,7 @@ using Core, Pixel, Gui, Viewers
     discard dialog.edit!.revalidate()
     dialog.applyLayout()
     var image = host.renderSurface(unwrap dialog.surface)
-    Pixel.Testing.assertImageGolden(&image, "viewer.video.time.error.fr.paper")
+    Pixel.Testing.assertImageGolden(ref image, "viewer.video.time.error.fr.paper")
 }
 
 // The first-use hints stay above the transport, then leave after three deliberate gestures.
@@ -34,14 +34,14 @@ using Core, Pixel, Gui, Viewers
     defer Film.g_PlaybackHintUses = savedHints
     Film.g_PlaybackHintUses = 0
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), false)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), false)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     pinVideoFrame(view, 0)
     view.showPlaybackHelp()
     Swag.require(view.helpLine != null and view.helpLine.isLocallyVisible())
-    var image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "viewer.video.shortcuts.ink")
+    var image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "viewer.video.shortcuts.ink")
     for 3
     {
         view.notePlaybackGesture()
@@ -60,7 +60,7 @@ using Core, Pixel, Gui, Viewers
     defer Film.g_PlaybackHintUses = savedHints
     Film.g_PlaybackHintUses = 3
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), true, ViewerWindow.MinWidth, 450)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), true, ViewerWindow.MinWidth, 450)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     pinVideoFrame(view, 0)
@@ -68,7 +68,7 @@ using Core, Pixel, Gui, Viewers
     view.finishSubtitles()
     expect host.app.setLanguage("fr")
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    assertScopeAnchoredMenuWith(&host, window, "menus.video.subtitles.fr.paper", func|view, host = &host|()
+    assertScopeAnchoredMenuWith(ref host, window, "menus.video.subtitles.fr.paper", func|view, host = ref host|()
     {
         openVideoLensChoice(host, view, Film.texts().cmd_Subtitles)
     })

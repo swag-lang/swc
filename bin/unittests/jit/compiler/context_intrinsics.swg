@@ -16,11 +16,11 @@
     func canSwapContextPointer()->bool
     {
         let prev = Swag.getContext()
-        var cxt  = prev[]
+        var cxt  = deref prev
         cxt.user0 = 0xA17E
 
         Swag.setContext(cxt)
-        let swapped = Swag.getContext() == &cxt and Swag.getContext().user0 == 0xA17E
+        let swapped = Swag.getContext() == ref cxt and Swag.getContext().user0 == 0xA17E
         Swag.setContext(prev)
 
         return swapped and Swag.getContext() == prev

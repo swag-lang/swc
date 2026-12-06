@@ -17,14 +17,14 @@ enum CharacterSet
 #[Swag.Opaque]
 struct StringRunes
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
 }
 
 impl StringRunes
 {
     // Visits each decoded rune with its zero-based character index and UTF-8 byte offset.
     #[Macro, Swag.CalleeReturn]
-    mtd(ptr: bool) const opVisit(stmt: #code(value: rune, charIndex: u64, byteIndex: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(value: rune, charIndex: u64, byteIndex: u64))
         where not ptr
     {
         Utf8.visitRunes(.bytes, stmt)
@@ -41,10 +41,10 @@ struct String
 {
     public
     {
-        buffer:    [*] u8?         // Storage of the string, inline for a small one.
+        buffer:    maybe [*] u8         // Storage of the string, inline for a small one.
         length:    u64             // Number of valid bytes in 'buffer'.
         capacity:  u64             // Number of bytes 'buffer' can hold, including the zero terminator.
-        allocator: IAllocator?     // Allocator used to grow the storage.
+        allocator: maybe IAllocator     // Allocator used to grow the storage.
         padding:   [StringSmallSize] u8     // Inline storage of a small string.
     }
 }
@@ -57,17 +57,17 @@ impl String
 
     // Returns the address of the bytes, null when the string owns no storage.
     #[Inline]
-    mtd const opData()->const [*] u8? => .buffer
+    mtd const opData()->maybe [*] const u8 => .buffer
 
-    // Converts the string implicitly to a `cstring`, a `string` or a `const [..] u8` that borrows its bytes.
+    // Converts the string implicitly to a `cstring`, a `string` or a `[..] const u8` that borrows its bytes.
     #[Implicit, Inline]
-    mtd const opCast()->cstring? => .buffer
+    mtd const opCast()->maybe cstring => .buffer
 
     #[Implicit, Inline]
     mtd const opCast()->string => Swag.makeString(.buffer, .length)
 
     #[Implicit, Inline]
-    mtd const opCast()->const [..] u8 => Swag.makeSlice(.buffer, .length)
+    mtd const opCast()->[..] const u8 => Swag.makeSlice(.buffer, .length)
 
     // Returns the byte storage as a pointer the caller walks itself.
     //
@@ -79,7 +79,7 @@ impl String
 
     // Tests the source start against used bytes, excluding the terminator and spare capacity.
     #[Inline]
-    private mtd const aliasesContent(value: string?)->bool
+    private mtd const aliasesContent(value: maybe string)->bool
     {
         let buffer = .buffer
         return buffer and value.buffer >= buffer and value.buffer < buffer + .length
@@ -89,7 +89,7 @@ impl String
     //
     // A null `value` empties the string.
     #[Implicit]
-    mtd opSet(value: string?)
+    mtd opSet(value: maybe string)
     {
         if value.buffer == null
         {
@@ -130,13 +130,13 @@ impl String
     }
 
     // Compares two owned strings by their text, including inside composite values.
-    mtd const opEquals(other: String)->bool => .opEquals(cast(string?, other.toString()))
+    mtd const opEquals(other: String)->bool => .opEquals(cast(maybe string, other.toString()))
 
     // Compares a non-null string view with the owned text.
-    mtd const opEquals(other: string)->bool => .opEquals(cast(string?, other))
+    mtd const opEquals(other: string)->bool => .opEquals(cast(maybe string, other))
 
     // Returns whether the string holds the same bytes as `other`.
-    mtd const opEquals(other: string?)->bool
+    mtd const opEquals(other: maybe string)->bool
     {
         if .length != other.count
         {
@@ -160,7 +160,7 @@ impl String
     mtd const opCompare(other: string)->s32 => Utf8.compare(.toString(), other, .Latin1)
 
     // Adds `value` to, or subtracts it from, the byte at `index`, wrapping around.
-    mtd(op: Swag.Operator) opIndexAssign(index: u64, value: u8)
+    mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: u8)
         where op == .AddAssign or op == .SubAssign
     {
         Debug.safetyBoundCheck(index < .length, "index out of range")
@@ -180,7 +180,7 @@ impl String
     }
 
     // Appends `value` with `+=`: a string, a rune or a byte, or a slice of them appended in order.
-    mtd(op: Swag.Operator) opAssign(value: const [..] string)
+    mtd opAssign!{op: Swag.Operator}(value: [..] const string)
         where op == .AddAssign
     {
         for v in value
@@ -189,7 +189,7 @@ impl String
         }
     }
 
-    mtd(op: Swag.Operator) opAssign(value: const [..] rune)
+    mtd opAssign!{op: Swag.Operator}(value: [..] const rune)
         where op == .AddAssign
     {
         for v in value
@@ -198,7 +198,7 @@ impl String
         }
     }
 
-    mtd(op: Swag.Operator) opAssign(value: const [..] u8)
+    mtd opAssign!{op: Swag.Operator}(value: [..] const u8)
         where op == .AddAssign
     {
         for v in value
@@ -207,19 +207,19 @@ impl String
         }
     }
 
-    mtd(op: Swag.Operator) opAssign(value: string?)
+    mtd opAssign!{op: Swag.Operator}(value: maybe string)
         where op == .AddAssign
     {
         .append(value)
     }
 
-    mtd(op: Swag.Operator) opAssign(value: rune)
+    mtd opAssign!{op: Swag.Operator}(value: rune)
         where op == .AddAssign
     {
         .append(value)
     }
 
-    mtd(op: Swag.Operator) opAssign(value: u8)
+    mtd opAssign!{op: Swag.Operator}(value: u8)
         where op == .AddAssign
     {
         .append(value)
@@ -230,7 +230,7 @@ impl String
     {
         if .buffer and .capacity <= StringSmallSize
         {
-            .buffer = cast([*] u8?, &.padding[0])
+            .buffer = cast(maybe [*] u8, ref .padding[0])
         }
     }
 
@@ -244,7 +244,7 @@ impl String
 
         if .capacity <= StringSmallSize
         {
-            .buffer = cast([*] u8?, &.padding[0])
+            .buffer = cast(maybe [*] u8, ref .padding[0])
         }
         else
         {
@@ -264,7 +264,7 @@ impl String
             return
         }
 
-        if .buffer != cast(*u8?, &.padding[0])
+        if .buffer != cast(maybe *u8, ref .padding[0])
         {
             Memory.free(.buffer, .capacity, .allocator)
         }
@@ -284,7 +284,7 @@ impl String
 
     // Returns an immutable borrowed view of the UTF-8 bytes.
     #[Inline]
-    mtd const bytes()->const [..] u8 => .toSlice()
+    mtd const bytes()->[..] const u8 => .toSlice()
 
     // Returns a zero-allocation view that decodes Unicode scalar values lazily.
     #[Inline]
@@ -298,7 +298,7 @@ impl String
 
     // Visits each byte with its index, in storage order.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(var item, var index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(var item, var index: u64))
     {
         if not .length
         {
@@ -321,19 +321,19 @@ impl String
 
     // Visits each byte with its index through const borrows.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(var item, var index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(var item, var index: u64))
     {
         if not .length
         {
             return
         }
 
-        let buffer = cast(const [*] u8, unwrap .buffer)
+        let buffer = cast([*] const u8, unwrap .buffer)
         for index in .length
         {
             #static if ptr
             {
-                #inject(stmt, item = cast(const *u8, buffer + index), index = index)
+                #inject(stmt, item = cast(*const u8, buffer + index), index = index)
             }
             else
             {
@@ -378,7 +378,7 @@ impl String
             return
         }
 
-        .buffer = cast([*] u8?, &.padding[0])
+        .buffer = cast(maybe [*] u8, ref .padding[0])
     }
 
     // Replaces every occurrence of the rune `what` with `by`.
@@ -424,7 +424,7 @@ impl String
     // Replaces every occurrence of `what` with `by` under the case policy `comparisonType`.
     //
     // An empty `what` changes nothing, and a null `by` removes each occurrence.
-    mtd replace(what: string, by: string?, comparisonType = Utf8.ComparisonType.Latin1)
+    mtd replace(what: string, by: maybe string, comparisonType = Utf8.ComparisonType.Latin1)
     {
         let whatLength = what.count
         if not whatLength or (comparisonType != .UnicodeNoCase and whatLength > .length)
@@ -602,7 +602,7 @@ impl String
     }
 
     // Appends `value`, which may view this string's own storage.
-    mtd append(value: string?)
+    mtd append(value: maybe string)
     {
         let concatLength = value.count
         if concatLength == 0
@@ -682,9 +682,9 @@ impl String
         if newCapacity <= StringSmallSize
         {
             // Copy the bytes before releasing their previous allocation.
-            if .buffer and .buffer != cast(*u8?, &.padding[0])
+            if .buffer and .buffer != cast(maybe *u8, ref .padding[0])
             {
-                Memory.copy(&.padding[0], .buffer, .length + 1)
+                Memory.copy(ref .padding[0], .buffer, .length + 1)
                 Memory.free(.buffer, .capacity, .allocator)
             }
 
@@ -692,10 +692,10 @@ impl String
 
             // Point the header at its own inline storage.
             .capacity = StringSmallSize
-            .buffer   = cast([*] u8?, &.padding[0])
+            .buffer   = cast(maybe [*] u8, ref .padding[0])
         }
         // Grow from inline storage into an allocation.
-        else if .buffer == cast(*u8?, &.padding[0])
+        else if .buffer == cast(maybe *u8, ref .padding[0])
         {
             let oldBuffer = unwrap .buffer
             .buffer = cast([*] u8, Memory.alloc(newCapacity, .allocator))
@@ -714,7 +714,7 @@ impl String
         {
             let newBuffer = cast([*] u8, Memory.realloc(.buffer, newCapacity, .capacity, .allocator))
             newBuffer[.length] = 0
-            .buffer   = cast([*] u8?, newBuffer)
+            .buffer   = cast(maybe [*] u8, newBuffer)
             .capacity = newCapacity
         }
     }
@@ -782,7 +782,7 @@ impl String
     mtd const toRuneArray()->Array!{rune} => Unicode.fromUtf8(.toSlice())
 
     // Returns a new string holding a copy of `value`.
-    func from(value: string?)->String
+    func from(value: maybe string)->String
     {
         var result: #returntype = value
         return result
@@ -798,10 +798,10 @@ impl String
 
     // Returns an immutable view of the bytes, borrowing the storage.
     #[Inline]
-    mtd const toSlice()->const [..] u8 => Swag.makeSlice(.buffer, .length)
+    mtd const toSlice()->[..] const u8 => Swag.makeSlice(.buffer, .length)
 
     // Replaces the content with the UTF-8 encoding of `runes`, keeping the allocator.
-    private mtd setRunes(runes: const [..] rune)
+    private mtd setRunes(runes: [..] const rune)
     {
         // Four bytes per rune in the worst case, and one more for the terminator.
         .grow(runes.count * 4 + 1)
@@ -855,7 +855,7 @@ impl String
     // Returns a new string holding `str` converted to upper case, like [[Core.String.makeUpper]].
     //
     // A null input produces an empty string.
-    func toUpper(str: string?, set = CharacterSet.Latin1)->String
+    func toUpper(str: maybe string, set = CharacterSet.Latin1)->String
     {
         var result: #returntype = str
         result.makeUpper(set)
@@ -873,7 +873,7 @@ impl String
     // Returns a new string holding `str` converted to lower case, like [[Core.String.makeLower]].
     //
     // A null input produces an empty string.
-    func toLower(str: string?, set = CharacterSet.Latin1)->String
+    func toLower(str: maybe string, set = CharacterSet.Latin1)->String
     {
         var result: #returntype = str
         result.makeLower(set)
@@ -885,7 +885,7 @@ impl String
         mtd const contains(what: u8)->bool            => Utf8.contains(.toSlice(), what)
         mtd const contains(what: rune)->bool          => Utf8.contains(.toSlice(), what)
         mtd const contains(what: string)->bool        => Utf8.contains(.toSlice(), what)
-        mtd const contains(what: const [..] u8)->bool => Utf8.contains(.toSlice(), what)
+        mtd const contains(what: [..] const u8)->bool => Utf8.contains(.toSlice(), what)
 
         // Returns whether the string starts with `str` under the case policy `comparisonType`.
         mtd const startsWith(str: string, comparisonType = Utf8.ComparisonType.Latin1)->bool

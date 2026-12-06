@@ -19,8 +19,8 @@ func uncheckedDowncast(base: *CheckedBase)->*CheckedChild
     return cast(*CheckedChild, base)
 }
 
-func checkedWithoutIdentity(base: *PlainBase)->*PlainChild?
+func checkedWithoutIdentity(base: *PlainBase)->maybe *PlainChild
 {
     // swc-expected-error@(+1) {{sema_err_downcast_dynamic}}
-    return catch cast(*PlainChild?, base)
+    return catch cast(maybe *PlainChild, base)
 }

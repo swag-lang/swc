@@ -59,7 +59,7 @@ impl Process
 
 // glibc owns the environment table. Keep its address, since setenv/clearenv can replace the table.
 // No loader allocation or Core storage is retained by the returned view.
-internal func nativeEnvironmentAddress()->const *([*] ([*] u8?)?) fail
+internal func nativeEnvironmentAddress()->*const maybe [*] maybe [*] u8 fail
 {
     let image = Linux.dlopen(null, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
     if not image
@@ -74,7 +74,7 @@ internal func nativeEnvironmentAddress()->const *([*] ([*] u8?)?) fail
         fail Swag.SystemError{"cannot find the current process environment"}
     }
 
-    return cast(const *([*] ([*] u8?)?), address)
+    return cast(*const maybe [*] maybe [*] u8, address)
 }
 
 // Returns an owned snapshot of the process environment, preserving case-sensitive names.
@@ -84,7 +84,7 @@ internal func nativeEnvironmentAddress()->const *([*] ([*] u8?)?) fail
 func currentEnvironment()->ProcessEnvironment
 {
     let address = catch nativeEnvironmentAddress() { return {} }
-    let values  = address[]
+    let values  = deref address
     var result: #returntype
     if not values
     {
@@ -101,7 +101,7 @@ func currentEnvironment()->ProcessEnvironment
         }
 
         let text      = cast(string, cast(cstring, entry))
-        let separator = Utf8.indexOf(cast(const [..] u8, text), "=")
+        let separator = Utf8.indexOf(cast([..] const u8, text), "=")
         if separator != Swag.U64.Max and separator != 0
         {
             result.set(text[until separator], text[separator + 1 to])

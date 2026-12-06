@@ -1,8 +1,8 @@
 #global private
 
-struct(T) MetadataSignal
+struct MetadataSignal!{T}
 {
-    callbacks: [..] T?
+    callbacks: maybe [..] T
 }
 
 impl MetadataSignal
@@ -66,7 +66,7 @@ impl MetadataReady
 }
 
 #[Swag.ExportType(.Methods)]
-struct(T) MetadataLazyReady
+struct MetadataLazyReady!{T}
 {
     value: T
 }
@@ -83,12 +83,12 @@ func metadataLazyMethodWorks()
 {
     // This idle generic body is reached only through optional metadata, without a direct call.
     var ready = MetadataLazyReady!{s32}{value: 42}
-    let info  = cast(const *Swag.TypeInfoStruct, #typeof(MetadataLazyReady!{s32}))
+    let info  = cast(*const Swag.TypeInfoStruct, #typeof(MetadataLazyReady!{s32}))
     Swag.assert(info.methods.count == 1)
     let address = info.methods![0].value
     Swag.assert(address != null)
     let read  = cast(func(*MetadataLazyReady!{s32})->s32, address)
-    let value = read(&ready)
+    let value = read(ref ready)
     Swag.assert(value == 42)
 }
 
@@ -96,7 +96,7 @@ func metadataCallGraphWorks()
 {
     var receiver: MetadataReceiver
     receiver.emit()
-    let callback: IMetadataReceiver = &receiver
+    let callback: IMetadataReceiver = ref receiver
     callback.notify()
     Swag.assert(receiver.count == 2)
 
@@ -104,12 +104,12 @@ func metadataCallGraphWorks()
     // Complete this body's analysis before requiring its optional metadata address.
     let readyValue = ready.read()
     Swag.assert(readyValue == 42)
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(MetadataReady))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(MetadataReady))
     Swag.assert(info.methods.count == 1)
     let address = info.methods![0].value
     Swag.assert(address != null)
     let read = cast(func(*MetadataReady)->s32, address)
-    Swag.assert(read(&ready) == 42)
+    Swag.assert(read(ref ready) == 42)
 }
 
 #run
@@ -150,9 +150,9 @@ impl MetadataBinder
 }
 
 #[Swag.NoInline]
-func reflectedBinder()->const *void?
+func reflectedBinder()->maybe *const void
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(MetadataBinder))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(MetadataBinder))
     return info.methods![0].value
 }
 
@@ -174,6 +174,6 @@ impl IMetadataDispatch for MetadataDispatch
 {
     var dispatch = MetadataDispatch{number: 42}
     let binder: MetadataBinder
-    let bound    = binder.bind(&dispatch)
+    let bound    = binder.bind(ref dispatch)
     Swag.require(bound.value() == 42)
 }

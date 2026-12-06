@@ -110,7 +110,7 @@ internal impl Card
     }
 }
 
-internal func readCard(buffer: const [..] u8, offset: u64)->Card
+internal func readCard(buffer: [..] const u8, offset: u64)->Card
 {
     let text = cast(string, buffer[offset until offset + CardBytes])
     return {text, Latin1.trim(text[until 8]), text[8] == '=' and text[9] == ' '}
@@ -421,7 +421,7 @@ private impl Header
     }
 }
 
-internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
+internal func readHdu(buffer: [..] const u8, start: u64)->Hdu fail
 {
     var header: Header
     let primary = start == 0
@@ -481,7 +481,7 @@ internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
                     fail InvalidFormatError{"invalid FITS compressed binary table header"}
                 }
 
-                try readTileHeader(buffer, &header.hdu, header.compression, header.dimensions[0], header.dimensions[1])
+                try readTileHeader(buffer, ref header.hdu, header.compression, header.dimensions[0], header.dimensions[1])
             }
 
             return #move header.hdu
@@ -515,7 +515,7 @@ internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
     fail InvalidFormatError{"FITS header is too large or not terminated"}
 }
 
-internal func nextHdu(hdu: const *Hdu, length: u64)->u64 fail
+internal func nextHdu(hdu: *const Hdu, length: u64)->u64 fail
 {
     if hdu.dataBytes > length - hdu.layout.offset
     {
@@ -528,7 +528,7 @@ internal func nextHdu(hdu: const *Hdu, length: u64)->u64 fail
     return end + Math.min(padding, length - end)
 }
 
-internal func readMetadata(buffer: const [..] u8, layout: const *Layout)->Array!{ImageMetadata}
+internal func readMetadata(buffer: [..] const u8, layout: *const Layout)->Array!{ImageMetadata}
 {
     var result: #returntype
     for index in (layout.headerEnd - layout.headerStart) / CardBytes

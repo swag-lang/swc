@@ -57,14 +57,14 @@ using Core, Pixel, Gui
 
     var image = Image.create(32, 24, .RGB8)
     image.fill(Color.fromRgb(255, 0, 0))
-    expect ThumbnailCache.write(key, &image)
+    expect ThumbnailCache.write(key, ref image)
     let cached = ThumbnailCache.read(key)
     Swag.require(cached.width == 32 and
                  cached.height == 24 and
                  cached.pixelColor(0, 0) == Color.fromRgb(255, 0, 0))
     discard expect File.writeAllText(key, "damaged cache")
     Swag.require(not ThumbnailCache.read(key).isValid())
-    expect ThumbnailCache.write(key, &image)
+    expect ThumbnailCache.write(key, ref image)
     Swag.require(ThumbnailCache.read(key).isValid())
 
     discard expect File.writeAllText(source, "changed source")
@@ -86,14 +86,14 @@ using Core, Pixel, Gui
     defer discard catch File.delete(display)
 
     var image = Image.create(96, 64, .RGBA8)
-    for &channel, index in image.pixels
+    for ref channel, index in image.pixels
     {
         let sample = index / 4 % 97
-        channel[] = cast(u8, (sample * (index % 4 + 1) + index / 384 % 11 * 13) & 255)
+        deref channel = cast(u8, (sample * (index % 4 + 1) + index / 384 % 11 * 13) & 255)
     }
 
-    expect ThumbnailCache.write(thumbnail, &image, source)
-    expect ViewerDisplayCache.write(display, &image, source)
+    expect ThumbnailCache.write(thumbnail, ref image, source)
+    expect ViewerDisplayCache.write(display, ref image, source)
     let defaultPng = expect image.encodeToBytes("cache.png")
     let fastPng    = expect image.encodeToBytes("cache.png", Png.EncodeOptions{compressionLevel: .BestSpeed, filtering: false})
     let ordinary   = expect File.readAllBytes(thumbnail)
@@ -103,7 +103,7 @@ using Core, Pixel, Gui
 
     let reopenedThumbnail = ThumbnailCache.read(thumbnail)
     let reopenedDisplay   = ViewerDisplayCache.read(display)
-    for cached in [&reopenedThumbnail, &reopenedDisplay]
+    for cached in [ref reopenedThumbnail, ref reopenedDisplay]
     {
         Swag.require(cached.width == image.width and cached.height == image.height)
         for y in image.height
@@ -126,11 +126,11 @@ using Core, Pixel, Gui
     defer catch File.delete(source)
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}})
+    expect encoder.writeAll(ref buffer, ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}})
     var preview: ExplorerPreview
     preview.path     = source
     preview.settings = buffer.toString()
-    preview.start(&host.surfaceWnd)
+    preview.start(ref host.surfaceWnd)
     preview.wait()
     host.pump()
     Swag.require(not preview.image.isValid() and not preview.service.ready)
@@ -149,12 +149,12 @@ using Core, Pixel, Gui
     defer catch File.delete(key)
     var image = Image.create(24, 18, .RGB8)
     image.fill(Color.fromRgb(0, 0, 255))
-    expect ThumbnailCache.write(key, &image)
+    expect ThumbnailCache.write(key, ref image)
     for 2
     {
         var preview: ExplorerPreview
         preview.path = source
-        preview.start(&host.surfaceWnd)
+        preview.start(ref host.surfaceWnd)
         preview.wait()
         host.pump()
         Swag.require(preview.image.isValid() and preview.error.isEmpty())
@@ -173,28 +173,28 @@ using Core, Pixel, Gui
     defer catch File.delete(source)
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}})
+    expect encoder.writeAll(ref buffer, ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}})
     let settings = buffer.toString()
     let key      = expect ThumbnailCache.key(source, settings: settings)
     defer catch File.delete(key)
     var frame = Image.create(24, 18, .RGB8)
-    expect ThumbnailCache.write(key, &frame)
+    expect ThumbnailCache.write(key, ref frame)
 
     var preview: ExplorerPreview
     preview.path     = source
     preview.settings = settings
-    preview.start(&host.surfaceWnd)
+    preview.start(ref host.surfaceWnd)
     preview.wait()
     host.pump()
     Swag.require(preview.image.isValid() and preview.needsOnline)
     Swag.require(not preview.service.ready)
 
-    stampMovieCache(&frame)
-    expect ThumbnailCache.write(key, &frame)
+    stampMovieCache(ref frame)
+    expect ThumbnailCache.write(key, ref frame)
     var visited: ExplorerPreview
     visited.path     = source
     visited.settings = settings
-    visited.start(&host.surfaceWnd)
+    visited.start(ref host.surfaceWnd)
     visited.wait()
     host.pump()
     Swag.require(visited.image.isValid() and not visited.needsOnline)
@@ -214,7 +214,7 @@ using Core, Pixel, Gui
     let key = expect ThumbnailCache.key(folder)
     defer catch File.delete(key)
     var placeholder = Image.create(1, 1, .RGBA8)
-    expect ThumbnailCache.write(key, &placeholder)
+    expect ThumbnailCache.write(key, ref placeholder)
     Swag.require(ThumbnailCache.read(key).isValid())
 }
 
@@ -232,7 +232,7 @@ using Core, Pixel, Gui
     defer catch File.delete(key)
     var preview: ExplorerPreview
     preview.path = folder
-    preview.start(&host.surfaceWnd)
+    preview.start(ref host.surfaceWnd)
     preview.wait()
     host.pump()
     Swag.require(preview.mediaFile == song and preview.image.isValid() and preview.image.width == 1)

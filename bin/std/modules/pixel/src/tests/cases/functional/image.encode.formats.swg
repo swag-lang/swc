@@ -51,7 +51,7 @@ func makeMalformedImage()->Image
 
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, malformed)
+    expect encoder.writeAll(ref buffer, malformed)
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     return expect decoder.readAll!{Image}(buffer.toString().toSlice())
@@ -64,7 +64,7 @@ func makeMalformedImage()->Image
     Swag.require(not image.isValid())
 
     var error: Swag.Error
-    discard catch image.encode("image.bmp") as error
+    discard catch image.encode("image.bmp") into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -72,26 +72,26 @@ func makeMalformedImage()->Image
 #test
 {
     let image = Image.create(2, 2, .RGBA8)
-    let wrongOptions: any? = true
+    let wrongOptions: maybe any = true
 
     var bmpErrorOutcome: Swag.Error
-    discard catch image.encode("image.bmp", wrongOptions) as bmpErrorOutcome
+    discard catch image.encode("image.bmp", wrongOptions) into bmpErrorOutcome
     Swag.require(bmpErrorOutcome.value() != null)
 
     var pngErrorOutcome: Swag.Error
-    discard catch image.encode("image.png", wrongOptions) as pngErrorOutcome
+    discard catch image.encode("image.png", wrongOptions) into pngErrorOutcome
     Swag.require(pngErrorOutcome.value() != null)
 
     var jpgErrorOutcome: Swag.Error
-    discard catch image.encode("image.jpg", wrongOptions) as jpgErrorOutcome
+    discard catch image.encode("image.jpg", wrongOptions) into jpgErrorOutcome
     Swag.require(jpgErrorOutcome.value() != null)
 
     var tgaErrorOutcome: Swag.Error
-    discard catch image.encode("image.tga", wrongOptions) as tgaErrorOutcome
+    discard catch image.encode("image.tga", wrongOptions) into tgaErrorOutcome
     Swag.require(tgaErrorOutcome.value() != null)
 
     var tiffErrorOutcome: Swag.Error
-    discard catch image.encode("image.tiff", wrongOptions) as tiffErrorOutcome
+    discard catch image.encode("image.tiff", wrongOptions) into tiffErrorOutcome
     Swag.require(tiffErrorOutcome.value() != null)
 }
 
@@ -104,17 +104,17 @@ func makeMalformedImage()->Image
         var image = Image.create(3, 2, format)
         image.clear()
         var bmpErrorOutcome: Swag.Error
-        discard catch image.encode("image.bmp") as bmpErrorOutcome
+        discard catch image.encode("image.bmp") into bmpErrorOutcome
         let bmpError = bmpErrorOutcome.value()
         Swag.require(bmpError != null)
         if format != .Gray8
         {
             var tgaErrorOutcome: Swag.Error
-            discard catch image.encode("image.tga") as tgaErrorOutcome
+            discard catch image.encode("image.tga") into tgaErrorOutcome
             let tgaError = tgaErrorOutcome.value()
             Swag.require(tgaError != null)
             var rleErrorOutcome: Swag.Error
-            discard catch image.encode("image.tga", Tga.EncodeOptions{rle: true}) as rleErrorOutcome
+            discard catch image.encode("image.tga", Tga.EncodeOptions{rle: true}) into rleErrorOutcome
             let rleError = rleErrorOutcome.value()
             Swag.require(rleError != null)
         }

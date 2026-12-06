@@ -10,7 +10,7 @@ internal func randomFillNative(buffer: *u8, size: u32)->bool => RtlGenRandom(buf
 //
 // The platform routine it calls cannot be removed as a dead store, so the bytes are cleared even
 // when `buffer` is never read again.
-func(T) secureClear(buffer: [..] T)
+func secureClear!{T}(buffer: [..] T)
 {
     const elementSize = #sizeof(T)
     let byteCount = buffer.count * elementSize

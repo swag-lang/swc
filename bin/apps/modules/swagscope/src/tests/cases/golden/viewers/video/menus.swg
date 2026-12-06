@@ -14,7 +14,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), false)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), false)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     waitForVideoAudio(view, 2)
@@ -22,17 +22,17 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     pinVideoFrame(view, 5)
 
     // Keep the transport still while the menus run their modal event loops.
-    view.stopTimer(&view.timer)
+    view.stopTimer(ref view.timer)
     view.timeline.setBuffered(cast(f32, view.frameSeconds(19)))
     view.timeline.setValueWithoutGesture(cast(f32, view.elapsed))
     host.moveMouse(view.timeline.surfaceRect().center())
     host.finishAnimations()
-    assertScopeAnchoredMenu(&host, window, view.optionsButton, "menus.video.options")
+    assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.video.options")
     view.subtitleOverlay.sidecars.add(expect Video.Subtitle.Track.loadOwned(scopeTestDataPath("viewer.srt")))
     view.finishSubtitles()
-    assertScopeAnchoredMenu(&host, window, view.tracksButton, "menus.video.tracks")
-    assertScopeAnchoredMenuWith(&host, window, "menus.video.audio", func|view, host = &host|() { openVideoLensChoice(host, view, Film.texts().cmd_AudioTrack) })
-    assertScopeAnchoredMenuWith(&host, window, "menus.video.subtitles", func|view, host = &host|() { openVideoLensChoice(host, view, Film.texts().cmd_Subtitles) })
+    assertScopeAnchoredMenu(ref host, window, view.tracksButton, "menus.video.tracks")
+    assertScopeAnchoredMenuWith(ref host, window, "menus.video.audio", func|view, host = ref host|() { openVideoLensChoice(host, view, Film.texts().cmd_AudioTrack) })
+    assertScopeAnchoredMenuWith(ref host, window, "menus.video.subtitles", func|view, host = ref host|() { openVideoLensChoice(host, view, Film.texts().cmd_Subtitles) })
 }
 
 #[Swag.TestTag("golden")]
@@ -44,15 +44,15 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), true)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), true)
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoAudio(view, 2)
     pinVideoFrame(view, 5)
 
-    assertScopeAnchoredMenuWith(&host, window, "menus.video.frame.paper", func|view, host = &host|()
+    assertScopeAnchoredMenuWith(ref host, window, "menus.video.frame.paper", func|view, host = ref host|()
     {
         var point = view.imageView.surfaceRect().center()
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
         host.click(point, .Right)
     })
 }

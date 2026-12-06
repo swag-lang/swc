@@ -24,16 +24,16 @@ private const NoShapeIndex = 0xFFFFFFFF_u32
 
 private struct TagBinElement
 {
-    parentInput:   const [..] u8?
-    parentSection: *TagBinSection?
+    parentInput:   maybe [..] const u8
+    parentSection: maybe *TagBinSection
     resume:        u64
-    tmpBuf:        *Buffer?
+    tmpBuf:        maybe *Buffer
     rebased:       bool
     exact:         bool
 }
 
 #[Swag.Inline]
-private func hasValidByteRange(input: const [*] u8, count: u64, minimum, maximum: u8)->bool
+private func hasValidByteRange(input: [*] const u8, count: u64, minimum, maximum: u8)->bool
 {
     const BlockSize = #sizeof(Math.Simd.U8x16)
     let lower = Math.Simd.splat(minimum)
@@ -63,16 +63,16 @@ private func hasValidByteRange(input: const [*] u8, count: u64, minimum, maximum
     return true
 }
 
-private func hasValidByteEnumValues(type: const *TypeInfoEnum, input: const [*] u8, count, stride: u64)->bool
+private func hasValidByteEnumValues(type: *const TypeInfoEnum, input: [*] const u8, count, stride: u64)->bool
 {
     var members:     [4] u64
     var firstValues: [4] u8
     var distinct = 0_u64
     var minimum  = 0xFF_u8
     var maximum  = 0_u8
-    for &entry in type.values where entry.value
+    for ref entry in type.values where entry.value
     {
-        let value = cast(const *u8, entry.value)[]
+        let value = deref cast(*const u8, entry.value)
         let slot  = value >> 6
         let bit   = 1_u64 << (value & 63)
         if members[slot] & bit
@@ -135,7 +135,7 @@ private func hasValidByteEnumValues(type: const *TypeInfoEnum, input: const [*] 
 }
 
 // Validates each constrained field across the records in a raw sequence.
-private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [*] u8?, count, stride: u64)->bool
+private func hasValidRawValues!{CheckEnums: bool}(type: typeinfo, values: maybe [*] const u8, count, stride: u64)->bool
 {
     if not count
     {
@@ -154,7 +154,7 @@ private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [
             }
 
             const MinIndexedCount = 32
-            let typeEnum = assume cast(const *TypeInfoEnum, resolved)
+            let typeEnum = assume cast(*const TypeInfoEnum, resolved)
             let rawType  = unwrap typeEnum.rawType
             if count >= MinIndexedCount and rawType.sizeof == 1
             {
@@ -163,7 +163,7 @@ private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [
 
             for index in count
             {
-                if not Reflection.hasDeclaredValue(resolved, cast(const *void, data + index * stride))
+                if not Reflection.hasDeclaredValue(resolved, cast(*const void, data + index * stride))
                 {
                     return false
                 }
@@ -195,8 +195,8 @@ private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [
 
     if Reflection.isStruct(resolved)
     {
-        let shape = assume cast(const *TypeInfoStruct, resolved)
-        for &field in shape.fields
+        let shape = assume cast(*const TypeInfoStruct, resolved)
+        for ref field in shape.fields
         {
             if not field.pointedType or not hasValidRawValues!{CheckEnums}(field.pointedType, data + field.offset, count, stride)
             {
@@ -206,7 +206,7 @@ private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [
     }
     else if Reflection.isStaticArray(resolved)
     {
-        let array   = assume cast(const *TypeInfoArray, resolved)
+        let array   = assume cast(*const TypeInfoArray, resolved)
         let element = Reflection.resolveAliases(array.pointedType)
         let size    = cast(u64, element.sizeof)
         if not array.count or not size
@@ -299,14 +299,14 @@ struct TagBin
     shapes:            Array!{TagBinShape}             // Shape directory of a version 1 stream.
     freeSections:      ArrayPtr!{TagBinSection}        // Reusable section objects.
     sections:          ArrayPtr!{TagBinSection}        // Active section stack.
-    convertNextNative: const *Swag.TypeInfoNative?     // Pending native conversion.
+    convertNextNative: maybe *const Swag.TypeInfoNative     // Pending native conversion.
     convertValToArray: bool                            // Whether the next scalar becomes an array.
     convertArrayToVal: bool                            // Whether the next array becomes a scalar.
     elemStack:         Array!{TagBinElement}
     tmpPool:           ArrayPtr!{Buffer}
     fieldRefs:         Array!{*TagBinFieldRef}     // Scratch references used to order indexed field ranges.
-    payloadSection:    *TagBinSection?             // Section bounding the current input buffer.
-    expectedRootType:  typeinfo?                   // Root type supplied by [[Core.Serialization.Decoder.readAll]].
+    payloadSection:    maybe *TagBinSection             // Section bounding the current input buffer.
+    expectedRootType:  maybe typeinfo                   // Root type supplied by [[Core.Serialization.Decoder.readAll]].
     shapeDirOffset:    u64                         // Body offset where the shape directory begins.
 }
 
@@ -369,9 +369,9 @@ struct TagBinShape
     {
         fieldSlots:          HashTable!{string, u32}
         planSlots:           Array!{u32}
-        mappedPlan:          const *Plan?
+        mappedPlan:          maybe *const Plan
         slotsBuilt:          bool
-        checkedPlan:         const *Plan?
+        checkedPlan:         maybe *const Plan
         matchesPlan:         bool
         hasCompressedFields: bool
     }
@@ -393,8 +393,8 @@ struct TagBinSection
         kind:          SectionKind             // How the values of the section are framed.
         positional:    bool                    // Shape matches the plan, so fields are read in order.
         mapLoaded:     bool                    // Whether the section's keyed lookup is ready.
-        shape:         const *TagBinShape?     // Shape describing the stream fields.
-        plan:          const *Plan?            // The reader plan of the struct, when known.
+        shape:         maybe *const TagBinShape     // Shape describing the stream fields.
+        plan:          maybe *const Plan            // The reader plan of the struct, when known.
     }
 
     internal
@@ -403,7 +403,7 @@ struct TagBinSection
         shapeId:         u32
         elementDepth:    u64
         recoveryFailed:  bool
-        previousPayload: *TagBinSection?
+        previousPayload: maybe *TagBinSection
     }
 }
 
@@ -418,7 +418,7 @@ private impl TagBin
     // Pushes a reset section on the stack, reusing a released one when possible.
     mtd newSection()->*TagBinSection
     {
-        var ptr: *TagBinSection?
+        var ptr: maybe *TagBinSection
         if .freeSections.count
         {
             let recycled = unwrap .freeSections.popBack()
@@ -514,7 +514,7 @@ private impl TagBin
     }
 
     // Returns whether a value stored as `fromType` can be read as `toType`, arming the conversion it needs.
-    mtd canConvertType(toType, fromType: typeinfo?)->bool
+    mtd canConvertType(toType, fromType: maybe typeinfo)->bool
     {
         if toType == fromType
         {
@@ -544,40 +544,40 @@ private impl TagBin
         {
             if Reflection.isSimpleNative(dstType)
             {
-                .convertNextNative = assume cast(const *Swag.TypeInfoNative?, srcType)
+                .convertNextNative = assume cast(maybe *const Swag.TypeInfoNative, srcType)
             }
 
             return true
         }
 
-        var fromStruct: const *Swag.TypeInfoStruct?
-        var toStruct:   const *Swag.TypeInfoStruct?
+        var fromStruct: maybe *const Swag.TypeInfoStruct
+        var toStruct:   maybe *const Swag.TypeInfoStruct
 
         if Reflection.isStruct(srcType)
         {
-            fromStruct = assume cast(const *Swag.TypeInfoStruct?, srcType)
+            fromStruct = assume cast(maybe *const Swag.TypeInfoStruct, srcType)
         }
 
         if Reflection.isStruct(dstType)
         {
-            toStruct = assume cast(const *Swag.TypeInfoStruct?, dstType)
+            toStruct = assume cast(maybe *const Swag.TypeInfoStruct, dstType)
         }
 
         // s64/float/bool/rune to s64/float/bool/rune
         if Reflection.isSimpleNative(dstType) and Reflection.isSimpleNative(srcType)
         {
-            .convertNextNative = assume cast(const *Swag.TypeInfoNative?, srcType)
+            .convertNextNative = assume cast(maybe *const Swag.TypeInfoNative, srcType)
             return true
         }
 
         if Reflection.isStaticArray(srcType)
         {
-            let fromArr = assume cast(const *Swag.TypeInfoArray, srcType)
+            let fromArr = assume cast(*const Swag.TypeInfoArray, srcType)
 
             // Array to array, this is fine, we will deal with size change
             if Reflection.isStaticArray(dstType)
             {
-                let toArr = assume cast(const *Swag.TypeInfoArray, dstType)
+                let toArr = assume cast(*const Swag.TypeInfoArray, dstType)
                 if .canConvertType(toArr.pointedType, fromArr.pointedType)
                 {
                     return true
@@ -616,7 +616,7 @@ private impl TagBin
                 // Dynamic array to Static array
                 if Reflection.isStaticArray(dstType)
                 {
-                    let toArr = assume cast(const *Swag.TypeInfoArray, dstType)
+                    let toArr = assume cast(*const Swag.TypeInfoArray, dstType)
                     if .canConvertType(toArr.pointedType, Reflection.dynamicArrayElementType(fromStruct))
                     {
                         return true
@@ -641,7 +641,7 @@ private impl TagBin
 
         if Reflection.isStaticArray(dstType)
         {
-            let toArr = assume cast(const *Swag.TypeInfoArray, dstType)
+            let toArr = assume cast(*const Swag.TypeInfoArray, dstType)
 
             // Conversion from simple value to array
             if .canConvertType(toArr.pointedType, srcType)
@@ -728,14 +728,14 @@ private impl TagBin
         .fieldRefs.reserve(sec.fatCount)
         if sec.shape
         {
-            for &reference in sec.shapedFields
+            for ref reference in sec.shapedFields
             {
                 .fieldRefs.add(reference)
             }
         }
         else
         {
-            for &key, reference in sec.mapSeek
+            for ref key, reference in sec.mapSeek
             {
                 discard key
                 .fieldRefs.add(reference)
@@ -761,7 +761,7 @@ private impl TagBin
     // The supplied plan selects positional reads when it matches the stream shape.
     // If building the field index fails after the section is pushed, release the section
     // before control returns to its parent.
-    mtd openSection(kind: SectionKind, plan: const *Plan?) fail
+    mtd openSection(kind: SectionKind, plan: maybe *const Plan) fail
     {
         if kind == .Raw
         {
@@ -847,10 +847,10 @@ private impl TagBin
             // The enclosing boundary protects table reads until the actual end is known.
             sec.afterFatSeek = enclosingEnd
 
-            catch .loadSectionFat(sec)
+            catch .loadSectionFat(sec) as e
             {     // The section is already live, so hand it back before reporting.
                 .releaseSection()
-                fail Swag.err
+                fail e
             }
 
             return
@@ -903,7 +903,7 @@ private impl TagBin
     }
 
     // Repeated instances of a shape share its compatibility check.
-    mtd matchesPlan(shape: *TagBinShape, plan: const *Plan)->bool
+    mtd matchesPlan(shape: *TagBinShape, plan: *const Plan)->bool
     {
         if shape.checkedPlan != plan
         {
@@ -915,7 +915,7 @@ private impl TagBin
     }
 
     #[Swag.Inline]
-    func copyNumericBody(plan: const *Plan, destination: [*] u8, source: const [*] u8)
+    func copyNumericBody(plan: *const Plan, destination: [*] u8, source: [*] const u8)
     {
         if plan.numericRuns.isEmpty()
         {
@@ -924,7 +924,7 @@ private impl TagBin
         }
 
         var packed = source
-        for &run in plan.numericRuns
+        for ref run in plan.numericRuns
         {
             Memory.copyOverlapping(destination + run.offset, packed, run.size)
             packed += run.size
@@ -932,7 +932,7 @@ private impl TagBin
     }
 
     // Checks every record before allocating or touching storage so compatibility can retry the same input.
-    mtd readNumericRecords(valueType: typeinfo?, data: *u8?, count: u64, dynamicArray: bool)->bool
+    mtd readNumericRecords(valueType: maybe typeinfo, data: maybe *u8, count: u64, dynamicArray: bool)->bool
     {
         if not valueType or not data or not count or not .ignoreElements.isEmpty()
         {
@@ -945,7 +945,7 @@ private impl TagBin
             return false
         }
 
-        let plan = catch planFor(assume cast(const *Swag.TypeInfoStruct, type))
+        let plan = catch planFor(assume cast(*const Swag.TypeInfoStruct, type))
         {
             return false
         }
@@ -966,7 +966,7 @@ private impl TagBin
         let start = .stream.position()
         let input = .stream.data() + start
         var prefix: TagBinStructPrefix
-        Memory.copy(&prefix, input, PrefixSize)
+        Memory.copy(ref prefix, input, PrefixSize)
         if prefix.signature != .Version or
            prefix.version != plan.version or
            prefix.fat != .Fat or
@@ -986,7 +986,7 @@ private impl TagBin
         var record  = input
         for count
         {
-            if Memory.compare(record, &prefix, PrefixSize) != 0 or
+            if Memory.compare(record, ref prefix, PrefixSize) != 0 or
                Memory.compare(record + PrefixSize + plan.numericSize, offsets, offsetsSize) != 0
             {
                 return false
@@ -1040,7 +1040,7 @@ private impl TagBin
             shape.fieldSlots.reserve(count * 2)
         }
 
-        for &field, index in shape.fields
+        for ref field, index in shape.fields
         {
             let key = field.key.toString()
             if shape.fieldSlots.contains(key)
@@ -1055,7 +1055,7 @@ private impl TagBin
     }
 
     // A skipped value may have no bytes. Native values and compression framing cannot.
-    mtd checkEmptyField(field: const *TagBinShapeField) fail
+    mtd checkEmptyField(field: *const TagBinShapeField) fail
     {
         let type = Reflection.typeFromCrc(field.crcType)
         if field.flags.has(.Compressed) or
@@ -1081,7 +1081,7 @@ private impl TagBin
         sec.shapedFields.resize(sec.fatCount)
         let ranges  = sec.shapedFields.toSlice()
         var ordered = true
-        for &range, index in ranges
+        for ref range, index in ranges
         {
             let offset = .shapedOffset(sec, index)
             if offset > payloadSize
@@ -1090,10 +1090,10 @@ private impl TagBin
             }
 
             let seek = sec.payloadStart + offset
-            range[] = {seek: seek, shapeIndex: cast(u32, index), consumed: index < sec.posIndex}
+            deref range = {seek: seek, shapeIndex: cast(u32, index), consumed: index < sec.posIndex}
             if index
             {
-                let previous = &ranges[index - 1]
+                let previous = ref ranges[index - 1]
                 if seek == previous.seek
                 {
                     try .checkEmptyField(shape.fields.storage() + index - 1)
@@ -1125,7 +1125,7 @@ private impl TagBin
     }
 
     // Returns true when a stream shape lists exactly the fields of a reader plan.
-    mtd shapeMatchesPlan(shape: const *TagBinShape, plan: const *Plan)->bool
+    mtd shapeMatchesPlan(shape: *const TagBinShape, plan: *const Plan)->bool
     {
         if shape.fields.count != plan.fields.count
         {
@@ -1149,10 +1149,10 @@ private impl TagBin
     }
 
     // Reads a shaped offset without moving the cursor. The section already checked the table range.
-    mtd shapedOffset(sec: const *TagBinSection, index: u64)->u64
+    mtd shapedOffset(sec: *const TagBinSection, index: u64)->u64
     {
         var offset: u32
-        Memory.copy(&offset, .stream.data() + sec.fatSeek + index * #sizeof(u32), #sizeof(u32))
+        Memory.copy(ref offset, .stream.data() + sec.fatSeek + index * #sizeof(u32), #sizeof(u32))
         return offset
     }
 
@@ -1193,7 +1193,7 @@ private impl TagBin
     }
 
     // Gives a compression-framed field its own offset origin and remembers its enclosing view.
-    mtd useElementPayload(bytes: const [..] u8, storedSize: u64)
+    mtd useElementPayload(bytes: [..] const u8, storedSize: u64)
     {
         let element = .elemStack.backPtr()
         if not element.parentInput
@@ -1258,7 +1258,7 @@ private impl TagBin
 
         var decompressor: Core.Compress.Inflate
         var errOutcome:   Swag.Error
-        catch decompressor.decompress(decompressedBuffer, input, maxOutputSize: uncompressedSize) as errOutcome
+        catch decompressor.decompress(decompressedBuffer, input, maxOutputSize: uncompressedSize) into errOutcome
         let err = errOutcome.value()
         if err != null or decompressedBuffer.count != uncompressedSize
         {
@@ -1339,13 +1339,13 @@ private impl TagBin
     }
 
     // Remaps one reader plan to the writer's slots when the same shape is read repeatedly.
-    mtd plannedSlot(sec: const *TagBinSection, plan: const *Plan, index: u64)->u32
+    mtd plannedSlot(sec: *const TagBinSection, plan: *const Plan, index: u64)->u32
     {
         let shape = .shapes.storage() + sec.shapeId
         if shape.mappedPlan != plan
         {
             shape.planSlots.resize(plan.fields.count)
-            for &field, fieldIndex in plan.fields
+            for ref field, fieldIndex in plan.fields
             {
                 let found = shape.fieldSlots.tryFind(field.key.toString())
                 shape.planSlots[fieldIndex] = found ? found.value : NoShapeIndex
@@ -1358,9 +1358,9 @@ private impl TagBin
     }
 
     // Looks up a field by its plan ordinal or its canonical key and marks it consumed.
-    mtd findFieldRef(sec: *TagBinSection, val: TypeValue, plan: const *Plan? = null, index = 0_u64)->*TagBinFieldRef?
+    mtd findFieldRef(sec: *TagBinSection, val: TypeValue, plan: maybe *const Plan = null, index = 0_u64)->maybe *TagBinFieldRef
     {
-        var field: *TagBinFieldRef?
+        var field: maybe *TagBinFieldRef
         if sec.shape
         {
             var slot = NoShapeIndex
@@ -1387,7 +1387,7 @@ private impl TagBin
             let entry = sec.mapSeek.tryFind(wireFieldKey(val))
             if entry
             {
-                field = &entry.value
+                field = ref entry.value
             }
         }
 
@@ -1401,7 +1401,7 @@ private impl TagBin
     }
 
     // Reads the stream header, re-bases the stream on the body, and loads the shape directory.
-    mtd readShapedRoot(expectedRootType: typeinfo?) fail
+    mtd readShapedRoot(expectedRootType: maybe typeinfo) fail
     {
         let streamSchema = try .readWireString()
         if expectedRootType
@@ -1462,9 +1462,9 @@ private impl TagBin
 
                 var decompressor: Core.Compress.Inflate
                 var errOutcome:   Swag.Error
-                catch decompressor.decompress(&.bodyBuffer,
+                catch decompressor.decompress(ref .bodyBuffer,
                                               Swag.makeSlice(rem.buffer, compressedSize),
-                                              maxOutputSize: uncompressedSize) as errOutcome
+                                              maxOutputSize: uncompressedSize) into errOutcome
                 let err = errOutcome.value()
                 if err != null or .bodyBuffer.count != uncompressedSize
                 {
@@ -1551,7 +1551,7 @@ impl TagBin
 
     // Reads and resolves the stable key of a concrete interface object.
     #[Swag.NoDoc]
-    mtd readInterfaceType()->typeinfo? fail
+    mtd readInterfaceType()->maybe typeinfo fail
     {
         let key = try .readWireString()
         if key == ""
@@ -1569,14 +1569,14 @@ impl TagBin
     }
 
     // Starts reading the borrowed `input` and resets the diagnostics.
-    mtd startRead(input: const [..] u8) fail
+    mtd startRead(input: [..] const u8) fail
     {
         .stream = ByteStream.openRead(input)
         .shapes.clear()
         .bodyBuffer.clear()
         .sections.clear()
         .payloadSection = null
-        for &element in .elemStack where element.tmpBuf
+        for ref element in .elemStack where element.tmpBuf
         {
             .releaseTmpBuf(element.tmpBuf)
         }
@@ -1673,7 +1673,7 @@ impl TagBin
     //
     // Fails with [[Core.Errors.InvalidVersion]] when the stream holds a newer version of the
     // struct and `options.tryForward` is not set.
-    mtd beginStruct(structType: typeinfo?, data: [*] u8?)->bool fail
+    mtd beginStruct(structType: maybe typeinfo, data: maybe [*] u8)->bool fail
     {
         var sig = try .stream.readNative!{u32}()
         if sig == Write.TagBinSignature.Raw
@@ -1702,10 +1702,10 @@ impl TagBin
 
         let streamVersion = try .stream.readNative!{u32}()
 
-        var plan: const *Plan?
+        var plan: maybe *const Plan
         if structType and Reflection.isStruct(structType)
         {
-            plan = try planFor(assume cast(const *Swag.TypeInfoStruct, structType))
+            plan = try planFor(assume cast(*const Swag.TypeInfoStruct, structType))
         }
 
         // Deal with version
@@ -1754,13 +1754,13 @@ impl TagBin
 
     // Opens a field already identified by a struct's compiled plan.
     #[Swag.NoDoc]
-    mtd beginPlannedElement(plan: const *Plan, index: u64)->bool fail
+    mtd beginPlannedElement(plan: *const Plan, index: u64)->bool fail
     {
-        let field = &plan.fields[index]
+        let field = ref plan.fields[index]
         return try .beginElementImpl(field.value, plan, index, field.wireCrc)
     }
 
-    private mtd beginElementImpl(val: TypeValue, plan: const *Plan? = null, planIndex = 0_u64, crc = 0_u32)->bool fail
+    private mtd beginElementImpl(val: TypeValue, plan: maybe *const Plan = null, planIndex = 0_u64, crc = 0_u32)->bool fail
     {
         Swag.assert(not .sections.isEmpty(), "Missing a previous 'beginSection' call")
 
@@ -1806,10 +1806,10 @@ impl TagBin
                 .openElement(sec.payloadStart + next, exact: true)
                 defer #fail catch .endElement(val)
                 try .enterElementPayload(sf.flags.has(.Compressed), val)
-            }
+            } as e
             {
                 .recoverElement()
-                fail Swag.err
+                fail e
             }
 
             return true
@@ -1920,7 +1920,7 @@ impl TagBin
     mtd endValue() fail {}
 
     // Consumes the retained payload before reporting a value error, without writing into the target.
-    private mtd readRawSequence(elementType: typeinfo?, streamCount, retainedCount: u64)->const [..] u8 fail
+    private mtd readRawSequence(elementType: maybe typeinfo, streamCount, retainedCount: u64)->[..] const u8 fail
     {
         if not Reflection.isPod(elementType)
         {
@@ -1971,12 +1971,12 @@ impl TagBin
 
     // Opens a sequence of `typeElem` values and returns whether it read the elements in bulk.
     // Updates `countElem` on success.
-    mtd beginSequence(typeElem: typeinfo?, data: *u8?, countElem: *u64)->bool fail
+    mtd beginSequence(typeElem: maybe typeinfo, data: maybe *u8, countElem: *u64)->bool fail
     {
         if .convertValToArray
         {
             .convertValToArray = false
-            countElem[]        = 1
+            deref countElem        = 1
             return false
         }
 
@@ -2005,13 +2005,13 @@ impl TagBin
                 discard try .stream.readVarint()
             }
 
-            countElem[] = streamCount
+            deref countElem = streamCount
             return false
         }
 
         let dynamic       = Reflection.isDynamicArray(typeElem)
         let elementType   = dynamic ? Reflection.dynamicArrayElementType(typeElem) : typeElem
-        let retainedCount = dynamic ? streamCount : Math.min(countElem[], streamCount)
+        let retainedCount = dynamic ? streamCount : Math.min(deref countElem, streamCount)
 
         // The layout on the wire is authoritative, even if the POD type since changed Final status.
         if layout == Write.TagBinSignature.Raw
@@ -2033,12 +2033,12 @@ impl TagBin
                 Memory.copyOverlapping(unwrap data, payload.buffer, payload.count)
             }
 
-            countElem[] = retainedCount
+            deref countElem = retainedCount
             return true
         }
 
-        let treated = (dynamic or countElem[] == streamCount) and .readNumericRecords(elementType, data, streamCount, dynamic)
-        countElem[] = retainedCount
+        let treated = (dynamic or deref countElem == streamCount) and .readNumericRecords(elementType, data, streamCount, dynamic)
+        deref countElem = retainedCount
         return treated
     }
 
@@ -2048,12 +2048,12 @@ impl TagBin
     // Returns whether another element remains, consuming one from `countElem`.
     mtd toNextSequenceElement(countElem: *u64)->bool
     {
-        if countElem[] == 0
+        if deref countElem == 0
         {
             return false
         }
 
-        countElem[] -= 1
+        deref countElem -= 1
         return true
     }
 
@@ -2076,7 +2076,7 @@ impl TagBin
     /////////////////////////////////
 
     // Reads a value of type `NT`, converting it from the stored type when a conversion is armed.
-    mtd(NT) readNative()->NT fail
+    mtd readNative!{NT}()->NT fail
     {
         #static if NT == Core.String
         {

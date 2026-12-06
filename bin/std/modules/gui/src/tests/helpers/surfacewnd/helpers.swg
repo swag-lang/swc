@@ -34,6 +34,6 @@ func buildChromeWindow(host: *Testing.HeadlessHost)
     host.surfaceWnd.padding   = {1, 1, 1, 1}
     host.root.backgroundStyle = .Window
     host.surface.setTitle("viewerchrome.swg")
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
 }

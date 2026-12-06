@@ -42,7 +42,7 @@ struct PathStrokeStyle
 
 private struct VerticalOffsetStorage
 {
-    allocator:  Swag.IAllocator?
+    allocator:  maybe Swag.IAllocator
     references: s32 = 1
     points:     Array!{Math.Point}
 }
@@ -50,7 +50,7 @@ private struct VerticalOffsetStorage
 // Owns immutable baseline positions only for vertical text items.
 internal struct VerticalOffsets
 {
-    private storage: *VerticalOffsetStorage?
+    private storage: maybe *VerticalOffsetStorage
 }
 
 internal impl VerticalOffsets
@@ -68,7 +68,7 @@ internal impl VerticalOffsets
     {
         if let storage = .storage
         {
-            Atomic.add(&storage.references, 1)
+            Atomic.add(ref storage.references, 1)
         }
     }
 
@@ -76,7 +76,7 @@ internal impl VerticalOffsets
     {
         let storage = .storage
         .storage = null
-        if let storage = storage where Atomic.add(&storage.references, -1) == 1
+        if let storage = storage where Atomic.add(ref storage.references, -1) == 1
         {
             Memory.delete(storage, storage.allocator)
         }
@@ -84,7 +84,7 @@ internal impl VerticalOffsets
 
     mtd const hasValues()->bool  => .storage != null
     mtd const memoryUsage()->u64 => .storage ? #sizeof(VerticalOffsetStorage) + .storage.points.capacity * #sizeof(Math.Point) : 0
-    mtd const toSlice()->const [..] Math.Point => .storage ? .storage.points.toSlice() : []
+    mtd const toSlice()->[..] const Math.Point => .storage ? .storage.points.toSlice() : []
 }
 
 // Describes one page item in Pixel's top-left coordinate system.
@@ -323,7 +323,7 @@ internal impl Item
             return
         }
 
-        .path = outline[]
+        .path = deref outline
         .path.transform(.type3Placement)
         .type3Outline = {}
         .refreshPaintBounds()
@@ -411,7 +411,7 @@ impl Item
     // Returns a borrowed path list for a path item, or null for another kind.
     //
     // The pointer remains valid until the owning page or its item array is mutated.
-    mtd const pathValue()->const *LinePathList?
+    mtd const pathValue()->maybe *const LinePathList
     {
         if .kind != .Path
         {
@@ -423,13 +423,13 @@ impl Item
             return outline
         }
 
-        return &.path
+        return ref .path
     }
 
     // Returns a borrowed image for an image item, or null for another kind.
     //
     // The pointer remains valid until the owning page or its item array is mutated.
-    mtd const imageValue()->const *Image? => .kind == .Image ? .image.value() : null
+    mtd const imageValue()->maybe *const Image => .kind == .Image ? .image.value() : null
 }
 
 internal impl Item

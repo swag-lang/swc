@@ -7,7 +7,7 @@ using Swag
 #test
 {
     var missingCodeOutcome: Swag.Error
-    catch failWinError(0) as missingCodeOutcome
+    catch failWinError(0) into missingCodeOutcome
     let missingCode = missingCodeOutcome.value()
     Swag.require((missingCode is SystemError))
     let missing = assume cast (*SystemError, missingCode)
@@ -16,7 +16,7 @@ using Swag
 
     const InvalidHandleError = 6_u32
     var invalidHandleOutcome: Swag.Error
-    catch failWinError(InvalidHandleError) as invalidHandleOutcome
+    catch failWinError(InvalidHandleError) into invalidHandleOutcome
     let invalidHandle = invalidHandleOutcome.value()
     Swag.require((invalidHandle is SystemError))
     let invalid = assume cast (*SystemError, invalidHandle)
@@ -36,7 +36,7 @@ using Swag
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(16, context.allocator)
@@ -49,7 +49,7 @@ using Swag
     for 32
     {
         var errorOutcome: Swag.Error
-        catch failWinError(InvalidHandleError) as errorOutcome
+        catch failWinError(InvalidHandleError) into errorOutcome
         let error = errorOutcome.value()
         if error is SystemError as value
         {
@@ -71,7 +71,7 @@ using Swag
     scope
     {
         var retainedOutcome: Swag.Error
-        catch failWinError(InvalidHandleError) as retainedOutcome
+        catch failWinError(InvalidHandleError) into retainedOutcome
         let retained = retainedOutcome.value()
         context.errorAllocator.release()
         retainedBlocks = allocator.stats().countAlloc

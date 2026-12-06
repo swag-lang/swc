@@ -176,7 +176,7 @@ struct RenderOgl
         chromaPlanes: HashTable!{TextureHandle, ChromaPlanes}
 
         // The program a planar texture displaced, restored as soon as one stops being drawn.
-        planarPrevShader: *ShaderBase?
+        planarPrevShader: maybe *ShaderBase
 
         gradientTexture:         GLuint                              // Dynamically sized gradient-stop table.
         gradientTextureCapacity: u64                                 // Stop slots allocated in `gradientTexture`.
@@ -208,11 +208,11 @@ struct RenderOgl
         activeTextureValid:      bool                                // Whether that unit is known in the active submission.
         activeTextureCaching:    bool                                // Direct renderer operations stay uncached outside drawImpl.
 
-        stackReleasedRT: Array!{*RenderTarget?}     // Targets queued for deferred release.
-        stackRT:         Array!{*RenderTarget?}     // Nested bound render targets.
-        curRT:           *RenderTarget?             // Active off-screen target, if any.
+        stackReleasedRT: Array!{maybe *RenderTarget}     // Targets queued for deferred release.
+        stackRT:         Array!{maybe *RenderTarget}     // Nested bound render targets.
+        curRT:           maybe *RenderTarget             // Active off-screen target, if any.
         shaderBackdrop:  ShaderBackdrop
-        curShader:       *ShaderBase?     // Active shader, or the default shader.
+        curShader:       maybe *ShaderBase     // Active shader, or the default shader.
         overlapMode:     bool             // Whether overlap-safe alpha drawing is active.
         alphaReplay:     bool             // Whether commands are being replayed to rebuild a target's alpha plane.
         contentScale:    f32 = 1          // Device pixels per unit of the painter stream being drawn.
@@ -226,7 +226,7 @@ struct RenderOgl
         clipMaskOn:            bool                          // Whether fragments are cut by the region.
         clipMaskWriting:       bool                          // Whether fragments are writing the region.
         stackClipMaskOn:       Array!{SuspendedClipMask}     // Regions suspended by the render targets bound inside them.
-        nativeContext:         const *void?                  // Shared native OpenGL context owned by interface-created drawables.
+        nativeContext:         maybe *const void                  // Shared native OpenGL context owned by interface-created drawables.
         offscreen:             bool                          // Contexts own invisible drawables and never present to the desktop.
         contextCount:          u32                           // Number of live interface-created drawables.
         contexts:              Array!{*OglContext}           // The live interface-created drawables, which share `nativeContext`.
@@ -268,7 +268,7 @@ private impl RenderOgl
     internal func hasExtension(name: string)->bool
     {
         var count: GLint
-        glGetIntegerv(GL_NUM_EXTENSIONS, &count)
+        glGetIntegerv(GL_NUM_EXTENSIONS, ref count)
         for idx in count
         {
             let value = glGetStringi(GL_EXTENSIONS, cast(GLuint, idx))
@@ -338,7 +338,7 @@ private impl RenderOgl
     // A shader travels as the bytes of its file, and GLSL accepts nothing at all before
     // `#version`: a mark an editor left at the start of one makes every program built from it
     // fail to compile, which reaches the screen as a picture that simply never draws.
-    internal func shaderSource(bytes: const [..] u8)->string
+    internal func shaderSource(bytes: [..] const u8)->string
     {
         if bytes.count >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF
         {
@@ -354,18 +354,18 @@ private impl RenderOgl
     func checkShaderCompiled(shaderID: GLuint) fail
     {
         var status: GLint
-        glGetShaderiv(shaderID, GL_COMPILE_STATUS, &status)
+        glGetShaderiv(shaderID, GL_COMPILE_STATUS, ref status)
         if status
         {
             return
         }
 
         var logLength: GLint
-        glGetShaderiv(shaderID, GL_INFO_LOG_LENGTH, &logLength)
+        glGetShaderiv(shaderID, GL_INFO_LOG_LENGTH, ref logLength)
         var log: String
         log.reserve(cast(u64, logLength) + 1)
         var written: GLsizei
-        glGetShaderInfoLog(shaderID, logLength, &written, log.buffer)
+        glGetShaderInfoLog(shaderID, logLength, ref written, log.buffer)
         log.length = cast(u64, written)
         fail Swag.SystemError{Errors.mkString(Format.toString("cannot compile a shader: %", log))}
     }
@@ -374,18 +374,18 @@ private impl RenderOgl
     func checkProgramLinked(programID: GLuint) fail
     {
         var status: GLint
-        glGetProgramiv(programID, GL_LINK_STATUS, &status)
+        glGetProgramiv(programID, GL_LINK_STATUS, ref status)
         if status
         {
             return
         }
 
         var logLength: GLint
-        glGetProgramiv(programID, GL_INFO_LOG_LENGTH, &logLength)
+        glGetProgramiv(programID, GL_INFO_LOG_LENGTH, ref logLength)
         var log: String
         log.reserve(cast(u64, logLength) + 1)
         var written: GLsizei
-        glGetProgramInfoLog(programID, logLength, &written, log.buffer)
+        glGetProgramInfoLog(programID, logLength, ref written, log.buffer)
         log.length = cast(u64, written)
         fail Swag.SystemError{Errors.mkString(Format.toString("cannot link a shader program: %", log))}
     }
@@ -394,7 +394,7 @@ private impl RenderOgl
     {
         // Programs share three vertex stages. Keep those compiled objects for the whole batch
         // instead of compiling the same source again for each fragment stage.
-        func compileVertex(source: const [..] u8)->GLuint fail
+        func compileVertex(source: [..] const u8)->GLuint fail
         {
             var text: String = shaderSource(source)
             text.replace("#include base", shaderSource(BaseVertexShader))
@@ -402,7 +402,7 @@ private impl RenderOgl
             defer #fail glDeleteShader(shader)
             var pointer = text.buffer
             var length  = cast(GLint, text.length)
-            glShaderSource(shader, 1, &pointer, &length)
+            glShaderSource(shader, 1, ref pointer, ref length)
             glCompileShader(shader)
             try checkShaderCompiled(shader)
             return shader
@@ -426,7 +426,7 @@ private impl RenderOgl
 
         scope
         {
-            expect .createShader(&.shaderSimple, simple, PixelShaderSimple, baseSource)
+            expect .createShader(ref .shaderSimple, simple, PixelShaderSimple, baseSource)
             let text0 = glGetUniformLocation(cast(GLuint, .shaderSimple.handle), ("inTexture0").buffer)
             glUseProgram(cast(GLuint, .shaderSimple.handle))
             glUniform1i(text0, 0)
@@ -434,7 +434,7 @@ private impl RenderOgl
 
         scope
         {
-            expect .createShader(&.shaderAA, aa, PixelShaderAA, baseSource)
+            expect .createShader(ref .shaderAA, aa, PixelShaderAA, baseSource)
             let text0 = glGetUniformLocation(cast(GLuint, .shaderAA.handle), ("inTexture0").buffer)
             let text1 = glGetUniformLocation(cast(GLuint, .shaderAA.handle), ("inTexture1").buffer)
             glUseProgram(cast(GLuint, .shaderAA.handle))
@@ -446,7 +446,7 @@ private impl RenderOgl
         {
             // The picture arrives as three planes on units 0, 3 and 4, and the shader converts
             // while it samples: that is what lets a decoder skip the conversion entirely.
-            expect .createShader(&.shaderYuv, simple, PixelShaderYuv, baseSource)
+            expect .createShader(ref .shaderYuv, simple, PixelShaderYuv, baseSource)
             let text0   = glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("inTexture0").buffer)
             let chromaB = glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("inChromaB").buffer)
             let chromaR = glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("inChromaR").buffer)
@@ -460,7 +460,7 @@ private impl RenderOgl
 
         scope
         {
-            expect .createShader(&.shaderFont, font, PixelShaderFont, baseSource)
+            expect .createShader(ref .shaderFont, font, PixelShaderFont, baseSource)
             let text0 = glGetUniformLocation(cast(GLuint, .shaderFont.handle), ("inTexture0").buffer)
             let text1 = glGetUniformLocation(cast(GLuint, .shaderFont.handle), ("inTexture1").buffer)
             let gamma = glGetUniformLocation(cast(GLuint, .shaderFont.handle), ("fontGamma").buffer)
@@ -472,7 +472,7 @@ private impl RenderOgl
 
         scope
         {
-            expect .createShader(&.shaderFontMsdf, font, PixelShaderFontMsdf, baseSource)
+            expect .createShader(ref .shaderFontMsdf, font, PixelShaderFontMsdf, baseSource)
             let text0 = glGetUniformLocation(cast(GLuint, .shaderFontMsdf.handle), ("inTexture0").buffer)
             let text1 = glGetUniformLocation(cast(GLuint, .shaderFontMsdf.handle), ("inTexture1").buffer)
             let gamma = glGetUniformLocation(cast(GLuint, .shaderFontMsdf.handle), ("fontGamma").buffer)
@@ -499,7 +499,7 @@ private impl RenderOgl
 
         scope
         {
-            expect .createShader(&.shaderBlur, simple, PixelShaderBlur, baseSource)
+            expect .createShader(ref .shaderBlur, simple, PixelShaderBlur, baseSource)
             let text0 = glGetUniformLocation(cast(GLuint, .shaderBlur.handle), ("inTexture0").buffer)
             glUseProgram(cast(GLuint, .shaderBlur.handle))
             glUniform1i(text0, 0)
@@ -509,7 +509,7 @@ private impl RenderOgl
 
         scope
         {
-            expect .createShader(&.shaderResolve, simple, PixelShaderResolve, baseSource)
+            expect .createShader(ref .shaderResolve, simple, PixelShaderResolve, baseSource)
             let text0 = glGetUniformLocation(cast(GLuint, .shaderResolve.handle), ("inTexture0").buffer)
             glUseProgram(cast(GLuint, .shaderResolve.handle))
             glUniform1i(text0, 0)
@@ -518,7 +518,7 @@ private impl RenderOgl
 
         scope
         {
-            expect .createShader(&.shaderBackdrop, simple, PixelShaderBackdrop, baseSource)
+            expect .createShader(ref .shaderBackdrop, simple, PixelShaderBackdrop, baseSource)
             let handle = cast(GLuint, .shaderBackdrop.handle)
             glUseProgram(handle)
             glUniform1i(glGetUniformLocation(handle, ("inTexture0").buffer), 0)
@@ -530,16 +530,16 @@ private impl RenderOgl
         }
     }
 
-    func generateTexture(datas: const [..] u8, w, h: s32)->GLuint
+    func generateTexture(datas: [..] const u8, w, h: s32)->GLuint
     {
         Swag.assert(datas.count <= 8 * 8)
         var previousTexture, previousBuffer, previousAlignment, previousRowLength, previousSkipRows, previousSkipPixels: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previousBuffer)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment)
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &previousRowLength)
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &previousSkipRows)
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &previousSkipPixels)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousBuffer)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref previousAlignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, ref previousRowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, ref previousSkipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, ref previousSkipPixels)
         defer
         {
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
@@ -563,7 +563,7 @@ private impl RenderOgl
         }
 
         var result: GLuint
-        glGenTextures(1, &result)
+        glGenTextures(1, ref result)
         let nameError = glGetError()
         if not result or nameError != GL_NO_ERROR
         {
@@ -576,7 +576,7 @@ private impl RenderOgl
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
         glPixelStorei(GL_UNPACK_SKIP_ROWS, 0)
         glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, &arr[0])
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, ref arr[0])
         if glGetError() != GL_NO_ERROR
         {
             Swag.panic("OpenGL cannot initialize a built-in texture", #curlocation)
@@ -805,7 +805,7 @@ impl RenderOgl
         let first = .contexts[0]
         if not .deviceLost
         {
-            try .native.makeCurrent(first[])
+            try .native.makeCurrent(deref first)
             let status = .deviceResetStatus()
             if status == GL_NO_ERROR
             {
@@ -865,7 +865,7 @@ impl RenderOgl
             return
         }
 
-        catch stream.writeAll(cast(const [..] u8, message.toString()))
+        catch stream.writeAll(cast([..] const u8, message.toString()))
     }
 
     // Returns what the context reports about a device reset, `GL_NO_ERROR` when nothing happened.
@@ -890,7 +890,7 @@ impl RenderOgl
         for it in .fonts.glyphCaches
         {
             let cache = unwrap it
-            for &atlas in cache.atlases
+            for ref atlas in cache.atlases
             {
                 atlas.texture.clear()
                 atlas.markDirty(0, 0, atlas.width / atlas.bytesPerPixel, atlas.height)
@@ -962,10 +962,10 @@ impl RenderOgl
         for it in .fonts.glyphCaches
         {
             let cache = unwrap it
-            for &atlas in cache.atlases where atlas.texture.handle != InvalidTextureHandle
+            for ref atlas in cache.atlases where atlas.texture.handle != InvalidTextureHandle
             {
                 var id: GLuint = cast(GLuint, atlas.texture.handle)
-                glDeleteTextures(1, &id)
+                glDeleteTextures(1, ref id)
                 atlas.texture.clear()
             }
         }
@@ -983,7 +983,7 @@ impl RenderOgl
             return
         }
 
-        glDeleteSamplers(6, &.textureSamplers[0])
+        glDeleteSamplers(6, ref .textureSamplers[0])
         for i in 6
         {
             .textureSamplers[i] = 0
@@ -1003,7 +1003,7 @@ impl RenderOgl
 
         // Immutable sampler states replace per-texture parameter mutation on every draw.
         // The first four indices are wrap mode * 2 + filter mode; the last two are bitmap/MSDF fonts.
-        glGenSamplers(6, &.textureSamplers[0])
+        glGenSamplers(6, ref .textureSamplers[0])
         if not .textureSamplers[0] or
            not .textureSamplers[1] or
            not .textureSamplers[2] or
@@ -1076,7 +1076,7 @@ impl RenderOgl
             glFlush()
         }
 
-        .native.swapBuffers(context[])
+        .native.swapBuffers(deref context)
     }
 
     // Finishes the current frame while retaining the contents of the native front buffer.
@@ -1114,7 +1114,7 @@ impl RenderOgl
     // Call after unbinding the target, with its window context current. The target may be
     // larger than the drawable. Returns false when the rectangle is invalid or OpenGL
     // rejects the copy. Call [[Pixel.IRenderer.end]] to present the copied frame.
-    mtd blitRenderTargetToWindow(target: const *RenderTarget, width, height: s32)->bool fail
+    mtd blitRenderTargetToWindow(target: *const RenderTarget, width, height: s32)->bool fail
     {
         let context = oglContext(.curRC)
         if not context.hWnd or
@@ -1131,8 +1131,8 @@ impl RenderOgl
         try .native.resizeWindowBackBuffer(context, width, height)
 
         var previousRead, previousDraw: GLint
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead)
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDraw)
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, ref previousRead)
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, ref previousDraw)
         let scissorEnabled = glIsEnabled(GL_SCISSOR_TEST) != 0
         defer
         {
@@ -1161,7 +1161,7 @@ impl RenderOgl
         // more: a submission recorded before the first frame would otherwise find a
         // zero-sized target and a zero transform, and draw nothing at all.
         .curRC = rc
-        .native.setCurrentContext(oglContext(rc)[])
+        .native.setCurrentContext(deref oglContext(rc))
         .boundSampler0       = 0
         .boundSampler0Valid  = false
         .boundSampler1       = 0
@@ -1352,8 +1352,8 @@ impl RenderOgl
         if .native.notifiesReset
         {
             var major, minor: GLint
-            glGetIntegerv(GL_MAJOR_VERSION, &major)
-            glGetIntegerv(GL_MINOR_VERSION, &minor)
+            glGetIntegerv(GL_MAJOR_VERSION, ref major)
+            glGetIntegerv(GL_MINOR_VERSION, ref minor)
             if major > 4 or (major == 4 and minor >= 5)
             {
                 .resetQuery = ResetQueryCore
@@ -1385,7 +1385,7 @@ impl RenderOgl
 
         .createShaders()
 
-        glGenBuffers(1, &.vertexbuffer)
+        glGenBuffers(1, ref .vertexbuffer)
         let vertexBufferError = glGetError()
         if not .vertexbuffer or vertexBufferError != GL_NO_ERROR
         {
@@ -1395,7 +1395,7 @@ impl RenderOgl
         glBindBuffer(GL_ARRAY_BUFFER, .vertexbuffer)
 
         // Vertex buffer layout
-        var offset: const [*] u8? = null
+        var offset: maybe [*] const u8 = null
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, #sizeof(VertexLayout), offset)
         offset += #sizeof(Vector2)
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, #sizeof(VertexLayout), offset)
@@ -1415,7 +1415,7 @@ impl RenderOgl
         // Generate predefined textures
         .whiteTexture = generateTexture([1], 1, 1)
         .clearTexture = generateTexture([0], 1, 1)
-        glGenTextures(1, &.gradientTexture)
+        glGenTextures(1, ref .gradientTexture)
         let gradientNameError = glGetError()
         if not .gradientTexture or gradientNameError != GL_NO_ERROR
         {
@@ -1469,7 +1469,7 @@ impl RenderOgl
     }
 
     // Binds an off-screen target for following direct operations or painter submission.
-    internal mtd bindRenderTargetImpl(rt: *RenderTarget, vp: *Math.Rectangle? = null)
+    internal mtd bindRenderTargetImpl(rt: *RenderTarget, vp: maybe *Math.Rectangle = null)
     {
         Swag.assert(rt != null)
         if not rt.colorBuffer.isValid()
@@ -1501,7 +1501,7 @@ impl RenderOgl
     // Unlike [[RenderOgl.unbindRenderTargetToImage]] this does not touch the target stack, so a
     // target filled by a painter command stream, which binds and unbinds it as it runs, can
     // still be read afterwards.
-    internal mtd readRenderTargetImpl(rt: const *RenderTarget, x, y, w, h: s32)->Image
+    internal mtd readRenderTargetImpl(rt: *const RenderTarget, x, y, w, h: s32)->Image
     {
         if not rt.colorBuffer.isValid()
         {
@@ -1509,7 +1509,7 @@ impl RenderOgl
         }
 
         var previousRead: GLint
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead)
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, ref previousRead)
         defer glBindFramebuffer(GL_READ_FRAMEBUFFER, cast(GLuint, previousRead))
 
         glBindFramebuffer(GL_READ_FRAMEBUFFER, cast(GLuint, rt.handle))
@@ -1534,15 +1534,15 @@ impl RenderOgl
     }
 
     // Reads the selected framebuffer with a CPU destination regardless of ambient pack state.
-    private mtd readBoundTargetToImage(rt: const *RenderTarget, x, y, w, h: s32)->Image
+    private mtd readBoundTargetToImage(rt: *const RenderTarget, x, y, w, h: s32)->Image
     {
         var result: #returntype = Image.create(w, h, .BGRA8)
         var buffer, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer)
-        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels)
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref buffer)
+        glGetIntegerv(GL_PACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_PACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_PACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_PACK_SKIP_PIXELS, ref skipPixels)
         defer
         {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, cast(GLuint, buffer))
@@ -1590,10 +1590,10 @@ impl RenderOgl
         Swag.assert(w > 0 and h > 0)
         var previousRead, previousDraw: GLint
         var previousTexture, previousUnpackBuffer: GLint
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousRead)
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDraw)
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previousUnpackBuffer)
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, ref previousRead)
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, ref previousDraw)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousUnpackBuffer)
         defer
         {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, cast(GLuint, previousRead))
@@ -1603,13 +1603,13 @@ impl RenderOgl
         }
 
         var colorID: GLuint
-        glGenTextures(1, &colorID)
+        glGenTextures(1, ref colorID)
         let textureNameError = glGetError()
         if not colorID or textureNameError != GL_NO_ERROR
         {
             if colorID
             {
-                glDeleteTextures(1, &colorID)
+                glDeleteTextures(1, ref colorID)
             }
 
             return {}
@@ -1620,21 +1620,21 @@ impl RenderOgl
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
         if glGetError() != GL_NO_ERROR
         {
-            glDeleteTextures(1, &colorID)
+            glDeleteTextures(1, ref colorID)
             return {}
         }
 
         var fbo: GLuint
-        glGenFramebuffers(1, &fbo)
+        glGenFramebuffers(1, ref fbo)
         let framebufferNameError = glGetError()
         if not fbo or framebufferNameError != GL_NO_ERROR
         {
             if fbo
             {
-                glDeleteFramebuffers(1, &fbo)
+                glDeleteFramebuffers(1, ref fbo)
             }
 
-            glDeleteTextures(1, &colorID)
+            glDeleteTextures(1, ref colorID)
             return {}
         }
 
@@ -1644,8 +1644,8 @@ impl RenderOgl
         let attachmentError = glGetError()
         if status != GL_FRAMEBUFFER_COMPLETE or attachmentError != GL_NO_ERROR
         {
-            glDeleteFramebuffers(1, &fbo)
-            glDeleteTextures(1, &colorID)
+            glDeleteFramebuffers(1, ref fbo)
+            glDeleteTextures(1, ref colorID)
             return {}
         }
 
@@ -1671,13 +1671,13 @@ impl RenderOgl
         }
 
         var cb: GLuint = cast(GLuint, rt.colorBuffer.handle)
-        glDeleteTextures(1, &cb)
+        glDeleteTextures(1, ref cb)
 
         var ds: GLuint = cast(GLuint, rt.depthStencil)
-        glDeleteRenderbuffers(1, &ds)
+        glDeleteRenderbuffers(1, ref ds)
 
         var fb: GLuint = cast(GLuint, rt.handle)
-        glDeleteFramebuffers(1, &fb)
+        glDeleteFramebuffers(1, ref fb)
 
         rt.clear()
     }
@@ -1686,9 +1686,9 @@ impl RenderOgl
     private mtd createPlaneTexture(width, height: s32)->GLuint
     {
         var previousTexture, previousUnpackBuffer, previousAlignment: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previousUnpackBuffer)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousUnpackBuffer)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref previousAlignment)
         defer
         {
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
@@ -1697,13 +1697,13 @@ impl RenderOgl
         }
 
         var textureID: GLuint
-        glGenTextures(1, &textureID)
+        glGenTextures(1, ref textureID)
         let nameError = glGetError()
         if not textureID or nameError != GL_NO_ERROR
         {
             if textureID
             {
-                glDeleteTextures(1, &textureID)
+                glDeleteTextures(1, ref textureID)
             }
 
             return 0
@@ -1719,7 +1719,7 @@ impl RenderOgl
         glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, cast(GLsizei, width), cast(GLsizei, height), 0, GL_RED, GL_UNSIGNED_BYTE, null)
         if glGetError() != GL_NO_ERROR
         {
-            glDeleteTextures(1, &textureID)
+            glDeleteTextures(1, ref textureID)
             return 0
         }
 
@@ -1727,7 +1727,7 @@ impl RenderOgl
     }
 
     // Uploads one plane, letting the driver skip whatever padding the source rows carry.
-    private mtd uploadPlane(handle: GLuint, pixels: const [*] u8, stride: u64, width, height: s32)->bool
+    private mtd uploadPlane(handle: GLuint, pixels: [*] const u8, stride: u64, width, height: s32)->bool
     {
         glBindTexture(GL_TEXTURE_2D, handle)
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
@@ -1740,15 +1740,15 @@ impl RenderOgl
     }
 
     // Uploads a planar picture while saving and restoring shared GL unpack state once.
-    private mtd uploadPlanarPlanes(lumaHandle, chromaBHandle, chromaRHandle: GLuint, view: const *YuvPlanarView)->bool
+    private mtd uploadPlanarPlanes(lumaHandle, chromaBHandle, chromaRHandle: GLuint, view: *const YuvPlanarView)->bool
     {
         var previousTexture, previousBuffer, previousAlignment, previousRowLength, previousSkipRows, previousSkipPixels: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previousBuffer)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment)
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &previousRowLength)
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &previousSkipRows)
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &previousSkipPixels)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousBuffer)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref previousAlignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, ref previousRowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, ref previousSkipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, ref previousSkipPixels)
         defer
         {
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
@@ -1765,7 +1765,7 @@ impl RenderOgl
     }
 
     // Registers a planar picture as three single-channel planes the shader converts.
-    internal mtd addImageImpl(view: const *YuvPlanarView)->Texture
+    internal mtd addImageImpl(view: *const YuvPlanarView)->Texture
     {
         if not view.isValidLayout()
         {
@@ -1784,15 +1784,15 @@ impl RenderOgl
         if not planes.chromaB or not planes.chromaR
         {
             var lumaID = luma
-            glDeleteTextures(1, &lumaID)
+            glDeleteTextures(1, ref lumaID)
             if planes.chromaB
             {
-                glDeleteTextures(1, &planes.chromaB)
+                glDeleteTextures(1, ref planes.chromaB)
             }
 
             if planes.chromaR
             {
-                glDeleteTextures(1, &planes.chromaR)
+                glDeleteTextures(1, ref planes.chromaR)
             }
 
             return {}
@@ -1805,7 +1805,7 @@ impl RenderOgl
         .chromaPlanes.add(result.handle, planes)
         if not .updatePlanarImpl(result, view)
         {
-            .removeTextureImpl(&result)
+            .removeTextureImpl(ref result)
             return {}
         }
 
@@ -1813,7 +1813,7 @@ impl RenderOgl
     }
 
     // Replaces the planar picture held by a texture, converting nothing.
-    internal mtd updatePlanarImpl(texture: Texture, view: const *YuvPlanarView)->bool
+    internal mtd updatePlanarImpl(texture: Texture, view: *const YuvPlanarView)->bool
     {
         if not view.isValidLayout() or
            not texture.isValid() or
@@ -1849,11 +1849,11 @@ impl RenderOgl
     internal mtd addImageImpl(fullName: string)->Texture fail
     {
         let image = try Image.load(fullName)
-        return .addImageImpl(&image)
+        return .addImageImpl(ref image)
     }
 
     // Copies an image into a texture owned by this renderer.
-    internal mtd addImageImpl(image: const *Image)->Texture
+    internal mtd addImageImpl(image: *const Image)->Texture
     {
         if not image.isValid()
         {
@@ -1872,19 +1872,19 @@ impl RenderOgl
         if image.alphaMode == .Premultiplied
         {
             straight = image.convertedAlphaTo(.Straight)
-            source   = &straight
+            source   = ref straight
         }
 
         let fmt       = pixelFormatToNative(source.pixelFormat)
         let tinternal = pixelFormatToInternal(source.pixelFormat)
         let dataType  = pixelFormatToNativeType(source.pixelFormat)
         var previousTexture, previousBuffer, previousAlignment, previousRowLength, previousSkipRows, previousSkipPixels: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previousBuffer)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment)
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &previousRowLength)
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &previousSkipRows)
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &previousSkipPixels)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousBuffer)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref previousAlignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, ref previousRowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, ref previousSkipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, ref previousSkipPixels)
         defer
         {
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
@@ -1896,13 +1896,13 @@ impl RenderOgl
         }
 
         var textureID: GLuint
-        glGenTextures(1, &textureID)
+        glGenTextures(1, ref textureID)
         let nameError = glGetError()
         if not textureID or nameError != GL_NO_ERROR
         {
             if textureID
             {
-                glDeleteTextures(1, &textureID)
+                glDeleteTextures(1, ref textureID)
             }
 
             return {}
@@ -1917,7 +1917,7 @@ impl RenderOgl
         glTexImage2D(GL_TEXTURE_2D, 0, tinternal, cast(s32, source.width), cast(s32, source.height), 0, fmt, dataType, cast([*] u8, source.pixels.storage()))
         if glGetError() != GL_NO_ERROR
         {
-            glDeleteTextures(1, &textureID)
+            glDeleteTextures(1, ref textureID)
             return {}
         }
 
@@ -1991,7 +1991,7 @@ impl RenderOgl
     }
 
     // Replaces all bytes of a texture owned by this renderer.
-    internal mtd updateTextureImpl(texture: Texture, pixels: const *u8)->bool
+    internal mtd updateTextureImpl(texture: Texture, pixels: *const u8)->bool
     {
         if not texture.isValid()
         {
@@ -2010,7 +2010,7 @@ impl RenderOgl
             let chromaHeight = texture.pixelFormat.chromaHeight(texture.height)
             let lumaSize     = cast(u64, texture.width) * cast(u64, texture.height)
             let chromaSize   = cast(u64, chromaWidth) * cast(u64, chromaHeight)
-            let source       = cast(const [*] u8, pixels)
+            let source       = cast([*] const u8, pixels)
             let view         = YuvPlanarView{
                 luma: source,
                 chromaB: source + lumaSize,
@@ -2021,7 +2021,7 @@ impl RenderOgl
                 height: texture.height,
                 chromaShift: texture.pixelFormat == .Yuv444 ? 0 : 1,
                 fullHeightChroma: texture.pixelFormat == .Yuv422}
-            if not .uploadPlanarPlanes(cast(GLuint, texture.handle), planes.value.chromaB, planes.value.chromaR, &view)
+            if not .uploadPlanarPlanes(cast(GLuint, texture.handle), planes.value.chromaB, planes.value.chromaR, ref view)
             {
                 return false
             }
@@ -2032,12 +2032,12 @@ impl RenderOgl
         let fmt       = pixelFormatToNative(texture.pixelFormat)
         let textureID = cast(GLuint, texture.handle)
         var previousTexture, previousBuffer, previousAlignment, previousRowLength, previousSkipRows, previousSkipPixels: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previousBuffer)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment)
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &previousRowLength)
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &previousSkipRows)
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &previousSkipPixels)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousBuffer)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref previousAlignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, ref previousRowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, ref previousSkipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, ref previousSkipPixels)
         defer
         {
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
@@ -2074,12 +2074,12 @@ impl RenderOgl
         }
 
         var previousTexture, previousBuffer, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previousBuffer)
-        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref previousBuffer)
+        glGetIntegerv(GL_PACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_PACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_PACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_PACK_SKIP_PIXELS, ref skipPixels)
         defer
         {
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
@@ -2118,12 +2118,12 @@ impl RenderOgl
         }
 
         var previousTexture, previousBuffer, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previousBuffer)
-        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref previousBuffer)
+        glGetIntegerv(GL_PACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_PACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_PACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_PACK_SKIP_PIXELS, ref skipPixels)
         defer
         {
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, previousTexture))
@@ -2172,7 +2172,7 @@ impl RenderOgl
             matrix: planes.value.matrix,
             studioRange: planes.value.studioRange}
         var rgb: Image
-        view.convertToRgb(&rgb)
+        view.convertToRgb(ref rgb)
         let converted = rgb.convertedTo(pixelFormat)
         result = converted.pixels
         return result
@@ -2192,13 +2192,13 @@ impl RenderOgl
         {
             var chromaB = planes.value.chromaB
             var chromaR = planes.value.chromaR
-            glDeleteTextures(1, &chromaB)
-            glDeleteTextures(1, &chromaR)
+            glDeleteTextures(1, ref chromaB)
+            glDeleteTextures(1, ref chromaR)
             .chromaPlanes.remove(texture.handle)
         }
 
         var id: GLuint = cast(GLuint, texture.handle)
-        glDeleteTextures(1, &id)
+        glDeleteTextures(1, ref id)
         texture.clear()
     }
 
@@ -2253,12 +2253,12 @@ impl RenderOgl
 
         // View, ortho projection
         .orthoMatrix = ortho(cast(f32, height), 0, 0, cast(f32, width), 0, 1.0)
-        glUniformMatrix4fv(cast(GLint, mvp), 1, GL_FALSE, &.orthoMatrix.m[0, 0])
+        glUniformMatrix4fv(cast(GLint, mvp), 1, GL_FALSE, ref .orthoMatrix.m[0, 0])
         glViewport(0, 0, width, height)
 
         // Draw matrix
         .buildModelMatrix(Transform2.Identity)
-        glUniformMatrix4fv(cast(GLint, mdl), 1, GL_FALSE, &.modelMatrix.m[0, 0])
+        glUniformMatrix4fv(cast(GLint, mdl), 1, GL_FALSE, ref .modelMatrix.m[0, 0])
     }
 
     private mtd executeCommand(dc: *Painter, cmd: Pixel.Command, cmdIdx: u64) fail
@@ -2266,11 +2266,11 @@ impl RenderOgl
         switch cmd.op
         {
         case .SetBlendingMode:
-            let params = &cmd.blendingMode
+            let params = ref cmd.blendingMode
             .setBlendingMode(params.mode)
 
         case .Clear:
-            let params       = &cmd.clear
+            let params       = ref cmd.clear
             let {a, r, g, b} = params.color.toArgbF32()
             .prepareFramebufferTouch()
             glClearColor(r, g, b, a)
@@ -2280,10 +2280,10 @@ impl RenderOgl
             .setColorMask(cmd.colorMask)
 
         case .Transform:
-            let params = &cmd.transform
+            let params = ref cmd.transform
             .buildModelMatrix(params.tr)
             let curShader = unwrap .curShader
-            glUniformMatrix4fv(cast(GLint, curShader.mdl), 1, GL_FALSE, &.modelMatrix.m[0, 0])
+            glUniformMatrix4fv(cast(GLint, curShader.mdl), 1, GL_FALSE, ref .modelMatrix.m[0, 0])
 
         case .StartClippingRegion:
 
@@ -2342,7 +2342,7 @@ impl RenderOgl
             .uploadClipMaskState()
 
         case .SetClippingRect:
-            let params = &cmd.clippingRect
+            let params = ref cmd.clippingRect
 
             // Painter clip rectangles are logical; the scissor works in framebuffer
             // pixels. Round the scaled edges so neighbouring clips stay watertight.
@@ -2372,11 +2372,11 @@ impl RenderOgl
             fail RenderResourceError{"a CPU scan path must be submitted to its CPU renderer"}
 
         case .DrawTriangles:
-            let params = &cmd.drawTriangles
+            let params = ref cmd.drawTriangles
             var restoreAAShader   = false
             let canUseSimplePaint = params.fullCoverageRect or
                                     (params.fullCoverageTexture and .paintType0 == .Texture)
-            if .curShader == &.shaderAA and
+            if .curShader == ref .shaderAA and
                canUseSimplePaint and
                .blendingMode == .Alpha and
                not .clipMaskOn and
@@ -2384,7 +2384,7 @@ impl RenderOgl
                not .overlapMode and
                not .alphaReplay
             {
-                .selectProgram(&.shaderSimple)
+                .selectProgram(ref .shaderSimple)
                 .setSimplePaintUniforms()
                 restoreAAShader = true
             }
@@ -2475,20 +2475,20 @@ impl RenderOgl
 
             if restoreAAShader
             {
-                .selectProgram(&.shaderAA)
+                .selectProgram(ref .shaderAA)
             }
 
         case .StartFont:
-            .selectProgram(&.shaderFont)
+            .selectProgram(ref .shaderFont)
 
         case .StartMsdfFont:
-            .selectProgram(&.shaderFontMsdf)
+            .selectProgram(ref .shaderFontMsdf)
 
         case .EndFont:
-            .selectProgram(&.shaderAA)
+            .selectProgram(ref .shaderAA)
 
         case .BindTextureFont:
-            let params = &cmd.textureFont
+            let params = ref cmd.textureFont
             let cache  = params.font.cache
 
             // Distance-field atlases are mipmapped: trilinear minification fixes the
@@ -2519,21 +2519,21 @@ impl RenderOgl
             .setActiveTexture(GL_TEXTURE1)
             let bpp = cache.renderMode.bytesPerPixel()
             let fmt = bpp == 1 ? GL_RED : (bpp == 4 ? GL_RGBA : GL_RGB)
-            for &atlas in cache.atlases
+            for ref atlas in cache.atlases
             {
                 if not atlas.dirty
                 {
                     continue
                 }
 
-                defer #fail .removeTextureImpl(&atlas.texture)
+                defer #fail .removeTextureImpl(ref atlas.texture)
 
                 let isNew = atlas.texture.handle == InvalidTextureHandle
 
                 var textureID: GLuint
                 if isNew
                 {
-                    glGenTextures(1, &textureID)
+                    glGenTextures(1, ref textureID)
                 }
                 else
                 {
@@ -2628,7 +2628,7 @@ impl RenderOgl
             glBindTexture(GL_TEXTURE_2D, .whiteTexture)
 
         case .BindTexture0:
-            let params = &cmd.texture0
+            let params = ref cmd.texture0
             .paintType0              = params.type
             .paintBoundRect          = params.boundRect
             .paintTextureRect        = params.textureRect
@@ -2655,8 +2655,8 @@ impl RenderOgl
                 glBindTexture(GL_TEXTURE_2D, planarPlanes.value.chromaB)
                 .setActiveTexture(GL_TEXTURE4)
                 glBindTexture(GL_TEXTURE_2D, planarPlanes.value.chromaR)
-                .setShader(&.shaderYuv)
-                let factors = &planarPlanes.value.factors
+                .setShader(ref .shaderYuv)
+                let factors = ref planarPlanes.value.factors
                 glUniform4f(cast(GLint, .shaderYuv.lumaRed),
                             cast(GLfloat, factors.lumaOffset),
                             cast(GLfloat, factors.lumaScale),
@@ -2673,9 +2673,9 @@ impl RenderOgl
             }
 
             let curShader = unwrap .curShader
-            glUniform4fv(cast(GLint, curShader.boundRect), 1, &params.boundRect.x)
-            glUniform4fv(cast(GLint, curShader.textureRect), 1, &params.textureRect.x)
-            glUniform4fv(cast(GLint, curShader.texturePixelBounds), 1, &params.texturePixelBounds.x)
+            glUniform4fv(cast(GLint, curShader.boundRect), 1, ref params.boundRect.x)
+            glUniform4fv(cast(GLint, curShader.textureRect), 1, ref params.textureRect.x)
+            glUniform4fv(cast(GLint, curShader.texturePixelBounds), 1, ref params.texturePixelBounds.x)
             glUniform1f(cast(GLint, curShader.uvMode), cast(GLfloat, params.uvMode))
 
             // At a fractional content scale, pixel sampling switches to the sharp
@@ -2734,8 +2734,8 @@ impl RenderOgl
 
                     if params.gradientStopCount
                     {
-                        glUniform1fv(cast(GLint, curShader.gradientOffsets), cast(GLsizei, params.gradientStopCount), &offsets[0])
-                        glUniform4fv(cast(GLint, curShader.gradientColors), cast(GLsizei, params.gradientStopCount), &colors[0].x)
+                        glUniform1fv(cast(GLint, curShader.gradientOffsets), cast(GLsizei, params.gradientStopCount), ref offsets[0])
+                        glUniform4fv(cast(GLint, curShader.gradientColors), cast(GLsizei, params.gradientStopCount), ref colors[0].x)
                     }
                 }
                 else
@@ -2827,7 +2827,7 @@ impl RenderOgl
 
         case .ReleaseTexture:
             var texture = cmd.texture0.texture
-            me.removeTextureImpl(&texture)
+            me.removeTextureImpl(ref texture)
 
         case .BindRenderTarget:
             if not cmd.renderTgt.tgt.colorBuffer.isValid()
@@ -2912,7 +2912,7 @@ impl RenderOgl
             .releaseRenderTargetImpl(cmd.renderTgt.tgt)
 
         case .CaptureBackdrop:
-            let capture = &cmd.backdropCapture
+            let capture = ref cmd.backdropCapture
             if not capture.tgt.colorBuffer.isValid()
             {
                 fail RenderResourceError{"OpenGL cannot allocate a backdrop render target"}
@@ -2932,8 +2932,8 @@ impl RenderOgl
             }
 
         case .SetBackdropShader:
-            let params = &cmd.backdropPass
-            .selectProgram(&.shaderBackdrop)
+            let params = ref cmd.backdropPass
+            .selectProgram(ref .shaderBackdrop)
             glUniform1i(cast(GLint, .shaderBackdrop.mode), params.mode)
             glUniform1f(cast(GLint, .shaderBackdrop.radius), params.radius)
             glUniform1f(cast(GLint, .shaderBackdrop.saturation), params.saturation)
@@ -2942,17 +2942,17 @@ impl RenderOgl
             glUniform4f(cast(GLint, .shaderBackdrop.tint), tint.x, tint.y, tint.z, tint.w)
 
         case .SetDefaultShader:
-            let params = &cmd.defaultShader
+            let params = ref cmd.defaultShader
             switch #complete params.id
             {
             case .Default:
-                .selectProgram(&.shaderAA)
+                .selectProgram(ref .shaderAA)
 
             case .Simple:
-                .selectProgram(&.shaderSimple)
+                .selectProgram(ref .shaderSimple)
 
             case .Blur:
-                .selectProgram(&.shaderBlur)
+                .selectProgram(ref .shaderBlur)
                 glUniform1i(cast(GLint, .shaderBlur.axis), params.axis)
 
                 // The blur samples target texels; a logical radius must cover the
@@ -2960,19 +2960,19 @@ impl RenderOgl
                 glUniform1f(cast(GLint, .shaderBlur.radius), params.radius * .contentScale)
 
             case .Resolve:
-                .selectProgram(&.shaderResolve)
+                .selectProgram(ref .shaderResolve)
                 glUniform1i(cast(GLint, .shaderResolve.factor), params.factor)
             }
 
         case .SetShader:
-            let params = &cmd.shader
+            let params = ref cmd.shader
             .selectProgram(params.shader)
 
         case .SetShaderParam:
 
             // Public handles may target a base uniform that `setShader` normally restores.
             .shaderUniformsValid = false
-            let params = &cmd.shaderParam
+            let params = ref cmd.shaderParam
             switch params.type
             {
             case s32: glUniform1i(cast(GLint, params.param), params._s32)
@@ -2984,16 +2984,16 @@ impl RenderOgl
 
             // Always emitted right after StartMsdfFont, so the MSDF font program is
             // the active one and these uniforms land on it.
-            let p  = &cmd.fontEffect
-            let s  = &.shaderFontMsdf
+            let p  = ref cmd.fontEffect
+            let s  = ref .shaderFontMsdf
             let oc = p.outlineColor.toVector4()
             let gc = p.glowColor.toVector4()
             glUniform1f(cast(GLint, s.fxEnabled), p.enabled)
             glUniform1f(cast(GLint, s.fxFaceDilate), p.faceDilate)
             glUniform1f(cast(GLint, s.fxFaceSoftness), p.faceSoftness)
             glUniform1f(cast(GLint, s.fxOutlineWidth), p.outlineWidth)
-            glUniform4fv(cast(GLint, s.fxOutlineColor), 1, &oc.x)
-            glUniform4fv(cast(GLint, s.fxGlowColor), 1, &gc.x)
+            glUniform4fv(cast(GLint, s.fxOutlineColor), 1, ref oc.x)
+            glUniform4fv(cast(GLint, s.fxGlowColor), 1, ref gc.x)
             glUniform1f(cast(GLint, s.fxGlowOffset), p.glowOffset)
             glUniform1f(cast(GLint, s.fxGlowInner), p.glowInner)
             glUniform1f(cast(GLint, s.fxGlowOuter), p.glowOuter)
@@ -3038,7 +3038,7 @@ impl RenderOgl
                 else if Swag.kindOf(cmd.op) == .ReleaseTexture
                 {
                     var texture = cmd.texture0.texture
-                    .removeTextureImpl(&texture)
+                    .removeTextureImpl(ref texture)
                 }
             }
 
@@ -3073,11 +3073,11 @@ impl RenderOgl
         }
 
         var unpackBuffer, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer)
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref unpackBuffer)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, ref skipPixels)
         defer
         {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, cast(GLuint, unpackBuffer))
@@ -3106,7 +3106,7 @@ impl RenderOgl
                 else if cmd.op is .ReleaseTexture
                 {
                     var texture = cmd.texture0.texture
-                    .removeTextureImpl(&texture)
+                    .removeTextureImpl(ref texture)
                 }
             }
 
@@ -3130,7 +3130,7 @@ impl RenderOgl
 
         // Default shader; a planar picture drawn last in the previous submission no longer
         // holds a program to restore.
-        .selectProgram(&.shaderAA)
+        .selectProgram(ref .shaderAA)
         let curShader = unwrap .curShader
         .computeMatrices(curShader.mvp, curShader.mdl)
 
@@ -3172,10 +3172,10 @@ impl RenderOgl
     // Mirrors the active texture-0 paint on the simple program after a temporary shader switch.
     private mtd setSimplePaintUniforms()
     {
-        let shader = &.shaderSimple
-        glUniform4fv(cast(GLint, shader.boundRect), 1, &.paintBoundRect.x)
-        glUniform4fv(cast(GLint, shader.textureRect), 1, &.paintTextureRect.x)
-        glUniform4fv(cast(GLint, shader.texturePixelBounds), 1, &.paintTexturePixelBounds.x)
+        let shader = ref .shaderSimple
+        glUniform4fv(cast(GLint, shader.boundRect), 1, ref .paintBoundRect.x)
+        glUniform4fv(cast(GLint, shader.textureRect), 1, ref .paintTextureRect.x)
+        glUniform4fv(cast(GLint, shader.texturePixelBounds), 1, ref .paintTexturePixelBounds.x)
         glUniform1f(cast(GLint, shader.uvMode), cast(GLfloat, cast(u32, .paintUVMode)))
 
         var interpolation = cast(GLfloat, cast(u32, .paintInterpolation))
@@ -3201,7 +3201,7 @@ impl RenderOgl
     // that follows a font program's start would bring back the program the picture displaced,
     // and the glyphs would be drawn by it: text right after a video frame came out as raw,
     // blurred distance fields.
-    mtd selectProgram(shader: *ShaderBase?)
+    mtd selectProgram(shader: maybe *ShaderBase)
     {
         .planarPrevShader = null
         .setShader(shader)
@@ -3210,9 +3210,9 @@ impl RenderOgl
     // Makes `shader` the current OpenGL program, or the built-in antialiased program when `null`.
     //
     // The matrices, blending, and clipping uniforms of the program are refreshed.
-    mtd setShader(shader: *ShaderBase? = null)
+    mtd setShader(shader: maybe *ShaderBase = null)
     {
-        let targetShader    = shader orelse &.shaderAA
+        let targetShader    = shader orelse ref .shaderAA
         let program         = cast(GLuint, targetShader.handle)
         let uniformsCurrent = .boundProgramValid and
                               .boundProgram == program and
@@ -3225,8 +3225,8 @@ impl RenderOgl
             return
         }
 
-        glUniformMatrix4fv(cast(GLint, .curShader.mvp), 1, GL_FALSE, &.orthoMatrix.m[0, 0])
-        glUniformMatrix4fv(cast(GLint, .curShader.mdl), 1, GL_FALSE, &.modelMatrix.m[0, 0])
+        glUniformMatrix4fv(cast(GLint, .curShader.mvp), 1, GL_FALSE, ref .orthoMatrix.m[0, 0])
+        glUniformMatrix4fv(cast(GLint, .curShader.mdl), 1, GL_FALSE, ref .modelMatrix.m[0, 0])
 
         // Uniforms are per program: the incoming program's copyMode may be stale from an
         // earlier frame, so realign it with the current blending mode; see setBlendingMode.
@@ -3263,7 +3263,7 @@ impl RenderOgl
     {
         .clipMaskClock += 1
 
-        for &mask, index in .clipMasks where mask.width == width and
+        for ref mask, index in .clipMasks where mask.width == width and
                                              mask.height == height and
                                              not .clipMaskIndexIsSuspended(cast(s32, index))
         {
@@ -3303,11 +3303,11 @@ impl RenderOgl
             fail RenderResourceError{"OpenGL cannot allocate a clipping mask"}
         }
 
-        glGenFramebuffers(1, &mask.framebuffer)
+        glGenFramebuffers(1, ref mask.framebuffer)
         let framebufferNameError = glGetError()
         if not mask.framebuffer or framebufferNameError != GL_NO_ERROR
         {
-            .releaseClipMask(&mask)
+            .releaseClipMask(ref mask)
             fail RenderResourceError{"OpenGL cannot allocate a clipping framebuffer"}
         }
 
@@ -3317,13 +3317,13 @@ impl RenderOgl
         let attachmentError = glGetError()
         if status != GL_FRAMEBUFFER_COMPLETE or attachmentError != GL_NO_ERROR
         {
-            .releaseClipMask(&mask)
+            .releaseClipMask(ref mask)
             fail RenderResourceError{"OpenGL cannot complete a clipping framebuffer"}
         }
 
         if reuse >= 0
         {
-            .releaseClipMask(&.clipMasks[cast(u64, reuse)])
+            .releaseClipMask(ref .clipMasks[cast(u64, reuse)])
             .clipMasks[cast(u64, reuse)] = mask
             return reuse
         }
@@ -3349,7 +3349,7 @@ impl RenderOgl
     // the drop of a renderer that no longer has one.
     internal mtd releaseClipMasks()
     {
-        for &mask in .clipMasks
+        for ref mask in .clipMasks
         {
             .releaseClipMask(mask)
         }
@@ -3363,15 +3363,15 @@ impl RenderOgl
     {
         if mask.framebuffer
         {
-            glDeleteFramebuffers(1, &mask.framebuffer)
+            glDeleteFramebuffers(1, ref mask.framebuffer)
         }
 
         if mask.texture
         {
-            glDeleteTextures(1, &mask.texture)
+            glDeleteTextures(1, ref mask.texture)
         }
 
-        mask[] = {}
+        deref mask = {}
     }
 
     // Binds the framebuffer of the target in force again, after a detour through a mask.
@@ -3465,12 +3465,12 @@ impl RenderOgl
         }
 
         var rt = Memory.new!{RenderTarget}()
-        rt[] = .createRenderTargetImpl(cast(s32, bucketWidth), cast(s32, bucketHeight))
+        deref rt = .createRenderTargetImpl(cast(s32, bucketWidth), cast(s32, bucketHeight))
         return rt
     }
 
     // Returns a pooled target to this renderer; `null` is ignored.
-    internal mtd releaseRenderTargetImpl(tgt: *RenderTarget?)
+    internal mtd releaseRenderTargetImpl(tgt: maybe *RenderTarget)
     {
         if not tgt
         {
@@ -3488,7 +3488,7 @@ impl RenderOgl
     }
 
     // Compiles a fragment stage and links it with the shared vertex stage into `base`.
-    internal mtd createShader(base: *ShaderBase, vertexShaderID: GLuint, pixel: const [..] u8, baseSource: string) fail
+    internal mtd createShader(base: *ShaderBase, vertexShaderID: GLuint, pixel: [..] const u8, baseSource: string) fail
     {
         var buf: String = shaderSource(pixel)
         buf.replace("#include base", baseSource)
@@ -3497,7 +3497,7 @@ impl RenderOgl
         defer glDeleteShader(fragmentShaderID)
         var pixelSourcePointer = buf.buffer
         var pixelSourceLength  = cast(GLint, buf.length)
-        glShaderSource(fragmentShaderID, 1, &pixelSourcePointer, &pixelSourceLength)
+        glShaderSource(fragmentShaderID, 1, ref pixelSourcePointer, ref pixelSourceLength)
         glCompileShader(fragmentShaderID)
         try checkShaderCompiled(fragmentShaderID)
 

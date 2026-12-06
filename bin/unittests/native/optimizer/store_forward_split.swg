@@ -16,14 +16,14 @@ func stepParticles(particles: [..] Particle, dt: f64, steps: u64)
 {
     for steps
     {
-        for &p in particles
+        for ref p in particles
         {
             p.vx += p.mass * dt
             p.vy -= dt
             p.vz += 2.0 * dt
         }
 
-        for &p in particles
+        for ref p in particles
         {
             p.x += dt * p.vx
             p.y += dt * p.vy
@@ -43,7 +43,7 @@ func stepParticles(particles: [..] Particle, dt: f64, steps: u64)
     var expected = particles
     for 4
     {
-        for &p in expected
+        for ref p in expected
         {
             p.vx += p.mass * 0.25
             p.vy -= 0.25

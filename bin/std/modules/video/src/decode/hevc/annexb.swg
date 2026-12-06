@@ -25,7 +25,7 @@ private struct AnnexOutputEntry
 
 impl AnnexOutputEntry
 {
-    mtd const namedBy(poc: s32, header: const *SliceHeader, sps: const *Sps)->bool
+    mtd const namedBy(poc: s32, header: *const SliceHeader, sps: *const Sps)->bool
     {
         let short = header.activeRps(sps)
         for index in short.negativeCount where .poc == poc + short.negativeDelta[index]
@@ -70,7 +70,7 @@ private struct AnnexOutputWindow
 
 impl AnnexOutputWindow
 {
-    mtd append(sample: u64, poc: s32, sps: const *Sps, header: const *SliceHeader, idr, output: bool)
+    mtd append(sample: u64, poc: s32, sps: *const Sps, header: *const SliceHeader, idr, output: bool)
     {
         // The RPS already counts every reference buffer. Each pending output outside the set
         // occupies one more buffer, regardless of whether it was a reference before this picture.
@@ -80,7 +80,7 @@ impl AnnexOutputWindow
             occupied = header.activeRps(sps).totalCount() + header.numLongTermSps + header.numLongTermPics
         }
 
-        for &entry in .entries[until .count]
+        for ref entry in .entries[until .count]
         {
             entry.referenced = not idr and entry.namedBy(poc, header, sps)
             if not entry.referenced
@@ -105,7 +105,7 @@ impl AnnexOutputWindow
             return
         }
 
-        for &entry in .entries[until .count] where entry.poc > poc
+        for ref entry in .entries[until .count] where entry.poc > poc
         {
             entry.latency += 1
         }
@@ -188,7 +188,7 @@ impl AnnexIndex
         try scanner.open(source)
 
         var unit: AnnexBNal
-        while try scanner.next(source, &unit)
+        while try scanner.next(source, ref unit)
         {
             try .readUnit(source, unit)
             if unit.payload + unit.size - .start > MaxAnnexAccessUnit
@@ -259,9 +259,9 @@ impl AnnexIndex
 
         switch kind
         {
-        case NalVps:         try .readParameterSet(source, unit, kind, &.videoSet)
-        case NalSps:         try .readParameterSet(source, unit, kind, &.sequence)
-        case NalPps:         try .readParameterSet(source, unit, kind, .ppsChanges.count ? &.renewedPps : &.pictureSet)
+        case NalVps:         try .readParameterSet(source, unit, kind, ref .videoSet)
+        case NalSps:         try .readParameterSet(source, unit, kind, ref .sequence)
+        case NalPps:         try .readParameterSet(source, unit, kind, .ppsChanges.count ? ref .renewedPps : ref .pictureSet)
         case NalEos, NalEob: .endMarker = kind
         case NalAud, NalFillerData, NalPrefixSei, NalSuffixSei: break
         default:             fail UnsupportedFormatError{"H.265 Annex B stream carries an unsupported NAL type"}
@@ -363,7 +363,7 @@ impl AnnexIndex
 
         let size  = Math.min(unit.size - 2, MaxAnnexPictureHeader)
         let bytes = try source.peek(size)
-        unescapeRbsp(&.probe.rbsp, bytes[until size])
+        unescapeRbsp(ref .probe.rbsp, bytes[until size])
 
         var reader: BitReader
         reader.init(.probe.rbsp.toSlice())
@@ -405,9 +405,9 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.265 Annex B access point suppresses earlier pictures"}
         }
 
-        let pps    = &.probe.pps[ppsId]
+        let pps    = ref .probe.pps[ppsId]
         let sps    = unwrap .probe.sequenceOf(pps)
-        let fields = try readSlicePictureFields(&reader, sps, pps, kind)
+        let fields = try readSlicePictureFields(ref reader, sps, pps, kind)
         if reader.overran
         {
             fail InvalidFormatError{"H.265 Annex B slice header is truncated"}
@@ -464,7 +464,7 @@ impl AnnexIndex
         var pending: AnnexOutputWindow
         for sample in .sequenceStart until .frames.count
         {
-            try .rereadOutputPicture(source, sample, &pending)
+            try .rereadOutputPicture(source, sample, ref pending)
         }
 
         for entry in pending.entries[until pending.count]
@@ -482,7 +482,7 @@ impl AnnexIndex
         var scanner: AnnexBScanner
         try scanner.open(source, entry.offset)
         var unit: AnnexBNal
-        while try scanner.next(source, &unit)
+        while try scanner.next(source, ref unit)
         {
             if unit.start >= end
             {
@@ -508,7 +508,7 @@ impl AnnexIndex
             const MaxAnnexRpsHeader = 1024_u64
             let count = Math.min(unit.size - 2, MaxAnnexRpsHeader)
             let bytes = try source.peek(count)
-            unescapeRbsp(&.probe.rbsp, bytes[until count])
+            unescapeRbsp(ref .probe.rbsp, bytes[until count])
             var reader: BitReader
             reader.init(.probe.rbsp.toSlice())
             if not reader.bit()
@@ -527,19 +527,19 @@ impl AnnexIndex
                 fail InvalidFormatError{"H.265 Annex B slice has a missing or invalid picture parameter set"}
             }
 
-            let pps = &.probe.pps[ppsId]
+            let pps = ref .probe.pps[ppsId]
             let sps = unwrap .probe.sequenceOf(pps)
             if not sps.maxDecPicBuffering or sps.maxNumReorder >= sps.maxDecPicBuffering
             {
                 fail InvalidFormatError{"H.265 sequence has invalid picture output limits"}
             }
 
-            let fields = try readSlicePictureFields(&reader, sps, pps, kind)
+            let fields = try readSlicePictureFields(ref reader, sps, pps, kind)
             let idr    = isIdrNal(kind)
             var header: SliceHeader
             if not idr
             {
-                try header.readReferencePictureFields(&reader, sps)
+                try header.readReferencePictureFields(ref reader, sps)
             }
 
             if reader.overran
@@ -548,7 +548,7 @@ impl AnnexIndex
             }
 
             let poc = cast(s32, (entry.presentationTime - .group * (1_s64 << 32)))
-            pending.append(sample, poc, sps, &header, idr, fields.output)
+            pending.append(sample, poc, sps, ref header, idr, fields.output)
             return
         }
 
@@ -610,14 +610,14 @@ impl AnnexIndex
     mtd const configuration()->Array!{u8}
     {
         var bytes: Array!{u8}
-        appendAnnexNal(&bytes, .videoSet.toSlice())
-        appendAnnexNal(&bytes, .sequence.toSlice())
-        appendAnnexNal(&bytes, .pictureSet.toSlice())
+        appendAnnexNal(ref bytes, .videoSet.toSlice())
+        appendAnnexNal(ref bytes, .sequence.toSlice())
+        appendAnnexNal(ref bytes, .pictureSet.toSlice())
         return bytes
     }
 }
 
-private func nominalFrameRate(sps: const *Sps)->FrameRate fail
+private func nominalFrameRate(sps: *const Sps)->FrameRate fail
 {
     if not sps.vuiTimingPresent
     {

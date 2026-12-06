@@ -5,7 +5,7 @@ using Swag, Core, Core.Errors
 
 internal struct BitInput
 {
-    data:      const [..] u8
+    data:      [..] const u8
     at:        u64
     pending:   u32
     word:      u64
@@ -21,7 +21,7 @@ internal impl BitInput
         let room = .data.count - .at
         if .bulk and room >= 4
         {
-            let bytes = cast(const [*]u32, .data.buffer + .at)
+            let bytes = cast([*] const u32, .data.buffer + .at)
             .word    = (.word << 32) | Math.bigEndianToNative(bytes[0])
             .at      += 4
             .pending += 32

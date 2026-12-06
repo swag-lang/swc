@@ -13,46 +13,46 @@ const HeaderSize = 80_u64
 
 internal struct Decoder
 {
-    bytes:  const [..] u8?
+    bytes:  maybe [..] const u8
     frames: Array!{ImageFrameInfo}
 }
 
 #[Swag.Inline]
-func readU32(source: const [*] u8)->u32 => cast(const *u32, source)[]
+func readU32(source: [*] const u8)->u32 => deref cast(*const u32, source)
 
 #[Swag.Inline]
-func readU64(source: const [*] u8)->u64 => cast(const *u64, source)[]
+func readU64(source: [*] const u8)->u64 => deref cast(*const u64, source)
 
 func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format)->bool
 {
     switch vk
     {
-    case 9, 15:  format[] = .Gray8
-    case 16, 22: format[] = .GrayAlpha8
-    case 23, 29: format[] = .RGB8
-    case 30, 36: format[] = .BGR8
+    case 9, 15:  deref format = .Gray8
+    case 16, 22: deref format = .GrayAlpha8
+    case 23, 29: deref format = .RGB8
+    case 30, 36: deref format = .BGR8
 
     // A8B8G8R8 packed words use RGBA byte order in the little-endian file.
-    case 37, 43, 51, 57:     format[] = .RGBA8
-    case 44, 50:             format[] = .BGRA8
-    case 70:                 format[] = .Gray16
-    case 76:                 format[] = .GrayF16
-    case 77:                 format[] = .GrayAlpha16
-    case 83:                 format[] = .GrayAlphaF16
-    case 84:                 format[] = .RGB16
-    case 90:                 format[] = .RGBF16
-    case 91:                 format[] = .RGBA16
-    case 97:                 format[] = .RGBAF16
-    case 100:                format[] = .GrayF32
-    case 103:                format[] = .GrayAlphaF32
-    case 106:                format[] = .RGBF32
-    case 109:                format[] = .RGBAF32
-    case 131, 132, 133, 134: blocks[] = .BC1
-    case 135, 136:           blocks[] = .BC2
-    case 137, 138:           blocks[] = .BC3
-    case 139:                blocks[] = .BC4
-    case 141:                blocks[] = .BC5
-    case 145, 146:           blocks[] = .BC7
+    case 37, 43, 51, 57:     deref format = .RGBA8
+    case 44, 50:             deref format = .BGRA8
+    case 70:                 deref format = .Gray16
+    case 76:                 deref format = .GrayF16
+    case 77:                 deref format = .GrayAlpha16
+    case 83:                 deref format = .GrayAlphaF16
+    case 84:                 deref format = .RGB16
+    case 90:                 deref format = .RGBF16
+    case 91:                 deref format = .RGBA16
+    case 97:                 deref format = .RGBAF16
+    case 100:                deref format = .GrayF32
+    case 103:                deref format = .GrayAlphaF32
+    case 106:                deref format = .RGBF32
+    case 109:                deref format = .RGBAF32
+    case 131, 132, 133, 134: deref blocks = .BC1
+    case 135, 136:           deref blocks = .BC2
+    case 137, 138:           deref blocks = .BC3
+    case 139:                deref blocks = .BC4
+    case 141:                deref blocks = .BC5
+    case 145, 146:           deref blocks = .BC7
     default:                 return false
     }
 
@@ -61,7 +61,7 @@ func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format)
 
 // Four narrow scanlines occupy one vector. Keep a scalar tail for odd heights.
 #[Swag.NoInline]
-private func flipWordRows(target: [*] u32, source: const [*] u32, rows: u64)
+private func flipWordRows(target: [*] u32, source: [*] const u32, rows: u64)
 {
     using Math.Simd
 
@@ -79,7 +79,7 @@ private func flipWordRows(target: [*] u32, source: const [*] u32, rows: u64)
     }
 }
 
-func copyRows(image: *Image, source: const [..] u8, sourceTopDown: bool) fail
+func copyRows(image: *Image, source: [..] const u8, sourceTopDown: bool) fail
 {
     let required = cast(u64, image.rowStride) * cast(u64, image.height)
     if source.count < required
@@ -97,7 +97,7 @@ func copyRows(image: *Image, source: const [..] u8, sourceTopDown: bool) fail
     let stride = cast(u64, image.rowStride)
     if stride == 4 and image.height >= 16
     {
-        flipWordRows(cast([*] u32, pixels), cast(const [*] u32, source.buffer), cast(u64, image.height))
+        flipWordRows(cast([*] u32, pixels), cast([*] const u32, source.buffer), cast(u64, image.height))
         return
     }
 
@@ -110,7 +110,7 @@ func copyRows(image: *Image, source: const [..] u8, sourceTopDown: bool) fail
 
 impl Decoder
 {
-    mtd decodeImage(buffer: const [..] u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0)->Image fail
+    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0)->Image fail
     {
         if buffer.count < HeaderSize + 24
         {
@@ -248,7 +248,7 @@ impl Decoder
 
         var format = PixelFormat.RGBA8
         var blocks: TextureBlocks.Format
-        if not vkPixelFormat(vkFormat, &format, &blocks)
+        if not vkPixelFormat(vkFormat, ref format, ref blocks)
         {
             fail UnsupportedFormatError{"KTX2 Vulkan pixel format is not supported"}
         }
@@ -341,11 +341,11 @@ impl Decoder
         result.allocPixels()
         if blocks != .None
         {
-            try TextureBlocks.decode(&result, level, blocks, sourceTopDown)
+            try TextureBlocks.decode(ref result, level, blocks, sourceTopDown)
         }
         else
         {
-            try copyRows(&result, level, sourceTopDown)
+            try copyRows(ref result, level, sourceTopDown)
         }
 
         return result
@@ -355,12 +355,12 @@ impl Decoder
 impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"KTX2 - Khronos Texture", ".ktx2"}
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail => try .decodeImage(buffer, options)
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail => try .decodeImage(buffer, options)
 }
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         .bytes = buffer
         .frames.clear()
@@ -401,7 +401,7 @@ impl IImageSetDecoder for Decoder
             fail InvalidFormatError{"KTX2 image index is out of range"}
         }
 
-        let frame  = &.frames[index]
+        let frame  = ref .frames[index]
         let buffer = unwrap .bytes
         let faces  = readU32(buffer.buffer + 36)
         let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)

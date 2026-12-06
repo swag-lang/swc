@@ -142,7 +142,7 @@ struct ShapedGlyph
 {
     public
     {
-        late desc:  const *GlyphDesc     // Borrowed glyph metrics and atlas descriptor.
+        late desc:  *const GlyphDesc     // Borrowed glyph metrics and atlas descriptor.
         glyphIndex: u32        // Typeface-specific glyph index.
         cluster:    u64        // Byte offset of the originating UTF-8 cluster.
         advanceX:   f32        // Horizontal advance in reference-font units.
@@ -150,14 +150,14 @@ struct ShapedGlyph
         offsetX:    f32        // Horizontal placement adjustment.
         offsetY:    f32        // Vertical placement adjustment.
         isTab:      bool       // Whether this glyph represents an expanded tab.
-        font:       *Font?     // Borrowed face owning the glyph; null uses the enclosing run's font.
+        font:       maybe *Font     // Borrowed face owning the glyph; null uses the enclosing run's font.
     }
 }
 
 // Places one glyph of a run being drawn: where its quad starts and which rasterization it samples.
 internal struct PlacedGlyph
 {
-    late desc: const *GlyphDesc     // The glyph's rasterization at the subpixel position its pen fell on.
+    late desc: *const GlyphDesc     // The glyph's rasterization at the subpixel position its pen fell on.
     x:         f32     // Pen position the quad is drawn from, on the device grid for a bitmap font.
 }
 
@@ -477,7 +477,7 @@ impl Painter
     func shapeRun(text: string, font: *Font, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, wordSpacing = 0.0_f32)->ShapedRun
     {
         var result: #returntype
-        shapeRunInto(&result, text, font, tabSize, letterSpacing, wordSpacing)
+        shapeRunInto(ref result, text, font, tabSize, letterSpacing, wordSpacing)
         return result
     }
 
@@ -485,7 +485,7 @@ impl Painter
     //
     // The glyph sequence and cluster mapping are preserved; advances and kerning come from
     // `font`. `font` must use the typeface the run was shaped with.
-    func shapeRunForFont(run: const *ShapedRun, font: *Font)->ShapedRun
+    func shapeRunForFont(run: *const ShapedRun, font: *Font)->ShapedRun
     {
         Swag.assert(font != null, "invalid font")
         Swag.assert(run.font.cache.typeFace == font.cache.typeFace, "cannot reuse glyph indexes with another typeface")
@@ -507,7 +507,7 @@ impl Painter
         {
             if glyph.isTab
             {
-                appendShapedTab(&result, font, glyph.cluster, run.tabSize)
+                appendShapedTab(ref result, font, glyph.cluster, run.tabSize)
                 previousGlyphIndex = 0
             }
             else
@@ -517,17 +517,17 @@ impl Painter
                 let isSpace    = run.wordSpacing != 0 and
                                  glyph.glyphIndex != 0 and
                                  glyph.glyphIndex == sourceFont.glyphIndex(' ')
-                appendShapedGlyph(&result, glyphFont, glyph.glyphIndex, glyph.cluster, previousGlyphIndex, 0.0, false, letterSpacingRef, isSpace ? wordSpacingRef : 0.0)
+                appendShapedGlyph(ref result, glyphFont, glyph.glyphIndex, glyph.cluster, previousGlyphIndex, 0.0, false, letterSpacingRef, isSpace ? wordSpacingRef : 0.0)
                 previousGlyphIndex = glyph.glyphIndex
             }
         }
 
-        finishShapedRun(&result, font)
+        finishShapedRun(ref result, font)
         return result
     }
 
     // Resolves the glyph descriptors for a UTF-8 string and font.
-    func glyphs(text: string, font: *Font)->Array!{const *GlyphDesc}
+    func glyphs(text: string, font: *Font)->Array!{*const GlyphDesc}
     {
         var result: #returntype
         result.reserve(text.count)
@@ -540,7 +540,7 @@ impl Painter
     }
 
     // Resolves the glyph descriptors for a rune array and font.
-    func glyphs(text: Array!{rune}, font: *Font)->Array!{const *GlyphDesc}
+    func glyphs(text: Array!{rune}, font: *Font)->Array!{*const GlyphDesc}
     {
         var result: #returntype
         result.reserve(text.count)
@@ -555,7 +555,7 @@ impl Painter
     // Returns the advance and the height below the baseline of one rune, in pixels.
     //
     // A `null` font measures as zero.
-    func measureRune(c: rune, font: *Font?)->Math.Point
+    func measureRune(c: rune, font: maybe *Font)->Math.Point
     {
         var result: #returntype
         if not font
@@ -591,18 +591,18 @@ impl Painter
     // device scale the text is drawn with (see `Gui.Wnd.deviceScale`); measuring with
     // another scale resolves another draw font and the measured position drifts from the
     // drawn one.
-    func measureStringSnapped(run: const *ShapedRun, atByte: u64 = Swag.U64.Max, deviceScale = 1.0_f32)->f32
+    func measureStringSnapped(run: *const ShapedRun, atByte: u64 = Swag.U64.Max, deviceScale = 1.0_f32)->f32
     {
         let info = computeTextDrawInfo(run.font, 1.0, deviceScale)
 
         // drawString re-shapes onto the resolved draw font; mirror that so the
         // advances use the same glyph metrics it will actually draw with.
         var drawShape: ShapedRun
-        var toDraw:    const *ShapedRun = run
+        var toDraw:    *const ShapedRun = run
         if run.font != info.drawFont
         {
             drawShape = shapeRunForFont(run, info.drawFont)
-            toDraw    = &drawShape
+            toDraw    = ref drawShape
         }
 
         var x = 0.0_f32
@@ -623,7 +623,7 @@ impl Painter
     func measureStringSnapped(text: string, font: *Font, atByte: u64 = Swag.U64.Max, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, deviceScale = 1.0_f32)->f32
     {
         let shaped = shapeRun(text, font, tabSize, letterSpacing)
-        return measureStringSnapped(&shaped, atByte, deviceScale)
+        return measureStringSnapped(ref shaped, atByte, deviceScale)
     }
 
     // Returns `text` as it fits `maxWidth` on one line in `font`: whole when it fits, otherwise
@@ -635,14 +635,14 @@ impl Painter
     func elideString(text: string, font: *Font, maxWidth: f32, deviceScale = 1.0_f32)->String
     {
         let shaped = shapeRun(text, font)
-        if fitShapedPrefix(&shaped, maxWidth, deviceScale) == Swag.U64.Max
+        if fitShapedPrefix(ref shaped, maxWidth, deviceScale) == Swag.U64.Max
         {
             return String.from(text)
         }
 
         let mark = font.resolveRune(EllipsisRune).glyphIndex(EllipsisRune) ? "…" : "..."
         let room = Math.max(maxWidth - measureStringSnapped(mark, font, deviceScale: deviceScale), 0)
-        var cut  = fitShapedPrefix(&shaped, room, deviceScale)
+        var cut  = fitShapedPrefix(ref shaped, room, deviceScale)
 
         // The mark follows the last word it keeps, never a space.
         while cut > 0 and text[cut - 1] == ' '_u8
@@ -661,16 +661,16 @@ impl Painter
     // The walk mirrors [[Pixel.Painter.measureStringSnapped]]: the prefix is measured with the
     // resolved draw font, so the cut point agrees with the width the run is drawn at rather
     // than with its nominal advances.
-    private func fitShapedPrefix(run: const *ShapedRun, maxWidth: f32, deviceScale: f32)->u64
+    private func fitShapedPrefix(run: *const ShapedRun, maxWidth: f32, deviceScale: f32)->u64
     {
         let info = computeTextDrawInfo(run.font, 1.0, deviceScale)
 
         var drawShape: ShapedRun
-        var toWalk:    const *ShapedRun = run
+        var toWalk:    *const ShapedRun = run
         if run.font != info.drawFont
         {
             drawShape = shapeRunForFont(run, info.drawFont)
-            toWalk    = &drawShape
+            toWalk    = ref drawShape
         }
 
         var x = 0.0_f32
@@ -689,7 +689,7 @@ impl Painter
     }
 
     // Returns the metrics of a glyph sequence, scaled to the draw size of `font`.
-    func measureString(text: Array!{const *GlyphDesc}, font: *Font)->StringMetrics
+    func measureString(text: Array!{*const GlyphDesc}, font: *Font)->StringMetrics
     {
         var result: #returntype
         if text.isEmpty()
@@ -890,7 +890,7 @@ impl Painter
         if shaped.font != drawFont
         {
             drawShape = shapeRunForFont(shaped, drawFont)
-            runToDraw = &drawShape
+            runToDraw = ref drawShape
         }
 
         let drawLeft = snapTextPosition(left, snapPixels, info.deviceScale, info.snapOffsetX)
@@ -1018,8 +1018,8 @@ impl Painter
         // and the subsequent re-shape that drawShapedRun would otherwise do. Shaping
         // into the painter's reusable scratch run avoids a per-call glyph allocation.
         let info = Painter.computeTextDrawInfo(font, zoom, .textTransformScale())
-        Painter.shapeRunInto(&.scratchShaped, text, info.drawFont)
-        .drawShapedRun(left, top, &.scratchShaped, font, brush, under, zoom, underlineOpacity)
+        Painter.shapeRunInto(ref .scratchShaped, text, info.drawFont)
+        .drawShapedRun(left, top, ref .scratchShaped, font, brush, under, zoom, underlineOpacity)
     }
 
     // Draws a single-line string with MSDF text effects.
@@ -1050,8 +1050,8 @@ impl Painter
         }
 
         let info = Painter.computeTextDrawInfo(font, zoom, .textTransformScale())
-        Painter.shapeRunInto(&.scratchShaped, text, info.drawFont)
-        .drawShapedRun(left, top, &.scratchShaped, font, brush, effect, under, zoom, underlineOpacity)
+        Painter.shapeRunInto(ref .scratchShaped, text, info.drawFont)
+        .drawShapedRun(left, top, ref .scratchShaped, font, brush, effect, under, zoom, underlineOpacity)
     }
 
     // Lays out a rich string inside `pos`.
@@ -1103,12 +1103,12 @@ impl Painter
 
         var startLine         = 0
         let defaultLineHeight = format.font.regular.height
-        for &resetChunk in text.chunks
+        for ref resetChunk in text.chunks
         {
             resetChunk.visible = false
         }
 
-        for &c, idx in text.chunks
+        for ref c, idx in text.chunks
         {
             // Attributes
             let fs = c.hasFontStyle ? c.fontStyle : format.fontStyle
@@ -1120,7 +1120,7 @@ impl Painter
             c.shaped = shapeRun(c.slice, c.font, format.tabSize, format.letterSpacing)
             let lineMetrics = c.shaped.lineMetrics()
             var ms = c.shaped.metrics
-            ms.width    = measureStringSnapped(&c.shaped, deviceScale: deviceScale)
+            ms.width    = measureStringSnapped(ref c.shaped, deviceScale: deviceScale)
             c.boundRect = Math.Rectangle{0, 0, ms.width, Math.max(c.font.height, ms.height)}
 
             // User eol
@@ -1180,7 +1180,7 @@ impl Painter
                             wordLine.start       = startLine
                             wordLine.end         = wordStart - 1
                             wordLine.countSpaces -= 1
-                            let space        = &text.chunks[wordStart - 1]
+                            let space        = ref text.chunks[wordStart - 1]
                             let spaceAdvance = chunkAdvance(space.boundRect.width, wordStart - 1, startLine, format.letterSpacing)
                             if format.horzAlignment != .Justify
                             {
@@ -1208,7 +1208,7 @@ impl Painter
                         line      = {}
                         for w in startLine to cast(s32, idx)
                         {
-                            let wc = &text.chunks[w]
+                            let wc = ref text.chunks[w]
                             line.measure.width   += chunkAdvance(wc.boundRect.width, w, startLine, format.letterSpacing)
                             line.measure.ascent  = Math.max(line.measure.ascent, wc.shaped.metrics.ascent)
                             line.measure.descent = Math.max(line.measure.descent, wc.shaped.metrics.descent)
@@ -1328,7 +1328,7 @@ impl Painter
         {
             for i in lines.count
             {
-                let l      = &lines[i]
+                let l      = ref lines[i]
                 let wasCut = cast(s64, i) == cutLine and l.end > l.start
                 if l.measure.width <= pos.width and not wasCut
                 {
@@ -1374,7 +1374,7 @@ impl Painter
                 var room = 0_f32
                 while true
                 {
-                    let scan = &text.chunks[cut]
+                    let scan = ref text.chunks[cut]
                     mark = scan.font.resolveRune(EllipsisRune).glyphIndex(EllipsisRune) ? "\u2026" : "..."
                     room = pos.width - accum - measureStringSnapped(mark, scan.font, deviceScale: deviceScale)
                     if room >= 0 or cut == l.start
@@ -1387,9 +1387,9 @@ impl Painter
                     accum -= chunkAdvance(text.chunks[cut].boundRect.width, cut, l.start, format.letterSpacing)
                 }
 
-                let c           = &text.chunks[cut]
+                let c           = ref text.chunks[cut]
                 let leadSpacing = chunkSpacing(cut, l.start, format.letterSpacing)
-                let fitBytes    = fitShapedPrefix(&c.shaped, Math.max(room - leadSpacing, 0), deviceScale)
+                let fitBytes    = fitShapedPrefix(ref c.shaped, Math.max(room - leadSpacing, 0), deviceScale)
 
                 var trimmed = String.from(fitBytes == Swag.U64.Max ? c.slice : Swag.makeString(c.slice.buffer, fitBytes))
                 trimmed += mark
@@ -1398,7 +1398,7 @@ impl Painter
                 // text, so shaping a temporary is safe; the next layout re-shapes the chunk from
                 // its own slice, which this pass leaves intact.
                 c.shaped = shapeRun(trimmed.toString(), c.font, format.tabSize, format.letterSpacing)
-                c.boundRect.width = measureStringSnapped(&c.shaped, deviceScale: deviceScale)
+                c.boundRect.width = measureStringSnapped(ref c.shaped, deviceScale: deviceScale)
 
                 l.end = cut + 1
                 l.measure.width = accum + leadSpacing + c.boundRect.width
@@ -1416,7 +1416,7 @@ impl Painter
         // a word holding an accent higher, so a menu bar or a column of labels would sit on
         // as many baselines as it has words.
         var totalHeight: f32
-        for &l, idxLine in lines
+        for ref l, idxLine in lines
         {
             totalHeight += l.height
             if idxLine != lines.count - 1
@@ -1447,7 +1447,7 @@ impl Painter
         var boundRight = Swag.F32.NegInf
 
         // Layout
-        for &l, idxLine in lines
+        for ref l, idxLine in lines
         {
             var x1 = x
             let y1 = y
@@ -1463,7 +1463,7 @@ impl Painter
             {
                 for idx in l.start until l.end
                 {
-                    let c = &text.chunks[idx]
+                    let c = ref text.chunks[idx]
                     c.visible = true
                     x1        += chunkSpacing(idx, l.start, format.letterSpacing)
                     c.pos.x   = x1
@@ -1549,7 +1549,7 @@ impl Painter
 
         // Draw
         var brush = format.brush
-        for &c in text.chunks
+        for ref c in text.chunks
         {
             if c.isEol or not c.visible
             {
@@ -1580,7 +1580,7 @@ impl Painter
                 under = .Underline
             }
 
-            .drawShapedRun(c.pos.x, c.pos.y, &c.shaped, c.font, brush, under, underlineOpacity: c.isUrl ? format.urlUnderlineOpacity : 1)
+            .drawShapedRun(c.pos.x, c.pos.y, ref c.shaped, c.font, brush, under, underlineOpacity: c.isUrl ? format.urlUnderlineOpacity : 1)
         }
 
         // Restore clipping to its previous value

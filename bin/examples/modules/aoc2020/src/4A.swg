@@ -54,7 +54,7 @@ func day4A()
     var validPassportCount, presentFields: u32
     for line, lineIndex in lines
     {
-        let fields = Tokenize.split(line[], ' '_u8)
+        let fields = Tokenize.split(deref line, ' '_u8)
         for field in fields
         {
             let fieldParts = Tokenize.split(field, ':'_u8)

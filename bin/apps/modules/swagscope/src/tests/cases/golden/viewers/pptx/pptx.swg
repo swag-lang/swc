@@ -57,14 +57,14 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.poi-sample.pptx"), true, 1000, 680)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.pptx"), true, 1000, 680)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(view.outline.headings.count == 2)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.pptx.inherited-layout.paper")
+    assertScopeImageGolden(ref image, "viewer.pptx.inherited-layout.paper")
 }
 
 // The second widescreen slide's three cards stay aligned at a narrower window size.
@@ -72,12 +72,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.geometry.pptx"), true, 800, 560)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), true, 800, 560)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(1)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.pptx.cards.paper")
+    assertScopeImageGolden(ref image, "viewer.pptx.cards.paper")
 }
 
 // Theme-aware text reading keeps styled content legible without canvas-relative type sizes.
@@ -85,13 +85,13 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.poi-sample.pptx"), false, 820, 540)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.poi-sample.pptx"), false, 820, 540)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(1)
     view.setTextMode(true)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.pptx.text.encre")
+    assertScopeImageGolden(ref image, "viewer.pptx.text.encre")
 }
 
 // The visual slide index beside an authored deck, with its second slide selected.
@@ -99,16 +99,16 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 980, height: 590)
+    let workspace = testWorkspace(ref host, width: 980, height: 590)
     defer host.shutdown()
     let window = workspace.primary
     window.openFile(scopeTestDataPath("viewer.geometry.pptx"), remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let deck = assume cast(*Pptx.Panel, window.currentView)
     deck.openPages()
     deck.showSlide(1)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.pptx.thumbnails.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.pptx.thumbnails.encre")
 }
 
 // Opening a cell's slide index leaves its neighbor reading a different presentation.
@@ -116,13 +116,13 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 1280, height: 660)
+    let workspace = testWorkspace(ref host, light: true, width: 1280, height: 660)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("viewer.poi-sample.pptx"), scopeTestDataPath("viewer.geometry.pptx")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let deck  = assume cast(*Pptx.Panel, scene.views[0].document!.currentView)
     deck.openPages()
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.pptx.thumbnails.grid.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.pptx.thumbnails.grid.paper")
 }

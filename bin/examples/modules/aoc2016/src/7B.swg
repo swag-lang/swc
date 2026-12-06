@@ -21,12 +21,12 @@ func day7B()
     var lines    = expect File.readAllLines(dataPath)
 
     var total = 0
-    for &l in lines
+    for ref l in lines
     {
         l.replace("]", "[")
 
         var outside, inside: String
-        for it, i in Tokenize.split(l[], '['_u8)
+        for it, i in Tokenize.split(deref l, '['_u8)
         {
             if not (i & 1)
             {

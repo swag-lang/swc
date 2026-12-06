@@ -55,12 +55,12 @@ impl VideoCaptureEncoder
 
                 if .count < .frames.count
                 {
-                    let frame = &.frames[(.head + .count) % .frames.count]
+                    let frame = ref .frames[(.head + .count) % .frames.count]
                     frame.slot     = slot
                     frame.repeated = repeated
                     if not repeated
                     {
-                        Core.swap(picture, &frame.picture)
+                        Core.swap(picture, ref frame.picture)
                     }
 
                     .count += 1
@@ -73,7 +73,7 @@ impl VideoCaptureEncoder
         }
     }
 
-    private mtd run(thread: const *Threading.Thread)
+    private mtd run(thread: *const Threading.Thread)
     {
         var frame: VideoCaptureFrame
         catch
@@ -87,12 +87,12 @@ impl VideoCaptureEncoder
                     defer .mutex.unlock()
                     if .count
                     {
-                        let queued = &.frames[.head]
+                        let queued = ref .frames[.head]
                         frame.slot     = queued.slot
                         frame.repeated = queued.repeated
                         if not frame.repeated
                         {
-                            Core.swap(&frame.picture, &queued.picture)
+                            Core.swap(ref frame.picture, ref queued.picture)
                         }
 
                         .head    = (.head + 1) % .frames.count
@@ -117,12 +117,12 @@ impl VideoCaptureEncoder
                 if frame.repeated
                 {
                     try .recording.repeatLastFrame(frame.slot)
-                    Atomic.add(&.repeatMicroseconds, Time.monotonicMicroseconds() - start)
+                    Atomic.add(ref .repeatMicroseconds, Time.monotonicMicroseconds() - start)
                 }
                 else
                 {
-                    try .recording.addFrame(&frame.picture, frame.slot)
-                    Atomic.add(&.encodeMicroseconds, Time.monotonicMicroseconds() - start)
+                    try .recording.addFrame(ref frame.picture, frame.slot)
+                    Atomic.add(ref .encodeMicroseconds, Time.monotonicMicroseconds() - start)
                 }
 
                 .mutex.lock()
@@ -130,10 +130,10 @@ impl VideoCaptureEncoder
                 .mutex.unlock()
                 .room.signal()
             }
-        }
+        } as e
         {
             .mutex.lock()
-            .error.capture(Swag.err)
+            .error.capture(e)
             .busy = false
             .mutex.unlock()
             .room.signal()

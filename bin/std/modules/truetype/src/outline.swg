@@ -41,16 +41,16 @@ public struct Outline
     {
         contourCount: s16             // Number of closed contours.
         pointCount:   s16             // Total number of outline points.
-        points:       [*] Vector?     // Borrowed point array, or null when empty.
-        tags:         [*] u8?         // Borrowed point-tag array, or null when empty.
-        contours:     [*] s16?        // Borrowed inclusive contour-end indices.
+        points:       maybe [*] Vector     // Borrowed point array, or null when empty.
+        tags:         maybe [*] u8         // Borrowed point-tag array, or null when empty.
+        contours:     maybe [*] s16        // Borrowed inclusive contour-end indices.
         flags:        s32             // Reserved outline flags; currently zero.
     }
 }
 
 public impl Outline
 {
-    internal func borrowed(points: [*] Vector?, tags: [*] u8?, contours: [*] s16?, pointCount, contourCount: s16)->Outline
+    internal func borrowed(points: maybe [*] Vector, tags: maybe [*] u8, contours: maybe [*] s16, pointCount, contourCount: s16)->Outline
     {
         with var result: #returntype
         {
@@ -69,7 +69,7 @@ public impl Outline
         Swag.init(me, 1)
     }
 
-    internal mtd setView(points: [*] Vector?, tags: [*] u8?, contours: [*] s16?, pointCount, contourCount: s16)
+    internal mtd setView(points: maybe [*] Vector, tags: maybe [*] u8, contours: maybe [*] s16, pointCount, contourCount: s16)
     {
         .points       = points
         .tags         = tags
@@ -184,7 +184,7 @@ func isOnCurve(tag: u8)->bool => (tag & CURVE_TAG_ON) != 0
 
 func isCubicControl(tag: u8)->bool => (tag & (CURVE_TAG_ON | CURVE_TAG_CUBIC)) == CURVE_TAG_CUBIC
 
-func buildOutlineCommandsInto(outline: const *Outline, commands: *Array!{OutlineCommand})
+func buildOutlineCommandsInto(outline: *const Outline, commands: *Array!{OutlineCommand})
 {
     commands.clear()
     if outline.contourCount <= 0 or outline.pointCount <= 0
@@ -193,9 +193,9 @@ func buildOutlineCommandsInto(outline: const *Outline, commands: *Array!{Outline
     }
 
     var contourStart = 0_u32
-    let points       = cast(const [*] Vector, unwrap outline.points)
-    let tags         = cast(const [*] u8, unwrap outline.tags)
-    let contours     = cast(const [*] s16, unwrap outline.contours)
+    let points       = cast([*] const Vector, unwrap outline.points)
+    let tags         = cast([*] const u8, unwrap outline.tags)
+    let contours     = cast([*] const s16, unwrap outline.contours)
     for index in cast(u32, outline.contourCount)
     {
         let contourEnd = cast(u32, contours[index])
@@ -273,14 +273,14 @@ func buildOutlineCommandsInto(outline: const *Outline, commands: *Array!{Outline
     }
 }
 
-func buildOutlineCommands(outline: const *Outline)->Array!{OutlineCommand}
+func buildOutlineCommands(outline: *const Outline)->Array!{OutlineCommand}
 {
     var commands: Array!{OutlineCommand}
-    buildOutlineCommandsInto(outline, &commands)
+    buildOutlineCommandsInto(outline, ref commands)
     return commands
 }
 
-func contourSignedArea(points: const [..] Vector)->f64
+func contourSignedArea(points: [..] const Vector)->f64
 {
     if points.count < 3
     {
@@ -301,7 +301,7 @@ func contourSignedArea(points: const [..] Vector)->f64
 // Sum the signed area of every contour. For a well-formed glyph the outer
 // contour dominates, so the sign gives the glyph orientation; the magnitude is
 // the net filled area (outer minus holes).
-func totalOutlineSignedArea(outline: const *Outline)->f64
+func totalOutlineSignedArea(outline: *const Outline)->f64
 {
     if outline.pointCount <= 0 or outline.contourCount <= 0
     {
@@ -310,8 +310,8 @@ func totalOutlineSignedArea(outline: const *Outline)->f64
 
     var total    = 0.0_f64
     var start    = 0_u32
-    let points   = cast(const [*] Vector, unwrap outline.points)
-    let contours = cast(const [*] s16, unwrap outline.contours)
+    let points   = cast([*] const Vector, unwrap outline.points)
+    let contours = cast([*] const s16, unwrap outline.contours)
     for index in cast(u32, outline.contourCount)
     {
         let endIdx = cast(u32, contours[index])

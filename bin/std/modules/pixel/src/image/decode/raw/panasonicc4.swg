@@ -106,19 +106,19 @@ private func decodePanasonicC4Block(target: [*] u16, high, low: u64)
 }
 
 #[Swag.Inline]
-internal func readPanasonicC4Block(source: const [*] u8, position: u64, output: [*] u16)
+internal func readPanasonicC4Block(source: [*] const u8, position: u64, output: [*] u16)
 {
     const PageMask = PanasonicC4Page - 1
     let page = source + (position & ~PageMask)
 
     // Every page begins at byte 0x2008 of the logical block order.
     let byte = (position + 0x1FF8_u64) & PageMask
-    let low  = Math.littleEndianToNative(cast(const [*] u64, page + byte)[0])
-    let high = Math.littleEndianToNative(cast(const [*] u64, page + ((byte + 8) & PageMask))[0])
+    let low  = Math.littleEndianToNative(cast([*] const u64, page + byte)[0])
+    let high = Math.littleEndianToNative(cast([*] const u64, page + ((byte + 8) & PageMask))[0])
     decodePanasonicC4Block(output, high, low)
 }
 
-internal func decodePanasonicC4(output: [..] u16, source: const [..] u8, width, height: u32, decodedRows: const [..] bool = []) fail
+internal func decodePanasonicC4(output: [..] u16, source: [..] const u8, width, height: u32, decodedRows: [..] const bool = []) fail
 {
     let columns  = width / 14
     let rowBytes = cast(u64, columns) * 16

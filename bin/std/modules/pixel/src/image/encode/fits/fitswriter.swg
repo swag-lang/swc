@@ -90,7 +90,7 @@ func writeLayout(format: PixelFormat)->WriteLayout fail
     }
 }
 
-func writeImageCards(writer: *CardWriter, image: const *Image, layout: WriteLayout, tiled = false)
+func writeImageCards(writer: *CardWriter, image: *const Image, layout: WriteLayout, tiled = false)
 {
     writer.integer(tiled ? "ZBITPIX" : "BITPIX", layout.bitpix)
     writer.integer(tiled ? "ZNAXIS" : "NAXIS", layout.planes == 3 ? 3 : 2)
@@ -109,17 +109,17 @@ func writeImageCards(writer: *CardWriter, image: const *Image, layout: WriteLayo
     }
 }
 
-func writePrimary(header: [*] u8, image: const *Image, layout: WriteLayout)
+func writePrimary(header: [*] u8, image: *const Image, layout: WriteLayout)
 {
     Memory.set(header, ' ', WriteBlockBytes)
     var writer = CardWriter{header}
     writer.logical("SIMPLE", true)
-    writeImageCards(&writer, image, layout)
+    writeImageCards(ref writer, image, layout)
     discard writer.card("END")
 }
 
 #[Swag.Inline]
-func(Sample) wireSample(value: Sample)->Sample
+func wireSample!{Sample}(value: Sample)->Sample
 {
     #static if Sample == u16
     {
@@ -131,7 +131,7 @@ func(Sample) wireSample(value: Sample)->Sample
     }
 }
 
-func(Sample) writePlane(output: [*] Sample, input: const [*] Sample, count, step: u64)
+func writePlane!{Sample}(output: [*] Sample, input: [*] const Sample, count, step: u64)
 {
     for sample in count
     {
@@ -139,7 +139,7 @@ func(Sample) writePlane(output: [*] Sample, input: const [*] Sample, count, step
     }
 }
 
-func(Bytes: u64) makePlaneMasks()->[3][3] Math.Simd.U8x16
+func makePlaneMasks!{Bytes: u64}()->[3][3] Math.Simd.U8x16
 {
     var result: #returntype
     for channel in 3_u64
@@ -177,7 +177,7 @@ func gatherPlane(first, middle, last: Math.Simd.U8x16, masks: [3] Math.Simd.U8x1
     return shuffle(first, masks[0]) | shuffle(middle, masks[1]) | shuffle(last, masks[2])
 }
 
-func writeGrayWords(output: [*] u8, input: const [*] u16, count: u64)
+func writeGrayWords(output: [*] u8, input: [*] const u16, count: u64)
 {
     using Math.Simd
     const Reverse = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
@@ -193,7 +193,7 @@ func writeGrayWords(output: [*] u8, input: const [*] u16, count: u64)
     writePlane(cast([*] u16, output) + index, input + index, count - index, 1)
 }
 
-func(Sample) writePlanar(output: [*] u8, input: const [*] u8, count: u64, reversed: bool)
+func writePlanar!{Sample}(output: [*] u8, input: [*] const u8, count: u64, reversed: bool)
 {
     using Math.Simd
 
@@ -230,13 +230,13 @@ func(Sample) writePlanar(output: [*] u8, input: const [*] u8, count: u64, revers
     }
 
     let tail   = count - pixel
-    let source = cast(const [*] Sample, input) + pixel * 3
+    let source = cast([*] const Sample, input) + pixel * 3
     writePlane(cast([*] Sample, first) + pixel, source, tail, 3)
     writePlane(cast([*] Sample, middle) + pixel, source + 1, tail, 3)
     writePlane(cast([*] Sample, third) + pixel, source + 2, tail, 3)
 }
 
-func writeRaster(output: [*] u8, image: const *Image, layout: WriteLayout)
+func writeRaster(output: [*] u8, image: *const Image, layout: WriteLayout)
 {
     let input = image.pixels.storage()
     let count = cast(u64, image.width) * cast(u64, image.height)
@@ -248,7 +248,7 @@ func writeRaster(output: [*] u8, image: const *Image, layout: WriteLayout)
             Memory.copy(output, input, count)
 
         case 16:
-            writeGrayWords(output, cast(const [*] u16, input), count)
+            writeGrayWords(output, cast([*] const u16, input), count)
 
         case -32:
             if BIG_ENDIAN
@@ -278,7 +278,7 @@ func writePadding(bytes: u64)->u64
     return remaining ? WriteBlockBytes - remaining : 0_u64
 }
 
-func writeUncompressed(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout) fail
+func writeUncompressed(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout) fail
 {
     let padding = writePadding(image.byteCount)
     if image.byteCount > U64.Max - WriteBlockBytes - padding
@@ -329,7 +329,7 @@ func writeEmptyPrimary(header: [*] u8)
     discard writer.card("END")
 }
 
-func writeTileHeader(header: [*] u8, image: const *Image, layout: WriteLayout, options: EncodeOptions, tileRows, tileCount, heapBytes: u64, wide: bool)
+func writeTileHeader(header: [*] u8, image: *const Image, layout: WriteLayout, options: EncodeOptions, tileRows, tileCount, heapBytes: u64, wide: bool)
 {
     Memory.set(header, ' ', WriteBlockBytes)
     var writer = CardWriter{header}
@@ -358,7 +358,7 @@ func writeTileHeader(header: [*] u8, image: const *Image, layout: WriteLayout, o
         writer.integer("ZTILE3", 1)
     }
 
-    writeImageCards(&writer, image, layout, tiled: true)
+    writeImageCards(ref writer, image, layout, tiled: true)
     if options.compression == .Rice
     {
         writer.text("ZNAME1", "BLOCKSIZE")
@@ -381,7 +381,7 @@ func writeTileHeader(header: [*] u8, image: const *Image, layout: WriteLayout, o
     discard writer.card("END")
 }
 
-func shuffleTile(output: [*] u8, input: const [*] u8, samples, bytes: u64)
+func shuffleTile(output: [*] u8, input: [*] const u8, samples, bytes: u64)
 {
     for byte in bytes
     {
@@ -394,14 +394,14 @@ func shuffleTile(output: [*] u8, input: const [*] u8, samples, bytes: u64)
 }
 
 // GZIP_2 records the big-endian byte planes, with the FITS unsigned offset in the high byte.
-func shuffleGrayWords(output: [*] u8, input: const [*] u16, count: u64)
+func shuffleGrayWords(output: [*] u8, input: [*] const u16, count: u64)
 {
     using Math.Simd
     const EvenLower: U8x16 = [0, 2, 4, 6, 8, 10, 12, 14, 128, 128, 128, 128, 128, 128, 128, 128]
     const EvenUpper: U8x16 = [128, 128, 128, 128, 128, 128, 128, 128, 0, 2, 4, 6, 8, 10, 12, 14]
     const OddLower:  U8x16 = [1, 3, 5, 7, 9, 11, 13, 15, 128, 128, 128, 128, 128, 128, 128, 128]
     const OddUpper:  U8x16 = [128, 128, 128, 128, 128, 128, 128, 128, 1, 3, 5, 7, 9, 11, 13, 15]
-    let source = cast(const [*] u8, input)
+    let source = cast([*] const u8, input)
     let low    = output + count
     let bias   = splat(128_u8)
     var index: u64
@@ -426,7 +426,7 @@ func shuffleGrayWords(output: [*] u8, input: const [*] u16, count: u64)
 }
 
 #[Swag.Inline]
-func(WireByte: u8) gatherFloatByte(first, second, third, fourth: Math.Simd.U8x16)->Math.Simd.U8x16
+func gatherFloatByte!{WireByte: u8}(first, second, third, fourth: Math.Simd.U8x16)->Math.Simd.U8x16
 {
     using Math.Simd
     const Offset   = BIG_ENDIAN ? WireByte : 3 - WireByte
@@ -442,13 +442,13 @@ func(WireByte: u8) gatherFloatByte(first, second, third, fourth: Math.Simd.U8x16
     return shuffle(first, First) | shuffle(second, Second) | shuffle(third, Third) | shuffle(fourth, Fourth)
 }
 
-func shuffleGrayFloats(output: [*] u8, input: const [*] u32, count: u64)
+func shuffleGrayFloats(output: [*] u8, input: [*] const u32, count: u64)
 {
     using Math.Simd
     let byte1  = output + count
     let byte2  = byte1 + count
     let byte3  = byte2 + count
-    let source = cast(const [*] u8, input)
+    let source = cast([*] const u8, input)
     var index: u64
     while count - index >= 16
     {
@@ -497,7 +497,7 @@ func writeDescriptor(output: [*] u8, count, offset: u64, wide: bool) fail
 
 struct TileRaster
 {
-    data:         const [..] u8
+    data:         [..] const u8
     height, rowsPerTile, rowBytes, tilesPerPlane, planeBytes, sampleBytes: u64
     shuffled:     bool
     nativeBitpix: s32
@@ -505,7 +505,7 @@ struct TileRaster
 
 impl TileRaster
 {
-    mtd const tile(index: u64)->const [..] u8
+    mtd const tile(index: u64)->[..] const u8
     {
         let plane  = index / .tilesPerPlane
         let y      = (index % .tilesPerPlane) * .rowsPerTile
@@ -522,13 +522,13 @@ impl TileRaster
 
 struct PackedTile
 {
-    data: const [*] u8
+    data: [*] const u8
     rows: u64
 }
 
 struct PackedTileRaster
 {
-    data:   const [..] u8
+    data:   [..] const u8
     layout: WriteLayout
     width, height, rowsPerTile, tilesPerPlane, sampleBytes: u64
 }
@@ -559,10 +559,10 @@ struct ParallelHCompressWriter
 
 impl ParallelHCompressWriter
 {
-    mtd encode(raster: const *PackedTileRaster, index: u64)->Array!{u8} fail
+    mtd encode(raster: *const PackedTileRaster, index: u64)->Array!{u8} fail
     {
         let tile = raster.tile(index)
-        discard try encodeHCompress(&.codec, tile.data, raster.width, tile.rows, raster.layout.planes, raster.sampleBytes)
+        discard try encodeHCompress(ref .codec, tile.data, raster.width, tile.rows, raster.layout.planes, raster.sampleBytes)
         return #move .codec.packet
     }
 }
@@ -575,7 +575,7 @@ struct GzipTileWriter
 
 impl GzipTileWriter
 {
-    mtd encode(raster: const *TileRaster, index: u64)->Array!{u8} fail
+    mtd encode(raster: *const TileRaster, index: u64)->Array!{u8} fail
     {
         var source = raster.tile(index)
         if raster.shuffled or raster.nativeBitpix
@@ -586,7 +586,7 @@ impl GzipTileWriter
             switch raster.nativeBitpix
             {
             case 16:
-                let words = cast(const [*] u16, source.buffer)
+                let words = cast([*] const u16, source.buffer)
                 if raster.shuffled
                 {
                     shuffleGrayWords(output, words, source.count / 2)
@@ -597,7 +597,7 @@ impl GzipTileWriter
                 }
 
             case -32:
-                shuffleGrayFloats(output, cast(const [*] u32, source.buffer), source.count / 4)
+                shuffleGrayFloats(output, cast([*] const u32, source.buffer), source.count / 4)
 
             default:
                 shuffleTile(output, source.buffer, source.count / raster.sampleBytes, raster.sampleBytes)
@@ -610,13 +610,13 @@ impl GzipTileWriter
     }
 }
 
-func appendTile(buffer: *ConcatBuffer, entry: [*] u8, heapStart: u64, packet: const [..] u8, wide: bool, elementBytes = 1_u64) fail
+func appendTile(buffer: *ConcatBuffer, entry: [*] u8, heapStart: u64, packet: [..] const u8, wide: bool, elementBytes = 1_u64) fail
 {
     try writeDescriptor(entry, packet.count / elementBytes, buffer.count() - heapStart, wide)
     buffer.addBytes(packet)
 }
 
-func(Writer, Raster) encodeFitsLane(output: [*] Array!{u8}, raster: const *Raster, start, count, lane, lanes: u64) fail
+func encodeFitsLane!{Writer, Raster}(output: [*] Array!{u8}, raster: *const Raster, start, count, lane, lanes: u64) fail
 {
     var writer: Writer
     for var index = lane; index < count; index += lanes
@@ -625,7 +625,7 @@ func(Writer, Raster) encodeFitsLane(output: [*] Array!{u8}, raster: const *Raste
     }
 }
 
-func(Writer, Raster) tryWriteParallelFits(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64, raster: const *Raster, tiles, descriptorBytes: u64, wide: bool)->bool fail
+func tryWriteParallelFits!{Writer, Raster}(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64, raster: *const Raster, tiles, descriptorBytes: u64, wide: bool)->bool fail
 {
     const MaxWorkers       = 4_u32
     const MaxBatchTiles    = 128_u64
@@ -688,7 +688,7 @@ func(Writer, Raster) tryWriteParallelFits(buffer: *ConcatBuffer, entries: [*] u8
     return true
 }
 
-func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout, options: EncodeOptions) fail
+func writeTiled(buffer: *ConcatBuffer, image: *const Image, layout: WriteLayout, options: EncodeOptions) fail
 {
     if options.compression == .Rice and layout.bitpix < 0
     {
@@ -745,7 +745,7 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     let grayShuffledFloats = gray and layout.bitpix == -32 and options.compression == .GzipShuffle
     let nativeBitpix       = grayWords or grayShuffledFloats ? layout.bitpix : 0
     var prepared: Array!{u8}
-    var raster             = cast(const [..] u8, image.pixels.toSlice())
+    var raster             = cast([..] const u8, image.pixels.toSlice())
     let packed             = plio or hcompress
     if not packed and (not gray or (layout.bitpix != 8 and not nativeBitpix))
     {
@@ -761,7 +761,7 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     if packed
     {
         let nativeRaster = PackedTileRaster{raster, layout, cast(u64, image.width), height, rows, tilesPerPlane, bytes}
-        if not hcompress or not try tryWriteParallelFits!{ParallelHCompressWriter, PackedTileRaster}(buffer, entries, heapStart, &nativeRaster, tiles, descriptorBytes, wide)
+        if not hcompress or not try tryWriteParallelFits!{ParallelHCompressWriter, PackedTileRaster}(buffer, entries, heapStart, ref nativeRaster, tiles, descriptorBytes, wide)
         {
             var packet:  Array!{u16}
             var encoder: HCompressTileWriter
@@ -771,13 +771,13 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
                 let descriptor = entries + index * descriptorBytes
                 if hcompress
                 {
-                    let payload = try encodeHCompress(&encoder, tile.data, nativeRaster.width, tile.rows, layout.planes, bytes)
+                    let payload = try encodeHCompress(ref encoder, tile.data, nativeRaster.width, tile.rows, layout.planes, bytes)
                     try appendTile(buffer, descriptor, heapStart, payload, wide)
                 }
                 else
                 {
-                    try encodePlio(&packet, tile.data, tile.rows * nativeRaster.width, layout.planes, bytes)
-                    let payload = Swag.makeSlice(cast(const [*] u8, packet.storage()), packet.count * 2)
+                    try encodePlio(ref packet, tile.data, tile.rows * nativeRaster.width, layout.planes, bytes)
+                    let payload = Swag.makeSlice(cast([*] const u8, packet.storage()), packet.count * 2)
                     try appendTile(buffer, descriptor, heapStart, payload, wide, 2)
                 }
             }
@@ -788,16 +788,16 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
         var packet: Array!{u8}
         for index in tiles
         {
-            encodeRice(&packet, rasterPlan.tile(index), layout.bitpix, grayWords)
+            encodeRice(ref packet, rasterPlan.tile(index), layout.bitpix, grayWords)
             try appendTile(buffer, entries + index * descriptorBytes, heapStart, packet.toSlice(), wide)
         }
     }
-    else if not try tryWriteParallelFits!{GzipTileWriter, TileRaster}(buffer, entries, heapStart, &rasterPlan, tiles, descriptorBytes, wide)
+    else if not try tryWriteParallelFits!{GzipTileWriter, TileRaster}(buffer, entries, heapStart, ref rasterPlan, tiles, descriptorBytes, wide)
     {
         var writer: GzipTileWriter
         for index in tiles
         {
-            let packet = try writer.encode(&rasterPlan, index)
+            let packet = try writer.encode(ref rasterPlan, index)
             try appendTile(buffer, entries + index * descriptorBytes, heapStart, packet.toSlice(), wide)
         }
     }
@@ -816,7 +816,7 @@ func writeTiled(buffer: *ConcatBuffer, image: const *Image, layout: WriteLayout,
     }
 }
 
-internal struct(CompressedName: bool) Encoder {}
+internal struct Encoder!{CompressedName: bool} {}
 
 internal impl IImageEncoder for Encoder
 {
@@ -832,7 +832,7 @@ internal impl IImageEncoder for Encoder
         }
     }
 
-    mtd impl encode(buffer: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var settings: EncodeOptions
         if options
@@ -842,7 +842,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"FITS encoder options must be Fits.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, options.buffer)[]
+            settings = deref cast(*const EncodeOptions, options.buffer)
         }
 
         if cast(u32, settings.compression) > cast(u32, Compression.HCompress)
@@ -870,11 +870,11 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"an .fz file needs a FITS tile compression method"}
             }
 
-            try writeUncompressed(buffer, &image, layout)
+            try writeUncompressed(buffer, ref image, layout)
         }
         else
         {
-            try writeTiled(buffer, &image, layout, settings)
+            try writeTiled(buffer, ref image, layout, settings)
         }
     }
 }

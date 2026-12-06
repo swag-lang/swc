@@ -2,7 +2,7 @@ using Core, Pixel
 
 internal impl Properties
 {
-    mtd constructColor(value: Swag.TypeValue, data: [*] u8?, parentItem: *PropertiesItem)->*PropertiesItem
+    mtd constructColor(value: Swag.TypeValue, data: maybe [*] u8, parentItem: *PropertiesItem)->*PropertiesItem
     {
         // Custom struct editors keep the container row separator-less, like the inline-struct
         // path in addValue does (the registry path bypasses that, so replicate it here).
@@ -85,7 +85,7 @@ internal impl Properties
                 bc.painter.fillRoundRect(pos, radius, radius, Brush.createHatch(.CheckBoardLarge, Argb.DarkGray))
             }
 
-            bc.painter.fillRoundRect(pos, radius, radius, color[])
+            bc.painter.fillRoundRect(pos, radius, radius, deref color)
         }
 
         btn.sigPopupRequested += func|prop = me, color, item, opaque, keepAlpha|(btn)
@@ -106,7 +106,7 @@ internal impl Properties
             }
 
             let picker = ColorPickerCtrl.createWithPalette(frame, {8, 54}, pal, flags)
-            picker.setColor(color[])
+            picker.setColor(deref color)
             picker.sigColorChanged += func|prop, color, item, opaque, keepAlpha|(pk)
             {
                 var result = pk.color().argb
@@ -153,9 +153,9 @@ internal struct ColorEditor {}
 
 internal impl IPropertyEditor for ColorEditor
 {
-    mtd impl canEdit(type: typeinfo?)->bool => type == Color
+    mtd impl canEdit(type: maybe typeinfo)->bool => type == Color
 
-    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: [*] u8?, parent: *PropertiesItem?)->*PropertiesItem => list.constructColor(value, data, unwrap parent)
+    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem => list.constructColor(value, data, unwrap parent)
 }
 
 #init

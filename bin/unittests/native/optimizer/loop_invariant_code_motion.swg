@@ -134,5 +134,5 @@ func reduceFields(n: s32, p: *FieldParams)->s64
     {
         expectReduce += cast(s64, i) * 4 + 100 - 10
     }
-    Swag.require(reduceFields(20, &fp) == expectReduce)
+    Swag.require(reduceFields(20, ref fp) == expectReduce)
 }

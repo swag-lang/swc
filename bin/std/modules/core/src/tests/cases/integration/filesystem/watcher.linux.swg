@@ -55,7 +55,7 @@
     Swag.require((expect watcher.next(1000)).status == .Overflow)
     let file = Path.combine(child, "observed")
     discard expect File.writeAllBytes(file, ['x'_u8])
-    Swag.require(expect waitForWatchChange(&watcher, .Added, file.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, file.toString()))
 }
 
 #[Swag.TestTag("integration.watcher")]
@@ -84,7 +84,7 @@
     expect File.move(outside, original)
 
     // An unmatched move is eventually Removed; it must not wait for another filesystem event.
-    Swag.require(expect waitForWatchChange(&watcher, .Removed, original.toString()))
+    Swag.require(expect waitForWatchChange(ref watcher, .Removed, original.toString()))
     Swag.require((expect watcher.next(0)).status == .TimedOut)
 }
 
@@ -107,7 +107,7 @@
     discard expect File.writeAllBytes(file, ['x'_u8])
     Swag.require((expect watcher.next(20)).status == .TimedOut)
     var error: Swag.Error
-    discard catch Directory.watch(link) as error
+    discard catch Directory.watch(link) into error
     Swag.require(error.value() != null)
 }
 

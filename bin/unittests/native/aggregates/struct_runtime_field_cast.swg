@@ -17,7 +17,7 @@ impl RuntimeText
 struct RuntimeChoice
 {
     text: RuntimeText
-    id:   string? = null
+    id:   maybe string = null
 }
 
 struct RuntimeNode
@@ -47,8 +47,8 @@ func runtimeResolved(parent: *RuntimeNode)->{parent: *RuntimeNode, name: Runtime
 #test
 {
     var node = RuntimeNode{marker: 42}
-    let {parent, name} = runtimeResolved(&node)
-    Swag.require(parent == &node)
+    let {parent, name} = runtimeResolved(ref node)
+    Swag.require(parent == ref node)
     Swag.require(parent.marker == 42)
     Swag.require(name.length == 5)
     Swag.require(name.first == 'v')

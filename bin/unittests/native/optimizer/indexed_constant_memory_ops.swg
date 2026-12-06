@@ -43,10 +43,10 @@ func xorAt(values: [*] u32, index: u64, mask: u32)
     {
         values[i] = cast(u32, i)
     }
-    xorWords(&values[1], 0x35)
-    incrementWords(&values[1])
-    decrementWords(&values[1])
-    xorAt(&values[0], 17, 0x72)
+    xorWords(ref values[1], 0x35)
+    incrementWords(ref values[1])
+    decrementWords(ref values[1])
+    xorAt(ref values[0], 17, 0x72)
     Swag.require(values[0] == 0)
     for i in 1 until 17
     {

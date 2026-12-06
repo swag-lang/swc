@@ -38,13 +38,13 @@ func semaTest004()
     }
 }
 
-func semaMaybePtr(p: *s32)->*s32? => p
+func semaMaybePtr(p: *s32)->maybe *s32 => p
 
 func semaTest005()
 {
     var result = 0
     var base   = 42
-    if var x: *s32? = semaMaybePtr(&base) where x != null
+    if var x: maybe *s32 = semaMaybePtr(ref base) where x != null
     {
         result = 1
     }
@@ -58,7 +58,7 @@ func semaTest005()
 func semaTest006()
 {
     var result     = 0
-    var x: string? = null
+    var x: maybe string = null
     if x == null
     {
         result = 1
@@ -73,7 +73,7 @@ func semaTest006()
 func semaTest007()
 {
     var result       = 0
-    var x: [..] s32? = null
+    var x: maybe [..] s32 = null
     if x == null
     {
         result = 1

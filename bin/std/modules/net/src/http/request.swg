@@ -14,10 +14,10 @@ struct Header
 }
 
 // Receives one response-body chunk and returns whether the transfer should continue.
-alias BodyHandler = func(context: *void?, bytes: const [..] u8)->bool
+alias BodyHandler = func(context: maybe *void, bytes: [..] const u8)->bool
 
 // Fills part or all of a request-body chunk and returns its byte count; zero signals end of input.
-alias BodyReader = func(context: *void?, buffer: [..] u8)->u64
+alias BodyReader = func(context: maybe *void, buffer: [..] u8)->u64
 
 // Limits, headers, and optional body streaming callbacks for a synchronous HTTP request.
 struct RequestOptions
@@ -29,11 +29,11 @@ struct RequestOptions
         timeoutMs:         u32    = 15_000              // Timeout in milliseconds: per phase on Windows, whole transfer on Linux.
         maxBodyBytes:      u64    = 4 * 1024 * 1024     // Maximum response body size in bytes.
         maxRedirects:      u8                           // Maximum GET redirects to follow; zero returns the redirect response.
-        bodyHandler:       BodyHandler?                 // Receives chunks instead of storing the body when supplied.
-        bodyContext:       *void?                       // Borrowed state passed to `bodyHandler` for this call.
+        bodyHandler:       maybe BodyHandler                 // Receives chunks instead of storing the body when supplied.
+        bodyContext:       maybe *void                       // Borrowed state passed to `bodyHandler` for this call.
         requestBodyLength: u64                          // Exact number of bytes the request body reader will produce.
-        bodyReader:        BodyReader?                  // Supplies request chunks when sending a streamed body.
-        requestContext:    *void?                       // Borrowed state passed to `bodyReader` for this call.
+        bodyReader:        maybe BodyReader                  // Supplies request chunks when sending a streamed body.
+        requestContext:    maybe *void                       // Borrowed state passed to `bodyReader` for this call.
     }
 }
 

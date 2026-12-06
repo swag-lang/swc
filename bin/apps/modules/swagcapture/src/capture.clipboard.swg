@@ -42,7 +42,7 @@ impl Capture
             payload.add(itf)
         }
 
-        Clipboard.addTypedValue(&payload, #typeof(payload))
+        Clipboard.addTypedValue(ref payload, #typeof(payload))
     }
 
     mtd cut()
@@ -77,7 +77,7 @@ impl Capture
     {
         var result:  Array!{IForm}
         var payload: CaptureClipboardForms
-        if Clipboard.getTypedValue(&payload, #typeof(payload))
+        if Clipboard.getTypedValue(ref payload, #typeof(payload))
         {
             result = payload.toForms(me)
         }

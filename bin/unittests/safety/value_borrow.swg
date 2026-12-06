@@ -19,14 +19,14 @@ func readAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)->u64
 {
     var value  = BorrowedValue{11, 13}
     var other  = BorrowedValue{17, 19}
-    let result = readAlongsideWrite(value, &other)
+    let result = readAlongsideWrite(value, ref other)
     Swag.require(result == 11 and other.first == 29)
 }
 
 #test
 {
     var value  = BorrowedValue{31, 37}
-    let result = readAlongsideWrite(#copy value, &value)
+    let result = readAlongsideWrite(#copy value, ref value)
     Swag.require(result == 31 and value.first == 29)
 }
 
@@ -42,7 +42,7 @@ func readAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)->u64
     func conflict()->u64
     {
         var value = BorrowedValue{43, 47}
-        return mutateBorrow(value, &value)
+        return mutateBorrow(value, ref value)
     }
 
     const result = #run conflict()
@@ -59,8 +59,8 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
 {
     var value = BorrowedValue{59, 61}
     var other = BorrowedValue{67, 71}
-    Swag.require(inlineReadAlongsideWrite(value, &other) == 59)
-    Swag.require(inlineReadAlongsideWrite(#copy value, &value) == 59)
+    Swag.require(inlineReadAlongsideWrite(value, ref other) == 59)
+    Swag.require(inlineReadAlongsideWrite(#copy value, ref value) == 59)
     Swag.require(value.first == 53 and other.first == 53)
 }
 
@@ -76,7 +76,7 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
     func conflict()->u64
     {
         var value = BorrowedValue{79, 83}
-        return inlineConflict(value, &value)
+        return inlineConflict(value, ref value)
     }
 
     const result = #run conflict()
@@ -95,7 +95,7 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
     func conflict()->u64
     {
         var parent: Parent = Parent{item: BorrowedValue{first: 11}}
-        return mutate(&parent, parent.item)
+        return mutate(ref parent, parent.item)
     }
     const result = #run conflict()
 }
@@ -113,7 +113,7 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
     func conflict()->u64
     {
         var value: BorrowedValue = BorrowedValue{first: 13}
-        return read(value, write(&value))
+        return read(value, write(ref value))
     }
     const result = #run conflict()
 }
@@ -129,7 +129,7 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
     func conflict()->u64
     {
         var value: BorrowedValue = BorrowedValue{first: 17}
-        return mutate(value, &value)
+        return mutate(value, ref value)
     }
     const result = #run conflict()
 }
@@ -145,7 +145,7 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
     func conflict()->u64
     {
         var value: BorrowedValue = BorrowedValue{first: 19}
-        return mutate(value, &value)
+        return mutate(value, ref value)
     }
     const result = #run conflict()
 }
@@ -155,13 +155,13 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
     #[Swag.NoInline]
     func mutate(value: BorrowedValue, target: *BorrowedValue)->u64
     {
-        discard Swag.atomicExchange(&target.first, 0)     // swc-expected-error {{safety_err_runtime}}
+        discard Swag.atomicExchange(ref target.first, 0)     // swc-expected-error {{safety_err_runtime}}
         return value.first
     }
     func conflict()->u64
     {
         var value: BorrowedValue = BorrowedValue{first: 23}
-        return mutate(value, &value)
+        return mutate(value, ref value)
     }
     const result = #run conflict()
 }
@@ -171,13 +171,13 @@ func inlineReadAlongsideWrite(value: BorrowedValue, destination: *BorrowedValue)
     #[Swag.NoInline]
     func mutate(value: BorrowedValue, bits: u64)->u64
     {
-        cast(*u64, bits)[] = 0     // swc-expected-error {{safety_err_runtime}}
+        deref cast(*u64, bits) = 0     // swc-expected-error {{safety_err_runtime}}
         return value.first
     }
     func conflict()->u64
     {
         var value: BorrowedValue = BorrowedValue{first: 29}
-        return mutate(value, cast(u64, &value))
+        return mutate(value, cast(u64, ref value))
     }
     const result = #run conflict()
 }
@@ -198,7 +198,7 @@ func fillAlongside(value: BorrowedValue, destination: [*] u64, count: u64)->u64
 {
     var value  = BorrowedValue{67, 71}
     var other: [4] u64
-    let result = fillAlongside(value, &other[0], 4)
+    let result = fillAlongside(value, ref other[0], 4)
     Swag.require(result == 71 and other[3] == 4)
 }
 
@@ -217,7 +217,7 @@ func fillAlongside(value: BorrowedValue, destination: [*] u64, count: u64)->u64
     func conflict()->u64
     {
         var value = BorrowedValue{73, 79}
-        return fillIntoBorrow(value, cast([*] u64, &value), 2)
+        return fillIntoBorrow(value, cast([*] u64, ref value), 2)
     }
 
     const result = #run conflict()

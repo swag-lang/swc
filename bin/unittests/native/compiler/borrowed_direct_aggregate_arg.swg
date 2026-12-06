@@ -1,11 +1,11 @@
 #global private
 
-struct(T) BorrowedArgBox
+struct BorrowedArgBox!{T}
 {
     value: T
 }
 
-func(T) makeBorrowedArgBox(value: T)->BorrowedArgBox!{T}
+func makeBorrowedArgBox!{T}(value: T)->BorrowedArgBox!{T}
 {
     return {value: value}
 }

@@ -6,7 +6,7 @@ using Swag, Core.Errors
 
 private const TagBin2TypedMaxDepth = 128_u64
 
-private func tagBin2SchemaVersion(type: const *Swag.TypeInfoStruct)->u32
+private func tagBin2SchemaVersion(type: *const Swag.TypeInfoStruct)->u32
 {
     let value = Reflection.attributeValue(type, Serialization.Version, "v")
     if value == null
@@ -17,7 +17,7 @@ private func tagBin2SchemaVersion(type: const *Swag.TypeInfoStruct)->u32
     return assume cast(u32, value)
 }
 
-private func tagBin2FieldId(field: const *Swag.TypeValue)->u32 fail
+private func tagBin2FieldId(field: *const Swag.TypeValue)->u32 fail
 {
     let value = Reflection.attributeValue(field, Serialization.TagBinFieldId, "value")
     if value == null
@@ -34,7 +34,7 @@ private func tagBin2FieldId(field: const *Swag.TypeValue)->u32 fail
     return id
 }
 
-private func tagBin2UnknownFieldsField(type: const *Swag.TypeInfoStruct)->const *Swag.TypeValue?
+private func tagBin2UnknownFieldsField(type: *const Swag.TypeInfoStruct)->maybe *const Swag.TypeValue
 {
     for field in type.fields
     {
@@ -47,7 +47,7 @@ private func tagBin2UnknownFieldsField(type: const *Swag.TypeInfoStruct)->const 
     return null
 }
 
-private func tagBin2CheckEnum(type: typeinfo?, data: const [*] u8) fail
+private func tagBin2CheckEnum(type: maybe typeinfo, data: [*] const u8) fail
 {
     if Reflection.isEnum(type) and
        not Reflection.hasAttribute(type, Serialization.EnumFlags) and
@@ -58,7 +58,7 @@ private func tagBin2CheckEnum(type: typeinfo?, data: const [*] u8) fail
     }
 }
 
-internal func tagBin2IsBorrowedString(type: typeinfo?)->bool
+internal func tagBin2IsBorrowedString(type: maybe typeinfo)->bool
 {
     if not type
     {
@@ -71,7 +71,7 @@ internal func tagBin2IsBorrowedString(type: typeinfo?)->bool
 
 // Select the direct serializer only when every nested type has the same supported
 // reflected shape. Tuples and unsupported native/interface values keep the Value path.
-private func tagBin2DirectTypedCompatible(dataType: typeinfo?, depth: u64)->bool
+private func tagBin2DirectTypedCompatible(dataType: maybe typeinfo, depth: u64)->bool
 {
     if not dataType or depth > TagBin2TypedMaxDepth
     {
@@ -82,7 +82,7 @@ private func tagBin2DirectTypedCompatible(dataType: typeinfo?, depth: u64)->bool
     let type     = Reflection.enumUnderlyingType(resolved)
     if type.kind == .Native
     {
-        let native = assume cast(const *Swag.TypeInfoNative, type)
+        let native = assume cast(*const Swag.TypeInfoNative, type)
         switch native.nativeKind
         {
         case .Bool, .U8, .U16, .U32, .Rune, .U64,
@@ -95,7 +95,7 @@ private func tagBin2DirectTypedCompatible(dataType: typeinfo?, depth: u64)->bool
 
     if Reflection.isStaticArray(type)
     {
-        let arrayType = assume cast(const *Swag.TypeInfoArray, type)
+        let arrayType = assume cast(*const Swag.TypeInfoArray, type)
         return arrayType.pointedType == #typeof(u8) or
                tagBin2DirectTypedCompatible(arrayType.pointedType, depth + 1)
     }
@@ -133,7 +133,7 @@ private func tagBin2DirectTypedCompatible(dataType: typeinfo?, depth: u64)->bool
         return false
     }
 
-    let structType = assume cast(const *Swag.TypeInfoStruct, type)
+    let structType = assume cast(*const Swag.TypeInfoStruct, type)
     for field in structType.fields
     {
         if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) or
@@ -152,17 +152,17 @@ private func tagBin2DirectTypedCompatible(dataType: typeinfo?, depth: u64)->bool
     return true
 }
 
-private func encodeTypedDirect(data: const *void, type: const *Swag.TypeInfoStruct)->Array!{u8} fail
+private func encodeTypedDirect(data: *const void, type: *const Swag.TypeInfoStruct)->Array!{u8} fail
 {
     var buffer:  ConcatBuffer
     var encoder: Encoder!{Write.TagBin2}
-    try encoder.start(&buffer, cast(typeinfo, type))
-    try encoder.writeValue(cast(const [*] void, data), type)
+    try encoder.start(ref buffer, cast(typeinfo, type))
+    try encoder.writeValue(cast([*] const void, data), type)
     try encoder.end()
     return buffer.moveToArray()
 }
 
-private func decodeTypedDirect(bytes: const [..] u8, destination: *void, type: const *Swag.TypeInfoStruct) fail
+private func decodeTypedDirect(bytes: [..] const u8, destination: *void, type: *const Swag.TypeInfoStruct) fail
 {
     var decoder: Decoder!{Read.TagBin2}
     try decoder.start(bytes, cast(typeinfo, type))
@@ -172,12 +172,12 @@ private func decodeTypedDirect(bytes: const [..] u8, destination: *void, type: c
 }
 
 // Stores the converted value through a pointer, for callers that catch the failure in place.
-internal func encodeTypedValueInto(destination: *Value, data: const [*] u8, dataType: typeinfo?, depth: u64) fail
+internal func encodeTypedValueInto(destination: *Value, data: [*] const u8, dataType: maybe typeinfo, depth: u64) fail
 {
-    destination[] = try encodeTypedValue(data, dataType, depth)
+    deref destination = try encodeTypedValue(data, dataType, depth)
 }
 
-internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u64)->Value fail
+internal func encodeTypedValue(data: [*] const u8, dataType: maybe typeinfo, depth: u64)->Value fail
 {
     if not dataType or depth > TagBin2TypedMaxDepth
     {
@@ -189,23 +189,23 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
     try tagBin2CheckEnum(resolved, data)
     if type.kind == .Native
     {
-        let native = assume cast(const *Swag.TypeInfoNative, type)
+        let native = assume cast(*const Swag.TypeInfoNative, type)
         switch native.nativeKind
         {
         case .Bool:
-            return Value.fromBool(cast(const *bool, data)[])
+            return Value.fromBool(deref cast(*const bool, data))
 
         case .U8:
-            return Value.fromU64(cast(const *u8, data)[])
+            return Value.fromU64(deref cast(*const u8, data))
 
         case .U16:
-            return Value.fromU64(cast(const *u16, data)[])
+            return Value.fromU64(deref cast(*const u16, data))
 
         case .U32:
-            return Value.fromU64(cast(const *u32, data)[])
+            return Value.fromU64(deref cast(*const u32, data))
 
         case .Rune:
-            let runeValue = cast(rune, cast(const *u32, data)[])
+            let runeValue = cast(rune, deref cast(*const u32, data))
             if not Utf8.isValidRune(runeValue)
             {
                 fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
@@ -214,25 +214,25 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
             return Value.fromU64(cast(u32, runeValue))
 
         case .U64:
-            return Value.fromU64(cast(const *u64, data)[])
+            return Value.fromU64(deref cast(*const u64, data))
 
         case .S8:
-            return Value.fromS64(cast(const *s8, data)[])
+            return Value.fromS64(deref cast(*const s8, data))
 
         case .S16:
-            return Value.fromS64(cast(const *s16, data)[])
+            return Value.fromS64(deref cast(*const s16, data))
 
         case .S32:
-            return Value.fromS64(cast(const *s32, data)[])
+            return Value.fromS64(deref cast(*const s32, data))
 
         case .S64:
-            return Value.fromS64(cast(const *s64, data)[])
+            return Value.fromS64(deref cast(*const s64, data))
 
         case .F32:
-            return Value.fromF32(cast(const *f32, data)[])
+            return Value.fromF32(deref cast(*const f32, data))
 
         case .F64:
-            return Value.fromF64(cast(const *f64, data)[])
+            return Value.fromF64(deref cast(*const f64, data))
 
         case .String:
             if Reflection.isEnum(resolved)
@@ -242,7 +242,7 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
 
             if type.flags & .Nullable
             {
-                let text = cast(const *(string?), data)[]
+                let text = deref cast(*const maybe string, data)
                 if not text
                 {
                     return Value.nullValue()
@@ -251,7 +251,7 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
                 return try Value.fromText(text)
             }
 
-            return try Value.fromText(cast(const *string, data)[])
+            return try Value.fromText(deref cast(*const string, data))
 
         default:
             fail SerializationError{Errors.mkString(Format.toString("TagBin v2 does not support native type [[%]]", type.name))}
@@ -267,7 +267,7 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
 
     if Reflection.isStaticArray(type)
     {
-        let arrayType = assume cast(const *Swag.TypeInfoArray, type)
+        let arrayType = assume cast(*const Swag.TypeInfoArray, type)
         if arrayType.pointedType == #typeof(u8)
         {
             return Value.fromBytes(Swag.makeSlice(data, arrayType.count))
@@ -294,14 +294,14 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
     {
         if type == Core.String
         {
-            let text = cast(const *String, data).toString()
+            let text = cast(*const String, data).toString()
             return try Value.fromText(text)
         }
 
         let elementType = Reflection.dynamicArrayElementType(type)
         if elementType
         {
-            let array = cast(const *Array!{u8}, data)
+            let array = cast(*const Array!{u8}, data)
             if elementType == #typeof(u8)
             {
                 return Value.fromBytes(array.toSlice())
@@ -315,7 +315,7 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
             var result = Value.array()
             if array.count
             {
-                var itemData = assume cast(const [*] u8, array.buffer)
+                var itemData = assume cast([*] const u8, array.buffer)
                 for array.count
                 {
                     var item = try encodeTypedValue(itemData, elementType, depth + 1)
@@ -329,7 +329,7 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
 
         if Reflection.isTuple(type)
         {
-            let tupleType = assume cast(const *Swag.TypeInfoStruct, type)
+            let tupleType = assume cast(*const Swag.TypeInfoStruct, type)
             var result    = Value.array()
             for field in tupleType.fields
             {
@@ -346,7 +346,7 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
             return result
         }
 
-        let structType = assume cast(const *Swag.TypeInfoStruct, type)
+        let structType = assume cast(*const Swag.TypeInfoStruct, type)
         let typeId     = try validateTagBin2Schema(structType)
         var result     = try Value.record(typeId, tagBin2SchemaVersion(structType))
         for field in structType.fields
@@ -371,8 +371,8 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
         let sidecarField = tagBin2UnknownFieldsField(structType)
         if sidecarField
         {
-            let sidecar = cast(const *Array!{Serialization.UnknownField}, data + sidecarField.offset)
-            for &unknown in sidecar.toSlice()
+            let sidecar = cast(*const Array!{Serialization.UnknownField}, data + sidecarField.offset)
+            for ref unknown in sidecar.toSlice()
             {
                 if unknown.ownsStringView
                 {
@@ -394,7 +394,7 @@ internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u
     fail SerializationError{Errors.mkString(Format.toString("TagBin v2 does not support type [[%]]", type.name))}
 }
 
-internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: const *Value, depth: u64) fail
+internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, value: *const Value, depth: u64) fail
 {
     if not dataType or depth > TagBin2TypedMaxDepth
     {
@@ -405,11 +405,11 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
     let type     = Reflection.enumUnderlyingType(resolved)
     if type.kind == .Native
     {
-        let native = assume cast(const *Swag.TypeInfoNative, type)
+        let native = assume cast(*const Swag.TypeInfoNative, type)
         switch native.nativeKind
         {
         case .Bool:
-            cast(*bool, destination)[] = try value.asBool()
+            deref cast(*bool, destination) = try value.asBool()
 
         case .U8:
             let decoded = try value.asU64()
@@ -418,7 +418,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 unsigned value does not fit u8"}
             }
 
-            cast(*u8, destination)[] = cast(u8, decoded)
+            deref cast(*u8, destination) = cast(u8, decoded)
 
         case .U16:
             let decoded = try value.asU64()
@@ -427,7 +427,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 unsigned value does not fit u16"}
             }
 
-            cast(*u16, destination)[] = cast(u16, decoded)
+            deref cast(*u16, destination) = cast(u16, decoded)
 
         case .U32:
             let decoded = try value.asU64()
@@ -436,7 +436,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 unsigned value does not fit u32"}
             }
 
-            cast(*u32, destination)[] = cast(u32, decoded)
+            deref cast(*u32, destination) = cast(u32, decoded)
 
         case .Rune:
             let decoded = try value.asU64()
@@ -451,10 +451,10 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
             }
 
-            cast(*rune, destination)[] = runeValue
+            deref cast(*rune, destination) = runeValue
 
         case .U64:
-            cast(*u64, destination)[] = try value.asU64()
+            deref cast(*u64, destination) = try value.asU64()
 
         case .S8:
             let decoded = try value.asS64()
@@ -463,7 +463,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 signed value does not fit s8"}
             }
 
-            cast(*s8, destination)[] = cast(s8, decoded)
+            deref cast(*s8, destination) = cast(s8, decoded)
 
         case .S16:
             let decoded = try value.asS64()
@@ -472,7 +472,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 signed value does not fit s16"}
             }
 
-            cast(*s16, destination)[] = cast(s16, decoded)
+            deref cast(*s16, destination) = cast(s16, decoded)
 
         case .S32:
             let decoded = try value.asS64()
@@ -481,23 +481,23 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 signed value does not fit s32"}
             }
 
-            cast(*s32, destination)[] = cast(s32, decoded)
+            deref cast(*s32, destination) = cast(s32, decoded)
 
         case .S64:
-            cast(*s64, destination)[] = try value.asS64()
+            deref cast(*s64, destination) = try value.asS64()
 
         case .F32:
-            cast(*f32, destination)[] = try value.asF32()
+            deref cast(*f32, destination) = try value.asF32()
 
         case .F64:
-            cast(*f64, destination)[] = try value.asF64()
+            deref cast(*f64, destination) = try value.asF64()
 
         case .String:
             if type.flags & .Nullable
             {
                 if value.valueKind() == .Null
                 {
-                    cast(*(string?), destination)[] = null
+                    deref cast(*maybe string, destination) = null
                     return
                 }
 
@@ -523,7 +523,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
 
     if Reflection.isStaticArray(type)
     {
-        let arrayType = assume cast(const *Swag.TypeInfoArray, type)
+        let arrayType = assume cast(*const Swag.TypeInfoArray, type)
         if arrayType.pointedType == #typeof(u8)
         {
             if value.valueKind() != .Bytes
@@ -559,7 +559,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
         let items    = try value.arrayItems()
         for index in arrayType.count
         {
-            try decodeTypedValue(itemData, arrayType.pointedType, &items[index], depth + 1)
+            try decodeTypedValue(itemData, arrayType.pointedType, ref items[index], depth + 1)
             itemData += arrayType.pointedType.sizeof
         }
 
@@ -573,7 +573,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
             var decoded = try value.asText()
             let text    = cast(*String, destination)
             Swag.drop(text, 1)
-            text[] = #nodrop #move decoded
+            deref text = #nodrop #move decoded
             return
         }
 
@@ -609,7 +609,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
             for index in value.count()
             {
                 let slot = Reflection.appendDynamicArrayElement(destination, elementType, true)
-                try decodeTypedValue(cast([*] u8, slot), elementType, &items[index], depth + 1)
+                try decodeTypedValue(cast([*] u8, slot), elementType, ref items[index], depth + 1)
             }
 
             return
@@ -622,7 +622,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 fail SerializationError{"TagBin v2 tuple field has a non-array value"}
             }
 
-            let tupleType = assume cast(const *Swag.TypeInfoStruct, type)
+            let tupleType = assume cast(*const Swag.TypeInfoStruct, type)
             if value.count() != tupleType.fields.count
             {
                 fail SerializationError{"TagBin v2 tuple length does not match its schema"}
@@ -631,7 +631,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
             let items = try value.arrayItems()
             for field, index in tupleType.fields
             {
-                try decodeTypedValue(destination + field.offset, field.pointedType, &items[index], depth + 1)
+                try decodeTypedValue(destination + field.offset, field.pointedType, ref items[index], depth + 1)
             }
 
             return
@@ -642,7 +642,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
             fail SerializationError{"TagBin v2 struct field has a non-record value"}
         }
 
-        let structType     = assume cast(const *Swag.TypeInfoStruct, type)
+        let structType     = assume cast(*const Swag.TypeInfoStruct, type)
         let expectedTypeId = try validateTagBin2Schema(structType)
         if try value.getTypeId() != expectedTypeId
         {
@@ -691,7 +691,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
             let fieldId = try tagBin2FieldId(field)
             var lower   = 0_u64
             var upper   = wireFields.count
-            var fieldValue: const *Value?
+            var fieldValue: maybe *const Value
             while lower < upper
             {
                 let middle = lower + (upper - lower) / 2
@@ -707,7 +707,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
 
             if lower < wireFields.count and wireFields[lower].id == fieldId
             {
-                fieldValue = &wireFields[lower].value
+                fieldValue = ref wireFields[lower].value
             }
 
             if not fieldValue
@@ -720,7 +720,7 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
             {
                 if fieldType.flags & .Nullable and fieldValue.valueKind() == .Null
                 {
-                    cast(*(string?), destination + field.offset)[] = null
+                    deref cast(*maybe string, destination + field.offset) = null
                     if sidecar
                     {
                         var ownerIndex = 0_u64
@@ -753,11 +753,11 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
                 sidecar.add(UnknownField{id: fieldId, value: Value.nullValue(), ownsStringView: true, stringOwner: #move owner})
                 if fieldType.flags & .Nullable
                 {
-                    cast(*(string?), destination + field.offset)[] = sidecar.backPtr().stringOwner.toString()
+                    deref cast(*maybe string, destination + field.offset) = sidecar.backPtr().stringOwner.toString()
                 }
                 else
                 {
-                    cast(*string, destination + field.offset)[] = sidecar.backPtr().stringOwner.toString()
+                    deref cast(*string, destination + field.offset) = sidecar.backPtr().stringOwner.toString()
                 }
 
                 // The new owner is last. Remove only earlier owners for this field after the
@@ -822,25 +822,25 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
 //
 // The struct must declare a nonzero [[Core.Serialization.TagBinTypeId]] and each serialized
 // field must declare a unique nonzero [[Core.Serialization.TagBinFieldId]]. Borrowed strings,
-// including nullable `string?`, are copied into the encoded value. Unsupported field types,
+// including nullable `maybe string`, are copied into the encoded value. Unsupported field types,
 // invalid schemas, and values beyond TagBin v2 limits fail with
 // [[Core.Errors.SerializationError]].
 // Writes `data` through its flat plan. Returns false, with nothing written, when a tuple field
 // could not be converted, so the caller can report the general path's precise error.
-private func encodeTypedFast(plan: const *FastRecord, data: const *void, document: *Array!{u8})->bool fail
+private func encodeTypedFast(plan: *const FastRecord, data: *const void, document: *Array!{u8})->bool fail
 {
     var writer: FastWriter
-    document[] = try writer.encode(plan, cast(const [*]u8, data))
+    deref document = try writer.encode(plan, cast([*] const u8, data))
     return not writer.fallback
 }
 
-public func encodeTyped(data: const *void, type: const *Swag.TypeInfoStruct)->Array!{u8} fail
+public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Array!{u8} fail
 {
     let fastPlan = try fastPlanFor(type)
     if fastPlan
     {
         var document: Array!{u8}
-        if try encodeTypedFast(fastPlan, data, &document)
+        if try encodeTypedFast(fastPlan, data, ref document)
         {
             return document
         }
@@ -852,19 +852,19 @@ public func encodeTyped(data: const *void, type: const *Swag.TypeInfoStruct)->Ar
         return try encodeTypedDirect(data, type)
     }
 
-    let root = try encodeTypedValue(cast(const [*] u8, data), type, 0)
-    return try TagBin2.encode(&root)
+    let root = try encodeTypedValue(cast([*] const u8, data), type, 0)
+    return try TagBin2.encode(ref root)
 }
 
 // Decodes known fields into a caller-initialized reflected struct.
 //
 // Missing fields retain their current values. Unknown fields are retained in a field marked
 // [[Core.Serialization.TagBinUnknownFields]] when present. `String` fields own their decoded
-// text; borrowed `string` and nullable `string?` fields require that sidecar to keep their text
+// text; borrowed `string` and nullable `maybe string` fields require that sidecar to keep their text
 // storage alive. A nullable field can decode `null` without an owner. The input slice is borrowed
 // only for the call. Malformed documents, schema mismatches, and unsupported values fail with
 // [[Core.Errors.SerializationError]].
-public func decodeTyped(bytes: const [..] u8, destination: *void, type: const *Swag.TypeInfoStruct) fail
+public func decodeTyped(bytes: [..] const u8, destination: *void, type: *const Swag.TypeInfoStruct) fail
 {
     let fastPlan = try fastPlanFor(type)
     if fastPlan
@@ -882,5 +882,5 @@ public func decodeTyped(bytes: const [..] u8, destination: *void, type: const *S
     }
 
     let root = try TagBin2.decode(bytes)
-    try decodeTypedValue(cast([*] u8, destination), type, &root, 0)
+    try decodeTypedValue(cast([*] u8, destination), type, ref root, 0)
 }

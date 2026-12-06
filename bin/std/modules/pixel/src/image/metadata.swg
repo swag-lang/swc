@@ -66,10 +66,10 @@ impl ImageMetadata
     }
 
     // Reports whether the tag exactly matches `val`, including its length.
-    mtd const isTag(val: const [..] u8)->bool => Slice.equals(val, .tag.toSlice())
+    mtd const isTag(val: [..] const u8)->bool => Slice.equals(val, .tag.toSlice())
 
     // Borrows the metadata value as a read-only slice.
     //
     // The slice remains valid until this record is mutated or released.
-    mtd const toSlice()->const [..] u8 => .value.toSlice()
+    mtd const toSlice()->[..] const u8 => .value.toSlice()
 }

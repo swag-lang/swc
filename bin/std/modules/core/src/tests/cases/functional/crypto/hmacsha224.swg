@@ -35,7 +35,7 @@ func hmacSha224HexBytes(text: string)->Array!{u8}
         key[index] = 0x0B
     }
 
-    let data     = cast(const [..] u8, "Hi There")
+    let data     = cast([..] const u8, "Hi There")
     let expected = hmacSha224HexBytes("896fb1128abbdf196832107cd49df33f47b4b1169912ba4f53684b22")
     Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha224.compute(key, data), expected.toSlice()))
 
@@ -48,8 +48,8 @@ func hmacSha224HexBytes(text: string)->Array!{u8}
 
 #test
 {
-    let key      = cast(const [..] u8, "Jefe")
-    let data     = cast(const [..] u8, "what do ya want for nothing?")
+    let key      = cast([..] const u8, "Jefe")
+    let data     = cast([..] const u8, "what do ya want for nothing?")
     let expected = hmacSha224HexBytes("a30e01098bc6dbbf45690f3a7e9e6d0f8bbea2a39e6148008fd05e44")
     Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha224.compute(key, data), expected.toSlice()))
 }
@@ -58,7 +58,7 @@ func hmacSha224HexBytes(text: string)->Array!{u8}
 {
     var key: [131] u8
     Memory.set(key.buffer, 0xAA_u8, key.count)
-    let data     = cast(const [..] u8, "Test Using Larger Than Block-Size Key - Hash Key First")
+    let data     = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
     let expected = hmacSha224HexBytes("95e9a0db962095adaebe9b2d6f0dbce2d499f112f2d2b7273fa6870e")
     Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha224.compute(key, data), expected.toSlice()))
 }

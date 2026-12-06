@@ -17,12 +17,12 @@ namespace Scoped
         value: s32
     }
 
-    struct(T) Wrapper
+    struct Wrapper!{T}
     {
         value: T
     }
 
-    func(T) Make(value: T)->Wrapper!{T}
+    func Make!{T}(value: T)->Wrapper!{T}
     {
         return {value: value}
     }

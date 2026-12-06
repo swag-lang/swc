@@ -14,7 +14,7 @@ struct Picture
 impl Picture
 {
     // Stops before the current destination's closing brace; nested metadata never becomes pixels.
-    func parse(source: const [..] u8, start: u64, parentDepth: u64)->Picture fail
+    func parse(source: [..] const u8, start: u64, parentDepth: u64)->Picture fail
     {
         func digit(value: u8)->s32
         {

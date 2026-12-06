@@ -58,8 +58,8 @@ impl IWnd for PushButton
         let colors  = .themeColors()
         let rects   = .themeRects()
 
-        var subRectBk:     *ThemeImageRect?
-        var subRectBorder: *ThemeImageRect?
+        var subRectBk:     maybe *ThemeImageRect
+        var subRectBorder: maybe *ThemeImageRect
         var colorBk:       Color
         var colorBorder:   Color
         var colorText:     Color
@@ -74,29 +74,29 @@ impl IWnd for PushButton
                 colorBk       = colors.btnPushDefault_DisabledBk
                 colorBorder   = colors.btnPushDefault_DisabledBorder
                 colorText     = colors.btnPushDefault_DisabledText
-                subRectBk     = &rects.btnPush_Disabled
-                subRectBorder = &rects.btnPush_DisabledBorder
+                subRectBk     = ref rects.btnPush_Disabled
+                subRectBorder = ref rects.btnPush_DisabledBorder
 
             case .isPressed:
                 colorBk       = colors.btnPushDefault_PressedBk
                 colorBorder   = colors.btnPushDefault_PressedBorder
                 colorText     = colors.btnPushDefault_PressedText
-                subRectBk     = &rects.btnPush_Pressed
-                subRectBorder = &rects.btnPush_PressedBorder
+                subRectBk     = ref rects.btnPush_Pressed
+                subRectBorder = ref rects.btnPush_PressedBorder
 
             case .isHot:
                 colorBk       = colors.btnPushDefault_HotBk
                 colorBorder   = colors.btnPushDefault_HotBorder
                 colorText     = colors.btnPushDefault_HotText
-                subRectBk     = &rects.btnPush_Hot
-                subRectBorder = &rects.btnPush_HotBorder
+                subRectBk     = ref rects.btnPush_Hot
+                subRectBorder = ref rects.btnPush_HotBorder
 
             default:
                 colorBk       = colors.btnPushDefault_Bk
                 colorBorder   = colors.btnPushDefault_Border
                 colorText     = colors.btnPushDefault_Text
-                subRectBk     = &rects.btnPush_Normal
-                subRectBorder = &rects.btnPush_NormalBorder
+                subRectBk     = ref rects.btnPush_Normal
+                subRectBorder = ref rects.btnPush_NormalBorder
             }
         }
         else if form == .Flat
@@ -107,29 +107,29 @@ impl IWnd for PushButton
                 colorBk       = colors.btnPushFlat_DisabledBk
                 colorBorder   = colors.btnPushFlat_DisabledBorder
                 colorText     = colors.btnPushFlat_DisabledText
-                subRectBk     = &rects.btnPush_Disabled
-                subRectBorder = &rects.btnPush_DisabledBorder
+                subRectBk     = ref rects.btnPush_Disabled
+                subRectBorder = ref rects.btnPush_DisabledBorder
 
             case .isPressed:
                 colorBk       = colors.btnPushFlat_PressedBk
                 colorBorder   = colors.btnPushFlat_PressedBorder
                 colorText     = colors.btnPushFlat_PressedText
-                subRectBk     = &rects.btnPush_Pressed
-                subRectBorder = &rects.btnPush_PressedBorder
+                subRectBk     = ref rects.btnPush_Pressed
+                subRectBorder = ref rects.btnPush_PressedBorder
 
             case .isHot:
                 colorBk       = colors.btnPushFlat_HotBk
                 colorBorder   = colors.btnPushFlat_HotBorder
                 colorText     = colors.btnPushFlat_HotText
-                subRectBk     = &rects.btnPush_Hot
-                subRectBorder = &rects.btnPush_HotBorder
+                subRectBk     = ref rects.btnPush_Hot
+                subRectBorder = ref rects.btnPush_HotBorder
 
             default:
                 colorBk       = colors.btnPushFlat_Bk
                 colorBorder   = colors.btnPushFlat_Border
                 colorText     = colors.btnPushFlat_Text
-                subRectBk     = &rects.btnPush_Normal
-                subRectBorder = &rects.btnPush_NormalBorder
+                subRectBk     = ref rects.btnPush_Normal
+                subRectBorder = ref rects.btnPush_NormalBorder
             }
         }
         else
@@ -168,29 +168,29 @@ impl IWnd for PushButton
                 colorBk       = colors.btnPush_DisabledBk
                 colorBorder   = colors.btnPush_DisabledBorder
                 colorText     = colors.btnPush_DisabledText
-                subRectBk     = &rects.btnPush_Disabled
-                subRectBorder = &rects.btnPush_DisabledBorder
+                subRectBk     = ref rects.btnPush_Disabled
+                subRectBorder = ref rects.btnPush_DisabledBorder
 
             case .isPressed:
                 colorBk       = pressed.bk
                 colorBorder   = pressed.border
                 colorText     = pressed.text
-                subRectBk     = &rects.btnPush_Pressed
-                subRectBorder = &rects.btnPush_PressedBorder
+                subRectBk     = ref rects.btnPush_Pressed
+                subRectBorder = ref rects.btnPush_PressedBorder
 
             case .isHot:
                 colorBk       = hot.bk
                 colorBorder   = hot.border
                 colorText     = hot.text
-                subRectBk     = &rects.btnPush_Hot
-                subRectBorder = &rects.btnPush_HotBorder
+                subRectBk     = ref rects.btnPush_Hot
+                subRectBorder = ref rects.btnPush_HotBorder
 
             default:
                 colorBk       = rest.bk
                 colorBorder   = rest.border
                 colorText     = rest.text
-                subRectBk     = &rects.btnPush_Normal
-                subRectBorder = &rects.btnPush_NormalBorder
+                subRectBk     = ref rects.btnPush_Normal
+                subRectBorder = ref rects.btnPush_NormalBorder
             }
         }
 
@@ -215,7 +215,7 @@ impl IWnd for PushButton
         }
 
         .aniText.apply(me, colorText)
-        theme.setTextColors(&format, .aniText.cur())
+        theme.setTextColors(ref format, .aniText.cur())
         format.horzAlignment = .Center
         format.vertAlignment = .Center
         format.flags         = .Clip
@@ -243,7 +243,7 @@ impl IWnd for PushButton
             icon.sizeY = .iconHeight
         }
 
-        Theme.drawIconText(bc.painter, labelPos, icon, &.name, format, metrics.iconText_Margin, accessKey: me.accessKey, showAccessKey: .surface?.accessKeysVisible orelse false)
+        Theme.drawIconText(bc.painter, labelPos, icon, ref .name, format, metrics.iconText_Margin, accessKey: me.accessKey, showAccessKey: .surface?.accessKeysVisible orelse false)
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
@@ -302,7 +302,7 @@ impl PushButton
     // A zero `position` height takes the theme height. A zero width starts at the theme width
     // and then follows the caption, keeping the theme width as a floor.
     #[Swag.Discardable]
-    func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: WndId? = null, form = PushButtonForm.Normal)->*PushButton
+    func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, form = PushButtonForm.Normal)->*PushButton
     {
         Swag.assert(parent != null)
         var pos = position

@@ -29,7 +29,7 @@ using Core, Gui, Gui.Testing, Viewers
     for extension in [".ppt", ".pps"]
     {
         var loadError: Swag.Error
-        discard catch Pptx.loadPresentationFile(Format.toString("deck%", extension)) as loadError
+        discard catch Pptx.loadPresentationFile(Format.toString("deck%", extension)) into loadError
         Swag.require(loadError.value() is Errors.UnsupportedFormatError)
         Swag.require(Errors.message(loadError.value()) == Pptx.texts().err_LegacyFormat)
     }
@@ -37,7 +37,7 @@ using Core, Gui, Gui.Testing, Viewers
     for extension in [".pot", ".potx", ".potm"]
     {
         var loadError: Swag.Error
-        discard catch Pptx.loadPresentationFile(Format.toString("template%", extension)) as loadError
+        discard catch Pptx.loadPresentationFile(Format.toString("template%", extension)) into loadError
         Swag.require(loadError.value() is Errors.UnsupportedFormatError)
         Swag.require(Errors.message(loadError.value()) == Pptx.texts().err_TemplateFormat)
     }
@@ -57,7 +57,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.pptx"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.pptx"), true)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pptx")
     let view = assume cast(*Pptx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.view != null and view.presentation.slides.count == 1)
@@ -68,7 +68,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.ppsx"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.ppsx"), true)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pptx")
     let view = assume cast(*Pptx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.presentation.slides.count == 1)
@@ -79,7 +79,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.macros.pptm"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.macros.pptm"), true)
     Swag.require(window.choices[window.activeChoiceIndex].key == "pptx")
     let view = assume cast(*Pptx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.presentation.slides.count == 1)
@@ -90,7 +90,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.geometry.pptx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), false)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(not view.gallery.isVisible())
     view.openPages()
@@ -137,7 +137,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Pptx.Presentation.load(scopeTestDataPath("viewer.damaged.pptx")) as loadError
+    discard catch Pptx.Presentation.load(scopeTestDataPath("viewer.damaged.pptx")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 
@@ -149,7 +149,7 @@ using Core, Gui, Gui.Testing, Viewers
     {
         var entry: ZipFixtureEntry
         entry.name = name
-        entry.plain.add(cast(const [..] u8, source))
+        entry.plain.add(cast([..] const u8, source))
         entry.packed = entry.plain
         entries.add(entry)
     }
@@ -164,9 +164,9 @@ using Core, Gui, Gui.Testing, Viewers
     }
 
     source += "</p:sldIdLst></p:presentation>"
-    addPart(&entries, "ppt/presentation.xml", source)
-    addPart(&entries, "ppt/_rels/presentation.xml.rels", """<Relationships><Relationship Id="rId1" Type="relationships/slide" Target="slides/blank.xml"/></Relationships>""")
-    addPart(&entries, "ppt/slides/blank.xml", "<p:sld><p:cSld><p:spTree/></p:cSld></p:sld>")
+    addPart(ref entries, "ppt/presentation.xml", source)
+    addPart(ref entries, "ppt/_rels/presentation.xml.rels", """<Relationships><Relationship Id="rId1" Type="relationships/slide" Target="slides/blank.xml"/></Relationships>""")
+    addPart(ref entries, "ppt/slides/blank.xml", "<p:sld><p:cSld><p:spTree/></p:cSld></p:sld>")
     discard expect File.writeAllBytes(file, buildZipEntries(entries.toSlice()).toSlice())
 
     for light in [false, true]
@@ -174,14 +174,14 @@ using Core, Gui, Gui.Testing, Viewers
         for grid in [false, true]
         {
             var host: HeadlessHost
-            let workspace = testWorkspace(&host, light: light)
+            let workspace = testWorkspace(ref host, light: light)
             defer host.shutdown()
             var window = workspace.primary
-            var other: *Pptx.Panel?
+            var other: maybe *Pptx.Panel
             if grid
             {
                 workspace.openScene([file, scopeTestDataPath("viewer.geometry.pptx")], .Grid2)
-                openViews(&host, workspace)
+                openViews(ref host, workspace)
                 let scene = unwrap workspace.scene()
                 window = unwrap scene.views[0].document
                 other  = assume cast(*Pptx.Panel, scene.views[1].document!.currentView)
@@ -189,7 +189,7 @@ using Core, Gui, Gui.Testing, Viewers
             else
             {
                 window.openFile(file, remember: false)
-                completeQueuedViewerFile(&host, window)
+                completeQueuedViewerFile(ref host, window)
             }
 
             let deck = assume cast(*Pptx.Panel, window.currentView)
@@ -202,7 +202,7 @@ using Core, Gui, Gui.Testing, Viewers
             Swag.require(deck.thumbnailScroll.surfaceRect().y <= window.documentPanel.surfaceRect().y + window.themeMetrics().floating_Inset)
             let reading = deck.view.position
             host.mouseWheel(deck.gallery.surfaceRect().center(), -6)
-            host.settleAnimations(&host.surfaceWnd)
+            host.settleAnimations(ref host.surfaceWnd)
             Swag.require(deck.gallery.scrollPos.y > 0 and
                          deck.slide == 0 and
                          deck.notesMode and
@@ -213,7 +213,7 @@ using Core, Gui, Gui.Testing, Viewers
             Swag.require(deck.slide == index and deck.notesMode)
             host.keyPress(.End)
             Swag.require(deck.slide == 35 and deck.gallery.visibleRange().end == 36)
-            host.paint(&host.surfaceWnd)
+            host.paint(ref host.surfaceWnd)
             Swag.require(deck.previews[35].contentTarget and not deck.previews[0].contentTarget)
             host.shortcut(.O, .Control | .Shift)
             Swag.require(not deck.gallery.isVisible() and deck.slide == 35)

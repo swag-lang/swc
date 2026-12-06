@@ -98,8 +98,8 @@ impl Keyboard
     {
         .previousState.clear()
         .currentState.clear()
-        Memory.clear(&.isRepeating, #sizeof(.isRepeating))
-        Memory.clear(&.pressedAtMs, #sizeof(.pressedAtMs))
+        Memory.clear(ref .isRepeating, #sizeof(.isRepeating))
+        Memory.clear(ref .pressedAtMs, #sizeof(.pressedAtMs))
     }
 
     // Returns whether `key` is pressed in the latest state.

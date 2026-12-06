@@ -487,7 +487,7 @@ SWC_TEST_BEGIN(FormatAlign_StructFieldsWithTypeQualifiers)
         "{\n"
         "    using wnd: Wnd\n"
         "    main: *Wnd\n"
-        "    capture: *Wnd?\n"
+        "    capture: maybe *Wnd\n"
         "    zoom: f32 = 1\n"
         "    inPlaceEdit: bool\n"
         "}\n";
@@ -498,7 +498,7 @@ SWC_TEST_BEGIN(FormatAlign_StructFieldsWithTypeQualifiers)
         "{\n"
         "    using wnd:   Wnd\n"
         "    main:        *Wnd\n"
-        "    capture:     *Wnd?\n"
+        "    capture:     maybe *Wnd\n"
         "    zoom:        f32 = 1\n"
         "    inPlaceEdit: bool\n"
         "}\n";
@@ -845,14 +845,14 @@ SWC_TEST_BEGIN(FormatAlign_OperandsAfterWhereKeyword)
     // A constraint's `where` leads its clause like a control keyword: the wrapped
     // conditions line up under the first one, not under the keyword.
     static constexpr std::string_view SOURCE =
-        "func(op: u32) foo()\n"
+        "func foo!{op: u32}()\n"
         "    where op == 1 or\n"
         "    op == 2\n"
         "{\n"
         "}\n";
 
     static constexpr std::string_view EXPECTED =
-        "func(op: u32) foo()\n"
+        "func foo!{op: u32}()\n"
         "    where op == 1 or\n"
         "          op == 2\n"
         "{\n"

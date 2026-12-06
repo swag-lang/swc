@@ -4,7 +4,7 @@
 
 struct WindowPointerNotice
 {
-    owner: *Env.Window?
+    owner: maybe *Env.Window
     event: Env.WindowPointerEvent
 }
 
@@ -41,7 +41,7 @@ func sendWindowPointerForTest(window: u32, kind, button: u8, x, y: s16)
                                                              0,
                                                              window,
                                                              mask,
-                                                             cast(const [*]u8, &packet)))
+                                                             cast([*] const u8, ref packet)))
 }
 
 #[Swag.TestTag("integration.desktop")]
@@ -52,7 +52,7 @@ func sendWindowPointerForTest(window: u32, kind, button: u8, x, y: s16)
     sendWindowPointerForTest(id, Linux.XCB_MOTION_NOTIFY, 0, 1, 2)
     let runningWithoutCallback = Env.processWindowMessages()
     Swag.require(runningWithoutCallback)
-    window.callbacks.onPointer = &recordWindowPointer
+    window.callbacks.onPointer = ref recordWindowPointer
     g_WindowPointerNotices.clear()
     defer g_WindowPointerNotices.clear()
 
@@ -79,7 +79,7 @@ func sendWindowPointerForTest(window: u32, kind, button: u8, x, y: s16)
     Swag.require(running and g_WindowPointerNotices.count == 15)
     for notice in g_WindowPointerNotices
     {
-        Swag.require(notice.owner == &moved)
+        Swag.require(notice.owner == ref moved)
     }
 
     let motion = g_WindowPointerNotices[0].event
@@ -118,8 +118,8 @@ func closeWindowOnPointer(owner: *Env.Window, event: Env.WindowPointerEvent)
 {
     var survivor = expect Env.createWindow({identifier: "swag-pointer-survivor", title: "Survivor", width: 80, height: 60})
     var closing  = expect Env.createWindow({identifier: "swag-pointer-close", title: "Closing", width: 80, height: 60})
-    survivor.callbacks.onPointer = &recordWindowPointer
-    closing.callbacks.onPointer  = &closeWindowOnPointer
+    survivor.callbacks.onPointer = ref recordWindowPointer
+    closing.callbacks.onPointer  = ref closeWindowOnPointer
     g_WindowPointerNotices.clear()
     defer g_WindowPointerNotices.clear()
 
@@ -131,16 +131,16 @@ func closeWindowOnPointer(owner: *Env.Window, event: Env.WindowPointerEvent)
 
     // Closing any Core window stops this loop, even when another window remains owned.
     Swag.require(not running and not closing.isOpen() and survivor.isOpen())
-    Swag.require(g_WindowPointerNotices.count == 1 and g_WindowPointerNotices[0].owner == &closing)
+    Swag.require(g_WindowPointerNotices.count == 1 and g_WindowPointerNotices[0].owner == ref closing)
     expect survivor.close()
 
     // Restarting after all owners close must discard packets for the previous windows.
     var fresh = expect Env.createWindow({identifier: "swag-pointer-fresh", title: "Fresh", width: 80, height: 60})
-    fresh.callbacks.onPointer = &recordWindowPointer
+    fresh.callbacks.onPointer = ref recordWindowPointer
     sendWindowPointerForTest((expect fresh.xcbDrawable()).window, Linux.XCB_MOTION_NOTIFY, 0, 6, 7)
     let restarted = Env.processWindowMessages()
     Swag.require(restarted and g_WindowPointerNotices.count == 2)
-    Swag.require(g_WindowPointerNotices[1].owner == &fresh)
+    Swag.require(g_WindowPointerNotices[1].owner == ref fresh)
     Swag.require(g_WindowPointerNotices[1].event.kind == .Move)
 }
 
@@ -166,7 +166,7 @@ func closeWindowOnPointer(owner: *Env.Window, event: Env.WindowPointerEvent)
                                                                1))
     let initialRunning = Env.processWindowMessages()
     Swag.require(initialRunning)
-    window.callbacks.onPointer = &recordWindowPointer
+    window.callbacks.onPointer = ref recordWindowPointer
     g_WindowPointerNotices.clear()
     defer g_WindowPointerNotices.clear()
 
@@ -183,6 +183,6 @@ func closeWindowOnPointer(owner: *Env.Window, event: Env.WindowPointerEvent)
     let running = Env.processWindowMessages()
     Swag.require(running and g_WindowPointerNotices.count == 1)
     let notice = g_WindowPointerNotices[0]
-    Swag.require(notice.owner == &window and notice.event.kind == .Move)
+    Swag.require(notice.owner == ref window and notice.event.kind == .Move)
     Swag.require(notice.event.x == 37 and notice.event.y == 29)
 }

@@ -1,11 +1,11 @@
 #global private
 
-func(T, U) freeAccepts(first: T, second: U)->bool
+func freeAccepts!{T, U}(first: T, second: U)->bool
 {
     return #typeof(first) == T and #typeof(second) == U
 }
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }

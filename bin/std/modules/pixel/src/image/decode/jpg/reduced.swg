@@ -37,7 +37,7 @@ private func reducedPair(source: [*] s16, destination: [*] u8)
 
 // A block at one-eighth scale is just its average. At one-quarter scale DC-only
 // blocks still need only that average; the other blocks have four samples.
-private func(Factor: u32) reducedBlock(source: [*] s16, destination: [*] u8, hasAc: bool)
+private func reducedBlock!{Factor: u32}(source: [*] s16, destination: [*] u8, hasAc: bool)
 {
     #static if Factor == 8
     {
@@ -67,7 +67,7 @@ private func joinLowFour(left, right: Math.Simd.U8x16)->Math.Simd.U8x16
 // Every lane comes from a compact decoded block in the same or following MCU.
 // Chroma indices repeat because two adjacent luma samples share each value.
 #[Swag.Inline]
-private func(Factor: u32) writeReduced422Group(source: [*] u8, row: s32, destination: [*] u8)
+private func writeReduced422Group!{Factor: u32}(source: [*] u8, row: s32, destination: [*] u8)
 {
     using Math.Simd
     var y, cb, cr: U8x16
@@ -96,7 +96,7 @@ private func(Factor: u32) writeReduced422Group(source: [*] u8, row: s32, destina
     storeColorSamples!{false}(destination, y, chromaBias8Samples(cb, cr))
 }
 
-private func(Factor: u32) writeReduced422Row(samples, output: [*] u8, row, width: s32)
+private func writeReduced422Row!{Factor: u32}(samples, output: [*] u8, row, width: s32)
 {
     // Eight output pixels cover four blocks per MCU and at most four MCUs.
     const SourceBytesPerGroup = 128 / Factor
@@ -120,7 +120,7 @@ private func(Factor: u32) writeReduced422Row(samples, output: [*] u8, row, width
 
 impl Decoder
 {
-    mtd(Factor: u32) decodeReducedPixels(image: *Image) fail
+    mtd decodeReducedPixels!{Factor: u32}(image: *Image) fail
     {
         const Side       = cast(s32, 8 / Factor)
         const BlockBytes = Side * Side
@@ -221,7 +221,7 @@ impl Decoder
 // for other scales or unsupported scan layouts. On failure or when returning false,
 // the caller retains its target image. Geometry and storage limits apply to the
 // reduced result. The input is validated through the end marker when decoding pixels.
-internal func decodeReduced(target: *Image, bytes: const [..] u8, factor: u32, options: DecodeOptions)->bool fail
+internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, options: DecodeOptions)->bool fail
 {
     if factor != 4 and factor != 8
     {
@@ -263,12 +263,12 @@ internal func decodeReduced(target: *Image, bytes: const [..] u8, factor: u32, o
         result.allocPixels()
         switch factor
         {
-        case 4: try decoder.decodeReducedPixels!{4}(&result)
-        case 8: try decoder.decodeReducedPixels!{8}(&result)
+        case 4: try decoder.decodeReducedPixels!{4}(ref result)
+        case 8: try decoder.decodeReducedPixels!{8}(ref result)
         }
     }
 
     result.metadata = #move decoder.metadata
-    target[]        = #move result
+    deref target        = #move result
     return true
 }

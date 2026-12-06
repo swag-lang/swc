@@ -3,7 +3,7 @@
 #[Swag.Macro]
 func captureDefaultByAddress(value: u32 = 17)
 {
-    let callback = func|&value|() {}     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    let callback = func|ref value|() {}     // swc-expected-error {{sema_err_take_address_not_lvalue}}
     callback()
 }
 
@@ -15,35 +15,35 @@ func captureDefaultByAddress(value: u32 = 17)
 #test
 {
     var x = 0
-    var y = &(x + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var y = ref (x + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test
 {
     struct AA { x: s32 }
     var st: AA
-    var z = &st.x
-    var w = &(st.x + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var z = ref st.x
+    var w = ref (st.x + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test
 {
     var x: s32
-    var p = &x
-    var q = &(&x)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var p = ref x
+    var q = ref (ref x)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test
 {
     var A  = 10_s32
-    var PA = &A
-    var PB = &(A + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var PA = ref A
+    var PB = ref (A + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test
 {
     var a: [4] s32
-    var p = &(a[0] + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var p = ref (a[0] + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test
@@ -51,20 +51,20 @@ func captureDefaultByAddress(value: u32 = 17)
     struct B { y: s32 }
     struct C { b: B }
     var c: C
-    var q = &(c.b.y + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var q = ref (c.b.y + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test
 {
     var x: s32
-    var y = &(x + x)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var y = ref (x + x)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test
 {
     var a: [4] s32
     var i = 1_s32
-    var p = &(a[i] + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    var p = ref (a[i] + 1)     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test

@@ -6,7 +6,7 @@ struct RuntimeTargetChild { padding: u64; using base: RuntimeTargetBase }
 struct RuntimeTargetWrapper { using base: *RuntimeTargetBase }
 struct RuntimeTargetGrandchild { using child: RuntimeTargetChild }
 struct RuntimeTargetGreatGrandchild { using child: RuntimeTargetGrandchild }
-struct RuntimeTargetReadOnly { using child: const *RuntimeTargetChild }
+struct RuntimeTargetReadOnly { using child: *const RuntimeTargetChild }
 interface IRuntimeTarget { mtd read()->s32 }
 impl IRuntimeTarget for RuntimeTargetChild
 {
@@ -40,7 +40,7 @@ enum RuntimeTargetCode: s32 { Success }
 #assert(not (RuntimeTargetReadOnly is IRuntimeTarget))
 #assert(RuntimeTargetReadOnly is const IRuntimeTarget)
 #assert(not (#type *RuntimeTargetReadOnly is *RuntimeTargetBase))
-#assert(#type *RuntimeTargetReadOnly is const *RuntimeTargetBase)
+#assert(#type *RuntimeTargetReadOnly is *const RuntimeTargetBase)
 
 const RuntimeS32: typeinfo = s32
 const RuntimeS64: typeinfo = s64
@@ -72,12 +72,12 @@ const RuntimeS64: typeinfo = s64
     Swag.require(not compatibleInterface(RuntimeTargetReadOnly))
     Swag.require(compatible(#type const IRuntimeTarget, RuntimeTargetReadOnly))
     Swag.require(not compatible(#type *RuntimeTargetBase, #type *RuntimeTargetReadOnly))
-    Swag.require(compatible(#type const *RuntimeTargetBase, #type *RuntimeTargetReadOnly))
+    Swag.require(compatible(#type *const RuntimeTargetBase, #type *RuntimeTargetReadOnly))
 }
 
 func readRuntimeTarget(target: typeinfo, source: any)->s32
 {
-    let view = catch cast(any?, cast(target, source)) orelse null
+    let view = catch cast(maybe any, cast(target, source)) orelse null
     if view is RuntimeTargetBase as object
     {
         return object.value
@@ -88,16 +88,16 @@ func readRuntimeTarget(target: typeinfo, source: any)->s32
 #test
 {
     var value: RuntimeTargetChild
-    Swag.require(readRuntimeTarget(RuntimeTargetBase, &value) == 42)
-    Swag.require(readRuntimeTarget(string, &value) == -1)
+    Swag.require(readRuntimeTarget(RuntimeTargetBase, ref value) == 42)
+    Swag.require(readRuntimeTarget(string, ref value) == -1)
     var target: typeinfo = IRuntimeTarget
-    let view = catch cast(any?, cast(target, &value)) orelse null
-    let itf  = catch cast(IRuntimeTarget?, view) orelse null
+    let view = catch cast(maybe any, cast(target, ref value)) orelse null
+    let itf  = catch cast(maybe IRuntimeTarget, view) orelse null
     Swag.require(itf != null)
     Swag.require(itf.read() == 42)
     target = RuntimeTargetChild
-    let child = assume cast(target, &value.base)
-    Swag.require((catch cast(*RuntimeTargetChild?, child) orelse null) == &value)
+    let child = assume cast(target, ref value.base)
+    Swag.require((catch cast(maybe *RuntimeTargetChild, child) orelse null) == ref value)
 }
 
 #test
@@ -107,19 +107,19 @@ func readRuntimeTarget(target: typeinfo, source: any)->s32
     fake.fullname = "s32"
     fake.name     = "s32"
     fake.sizeof   = 4
-    let target: typeinfo = &fake
+    let target: typeinfo = ref fake
     var value            = 42_s32
-    let castResult1      = catch cast(any?, cast(target, value)) orelse null
+    let castResult1      = catch cast(maybe any, cast(target, value)) orelse null
     Swag.require(castResult1 == null)
     Swag.require(not compatible(target, s32))
 }
 
 #test
 {
-    var copy = assume cast(const *Swag.TypeInfoNative, s32)[]
-    let target: typeinfo = &copy
+    var copy = assume deref cast(*const Swag.TypeInfoNative, s32)
+    let target: typeinfo = ref copy
     Swag.require(not compatible(target, s32))
-    let castResult2 = catch cast(const any?, cast(target, 42_s32)) orelse null
+    let castResult2 = catch cast(maybe const any, cast(target, 42_s32)) orelse null
     Swag.require(castResult2 == null)
 }
 
@@ -128,25 +128,25 @@ func runtimeTargetType()->typeinfo => RuntimeTargetBase
 #test
 {
     var value: RuntimeTargetChild
-    Swag.require(&value is runtimeTargetType())
+    Swag.require(ref value is runtimeTargetType())
     Swag.require(RuntimeTargetChild is runtimeTargetType())
     var zero = 0_s32
     let integerTarget: typeinfo = s32
-    Swag.require(&zero is integerTarget)
+    Swag.require(ref zero is integerTarget)
     var falseValue = false
     let boolTarget: typeinfo = bool
-    Swag.require(&falseValue is boolTarget)
-    Swag.require(not assume cast(bool, (catch cast(any?, cast(boolTarget, &falseValue)) orelse null)))
-    let fromCall = catch cast(any?, cast(runtimeTargetType(), &value)) orelse null
-    Swag.require((catch cast(*RuntimeTargetBase?, fromCall) orelse null) == &value.base)
+    Swag.require(ref falseValue is boolTarget)
+    Swag.require(not assume cast(bool, (catch cast(maybe any, cast(boolTarget, ref falseValue)) orelse null)))
+    let fromCall = catch cast(maybe any, cast(runtimeTargetType(), ref value)) orelse null
+    Swag.require((catch cast(maybe *RuntimeTargetBase, fromCall) orelse null) == ref value.base)
 
     let target: typeinfo = #type const IRuntimeTarget
-    let view = catch cast(any?, cast(target, &value)) orelse null
+    let view = catch cast(maybe any, cast(target, ref value)) orelse null
     Swag.require(view != null)
-    Swag.require((catch cast(const *RuntimeTargetChild?, view) orelse null) == &value)
-    let castResult3 = catch cast(*RuntimeTargetChild?, view) orelse null
+    Swag.require((catch cast(maybe *const RuntimeTargetChild, view) orelse null) == ref value)
+    let castResult3 = catch cast(maybe *RuntimeTargetChild, view) orelse null
     Swag.require(castResult3 == null)
-    let itf = catch cast(const IRuntimeTarget?, view) orelse null
+    let itf = catch cast(maybe const IRuntimeTarget, view) orelse null
     Swag.require(itf != null)
     Swag.require(itf.read() == 42)
 }

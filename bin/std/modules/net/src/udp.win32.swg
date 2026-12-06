@@ -24,7 +24,7 @@ impl DatagramSocket
     {
         Swag.assert(.open)
         let value = enabled ? 1_s32 : 0_s32
-        if setsockopt(.handle, SOL_SOCKET, SO_BROADCAST, cast(const *u8, &value), #sizeof(s32)) == SOCKET_ERROR
+        if setsockopt(.handle, SOL_SOCKET, SO_BROADCAST, cast(*const u8, ref value), #sizeof(s32)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
@@ -35,7 +35,7 @@ impl DatagramSocket
     {
         Swag.assert(.open)
         var timeout = timeoutMs
-        if setsockopt(.handle, SOL_SOCKET, SO_RCVTIMEO, cast(const *u8, &timeout), #sizeof(u32)) == SOCKET_ERROR
+        if setsockopt(.handle, SOL_SOCKET, SO_RCVTIMEO, cast(*const u8, ref timeout), #sizeof(u32)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
@@ -77,7 +77,7 @@ impl DatagramSocket
         let handle  = try newDatagramSocket(family)
         let address = nativeSocketAddress(endpoint)
         let length  = cast(s32, endpoint.address.family == .IPv4 ? #sizeof(SOCKADDR_IN) : #sizeof(SOCKADDR_IN6))
-        if Win32.bind(handle, cast(const *SOCKADDR, cast(const *void, &address)), length) == SOCKET_ERROR
+        if Win32.bind(handle, cast(*const SOCKADDR, cast(*const void, ref address)), length) == SOCKET_ERROR
         {
             let code = WSAGetLastError()
             closeNetSocket(handle)
@@ -99,16 +99,16 @@ impl DatagramSocket
         Swag.assert(.open)
         var address: NativeSocketAddress
         var size = cast(s32, #sizeof(NativeSocketAddress))
-        if getsockname(.handle, cast(*SOCKADDR, cast(*void, &address)), &size) == SOCKET_ERROR
+        if getsockname(.handle, cast(*SOCKADDR, cast(*void, ref address)), ref size) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
 
-        return try portableSocketEndpoint(cast(const *SOCKADDR, cast(const *void, &address)))
+        return try portableSocketEndpoint(cast(*const SOCKADDR, cast(*const void, ref address)))
     }
 
     // Sends one complete datagram. A zero-byte payload is a valid datagram.
-    mtd sendTo(endpoint: SocketEndpoint, bytes: const [..] u8)->u64 fail
+    mtd sendTo(endpoint: SocketEndpoint, bytes: [..] const u8)->u64 fail
     {
         Swag.assert(.open)
         if bytes.count > cast(u64, Swag.S32.Max)
@@ -123,7 +123,7 @@ impl DatagramSocket
 
         let address = nativeSocketAddress(endpoint)
         let length  = cast(s32, endpoint.address.family == .IPv4 ? #sizeof(SOCKADDR_IN) : #sizeof(SOCKADDR_IN6))
-        let result  = sendto(.handle, bytes.buffer, cast(s32, bytes.count), 0, cast(const *SOCKADDR, cast(const *void, &address)), length)
+        let result  = sendto(.handle, bytes.buffer, cast(s32, bytes.count), 0, cast(*const SOCKADDR, cast(*const void, ref address)), length)
         if result == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
@@ -144,20 +144,20 @@ impl DatagramSocket
         var address: NativeSocketAddress
         var size     = cast(s32, #sizeof(NativeSocketAddress))
         let capacity = Math.min(buffer.count, cast(u64, Swag.S32.Max))
-        let result   = recvfrom(.handle, buffer.buffer, cast(s32, capacity), 0, cast(*SOCKADDR, cast(*void, &address)), &size)
+        let result   = recvfrom(.handle, buffer.buffer, cast(s32, capacity), 0, cast(*SOCKADDR, cast(*void, ref address)), ref size)
         if result == SOCKET_ERROR
         {
             let code = WSAGetLastError()
             if code == WSAEMSGSIZE
             {
-                return {endpoint: try portableSocketEndpoint(cast(const *SOCKADDR, cast(const *void, &address))),
+                return {endpoint: try portableSocketEndpoint(cast(*const SOCKADDR, cast(*const void, ref address))),
                         count: capacity, truncated: true}
             }
 
             fail NetworkError{code: code}
         }
 
-        return {endpoint: try portableSocketEndpoint(cast(const *SOCKADDR, cast(const *void, &address))),
+        return {endpoint: try portableSocketEndpoint(cast(*const SOCKADDR, cast(*const void, ref address))),
                 count: cast(u64, result), truncated: false}
     }
 }
@@ -178,7 +178,7 @@ private func setMulticastMembership(handle: SOCKET, group: IpAddress, options: M
                                                   (cast(u32, options.interfaceAddress.bytes[1]) << 16) |
                                                   (cast(u32, options.interfaceAddress.bytes[2]) << 8) | options.interfaceAddress.bytes[3])
         let option = join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP
-        if setsockopt(handle, IPPROTO_IP, option, cast(const *u8, &request), #sizeof(IP_MREQ)) == SOCKET_ERROR
+        if setsockopt(handle, IPPROTO_IP, option, cast(*const u8, ref request), #sizeof(IP_MREQ)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
@@ -196,7 +196,7 @@ private func setMulticastMembership(handle: SOCKET, group: IpAddress, options: M
 
         request.ipv6mr_interface = options.interfaceIndex
         let option = join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP
-        if setsockopt(handle, IPPROTO_IPV6, option, cast(const *u8, &request), #sizeof(IPV6_MREQ)) == SOCKET_ERROR
+        if setsockopt(handle, IPPROTO_IPV6, option, cast(*const u8, ref request), #sizeof(IPV6_MREQ)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }

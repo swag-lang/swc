@@ -2,7 +2,7 @@
 
 struct AstGeneratedString
 {
-    buffer: [*] u8?
+    buffer: maybe [*] u8
     length: u64
 }
 
@@ -17,7 +17,7 @@ impl AstGeneratedString
 
 struct AstGeneratedBuilder
 {
-    buffer:   [*] u8?
+    buffer:   maybe [*] u8
     length:   u64
     capacity: u64
 }
@@ -43,7 +43,7 @@ impl AstGeneratedBuilder
         if not .buffer
         {
             .capacity = 128
-            .buffer   = cast([*] u8?, testAlloc(.capacity))
+            .buffer   = cast(maybe [*] u8, testAlloc(.capacity))
         }
 
         Swag.assert(.length + cast(u64, value.count) <= .capacity)

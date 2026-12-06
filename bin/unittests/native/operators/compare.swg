@@ -45,7 +45,7 @@ func touch(flag: bool, delta: s32)->bool
 // Pointer equality and null comparison
 #test
 {
-    var a: *s32? = null
+    var a: maybe *s32 = null
     let b        = a == null
     let c        = a != null
     #assert(#typeof(b) == bool)
@@ -131,9 +131,9 @@ func touch(flag: bool, delta: s32)->bool
 {
     var value0: s32 = 77
     var value1: s32 = 10
-    let p0          = &value0
+    let p0          = ref value0
     let p1          = p0
-    let p2          = &value1
+    let p2          = ref value1
 
     Swag.require(p0 == p1)
     Swag.require(p0 != p2)
@@ -147,13 +147,13 @@ func touch(flag: bool, delta: s32)->bool
     var other   = CompareIdentityBase{value: 20}
     var derived = CompareIdentityDerived{base: CompareIdentityBase{value: 30}, extra: 40}
 
-    let basePtr:        *CompareIdentityBase = &base
-    let otherPtr:       *CompareIdentityBase = &other
-    let derivedBasePtr: *CompareIdentityBase = &derived.base
+    let basePtr:        *CompareIdentityBase = ref base
+    let otherPtr:       *CompareIdentityBase = ref other
+    let derivedBasePtr: *CompareIdentityBase = ref derived.base
 
-    var baseRef:    *CompareIdentityBase       = &base
-    let otherRef:   const *CompareIdentityBase = &other
-    var derivedRef: *CompareIdentityDerived    = &derived
+    var baseRef:    *CompareIdentityBase       = ref base
+    let otherRef:   *const CompareIdentityBase = ref other
+    var derivedRef: *CompareIdentityDerived    = ref derived
 
     Swag.require(basePtr == baseRef)
     Swag.require(baseRef == basePtr)
@@ -178,50 +178,50 @@ func matchReferenceValue(value: s32)->bool
     var y: s32 = 42
     var z: s32 = 7
 
-    var refX: *s32       = &x
-    let refY: const *s32 = &y
-    let refZ: const *s32 = &z
+    var refX: *s32       = ref x
+    let refY: *const s32 = ref y
+    let refZ: *const s32 = ref z
 
-    Swag.require(refX[] == 42)
-    Swag.require(42 == refX[])
-    Swag.require(refX[] != 7)
-    Swag.require(7 != refX[])
-    Swag.require(refX[] < 50)
-    Swag.require(41 < refX[])
-    Swag.require(refX[] <= 42)
-    Swag.require(42 <= refX[])
-    Swag.require(refX[] > 10)
-    Swag.require(50 > refX[])
-    Swag.require(refX[] >= 42)
-    Swag.require(42 >= refX[])
-    Swag.require((refX[] <=> 42) == 0)
-    Swag.require((refX[] <=> 50) == -1)
-    Swag.require((50 <=> refX[]) == 1)
-    Swag.require(refX[] == refY[])
-    Swag.require(refX[] != refZ[])
+    Swag.require(deref refX == 42)
+    Swag.require(42 == deref refX)
+    Swag.require(deref refX != 7)
+    Swag.require(7 != deref refX)
+    Swag.require(deref refX < 50)
+    Swag.require(41 < deref refX)
+    Swag.require(deref refX <= 42)
+    Swag.require(42 <= deref refX)
+    Swag.require(deref refX > 10)
+    Swag.require(50 > deref refX)
+    Swag.require(deref refX >= 42)
+    Swag.require(42 >= deref refX)
+    Swag.require((deref refX <=> 42) == 0)
+    Swag.require((deref refX <=> 50) == -1)
+    Swag.require((50 <=> deref refX) == 1)
+    Swag.require(deref refX == deref refY)
+    Swag.require(deref refX != deref refZ)
 }
 
 // Const-reference parameters keep value-style comparisons
 #test
 {
     var value:    s32        = 4
-    let valueRef: const *s32 = &value
-    Swag.require(matchReferenceValue(valueRef[]))
+    let valueRef: *const s32 = ref value
+    Swag.require(matchReferenceValue(deref valueRef))
 }
 
 // Float references use the same comparison pipeline
 #test
 {
     var value:    f32        = 1.5
-    let valueRef: const *f32 = &value
+    let valueRef: *const f32 = ref value
 
-    Swag.require(valueRef[] == 1.5)
-    Swag.require(valueRef[] != 2.5)
-    Swag.require(valueRef[] < 2.5)
-    Swag.require(valueRef[] <= 1.5)
-    Swag.require(valueRef[] > 1.0)
-    Swag.require(valueRef[] >= 1.5)
-    Swag.require((valueRef[] <=> 1.5) == 0)
+    Swag.require(deref valueRef == 1.5)
+    Swag.require(deref valueRef != 2.5)
+    Swag.require(deref valueRef < 2.5)
+    Swag.require(deref valueRef <= 1.5)
+    Swag.require(deref valueRef > 1.0)
+    Swag.require(deref valueRef >= 1.5)
+    Swag.require((deref valueRef <=> 1.5) == 0)
 }
 
 // Short-circuit evaluation with side effects
@@ -239,8 +239,8 @@ func matchReferenceValue(value: s32)->bool
 #test
 {
     var value: s32 = 42
-    var raw:   any = Swag.makeAny(&value, s32)
-    let boxed      = cast(const *CompareStrictAny, (&raw))[]
+    var raw:   any = Swag.makeAny(ref value, s32)
+    let boxed      = deref cast(*const CompareStrictAny, (ref raw))
 
     Swag.require(boxed is s32)
     Swag.require(boxed is s32)
@@ -251,8 +251,8 @@ func matchReferenceValue(value: s32)->bool
 #test
 {
     var data: [3] s32 = [10, 20, 30]
-    let raw0          = cast([*] s32, &data[0])
-    let raw1          = cast([*] s32, &data[1])
+    let raw0          = cast([*] s32, ref data[0])
+    let raw1          = cast([*] s32, ref data[1])
     let strict0       = cast(CompareStrictS32Ptr, raw0)
     let strict1       = cast(CompareStrictS32Ptr, raw1)
     let other0        = cast(CompareOtherStrictS32Ptr, raw0)
@@ -339,7 +339,7 @@ impl ICompareAllocator for CompareAllocator
 
 struct CompareAllocatorHolder
 {
-    allocator: ICompareAllocator?
+    allocator: maybe ICompareAllocator
 }
 
 impl CompareAllocatorHolder

@@ -21,7 +21,7 @@ struct Stream
 
 impl Stream
 {
-    mtd open(frames: Array!{SampleEntry}, prefix: const [..] u8, width, height: s32, undisplayed: const [..] SampleEntry) fail
+    mtd open(frames: Array!{SampleEntry}, prefix: [..] const u8, width, height: s32, undisplayed: [..] const SampleEntry) fail
     {
         .width  = width
         .height = height
@@ -30,7 +30,7 @@ impl Stream
         try .replaceFrames(#move frames, undisplayed)
     }
 
-    mtd replaceFrames(frames: Array!{SampleEntry}, undisplayed: const [..] SampleEntry) fail
+    mtd replaceFrames(frames: Array!{SampleEntry}, undisplayed: [..] const SampleEntry) fail
     {
         if frames.isEmpty()
         {
@@ -46,13 +46,13 @@ impl Stream
         .decodedThrough = Swag.U64.Max
     }
 
-    mtd appendFrames(frames, undisplayed: const [..] SampleEntry) fail
+    mtd appendFrames(frames, undisplayed: [..] const SampleEntry) fail
     {
         try checkIndex(frames, undisplayed.count, .samples[.displayed.back()].presentationTime)
         .appendIndex(frames, undisplayed)
     }
 
-    private func checkIndex(frames: const [..] SampleEntry, undisplayedCount: u64, startingTime: s64) fail
+    private func checkIndex(frames: [..] const SampleEntry, undisplayedCount: u64, startingTime: s64) fail
     {
         var previous  = startingTime
         var remaining = undisplayedCount
@@ -79,7 +79,7 @@ impl Stream
         }
     }
 
-    private mtd appendIndex(frames, undisplayed: const [..] SampleEntry)
+    private mtd appendIndex(frames, undisplayed: [..] const SampleEntry)
     {
         var preceding = 0_u64
         for frame in frames
@@ -154,7 +154,7 @@ impl Stream
         return picture
     }
 
-    private mtd readPacket(source: *ByteSource, sample: SampleEntry)->const [..] u8 fail
+    private mtd readPacket(source: *ByteSource, sample: SampleEntry)->[..] const u8 fail
     {
         let options = DecodeOptions{}
         if .prefix.count > options.maxInputBytes or sample.size > options.maxInputBytes - .prefix.count
@@ -162,7 +162,7 @@ impl Stream
             fail UnsupportedFormatError{"VP8 packet exceeds the encoded input limit"}
         }
 
-        var data: const [..] u8
+        var data: [..] const u8
         if .prefix.isEmpty()
         {
             try source.seek(sample.offset)
@@ -171,7 +171,7 @@ impl Stream
         }
         else
         {
-            try readStoredFrame(source, sample, .prefix.toSlice(), &.payload)
+            try readStoredFrame(source, sample, .prefix.toSlice(), ref .payload)
             data = .payload.toSlice()
         }
 

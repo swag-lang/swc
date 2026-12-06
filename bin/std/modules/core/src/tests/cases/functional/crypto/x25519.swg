@@ -79,12 +79,12 @@ func x25519HexBytes(text: string)->Array!{u8}
     var lowOrder:   [32] u8
     var result:     [32] u8
     var error:      Swag.Error
-    discard catch Crypto.x25519SharedSecret(privateKey, lowOrder, result) as error
+    discard catch Crypto.x25519SharedSecret(privateKey, lowOrder, result) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     lowOrder[0] = 1
     var oneLowOrderError: Swag.Error
-    discard catch Crypto.x25519SharedSecret(privateKey, lowOrder, result) as oneLowOrderError
+    discard catch Crypto.x25519SharedSecret(privateKey, lowOrder, result) into oneLowOrderError
     Swag.require(oneLowOrderError.value() is Errors.BadParameterError)
 
     // The encodings p - 1, p and p + 1 reach the same low-order points after reduction.
@@ -93,13 +93,13 @@ func x25519HexBytes(text: string)->Array!{u8}
     {
         boundary[0] = cast(u8, (0xEC + increment))
         var boundaryError: Swag.Error
-        discard catch Crypto.x25519SharedSecret(privateKey, boundary.toSlice(), result) as boundaryError
+        discard catch Crypto.x25519SharedSecret(privateKey, boundary.toSlice(), result) into boundaryError
         Swag.require(boundaryError.value() is Errors.BadParameterError)
     }
 
     var shortKey:    [31] u8
     var lengthError: Swag.Error
-    discard catch Crypto.x25519PublicKey(shortKey, result) as lengthError
+    discard catch Crypto.x25519PublicKey(shortKey, result) into lengthError
     Swag.require(lengthError.value() is Errors.BadParameterError)
 }
 

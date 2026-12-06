@@ -17,8 +17,8 @@ struct RenderContext
 {
     public
     {
-        renderHandle: const *void?     // Platform drawable handle, or `null` for an off-screen context.
-        data:         *void?           // Opaque renderer-owned state.
+        renderHandle: maybe *const void     // Platform drawable handle, or `null` for an off-screen context.
+        data:         maybe *void           // Opaque renderer-owned state.
         width:        s32              // Drawable width, in pixels.
         height:       s32              // Drawable height, in pixels.
     }
@@ -40,7 +40,7 @@ interface IRenderer
     //
     // `shared` is borrowed during the call and belongs to this same renderer.
     // The returned context remains owned by the caller until [[Pixel.IRenderer.deleteContext]].
-    mtd createContext(renderHandle: const *void?, width, height: s32, shared: *RenderContext? = null)->RenderContext fail
+    mtd createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
 
     // Releases renderer state held by `context` and invalidates the descriptor.
     mtd deleteContext(context: *RenderContext)
@@ -90,12 +90,12 @@ interface IRenderer
     //
     // `vp` optionally limits the viewport. A backend may use the complete target
     // when it has no distinct viewport state.
-    mtd bindRenderTarget(target: *RenderTarget, vp: *Math.Rectangle? = null)
+    mtd bindRenderTarget(target: *RenderTarget, vp: maybe *Math.Rectangle = null)
 
     // Reads a rectangle of an off-screen target into a new image.
     //
     // Returns an invalid image if the backend cannot complete the transfer.
-    mtd readRenderTarget(target: const *RenderTarget, x, y, width, height: s32)->Image
+    mtd readRenderTarget(target: *const RenderTarget, x, y, width, height: s32)->Image
 
     // Reads the active target, then restores its parent target.
     //
@@ -127,7 +127,7 @@ interface IRenderer
     // with shaders keeps the planes and converts while it samples, which is why a decoder is
     // allowed to hand its picture over unconverted; one without converts here, once per upload.
     // Returns an invalid texture if the backend cannot allocate or upload every plane.
-    mtd addImage(view: const *YuvPlanarView)->Texture
+    mtd addImage(view: *const YuvPlanarView)->Texture
 
     // Replaces all tightly packed bytes of a texture owned by this renderer.
     //
@@ -136,14 +136,14 @@ interface IRenderer
     // matrix and range; use the planar view overload to replace those as well.
     // Returns false when the backend cannot complete the upload. The caller must stop using
     // the texture because its contents may have changed before the failure was reported.
-    mtd updateTexture(texture: Texture, pixels: const *u8)->bool
+    mtd updateTexture(texture: Texture, pixels: *const u8)->bool
 
     // Replaces the planar picture held by a texture created from a view.
     //
     // The view must have the texture's dimensions and chroma subsampling: a texture's storage
     // geometry is fixed when it is created. Returns false when the view is incompatible or the
     // backend cannot complete every plane upload.
-    mtd updateTexture(texture: Texture, view: const *YuvPlanarView)->bool
+    mtd updateTexture(texture: Texture, view: *const YuvPlanarView)->bool
 
     // Reads a texture into the requested tightly packed pixel format.
     //
@@ -179,5 +179,5 @@ interface IRenderer
     mtd acquireRenderTarget(width, height: s32)->*RenderTarget
 
     // Returns a pooled target to this renderer; `null` is ignored.
-    mtd releaseRenderTarget(target: *RenderTarget?)
+    mtd releaseRenderTarget(target: maybe *RenderTarget)
 }

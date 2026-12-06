@@ -12,8 +12,8 @@ func mulTwo(value: s32)->s32
     return value * 2
 }
 
-var GAddOne: UnaryFn = &addOne
-var GMulTwo: UnaryFn = &mulTwo
+var GAddOne: UnaryFn = ref addOne
+var GMulTwo: UnaryFn = ref mulTwo
 
 #[Swag.Compiler]
 func runGlobalFunctionPointers()->bool

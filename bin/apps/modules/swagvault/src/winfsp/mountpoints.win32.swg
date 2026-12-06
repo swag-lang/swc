@@ -9,7 +9,7 @@ namespace WinFsp
     private func rememberedNetworkDriveMask()->u32
     {
         var currentUser: HKEY = null
-        if RegOpenCurrentUser(KEY_READ, &currentUser) != 0
+        if RegOpenCurrentUser(KEY_READ, ref currentUser) != 0
         {
             return Swag.U32.Max
         }
@@ -21,7 +21,7 @@ namespace WinFsp
         {
             let subkey        = Utf16.toZeroTerminated(Format.toString("Network\\%", cast(rune, ('A' + index))))
             var mapping: HKEY = null
-            let status        = RegOpenKeyExW(currentUser, subkey.storage(), 0, KEY_READ, &mapping)
+            let status        = RegOpenKeyExW(currentUser, subkey.storage(), 0, KEY_READ, ref mapping)
             if status == 0
             {
                 result |= 1_u32 << index

@@ -8,12 +8,12 @@ struct Pair
 
 struct UnaryClosureHolder
 {
-    cb: (func||(s32)->s32)?
+    cb: maybe func||(s32)->s32
 }
 
 struct NullaryClosureHolder
 {
-    cb: (func||()->s32)?
+    cb: maybe func||()->s32
 }
 
 struct PathTarget
@@ -23,12 +23,12 @@ struct PathTarget
 
 struct PathHolder
 {
-    target: *PathTarget?
+    target: maybe *PathTarget
 }
 
 struct PathOwner
 {
-    target: *PathTarget?
+    target: maybe *PathTarget
     bias:   s32
 }
 
@@ -68,7 +68,7 @@ impl PathOwner
     }
 }
 
-func maybeInvoke(cb: (func||()->s32)? = null)->s32
+func maybeInvoke(cb: maybe func||()->s32 = null)->s32
 {
     if cb
     {
@@ -107,7 +107,7 @@ func makeInlineCapturedValue(value: s32)->func||()->s32
 #[Swag.Inline]
 func inlineCapturedRefValue(value: s32)->s32
 {
-    let cb = func|&value|()->s32
+    let cb = func|ref value|()->s32
     {
         value += 1
         return value
@@ -186,7 +186,7 @@ func runDottedPathCapture()->s32
     var first:  PathTarget = PathTarget{value: 10}
     var second: PathTarget = PathTarget{value: 50}
     var holder: PathHolder
-    holder.target = &first
+    holder.target = ref first
 
     let cb: func||()->s32 = func|holder.target|()->s32
     {
@@ -195,7 +195,7 @@ func runDottedPathCapture()->s32
         return t.value
     }
 
-    holder.target = &second
+    holder.target = ref second
     Swag.assert(cb() == 13)
     Swag.assert(cb() == 16)
     return first.value * 100 + second.value
@@ -206,11 +206,11 @@ func runMePathCapture()->s32
     var first:  PathTarget = PathTarget{value: 5}
     var second: PathTarget = PathTarget{value: 90}
     var owner:  PathOwner
-    owner.target = &first
+    owner.target = ref first
     owner.bias   = 4
 
     let cb = owner.makeCallback()
-    owner.target = &second
+    owner.target = ref second
     owner.bias   = 100
 
     let firstValue  = cb()
@@ -235,13 +235,13 @@ func runInlineClosureCaptureRef()->s32
 
 #test
 {
-    var cb: (func||(s32)->s32)? = null
+    var cb: maybe func||(s32)->s32 = null
     Swag.require(cb == null)
 
     cb = func(value: s32)->s32 { return value + 1 }
     Swag.require(cb(4) == 5)
 
-    cb = &addOne
+    cb = ref addOne
     Swag.require(cb(8) == 9)
 
     let offset = 5
@@ -288,7 +288,7 @@ func runInlineClosureCaptureRef()->s32
 {
     var total = 10
     var holder: NullaryClosureHolder
-    holder.cb = func|&total|()->s32
+    holder.cb = func|ref total|()->s32
     {
         total += 2
         return total
@@ -302,13 +302,13 @@ func runInlineClosureCaptureRef()->s32
 #test
 {
     var total = 0
-    let inc: func||()->s32 = func|&total|()->s32
+    let inc: func||()->s32 = func|ref total|()->s32
     {
         total += 1
         return total
     }
 
-    let boost: func||()->s32 = func|&total|()->s32
+    let boost: func||()->s32 = func|ref total|()->s32
     {
         total += 10
         return total
@@ -324,7 +324,7 @@ func runInlineClosureCaptureRef()->s32
 {
     var total  = 4
     var factor = 3
-    let cb: func||(s32)->s32 = func|var factor, &total|(value: s32)->s32
+    let cb: func||(s32)->s32 = func|var factor, ref total|(value: s32)->s32
     {
         total  += value * factor
         factor += 1
@@ -355,7 +355,7 @@ func runInlineClosureCaptureRef()->s32
 #test
 {
     var values: [3] s32       = [1, 2, 3]
-    let cb:     func||()->s32 = func|&values|()->s32
+    let cb:     func||()->s32 = func|ref values|()->s32
     {
         return values[0] + values[1] + values[2]
     }
@@ -387,7 +387,7 @@ func runInlineClosureCaptureRef()->s32
     let plain = relayUnary(func(value: s32)->s32 { return value + 1 })
     Swag.require(plain(4) == 5)
 
-    let fromFunction = relayUnary(&addOne)
+    let fromFunction = relayUnary(ref addOne)
     Swag.require(fromFunction(4) == 5)
 
     let offset   = 10
@@ -435,7 +435,7 @@ func runInlineClosureCaptureRef()->s32
 {
     var receiver = MethodClosureReceiver{base: 7}
     let cb       = receiver.makeAdder(3)
-    Swag.require(cb(&receiver, 5) == 15)
+    Swag.require(cb(ref receiver, 5) == 15)
 }
 
 #test
@@ -475,7 +475,7 @@ func runInlineClosureCaptureRef()->s32
 
     var text = "abc"
     let byValue: func||()->string = func|text|()->string { return text }
-    let byRef:   func||()->string = func|&text|()->string { return text }
+    let byRef:   func||()->string = func|ref text|()->string { return text }
 
     text = "zzz"
     Swag.require(byValue() == "abc")

@@ -19,7 +19,7 @@ func inSignedRange(x: s32)->bool => x >= -5 and x <= 20
 func highFirst(x: u64)->bool => x <= 1000 and x >= 900
 
 #[Swag.Optimize(true), Swag.NoInline]
-func countLetters(text: const [*] u8, count: u64)->u64
+func countLetters(text: [*] const u8, count: u64)->u64
 {
     var letters = 0_u64
     for i in count

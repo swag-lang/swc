@@ -253,7 +253,7 @@ public impl Xml
     }
 
     // Starts decoding from borrowed XML bytes and resets reusable state.
-    mtd startRead(input: const [..] u8) fail
+    mtd startRead(input: [..] const u8) fail
     {
         .stream = ByteStream.openRead(input)
         .stackTags.clear()
@@ -378,7 +378,7 @@ public impl Xml
     {
         let start = .stream.position()
         var failure: Swag.Error
-        catch .readEndTag() as failure
+        catch .readEndTag() into failure
         if not failure.isEmpty()
         {
             if not .stackTags.isEmpty() and .stackTags.back() == field.name
@@ -393,7 +393,7 @@ public impl Xml
 
     {
         // Returns false, so the decoder reads the fields of the struct.
-        mtd beginStruct(_: typeinfo, _: const *u8)->bool fail => false
+        mtd beginStruct(_: typeinfo, _: *const u8)->bool fail => false
 
         // Does nothing: the struct ends with its last element.
         mtd endStruct() fail {}
@@ -409,7 +409,7 @@ public impl Xml
     }
 
     // Reads a decimal prefix in bulk. The scalar path handles all other accepted spellings.
-    private mtd(NT) readDecimalSequence(values: *Array!{NT}, length: u64)
+    private mtd readDecimalSequence!{NT}(values: *Array!{NT}, length: u64)
     {
         const Signed      = NT == s8 or NT == s16 or NT == s32 or NT == s64
         const Bits        = #sizeof(NT) * 8
@@ -422,7 +422,7 @@ public impl Xml
         {
             let token  = scanDecimalInteger(next, end, PositiveMax, NegativeMax, false)
             let suffix = token.end
-            if not suffix or (suffix < end and not isAsciiBlank(suffix[]))
+            if not suffix or (suffix < end and not isAsciiBlank(deref suffix))
             {
                 break
             }
@@ -453,9 +453,9 @@ public impl Xml
             let width = StrConv.booleanLiteralWidth(next, end, legacy: true)
 
             let suffix = next + width
-            if width and (suffix == end or isAsciiBlank(suffix[]))
+            if width and (suffix == end or isAsciiBlank(deref suffix))
             {
-                values.add(width == 4 or (width == 1 and next[] == '1'))
+                values.add(width == 4 or (width == 1 and deref next == '1'))
                 next = suffix
             }
             else
@@ -472,7 +472,7 @@ public impl Xml
         .stream.setPosition(origin + length)
     }
 
-    private mtd(NT) readFloatingSequence(values: *Array!{NT}, length: u64) fail
+    private mtd readFloatingSequence!{NT}(values: *Array!{NT}, length: u64) fail
     {
         let origin = .stream.position()
         let start  = .stream.remainingBytes().buffer
@@ -482,7 +482,7 @@ public impl Xml
         {
             let token  = scanDecimalFloat(next, end)
             let suffix = token.end
-            if not suffix or (suffix < end and not isAsciiBlank(suffix[]))
+            if not suffix or (suffix < end and not isAsciiBlank(deref suffix))
             {
                 // Preserve the scalar parser's additional spellings and its error position.
                 .stream.setPosition(origin + cast(u64, next - start))
@@ -519,7 +519,7 @@ public impl Xml
         .stream.setPosition(origin + length)
     }
 
-    private mtd(NT) readFixedNativeSequence(data: *u8, count: u64) fail
+    private mtd readFixedNativeSequence!{NT}(data: *u8, count: u64) fail
     {
         if not count
         {
@@ -531,8 +531,8 @@ public impl Xml
         let capacity = Math.min(count, .stream.remainingBytes().count)
         let size     = capacity * #sizeof(NT)
         var local: [InlineCount] NT
-        var heap:  [*] void?
-        var staged   = cast([*] NT, &local[0])
+        var heap:  maybe [*] void
+        var staged   = cast([*] NT, ref local[0])
         if capacity > InlineCount
         {
             heap   = Memory.alloc(size, alignment: #alignof(NT))
@@ -557,12 +557,12 @@ public impl Xml
         Memory.copy(data, staged, size)
     }
 
-    private mtd(NT) readNativeSequence(data: *u8, count: *u64, dynamic: bool) fail
+    private mtd readNativeSequence!{NT}(data: *u8, count: *u64, dynamic: bool) fail
     {
         if not dynamic
         {
             // Fixed arrays can share their enclosing element with adjacent arrays or raw values.
-            try .readFixedNativeSequence!{NT}(data, count[])
+            try .readFixedNativeSequence!{NT}(data, deref count)
             return
         }
 
@@ -590,17 +590,17 @@ public impl Xml
         values.reserve(Math.min(destination.count, offset / 2 + 1))
         #static if NT == bool
         {
-            try .readBooleanSequence(&values, offset)
+            try .readBooleanSequence(ref values, offset)
         }
         else if Reflection.isFloat(NT)
         {
-            try .readFloatingSequence(&values, offset)
+            try .readFloatingSequence(ref values, offset)
         }
         else
         {
             #static if Reflection.isInteger(NT)
             {
-                .readDecimalSequence(&values, offset)
+                .readDecimalSequence(ref values, offset)
             }
 
             while .toNextSequenceElement(count)
@@ -609,7 +609,7 @@ public impl Xml
             }
         }
 
-        count[] = values.count
+        deref count = values.count
         if values.count <= destination.capacity
         {
             destination.clear()
@@ -618,12 +618,12 @@ public impl Xml
         else
         {
             destination.free()
-            destination[] = #nodrop #move values
+            deref destination = #nodrop #move values
         }
     }
 
     // Begins a sequence and returns whether it read a complete native array.
-    mtd beginSequence(type: typeinfo?, data: *u8?, count: *u64)->bool fail
+    mtd beginSequence(type: maybe typeinfo, data: maybe *u8, count: *u64)->bool fail
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let elementType = dynamicType orelse type
@@ -638,7 +638,7 @@ public impl Xml
             return false
         }
 
-        let nativeType = assume cast(const *TypeInfoNative, resolved)
+        let nativeType = assume cast(*const TypeInfoNative, resolved)
         let dynamic    = dynamicType != null
         switch nativeType.nativeKind
         {
@@ -660,24 +660,24 @@ public impl Xml
     }
 
     #[Swag.Inline]
-    private func isValueDelimiter(next, end: const [*] u8)->bool
-        => next == end or next[] == '<' or isAsciiBlank(next[])
+    private func isValueDelimiter(next, end: [*] const u8)->bool
+        => next == end or deref next == '<' or isAsciiBlank(deref next)
 
     #[Swag.Inline]
-    private func scanSignedDecimal(start, end: const [*] u8)->DecimalIntegerSpan
+    private func scanSignedDecimal(start, end: [*] const u8)->DecimalIntegerSpan
     {
-        let negative = start < end and start[] == '-'
+        let negative = start < end and deref start == '-'
         let digits   = negative ? start + 1 : start
         var next     = digits
         var value    = 0_u64
         for 3
         {
-            if next == end or not Latin1.isDigit(next[])
+            if next == end or not Latin1.isDigit(deref next)
             {
                 break
             }
 
-            value = value * 10 + next[] - '0'_u8
+            value = value * 10 + deref next - '0'_u8
             next  += 1
         }
 
@@ -691,7 +691,7 @@ public impl Xml
             return {end: next, value, negative}
         }
 
-        if not Latin1.isDigit(next[])
+        if not Latin1.isDigit(deref next)
         {
             return {}
         }
@@ -731,10 +731,10 @@ public impl Xml
 
     // Implementation entry point for the published generic native reader.
     #[Swag.NoDoc]
-    mtd roundFloatingValue(value: f64, source: const [..] u8, length: u32)->f32 fail
+    mtd roundFloatingValue(value: f64, source: [..] const u8, length: u32)->f32 fail
     {
         var overflow: bool
-        let rounded = try StrConv.Atod.roundF32WithOverflow(value, source, length, &overflow)
+        let rounded = try StrConv.Atod.roundF32WithOverflow(value, source, length, ref overflow)
         if overflow
         {
             fail .getError("XML number is outside the range of its type")
@@ -743,14 +743,14 @@ public impl Xml
         return rounded
     }
 
-    private mtd(NT) readFloatingValue()->NT fail
+    private mtd readFloatingValue!{NT}()->NT fail
     {
         .zapBlanks()
         let bytes   = .stream.remainingBytes()
         let end     = bytes.buffer + bytes.count
         let decimal = scanDecimalFloat(bytes.buffer, end)
         let suffix  = decimal.end
-        if suffix and (suffix == end or suffix[] == '<' or isAsciiBlank(suffix[]))
+        if suffix and (suffix == end or deref suffix == '<' or isAsciiBlank(deref suffix))
         {
             let length = cast(u32, suffix - bytes.buffer)
             var value: NT
@@ -813,7 +813,7 @@ public impl Xml
     mtd readF64Value()->f64 fail => try .readFloatingValue!{f64}()
 
     // Reads a native value at the current XML position.
-    mtd(NT) readNative()->NT fail
+    mtd readNative!{NT}()->NT fail
     {
         #static switch NT
         {

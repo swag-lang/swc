@@ -2,7 +2,7 @@
 using Swag
 
 #[Swag.Strict]
-alias OrelseStrictHandle = const *void?
+alias OrelseStrictHandle = maybe *const void
 
 interface IOrelseProbe
 {
@@ -24,13 +24,13 @@ const StrictHandleResolved = cast(OrelseStrictHandle, null) orelse StrictHandleF
 #assert(#typeof(StrictHandleResolved) == OrelseStrictHandle)
 #assert(StrictHandleResolved == StrictHandleFallback)
 
-const NullableTypeInfo: typeinfo? = null
+const NullableTypeInfo: maybe typeinfo = null
 const TypeInfoFallback: typeinfo  = s32
 const TypeInfoResolved = NullableTypeInfo orelse TypeInfoFallback
 #assert(#typeof(TypeInfoResolved) == typeinfo)
 #assert(TypeInfoResolved == s32)
 
-const AnyNullValue: any? = null
+const AnyNullValue: maybe any = null
 #assert(AnyNullValue == null)
 
 const AnyTrueValue: any = true
@@ -44,16 +44,16 @@ const AnyFalseValue: any = false
 func semaTest001()
 {
     var raw:     [2] u8         = ['x'_u8, 'y'_u8]
-    let primary: const [..] u8? = null
+    let primary: maybe [..] const u8 = null
     let resolved                = primary orelse raw
-    #assert(#typeof(resolved) == const [..] u8)
+    #assert(#typeof(resolved) == [..] const u8)
     Swag.assert(resolved.count == 2)
 }
 
 func semaTest002()
 {
     var cstrData: [3] u8 = ['o'_u8, 'k'_u8, 0]
-    let resolved         = cast(cstring?, null) orelse cast(cstring, &cstrData[0])
+    let resolved         = cast(maybe cstring, null) orelse cast(cstring, ref cstrData[0])
     #assert(#typeof(resolved) == cstring)
     Swag.assert(resolved.count == 2)
 }
@@ -61,8 +61,8 @@ func semaTest002()
 func semaTest003()
 {
     var probe    = OrelseProbe{value: 7}
-    var primary: IOrelseProbe? = null
-    let fallback = Swag.makeInterface(&probe, #typeof(probe), IOrelseProbe)
+    var primary: maybe IOrelseProbe = null
+    let fallback = Swag.makeInterface(ref probe, #typeof(probe), IOrelseProbe)
     let resolved = primary orelse fallback
     #assert(#typeof(resolved) == IOrelseProbe)
     Swag.assert(resolved.id() == 7)

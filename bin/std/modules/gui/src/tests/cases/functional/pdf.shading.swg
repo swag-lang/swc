@@ -5,8 +5,8 @@ using Core, Core.Math, Pixel, Pdf
 private func shadingDocument(definition, content: string)->Document
 {
     var extra: Array!{u8}
-    addObject(&extra, 5, definition)
-    let bytes = singlePagePdf("/Shading << /A 5 0 R >>", cast(const [..] u8, content), extra.toSlice())
+    addObject(ref extra, 5, definition)
+    let bytes = singlePagePdf("/Shading << /A 5 0 R >>", cast([..] const u8, content), extra.toSlice())
     return expect Document.decode(bytes.toSlice())
 }
 
@@ -131,11 +131,11 @@ private func shadingDocument(definition, content: string)->Document
     const Resources  = "/XObject << /F 5 0 R /Bad 7 0 R >> /Shading << /A << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 70 0] /Function << /FunctionType 2 /N 1 /Domain [0 1] >> >> >>"
     const Content    = "/Bad Do /Bad Do q 1 0 0 1 10 5 cm /F Do Q q 1 0 0 1 100 8 cm /F Do Q"
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, Form, cast(const [..] u8, "/A sh"))
-    addObject(&extra, 6, Definition)
-    addStreamObject(&extra, 7, "/Type /XObject /Subtype /Form /BBox [0 0 200 100]", cast(const [..] u8, "0 sh"))
+    addStreamObject(ref extra, 5, Form, cast([..] const u8, "/A sh"))
+    addObject(ref extra, 6, Definition)
+    addStreamObject(ref extra, 7, "/Type /XObject /Subtype /Form /BBox [0 0 200 100]", cast([..] const u8, "0 sh"))
 
-    let bytes    = singlePagePdf(Resources, cast(const [..] u8, Content), extra.toSlice())
+    let bytes    = singlePagePdf(Resources, cast([..] const u8, Content), extra.toSlice())
     let document = expect Document.decode(bytes.toSlice())
     let page     = document.editPage(0)
     Swag.require(page.items.count == 2 and page.axialShadings.count == 2)

@@ -16,9 +16,9 @@ using Swag, Core
     path.close()
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "path.fill.triangle")
+    Testing.assertGolden(ref painter, "path.fill.triangle")
 }
 
 // A convex polygon can skip the general tessellator; the vertex count in the golden is what
@@ -35,9 +35,9 @@ using Swag, Core
     path.close()
 
     painter.begin()
-    painter.fillPolygon(&path, Color.fromArgb(Argb.Red))
+    painter.fillPolygon(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "path.fillpolygon.triangle")
+    Testing.assertGolden(ref painter, "path.fillpolygon.triangle")
 }
 
 // A self-intersecting outline in a list must be normalized before reaching Poly2Tri.
@@ -55,9 +55,9 @@ using Swag, Core
     path.close()
 
     painter.begin()
-    painter.fillPath(&list, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref list, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "path.fill.selfintersect")
+    Testing.assertGolden(ref painter, "path.fill.selfintersect")
 }
 
 // An outer contour plus an inner one: the inner contour must be punched out, not filled.
@@ -73,9 +73,9 @@ using Swag, Core
     inner.setRect(30, 30, 40, 40)
 
     painter.begin()
-    painter.fillPath(&list, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref list, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "path.fill.hole")
+    Testing.assertGolden(ref painter, "path.fill.hole")
 }
 
 // Several holes in this real PDF glyph-like outline meet at exact vertices. Each contour is
@@ -83,7 +83,7 @@ using Swag, Core
 #[Swag.TestTag("golden")]
 #test
 {
-    func addContour(list: *LinePathList, points: const [..] Math.Vector2)
+    func addContour(list: *LinePathList, points: [..] const Math.Vector2)
     {
         let path = list.newPath()
         path.start(points[0].x, points[0].y)
@@ -97,17 +97,17 @@ using Swag, Core
 
     var painter: Painter
     var list:    LinePathList
-    addContour(&list, [Math.Vector2{115.8, 226}, Math.Vector2{118.5, 232.7}, Math.Vector2{119, 233.8}, Math.Vector2{117.9, 233.2}, Math.Vector2{115.5, 231.7}, Math.Vector2{112.9, 233.2}, Math.Vector2{111.9, 233.8}, Math.Vector2{112.3, 232.7}, Math.Vector2{115.1, 226}, Math.Vector2{115.5, 225.1}])
-    addContour(&list, [Math.Vector2{117.8, 233}, Math.Vector2{118.2, 232.8}, Math.Vector2{118.4, 232.5}, Math.Vector2{117.3, 231.9}])
-    addContour(&list, [Math.Vector2{115.5, 227.2}, Math.Vector2{113.6, 231.8}, Math.Vector2{115.2, 230.9}, Math.Vector2{115.5, 230.8}, Math.Vector2{115.6, 230.9}, Math.Vector2{117.3, 231.9}])
-    addContour(&list, [Math.Vector2{115.1, 226.3}, Math.Vector2{115.5, 227.2}, Math.Vector2{115.8, 226.3}, Math.Vector2{115.5, 226.2}])
-    addContour(&list, [Math.Vector2{115.2, 231.6}, Math.Vector2{115.5, 231.7}, Math.Vector2{115.6, 231.6}, Math.Vector2{115.5, 231.3}])
-    addContour(&list, [Math.Vector2{112.5, 232.5}, Math.Vector2{112.7, 232.8}, Math.Vector2{113.1, 233}, Math.Vector2{113.6, 231.8}])
+    addContour(ref list, [Math.Vector2{115.8, 226}, Math.Vector2{118.5, 232.7}, Math.Vector2{119, 233.8}, Math.Vector2{117.9, 233.2}, Math.Vector2{115.5, 231.7}, Math.Vector2{112.9, 233.2}, Math.Vector2{111.9, 233.8}, Math.Vector2{112.3, 232.7}, Math.Vector2{115.1, 226}, Math.Vector2{115.5, 225.1}])
+    addContour(ref list, [Math.Vector2{117.8, 233}, Math.Vector2{118.2, 232.8}, Math.Vector2{118.4, 232.5}, Math.Vector2{117.3, 231.9}])
+    addContour(ref list, [Math.Vector2{115.5, 227.2}, Math.Vector2{113.6, 231.8}, Math.Vector2{115.2, 230.9}, Math.Vector2{115.5, 230.8}, Math.Vector2{115.6, 230.9}, Math.Vector2{117.3, 231.9}])
+    addContour(ref list, [Math.Vector2{115.1, 226.3}, Math.Vector2{115.5, 227.2}, Math.Vector2{115.8, 226.3}, Math.Vector2{115.5, 226.2}])
+    addContour(ref list, [Math.Vector2{115.2, 231.6}, Math.Vector2{115.5, 231.7}, Math.Vector2{115.6, 231.6}, Math.Vector2{115.5, 231.3}])
+    addContour(ref list, [Math.Vector2{112.5, 232.5}, Math.Vector2{112.7, 232.8}, Math.Vector2{113.1, 233}, Math.Vector2{113.6, 231.8}])
 
     painter.begin()
-    painter.fillPath(&list, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref list, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "path.fill.touching-holes")
+    Testing.assertGolden(ref painter, "path.fill.touching-holes")
 }
 
 #[Swag.TestTag("golden")]
@@ -117,7 +117,7 @@ using Swag, Core
     painter.begin()
     painter.fillCircle(50, 50, 40, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "path.fill.circle")
+    Testing.assertGolden(ref painter, "path.fill.circle")
 }
 
 #[Swag.TestTag("golden")]
@@ -127,7 +127,7 @@ using Swag, Core
     painter.begin()
     painter.fillEllipse(50, 50, 40, 20, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "path.fill.ellipse")
+    Testing.assertGolden(ref painter, "path.fill.ellipse")
 }
 
 #[Swag.TestTag("golden")]
@@ -137,7 +137,7 @@ using Swag, Core
     painter.begin()
     painter.drawCircle(50, 50, 40, Color.fromArgb(Argb.Red), 3)
     painter.end()
-    Testing.assertGolden(&painter, "path.draw.circle")
+    Testing.assertGolden(ref painter, "path.draw.circle")
 }
 
 // Join style changes the geometry emitted at every corner, and nothing else.
@@ -154,9 +154,9 @@ using Swag, Core
     path.lineTo(90, 80)
 
     painter.begin()
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    Testing.assertGolden(&painter, "path.stroke.join.miter")
+    Testing.assertGolden(ref painter, "path.stroke.join.miter")
 }
 
 #[Swag.TestTag("golden")]
@@ -172,9 +172,9 @@ using Swag, Core
     path.lineTo(90, 80)
 
     painter.begin()
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    Testing.assertGolden(&painter, "path.stroke.join.round")
+    Testing.assertGolden(ref painter, "path.stroke.join.round")
 }
 
 #[Swag.TestTag("golden")]
@@ -190,9 +190,9 @@ using Swag, Core
     path.lineTo(90, 80)
 
     painter.begin()
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    Testing.assertGolden(&painter, "path.stroke.join.bevel")
+    Testing.assertGolden(ref painter, "path.stroke.join.bevel")
 }
 
 #[Swag.TestTag("golden")]
@@ -208,9 +208,9 @@ using Swag, Core
     path.lineTo(90, 50)
 
     painter.begin()
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    Testing.assertGolden(&painter, "path.stroke.caps")
+    Testing.assertGolden(ref painter, "path.stroke.caps")
 }
 
 #[Swag.TestTag("golden")]
@@ -225,9 +225,9 @@ using Swag, Core
     path.lineTo(90, 50)
 
     painter.begin()
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    Testing.assertGolden(&painter, "path.stroke.dash")
+    Testing.assertGolden(ref painter, "path.stroke.dash")
 }
 
 // Binding a render target resets the paint state and pushes it; unbinding restores it. The
@@ -242,10 +242,10 @@ using Swag, Core
 
     painter.begin()
     painter.setBlendingMode(.Add)
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Red))
     painter.unbindRenderTarget()
-    painter.releaseRenderTarget(&target)
+    painter.releaseRenderTarget(ref target)
     painter.end()
-    Testing.assertGolden(&painter, "target.bind.unbind")
+    Testing.assertGolden(ref painter, "target.bind.unbind")
 }

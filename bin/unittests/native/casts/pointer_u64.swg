@@ -7,7 +7,7 @@ var pointerTarget = POINTER_TARGET.buffer
 func literalPointerInteger()->u64 => cast(u64, POINTER_TARGET.buffer)
 
 #[Swag.NoInline]
-func runtimePointerInteger(pointer: const [*] u8)->u64 => cast(u64, pointer)
+func runtimePointerInteger(pointer: [*] const u8)->u64 => cast(u64, pointer)
 
 #[Swag.NoInline]
 func forwardedPointerInteger()->u64 => literalPointerInteger()
@@ -39,7 +39,7 @@ func forwardedPointerInteger()->u64 => literalPointerInteger()
     let runtime = runtimePointerInteger(pointerTarget)
     Swag.require(literal == runtime)
     Swag.require(forwardedPointerInteger() == runtime)
-    Swag.require(cast(const [*] u8, literal) == pointerTarget)
+    Swag.require(cast([*] const u8, literal) == pointerTarget)
 }
 
 // Absolute numeric pointers remain foldable constants.

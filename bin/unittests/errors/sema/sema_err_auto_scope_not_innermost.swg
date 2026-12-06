@@ -28,5 +28,5 @@ impl NotInnermostRecorder
 {
     var reading:  NotInnermostReading
     var recorder: NotInnermostRecorder
-    recorder.record(&reading)
+    recorder.record(ref reading)
 }

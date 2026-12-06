@@ -431,7 +431,7 @@ func presetTolerance(preset: Math.CurvePreset)->f32 => preset == .EaseOutElastic
 
     var buffer:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, curve)
+    expect encoder.writeAll(ref buffer, curve)
     let bytes = buffer.toString()
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}

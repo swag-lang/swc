@@ -57,7 +57,7 @@ impl Panel
 
     mtd clearThumbnails()
     {
-        for &texture in .previewTextures where texture.isValid()
+        for ref texture in .previewTextures where texture.isValid()
         {
             .app().renderer.removeTexture(texture)
         }
@@ -83,14 +83,14 @@ impl Panel
         let end   = Math.min(.pdfView.pageCount(), range.end + .gallery.columns)
         .thumbnailTask.submit(func|panel = me, first, end|()->ThumbnailBatch =>
                               loadThumbnailBatch(panel.fileName.toString(), first, end),
-                              me.taskNotifier(&.thumbnailTask))
+                              me.taskNotifier(ref .thumbnailTask))
     }
 
     mtd installThumbnails(batch: *ThumbnailBatch)
     {
         .clearThumbnails()
         .thumbnailStart = batch.first
-        for &image in batch.images
+        for ref image in batch.images
         {
             .previewTextures.add(image.isValid() ? .app().renderer.addImage(image) : Texture{})
         }

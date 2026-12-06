@@ -14,14 +14,14 @@ using Core
     Swag.require(reference.count == 25_600 * 6 * #sizeof(s16))
 
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|&decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
     })
     Swag.require(decoded.count == 25_600 * 6)
 
-    let expected = cast(const [*] s16, reference.storage())
+    let expected = cast([*] const s16, reference.storage())
     var maximum  = 0_s32
     var squares  = 0_u64
     for sample, index in decoded

@@ -131,6 +131,11 @@ SWC_TOKEN_DEF(KwdUnwrap, "unwrap", TokenIdKindE::Keyword | TokenIdKindE::Presenc
 SWC_TOKEN_DEF(KwdFail, "fail", TokenIdKindE::Keyword)
 SWC_TOKEN_DEF(KwdDiscard, "discard", TokenIdKindE::Keyword)
 
+// 'ref' and 'deref' are keywords only where an operand follows them; the lexer decides, so
+// the two words stay usable as ordinary names everywhere else.
+SWC_TOKEN_DEF(KwdRef, "ref", TokenIdKindE::Keyword | TokenIdKindE::Contextual)
+SWC_TOKEN_DEF(KwdDeref, "deref", TokenIdKindE::Keyword | TokenIdKindE::Contextual)
+
 // LITERAL KEYWORDS
 
 SWC_TOKEN_DEF(KwdTrue, "true", TokenIdKindE::Keyword)

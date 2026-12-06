@@ -6,7 +6,7 @@ using Core
 struct TypedPayload
 {
     crc:  u32
-    data: const [..] u8?
+    data: maybe [..] const u8
 }
 
 impl TypedPayload
@@ -14,7 +14,7 @@ impl TypedPayload
     mtd encode()->Array!{u8}
     {
         var result: #returntype
-        var stream = ByteStream.openWrite(&result)
+        var stream = ByteStream.openWrite(ref result)
         stream.writeLittleEndian(.crc)
         stream.writeLittleEndian(.data.count)
         if .data
@@ -25,7 +25,7 @@ impl TypedPayload
         return result
     }
 
-    func decode(bytes: const [..] u8)->TypedPayload fail
+    func decode(bytes: [..] const u8)->TypedPayload fail
     {
         var stream = ByteStream.openRead(bytes)
         var result: #returntype
@@ -42,5 +42,5 @@ impl TypedPayload
     }
 
     #[Swag.NoInline]
-    mtd const matches(type: typeinfo?)->bool => not type or .crc == type.crc
+    mtd const matches(type: maybe typeinfo)->bool => not type or .crc == type.crc
 }

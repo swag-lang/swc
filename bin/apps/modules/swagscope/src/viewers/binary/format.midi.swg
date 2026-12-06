@@ -201,7 +201,7 @@ private func reportMidiTrack(image: *BinaryImage, report: *Report, at, end: u64,
 
             if shown
             {
-                reportMidiMetaEvent(image, report, &result, scan, next, kind, length.next, length.value, result.lastTick)
+                reportMidiMetaEvent(image, report, ref result, scan, next, kind, length.next, length.value, result.lastTick)
             }
             else if kind == 0x03 and result.name.isEmpty()
             {

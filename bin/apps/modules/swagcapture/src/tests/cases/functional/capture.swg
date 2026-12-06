@@ -12,7 +12,7 @@ func testAddMonitor(main: *MainWnd, idx: u32)
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -24,9 +24,9 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     testAddMonitor(main, 1)
 
     var inspected: bool
-    host.app.sigFrame += func|host = &host, main, inspected = &inspected|(_)
+    host.app.sigFrame += func|host = ref host, main, inspected = ref inspected|(_)
     {
-        if inspected[]
+        if deref inspected
         {
             return
         }
@@ -62,7 +62,7 @@ func testAddMonitor(main: *MainWnd, idx: u32)
         Swag.require(delays.children.count == CaptureDelays.count)
         let delay3 = assume cast(*Gui.IconButton, delays.children[1])
         Swag.require(delay3.name.text == "3 s" and delay3.checkIndicator == .Frame)
-        inspected[] = true
+        deref inspected = true
         host.clickWnd(delay3)
         Swag.require(delay3.name.text == "3 s" and delay3.isChecked)
         Swag.require(host.capturedPopupMenu() == menu and not menu.isModalEnded())
@@ -87,32 +87,32 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     g_Exit, g_GrabDone       = false
     g_StartGrabX, g_EndGrabX = 0
     g_StartGrabY, g_EndGrabY = 0
-    let wnd = Wnd.create!{CaptureRectWnd}(&f.gui.root, {0, 0, 320, 240})
+    let wnd = Wnd.create!{CaptureRectWnd}(ref f.gui.root, {0, 0, 320, 240})
     wnd.main        = f.main
     wnd.focusPolicy = .Click
     wnd.setFocus()
     Swag.require(wnd.hasFocus())
 
     var move = Gui.MouseEvent{kind: .Move, surfacePos: {40, 50}}
-    wnd.sendEvent(&move)
+    wnd.sendEvent(ref move)
     Swag.require(not wnd.autoGrab and getGrabRect().isEmpty())
 
     var attach = Gui.KeyEvent{kind: .Pressed, key: .A, modifiers: .None}
-    wnd.sendEvent(&attach)
+    wnd.sendEvent(ref attach)
     Swag.require(wnd.attachArea)
-    wnd.sendEvent(&attach)
+    wnd.sendEvent(ref attach)
     Swag.require(not wnd.attachArea)
 
     var evt = Gui.MouseEvent{kind: .Pressed, button: .Left, surfacePos: {80, 100}}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     evt.kind       = .Move
     evt.surfacePos = {180, 90}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(wnd.startGrab and not g_Exit)
 
     evt.kind       = .Released
     evt.surfacePos = {200, 20}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(g_Exit and g_GrabDone)
     Swag.require(getGrabRect() == {80, 20, 120, 80})
 
@@ -122,32 +122,32 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     evt.kind           = .Pressed
     evt.button         = .Left
     evt.surfacePos     = {30, 40}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     evt.kind       = .Move
     evt.surfacePos = {100, 120}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(wnd.startGrab)
 
     evt.kind   = .Pressed
     evt.button = .Right
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(not g_Exit and not g_GrabDone)
     Swag.require(not wnd.startGrab and not wnd.tryStartGrab and not wnd.autoGrab)
 
     evt.kind   = .Released
     evt.button = .Left
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(not g_Exit and not g_GrabDone)
 
     evt.kind       = .Pressed
     evt.surfacePos = {50, 60}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     evt.kind       = .Move
     evt.surfacePos = {150, 160}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     evt.kind       = .Released
     evt.surfacePos = {170, 180}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(g_Exit and g_GrabDone)
     Swag.require(getGrabRect() == {50, 60, 120, 120})
 
@@ -156,21 +156,21 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     wnd.tryStartGrab   = false
     evt.kind           = .Pressed
     evt.button         = .Right
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(g_Exit and not g_GrabDone)
 
     g_Exit, g_GrabDone = false
     evt.button         = .Left
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     evt.kind       = .Move
     evt.surfacePos = {200, 200}
-    wnd.sendEvent(&evt)
+    wnd.sendEvent(ref evt)
     Swag.require(wnd.startGrab)
     var key = Gui.KeyEvent{kind: .Pressed, key: .Escape, modifiers: .Control}
-    wnd.sendEvent(&key)
+    wnd.sendEvent(ref key)
     Swag.require(not g_Exit)
     key.modifiers = .None
-    wnd.sendEvent(&key)
+    wnd.sendEvent(ref key)
     Swag.require(g_Exit and not g_GrabDone)
 }
 
@@ -188,31 +188,31 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     testAddMonitor(f.main, 3)
 
     var evt = Gui.Testing.commandState(ActionCapture.DoIt)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.DoIt, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.DoIt, ref evt))
     Swag.require(not evt.name.isEmpty())
 
     evt = Gui.Testing.commandState(ActionCapture.Area)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.Area, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.Area, ref evt))
     Swag.require(not evt.name.isEmpty())
 
     evt = Gui.Testing.commandState(ActionCapture.LastArea)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.LastArea, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.LastArea, ref evt))
     Swag.require(not evt.name.isEmpty())
 
     evt = Gui.Testing.commandState(ActionCapture.FullScreen)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.FullScreen, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.FullScreen, ref evt))
     Swag.require(not evt.name.isEmpty())
 
     evt = Gui.Testing.commandState(ActionCapture.RecordScreen)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.RecordScreen, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.RecordScreen, ref evt))
     Swag.require(evt.name == appStrings().act_RecordScreen and evt.icon.isValid())
 
     evt = Gui.Testing.commandState(ActionCapture.RecordActiveWindow)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.RecordActiveWindow, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.RecordActiveWindow, ref evt))
     Swag.require(evt.name == appStrings().act_RecordActiveWindow and evt.icon.isValid())
 
     evt = Gui.Testing.commandState(ActionCapture.ActiveWnd)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.ActiveWnd, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, ActionCapture.ActiveWnd, ref evt))
     Swag.require(not evt.name.isEmpty())
 
     // One command per connected monitor, minted on demand: the sixth is reachable
@@ -227,14 +227,14 @@ func testAddMonitor(main: *MainWnd, idx: u32)
         Swag.require(Utf8.startsWith(id, "ActionCapture."))
         Swag.require(ActionCapture.screenIndex(id) == idx)
         evt = Gui.Testing.commandState(id)
-        Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, id, &evt))
+        Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, id, ref evt))
         Swag.require(not evt.name.isEmpty())
         Swag.require(not evt.disabled)
 
         Swag.require(Utf8.startsWith(recordId, "ActionCapture."))
         Swag.require(ActionCapture.recordScreenIndex(recordId) == idx)
         evt = Gui.Testing.commandState(recordId)
-        Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, recordId, &evt))
+        Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, recordId, ref evt))
         Swag.require(not evt.name.isEmpty() and evt.icon.isValid())
         Swag.require(not evt.disabled)
     }
@@ -242,13 +242,13 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     // A command whose monitor is gone stays answerable and reports itself disabled.
     let goneId = ActionCapture.screenId(f.main.monitors.count)
     evt = Gui.Testing.commandState(goneId)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, goneId, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, goneId, ref evt))
     Swag.require(not evt.name.isEmpty())
     Swag.require(evt.disabled)
 
     let goneRecordId = ActionCapture.recordScreenId(f.main.monitors.count)
     evt = Gui.Testing.commandState(goneRecordId)
-    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, goneRecordId, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(f.main, goneRecordId, ref evt))
     Swag.require(not evt.name.isEmpty() and evt.disabled)
 }
 
@@ -264,7 +264,7 @@ func testAddMonitor(main: *MainWnd, idx: u32)
     func repeatName(main: *MainWnd)->String
     {
         var evt = Gui.Testing.commandState(ActionCapture.Repeat)
-        Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(main, ActionCapture.Repeat, &evt))
+        Swag.require(Gui.Testing.actionUpdate!{ActionCapture}(main, ActionCapture.Repeat, ref evt))
         return evt.name
     }
 

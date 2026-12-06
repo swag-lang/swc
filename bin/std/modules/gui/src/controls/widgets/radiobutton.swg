@@ -9,7 +9,7 @@ struct RadioButton
     {
         using button: Button     // Embedded button behavior and presentation.
 
-        groupId: WndId?     // Identifier shared by mutually exclusive siblings; null leaves the button ungrouped.
+        groupId: maybe WndId     // Identifier shared by mutually exclusive siblings; null leaves the button ungrouped.
 
         readonly
         {
@@ -121,8 +121,8 @@ impl IWnd for RadioButton
         posBox.y -= markerInset
         if presence < 1
         {
-            theme.drawSubRect(bc.painter, posBox, &rects.btnRadio_Normal, fadeColor(restBk, 1 - presence))
-            theme.drawSubRect(bc.painter, posBox, &rects.btnRadio_NormalBorder, fadeColor(restBorder, 1 - presence))
+            theme.drawSubRect(bc.painter, posBox, ref rects.btnRadio_Normal, fadeColor(restBk, 1 - presence))
+            theme.drawSubRect(bc.painter, posBox, ref rects.btnRadio_NormalBorder, fadeColor(restBorder, 1 - presence))
         }
 
         // The dot grows from the center of its ring.
@@ -130,14 +130,14 @@ impl IWnd for RadioButton
         {
             var posMark = posBox
             posMark.inflate(-posBox.width * 0.3 * (1 - presence))
-            theme.drawSubRect(bc.painter, posBox, &rects.btnRadio_Checked, fadeColor(chosenBk, presence))
-            theme.drawSubRect(bc.painter, posBox, &rects.btnRadio_CheckedBorder, fadeColor(chosenBorder, presence))
-            theme.drawSubRect(bc.painter, posMark, &rects.btnRadio_CheckedMark, fadeColor(colorMark, presence))
+            theme.drawSubRect(bc.painter, posBox, ref rects.btnRadio_Checked, fadeColor(chosenBk, presence))
+            theme.drawSubRect(bc.painter, posBox, ref rects.btnRadio_CheckedBorder, fadeColor(chosenBorder, presence))
+            theme.drawSubRect(bc.painter, posMark, ref rects.btnRadio_CheckedMark, fadeColor(colorMark, presence))
         }
 
         // Content
         var format: RichStringFormat
-        theme.setTextColors(&format, colorText)
+        theme.setTextColors(ref format, colorText)
         if .flags.has(.RightAligned)
         {
             format.horzAlignment = .Right
@@ -158,7 +158,7 @@ impl IWnd for RadioButton
         }
 
         labelPos.width -= markerAndGap
-        Theme.drawIconText(bc.painter, labelPos, .icon, &.name, format, metrics.iconText_Margin, accessKey: me.accessKey, showAccessKey: .surface?.accessKeysVisible orelse false)
+        Theme.drawIconText(bc.painter, labelPos, .icon, ref .name, format, metrics.iconText_Margin, accessKey: me.accessKey, showAccessKey: .surface?.accessKeysVisible orelse false)
 
         // The box and the wording are one target, and the ring is drawn around that rather than
         // around the cell the layout gave the control. See [[Gui.Button.markerFocusRect]].
@@ -225,7 +225,7 @@ impl RadioButton
 {
     // Creates a radio button with an optional command identifier and initial options.
     #[Swag.Discardable]
-    func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: WndId? = null, flags = RadioButtonFlags.None)->*RadioButton
+    func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, flags = RadioButtonFlags.None)->*RadioButton
     {
         Swag.assert(parent != null)
         var pos = position

@@ -7,7 +7,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     Swag.require(not window.resident.settings.enabled)
     Swag.require(not window.resident.settings.startWithSession)
     Swag.require(window.resident.settings.showReminder)
@@ -26,7 +26,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     fillPictureList(window)
     window.privacyMode = true
     let panel = ResidentMenu.create(window, window)
@@ -65,7 +65,7 @@ using Core, Gui
     {
         var state: CommandStateEvent
         state.id = id
-        Swag.require(window.computeCommandState(&state))
+        Swag.require(window.computeCommandState(ref state))
         Swag.require(state.name.count != 0)
     }
 }
@@ -74,7 +74,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     window.resident.settings.enabled = true
     window.resident.applySettings()
     Swag.require(window.optionsPage.startup.toggle.isEnabled())
@@ -87,7 +87,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     window.resident.running = true
     window.resident.settings.enabled = true
     window.resident.icon    = expect Pixel.Image.decode(".png", AppIcon)
@@ -100,13 +100,13 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     fillPictureList(window)
     window.showPage(.Options, animate: false)
     let panel = unwrap ResidentMenu.open(window)
     var state: CommandStateEvent
     state.id = VaultCommands.Options
-    panel.sendEvent(&state)
+    panel.sendEvent(ref state)
     Swag.require(not state.hidden and state.updatedFields.has(.Hidden))
     window.mountedDrives.drives.clear()
     panel.choose("vault.resident.unmount.0")

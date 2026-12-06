@@ -30,9 +30,9 @@
     truncated += "\0ignored"
     Swag.require(not Directory.exists(truncated))
     var invalidName: Swag.Error
-    discard catch Directory.createNative(truncated) as invalidName
+    discard catch Directory.createNative(truncated) into invalidName
     Swag.require((invalidName.value() is Errors.InvalidFileNameError))
-    Swag.require((assume cast(const *Errors.InvalidFileNameError, invalidName.value())).nativeErrorID == 0)
+    Swag.require((assume cast(*const Errors.InvalidFileNameError, invalidName.value())).nativeErrorID == 0)
 
     var component: String
     for 256
@@ -41,9 +41,9 @@
     }
 
     let tooLong = Path.combine(root, component.toString())
-    discard catch Directory.createNative(tooLong) as invalidName
+    discard catch Directory.createNative(tooLong) into invalidName
     Swag.require(invalidName.value() is Errors.InvalidFileNameError)
-    let longNameError = assume cast(const *Errors.InvalidFileNameError, invalidName.value())
+    let longNameError = assume cast(*const Errors.InvalidFileNameError, invalidName.value())
     Swag.require(longNameError.nativeErrorID == cast(u64, Linux.ENAMETOOLONG) and longNameError.fileName == tooLong.toString())
 
     let link   = Path.combine(root, "link")

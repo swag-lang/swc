@@ -68,7 +68,7 @@ impl InspectorView
     }
 
     // Draws `lines` from `top`, one per pitch, labels at the left and values at the right.
-    private mtd paintLines(painter: *Painter, lines: const *Array!{InspectorLine}, top: f32)
+    private mtd paintLines(painter: *Painter, lines: *const Array!{InspectorLine}, top: f32)
     {
         let colors = .themeColors()
         let client = .clientRect()
@@ -108,7 +108,7 @@ impl IWnd for InspectorView
         painter.drawString(left, y, .caption, caption, colors.faintText)
         y += caption.height + HeadlineGap - LinePitch * 0.25
 
-        .paintLines(painter, &.readings, y)
+        .paintLines(painter, ref .readings, y)
         y += cast(f32, .readings.count) * LinePitch
         if .fields.isEmpty()
         {
@@ -118,6 +118,6 @@ impl IWnd for InspectorView
         y += SeparatorAir
         painter.drawLine(left, y, client.right() - CardInset, y, colors.line, 1)
         y += SeparatorAir
-        .paintLines(painter, &.fields, y)
+        .paintLines(painter, ref .fields, y)
     }
 }

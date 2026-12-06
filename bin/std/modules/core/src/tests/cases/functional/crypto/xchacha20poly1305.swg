@@ -75,7 +75,7 @@ func xchachaRangeBytes(count: u64, first: u8)->Array!{u8}
     sealed.add(buffer.toSlice())
     var destination: Array!{u8}
     destination.resize(plaintext.count)
-    Swag.memset(&destination[0], 0xA5, destination.count)
+    Swag.memset(ref destination[0], 0xA5, destination.count)
     tag[0] ^= 1
     let rejected = expect Crypto.xchacha20Poly1305Open(key.toSlice(), nonce.toSlice(), buffer.toSlice(), tag, "context", destination.toSlice())
     Swag.require(not rejected)

@@ -1,5 +1,5 @@
 #global private
-const Cfg = #run Swag.compiler().getBuildCfg()![]
+const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
 
 #assert(#typeof(Cfg) == Swag.Build.Config)
 #assert(#typeof(Cfg.backend.optimLevel) == Swag.Build.BackendOptimLevel)
@@ -63,15 +63,15 @@ else
         var value: s32 = 42
         if shouldInitialize
         {
-            slot.value = &value
+            slot.value = ref value
         }
-        return slot.value[]
+        return deref slot.value
     }
 
     #test
     {
-        var absent: *s32? = null
-        let missing       = Swag.catchPanic(func|&absent|() { discard unwrap absent })
+        var absent: maybe *s32 = null
+        let missing       = Swag.catchPanic(func|ref absent|() { discard unwrap absent })
         Swag.require(missing.raised)
 
         let uninitialized = Swag.catchPanic(func() { discard readUninitializedSlot(false) })

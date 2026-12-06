@@ -67,25 +67,25 @@ private func blamkaQuad(a, b: Argon2Quad)->Argon2Quad
 #[Swag.Inline]
 private func mixQuad(a, b, c, d: *Argon2Quad)
 {
-    a[] = blamkaQuad(a[], b[])
-    d[] = Swag.ror(d[] ^ a[], 32_u8)
-    c[] = blamkaQuad(c[], d[])
-    b[] = Swag.ror(b[] ^ c[], 24_u8)
-    a[] = blamkaQuad(a[], b[])
-    d[] = Swag.ror(d[] ^ a[], 16_u8)
-    c[] = blamkaQuad(c[], d[])
-    b[] = Swag.ror(b[] ^ c[], 63_u8)
+    deref a = blamkaQuad(deref a, deref b)
+    deref d = Swag.ror(deref d ^ deref a, 32_u8)
+    deref c = blamkaQuad(deref c, deref d)
+    deref b = Swag.ror(deref b ^ deref c, 24_u8)
+    deref a = blamkaQuad(deref a, deref b)
+    deref d = Swag.ror(deref d ^ deref a, 16_u8)
+    deref c = blamkaQuad(deref c, deref d)
+    deref b = Swag.ror(deref b ^ deref c, 63_u8)
 }
 
 #[Swag.Inline]
-private func(Diagonal: u32) shuffleQuad(value: Argon2Quad)->Argon2Quad
+private func shuffleQuad!{Diagonal: u32}(value: Argon2Quad)->Argon2Quad
 {
     const Order = Diagonal == 1 ? Argon2Diagonal1 : Diagonal == 2 ? Argon2Diagonal2 : Argon2Diagonal3
     return cast #bit (Argon2Quad, Swag.vecShuffle(cast #bit (Argon2Order, value), Order))
 }
 
 #[Swag.Inline]
-private func(High: bool) joinHalves(left, right: Argon2Quad)->Argon2Quad
+private func joinHalves!{High: bool}(left, right: Argon2Quad)->Argon2Quad
 {
     const Order = High ? Argon2HighHalves : Argon2LowHalves
     return cast #bit (Argon2Quad, Swag.vecShuffle2(cast #bit (Argon2Order, left), cast #bit (Argon2Order, right), Order))
@@ -95,13 +95,13 @@ private func(High: bool) joinHalves(left, right: Argon2Quad)->Argon2Quad
 private func permuteQuad(a, b, c, d: *Argon2Quad)
 {
     mixQuad(a, b, c, d)
-    b[] = shuffleQuad!{1}(b[])
-    c[] = shuffleQuad!{2}(c[])
-    d[] = shuffleQuad!{3}(d[])
+    deref b = shuffleQuad!{1}(deref b)
+    deref c = shuffleQuad!{2}(deref c)
+    deref d = shuffleQuad!{3}(deref d)
     mixQuad(a, b, c, d)
-    b[] = shuffleQuad!{3}(b[])
-    c[] = shuffleQuad!{2}(c[])
-    d[] = shuffleQuad!{1}(d[])
+    deref b = shuffleQuad!{3}(deref b)
+    deref c = shuffleQuad!{2}(deref c)
+    deref d = shuffleQuad!{1}(deref d)
 }
 
 #[Swag.Inline]
@@ -111,7 +111,7 @@ private func permuteQuadRow(block: [*] Argon2Quad)
     var b = block[1]
     var c = block[2]
     var d = block[3]
-    permuteQuad(&a, &b, &c, &d)
+    permuteQuad(ref a, ref b, ref c, ref d)
     block[0] = a
     block[1] = b
     block[2] = c
@@ -119,7 +119,7 @@ private func permuteQuadRow(block: [*] Argon2Quad)
 }
 
 #[Swag.Inline]
-private func permuteQuadColumns(block, left, right: const [*] Argon2Quad, target: [*] Argon2Quad, accumulate: bool)
+private func permuteQuadColumns(block, left, right: [*] const Argon2Quad, target: [*] Argon2Quad, accumulate: bool)
 {
     let row0 = block[0]
     let row1 = block[4]
@@ -139,8 +139,8 @@ private func permuteQuadColumns(block, left, right: const [*] Argon2Quad, target
     var c1 = joinHalves!{true}(row4, row5)
     var d1 = joinHalves!{true}(row6, row7)
 
-    permuteQuad(&a0, &b0, &c0, &d0)
-    permuteQuad(&a1, &b1, &c1, &d1)
+    permuteQuad(ref a0, ref b0, ref c0, ref d0)
+    permuteQuad(ref a1, ref b1, ref c1, ref d1)
 
     if accumulate
     {
@@ -168,10 +168,10 @@ private func permuteQuadColumns(block, left, right: const [*] Argon2Quad, target
 
 // The segment scratch is replaced on every call. Address generation can alias
 // the right input with the destination, so each output reads its matching inputs first.
-private func compress(destination: [*] u64, x, y: const [*] u64, scratch: [*] Argon2Quad, accumulate: bool)
+private func compress(destination: [*] u64, x, y: [*] const u64, scratch: [*] Argon2Quad, accumulate: bool)
 {
-    let left   = cast(const [*] Argon2Quad, x)
-    let right  = cast(const [*] Argon2Quad, y)
+    let left   = cast([*] const Argon2Quad, x)
+    let right  = cast([*] const Argon2Quad, y)
     let target = cast([*] Argon2Quad, destination)
     let state  = scratch
 
@@ -182,7 +182,7 @@ private func compress(destination: [*] u64, x, y: const [*] u64, scratch: [*] Ar
 
     for row in 8
     {
-        permuteQuadRow(&state[4 * row])
+        permuteQuadRow(ref state[4 * row])
     }
 
     for columnPair in 4
@@ -193,10 +193,10 @@ private func compress(destination: [*] u64, x, y: const [*] u64, scratch: [*] Ar
 
 // RFC 9106 variable-length hash `H'`. BLAKE2b caps its digest at 64 bytes, so a
 // longer request chains 64-byte digests and keeps 32 bytes of each.
-private func variableHash(input: const [..] u8, destination: [..] u8) fail
+private func variableHash(input: [..] const u8, destination: [..] u8) fail
 {
     var prefix: [4] u8
-    store32Le(&prefix[0], cast(u32, destination.count))
+    store32Le(ref prefix[0], cast(u32, destination.count))
 
     if destination.count <= Hash.Blake2bMaxDigestSize
     {
@@ -222,7 +222,7 @@ private func variableHash(input: const [..] u8, destination: [..] u8) fail
     var written = 0_u64
     while destination.count - written > Hash.Blake2bMaxDigestSize
     {
-        Swag.memcpy(destination.buffer + written, &current[0], strideSize)
+        Swag.memcpy(destination.buffer + written, ref current[0], strideSize)
         written += strideSize
         if destination.count - written > Hash.Blake2bMaxDigestSize
         {
@@ -234,13 +234,13 @@ private func variableHash(input: const [..] u8, destination: [..] u8) fail
     var tail: [Hash.Blake2bMaxDigestSize] u8
     defer secureClear(tail)
     try Hash.Blake2b.compute(current, tail[0 until remaining])
-    Swag.memcpy(destination.buffer + written, &tail[0], remaining)
+    Swag.memcpy(destination.buffer + written, ref tail[0], remaining)
 }
 
 // Regenerates the block of pseudo-random addresses used by the data-independent passes.
 //
 // The address counter in `input` advances first, so each call yields the next block of addresses.
-private func nextAddresses(addresses, input: [*] u64, zero: const [*] u64, scratch: [*] Argon2Quad)
+private func nextAddresses(addresses, input: [*] u64, zero: [*] const u64, scratch: [*] Argon2Quad)
 {
     input[6] += 1
     compress(addresses, zero, input, scratch, false)
@@ -264,7 +264,7 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
     let independent = not pass and slice < Argon2SyncPoints / 2
     if independent
     {
-        Swag.memset(&input[0], 0, Argon2BlockSize)
+        Swag.memset(ref input[0], 0, Argon2BlockSize)
         input[0] = pass
         input[1] = lane
         input[2] = slice
@@ -361,7 +361,7 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
 // var key: [32] u8
 // try Crypto.argon2id("correct horse battery staple", salt, {memoryKib: 65536, iterations: 3, parallelism: 4}, key)
 // ```
-public func argon2id(password, salt: const [..] u8, parameters: Argon2Parameters, destination: [..] u8) fail
+public func argon2id(password, salt: [..] const u8, parameters: Argon2Parameters, destination: [..] u8) fail
 {
     try argon2id(password, salt, "", "", parameters, destination)
 }
@@ -372,7 +372,7 @@ public func argon2id(password, salt: const [..] u8, parameters: Argon2Parameters
 // password database does not, at most 64 bytes. `associatedData` binds a context
 // such as a user identifier. Both are optional, and both must be reproduced
 // exactly to reproduce the tag.
-public func argon2id(password, salt, secret, associatedData: const [..] u8, parameters: Argon2Parameters, destination: [..] u8) fail
+public func argon2id(password, salt, secret, associatedData: [..] const u8, parameters: Argon2Parameters, destination: [..] u8) fail
 {
     if password.count > Swag.U32.Max or
        salt.count > Swag.U32.Max or
@@ -425,28 +425,28 @@ public func argon2id(password, salt, secret, associatedData: const [..] u8, para
 
     var initial = try Hash.Blake2b.create(Hash.Blake2bMaxDigestSize)
     var scalar: [4] u8
-    store32Le(&scalar[0], parameters.parallelism)
+    store32Le(ref scalar[0], parameters.parallelism)
     initial.update(scalar)
-    store32Le(&scalar[0], cast(u32, destination.count))
+    store32Le(ref scalar[0], cast(u32, destination.count))
     initial.update(scalar)
-    store32Le(&scalar[0], parameters.memoryKib)
+    store32Le(ref scalar[0], parameters.memoryKib)
     initial.update(scalar)
-    store32Le(&scalar[0], parameters.iterations)
+    store32Le(ref scalar[0], parameters.iterations)
     initial.update(scalar)
-    store32Le(&scalar[0], Argon2Version)
+    store32Le(ref scalar[0], Argon2Version)
     initial.update(scalar)
-    store32Le(&scalar[0], Argon2TypeId)
+    store32Le(ref scalar[0], Argon2TypeId)
     initial.update(scalar)
-    store32Le(&scalar[0], cast(u32, password.count))
+    store32Le(ref scalar[0], cast(u32, password.count))
     initial.update(scalar)
     initial.update(password)
-    store32Le(&scalar[0], cast(u32, salt.count))
+    store32Le(ref scalar[0], cast(u32, salt.count))
     initial.update(scalar)
     initial.update(salt)
-    store32Le(&scalar[0], cast(u32, secret.count))
+    store32Le(ref scalar[0], cast(u32, secret.count))
     initial.update(scalar)
     initial.update(secret)
-    store32Le(&scalar[0], cast(u32, associatedData.count))
+    store32Le(ref scalar[0], cast(u32, associatedData.count))
     initial.update(scalar)
     initial.update(associatedData)
     try initial.finalize(seed)
@@ -464,13 +464,13 @@ public func argon2id(password, salt, secret, associatedData: const [..] u8, para
     // else is produced by the compression function.
     var origin: [Hash.Blake2bMaxDigestSize + 8] u8
     defer secureClear(origin)
-    Swag.memcpy(&origin[0], &seed[0], Hash.Blake2bMaxDigestSize)
+    Swag.memcpy(ref origin[0], ref seed[0], Hash.Blake2bMaxDigestSize)
     for lane in lanes
     {
         for slot in 2
         {
-            store32Le(&origin[Hash.Blake2bMaxDigestSize], cast(u32, slot))
-            store32Le(&origin[Hash.Blake2bMaxDigestSize + 4], cast(u32, lane))
+            store32Le(ref origin[Hash.Blake2bMaxDigestSize], cast(u32, slot))
+            store32Le(ref origin[Hash.Blake2bMaxDigestSize + 4], cast(u32, lane))
             let target = (lane * laneLength + slot) * Argon2Words
             try variableHash(origin, Swag.makeSlice(cast([*] u8, (blocks + target)), Argon2BlockSize))
         }
@@ -506,5 +506,5 @@ public func argon2id(password, salt, secret, associatedData: const [..] u8, para
         }
     }
 
-    try variableHash(Swag.makeSlice(cast(const [*] u8, &final[0]), Argon2BlockSize), destination)
+    try variableHash(Swag.makeSlice(cast([*] const u8, ref final[0]), Argon2BlockSize), destination)
 }

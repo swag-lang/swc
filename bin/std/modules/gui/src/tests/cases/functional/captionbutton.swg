@@ -17,14 +17,14 @@ using Swag, Core
             host.notify(.ThemeChanged)
         }
 
-        host.surfaceWnd.create(&host.root, null)
-        let unavailable = CaptionButton.createLeading(&host.surface, .ChevronLeft)
-        let available   = CaptionButton.createLeading(&host.surface, .ChevronLeft)
+        host.surfaceWnd.create(ref host.root, null)
+        let unavailable = CaptionButton.createLeading(ref host.surface, .ChevronLeft)
+        let available   = CaptionButton.createLeading(ref host.surface, .ChevronLeft)
         unavailable.disable()
         host.surfaceWnd.sendResizeEvent()
         Swag.require(not unavailable.isEnabled() and available.isEnabled())
 
-        let image  = host.renderSettled(&host.surfaceWnd)
+        let image  = host.renderSettled(ref host.surfaceWnd)
         let ground = host.theme.colors.wnd_Bk
         var peaks: [2] f32
         for button, index in [unavailable, available]
@@ -48,12 +48,12 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(480, 240)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
 
-    let button = CaptionButton.create(&host.surface, ThemeIcons.Settings)
+    let button = CaptionButton.create(ref host.surface, ThemeIcons.Settings)
     Swag.require(host.surfaceWnd.captionButtons.count == 1)
-    Swag.require(button.parent == &host.surfaceWnd)
+    Swag.require(button.parent == ref host.surfaceWnd)
     Swag.require(button.icon.index == cast(s32, ThemeIcons.Settings))
 
     button.destroy()
@@ -68,12 +68,12 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(480, 240)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
     Swag.require(host.surfaceWnd.controlsRuleX == 0)
 
     let metrics  = host.theme.metrics
-    let button   = CaptionButton.create(&host.surface, ThemeIcons.Settings)
+    let button   = CaptionButton.create(ref host.surface, ThemeIcons.Settings)
     let minimize = unwrap host.surfaceWnd.minimizeBtn
     Swag.require(Math.abs(button.position.right() + metrics.wnd_CaptionControlsGap - minimize.position.x) < 0.5)
     Swag.require(Math.abs(host.surfaceWnd.controlsRuleX - (minimize.position.x - metrics.wnd_CaptionControlsGap * 0.5)) <= 0.5)
@@ -90,10 +90,10 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(480, 240)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
 
-    let button = CaptionButton.create(&host.surface, ThemeIcons.Settings)
+    let button = CaptionButton.create(ref host.surface, ThemeIcons.Settings)
     let center = button.surfaceRect().center()
     Swag.require(host.surfaceWnd.hitTestCaptionButton(center))
 
@@ -108,9 +108,9 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(480, 240)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
 
-    let button = CaptionButton.createLeading(&host.surface, ThemeIcons.ChevronLeft)
+    let button = CaptionButton.createLeading(ref host.surface, ThemeIcons.ChevronLeft)
     host.surfaceWnd.sendResizeEvent()
     let metrics = host.theme.metrics
     let client  = host.surfaceWnd.clientRect()
@@ -119,7 +119,7 @@ using Swag, Core
     Swag.require(host.surfaceWnd.hitTestCaptionButton(button.surfaceRect().center()))
     Swag.require(button.position.right() < host.surfaceWnd.minimizeBtn!.position.x)
 
-    let second = CaptionButton.createLeading(&host.surface, ThemeIcons.ChevronRight)
+    let second = CaptionButton.createLeading(ref host.surface, ThemeIcons.ChevronRight)
     button.hide()
     let withoutBack = second.position.x
     button.show()
@@ -141,7 +141,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(640, 240)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
 
     let room = host.surfaceWnd.captionRoomRect()

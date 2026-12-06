@@ -6,7 +6,7 @@
 {
     var total = 0_u64
 
-    parallel for |&total| index in 10
+    parallel for |ref total| index in 10
     {
         if index == 5
         {
@@ -20,7 +20,7 @@ func earlyReturn()->u64
 {
     var total = 0_u64
 
-    parallel for |&total| index in 10
+    parallel for |ref total| index in 10
     {
         if index == 5
         {
@@ -37,7 +37,7 @@ func earlyReturn()->u64
 {
     var total = 0_u64
 
-    parallel for |&total| index in 4
+    parallel for |ref total| index in 4
     {
         discard index
         for inner in 10

@@ -53,7 +53,7 @@ impl CaptionButton
     // The surface owns the button. Connect [[Gui.Button.sigPressed]] to run the action and set
     // [[Gui.Wnd.toolTip]] to name it.
     #[Swag.Discardable]
-    func create(surface: *Surface, icon: ThemeIcons, id: WndId? = null)->*CaptionButton
+    func create(surface: *Surface, icon: ThemeIcons, id: maybe WndId = null)->*CaptionButton
     {
         return .createAt(surface, icon, id, leading: false)
     }
@@ -63,12 +63,12 @@ impl CaptionButton
     // The surface owns the button. Connect [[Gui.Button.sigPressed]] to run the action and set
     // [[Gui.Wnd.toolTip]] to name it.
     #[Swag.Discardable]
-    func createLeading(surface: *Surface, icon: ThemeIcons, id: WndId? = null)->*CaptionButton
+    func createLeading(surface: *Surface, icon: ThemeIcons, id: maybe WndId = null)->*CaptionButton
     {
         return .createAt(surface, icon, id, leading: true)
     }
 
-    private func createAt(surface: *Surface, icon: ThemeIcons, id: WndId?, leading: bool)->*CaptionButton
+    private func createAt(surface: *Surface, icon: ThemeIcons, id: maybe WndId, leading: bool)->*CaptionButton
     {
         Swag.assert(surface != null)
         let parent      = assume cast(*SurfaceWnd, surface.wnd)

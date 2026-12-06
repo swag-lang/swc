@@ -35,7 +35,7 @@ private struct Header
     red, green, blue: Channel
 }
 
-private func readU32(source: const [*] u8)->u32
+private func readU32(source: [*] const u8)->u32
 {
     return (cast(u32, source[0]) << 24) | (cast(u32, source[1]) << 16) |
            (cast(u32, source[2]) << 8) | cast(u32, source[3])
@@ -70,7 +70,7 @@ private impl Channel
 
 private impl Header
 {
-    func read(buffer: const [..] u8)->Header fail
+    func read(buffer: [..] const u8)->Header fail
     {
         if buffer.count < HeaderSize
         {
@@ -178,7 +178,7 @@ private impl Header
                 (.red.mask == 255 and .blue.mask == 0xFF0000))
     }
 
-    mtd const writeRgbWordRow(source: const [*] u8, target: [*] u8)
+    mtd const writeRgbWordRow(source: [*] const u8, target: [*] u8)
     {
         using Math.Simd
 
@@ -207,7 +207,7 @@ private impl Header
         }
     }
 
-    mtd const writeMaskedRow(source: const [*] u8, target: [*] u8)
+    mtd const writeMaskedRow(source: [*] const u8, target: [*] u8)
     {
         var input  = source
         var output = target
@@ -246,7 +246,7 @@ private struct Palette
 
 private impl Palette
 {
-    func read(source: const [*] u8, count: u32)->Palette fail
+    func read(source: [*] const u8, count: u32)->Palette fail
     {
         var result: Palette
         for entry in count
@@ -271,7 +271,7 @@ private impl Palette
         return result
     }
 
-    mtd const writeRow(source: const [*] u8, target: [*] u8, width: s32) fail
+    mtd const writeRow(source: [*] const u8, target: [*] u8, width: s32) fail
     {
         for x in width
         {
@@ -292,7 +292,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"XWD - X Window Dump", ".xwd"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let header              = try Header.read(buffer)
         let byteRgbMasks        = header.hasByteRgbMasks()

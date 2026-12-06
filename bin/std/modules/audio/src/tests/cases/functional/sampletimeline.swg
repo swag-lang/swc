@@ -54,7 +54,7 @@ using Swag, Core, Core.Errors
 {
     var timeline = expect SampleTimeline.createWithOrigin(48_000, 1_000_000_000, 1_000_000_000)
     var rejected: Swag.Error
-    discard catch timeline.place(999_999_999, 480) as rejected
+    discard catch timeline.place(999_999_999, 480) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(timeline.sampleEnd() == 0)
     let first = expect timeline.place(1_100_000_000, 480)
@@ -71,18 +71,18 @@ using Swag, Core, Core.Errors
 #test
 {
     var rejected: Swag.Error
-    discard catch SampleTimeline.create(0, 1_000) as rejected
+    discard catch SampleTimeline.create(0, 1_000) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch SampleTimeline.create(2, Swag.U64.Max) as rejected
+    discard catch SampleTimeline.create(2, Swag.U64.Max) into rejected
     Swag.require(rejected.value() is BadParameterError)
 
     var timeline = expect SampleTimeline.create(48_000, 1_000_000_000)
-    discard catch timeline.place(0, 0) as rejected
+    discard catch timeline.place(0, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
     discard expect timeline.place(100, 1)
-    discard catch timeline.place(99, 1) as rejected
+    discard catch timeline.place(99, 1) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch timeline.place(100 + 20_834, Swag.U64.Max) as rejected
+    discard catch timeline.place(100 + 20_834, Swag.U64.Max) into rejected
     Swag.require(rejected.value() is OverflowError)
     Swag.require(timeline.sampleEnd() == 1)
     let next = expect timeline.place(100 + 20_834, 1)
@@ -104,12 +104,12 @@ using Swag, Core, Core.Errors
     Swag.require(timeline.sampleEnd() == 4_800)
 
     var rejected: Swag.Error
-    discard catch timeline.advanceTo(1_099_999_999) as rejected
+    discard catch timeline.advanceTo(1_099_999_999) into rejected
     Swag.require(rejected.value() is BadParameterError and timeline.sampleEnd() == 4_800)
     Swag.require(expect timeline.advanceTo(1_120_000_000) == 960)
 
     var huge = expect SampleTimeline.createWithOrigin(Swag.U32.Max, 1, 0)
-    discard catch huge.advanceTo(Swag.U64.Max) as rejected
+    discard catch huge.advanceTo(Swag.U64.Max) into rejected
     Swag.require(rejected.value() is OverflowError and huge.sampleEnd() == 0)
     Swag.require(expect huge.advanceTo(1) == Swag.U32.Max)
 
@@ -133,22 +133,22 @@ using Swag, Core, Core.Errors
 
     let first = expect timeline.place(0, First.count)
     expect writer.addSilence(first.silenceFrames)
-    expect writer.addFrames(Swag.makeSlice(&First[first.discardedFrames], first.acceptedFrames))
+    expect writer.addFrames(Swag.makeSlice(ref First[first.discardedFrames], first.acceptedFrames))
 
     let second = expect timeline.place(4, Second.count)
     expect writer.addSilence(second.silenceFrames)
-    expect writer.addFrames(Swag.makeSlice(&Second[second.discardedFrames], second.acceptedFrames))
+    expect writer.addFrames(Swag.makeSlice(ref Second[second.discardedFrames], second.acceptedFrames))
 
     let third = expect timeline.place(5, Third.count)
     expect writer.addSilence(third.silenceFrames)
-    expect writer.addFrames(Swag.makeSlice(&Third[third.discardedFrames], third.acceptedFrames))
+    expect writer.addFrames(Swag.makeSlice(ref Third[third.discardedFrames], third.acceptedFrames))
     expect writer.addSilence(expect timeline.advanceTo(9))
     expect writer.end()
 
     Swag.require(writer.sampleFrameCount() == timeline.sampleEnd())
     let sound = expect SoundFile.load(path.toString())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

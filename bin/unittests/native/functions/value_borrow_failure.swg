@@ -12,7 +12,7 @@ impl Owner
     mtd opDrop()
     {
         .values[0] = 0
-        .drops[]   += 1
+        deref .drops   += 1
     }
 }
 
@@ -35,10 +35,10 @@ func forward(drops: *u64, rejected: bool)->u64 fail =>
 #test
 {
     var drops: u64
-    Swag.require((expect forward(&drops, false)) == 23)
+    Swag.require((expect forward(ref drops, false)) == 23)
     Swag.require(drops == 1)
     var outcome: Swag.Error
-    discard catch forward(&drops, true) as outcome
+    discard catch forward(ref drops, true) into outcome
     Swag.require(outcome.value() != null and drops == 2)
 }
 
@@ -46,14 +46,14 @@ func forward(drops: *u64, rejected: bool)->u64 fail =>
 {
     var drops:   u64
     var outcome: Swag.Error
-    discard catch consume(Owner{[29, 0, 0, 0], &drops}, try reject()) as outcome
+    discard catch consume(Owner{[29, 0, 0, 0], ref drops}, try reject()) into outcome
     Swag.require(outcome.value() != null and drops == 1)
 }
 
 #test
 {
     var drops: u64
-    let value = expect consume(Owner{[31, 0, 0, 0], &drops}, catch reject() orelse false)
+    let value = expect consume(Owner{[31, 0, 0, 0], ref drops}, catch reject() orelse false)
     Swag.require(value == 31 and drops == 1)
 }
 
@@ -67,9 +67,9 @@ func mutate(value: *Owner)->u64
 #test
 {
     var drops: u64
-    var owner = Owner{[37, 0, 0, 0], &drops}
-    let panic = Swag.catchPanic(func|&owner, &drops|() {
-        discard expect consume(owner, (catch consume(Owner{[41, 0, 0, 0], &drops}, true) orelse mutate(&owner)) != 0)
+    var owner = Owner{[37, 0, 0, 0], ref drops}
+    let panic = Swag.catchPanic(func|ref owner, ref drops|() {
+        discard expect consume(owner, (catch consume(Owner{[41, 0, 0, 0], ref drops}, true) orelse mutate(ref owner)) != 0)
     })
     Swag.require(panic.raised and owner.values[0] == 37 and drops == 1)
 }
@@ -84,9 +84,9 @@ func failInline(value: Owner, destination: *Owner, drops: *u64) fail
 #test
 {
     var drops: u64
-    var owner = Owner{[47, 0, 0, 0], &drops}
-    let panic = Swag.catchPanic(func|&owner, &drops|() {
-        catch failInline(owner, &owner, &drops)
+    var owner = Owner{[47, 0, 0, 0], ref drops}
+    let panic = Swag.catchPanic(func|ref owner, ref drops|() {
+        catch failInline(owner, ref owner, ref drops)
     })
     Swag.require(panic.raised and owner.values[0] == 47 and drops == 1)
 }
@@ -94,6 +94,6 @@ func failInline(value: Owner, destination: *Owner, drops: *u64) fail
 #test
 {
     var drops: u64
-    let value = expect consume(Owner{[53, 0, 0, 0], &drops}, (catch consume(Owner{[59, 0, 0, 0], &drops}, true) orelse 0) != 0)
+    let value = expect consume(Owner{[53, 0, 0, 0], ref drops}, (catch consume(Owner{[59, 0, 0, 0], ref drops}, true) orelse 0) != 0)
     Swag.require(value == 53 and drops == 2)
 }

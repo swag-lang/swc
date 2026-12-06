@@ -13,7 +13,7 @@ using Swag, Core, Audio, Pixel
     Memory.set(rgb.storage(), 100, rgb.count)
     let image = Image.create(32, 16, .RGB8, rgb.toSlice())
     var nv12: Nv12Frame
-    expect nv12.convertFrom(&image)
+    expect nv12.convertFrom(ref image)
 
     var video = expect H264.Encoder.create(32, 16, keyInterval: 4)
     var audio = expect Aac.StreamEncoder.create(48_000, 1)
@@ -29,7 +29,7 @@ using Swag, Core, Audio, Pixel
     // 1,024 audio samples equal 1,920 ticks at the 90 kHz video timescale.
     for frame in 13_u64
     {
-        expect writer.addPacket(expect video.encode(&nv12, 1_920 + frame * 1_500, 1_500))
+        expect writer.addPacket(expect video.encode(ref nv12, 1_920 + frame * 1_500, 1_500))
     }
 
     var source: [10 * 1_024] s16
@@ -45,7 +45,7 @@ using Swag, Core, Audio, Pixel
     {
         let count = Math.min(317_u64, source.count - cursor)
         var packet: Array!{u8}
-        cursor += expect audio.push(Swag.makeSlice(&source[cursor], count), &packet)
+        cursor += expect audio.push(Swag.makeSlice(ref source[cursor], count), ref packet)
         if packet.count
         {
             expect writer.addAudioPacket(EncodedPacket{packet.toSlice(), audio.lastPacketStartSample(),
@@ -54,7 +54,7 @@ using Swag, Core, Audio, Pixel
     }
 
     var drain: Array!{u8}
-    while expect audio.finish(&drain)
+    while expect audio.finish(ref drain)
     {
         expect writer.addAudioPacket(EncodedPacket{drain.toSlice(), audio.lastPacketStartSample(),
                                                    audio.lastPacketStartSample(), 1_024, true})
@@ -69,7 +69,7 @@ using Swag, Core, Audio, Pixel
     Swag.require(sound.sampleFrameCount() == source.count)
     Swag.require(Math.abs(sound.timelineStartSeconds()) < 0.000001)
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

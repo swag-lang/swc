@@ -22,10 +22,10 @@ func failWinError(errorMessageID: u32) fail
     if cxt.errorAllocator.capacity
     {
         const MaxLen = 128
-        let allocator = Swag.makeInterface(&cxt.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
+        let allocator = Swag.makeInterface(ref cxt.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
         var request: Swag.AllocatorRequest
         request.size = MaxLen
-        allocator.alloc(&request)
+        allocator.alloc(ref request)
         let errorMsg = cast([*] u8, unwrap request.address)
         let lang     = cast(DWORD, MAKELANGID(LANG_ENGLISH, SUBLANG_DEFAULT))
         var len      = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, null, errorMessageID, lang, cast(LPCSTR, errorMsg), cast(DWORD, MaxLen), null)

@@ -1,17 +1,17 @@
 #global private
 
-struct(T) Pair
+struct Pair!{T}
 {
     first:  T
     second: T
 }
 
-func(T) pairFirst(value: Pair!{T})->T
+func pairFirst!{T}(value: Pair!{T})->T
 {
     return value.first
 }
 
-struct(T) Vector3
+struct Vector3!{T}
 {
     x: T
     y: T
@@ -38,7 +38,7 @@ impl Vector3
 {
     var a: Vector3!{s32} = {x: 1, y: 2, z: 3}
     var b: Vector3!{s32} = {x: 4, y: 5, z: 6}
-    let d = Vector3!{s32}.dot(&a, &b)
+    let d = Vector3!{s32}.dot(ref a, ref b)
 
     #assert(#typeof(d) == s32)
     Swag.require(d == 32)

@@ -11,7 +11,7 @@ struct Strengths
 }
 
 #[Swag.NoInline]
-func weigh(strengths: const *Strengths)->u32 => strengths.bs[0] + strengths.bs[1] * 10 + strengths.bs[2] * 100 + strengths.bs[3] * 1000
+func weigh(strengths: *const Strengths)->u32 => strengths.bs[0] + strengths.bs[1] * 10 + strengths.bs[2] * 100 + strengths.bs[3] * 1000
 
 #[Swag.Optimize(true), Swag.NoInline]
 func spread(bs: u32, mixed: bool)->u32
@@ -27,7 +27,7 @@ func spread(bs: u32, mixed: bool)->u32
         strengths.bs = [bs, bs, bs, bs]
     }
 
-    return weigh(&strengths)
+    return weigh(ref strengths)
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
@@ -35,7 +35,7 @@ func staggered(first, second: u32)->u32
 {
     var strengths: Strengths
     strengths.bs = [first, second, first, second]
-    return weigh(&strengths)
+    return weigh(ref strengths)
 }
 
 #test

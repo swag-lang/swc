@@ -28,7 +28,7 @@ func digitValue(ch: u8)->s32
 
 func bestBankOutput(bank: string)->s32
 {
-    let digits = cast(const [..] u8, bank)
+    let digits = cast([..] const u8, bank)
 
     var best = -1
 
@@ -51,7 +51,7 @@ func bestBankOutput(bank: string)->s32
     return best
 }
 
-func auditBanks(banks: const [..] string)->BatteryAudit
+func auditBanks(banks: [..] const string)->BatteryAudit
 {
     var result: BatteryAudit
     result.bankCount  = cast(u32, banks.count)

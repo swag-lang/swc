@@ -35,7 +35,7 @@ private func dngProfileFloat(field: DngSensorField, index: u32)->f32 fail
     return value
 }
 
-private func readDngHueSatMap(profile: const *DngSensorIfd, result: *DngColorProfile, fraction: f32, dual: bool) fail
+private func readDngHueSatMap(profile: *const DngSensorIfd, result: *DngColorProfile, fraction: f32, dual: bool) fail
 {
     let dimensions = try profile.field(50937)
     let first      = try profile.field(50938)
@@ -171,9 +171,9 @@ private func readDngToneCurve(field: DngSensorField, ramp: *Array!{f32}) fail
     // Solve the tridiagonal system for a natural cubic spline and sample it once.
     for index in count - 2
     {
-        let prev        = &pieces[index]
-        let mid         = &pieces[index + 1]
-        let next        = &pieces[index + 2]
+        let prev        = ref pieces[index]
+        let mid         = ref pieces[index + 1]
+        let next        = ref pieces[index + 2]
         let left        = mid.x - prev.x
         let right       = next.x - mid.x
         let denominator = 2.0 * (left + right) - left * prev.carry
@@ -198,8 +198,8 @@ private func readDngToneCurve(field: DngSensorField, ramp: *Array!{f32}) fail
             index += 1
         }
 
-        let left  = &pieces[index]
-        let right = &pieces[index + 1]
+        let left  = ref pieces[index]
+        let right = ref pieces[index + 1]
         let width = right.x - left.x
         let b     = (x - left.x) / width
         let a     = 1.0 - b
@@ -208,10 +208,10 @@ private func readDngToneCurve(field: DngSensorField, ramp: *Array!{f32}) fail
     }
 }
 
-internal func prepareDngColorProfile(profile: const *DngSensorIfd, result: *DngColorProfile, cameraToXyz, xyzToSrgb: Math.Matrix3x3, neutral: Math.Vector3, fraction, gain: f32, dual: bool) fail
+internal func prepareDngColorProfile(profile: *const DngSensorIfd, result: *DngColorProfile, cameraToXyz, xyzToSrgb: Math.Matrix3x3, neutral: Math.Vector3, fraction, gain: f32, dual: bool) fail
 {
     try readDngHueSatMap(profile, result, fraction, dual)
-    try readDngToneCurve(try profile.field(50940), &result.toneRamp)
+    try readDngToneCurve(try profile.field(50940), ref result.toneRamp)
     if result.hueSatMap.count or result.toneRamp.count
     {
         result.toWorking   = cameraToXyz.multiplied(ProPhotoToXyzD50.inverted())

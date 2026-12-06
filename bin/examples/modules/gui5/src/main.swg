@@ -22,14 +22,14 @@ struct PagePanelLayout
 }
 
 var app:           Application
-var g_Surface:     *Surface?
-var g_View:        *Wnd?
-var g_Title:       *Label?
-var g_SubTitle:    *Label?
-var g_ThemeButton: *PushButton?
-var g_PageView:    *Wnd?
-var g_Footer:      *Label?
-var g_PageNav:     *StackLayoutCtrl?
+var g_Surface:     maybe *Surface
+var g_View:        maybe *Wnd
+var g_Title:       maybe *Label
+var g_SubTitle:    maybe *Label
+var g_ThemeButton: maybe *PushButton
+var g_PageView:    maybe *Wnd
+var g_Footer:      maybe *Label
+var g_PageNav:     maybe *StackLayoutCtrl
 var g_Page:        s32
 var g_TestFrame:   s32
 var g_DarkTheme:   bool
@@ -285,7 +285,7 @@ func drawWrappedText(painter: *Painter, rect: Math.Rectangle, text: string, font
     format.font.regular = font
     format.palette[0]   = color
     format.maxLines     = maxLines
-    painter.drawRichString(rect, &richText, format)
+    painter.drawRichString(rect, ref richText, format)
 }
 
 func drawSwatch(painter: *Painter, rect: Math.Rectangle, label: string, color: Color, font: *Font, colors: *ThemeColors)
@@ -709,7 +709,7 @@ func createRootView()
     g_ThemeButton = themeButton
     themeButton.setForm(.Flat)
     themeButton.setIcon(app.theme.icon(ThemeIcons.Picker, 18))
-    themeButton.sigPressed += &toggleTheme
+    themeButton.sigPressed += ref toggleTheme
 
     let pageView = Wnd.create!{Wnd}(view, {})
     g_PageView = pageView
@@ -727,7 +727,7 @@ func createRootView()
     view.registerKeyShortcut(.None, .F1, "next-page")
     view.registerKeyShortcut(.None, .F2, "previous-page")
     layoutRootView()
-    view.hookOnEvent = &onRootEvent
+    view.hookOnEvent = ref onRootEvent
 }
 
 #main
@@ -756,7 +756,7 @@ func createRootView()
     createRootView()
     buildPage()
 
-    app.sigFrame += &onFrame
+    app.sigFrame += ref onFrame
     if Env.isSmokeRun()
     {
         app.maxRunFrame = cast(u32, MaxPages) * cast(u32, TestFramesPerPage) + 10

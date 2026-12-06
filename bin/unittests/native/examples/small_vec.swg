@@ -18,7 +18,7 @@ const InlineCap = 4_u64
 struct SmallVec
 {
     inline:   [InlineCap] s32
-    ptr:      [*] s32?
+    ptr:      maybe [*] s32
     count:    u64
     capacity: u64
 }
@@ -32,7 +32,7 @@ impl SmallVec
 
     mtd init()
     {
-        .ptr      = cast([*] s32, &.inline[0])
+        .ptr      = cast([*] s32, ref .inline[0])
         .count    = 0
         .capacity = InlineCap
     }
@@ -103,7 +103,7 @@ impl SmallVec
         if .isInline()
         {
             // Data fits inline -- just redirect ptr to our own buffer.
-            .ptr = cast([*] s32, &.inline[0])
+            .ptr = cast([*] s32, ref .inline[0])
         }
         else
         {
@@ -124,7 +124,7 @@ impl SmallVec
         // .ptr still references the source's inline storage -- fix it.
         if .isInline()
         {
-            .ptr = cast([*] s32, &.inline[0])
+            .ptr = cast([*] s32, ref .inline[0])
         }
         // Heap: ptr already points at the heap buffer, nothing to fix.
     }

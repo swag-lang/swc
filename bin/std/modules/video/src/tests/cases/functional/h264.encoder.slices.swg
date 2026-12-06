@@ -21,7 +21,7 @@ func sliceTestFrame(width, height: s32, mode: u32)->Nv12Frame fail
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -43,11 +43,11 @@ func sliceTestScrolledFrame(shift: u64)->Nv12Frame fail
 
     let image = Image.create(64, 64, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
-func sliceTestFirstMb(nal: const [..] u8)->u32
+func sliceTestFirstMb(nal: [..] const u8)->u32
 {
     Swag.require(nal.count >= 2)
     var bitPosition = 0_u64
@@ -77,7 +77,7 @@ func sliceTestFirstMb(nal: const [..] u8)->u32
     return result + (1_u32 << zeroCount) - 1
 }
 
-func sliceTestPacket(packet: const [..] u8, count, mbWidth, mbHeight: u32, key: bool)
+func sliceTestPacket(packet: [..] const u8, count, mbWidth, mbHeight: u32, key: bool)
 {
     var offset = 0_u64
     for index in count
@@ -98,7 +98,7 @@ func sliceTestPacket(packet: const [..] u8, count, mbWidth, mbHeight: u32, key: 
     Swag.require(offset == packet.count)
 }
 
-func sliceTestExact(original: const *Nv12Frame, decoded: const *PlanarFrame)
+func sliceTestExact(original: *const Nv12Frame, decoded: *const PlanarFrame)
 {
     Swag.require(decoded.width == original.width and decoded.height == original.height)
     Swag.require(decoded.luma.count == original.luma().count)
@@ -111,7 +111,7 @@ func sliceTestExact(original: const *Nv12Frame, decoded: const *PlanarFrame)
     }
 }
 
-func sliceTestSameDecoded(left, right: const *PlanarFrame)
+func sliceTestSameDecoded(left, right: *const PlanarFrame)
 {
     Swag.require(left.width == right.width and left.height == right.height)
     Swag.require(Memory.compare(left.luma.storage(), right.luma.storage(), left.luma.count) == 0)
@@ -132,7 +132,7 @@ func sliceTestSameDecoded(left, right: const *PlanarFrame)
         var encoder      = expect H264.Encoder.create(66, 70, keyInterval: 4, sliceCount: count)
         var duplicate    = expect H264.Encoder.create(66, 70, keyInterval: 4, sliceCount: count)
         var writer       = expect Mp4.FragmentedWriter.create(path, 66, 70, 90_000, encoder.decoderConfig())
-        let frames: [5] const *Nv12Frame = [&flat, &patterned, &shifted, &shifted, &flat]
+        let frames: [5] *const Nv12Frame = [ref flat, ref patterned, ref shifted, ref shifted, ref flat]
         var previousSize = 0_u64
         for index in 5_u64
         {
@@ -160,8 +160,8 @@ func sliceTestSameDecoded(left, right: const *PlanarFrame)
         var decoded: PlanarFrame
         for index in 5_u64
         {
-            expect reader.decodeFramePlanesInto(&decoded, index)
-            sliceTestExact(frames[index], &decoded)
+            expect reader.decodeFramePlanesInto(ref decoded, index)
+            sliceTestExact(frames[index], ref decoded)
         }
     }
 }
@@ -178,7 +178,7 @@ func sliceTestSameDecoded(left, right: const *PlanarFrame)
         var encoder   = expect H264.Encoder.create(64, 64, quantizationQp: 28, sliceCount: count)
         var duplicate = expect H264.Encoder.create(64, 64, quantizationQp: 28, sliceCount: count)
         var writer    = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-        let frames: [3] const *Nv12Frame = [&first, &changed, &changed]
+        let frames: [3] *const Nv12Frame = [ref first, ref changed, ref changed]
         for index in 3_u64
         {
             let packet   = expect encoder.encode(frames[index], index * 3_000, 3_000)
@@ -193,12 +193,12 @@ func sliceTestSameDecoded(left, right: const *PlanarFrame)
         var reader = expect Reader.open(path)
         Swag.require(reader.frameCount() == 3)
         var decoded: PlanarFrame
-        expect reader.decodeFramePlanesInto(&decoded, 0)
+        expect reader.decodeFramePlanesInto(ref decoded, 0)
         Swag.require(decoded.width == first.width and decoded.height == first.height)
-        expect reader.decodeFramePlanesInto(&decoded, 1)
+        expect reader.decodeFramePlanesInto(ref decoded, 1)
         var reference: PlanarFrame = decoded
-        expect reader.decodeFramePlanesInto(&decoded, 2)
-        sliceTestSameDecoded(&reference, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, 2)
+        sliceTestSameDecoded(ref reference, ref decoded)
     }
 }
 
@@ -208,16 +208,16 @@ func sliceTestSameDecoded(left, right: const *PlanarFrame)
     let frame           = expect sliceTestFrame(64, 64, 1)
     var defaultEncoder  = expect H264.Encoder.create(64, 64)
     var explicitEncoder = expect H264.Encoder.create(64, 64, sliceCount: 1)
-    let defaultPacket   = expect defaultEncoder.encode(&frame, 0, 3_000)
-    let explicitPacket  = expect explicitEncoder.encode(&frame, 0, 3_000)
+    let defaultPacket   = expect defaultEncoder.encode(ref frame, 0, 3_000)
+    let explicitPacket  = expect explicitEncoder.encode(ref frame, 0, 3_000)
     Swag.require(defaultPacket.bytes.count == explicitPacket.bytes.count)
     Swag.require(Memory.compare(defaultPacket.bytes.buffer, explicitPacket.bytes.buffer, defaultPacket.bytes.count) == 0)
 
     var rejected: Swag.Error
-    discard catch H264.Encoder.create(64, 64, sliceCount: 0) as rejected
+    discard catch H264.Encoder.create(64, 64, sliceCount: 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(64, 64, sliceCount: 5) as rejected
+    discard catch H264.Encoder.create(64, 64, sliceCount: 5) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(64, 64, sliceCount: 9) as rejected
+    discard catch H264.Encoder.create(64, 64, sliceCount: 9) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }

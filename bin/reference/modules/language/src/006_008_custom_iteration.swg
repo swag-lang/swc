@@ -11,7 +11,7 @@ struct MyStruct
 # The 'opVisit' Iteration Hook
 
 'opVisit' is the single custom iteration hook. It is a macro generic over the
-compile-time boolean 'ptr': 'ptr' is true for a loop binding introduced by '&',
+compile-time boolean 'ptr': 'ptr' is true for a loop binding introduced by 'ref',
 and the hook then injects the element's address ('*T') instead of its value.
 There is no traversal selector or direction argument. Alternative traversals
 are ordinary borrowed views returned by functions or methods.
@@ -23,7 +23,7 @@ values are handed out by read-only address; scalar values are copied.
 impl MyStruct
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, doubled: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, doubled: s32, index: u64))
         where not ptr
     {
         for index in 3
@@ -74,13 +74,13 @@ only the last value discards the ones before it rather than naming them.
 #[Swag.Opaque]
 struct ReversedMyStruct
 {
-    source: const *MyStruct
+    source: *const MyStruct
 }
 
 impl ReversedMyStruct
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         #inject(stmt, item = me.source.z, index = 2_u64)
@@ -127,13 +127,13 @@ struct SliceStruct
 impl SliceStruct
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         for index in me.buffer.count
         {
             #static if ptr
             {
-                #inject(stmt, item = cast(*s32, &me.buffer[index]), index = index)
+                #inject(stmt, item = cast(*s32, ref me.buffer[index]), index = index)
             }
             else
             {
@@ -146,18 +146,18 @@ impl SliceStruct
 /**
 # Visiting by Address
 
-The '&' binding selects 'ptr == true', and the hook answers with the element's
+The 'ref' binding selects 'ptr == true', and the hook answers with the element's
 mutable address: the loop binding is a non-null pointer, and the loop body
-writes the element through '[]'. Without '&', scalar elements are copied
+writes the element through 'deref'. Without 'ref', scalar elements are copied
 into the loop binding.
 */
 #test
 {
     var values = SliceStruct{}
 
-    for &value, index in values
+    for ref value, index in values
     {
-        value[] += cast(s32, index)
+        deref value += cast(s32, index)
     }
 
     Swag.require(values.buffer[0] == 1)

@@ -15,8 +15,8 @@ struct ScreenFrameSource
     memoryDC:           HDC
     bitmap:             HBITMAP
     oldBitmap:          HGDIOBJ
-    pixels:             *void?
-    accelerated:        *Screen.Source?
+    pixels:             maybe *void
+    accelerated:        maybe *Screen.Source
     triedAccelerated:   bool
     acceleratedX:       s32
     acceleratedY:       s32
@@ -112,7 +112,7 @@ impl ScreenFrameSource
         info.bmiHeader.biPlanes      = 1
         info.bmiHeader.biBitCount    = 32
         info.bmiHeader.biCompression = BI_RGB
-        .bitmap = catch CreateDIBSection(desktopDC, &info, cast(UINT, DIB_RGB_COLORS), &.pixels, null, 0) { return false }
+        .bitmap = catch CreateDIBSection(desktopDC, ref info, cast(UINT, DIB_RGB_COLORS), ref .pixels, null, 0) { return false }
         if not .pixels
         {
             return false
@@ -156,7 +156,7 @@ impl ScreenFrameSource
             catch
             {
                 .accelerated   = Memory.new!{Screen.Source}()
-                .accelerated[] = try Screen.Source.open({.x, .y, .width, .height, false})
+                deref .accelerated = try Screen.Source.open({.x, .y, .width, .height, false})
                 .acceleratedX  = .x
                 .acceleratedY  = .y
             }
@@ -245,7 +245,7 @@ impl ScreenFrameSource
         .flushMicroseconds += Time.monotonicMicroseconds() - flushStart
         if target.width != .width or target.height != .height or target.pixelFormat != .BGRA8
         {
-            target[] = Image.create(.width, .height, .BGRA8)
+            deref target = Image.create(.width, .height, .BGRA8)
         }
 
         let copyStart = Time.monotonicMicroseconds()
@@ -357,14 +357,14 @@ impl ScreenFrameSource
     {
         var cursor: CURSORINFO
         cursor.cbSize = #sizeof(CURSORINFO)
-        if not GetCursorInfo(&cursor) or not (cursor.flags & CURSOR_SHOWING) or not cursor.hCursor
+        if not GetCursorInfo(ref cursor) or not (cursor.flags & CURSOR_SHOWING) or not cursor.hCursor
         {
             return .clearCursorRendered()
         }
 
         let icon = cast(HICON, cursor.hCursor)
         var info: ICONINFO
-        catch GetIconInfo(icon, &info) { return .clearCursorRendered(); }
+        catch GetIconInfo(icon, ref info) { return .clearCursorRendered(); }
         defer
         {
             if info.hbmMask
@@ -380,7 +380,7 @@ impl ScreenFrameSource
 
         var bitmap: BITMAP
         let iconBitmap = info.hbmColor ? info.hbmColor : info.hbmMask
-        catch GetObjectW(cast(HANDLE, iconBitmap), #sizeof(BITMAP), cast(*void, &bitmap)) { return .clearCursorRendered(); }
+        catch GetObjectW(cast(HANDLE, iconBitmap), #sizeof(BITMAP), cast(*void, ref bitmap)) { return .clearCursorRendered(); }
         let iconHeight = info.hbmColor ? bitmap.bmHeight : bitmap.bmHeight / 2
         let left       = Math.max(0_s32, cursor.ptScreenPos.x - .x - cast(s32, info.xHotspot))
         let top        = Math.max(0_s32, cursor.ptScreenPos.y - .y - cast(s32, info.yHotspot))

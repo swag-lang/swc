@@ -2,17 +2,17 @@
 #global namespace Crypto
 
 #[Swag.Inline]
-private func(T) compareEdges(left, right: const [*] u8, offset: u64)->bool
+private func compareEdges!{T}(left, right: [*] const u8, offset: u64)->bool
 {
-    let head = cast(const [*] T, left)[0] ^ cast(const [*] T, right)[0]
-    let tail = cast(const [*] T, left + offset)[0] ^ cast(const [*] T, right + offset)[0]
+    let head = cast([*] const T, left)[0] ^ cast([*] const T, right)[0]
+    let tail = cast([*] const T, left + offset)[0] ^ cast([*] const T, right + offset)[0]
     return (head | tail) == 0
 }
 
 // Compares two byte sequences without data-dependent early exit.
 //
 // Length remains observable: sequences with different lengths return immediately.
-func constantTimeEqual(left, right: const [..] u8)->bool
+func constantTimeEqual(left, right: [..] const u8)->bool
 {
     if left.count != right.count
     {

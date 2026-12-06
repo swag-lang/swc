@@ -12,7 +12,7 @@ struct SemaFieldVisits
 impl SemaFieldVisits
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item: s32, index: u64))
+    func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
         where not ptr
     {
 
@@ -39,13 +39,13 @@ struct SemaBufferVisits
 impl SemaBufferVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
             for idx in 3
             {
-                #inject(stmt, item = cast(*s32, &(me.values[idx])), index = idx)
+                #inject(stmt, item = cast(*s32, ref (me.values[idx])), index = idx)
             }
         }
         else
@@ -75,7 +75,7 @@ struct SemaReverseVisits
     values: [3] s32 = [1, 2, 3]
 }
 
-struct(T) SemaGenericReverseVisits
+struct SemaGenericReverseVisits!{T}
 {
     values: [3] T
 }
@@ -93,7 +93,7 @@ struct SemaConstPointerVisits
 impl SemaHiddenAliasVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, tens: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, tens: s32, index: u64))
         where not ptr
     {
         for idx in 3
@@ -106,13 +106,13 @@ impl SemaHiddenAliasVisits
 impl SemaFieldPointerVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
-            #inject(stmt, item = cast(*s32, &(me.first)), index = 0_u64)
-            #inject(stmt, item = cast(*s32, &(me.second)), index = 1_u64)
-            #inject(stmt, item = cast(*s32, &(me.third)), index = 2_u64)
+            #inject(stmt, item = cast(*s32, ref (me.first)), index = 0_u64)
+            #inject(stmt, item = cast(*s32, ref (me.second)), index = 1_u64)
+            #inject(stmt, item = cast(*s32, ref (me.third)), index = 2_u64)
         }
         else
         {
@@ -135,7 +135,7 @@ impl SemaFieldPointerVisits
 impl SemaReverseVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         for idx in 3
@@ -150,7 +150,7 @@ impl SemaReverseVisits
 impl SemaGenericReverseVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
         where not ptr
     {
 
@@ -171,13 +171,13 @@ impl SemaPairVisits
 impl SemaConstPointerVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
             for idx in 3
             {
-                #inject(stmt, item = cast(const *s32, &(me.values[idx])), index = idx)
+                #inject(stmt, item = cast(*const s32, ref (me.values[idx])), index = idx)
             }
         }
         else
@@ -190,7 +190,7 @@ impl SemaConstPointerVisits
     }
 }
 
-struct(T) SemaGenericScopedVisits
+struct SemaGenericScopedVisits!{T}
 {
     const FIRST = 1_u64
     values: [3] T
@@ -199,7 +199,7 @@ struct(T) SemaGenericScopedVisits
 impl SemaGenericScopedVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
         where not ptr
     {
         scope(Outer)
@@ -221,7 +221,7 @@ impl SemaGenericScopedVisits
 func semaTest001()
 {
     var values = SemaBufferVisits{}
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
         #assert(#typeof(value) == #type *s32)
         #assert(#typeof(ordinal) == u64)
@@ -324,7 +324,7 @@ func semaTest006()
 {
     var values = SemaFieldPointerVisits{}
 
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
         #assert(#typeof(value) == #type *s32)
         var x = value
@@ -356,9 +356,9 @@ func semaTest008()
 {
     let values = SemaConstPointerVisits{}
 
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
-        #assert(#typeof(value) == #type const *s32)
+        #assert(#typeof(value) == #type *const s32)
         var x = value
         discard x
         var y = ordinal

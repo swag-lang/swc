@@ -6,7 +6,7 @@ internal struct TestAllocationHeader
 
 internal const TestAllocationHeaderSize = #sizeof(TestAllocationHeader)
 
-internal func testAlloc(size: u64)->[*] void?
+internal func testAlloc(size: u64)->maybe [*] void
 {
     if size > Swag.U64.Max - TestAllocationHeaderSize
     {
@@ -17,7 +17,7 @@ internal func testAlloc(size: u64)->[*] void?
     request.size      = size + TestAllocationHeaderSize
     request.alignment = 16
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     if not request.address
     {
         return null
@@ -29,7 +29,7 @@ internal func testAlloc(size: u64)->[*] void?
     return cast([*] void, (cast([*] u8, header) + TestAllocationHeaderSize))
 }
 
-internal func testRealloc(ptr: [*] void?, size: u64)->[*] void?
+internal func testRealloc(ptr: maybe [*] void, size: u64)->maybe [*] void
 {
     if not ptr
     {
@@ -52,7 +52,7 @@ internal func testRealloc(ptr: [*] void?, size: u64)->[*] void?
     request.size      = size + TestAllocationHeaderSize
     request.alignment = 16
     let allocator = unwrap Swag.getContext().allocator
-    allocator.realloc(&request)
+    allocator.realloc(ref request)
     if not request.address
     {
         return null
@@ -64,7 +64,7 @@ internal func testRealloc(ptr: [*] void?, size: u64)->[*] void?
     return cast([*] void, (cast([*] u8, replacement) + TestAllocationHeaderSize))
 }
 
-internal func testFree(ptr: [*] void?)
+internal func testFree(ptr: maybe [*] void)
 {
     if not ptr
     {
@@ -76,5 +76,5 @@ internal func testFree(ptr: [*] void?)
     request.address = header
     request.size    = header.totalSize
     let allocator = unwrap Swag.getContext().allocator
-    allocator.free(&request)
+    allocator.free(ref request)
 }

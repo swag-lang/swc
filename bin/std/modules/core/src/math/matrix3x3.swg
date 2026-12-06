@@ -150,7 +150,7 @@ impl Matrix3x3
     {
         let det = .determinant()
         Swag.assert(det != 0)
-        let src = me[]
+        let src = deref me
         let a00 = src.m[0, 0]
         let a01 = src.m[0, 1]
         let a02 = src.m[0, 2]
@@ -174,7 +174,7 @@ impl Matrix3x3
     // Returns the inverse matrix; its determinant must be nonzero.
     mtd const inverted()->Matrix3x3
     {
-        var result = me[]
+        var result = deref me
         result.invert()
         return result
     }

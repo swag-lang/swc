@@ -65,17 +65,17 @@ struct PrivacyReadThread
     reads:  u32
 }
 
-func readPolicies(thread: const *Threading.Thread)
+func readPolicies(thread: *const Threading.Thread)
 {
     let state = cast(*PrivacyReadThread, unwrap thread.userParam)
-    Atomic.exchange(&state.ready, 1)
+    Atomic.exchange(ref state.ready, 1)
     var activation = state.policy.activation
-    while not Atomic.get(&state.stop)
+    while not Atomic.get(ref state.stop)
     {
         discard state.policy.refresh()
         Swag.require(state.policy.activation >= activation)
         activation = state.policy.activation
-        Atomic.add(&state.reads, 1)
+        Atomic.add(ref state.reads, 1)
     }
 }
 
@@ -89,9 +89,9 @@ func readPolicies(thread: const *Threading.Thread)
     expect publisher.open(root, false)
     var state = PrivacyReadThread{policy: File.MountPrivacy.query(root)}
     var reader: Threading.Thread
-    discard expect reader.init(&readPolicies, &state)
+    discard expect reader.init(ref readPolicies, ref state)
     discard expect reader.start()
-    while not Atomic.get(&state.ready)
+    while not Atomic.get(ref state.ready)
     {
         Threading.Thread.sleep(1_ms)
     }
@@ -102,12 +102,12 @@ func readPolicies(thread: const *Threading.Thread)
         publisher.setPrivateMode(false)
     }
 
-    while not Atomic.get(&state.reads)
+    while not Atomic.get(ref state.reads)
     {
         Threading.Thread.sleep(1_ms)
     }
 
-    Atomic.exchange(&state.stop, 1)
+    Atomic.exchange(ref state.stop, 1)
     reader.wait()
     discard state.policy.refresh()
     Swag.require(not state.policy.privateMode and state.policy.activation == 1001)
@@ -150,7 +150,7 @@ func readPolicies(thread: const *Threading.Thread)
     defer first.close()
     var second: File.MountPrivacyPublisher
     var error:  Swag.Error
-    discard catch second.open(root, true) as error
+    discard catch second.open(root, true) into error
     Swag.require(error.value() != null)
     Swag.require(not File.MountPrivacy.query(root).privateMode)
 }

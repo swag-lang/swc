@@ -45,7 +45,7 @@ var GNullCoerc: s32 = 56
 
 #test
 {
-    func nullStringFallback(value: string?)->bool
+    func nullStringFallback(value: maybe string)->bool
     {
         let resolved = value orelse "fallback"
         return resolved == "fallback"
@@ -57,11 +57,11 @@ var GNullCoerc: s32 = 56
 
 #test
 {
-    func nullPointerFallback(ptr: *s32?)->s32
+    func nullPointerFallback(ptr: maybe *s32)->s32
     {
-        let fallback = cast(*s32, &GNullCoerc)
+        let fallback = cast(*s32, ref GNullCoerc)
         let resolved = ptr orelse fallback
-        return resolved[]
+        return deref resolved
     }
 
     const V = #run nullPointerFallback(null)
@@ -74,8 +74,8 @@ var GNullCoerc: s32 = 56
     {
         var x: u8    = 0
         var y: u8    = 0
-        let ptr      = cast(*void, &x)
-        let fallback = cast(*void, &y)
+        let ptr      = cast(*void, ref x)
+        let fallback = cast(*void, ref y)
         let resolved = ptr orelse fallback
         return resolved == ptr and resolved != fallback
     }

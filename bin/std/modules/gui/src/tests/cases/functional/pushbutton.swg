@@ -15,7 +15,7 @@ var PushButtonHeadlessRightPressedCount: u32
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let btn = PushButton.create(row, "A caption that is wide enough for bold emphasis to change its measure")
     host.pump()
     let originalWidth = btn.itf.measureContent({}).x
@@ -59,7 +59,7 @@ func pushButtonHeadlessResetCounters()
     var host: Testing.HeadlessHost
     host.setup(240, 120)
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30})
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30})
     Swag.require(button.text() == "Run")
 
     button.setText("Stop")
@@ -75,7 +75,7 @@ func pushButtonHeadlessResetCounters()
     var host: Testing.HeadlessHost
     host.setup(320, 100)
 
-    let row    = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 320, 40})
+    let row    = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 320, 40})
     let button = PushButton.create(row, "OK")
     button.setIcon(host.theme.icon(.Folder, 64))
     host.pump()
@@ -97,8 +97,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command, .Default)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command, .Default)
+    button.sigPressed += ref pushButtonHeadlessPressed
     host.keyPress(.Tab)
 
     host.keyPress(Input.Key.Space)
@@ -116,8 +116,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Capture", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Capture", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
     host.keyPress(.Tab)
 
     for modifiers in [Input.KeyModifiers.Control, Input.KeyModifiers.Shift, Input.KeyModifiers.Alt]
@@ -147,9 +147,9 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let focused = PushButton.create(&host.root, "Focused", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    let idle    = PushButton.create(&host.root, "Idle", {120, 20, 90, 30}, PushButtonHeadless_Command)
-    idle.sigPressed += &pushButtonHeadlessPressed
+    let focused = PushButton.create(ref host.root, "Focused", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    let idle    = PushButton.create(ref host.root, "Idle", {120, 20, 90, 30}, PushButtonHeadless_Command)
+    idle.sigPressed += ref pushButtonHeadlessPressed
     host.keyPress(.Tab)
 
     Swag.require(focused.hasVisibleFocus() and not idle.hasVisibleFocus())
@@ -165,8 +165,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     host.moveMouse({40, 30})
     Swag.require(button.isHot)
@@ -185,8 +185,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     host.mouseDown({40, 30})
     Swag.require(button.isPressed)
@@ -213,8 +213,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed         += &pushButtonHeadlessHideOnPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed         += ref pushButtonHeadlessHideOnPressed
     button.aniBk.themeCrc     = 42_u32
     button.aniBorder.themeCrc = 43_u32
     button.aniText.themeCrc   = 44_u32
@@ -241,7 +241,7 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let panel  = Wnd.create!{Wnd}(&host.root, {0, 0, 160, 80})
+    let panel  = Wnd.create!{Wnd}(ref host.root, {0, 0, 160, 80})
     let button = PushButton.create(panel, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
     button.aniBk.themeCrc     = 42_u32
     button.aniBorder.themeCrc = 43_u32
@@ -274,8 +274,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     host.mouseDown({40, 30})
     host.moveMouse({150, 80})
@@ -300,8 +300,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     host.mouseDown({40, 30})
     host.moveMouse({150, 80})
@@ -326,8 +326,8 @@ func pushButtonHeadlessResetCounters()
     host.setup(240, 120)
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30})
-    button.sigRightPressed += &pushButtonHeadlessRightPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30})
+    button.sigRightPressed += ref pushButtonHeadlessRightPressed
     host.sendMouseEvent(button, .Pressed, {40, 30}, Input.MouseButton.Right, Input.KeyModifiers.None)
 
     Swag.require(PushButtonHeadlessRightPressedCount == 1)
@@ -341,8 +341,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     host.mouseDown({150, 80})
     Swag.require(host.app.mouseCaptureWnd == null)
@@ -366,8 +366,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     host.moveMouse({40, 30})
     Swag.require(button.isHot)
@@ -389,7 +389,7 @@ func pushButtonHeadlessResetCounters()
 
     // A disabled window does not swallow the pointer: the application hands the gesture to
     // the nearest enabled ancestor, so the root is what the pointer is now over.
-    Swag.require(host.app.mouseEnterWnd == &host.root)
+    Swag.require(host.app.mouseEnterWnd == ref host.root)
     Swag.require(host.app.mouseCaptureWnd == null)
 }
 
@@ -400,8 +400,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     button.aniBk.themeCrc     = 42_u32
     button.aniBorder.themeCrc = 43_u32
@@ -426,9 +426,9 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed      += &pushButtonHeadlessPressed
-    button.sigRightPressed += &pushButtonHeadlessRightPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed      += ref pushButtonHeadlessPressed
+    button.sigRightPressed += ref pushButtonHeadlessRightPressed
 
     host.click({40, 30}, Input.MouseButton.Right)
 
@@ -447,8 +447,8 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30})
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30})
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     host.click({40, 30})
 
@@ -468,11 +468,11 @@ func pushButtonHeadlessResetCounters()
     host.recordCommands()
     pushButtonHeadlessResetCounters()
 
-    let button = PushButton.create(&host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
-    button.sigPressed += &pushButtonHeadlessPressed
+    let button = PushButton.create(ref host.root, "Run", {20, 20, 90, 30}, PushButtonHeadless_Command)
+    button.sigPressed += ref pushButtonHeadlessPressed
 
     var pt = button.surfaceRect().center()
-    button.surface!.surfaceToScreen(&pt)
+    button.surface!.surfaceToScreen(ref pt)
     host.sendMouseEvent(button, .Pressed, pt, .Left, .None)
     host.sendMouseEvent(button, .Released, pt, .Left, .None)
     host.pump()

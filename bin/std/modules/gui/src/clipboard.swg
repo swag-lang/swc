@@ -19,13 +19,13 @@ public func addTypedValue(value: *void, type: typeinfo)
     switch type
     {
     case string:
-        return addString(cast(const *string, value)[])
+        return addString(deref cast(*const string, value))
 
     case Core.String:
-        return addString(cast(const *Core.String, value).toString())
+        return addString(cast(*const Core.String, value).toString())
 
     case Pixel.Image:
-        discard addImage(cast(const *Pixel.Image, value)[])
+        discard addImage(deref cast(*const Pixel.Image, value))
         return
     }
 
@@ -33,7 +33,7 @@ public func addTypedValue(value: *void, type: typeinfo)
     var encode: Encoder!{Write.TagBin}
     catch
     {
-        try encode.start(&buf, type)
+        try encode.start(ref buf, type)
         try encode.writeValue(value, type)
         try encode.end()
     }
@@ -73,11 +73,11 @@ public func getTypedValue(value: *void, type: typeinfo)->bool
     switch type
     {
     case Core.String:
-        cast(*Core.String, value)[] = getString()
+        deref cast(*Core.String, value) = getString()
         return true
 
     case Pixel.Image:
-        cast(*Pixel.Image, value)[] = getImage()
+        deref cast(*Pixel.Image, value) = getImage()
         return true
     }
 

@@ -38,7 +38,7 @@ func nestedSquares()->LinePathList
 
     // Under the alternating rule two nested same-direction contours enclose a ring.
     let ring = list.normalizedFill(.EvenOdd, byDirection: false)
-    Swag.require(ring != &list)
+    Swag.require(ring != ref list)
     Swag.require(ring.count() == 2)
 
     // An unchanged list answers the exact cached storage.
@@ -76,8 +76,8 @@ func nestedSquares()->LinePathList
 {
     var list = nestedSquares()
     list.flatten(.Normal)
-    Swag.require(list.normalizedFill(.NonZero, byDirection: true) == &list)
-    Swag.require(list.normalizedFill(.NonZero, byDirection: true) == &list)
+    Swag.require(list.normalizedFill(.NonZero, byDirection: true) == ref list)
+    Swag.require(list.normalizedFill(.NonZero, byDirection: true) == ref list)
 
     // A self-intersecting contour cannot be triangulated as it is, so the direction fill
     // normalizes it — once.
@@ -93,7 +93,7 @@ func nestedSquares()->LinePathList
 
     bowtie.flatten(.Normal)
     let cleaned = bowtie.normalizedFill(.NonZero, byDirection: true)
-    Swag.require(cleaned != &bowtie)
+    Swag.require(cleaned != ref bowtie)
     Swag.require(bowtie.normalizedFill(.NonZero, byDirection: true) == cleaned)
 }
 
@@ -130,7 +130,7 @@ func nestedSquares()->LinePathList
         list.flatten(.Normal)
         Swag.require(list.paths[0].polygon.points.count > 32)
         let normalized = list.normalizedFill(.NonZero, byDirection: true)
-        Swag.require((normalized != &list) == (top != 25))
+        Swag.require((normalized != ref list) == (top != 25))
     }
 }
 
@@ -157,7 +157,7 @@ func nestedSquares()->LinePathList
 
     var painter: Painter
     painter.begin()
-    painter.fillPath(&list, Color.fromArgb(Argb.Black), .EvenOdd)
+    painter.fillPath(ref list, Color.fromArgb(Argb.Black), .EvenOdd)
     painter.end()
 
     let cache         = unwrap list.fillCache
@@ -170,7 +170,7 @@ func nestedSquares()->LinePathList
     Swag.require(triangleCount > 0)
 
     painter.begin()
-    painter.fillPath(&list, Color.fromArgb(Argb.Black), .EvenOdd)
+    painter.fillPath(ref list, Color.fromArgb(Argb.Black), .EvenOdd)
     painter.end()
     Swag.require(list.fillCache == cache)
     var again = 0_u64
@@ -299,7 +299,7 @@ func square(x, y, size: f32)->LinePathList
     var clip  = square(50, 50, 100)
     shape.flatten(.Normal)
     clip.flatten(.Normal)
-    shape.intersect(&clip)
+    shape.intersect(ref clip)
     Swag.require(shape.count() == 1)
     Swag.require(shape.minBounds.isEqualEpsilon({50, 50}, 0.01))
     Swag.require(shape.maxBounds.isEqualEpsilon({100, 100}, 0.01))
@@ -311,12 +311,12 @@ func square(x, y, size: f32)->LinePathList
     var full = square(0, 0, 100)
     ring.flatten(.Normal)
     full.flatten(.Normal)
-    full.intersect(&ring, .NonZero, .EvenOdd)
+    full.intersect(ref ring, .NonZero, .EvenOdd)
     Swag.require(full.count() == 2)
 
     var far = square(500, 500, 10)
     far.flatten(.Normal)
-    shape.intersect(&far)
+    shape.intersect(ref far)
     Swag.require(shape.count() == 0)
 }
 
@@ -380,7 +380,7 @@ const TouchingCells: [5] Cell = [
 
     var painter: Painter
     painter.begin()
-    painter.fillPath(&list, Color.fromArgb(Argb.Black), .EvenOdd)
+    painter.fillPath(ref list, Color.fromArgb(Argb.Black), .EvenOdd)
     painter.end()
 
     let cache     = unwrap list.fillCache
@@ -396,7 +396,7 @@ const TouchingCells: [5] Cell = [
     // A frame at eight times the scale asks for a tolerance eight times finer.
     painter.begin()
     painter.setFlattenScale(8)
-    painter.fillPath(&list, Color.fromArgb(Argb.Black), .EvenOdd)
+    painter.fillPath(ref list, Color.fromArgb(Argb.Black), .EvenOdd)
     painter.end()
 
     Swag.require(list.paths[0].revision == revision)
@@ -433,7 +433,7 @@ const TouchingCells: [5] Cell = [
     path.flatten(.Normal)
 
     var expected: Array!{Vector2}
-    path.polygon.fillOffsetDirections(&expected)
+    path.polygon.fillOffsetDirections(ref expected)
 
     let dirs = path.offsetDirections()
     Swag.require(dirs.count == expected.count)
@@ -445,7 +445,7 @@ const TouchingCells: [5] Cell = [
     // Editing the contour in place is announced through its revision, and the directions follow.
     path.polygon.points[0] += {10, 10}
     path.touchContour()
-    path.polygon.fillOffsetDirections(&expected)
+    path.polygon.fillOffsetDirections(ref expected)
     let moved = path.offsetDirections()
     Swag.require(moved.count == expected.count)
     for i in moved.count
@@ -461,7 +461,7 @@ const TouchingCells: [5] Cell = [
     var list = nestedSquares()
 
     var preparer: FillPreparer
-    preparer.prepare(&list, 1, .EvenOdd)
+    preparer.prepare(ref list, 1, .EvenOdd)
 
     let cache     = unwrap list.fillCache
     var triangles = 0_u64
@@ -474,7 +474,7 @@ const TouchingCells: [5] Cell = [
 
     var painter: Painter
     painter.begin()
-    painter.fillPath(&list, Color.fromArgb(Argb.Black), .EvenOdd)
+    painter.fillPath(ref list, Color.fromArgb(Argb.Black), .EvenOdd)
     painter.end()
 
     Swag.require(list.fillCache == cache)
@@ -499,13 +499,13 @@ const TouchingCells: [5] Cell = [
     list.newPath().setEllipseRaw(50, 50, 40, 40)
 
     var preparer: FillPreparer
-    preparer.prepare(&list, 8, .NonZero)
+    preparer.prepare(ref list, 8, .NonZero)
     let fine = list.paths[0].polygon.points.count
 
     var painter: Painter
     painter.begin()
     painter.setFlattenScale(2)
-    painter.fillPath(&list, Color.fromArgb(Argb.Black), .NonZero)
+    painter.fillPath(ref list, Color.fromArgb(Argb.Black), .NonZero)
     painter.end()
     Swag.require(list.paths[0].polygon.points.count == fine)
 }

@@ -3,7 +3,7 @@
 
 using Swag
 
-func assertIntList(values: *List!{s32}, expected: const [..] s32)->bool
+func assertIntList(values: *List!{s32}, expected: [..] const s32)->bool
 {
     if values.count != expected.count
     {
@@ -11,7 +11,7 @@ func assertIntList(values: *List!{s32}, expected: const [..] s32)->bool
     }
 
     var idx: u64 = 0
-    for value in values[]
+    for value in deref values
     {
         if value != expected[idx]
         {
@@ -32,7 +32,7 @@ struct ListStructProbe
 func visitStructList(values: *List!{ListStructProbe})->s32
 {
     var code = 0
-    for value, node in values[]
+    for value, node in deref values
     {
         #assert(#typeof(node) == *ListEntry!{ListStructProbe})
         if value.value == 12
@@ -66,15 +66,15 @@ func visitStructListReverse(values: *List!{ListStructProbe})->s32
     return code
 }
 
-func assertConstReversedListBorrows(values: const *List!{s32})->s32
+func assertConstReversedListBorrows(values: *const List!{s32})->s32
 {
     var total = 0
-    for &item, node, index in values[].reversed()
+    for ref item, node, index in (deref values).reversed()
     {
-        #assert(#typeof(item) == const *s32)
-        #assert(#typeof(node) == const *ListEntry!{s32})
-        Swag.require(node.value == item[])
-        total += item[] + cast(s32, index)
+        #assert(#typeof(item) == *const s32)
+        #assert(#typeof(node) == *const ListEntry!{s32})
+        Swag.require(node.value == deref item)
+        total += deref item + cast(s32, index)
     }
 
     return total
@@ -90,7 +90,7 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
     values.insertBefore(tail, 3)
 
     let expected: [4] s32 = [1, 2, 3, 4]
-    Swag.require(assertIntList(&values, expected))
+    Swag.require(assertIntList(ref values, expected))
 }
 
 #test
@@ -103,7 +103,7 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
     Swag.require(newHead.prev == null and newHead.next == oldHead)
     Swag.require(oldHead.prev == newHead and oldHead.next == null)
     let expected: [2] s32 = [1, 2]
-    Swag.require(assertIntList(&values, expected))
+    Swag.require(assertIntList(ref values, expected))
 }
 
 #test
@@ -173,17 +173,17 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
     values.addBack(2)
     values.addBack(3)
 
-    Swag.require(assertConstReversedListBorrows(&values) == 9)
+    Swag.require(assertConstReversedListBorrows(ref values) == 9)
 
-    for &value, node in values
+    for ref value, node in values
     {
         #assert(#typeof(value) == *s32)
         #assert(#typeof(node) == *ListEntry!{s32})
-        value[] += 10
+        deref value += 10
     }
 
     let expected: [3] s32 = [11, 12, 13]
-    Swag.require(assertIntList(&values, expected))
+    Swag.require(assertIntList(ref values, expected))
 }
 
 #test
@@ -193,7 +193,7 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
     values.addBack({value: 2})
     values.addBack({value: 3})
 
-    for &value in values
+    for ref value in values
     {
         value.value += 10
     }
@@ -202,8 +202,8 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
     Swag.require(head.value.value == 11)
     Swag.require(head.next!.value.value == 12)
     Swag.require(values.tail!.value.value == 13)
-    Swag.require(visitStructList(&values) == 123)
-    Swag.require(visitStructListReverse(&values) == 142)
+    Swag.require(visitStructList(ref values) == 123)
+    Swag.require(visitStructListReverse(ref values) == 142)
 }
 
 #test
@@ -218,8 +218,8 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
 
     let originalExpected: [3] s32 = [1, 2, 3]
     let copyExpected:     [4] s32 = [1, 2, 3, 4]
-    Swag.require(assertIntList(&original, originalExpected))
-    Swag.require(assertIntList(&copy, copyExpected))
+    Swag.require(assertIntList(ref original, originalExpected))
+    Swag.require(assertIntList(ref copy, copyExpected))
 }
 
 #test
@@ -235,7 +235,7 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
     Swag.require(source.isEmpty())
     Swag.require(source.head == null)
     Swag.require(source.tail == null)
-    Swag.require(assertIntList(&moved, expected))
+    Swag.require(assertIntList(ref moved, expected))
 }
 
 #test
@@ -266,6 +266,6 @@ func assertConstReversedListBorrows(values: const *List!{s32})->s32
     values.addFront(4)
     values.addBack(5)
     let expected: [2] s32 = [4, 5]
-    Swag.require(assertIntList(&values, expected))
+    Swag.require(assertIntList(ref values, expected))
     Swag.require(values.head!.prev == null and values.tail!.next == null)
 }

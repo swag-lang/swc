@@ -33,7 +33,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     var recording = expect Mp4.SoftwareRecording.createWithAudioTracks(source, 64, 48, 1_000_000, configs)
     for frame in 10_u64
     {
-        expect recording.addFrame(&picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
+        expect recording.addFrame(ref picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
     }
 
     var samples: Array!{s16}
@@ -43,13 +43,13 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
 
     f.capture.file = document
     expect f.capture.adoptVideo()
-    let timeline = TimelineBar.create(f.main, &f.gui.root)
+    let timeline = TimelineBar.create(f.main, ref f.gui.root)
     f.main.timeline = timeline
     timeline.togglePlay()
     defer timeline.stop()
     var event = TimerEvent{timer: unwrap timeline.playTimer}
     waitForPlaybackBuffer(timeline)
-    timeline.IWnd.onTimerEvent(&event)
+    timeline.IWnd.onTimerEvent(ref event)
     Swag.require(timeline.audioReader != null and timeline.audioVoices[0] != null)
     let sound = unwrap timeline.audioReader.audioTrack(0)
     let voice = unwrap timeline.audioVoices[0]
@@ -61,7 +61,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     while f.capture.playhead < 7
     {
         Swag.require(timeline.isPlaying() and not timeline.decoder.hasFailed())
-        timeline.IWnd.onTimerEvent(&event)
+        timeline.IWnd.onTimerEvent(ref event)
         Threading.Thread.yield()
     }
 
@@ -78,7 +78,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     while f.capture.playhead < 8
     {
         Swag.require(timeline.isPlaying() and not timeline.decoder.hasFailed())
-        timeline.IWnd.onTimerEvent(&event)
+        timeline.IWnd.onTimerEvent(ref event)
         Threading.Thread.yield()
     }
 
@@ -99,7 +99,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     while f.capture.playhead != 2
     {
         Swag.require(timeline.seekTimer != null and not timeline.decoder.hasFailed())
-        timeline.IWnd.onTimerEvent(&seekEvent)
+        timeline.IWnd.onTimerEvent(ref seekEvent)
         Threading.Thread.yield()
     }
 
@@ -111,7 +111,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     waitForPlaybackBuffer(timeline)
 
     var replayEvent = TimerEvent{timer: timeline.playTimer}
-    timeline.IWnd.onTimerEvent(&replayEvent)
+    timeline.IWnd.onTimerEvent(ref replayEvent)
     Swag.require(f.capture.playhead == 4)
     timeline.togglePlay()
 
@@ -150,14 +150,14 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     var recording = expect Mp4.SoftwareRecording.createVideoOnly(source, 64, 48, 1_000_000)
     for frame in 10_u64
     {
-        expect recording.addFrame(&picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
+        expect recording.addFrame(ref picture, FrameSlot{frame, frame * 100_000, 100_000, 0})
     }
 
     expect recording.end()
 
     f.capture.file = document
     expect f.capture.adoptVideo()
-    let timeline = TimelineBar.create(f.main, &f.gui.root)
+    let timeline = TimelineBar.create(f.main, ref f.gui.root)
     f.main.timeline = timeline
 
     func playUntilClockStarts(timeline: *TimelineBar)
@@ -165,7 +165,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
         timeline.togglePlay()
         var event = TimerEvent{timer: unwrap timeline.playTimer}
         waitForPlaybackBuffer(timeline)
-        timeline.IWnd.onTimerEvent(&event)
+        timeline.IWnd.onTimerEvent(ref event)
         Swag.require(timeline.playStart != 0)
     }
 
@@ -188,7 +188,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     f.setup()
     defer f.shutdown()
 
-    let timeline = TimelineBar.create(f.main, &f.gui.root)
+    let timeline = TimelineBar.create(f.main, ref f.gui.root)
     f.main.timeline = timeline
     defer timeline.stop()
     timeline.resize(800, TimelineHeight)

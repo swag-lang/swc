@@ -85,11 +85,11 @@ alias ReflectedMyStructMethod = func(*MyStruct)->s32
 
 #test
 {
-    let type    = assume cast(const *Swag.TypeInfoStruct, #type MyStruct)
+    let type    = assume cast(*const Swag.TypeInfoStruct, #type MyStruct)
     let methods = unwrap type.methods
-    var returnX: const *Swag.TypeValue?
+    var returnX: maybe *const Swag.TypeValue
 
-    for &method in methods
+    for ref method in methods
     {
         if method.name == "returnX"
         {
@@ -104,5 +104,5 @@ alias ReflectedMyStructMethod = func(*MyStruct)->s32
 
     let call = cast(ReflectedMyStructMethod, unwrap method.value)
     var value: MyStruct
-    Swag.require(call(&value) == 5)
+    Swag.require(call(ref value) == 5)
 }

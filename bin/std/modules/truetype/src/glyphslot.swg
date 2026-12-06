@@ -129,7 +129,7 @@ public impl GlyphSlot
         .bitmapTop  = 0
     }
 
-    internal mtd setBitmap(rows, width: u32, pitch: s32, buffer: [*] u8?, pixelMode: PixelMode, left, top: s32)
+    internal mtd setBitmap(rows, width: u32, pitch: s32, buffer: maybe [*] u8, pixelMode: PixelMode, left, top: s32)
     {
         .bitmap.set(rows, width, pitch, buffer, pixelMode)
         .bitmapLeft = left
@@ -147,7 +147,7 @@ func clearBitmap(slot: *GlyphSlot)
     slot.resetBitmap()
 }
 
-func computeOutlineBounds(outline: const *Outline)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 }
+func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 }
 {
     var result: #returntype
     if outline.pointCount <= 0
@@ -160,12 +160,12 @@ func computeOutlineBounds(outline: const *Outline)->{ minX: s32, minY: s32, maxX
     result.maxX = Swag.S32.Min
     result.maxY = Swag.S32.Min
 
-    let points = cast(const [*] Vector, unwrap outline.points)
+    let points = cast([*] const Vector, unwrap outline.points)
     let count  = cast(u32, outline.pointCount)
     var index: u32
     if count >= 8
     {
-        let coordinates  = cast(const [*] s32, points)
+        let coordinates  = cast([*] const s32, points)
         var low0, low1   = Math.Simd.splat(Swag.S32.Max)
         var high0, high1 = Math.Simd.splat(Swag.S32.Min)
         while count - index >= 4
@@ -201,7 +201,7 @@ func computeOutlineBounds(outline: const *Outline)->{ minX: s32, minY: s32, maxX
 
 func updateSlotMetrics(slot: *GlyphSlot)
 {
-    let bounds = computeOutlineBounds(&slot.outline)
+    let bounds = computeOutlineBounds(ref slot.outline)
     if slot.outline.pointCount <= 0
     {
         slot.metrics.clearBounds()

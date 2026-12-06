@@ -19,7 +19,7 @@ private alias SnappyFastestMatchFinder = LzBlockMatchFinder!{32, true, 16384, 1}
 // let packed = try Compress.Snappy.compress("hello, hello, hello")
 // let output = try Compress.Snappy.decompress(packed.toSlice(), maxOutputSize: 1024)
 // ```
-func compress(buffer: const [..] u8)->Array!{u8} fail
+func compress(buffer: [..] const u8)->Array!{u8} fail
 {
     if buffer.count <= 64 * 1024
     {
@@ -34,7 +34,7 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
 // Inputs larger than 8 KiB with no repeated sampled words skip match indexing. Smaller inputs
 // use the default search. The result uses the same raw block format and decoder and can be larger
 // than [[Core.Compress.Snappy.compress]].
-func compressFast(buffer: const [..] u8)->Array!{u8} fail
+func compressFast(buffer: [..] const u8)->Array!{u8} fail
 {
     return try compressFastWithFinder!{SnappyFastMatchFinder}(buffer)
 }
@@ -45,12 +45,12 @@ func compressFast(buffer: const [..] u8)->Array!{u8} fail
 // match indexing. Other inputs use a sparser match search than [[Core.Compress.Snappy.compressFast]]
 // and can produce larger blocks. Inputs above `Swag.U32.Max` bytes fail with
 // [[Core.Errors.UnsupportedFormatError]]. The result uses the same raw block format and decoder.
-func compressFastest(buffer: const [..] u8)->Array!{u8} fail
+func compressFastest(buffer: [..] const u8)->Array!{u8} fail
 {
     return try compressFastWithFinder!{SnappyFastestMatchFinder}(buffer)
 }
 
-private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} fail
+private func compressFastWithFinder!{Finder}(buffer: [..] const u8)->Array!{u8} fail
 {
     if buffer.count <= 8 * 1024
     {
@@ -61,8 +61,8 @@ private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} f
     {
         var result: Array!{u8}
         result.reserve(buffer.count + 10)
-        writeSize(&result, buffer.count)
-        writeLiterals(&result, buffer)
+        writeSize(ref result, buffer.count)
+        writeLiterals(ref result, buffer)
         return result
     }
 
@@ -75,7 +75,7 @@ private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} f
 // [[Core.Compress.Snappy.compress]]. Inputs up to 64 KiB use the default search.
 // The same input limit applies. The result uses the raw block format and decodes with
 // [[Core.Compress.Snappy.decompress]].
-func compressCompact(buffer: const [..] u8)->Array!{u8} fail
+func compressCompact(buffer: [..] const u8)->Array!{u8} fail
 {
     if buffer.count <= 64 * 1024
     {
@@ -85,7 +85,7 @@ func compressCompact(buffer: const [..] u8)->Array!{u8} fail
     return try encode!{WideMatchFinder}(buffer)
 }
 
-private func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
+private func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
 {
     if buffer.count > Swag.U32.Max
     {
@@ -93,8 +93,8 @@ private func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
     }
 
     var result: Array!{u8}
-    writeSize(&result, buffer.count)
-    encodeTags!{Finder}(&result, buffer)
+    writeSize(ref result, buffer.count)
+    encodeTags!{Finder}(ref result, buffer)
     return result
 }
 
@@ -104,7 +104,7 @@ private func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
 // words skip match indexing and can produce larger output. The size preamble covers the entire
 // block. Small inputs, serial runtimes and custom allocators use
 // [[Core.Compress.Snappy.compress]], including its input size limit.
-func compressParallel(buffer: const [..] u8)->Array!{u8} fail
+func compressParallel(buffer: [..] const u8)->Array!{u8} fail
 {
     const ChunkBytes = 1024_u64 * 1024
     const BatchSize  = 16_u64
@@ -120,10 +120,10 @@ func compressParallel(buffer: const [..] u8)->Array!{u8} fail
     }
 
     var result: #returntype
-    writeSize(&result, buffer.count)
+    writeSize(ref result, buffer.count)
     if not hasRepeatedSparseWordSample(buffer)
     {
-        writeLiterals(&result, buffer)
+        writeLiterals(ref result, buffer)
         return result
     }
 
@@ -133,13 +133,13 @@ func compressParallel(buffer: const [..] u8)->Array!{u8} fail
     {
         var packed: [BatchSize] Array!{u8}
         let count = Math.min(BatchSize, chunkCount - first)
-        parallel for |&packed, buffer, first, allocator| index in count
+        parallel for |ref packed, buffer, first, allocator| index in count
         {
             let start = (first + index) * ChunkBytes
             let size  = Math.min(ChunkBytes, buffer.count - start)
             Memory.withAllocator(allocator)
             {
-                encodeTags!{SnappyMatchFinder}(&packed[index], buffer[start until start + size])
+                encodeTags!{SnappyMatchFinder}(ref packed[index], buffer[start until start + size])
             }
         }
 
@@ -174,7 +174,7 @@ private func writeSize(result: *Array!{u8}, sizeInBytes: u64)
     result.add(cast(u8, size))
 }
 
-private func(Finder) encodeTags(result: *Array!{u8}, buffer: const [..] u8)
+private func encodeTags!{Finder}(result: *Array!{u8}, buffer: [..] const u8)
 {
     var literalStart = 0_u64
     if buffer.count >= 5
@@ -212,7 +212,7 @@ private func(Finder) encodeTags(result: *Array!{u8}, buffer: const [..] u8)
 // `maxOutputSize` limits the bytes allocated for the result. A block that exceeds the limit
 // fails with [[Core.Errors.UnsupportedFormatError]]. Malformed blocks fail with
 // [[Core.Errors.InvalidFormatError]].
-func decompress(buffer: const [..] u8, maxOutputSize: u64 = Swag.U32.Max)->Array!{u8} fail
+func decompress(buffer: [..] const u8, maxOutputSize: u64 = Swag.U32.Max)->Array!{u8} fail
 {
     let header = try readHeader(buffer, maxOutputSize)
     var result: Array!{u8}
@@ -232,7 +232,7 @@ func decompress(buffer: const [..] u8, maxOutputSize: u64 = Swag.U32.Max)->Array
 // An undersized output fails with [[Core.Errors.UnsupportedFormatError]]. A malformed block
 // fails with [[Core.Errors.InvalidFormatError]] and can leave a partially written output.
 // Bytes past the size in the preamble are left untouched.
-func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
+func decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
 {
     if lzBuffersOverlap(output, buffer)
     {
@@ -244,7 +244,7 @@ func decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
     return header.size
 }
 
-internal func readHeader(buffer: const [..] u8, maxOutputSize: u64)->{ size: u64, end: u64 } fail
+internal func readHeader(buffer: [..] const u8, maxOutputSize: u64)->{ size: u64, end: u64 } fail
 {
     var size = 0_u64
     for offset in Math.min(buffer.count, 5_u64)
@@ -298,7 +298,7 @@ private const CopyTags = #run
     return result
 }
 
-internal func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
+internal func decode(output: [..] u8, buffer: [..] const u8, start: u64) fail
 {
     var offset  = start
     var written = 0_u64
@@ -362,7 +362,7 @@ internal func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
         var word: u64
         if buffer.count - offset >= 4
         {
-            word = Math.littleEndianToNative(cast(const [*] u32, encoded)[0])
+            word = Math.littleEndianToNative(cast([*] const u32, encoded)[0])
         }
         else if width == 1
         {
@@ -370,7 +370,7 @@ internal func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
         }
         else
         {
-            word = Math.littleEndianToNative(cast(const [*] u16, encoded)[0])
+            word = Math.littleEndianToNative(cast([*] const u16, encoded)[0])
         }
 
         let distance = (word & (entry >> 32)) | ((entry >> 16) & 0xFFFF)
@@ -403,7 +403,7 @@ internal func decode(output: [..] u8, buffer: const [..] u8, start: u64) fail
 }
 
 #[Swag.Inline]
-private func writeLiterals(result: *Array!{u8}, literals: const [..] u8)
+private func writeLiterals(result: *Array!{u8}, literals: [..] const u8)
 {
     if not literals.count
     {

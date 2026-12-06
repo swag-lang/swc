@@ -31,7 +31,7 @@ using Swag, Core
                 expected[3 + x * step] = source[1 + x]
             }
 
-            Png.scatterAdam7Row!{1}(&source[1], &target[3], cast(u32, width), cast(u64, step))
+            Png.scatterAdam7Row!{1}(ref source[1], ref target[3], cast(u32, width), cast(u64, step))
             Swag.require(target == expected)
         }
     }

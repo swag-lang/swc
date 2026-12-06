@@ -71,7 +71,7 @@ impl ICount for Counter
 #test
 {
     var counter = Counter{42}
-    let view    = cast(ICount, &counter)
+    let view    = cast(ICount, ref counter)
     Swag.require(view.count() == 42)
     #assert(#typeof(view) == ICount)
 }
@@ -94,12 +94,12 @@ path needs only its fixed address adjustment when '.Assume' safety is disabled.
 Other representations can still require work to locate their borrowed view.
 
 The destination also states the presence contract. `*T` requires a present value;
-`*T?` accepts null. There is no separate trailing `!` to add to the operand.
+`maybe *T` accepts null. There is no separate trailing `!` to add to the operand.
 When only nullability changes, the checked conversion tests presence without a
 dynamic type lookup. An assumed presence conversion follows `.Assume` safety.
 
-Use `catch cast(*T?, value) orelse null` when a failed conversion should produce
-null. A handler or fallback reads the conversion error with `Swag.err`.
+Use `catch cast(maybe *T, value) orelse null` when a failed conversion should produce
+null. A handler or fallback reads the conversion error through the name `as e` gives it.
 
 These forms apply to `any`, interfaces, and pointers to dynamic structs. A plain
 struct pointer can expose a concrete enclosing type only when its struct is marked
@@ -126,16 +126,16 @@ struct CastButton
 #test
 {
     var button: CastButton
-    let node:   *CastNode = &button
-    let found = catch cast(*CastButton?, node) orelse null
+    let node:   *CastNode = ref button
+    let found = catch cast(maybe *CastButton, node) orelse null
     if found != null
     {
         Swag.require(found.label == "Apply")
     }
 
     Swag.require(found != null)
-    Swag.require(assume cast(*CastButton, node) == &button)
-    Swag.require(expect cast(*CastButton, node) == &button)
+    Swag.require(assume cast(*CastButton, node) == ref button)
+    Swag.require(expect cast(*CastButton, node) == ref button)
 }
 
 /**
@@ -154,7 +154,7 @@ the caller already guarantees compatibility.
 #test
 {
     var counter = Counter{42}
-    let view    = cast(ICount, &counter)
+    let view    = cast(ICount, ref counter)
     if view is Counter as found
     {
         Swag.require(found.value == 42)
@@ -162,7 +162,7 @@ the caller already guarantees compatibility.
 
     switch view
     {
-    case Counter as found where found.value > 0: Swag.require(found == &counter)
+    case Counter as found where found.value > 0: Swag.require(found == ref counter)
     default: Swag.require(false)
     }
 }
@@ -171,12 +171,12 @@ the caller already guarantees compatibility.
 ## Leaving Early on Another Type
 
 A pattern binding lives only in its branch. When a function returns early for the other
-types, bind with `catch cast(*T?, value) orelse null`. The early return narrows the name to
+types, bind with `catch cast(maybe *T, value) orelse null`. The early return narrows the name to
 `*T` for the rest of the function.
 */
 func countOf(view: ICount)->s32
 {
-    let counter = catch cast(*Counter?, view) orelse null
+    let counter = catch cast(maybe *Counter, view) orelse null
     if not counter
     {
         return -1
@@ -188,14 +188,14 @@ func countOf(view: ICount)->s32
 #test
 {
     var counter = Counter{42}
-    Swag.require(countOf(cast(ICount, &counter)) == 42)
+    Swag.require(countOf(cast(ICount, ref counter)) == 42)
 }
 
 /**
 ## Values Stored in `any`
 
 `try cast(*T, boxed)` borrows mutable storage of type `T`; use
-`try cast(const *T, boxed)` when the stored value may be constant-backed. A
+`try cast(*const T, boxed)` when the stored value may be constant-backed. A
 literal or constant value cannot provide a mutable pointer. A stored pointer can
 also expose the object it points to, subject to that pointer's constness. A
 mismatching type raises a conversion error in either case.
@@ -209,7 +209,7 @@ Neither mode extends the lifetime of the boxed value or its pointee.
     var boxed: any = 42_s32
     if boxed is s32 as value
     {
-        Swag.require(value[] == 42)
+        Swag.require(deref value == 42)
     }
 
     Swag.require(not (boxed is s64))
@@ -267,10 +267,10 @@ func supportsRuntimeType(target, source: typeinfo)->bool
 
     var value = 42_s32
     let target: typeinfo = s32
-    let view  = expect cast(target, &value)
+    let view  = expect cast(target, ref value)
     if view is s32 as number
     {
-        Swag.require(number[] == 42)
+        Swag.require(deref number == 42)
     }
 
     Swag.require(view != null)

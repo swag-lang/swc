@@ -81,7 +81,7 @@ impl ViewerResumePoint
 
         for child in wnd.children
         {
-            let share = ViewerResumePoint.scrolledShare(child[])
+            let share = ViewerResumePoint.scrolledShare(deref child)
             if share > 0
             {
                 return share
@@ -145,7 +145,7 @@ impl ViewerWindow
             return
         }
 
-        let session = &.instances[.activeChoiceIndex]
+        let session = ref .instances[.activeChoiceIndex]
         if not session.view or session.waitingForReading or not .recent.contains(.currentFile)
         {
             return
@@ -170,9 +170,9 @@ impl ViewerWindow
     }
 
     // Returns where `fileName` was left, or null when there is nothing to take up again.
-    mtd resumePoint(fileName: string)->const *ViewerResumePoint?
+    mtd resumePoint(fileName: string)->maybe *const ViewerResumePoint
     {
-        for &point in .resumePoints where Path.equals(point.file, fileName)
+        for ref point in .resumePoints where Path.equals(point.file, fileName)
         {
             return point
         }

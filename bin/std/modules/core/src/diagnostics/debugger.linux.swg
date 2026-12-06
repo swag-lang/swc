@@ -43,23 +43,23 @@ func log(msg: string)
     let previousError = Linux.errno()
     defer Linux.errno(previousError)
     var blocked, previous, pending: Linux.sigset_t
-    if Linux.sigemptyset(&blocked) != 0 or Linux.sigaddset(&blocked, Linux.SIGPIPE) != 0
+    if Linux.sigemptyset(ref blocked) != 0 or Linux.sigaddset(ref blocked, Linux.SIGPIPE) != 0
     {
         return
     }
 
-    if Linux.pthread_sigmask(Linux.SIG_BLOCK, &blocked, &previous) != 0
+    if Linux.pthread_sigmask(Linux.SIG_BLOCK, ref blocked, ref previous) != 0
     {
         return
     }
 
-    defer discard Linux.pthread_sigmask(Linux.SIG_SETMASK, &previous, null)
-    if Linux.sigpending(&pending) != 0
+    defer discard Linux.pthread_sigmask(Linux.SIG_SETMASK, ref previous, null)
+    if Linux.sigpending(ref pending) != 0
     {
         return
     }
 
-    let alreadyPending = Linux.sigismember(&pending, Linux.SIGPIPE) == 1
+    let alreadyPending = Linux.sigismember(ref pending, Linux.SIGPIPE) == 1
     var offset         = 0_u64
     while offset < msg.count
     {
@@ -79,7 +79,7 @@ func log(msg: string)
         if written < 0 and error == Linux.EPIPE and not alreadyPending
         {
             var noWait: Linux.timespec
-            while Linux.sigtimedwait(&blocked, null, &noWait) < 0 and Linux.errno() == Linux.EINTR {}
+            while Linux.sigtimedwait(ref blocked, null, ref noWait) < 0 and Linux.errno() == Linux.EINTR {}
         }
 
         return

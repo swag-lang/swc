@@ -4,7 +4,7 @@
 
 struct WindowFocusNotice
 {
-    owner:   *Env.Window?
+    owner:   maybe *Env.Window
     focused: bool
 }
 
@@ -28,8 +28,8 @@ func setWindowFocusForTest(window: u32)
 {
     var first  = expect Env.createWindow({identifier: "swag-focus-first", title: "Focus first", width: 80, height: 60})
     var second = expect Env.createWindow({identifier: "swag-focus-second", title: "Focus second", width: 80, height: 60})
-    first.callbacks.onFocus  = &recordWindowFocus
-    second.callbacks.onFocus = &recordWindowFocus
+    first.callbacks.onFocus  = ref recordWindowFocus
+    second.callbacks.onFocus = ref recordWindowFocus
     expect first.showOffScreen()
     expect second.showOffScreen()
     Swag.require(Env.processWindowMessages())
@@ -41,18 +41,18 @@ func setWindowFocusForTest(window: u32)
     var moved = #move first
     Swag.require(Env.processWindowMessages())
     Swag.require(g_WindowFocusNotices.count == 1)
-    Swag.require(g_WindowFocusNotices[0].owner == &moved and g_WindowFocusNotices[0].focused)
+    Swag.require(g_WindowFocusNotices[0].owner == ref moved and g_WindowFocusNotices[0].focused)
 
     expect second.requestFocus()
     Swag.require(Env.processWindowMessages())
     Swag.require(g_WindowFocusNotices.count == 3)
-    Swag.require(g_WindowFocusNotices[1].owner == &moved and not g_WindowFocusNotices[1].focused)
-    Swag.require(g_WindowFocusNotices[2].owner == &second and g_WindowFocusNotices[2].focused)
+    Swag.require(g_WindowFocusNotices[1].owner == ref moved and not g_WindowFocusNotices[1].focused)
+    Swag.require(g_WindowFocusNotices[2].owner == ref second and g_WindowFocusNotices[2].focused)
 
     setWindowFocusForTest(0)
     Swag.require(Env.processWindowMessages())
     Swag.require(g_WindowFocusNotices.count == 4)
-    Swag.require(g_WindowFocusNotices[3].owner == &second and not g_WindowFocusNotices[3].focused)
+    Swag.require(g_WindowFocusNotices[3].owner == ref second and not g_WindowFocusNotices[3].focused)
     g_WindowFocusNotices.clear()
 }
 
@@ -68,7 +68,7 @@ func closeWindowOnFocus(owner: *Env.Window, focused: bool)
 #test
 {
     var window = expect Env.createWindow({identifier: "swag-focus-close", title: "Focus close", width: 80, height: 60})
-    window.callbacks.onFocus = &closeWindowOnFocus
+    window.callbacks.onFocus = ref closeWindowOnFocus
     expect window.showOffScreen()
     Swag.require(Env.processWindowMessages())
     expect window.requestFocus()

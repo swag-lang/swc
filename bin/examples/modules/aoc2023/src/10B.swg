@@ -131,22 +131,22 @@ func day10B()
             switch pipeSymbol
             {
             case '-':
-                pipeConnections[] = .West | .East
+                deref pipeConnections = .West | .East
 
             case '|':
-                pipeConnections[] = .North | .South
+                deref pipeConnections = .North | .South
 
             case 'L':
-                pipeConnections[] = .North | .East
+                deref pipeConnections = .North | .East
 
             case 'J':
-                pipeConnections[] = .North | .West
+                deref pipeConnections = .North | .West
 
             case '7':
-                pipeConnections[] = .South | .West
+                deref pipeConnections = .South | .West
 
             case 'F':
-                pipeConnections[] = .South | .East
+                deref pipeConnections = .South | .East
 
             case 'S':
                 startX = column
@@ -157,24 +157,24 @@ func day10B()
 
     // Determine the shape of the start 'S'.
     let startConnections = pipeAt(startX, startY)
-    if pipeAt(startX - 1, startY)[] & .East
+    if deref pipeAt(startX - 1, startY) & .East
     {
-        startConnections[] |= .West
+        deref startConnections |= .West
     }
 
-    if pipeAt(startX + 1, startY)[] & .West
+    if deref pipeAt(startX + 1, startY) & .West
     {
-        startConnections[] |= .East
+        deref startConnections |= .East
     }
 
-    if pipeAt(startX, startY - 1)[] & .South
+    if deref pipeAt(startX, startY - 1) & .South
     {
-        startConnections[] |= .North
+        deref startConnections |= .North
     }
 
-    if pipeAt(startX, startY + 1)[] & .North
+    if deref pipeAt(startX, startY + 1) & .North
     {
-        startConnections[] |= .South
+        deref startConnections |= .South
     }
 
     var currentX = startX
@@ -184,24 +184,24 @@ func day10B()
     for
     {
         let pipeConnections = pipeAt(currentX, currentY)
-        pipeConnections[] |= .Edge
+        deref pipeConnections |= .Edge
         var moved = false
 
         switch
         {
-        case pipeConnections[] & .East and not (pipeAt(currentX + 1, currentY)[] & .Edge):
+        case deref pipeConnections & .East and not (deref pipeAt(currentX + 1, currentY) & .Edge):
             currentX += 1
             moved    = true
 
-        case pipeConnections[] & .West and not (pipeAt(currentX - 1, currentY)[] & .Edge):
+        case deref pipeConnections & .West and not (deref pipeAt(currentX - 1, currentY) & .Edge):
             currentX -= 1
             moved    = true
 
-        case pipeConnections[] & .North and not (pipeAt(currentX, currentY - 1)[] & .Edge):
+        case deref pipeConnections & .North and not (deref pipeAt(currentX, currentY - 1) & .Edge):
             currentY -= 1
             moved    = true
 
-        case pipeConnections[] & .South and not (pipeAt(currentX, currentY + 1)[] & .Edge):
+        case deref pipeConnections & .South and not (deref pipeAt(currentX, currentY + 1) & .Edge):
             currentY += 1
             moved    = true
         }
@@ -219,7 +219,7 @@ func day10B()
     {
         for _, column in sourceLine.bytes()
         {
-            let pipeConnections = pipeAt(cast(s64, column), cast(s64, lineIndex))[]
+            let pipeConnections = deref pipeAt(cast(s64, column), cast(s64, lineIndex))
             if pipeConnections & .Edge
             {
                 continue
@@ -228,7 +228,7 @@ func day10B()
             var inside = false
             for crossingColumn in column
             {
-                let crossingPipe = pipeAt(cast(s64, crossingColumn), cast(s64, lineIndex))[]
+                let crossingPipe = deref pipeAt(cast(s64, crossingColumn), cast(s64, lineIndex))
                 if crossingPipe & .Edge and crossingPipe & .North
                 {
                     inside = not inside

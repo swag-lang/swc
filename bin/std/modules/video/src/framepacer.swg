@@ -105,7 +105,7 @@ impl FramePacer
     {
         if not .hasPicture and not .hasOrigin
         {
-            slot[]        = try .slotAt(0)
+            deref slot        = try .slotAt(0)
             .firstTick    = tick
             .previousTick = tick
             .hasPicture   = true
@@ -141,7 +141,7 @@ impl FramePacer
 
         var accepted = try .slotAt(current)
         accepted.skippedFrames = .hasPicture ? current - .previousSlot - 1 : current
-        slot[]        = accepted
+        deref slot        = accepted
         .previousTick = tick
         .previousSlot = current
         .hasPicture   = true

@@ -58,35 +58,35 @@ struct FAudioBuffer
     {
         Flags:      u32
         AudioBytes: u32
-        pAudioData: const [*] u8?
+        pAudioData: maybe [*] const u8
         PlayBegin:  u32
         PlayLength: u32
         LoopBegin:  u32
         LoopLength: u32
         LoopCount:  u32
-        pContext:   *void?
+        pContext:   maybe *void
     }
 }
 
 #[Swag.Pack(1)]
-struct FAudioVoiceState { public { pCurrentBufferContext: *void?; BuffersQueued: u32; SamplesPlayed: u64 } }
+struct FAudioVoiceState { public { pCurrentBufferContext: maybe *void; BuffersQueued: u32; SamplesPlayed: u64 } }
 #[Swag.Pack(1)]
 struct FAudioVoiceDetails { public { CreationFlags: u32; ActiveFlags: u32; InputChannels: u32; InputSampleRate: u32 } }
 #[Swag.Pack(1)]
-struct FAudioSendDescriptor { public { Flags: u32; pOutputVoice: *FAudioVoice? } }
+struct FAudioSendDescriptor { public { Flags: u32; pOutputVoice: maybe *FAudioVoice } }
 #[Swag.Pack(1)]
-struct FAudioVoiceSends { public { SendCount: u32; pSends: *FAudioSendDescriptor? } }
+struct FAudioVoiceSends { public { SendCount: u32; pSends: maybe *FAudioSendDescriptor } }
 
 #[Swag.CallingConvention(.C)]
-alias OnBufferEndFunc                = func(*FAudioVoiceCallback, *void?)
+alias OnBufferEndFunc                = func(*FAudioVoiceCallback, maybe *void)
 #[Swag.CallingConvention(.C)]
-alias OnBufferStartFunc              = func(*FAudioVoiceCallback, *void?)
+alias OnBufferStartFunc              = func(*FAudioVoiceCallback, maybe *void)
 #[Swag.CallingConvention(.C)]
-alias OnLoopEndFunc                  = func(*FAudioVoiceCallback, *void?)
+alias OnLoopEndFunc                  = func(*FAudioVoiceCallback, maybe *void)
 #[Swag.CallingConvention(.C)]
 alias OnStreamEndFunc                = func(*FAudioVoiceCallback)
 #[Swag.CallingConvention(.C)]
-alias OnVoiceErrorFunc               = func(*FAudioVoiceCallback, *void?, u32)
+alias OnVoiceErrorFunc               = func(*FAudioVoiceCallback, maybe *void, u32)
 #[Swag.CallingConvention(.C)]
 alias OnVoiceProcessingPassEndFunc   = func(*FAudioVoiceCallback)
 #[Swag.CallingConvention(.C)]
@@ -96,13 +96,13 @@ struct FAudioVoiceCallback
 {
     public
     {
-        OnBufferEnd:                OnBufferEndFunc?
-        OnBufferStart:              OnBufferStartFunc?
-        OnLoopEnd:                  OnLoopEndFunc?
-        OnStreamEnd:                OnStreamEndFunc?
-        OnVoiceError:               OnVoiceErrorFunc?
-        OnVoiceProcessingPassEnd:   OnVoiceProcessingPassEndFunc?
-        OnVoiceProcessingPassStart: OnVoiceProcessingPassStartFunc?
+        OnBufferEnd:                maybe OnBufferEndFunc
+        OnBufferStart:              maybe OnBufferStartFunc
+        OnLoopEnd:                  maybe OnLoopEndFunc
+        OnStreamEnd:                maybe OnStreamEndFunc
+        OnVoiceError:               maybe OnVoiceErrorFunc
+        OnVoiceProcessingPassEnd:   maybe OnVoiceProcessingPassEndFunc
+        OnVoiceProcessingPassStart: maybe OnVoiceProcessingPassStartFunc
     }
 }
 
@@ -115,7 +115,7 @@ struct FAudioVoiceCallback
 #assert(#sizeof(FAudioVoiceCallback) == 56)
 
 #[Swag.CallingConvention(.C)]
-alias FAudioCreate_fn                         = func(**FAudio?, u32, u32)->u32
+alias FAudioCreate_fn                         = func(maybe **FAudio, u32, u32)->u32
 
 #[Swag.CallingConvention(.C)]
 alias FAudio_Release_fn                       = func(*FAudio)->u32
@@ -124,13 +124,13 @@ alias FAudio_Release_fn                       = func(*FAudio)->u32
 alias FAudio_StopEngine_fn                    = func(*FAudio)
 
 #[Swag.CallingConvention(.C)]
-alias FAudio_CreateMasteringVoice_fn          = func(*FAudio, **FAudioVoice?, u32, u32, u32, u32, const *void?)->u32
+alias FAudio_CreateMasteringVoice_fn          = func(*FAudio, maybe **FAudioVoice, u32, u32, u32, u32, maybe *const void)->u32
 
 #[Swag.CallingConvention(.C)]
-alias FAudio_CreateSourceVoice_fn             = func(*FAudio, **FAudioVoice?, const *FAudioWaveFormatEx, u32, f32, *FAudioVoiceCallback?, const *FAudioVoiceSends?, const *void?)->u32
+alias FAudio_CreateSourceVoice_fn             = func(*FAudio, maybe **FAudioVoice, *const FAudioWaveFormatEx, u32, f32, maybe *FAudioVoiceCallback, maybe *const FAudioVoiceSends, maybe *const void)->u32
 
 #[Swag.CallingConvention(.C)]
-alias FAudio_CreateSubmixVoice_fn             = func(*FAudio, **FAudioVoice?, u32, u32, u32, u32, const *FAudioVoiceSends?, const *void?)->u32
+alias FAudio_CreateSubmixVoice_fn             = func(*FAudio, maybe **FAudioVoice, u32, u32, u32, u32, maybe *const FAudioVoiceSends, maybe *const void)->u32
 
 #[Swag.CallingConvention(.C)]
 alias FAudioVoice_DestroyVoice_fn             = func(*FAudioVoice)
@@ -142,13 +142,13 @@ alias FAudioVoice_SetVolume_fn                = func(*FAudioVoice, f32, u32)->u3
 alias FAudioVoice_GetVolume_fn                = func(*FAudioVoice, *f32)
 
 #[Swag.CallingConvention(.C)]
-alias FAudioVoice_SetOutputMatrix_fn          = func(*FAudioVoice, *FAudioVoice, u32, u32, const *f32, u32)->u32
+alias FAudioVoice_SetOutputMatrix_fn          = func(*FAudioVoice, *FAudioVoice, u32, u32, *const f32, u32)->u32
 
 #[Swag.CallingConvention(.C)]
 alias FAudioVoice_GetVoiceDetails_fn          = func(*FAudioVoice, *FAudioVoiceDetails)
 
 #[Swag.CallingConvention(.C)]
-alias FAudioVoice_SetOutputVoices_fn          = func(*FAudioVoice, const *FAudioVoiceSends?)->u32
+alias FAudioVoice_SetOutputVoices_fn          = func(*FAudioVoice, maybe *const FAudioVoiceSends)->u32
 
 #[Swag.CallingConvention(.C)]
 alias FAudioSourceVoice_Start_fn              = func(*FAudioVoice, u32, u32)->u32
@@ -160,7 +160,7 @@ alias FAudioSourceVoice_Stop_fn               = func(*FAudioVoice, u32, u32)->u3
 alias FAudioSourceVoice_FlushSourceBuffers_fn = func(*FAudioVoice)->u32
 
 #[Swag.CallingConvention(.C)]
-alias FAudioSourceVoice_SubmitSourceBuffer_fn = func(*FAudioVoice, const *FAudioBuffer, const *void?)->u32
+alias FAudioSourceVoice_SubmitSourceBuffer_fn = func(*FAudioVoice, *const FAudioBuffer, maybe *const void)->u32
 
 #[Swag.CallingConvention(.C)]
 alias FAudioSourceVoice_GetState_fn           = func(*FAudioVoice, *FAudioVoiceState, u32)

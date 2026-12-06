@@ -53,7 +53,7 @@ impl MainWnd
         switch f
         {
         case FormStep as b:
-            .mdlFormStep    = b[]
+            .mdlFormStep    = deref b
             .mdlFormStep.ws = b.w
             .mdlFormStep.hs = b.h
         }
@@ -88,27 +88,27 @@ impl MainWnd
         switch #complete f
         {
         case FormShape as b:
-            .mdlFormShape = b[]
+            .mdlFormShape = deref b
 
         case FormImage as b:
-            .mdlFormImage = b[]
+            .mdlFormImage = deref b
 
         case FormStep as b:
-            .mdlFormStep    = b[]
+            .mdlFormStep    = deref b
             .mdlFormStep.ws = b.w
             .mdlFormStep.hs = b.h
 
         case FormArrow as b:
-            .mdlFormArrow = b[]
+            .mdlFormArrow = deref b
 
         case FormLine as b:
-            .mdlFormLine = b[]
+            .mdlFormLine = deref b
 
         case FormPolygon as b:
-            .mdlFormPolygon = b[]
+            .mdlFormPolygon = deref b
 
         case FormText as b:
-            .mdlFormText = b[]
+            .mdlFormText = deref b
 
             // The model is the style the next text form starts from, not the geometry of this
             // one: the glyph outlines belong to the text they were built for, and the next form
@@ -119,10 +119,10 @@ impl MainWnd
             .mdlFormText.isDirty = true
 
         case FormDraw as b:
-            .mdlFormDraw = b[]
+            .mdlFormDraw = deref b
 
         case FormCallout as b:
-            .mdlFormCallout = b[]
+            .mdlFormCallout = deref b
         }
     }
 

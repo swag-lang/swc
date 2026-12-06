@@ -28,7 +28,7 @@ struct DeferredFieldPayload
 #test
 {
     var payload: DeferredFieldPayload
-    forwardDeferredFields(&payload)
+    forwardDeferredFields(ref payload)
     Swag.require(payload.first == 17)
     Swag.require(payload.last == 42)
     Swag.require(payload.middleA == 0 and payload.middleF == 0)

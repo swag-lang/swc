@@ -22,7 +22,7 @@ struct NativeWithPoint
 
 struct NativeWithHolder
 {
-    ptr: *NativeWithPoint?
+    ptr: maybe *NativeWithPoint
 }
 
 struct NativeWithWrapper
@@ -113,7 +113,7 @@ func nativeWithValueAndPointer()->s32
         .add(3)
     }
 
-    var ptr = &point
+    var ptr = ref point
     with ptr
     {
         .x += 5
@@ -126,17 +126,17 @@ func nativeWithValueAndPointer()->s32
 func nativeWithAssignmentsAndScopes()->s32
 {
     var point = nativeWithMakePoint(2, 4)
-    var ptr:    *NativeWithPoint?
+    var ptr:    maybe *NativeWithPoint
     var holder: NativeWithHolder
     var total = 0
 
-    with ptr = &point
+    with ptr = ref point
     {
         .x += 1
         .y += 2
     }
 
-    with holder.ptr = &point
+    with holder.ptr = ref point
     {
         .x += 1
         .y += 2
@@ -217,7 +217,7 @@ func nativeWithLocalInit()->s32
 func nativeWithLetPointer()->s32
 {
     var point    = nativeWithMakePoint(10, 20)
-    with let ptr = &point
+    with let ptr = ref point
     {
         .x += 3
         .y += 4
@@ -231,7 +231,7 @@ func nativeWithNestedMemberTarget()->s32
     var point = nativeWithMakePoint(4, 5)
     var wrapper: NativeWithWrapper
     var total = 0
-    wrapper.holder.ptr = &point
+    wrapper.holder.ptr = ref point
 
     with wrapper.holder
     {

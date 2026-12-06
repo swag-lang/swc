@@ -42,7 +42,7 @@ struct SliceHeader
 // One resolved reference picture of a slice, with its explicit prediction weights.
 struct RefPic
 {
-    frame:  *Frame?
+    frame:  maybe *Frame
     poc:    s32
     isLong: bool
 
@@ -73,8 +73,8 @@ private struct ListOp
 // One slice being decoded: its header, entropy state, and resolved reference lists.
 struct Slice
 {
-    dec:     *Decoder?
-    pps:     *Pps?     // Kept because reconstruction runs after every slice parses.
+    dec:     maybe *Decoder
+    pps:     maybe *Pps     // Kept because reconstruction runs after every slice parses.
     header:  SliceHeader
     bits:    BitReader     // CAVLC entropy source, shared with the header.
     cabac:   CabacReader
@@ -155,8 +155,8 @@ impl Slice
             fail InvalidFormatError{"H.264 slice references an unknown picture parameter set"}
         }
 
-        let pps = &dec.ppsSet[.header.ppsId]
-        let sps = &dec.spsSet[pps.spsId]
+        let pps = ref dec.ppsSet[.header.ppsId]
+        let sps = ref dec.spsSet[pps.spsId]
         dec.pps = pps
         dec.sps = sps
         .pps    = pps
@@ -433,7 +433,7 @@ impl Slice
         {
             for index in 32_u64
             {
-                let entry = &.refs[list, index]
+                let entry = ref .refs[list, index]
                 entry.lumaWeight = 1_s32 << .lumaLog2Denom
                 entry.lumaOffset = 0
                 entry.cbWeight   = 1_s32 << .chromaLog2Denom
@@ -489,7 +489,7 @@ impl Slice
                 initial[0].add(reference)
             }
 
-            Slice.sortByPicNumDescending(&initial[0])
+            Slice.sortByPicNumDescending(ref initial[0])
         }
         else
         {
@@ -499,13 +499,13 @@ impl Slice
                 initial[0].add(reference)
             }
 
-            Slice.sortForB(&initial[0], current.poc, false)
+            Slice.sortForB(ref initial[0], current.poc, false)
             for reference in dec.shortRefs
             {
                 initial[1].add(reference)
             }
 
-            Slice.sortForB(&initial[1], current.poc, true)
+            Slice.sortForB(ref initial[1], current.poc, true)
         }
 
         for list in 2_u64
@@ -536,7 +536,7 @@ impl Slice
                 break
             }
 
-            try .applyListOps(&initial[list], .listOps[list], cast(u32, list))
+            try .applyListOps(ref initial[list], .listOps[list], cast(u32, list))
 
             let wanted = .header.refCount[list]
             if not initial[list].count
@@ -548,7 +548,7 @@ impl Slice
             for index in wanted
             {
                 let frame = initial[list][Math.min(cast(u64, index), initial[list].count - 1)]
-                let entry = &.refs[list, index]
+                let entry = ref .refs[list, index]
                 entry.frame    = frame
                 entry.poc      = frame.poc
                 entry.isLong   = frame.isLongTerm
@@ -570,7 +570,7 @@ impl Slice
         {
             for index in .header.refCount[list]
             {
-                let entry = &.refs[list, index]
+                let entry = ref .refs[list, index]
                 if .bits.bit()
                 {
                     entry.lumaWeight = .bits.se()
@@ -661,7 +661,7 @@ impl Slice
         var picNumPred = cast(s32, .header.frameNum)
         for operation in ops
         {
-            var target: *Frame?
+            var target: maybe *Frame
             if operation.kind == 2
             {
                 for reference in dec.longRefs where reference.longTermIdx == cast(s32, operation.value)

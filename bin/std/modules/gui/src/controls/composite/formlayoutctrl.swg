@@ -26,7 +26,7 @@ struct FormLayoutOptions
         controlSpacing                     = 8.0_f32       // Gap between a field and its optional action.
         helpSpacing                        = 4.0_f32       // Gap before optional help text.
         rowSpacing                         = 12.0_f32      // Gap between consecutive rows.
-        labelFont:      *Font?             = null          // Font applied to every created label, or the theme font.
+        labelFont:      maybe *Font             = null          // Font applied to every created label, or the theme font.
         labelFlags:     LabelFlags         = None          // Presentation options applied to every created label.
     }
 }
@@ -38,8 +38,8 @@ struct FormLayoutRow
     {
         label:  *Label      // Label created and owned by the form.
         field:  *Wnd        // Caller-created field owned by the form.
-        action: *Wnd?       // Optional trailing action owned by the form.
-        help:   *Label?     // Optional explanatory label owned by the form.
+        action: maybe *Wnd       // Optional trailing action owned by the form.
+        help:   maybe *Label     // Optional explanatory label owned by the form.
     }
 }
 
@@ -117,7 +117,7 @@ private impl FormLayoutCtrl
     // Help text wraps, so its height belongs to the width it will be drawn at: a sentence
     // that fits on two lines in one language takes three in another, and a reserved
     // height would cut the last one off.
-    mtd rowHelpHeight(row: const *FormLayoutRow, width: f32)->f32
+    mtd rowHelpHeight(row: *const FormLayoutRow, width: f32)->f32
     {
         if not row.help
         {
@@ -131,7 +131,7 @@ private impl FormLayoutCtrl
     mtd labelColumnWidth()->f32
     {
         var result = .options.labelWidth
-        for &row in .rows
+        for ref row in .rows
         {
             result = Math.max(result, row.label.measure({}).preferred.x)
         }
@@ -139,7 +139,7 @@ private impl FormLayoutCtrl
         return result
     }
 
-    mtd rowFieldHeight(row: const *FormLayoutRow, available: Math.Point)->f32
+    mtd rowFieldHeight(row: *const FormLayoutRow, available: Math.Point)->f32
     {
         let fieldHint = row.field.measure(available)
         var result    = Math.max(.options.fieldHeight, fieldHint.preferred.y)
@@ -157,7 +157,7 @@ private impl FormLayoutCtrl
     // The measure pass and the arrange pass are one walk on purpose: a form sized by one rule and
     // drawn by another is how a wrapped paragraph ends up short of a line that nobody can account
     // for.
-    mtd arrangeRowAbove(row: const *FormLayoutRow, client: Math.Rectangle, y: f32, place: bool)->f32
+    mtd arrangeRowAbove(row: *const FormLayoutRow, client: Math.Rectangle, y: f32, place: bool)->f32
     {
         // A row with no name spends no line on one. An option carries its wording on the control
         // itself, and a blank label above it reserves the height of a name that is not there —
@@ -212,7 +212,7 @@ private impl FormLayoutCtrl
         return cursor
     }
 
-    mtd arrangeRowLeft(row: const *FormLayoutRow, client: Math.Rectangle, y: f32, labelWidth: f32, place: bool)->f32
+    mtd arrangeRowLeft(row: *const FormLayoutRow, client: Math.Rectangle, y: f32, labelWidth: f32, place: bool)->f32
     {
         let fieldX         = client.x + labelWidth + .options.labelSpacing
         let availableWidth = Math.max(0, client.width - labelWidth - .options.labelSpacing)
@@ -264,7 +264,7 @@ private impl FormLayoutCtrl
         let labelWidth = .options.labelPlacement == .Left ? .labelColumnWidth() : 0
 
         var cursor = client.y
-        for &row, index in .rows
+        for ref row, index in .rows
         {
             cursor = .options.labelPlacement == .Above ? .arrangeRowAbove(row, client, cursor, place) : .arrangeRowLeft(row, client, cursor, labelWidth, place)
             if index + 1 < .rows.count
@@ -315,7 +315,7 @@ impl FormLayoutCtrl
     // and owns the label and optional help label. The concrete field remains
     // directly available to the caller through the pointer passed here.
     #[Swag.Discardable]
-    mtd addField(label: string, field: *Wnd, action: *Wnd? = null, help: string? = null)->u64
+    mtd addField(label: string, field: *Wnd, action: maybe *Wnd = null, help: maybe string = null)->u64
     {
         Swag.assert(field.parent == me, "form field needs the form as its parent")
         Swag.assert(not action or action.parent == me, "form action needs the form as its parent")
@@ -343,7 +343,7 @@ impl FormLayoutCtrl
     // Creates an editable text field, appends its labeled row, and returns the editor.
     //
     // `icon` is displayed inside the editor when it refers to a valid atlas frame.
-    mtd addTextField(label: string, text: string = "", placeholder: string? = null, help: string? = null, icon: Icon = {}, id: WndId? = null)->*EditBox
+    mtd addTextField(label: string, text: string = "", placeholder: maybe string = null, help: maybe string = null, icon: Icon = {}, id: maybe WndId = null)->*EditBox
     {
         let result = EditBox.create(me, text, id: id)
         result.setPlaceholder(placeholder)
@@ -360,7 +360,7 @@ impl FormLayoutCtrl
     //
     // `flags` defaults to [[Gui.PasswordEditFlags.RevealButton]]; pass
     // [[Gui.PasswordEditFlags.None]] for a permanently masked field.
-    mtd addPasswordField(label: string, placeholder: string? = null, help: string? = null, icon: Icon = {}, id: WndId? = null, flags: PasswordEditFlags = .RevealButton)->*PasswordEdit
+    mtd addPasswordField(label: string, placeholder: maybe string = null, help: maybe string = null, icon: Icon = {}, id: maybe WndId = null, flags: PasswordEditFlags = .RevealButton)->*PasswordEdit
     {
         let result = PasswordEdit.create(me, id: id, flags: flags)
         result.setPlaceholder(placeholder)
@@ -377,7 +377,7 @@ impl FormLayoutCtrl
     //
     // The combo box starts empty and without a selection. Fill it with
     // [[Gui.ComboBox.addItem]], then select the entry the form should open on.
-    mtd addChoiceField(label: string, help: string? = null, id: WndId? = null)->*ComboBox
+    mtd addChoiceField(label: string, help: maybe string = null, id: maybe WndId = null)->*ComboBox
     {
         let result = ComboBox.create(me, id: id)
         discard .addField(label, result, null, help)
@@ -390,7 +390,7 @@ impl FormLayoutCtrl
     // already says what checking it does, and a name beside it would only say the same thing
     // twice. The box therefore lines up under the fields rather than under their names, which is
     // where the reader is already looking.
-    mtd addOptionField(text: string, help: string? = null, id: WndId? = null)->*CheckButton
+    mtd addOptionField(text: string, help: maybe string = null, id: maybe WndId = null)->*CheckButton
     {
         let result = CheckButton.create(me, text, id: id)
         discard .addField("", result, null, help)
@@ -402,7 +402,7 @@ impl FormLayoutCtrl
     // The button shares the height of its field and keeps its preferred width. A row holds a
     // single trailing control, so this cannot follow [[Gui.FormLayoutCtrl.addRowChoice]] on
     // the same row.
-    mtd addRowAction(text: string, icon: Icon = {}, id: WndId? = null)->*PushButton
+    mtd addRowAction(text: string, icon: Icon = {}, id: maybe WndId = null)->*PushButton
     {
         let result = PushButton.create(me, text, {}, id)
         if icon.isValid()
@@ -418,7 +418,7 @@ impl FormLayoutCtrl
     //
     // Use it for the unit or qualifier of a value the field itself holds, such as the size
     // unit beside a capacity. A row holds a single trailing control.
-    mtd addRowChoice(id: WndId? = null)->*ComboBox
+    mtd addRowChoice(id: maybe WndId = null)->*ComboBox
     {
         let result = ComboBox.create(me, id: id)
         .attachToLastRow(result)
@@ -440,7 +440,7 @@ impl FormLayoutCtrl
     mtd setRowHelp(index: u64, help: string)
     {
         Swag.assert(index < .rows.count, "no such form row")
-        let row = &.rows[index]
+        let row = ref .rows[index]
         Swag.assert(row.help != null, "this form row carries no help text")
         row.help.setText(help)
         .invalidateLayout()
@@ -449,7 +449,7 @@ impl FormLayoutCtrl
     // Removes every row and destroys its controls.
     mtd clear()
     {
-        for &row in .rows
+        for ref row in .rows
         {
             row.label.destroy()
             row.field.destroy()

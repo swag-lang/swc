@@ -49,7 +49,7 @@ func ceilDiv(value, divisor: s32)->s32
     return (value + divisor - 1) / divisor
 }
 
-func buildSchedule(orders: const [..] BakeOrder, trayCapacity: s32, shiftStartMinute: s32, openingMinute: s32)->OvenSchedule
+func buildSchedule(orders: [..] const BakeOrder, trayCapacity: s32, shiftStartMinute: s32, openingMinute: s32)->OvenSchedule
 {
     var result: OvenSchedule
     var currentMinute = shiftStartMinute

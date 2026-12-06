@@ -12,7 +12,7 @@ func fallbackU32()->u32
 func fallbackPointer()->*s32
 {
     GNullCoercCounter += 1
-    return &GNullCoercValue
+    return ref GNullCoercValue
 }
 
 func fallbackString()->string
@@ -40,9 +40,9 @@ func fallbackString()->string
     func pointerUsesFallbackOnce()->s32
     {
         GNullCoercCounter = 0
-        var ptr: *s32? = null
+        var ptr: maybe *s32 = null
         let value      = ptr orelse fallbackPointer()
-        return value[] + GNullCoercCounter * 100
+        return deref value + GNullCoercCounter * 100
     }
 
     const V = #run pointerUsesFallbackOnce()
@@ -68,7 +68,7 @@ func fallbackString()->string
     func nullStringUsesFallbackOnce()->bool
     {
         GNullCoercCounter = 0
-        var value: string? = null
+        var value: maybe string = null
         let resolved       = value orelse fallbackString()
         return resolved == "fallback" and GNullCoercCounter == 1
     }

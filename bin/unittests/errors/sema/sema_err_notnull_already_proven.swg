@@ -7,11 +7,11 @@
 struct NotNullProvenNode
 {
     value: s32
-    next:  *NotNullProvenNode?
+    next:  maybe *NotNullProvenNode
 }
 
 // The dominating null test is the proof; the assertion adds nothing.
-func notNullAfterGuard(node: *NotNullProvenNode?)->s32
+func notNullAfterGuard(node: maybe *NotNullProvenNode)->s32
 {
     if node == null
     {
@@ -21,14 +21,14 @@ func notNullAfterGuard(node: *NotNullProvenNode?)->s32
 }
 
 // 'Swag.assert' reads as a precondition and proves the path for the remainder of the block.
-func notNullAfterAssert(node: *NotNullProvenNode?)->s32
+func notNullAfterAssert(node: maybe *NotNullProvenNode)->s32
 {
     Swag.assert(node != null)
     return node!.value     // swc-expected-error {{sema_err_notnull_already_proven}}
 }
 
 // The first '!' is the proof: every later one on the same path is dead.
-func notNullTwiceOnPath(node: *NotNullProvenNode?)->s32
+func notNullTwiceOnPath(node: maybe *NotNullProvenNode)->s32
 {
     let first = node!.value
     return first + node!.value     // swc-expected-error {{sema_err_notnull_already_proven}}
@@ -49,7 +49,7 @@ func notNullOnNonNullDeclared(node: *NotNullProvenNode)->s32
 
 // An assertion inside a branch belongs to that branch, but the statement after the 'if' is
 // reached only through it, so the proof carries.
-func notNullProvenBySoleBranch(node: *NotNullProvenNode?)->s32
+func notNullProvenBySoleBranch(node: maybe *NotNullProvenNode)->s32
 {
     if node == null
     {
@@ -74,7 +74,7 @@ func notNullReportedInlineArgument(node: *NotNullProvenNode)->s32
 }
 
 // A reassignment drops the proof, so the second assertion is needed again and is not reported.
-func notNullReassigned(a: *NotNullProvenNode?, b: *NotNullProvenNode?)->s32
+func notNullReassigned(a: maybe *NotNullProvenNode, b: maybe *NotNullProvenNode)->s32
 {
     var cur   = a
     let first = cur!.value
@@ -83,7 +83,7 @@ func notNullReassigned(a: *NotNullProvenNode?, b: *NotNullProvenNode?)->s32
 }
 
 // A '!' in a short-circuit branch proves the rest of that branch, but not the following statement.
-func notNullUnderShortCircuit(flag: bool, node: *NotNullProvenNode?)->s32
+func notNullUnderShortCircuit(flag: bool, node: maybe *NotNullProvenNode)->s32
 {
     if flag and node!.value > 0
     {
@@ -92,29 +92,29 @@ func notNullUnderShortCircuit(flag: bool, node: *NotNullProvenNode?)->s32
     return node!.value
 }
 
-func notNullTwiceUnderShortCircuit(flag: bool, node: *NotNullProvenNode?)->bool
+func notNullTwiceUnderShortCircuit(flag: bool, node: maybe *NotNullProvenNode)->bool
 {
     return flag and (node!.value > 0 and node!.value > 1)     // swc-expected-error {{sema_err_notnull_already_proven}}
 }
 
-func notNullUnderFallback(node: *NotNullProvenNode?)->s32
+func notNullUnderFallback(node: maybe *NotNullProvenNode)->s32
 {
     let first = node?.value orelse node!.value
     return first + node!.value
 }
 
-func notNullTwiceUnderFallback(node: *NotNullProvenNode?)->s32
+func notNullTwiceUnderFallback(node: maybe *NotNullProvenNode)->s32
 {
     return node?.value orelse node!.value + node!.value     // swc-expected-error {{sema_err_notnull_already_proven}}
 }
 
-func notNullUnderConditional(flag: bool, node: *NotNullProvenNode?)->s32
+func notNullUnderConditional(flag: bool, node: maybe *NotNullProvenNode)->s32
 {
     let first = flag ? node!.value : 0
     return first + node!.value
 }
 
-func notNullTwiceUnderConditional(flag: bool, node: *NotNullProvenNode?)->s32
+func notNullTwiceUnderConditional(flag: bool, node: maybe *NotNullProvenNode)->s32
 {
     return flag ? node!.value + node!.value : 0     // swc-expected-error {{sema_err_notnull_already_proven}}
 }
@@ -125,12 +125,12 @@ impl NotNullProvenNode
     mtd sameNodes(lhs, rhs: *NotNullProvenNode)->bool => lhs == rhs
 }
 
-func notNullUnderOptionalChain(node: *NotNullProvenNode?)->bool
+func notNullUnderOptionalChain(node: maybe *NotNullProvenNode)->bool
 {
     return node?.sameNodes(unwrap node, unwrap node)     // swc-expected-error {{sema_err_notnull_already_proven}}
 }
 
-func notNullDoesNotEscapeOptionalChain(node: *NotNullProvenNode?)->s32
+func notNullDoesNotEscapeOptionalChain(node: maybe *NotNullProvenNode)->s32
 {
     let same = node?.sameNode(unwrap node) orelse false
     return (same ? 1 : 0) + node!.value

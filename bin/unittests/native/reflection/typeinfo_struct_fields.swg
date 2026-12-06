@@ -28,7 +28,7 @@ struct Node
 // Iterate struct fields at runtime, summing offsets.
 #test
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(Color))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(Color))
     Swag.require(info.fields.count == 4)
 
     var offsetSum: u32 = 0
@@ -44,7 +44,7 @@ struct Node
 // Check field names at runtime.
 #test
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(Rect))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(Rect))
     Swag.require(info.fields[0].name == "x")
     Swag.require(info.fields[1].name == "y")
     Swag.require(info.fields[2].name == "w")
@@ -54,7 +54,7 @@ struct Node
 // Check field types at runtime.
 #test
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(Node))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(Node))
     Swag.require(info.fields.count == 3)
     Swag.require(info.fields[0].pointedType == string)
     Swag.require(info.fields[1].pointedType == s32)
@@ -67,7 +67,7 @@ struct Single { only: f64 }
 // Single-field struct reflection
 #test
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(Single))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(Single))
     Swag.require(info.fields.count == 1)
     Swag.require(info.fields[0].name == "only")
     Swag.require(info.fields[0].pointedType == f64)
@@ -83,7 +83,7 @@ enum Status: u8
 
 #test
 {
-    let info = cast(const *Swag.TypeInfoEnum, #typeof(Status))
+    let info = cast(*const Swag.TypeInfoEnum, #typeof(Status))
     Swag.require(info.rawType == u8)
     Swag.require(info.values.count == 3)
     Swag.require(info.values[0].name == "Idle")
@@ -94,8 +94,8 @@ enum Status: u8
 // Verify sizeof through reflection matches #sizeof.
 #test
 {
-    let colorInfo = cast(const *Swag.TypeInfo, #typeof(Color))
-    let rectInfo  = cast(const *Swag.TypeInfo, #typeof(Rect))
+    let colorInfo = cast(*const Swag.TypeInfo, #typeof(Color))
+    let rectInfo  = cast(*const Swag.TypeInfo, #typeof(Rect))
     Swag.require(colorInfo.sizeof == #sizeof(Color))
     Swag.require(rectInfo.sizeof == #sizeof(Rect))
 }

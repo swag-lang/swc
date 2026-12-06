@@ -35,18 +35,18 @@ impl ViewerHistoryCleanup
         let cleanup = me
         .submit(func|cleanup|()
         {
-            for path in cleanup.recent where not Swag.isCancelled() and not File.exists(path[])
+            for path in cleanup.recent where not Swag.isCancelled() and not File.exists(deref path)
             {
-                cleanup.missing.add(path[])
+                cleanup.missing.add(deref path)
             }
 
-            for path in cleanup.folders where not Swag.isCancelled() and not Directory.exists(path[])
+            for path in cleanup.folders where not Swag.isCancelled() and not Directory.exists(deref path)
             {
-                cleanup.missingFolders.add(path[])
+                cleanup.missingFolders.add(deref path)
             }
         },
                 window,
-                executor: &.executor)
+                executor: ref .executor)
     }
 
     // A later open or edit supersedes this scan; it cannot delete newly remembered entries.

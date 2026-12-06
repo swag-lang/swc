@@ -13,17 +13,17 @@ using Swag, Core, Core.Errors
     let seeds:  [4] u16 = [65000, 20, 7, 100]
     var tile = Raw.PanasonicC8Tile{0, 0, 4, 4, 0, 120}
     var lookup: Raw.PanasonicC8Lookup
-    expect Raw.buildPanasonicC8Lookup(&lookup, &codes)
+    expect Raw.buildPanasonicC8Lookup(ref lookup, ref codes)
     var decoded: [16] u16
-    expect Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, &tile, &lookup, &seeds, 65535)
+    expect Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535)
     Swag.require(Memory.compare(decoded.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 
     var error: Swag.Error
     tile.bits -= 1
-    discard catch Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, &tile, &lookup, &seeds, 65535) as error
+    discard catch Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535) into error
     Swag.require(error.value() is InvalidFormatError)
     tile.bits += 1
     tile.x    = 2
-    discard catch Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, &tile, &lookup, &seeds, 65535) as error
+    discard catch Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535) into error
     Swag.require(error.value() is InvalidFormatError)
 }

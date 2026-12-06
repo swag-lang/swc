@@ -11,11 +11,11 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "comic"
         .staticName   = "Comic book"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Comic)
-        .create       = &createViewer
-        .thumbnail    = &loadThumbnail
+        .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "viewer.comic.cbz"
         .addSelectors(".cbz")
     }
@@ -28,7 +28,7 @@ func viewerPlugin()->Viewer.Plugin
 private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
     let book  = try Book.loadPages(fileName)
-    let entry = &book.archive.entries[book.pages[0]]
+    let entry = ref book.archive.entries[book.pages[0]]
     if entry.uncompressedSize > 32 * 1024 * 1024_u64
     {
         fail Errors.UnsupportedFormatError{"comic page exceeds the thumbnail budget"}
@@ -83,7 +83,7 @@ impl ComicInfo
         var token:  Package.Token
         var depth   = 0_u32
         var field:  String
-        while scanner.next(&token)
+        while scanner.next(ref token)
         {
             switch token.kind
             {
@@ -194,7 +194,7 @@ impl Book
     {
         var result: #returntype
         result.archive = try Archive.Zip.load(fileName)
-        for &entry, index in result.archive.entries where not entry.isDirectory and
+        for ref entry, index in result.archive.entries where not entry.isDirectory and
                                                           (Image.canLoad(entry.path) or Path.lowercaseExtension(entry.path) == ".svg")
         {
             result.pages.add(index)
@@ -205,7 +205,7 @@ impl Book
             fail Errors.InvalidFormatError{texts().err_NoPages}
         }
 
-        let archive = &result.archive
+        let archive = ref result.archive
         result.pages.sort(func|archive|(a, b)->s32 => Text.compareNames(archive.entries[a].path, archive.entries[b].path))
         return result
     }
@@ -215,7 +215,7 @@ impl Book
     func load(fileName: string)->Book fail
     {
         var result = try Book.loadPages(fileName)
-        for &entry in result.archive.entries where not entry.isDirectory and
+        for ref entry in result.archive.entries where not entry.isDirectory and
                                                    entry.uncompressedSize <= ComicInfoLimit and
                                                    Utf8.compare(entry.path, "ComicInfo.xml", .Latin1NoCase) == 0
         {
@@ -245,7 +245,7 @@ struct Panel
     rightToLeft:        bool
     awaitingRetirement: bool
     retiring:           bool
-    retryTimer:         *Timer?
+    retryTimer:         maybe *Timer
 
     using steps: Viewer.PageSteps
     edges:       Viewer.PageEdges
@@ -258,7 +258,7 @@ struct Panel
 }
 
 // Returns the first picture shown under `wnd`, the page the embedded viewer presents.
-private func shownPicture(wnd: *Wnd)->*ImageView?
+private func shownPicture(wnd: *Wnd)->maybe *ImageView
 {
     for child in wnd.children where child.isLocallyVisible()
     {
@@ -292,7 +292,7 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(&.book)
+        let failure = .load.finish(ref .book)
         if not failure.isEmpty()
         {
             .services.failed(me, failure)
@@ -319,7 +319,7 @@ private impl IWnd for Panel
             return
         }
 
-        .stopTimer(&.retryTimer)
+        .stopTimer(ref .retryTimer)
         .continuePage()
     }
 
@@ -419,7 +419,7 @@ private impl Panel
         }
 
         .pendingPage = index
-        .status.setLocalizedText(&texts().ui_Preparing)
+        .status.setLocalizedText(ref texts().ui_Preparing)
         .status.show()
         .status.bringToFront()
         .refreshNavigation()
@@ -464,10 +464,10 @@ private impl Panel
 
             if .pendingPage == Swag.U64.Max or .pendingPage == .activePage
             {
-                let entry = &.book.archive.entries[.book.pages[.activePage]]
-                catch .embedded.open(.previewFile, entry.path)
+                let entry = ref .book.archive.entries[.book.pages[.activePage]]
+                catch .embedded.open(.previewFile, entry.path) as e
                 {
-                    .services.failed(me, Viewer.failureText(Swag.err))
+                    .services.failed(me, Viewer.failureText(e))
                     return
                 }
 
@@ -491,7 +491,7 @@ private impl Panel
         .clearPreviewFile()
         .activePage  = .pendingPage
         .pendingPage = Swag.U64.Max
-        let entry     = &.book.archive.entries[.book.pages[.activePage]]
+        let entry     = ref .book.archive.entries[.book.pages[.activePage]]
         let extension = Path.lowercaseExtension(entry.path)
         var name      = Format.toString("swagscope-comic-%", Guid64.random())
         name         += extension
@@ -522,7 +522,7 @@ private impl Panel
             return false
         }
 
-        .stopTimer(&.retryTimer)
+        .stopTimer(ref .retryTimer)
         .clearPreviewFile()
         return true
     }
@@ -575,7 +575,7 @@ private impl Panel
         if not .book.info.isEmpty()
         {
             data.add(.Document, group: true)
-            .book.info.describe(&data)
+            .book.info.describe(ref data)
         }
 
         data.describe(sheet)
@@ -598,10 +598,10 @@ private impl Panel
 
         result.embedded = host.createEmbedded(result, readings)
         result.status   = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-        result.status.setLocalizedText(&texts().ui_Preparing)
+        result.status.setLocalizedText(ref texts().ui_Preparing)
         result.status.wndFlags |= .TopMost
 
-        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
+        result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)
         {
             if result.edges.claim(evt)
@@ -628,7 +628,7 @@ private impl Panel
         }
 
         result.refreshNavigation()
-        result.load.start(host.fileName(), &Book.load, result)
+        result.load.start(host.fileName(), ref Book.load, result)
         result.applyLayout()
         return result
     }

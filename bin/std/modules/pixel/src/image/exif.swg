@@ -105,7 +105,7 @@ impl Property
 // numeric arrays are limited to 4096 bytes and 64 values respectively, with an ellipsis when
 // shortened. Undefined binary values are summarized by byte count. Rational zero denominators
 // remain visible as fractions and are never divided.
-func decode(bytes: const [..] u8)->Array!{Property} fail
+func decode(bytes: [..] const u8)->Array!{Property} fail
 {
     var reader = Reader{bytes: bytes}
     try reader.checkRange(0, 8)
@@ -130,7 +130,7 @@ func decode(bytes: const [..] u8)->Array!{Property} fail
         fail InvalidFormatError{"EXIF directory overlaps its TIFF header"}
     }
 
-    try reader.readDirectory(offset, .Image, &result)
+    try reader.readDirectory(offset, .Image, ref result)
     return result
 }
 
@@ -139,7 +139,7 @@ func decode(bytes: const [..] u8)->Array!{Property} fail
 //
 // The value says how the stored pixels must be turned to stand upright; see
 // [[Pixel.Image.orient]].
-func orientation(properties: const [..] Property)->u32
+func orientation(properties: [..] const Property)->u32
 {
     for property in properties where property.directory == .Image and property.tag == 0x0112
     {
@@ -155,7 +155,7 @@ func orientation(properties: const [..] Property)->u32
 //
 // Reads the record a JPEG `APP1`, a PNG `eXIf`, or a WebP `EXIF` segment decodes to, whether its
 // TIFF header follows an `Exif` identifier, the NUL that ends it, or nothing.
-func orientationOf(metadata: const [..] ImageMetadata)->u32
+func orientationOf(metadata: [..] const ImageMetadata)->u32
 {
     for record in metadata where record.signature == 1 and record.isTag("Exif")
     {
@@ -178,9 +178,9 @@ func orientationOf(metadata: const [..] ImageMetadata)->u32
 // Unknown records and all other EXIF fields are preserved.
 func resetOrientation(metadata: *Array!{ImageMetadata})
 {
-    for recordIndex in metadata[].count
+    for recordIndex in (deref metadata).count
     {
-        let record = &metadata[][recordIndex]
+        let record = ref (deref metadata)[recordIndex]
         if record.signature != 1 or not record.isTag("Exif")
         {
             continue
@@ -261,7 +261,7 @@ func resetOrientation(metadata: *Array!{ImageMetadata})
     }
 }
 
-private func rawNumber(bytes: const [..] u8, offset, size: u64, littleEndian: bool)->u64
+private func rawNumber(bytes: [..] const u8, offset, size: u64, littleEndian: bool)->u64
 {
     var result = 0_u64
     for index in size
@@ -275,7 +275,7 @@ private func rawNumber(bytes: const [..] u8, offset, size: u64, littleEndian: bo
 
 private struct Reader
 {
-    bytes:        const [..] u8
+    bytes:        [..] const u8
     littleEndian: bool
     visited:      Array!{u64}
     entries:      u64

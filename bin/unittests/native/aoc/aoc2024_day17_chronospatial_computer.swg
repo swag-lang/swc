@@ -132,7 +132,7 @@ func run(cpu: *Cpu)
 
 func parseProgram(text: string, cpu: *Cpu)
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     cpu.memLen = 0
     var pos: u32
     for
@@ -173,7 +173,7 @@ func outputEquals(cpu: *Cpu, expected: [*] u8, len: u32)->bool
 
 func outputMatchesProgram(cpu: *Cpu)->bool
 {
-    return outputEquals(cpu, &cpu.mem[0], cpu.memLen)
+    return outputEquals(cpu, ref cpu.mem[0], cpu.memLen)
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ func findSelfOutputA(cpu: *Cpu, maxSearch: u64)->u64
 #test
 {
     var cpu: Cpu
-    parseProgram(SampleProg, &cpu)
+    parseProgram(SampleProg, ref cpu)
     Swag.require(cpu.memLen == 6_u32)
     Swag.require(cpu.mem[0] == 0)
     Swag.require(cpu.mem[1] == 1)
@@ -213,7 +213,7 @@ func findSelfOutputA(cpu: *Cpu, maxSearch: u64)->u64
 #test
 {
     var cpu: Cpu
-    parseProgram(SampleProg, &cpu)
+    parseProgram(SampleProg, ref cpu)
     cpu.ip = 0
     let v0 = cpu.fetch()
     Swag.require(v0 == 0)
@@ -241,9 +241,9 @@ func findSelfOutputA(cpu: *Cpu, maxSearch: u64)->u64
 #test
 {
     var cpu: Cpu
-    parseProgram(SmallProg, &cpu)
+    parseProgram(SmallProg, ref cpu)
     cpu.reset(SmallRegA, 0, SmallRegC)
-    run(&cpu)
+    run(ref cpu)
     Swag.require(cpu.regs[1] == 1_u64)
 }
 
@@ -251,9 +251,9 @@ func findSelfOutputA(cpu: *Cpu, maxSearch: u64)->u64
 #test
 {
     var cpu: Cpu
-    parseProgram(XorProg, &cpu)
+    parseProgram(XorProg, ref cpu)
     cpu.reset(0, XorRegB, 0)
-    run(&cpu)
+    run(ref cpu)
     Swag.require(cpu.regs[1] == 26_u64)
 }
 
@@ -261,11 +261,11 @@ func findSelfOutputA(cpu: *Cpu, maxSearch: u64)->u64
 #test
 {
     var cpu: Cpu
-    parseProgram(SampleProg, &cpu)
+    parseProgram(SampleProg, ref cpu)
     cpu.reset(SampleRegA, 0, 0)
-    run(&cpu)
+    run(ref cpu)
     var expected: [10] u8 = [4, 6, 3, 5, 6, 3, 5, 2, 1, 0]
-    Swag.require(outputEquals(&cpu, &expected[0], 10))
+    Swag.require(outputEquals(ref cpu, ref expected[0], 10))
 }
 
 // Emit test
@@ -299,19 +299,19 @@ func findSelfOutputA(cpu: *Cpu, maxSearch: u64)->u64
 #test
 {
     var cpu: Cpu
-    parseProgram("0,3,5,4,3,0", &cpu)
+    parseProgram("0,3,5,4,3,0", ref cpu)
     cpu.reset(117440, 0, 0)
-    run(&cpu)
-    Swag.require(outputMatchesProgram(&cpu))
+    run(ref cpu)
+    Swag.require(outputMatchesProgram(ref cpu))
 }
 
 // Bitwise shift: A=1024, adv by 5 → A = 1024 >> 5 = 32
 #test
 {
     var cpu: Cpu
-    parseProgram("0,5", &cpu)
+    parseProgram("0,5", ref cpu)
     cpu.reset(1024, 0, 0)
     cpu.regs[1] = 5
-    run(&cpu)
+    run(ref cpu)
     Swag.require(cpu.regs[0] == 32_u64)
 }

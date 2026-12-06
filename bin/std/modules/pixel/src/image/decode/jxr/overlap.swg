@@ -6,53 +6,53 @@ using Swag, Core
 #[Swag.Inline]
 private func rotateOverlap(first, second: *s64)
 {
-    let a = first[] - ((second[] + 1) >> 1)
-    let b = second[] + ((a + 1) >> 1)
-    first[]  = a
-    second[] = b
+    let a = deref first - ((deref second + 1) >> 1)
+    let b = deref second + ((a + 1) >> 1)
+    deref first  = a
+    deref second = b
 }
 
 #[Swag.Inline]
 private func scaleOverlap(first, second: *s64)
 {
-    let sum   = first[] + second[]
-    let diff  = (sum >> 1) - second[]
+    let sum   = deref first + deref second
+    let diff  = (sum >> 1) - deref second
     let value = sum + ((diff * 3) >> 3)
-    first[]  = value
-    second[] = diff + ((value * 3) >> 4) + (value >> 7) - (value >> 10)
+    deref first  = value
+    deref second = diff + ((value * 3) >> 4) + (value >> 7) - (value >> 10)
 }
 
 #[Swag.Inline]
 private func finishOverlap(values: *[16]s64, i, j, k, l: u64)
 {
-    let y = values[][j] - values[][k]
-    let x = values[][i] + ((values[][l] * 3 + 4) >> 3)
-    let c = values[][l] - (y >> 1)
-    let d = ((x - y) >> 1) - values[][k]
-    values[][i] = x - d
-    values[][j] = y + c
-    values[][k] = c
-    values[][l] = d
+    let y = (deref values)[j] - (deref values)[k]
+    let x = (deref values)[i] + (((deref values)[l] * 3 + 4) >> 3)
+    let c = (deref values)[l] - (y >> 1)
+    let d = ((x - y) >> 1) - (deref values)[k]
+    (deref values)[i] = x - d
+    (deref values)[j] = y + c
+    (deref values)[k] = c
+    (deref values)[l] = d
 }
 
 #[Swag.Inline]
 private func diagonalOverlap(values: *[16]s64)
 {
-    let sum   = values[][15] + values[][10]
-    let diff  = values[][14] - values[][11]
+    let sum   = (deref values)[15] + (deref values)[10]
+    let diff  = (deref values)[14] - (deref values)[11]
     let halfA = sum >> 1
     let halfB = diff >> 1
-    var a     = values[][10] - halfA
-    var b     = values[][11] + halfB
+    var a     = (deref values)[10] - halfA
+    var b     = (deref values)[11] + halfB
     a            -= (b * 3 + 6) >> 3
     b            += (a * 3 + 2) >> 2
     a            -= (b * 3 + 4) >> 3
     a            += halfA
     b            -= halfB
-    values[][10] = a
-    values[][11] = b
-    values[][14] = diff + b
-    values[][15] = sum - a
+    (deref values)[10] = a
+    (deref values)[11] = b
+    (deref values)[14] = diff + b
+    (deref values)[15] = sum - a
 }
 
 private func filterCenter(values: *[16]s64)
@@ -61,15 +61,15 @@ private func filterCenter(values: *[16]s64)
     liftEven(values, 1, 2, 13, 14, 0)
     liftEven(values, 4, 7, 8, 11, 0)
     liftEven(values, 5, 6, 9, 10, 0)
-    rotateOverlap(&values[][13], &values[][12])
-    rotateOverlap(&values[][9], &values[][8])
-    rotateOverlap(&values[][7], &values[][3])
-    rotateOverlap(&values[][6], &values[][2])
+    rotateOverlap(ref (deref values)[13], ref (deref values)[12])
+    rotateOverlap(ref (deref values)[9], ref (deref values)[8])
+    rotateOverlap(ref (deref values)[7], ref (deref values)[3])
+    rotateOverlap(ref (deref values)[6], ref (deref values)[2])
     diagonalOverlap(values)
-    scaleOverlap(&values[][0], &values[][15])
-    scaleOverlap(&values[][1], &values[][14])
-    scaleOverlap(&values[][4], &values[][11])
-    scaleOverlap(&values[][5], &values[][10])
+    scaleOverlap(ref (deref values)[0], ref (deref values)[15])
+    scaleOverlap(ref (deref values)[1], ref (deref values)[14])
+    scaleOverlap(ref (deref values)[4], ref (deref values)[11])
+    scaleOverlap(ref (deref values)[5], ref (deref values)[10])
     finishOverlap(values, 0, 3, 12, 15)
     finishOverlap(values, 1, 2, 13, 14)
     finishOverlap(values, 4, 7, 8, 11)
@@ -83,8 +83,8 @@ private func filterEdge(values: [*]s64, i, j, k: u64)
     var b = values[i] + values[j]
     var c = values[j] - ((b + 1) >> 1)
     var d = values[k] - ((a + 1) >> 1)
-    scaleOverlap(&a, &d)
-    scaleOverlap(&b, &c)
+    scaleOverlap(ref a, ref d)
+    scaleOverlap(ref b, ref c)
     a += (d * 3 + 4) >> 3
     b += (c * 3 + 4) >> 3
     d -= a >> 1
@@ -93,7 +93,7 @@ private func filterEdge(values: [*]s64, i, j, k: u64)
     b += c
     d = -d
     c = -c
-    rotateOverlap(&c, &d)
+    rotateOverlap(ref c, ref d)
     d         += (a + 1) >> 1
     c         += (b + 1) >> 1
     values[0] = a - d
@@ -120,7 +120,7 @@ private func filterRegionRows(values: [*]s64, stride, width, first, last: u64)
                 }
             }
 
-            filterCenter(&group)
+            filterCenter(ref group)
             for yy in 4
             {
                 for xx in 4
@@ -185,25 +185,25 @@ private func filterRegion(values: [*]s64, stride, width, height: u64)
 }
 
 #[Swag.Inline]
-private func(Forward: bool) filterPair(first, second: *s64)
+private func filterPair!{Forward: bool}(first, second: *s64)
 {
     #static if Forward
     {
-        let b = second[] - ((first[] + 2) >> 2)
-        let a = first[] - ((b + 1) >> 1) - (b >> 5) - (b >> 9) - (b >> 13)
-        first[]  = a
-        second[] = b - ((a + 2) >> 2)
+        let b = deref second - ((deref first + 2) >> 2)
+        let a = deref first - ((b + 1) >> 1) - (b >> 5) - (b >> 9) - (b >> 13)
+        deref first  = a
+        deref second = b - ((a + 2) >> 2)
     }
     else
     {
-        let b = second[] + ((first[] + 2) >> 2)
-        let a = first[] + ((b + 1) >> 1) + (b >> 5) + (b >> 9) + (b >> 13)
-        first[]  = a
-        second[] = b + ((a + 2) >> 2)
+        let b = deref second + ((deref first + 2) >> 2)
+        let a = deref first + ((b + 1) >> 1) + (b >> 5) + (b >> 9) + (b >> 13)
+        deref first  = a
+        deref second = b + ((a + 2) >> 2)
     }
 }
 
-internal func(Forward: bool) filterNarrowRegion(values: [*]s64, stride, width, height: u64)
+internal func filterNarrowRegion!{Forward: bool}(values: [*]s64, stride, width, height: u64)
 {
     let bottom      = values + (height - 1) * stride
     let edge        = width - 1
@@ -221,7 +221,7 @@ internal func(Forward: bool) filterNarrowRegion(values: [*]s64, stride, width, h
             var b  = row[at + 1] + row[stride + at]
             var c  = row[stride + at] - ((b + 1) >> 1)
             var d  = row[stride + at + 1] - ((a + 1) >> 1)
-            filterPair!{Forward}(&a, &b)
+            filterPair!{Forward}(ref a, ref b)
             d                    += (a + 1) >> 1
             c                    += (b + 1) >> 1
             row[at]              = a - d
@@ -230,15 +230,15 @@ internal func(Forward: bool) filterNarrowRegion(values: [*]s64, stride, width, h
             row[stride + at + 1] = d
         }
 
-        filterPair!{Forward}(&row[0], &row[stride])
-        filterPair!{Forward}(&row[edge], &row[stride + edge])
+        filterPair!{Forward}(ref row[0], ref row[stride])
+        filterPair!{Forward}(ref row[edge], ref row[stride + edge])
     }
 
     for x in width / 2 - 1
     {
         let at = x * 2 + 1
-        filterPair!{Forward}(&values[at], &values[at + 1])
-        filterPair!{Forward}(&bottom[at], &bottom[at + 1])
+        filterPair!{Forward}(ref values[at], ref values[at + 1])
+        filterPair!{Forward}(ref bottom[at], ref bottom[at + 1])
     }
 
     if width > 2
@@ -250,7 +250,7 @@ internal func(Forward: bool) filterNarrowRegion(values: [*]s64, stride, width, h
     }
 }
 
-internal func(Narrow: bool) filterPlane(samples: [..]s64, stream: const *StreamHeader, blockWidth, blockHeight: u64)
+internal func filterPlane!{Narrow: bool}(samples: [..]s64, stream: *const StreamHeader, blockWidth, blockHeight: u64)
 {
     let width = stream.columns * blockWidth
     var top: u64

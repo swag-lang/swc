@@ -38,8 +38,8 @@ private func referenceCoeffToken(bits: *BitReader, table: u64)->u64
                     var actual:   BitReader
                     expected.init(data[0 until length])
                     actual.init(data[0 until length])
-                    let reference = referenceCoeffToken(&expected, table)
-                    let result    = H264.matchCoeffToken(&actual, table)
+                    let reference = referenceCoeffToken(ref expected, table)
+                    let result    = H264.matchCoeffToken(ref actual, table)
                     Swag.require(result == reference)
                     Swag.require(actual.bitPos == expected.bitPos and actual.overran == expected.overran)
                 }
@@ -67,8 +67,8 @@ private func referenceCoeffToken(bits: *BitReader, table: u64)->u64
                 actual.init(data)
                 expected.skip(position)
                 actual.skip(position)
-                let reference = referenceCoeffToken(&expected, table)
-                let result    = H264.matchCoeffToken(&actual, table)
+                let reference = referenceCoeffToken(ref expected, table)
+                let result    = H264.matchCoeffToken(ref actual, table)
                 Swag.require(result == reference)
                 Swag.require(actual.bitPos == expected.bitPos and actual.overran == expected.overran)
             }
@@ -76,7 +76,7 @@ private func referenceCoeffToken(bits: *BitReader, table: u64)->u64
     }
 }
 
-private func referenceMoreData(bits: const *BitReader)->bool
+private func referenceMoreData(bits: *const BitReader)->bool
 {
     if bits.overran or bits.bitPos >= bits.size * 8
     {
@@ -96,14 +96,14 @@ private func referenceMoreData(bits: const *BitReader)->bool
     return last > bits.bitPos
 }
 
-private func assertMoreData(data: const [..] u8)
+private func assertMoreData(data: [..] const u8)
 {
     for position in data.count * 8 + 1
     {
         var bits: BitReader
         bits.init(data)
         bits.skip(cast(u32, position))
-        let expected = referenceMoreData(&bits)
+        let expected = referenceMoreData(ref bits)
         let actual   = bits.moreData()
         Swag.require(actual == expected)
         Swag.require(bits.bitPos == position and not bits.overran)
@@ -164,7 +164,7 @@ private func referenceUe(bits: *BitReader)->u32
     return zeros ? (1_u32 << zeros) - 1 + suffix : 0
 }
 
-private func assertExpGolomb(data: const [..] u8)
+private func assertExpGolomb(data: [..] const u8)
 {
     for position in data.count * 8 + 1
     {
@@ -174,7 +174,7 @@ private func assertExpGolomb(data: const [..] u8)
         actual.init(data)
         expected.skip(cast(u32, position))
         actual.skip(cast(u32, position))
-        let value = referenceUe(&expected)
+        let value = referenceUe(ref expected)
         let read  = actual.ue()
         Swag.require(read == value)
         Swag.require(actual.bitPos == expected.bitPos and actual.overran == expected.overran)
@@ -213,7 +213,7 @@ private func assertExpGolomb(data: const [..] u8)
     }
 }
 
-private func assertBitReads(data: const [..] u8)
+private func assertBitReads(data: [..] const u8)
 {
     for position in data.count * 8 + 1
     {
@@ -276,7 +276,7 @@ private func assertBitReads(data: const [..] u8)
     }
 }
 
-func referenceUnescapeRbsp(data: const [..] u8)->Array!{u8}
+func referenceUnescapeRbsp(data: [..] const u8)->Array!{u8}
 {
     var result: #returntype
     var zeros = 0_u32
@@ -295,17 +295,17 @@ func referenceUnescapeRbsp(data: const [..] u8)->Array!{u8}
     return result
 }
 
-func assertRbspUnescape(data: const [..] u8)
+func assertRbspUnescape(data: [..] const u8)
 {
     let expected = referenceUnescapeRbsp(data)
     var actual: Array!{u8}
-    unescapeRbsp(&actual, data)
+    unescapeRbsp(ref actual, data)
     Swag.require(actual.count == expected.count)
     Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
 }
 
 // Compare boundary offsets and output against a scalar unescaper.
-private func assertRbspBounds(data: const [..] u8, bounds: const [..] u64)
+private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
 {
     var expected:  Array!{u8}
     var positions: Array!{u64}
@@ -338,7 +338,7 @@ private func assertRbspBounds(data: const [..] u8, bounds: const [..] u64)
 
     var actual: Array!{u8}
     var actualPositions: Array!{u64}
-    unescapeRbspWithBounds(&actual, data, bounds, &actualPositions)
+    unescapeRbspWithBounds(ref actual, data, bounds, ref actualPositions)
     Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
     Swag.require(Slice.equals(actualPositions.toSlice(), positions.toSlice()))
 }
@@ -418,7 +418,7 @@ private func assertRbspBounds(data: const [..] u8, bounds: const [..] u64)
 {
     var expected, actual: Array!{u8}
 
-    func compare(payload: const [..] u8, expected, actual: *Array!{u8})
+    func compare(payload: [..] const u8, expected, actual: *Array!{u8})
     {
         expected.clear()
         actual.clear()
@@ -434,7 +434,7 @@ private func assertRbspBounds(data: const [..] u8, bounds: const [..] u64)
     {
         var storage: [161] u8
         let payload = storage[until length]
-        compare(payload, &expected, &actual)
+        compare(payload, ref expected, ref actual)
         for index in length
         {
             payload[index] = 127
@@ -447,7 +447,7 @@ private func assertRbspBounds(data: const [..] u8, bounds: const [..] u64)
             for value in 5_u8
             {
                 payload[index] = value
-                compare(payload, &expected, &actual)
+                compare(payload, ref expected, ref actual)
             }
 
             payload[index - 2] = 127

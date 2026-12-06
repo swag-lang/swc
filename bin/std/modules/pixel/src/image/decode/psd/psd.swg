@@ -12,7 +12,7 @@ const HeaderSize = 26_u64
 
 internal struct Decoder
 {
-    bytes:       const [..] u8?
+    bytes:       maybe [..] const u8
     layers:      Array!{Layer}
     imageLayers: Array!{u32}
     depth:       u16
@@ -23,7 +23,7 @@ struct LayerChannel
 {
     id:     s16
     length: u32
-    bytes:  const [..] u8?
+    bytes:  maybe [..] const u8
 }
 
 struct Layer
@@ -33,10 +33,10 @@ struct Layer
 }
 
 #[Swag.Inline]
-func readU16(source: const [*] u8)->u16 => (cast(u16, source[0]) << 8) | source[1]
+func readU16(source: [*] const u8)->u16 => (cast(u16, source[0]) << 8) | source[1]
 
 #[Swag.Inline]
-func readU32(source: const [*] u8)->u32
+func readU32(source: [*] const u8)->u32
 {
     return (cast(u32, source[0]) << 24) |
            (cast(u32, source[1]) << 16) |
@@ -44,24 +44,24 @@ func readU32(source: const [*] u8)->u32
            cast(u32, source[3])
 }
 
-func skipSection(buffer: const [..] u8, offset: *u64) fail
+func skipSection(buffer: [..] const u8, offset: *u64) fail
 {
-    if offset[] + 4 > buffer.count
+    if deref offset + 4 > buffer.count
     {
         fail InvalidFormatError{"PSD section length is truncated"}
     }
 
-    let size = cast(u64, readU32(buffer.buffer + offset[]))
-    offset[] += 4
-    if size > buffer.count - offset[]
+    let size = cast(u64, readU32(buffer.buffer + deref offset))
+    deref offset += 4
+    if size > buffer.count - deref offset
     {
         fail InvalidFormatError{"PSD section exceeds the file"}
     }
 
-    offset[] += size
+    deref offset += size
 }
 
-func storeChannel(image: *Image, channel: u16, sourceY: s32, source: const [*] u8, depth: u16)
+func storeChannel(image: *Image, channel: u16, sourceY: s32, source: [*] const u8, depth: u16)
 {
     let targetY = image.height - sourceY - 1
     let row     = image.pixels.storage() + cast(u64, targetY) * cast(u64, image.rowStride)
@@ -77,7 +77,7 @@ func storeChannel(image: *Image, channel: u16, sourceY: s32, source: const [*] u
     }
     else
     {
-        let samples = cast(const [*] u16, source)
+        let samples = cast([*] const u16, source)
         var target  = row + cast(u64, channel) * 2
         for x in image.width
         {
@@ -88,13 +88,13 @@ func storeChannel(image: *Image, channel: u16, sourceY: s32, source: const [*] u
 }
 
 #[Swag.Inline]
-func loadBigEndianWords(source: const [*] u8)->Simd.U16x8
+func loadBigEndianWords(source: [*] const u8)->Simd.U16x8
 {
-    let samples = Simd.load(cast(const [*] u16, source))
+    let samples = Simd.load(cast([*] const u16, source))
     return (samples >> 8) | (samples << 8)
 }
 
-func copyBigEndianWords(target: [*] u8, source: const [*] u8, count: u64)
+func copyBigEndianWords(target: [*] u8, source: [*] const u8, count: u64)
 {
     let words = cast([*] u16, target)
     var x: u64
@@ -111,7 +111,7 @@ func copyBigEndianWords(target: [*] u8, source: const [*] u8, count: u64)
     }
 }
 
-private func(CHANNELS: u64) storeWordRow(destination: [*] u8, first, second, third, fourth: const [*] u8, width: u64)
+private func storeWordRow!{CHANNELS: u64}(destination: [*] u8, first, second, third, fourth: [*] const u8, width: u64)
 {
     var target = cast([*] u16, destination)
     var x: u64
@@ -165,7 +165,7 @@ private func(CHANNELS: u64) storeWordRow(destination: [*] u8, first, second, thi
     }
 }
 
-private func(CHANNELS: u64) storeByteRow(destination: [*] u8, first, second, third, fourth: const [*] u8, width: u64)
+private func storeByteRow!{CHANNELS: u64}(destination: [*] u8, first, second, third, fourth: [*] const u8, width: u64)
 {
     var x: u64
     while width - x >= 16
@@ -207,7 +207,7 @@ private func(CHANNELS: u64) storeByteRow(destination: [*] u8, first, second, thi
     }
 }
 
-private func storePlanarRow(image: *Image, y: s32, first, second, third, fourth: const [*] u8)
+private func storePlanarRow(image: *Image, y: s32, first, second, third, fourth: [*] const u8)
 {
     let target = image.pixels.storage() + cast(u64, (image.height - y - 1)) * cast(u64, image.rowStride)
     let width  = cast(u64, image.width)
@@ -225,12 +225,12 @@ private func storePlanarRow(image: *Image, y: s32, first, second, third, fourth:
     }
 }
 
-private func storeCompositeRow(image: *Image, y: s32, source: const [*] u8, planeBytes: u64)
+private func storeCompositeRow(image: *Image, y: s32, source: [*] const u8, planeBytes: u64)
 {
     storePlanarRow(image, y, source, source + planeBytes, source + planeBytes * 2, source + planeBytes * 3)
 }
 
-func storeRawComposite(image: *Image, source: const [*] u8, rowBytes: u64)
+func storeRawComposite(image: *Image, source: [*] const u8, rowBytes: u64)
 {
     let planeBytes = rowBytes * cast(u64, image.height)
     for y in image.height
@@ -239,7 +239,7 @@ func storeRawComposite(image: *Image, source: const [*] u8, rowBytes: u64)
     }
 }
 
-private func decodePackedComposite(image: *Image, buffer: const [..] u8, rowLengths: const [*] u8, offset, rowBytes: u64, channels: u16) fail
+private func decodePackedComposite(image: *Image, buffer: [..] const u8, rowLengths: [*] const u8, offset, rowBytes: u64, channels: u16) fail
 {
     let visible = cast(u64, image.pixelFormat.channels())
     let height  = cast(u64, image.height)
@@ -299,7 +299,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"PSD - Adobe Photoshop Document", ".psd"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         if buffer.count < HeaderSize
         {
@@ -393,9 +393,9 @@ internal impl IImageDecoder for Decoder
         }
 
         var offset = HeaderSize
-        try skipSection(buffer, &offset)     // Color-mode data.
-        try skipSection(buffer, &offset)     // Image resources.
-        try skipSection(buffer, &offset)     // Layer and mask information.
+        try skipSection(buffer, ref offset)     // Color-mode data.
+        try skipSection(buffer, ref offset)     // Image resources.
+        try skipSection(buffer, ref offset)     // Layer and mask information.
         if offset + 2 > buffer.count
         {
             fail InvalidFormatError{"PSD composite compression is missing"}
@@ -423,7 +423,7 @@ internal impl IImageDecoder for Decoder
             }
 
             result.allocPixels()
-            storeRawComposite(&result, source + offset, rowBytes)
+            storeRawComposite(ref result, source + offset, rowBytes)
             return result
         }
 
@@ -436,7 +436,7 @@ internal impl IImageDecoder for Decoder
         offset += rowCount * 2
 
         result.allocPixels()
-        try decodePackedComposite(&result, buffer, rowLengths, offset, rowBytes, channels)
+        try decodePackedComposite(ref result, buffer, rowLengths, offset, rowBytes, channels)
 
         return result
     }
@@ -444,7 +444,7 @@ internal impl IImageDecoder for Decoder
 
 impl Decoder
 {
-    mtd indexLayers(buffer: const [..] u8, options: DecodeOptions) fail
+    mtd indexLayers(buffer: [..] const u8, options: DecodeOptions) fail
     {
         .layers.clear()
         if buffer.count < 2
@@ -518,8 +518,8 @@ impl Decoder
 
             let extra       = buffer[offset until offset + extraLength]
             var extraOffset = 0_u64
-            try skipSection(extra, &extraOffset)
-            try skipSection(extra, &extraOffset)
+            try skipSection(extra, ref extraOffset)
+            try skipSection(extra, ref extraOffset)
             if extraOffset >= extra.count
             {
                 fail InvalidFormatError{"PSD layer name is truncated"}
@@ -536,9 +536,9 @@ impl Decoder
             .layers.add(#move layer)
         }
 
-        for &layer in .layers
+        for ref layer in .layers
         {
-            for &channel in layer.channels
+            for ref channel in layer.channels
             {
                 if channel.length > buffer.count - offset
                 {
@@ -586,7 +586,7 @@ impl Layer
     mtd const storeRawPlanes(result: *Image, alpha: u16, rowBytes, planeBytes: u64)->bool
     {
         var present: u8
-        let unused = cast(const [*] u8, result.pixels.storage())
+        let unused = cast([*] const u8, result.pixels.storage())
         var planes = [unused, unused, unused, unused]
         for channel in .channels where channel.id >= -1 and channel.id < cast(s16, alpha)
         {
@@ -628,7 +628,7 @@ impl Layer
         let rowBytes = cast(u64, result.width) * (depth / 8)
         let required = rowBytes * cast(u64, result.height)
         let alpha    = result.pixelFormat.isGrayscale() ? 1_u16 : 3_u16
-        if .storeRawPlanes(&result, alpha, rowBytes, required)
+        if .storeRawPlanes(ref result, alpha, rowBytes, required)
         {
             return result
         }
@@ -691,7 +691,7 @@ impl Layer
                     }
 
                     try PackedPixel.decodePackBits!{false}(row, rowBytes, bytes[offset until offset + length])
-                    storeChannel(&result, component, y, row, depth)
+                    storeChannel(ref result, component, y, row, depth)
                     offset += length
                 }
 
@@ -736,7 +736,7 @@ impl Layer
 
             for y in result.height
             {
-                storeChannel(&result, component, y, pixels.buffer + cast(u64, y) * rowBytes, depth)
+                storeChannel(ref result, component, y, pixels.buffer + cast(u64, y) * rowBytes, depth)
             }
         }
 
@@ -746,7 +746,7 @@ impl Layer
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         .bytes = buffer
         .layers.clear()
@@ -760,8 +760,8 @@ impl IImageSetDecoder for Decoder
         var result: #returntype
         result.frames.add({width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat, name: String.from("Composite")})
         var offset = HeaderSize
-        try skipSection(buffer, &offset)
-        try skipSection(buffer, &offset)
+        try skipSection(buffer, ref offset)
+        try skipSection(buffer, ref offset)
         if buffer.count - offset < 4
         {
             fail InvalidFormatError{"PSD layer section is truncated"}
@@ -799,7 +799,7 @@ impl IImageSetDecoder for Decoder
         var tail = 4 + layerLength
         if tail < section.count
         {
-            try skipSection(section, &tail)
+            try skipSection(section, ref tail)
             while section.count - tail >= 12
             {
                 let key  = readU32(section.buffer + tail + 4)
@@ -825,7 +825,7 @@ impl IImageSetDecoder for Decoder
 
         for index in .layers.count
         {
-            let layer = &.layers[index]
+            let layer = ref .layers[index]
             if layer.info.width and layer.info.height
             {
                 result.frames.add(layer.info)

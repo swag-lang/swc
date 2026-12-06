@@ -11,7 +11,7 @@ public struct XcbDrawable
 {
     public
     {
-        connection: *void?     // Borrowed xcb_connection_t pointer.
+        connection: maybe *void     // Borrowed xcb_connection_t pointer.
         window:     u32        // Native X11 window identifier.
         visual:     u32        // Visual of the window, used to select a compatible renderer configuration.
         screen:     s32        // Zero-based X11 screen selected by DISPLAY.
@@ -31,7 +31,7 @@ impl Window
             fail Errors.BadParameterError{"an XCB drawable needs an open window"}
         }
 
-        let window  = cast(const *LinuxDesktop.WindowState, unwrap .nativeHandle)
+        let window  = cast(*const LinuxDesktop.WindowState, unwrap .nativeHandle)
         let context = unwrap window.context
         try LinuxDesktop.requireUiThread(context)
         .rebindNative()

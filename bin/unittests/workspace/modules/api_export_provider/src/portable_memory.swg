@@ -2,7 +2,7 @@
 
 // Copies bytes through an inline body exported to another module.
 #[Swag.Inline]
-func depMemoryCopy(destination: [*] void, source: const [*] void, size: u64)
+func depMemoryCopy(destination: [*] void, source: [*] const void, size: u64)
 {
     if size
     {
@@ -12,7 +12,7 @@ func depMemoryCopy(destination: [*] void, source: const [*] void, size: u64)
 
 // Copies possibly overlapping bytes through an inline body exported to another module.
 #[Swag.Inline]
-func depMemoryMove(destination: [*] void, source: const [*] void, size: u64)
+func depMemoryMove(destination: [*] void, source: [*] const void, size: u64)
 {
     if size
     {
@@ -42,7 +42,7 @@ func depMemorySet(destination: [*] void, value: u8, size: u64)
 
 // Compares bytes through an inline body exported to another module.
 #[Swag.Inline]
-func depMemoryCompare(left: const [*] void, right: const [*] void, size: u64)->s32
+func depMemoryCompare(left: [*] const void, right: [*] const void, size: u64)->s32
 {
     if not size
     {

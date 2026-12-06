@@ -40,7 +40,7 @@ using Core, Gui, Pixel, Video, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = Env.variable("SWAG_VAULT_PREVIEW_ONLINE") == "1"
 
     var pictured = 0_u64
@@ -50,7 +50,7 @@ using Core, Gui, Pixel, Video, Viewers
     {
         host.pump()
         pictured = 0
-        for &entry in explorer.entries where entry.texture.isValid()
+        for ref entry in explorer.entries where entry.texture.isValid()
         {
             pictured += 1
         }
@@ -64,7 +64,7 @@ using Core, Gui, Pixel, Video, Viewers
     }
 
     Swag.require(pictured > 0)
-    for &entry in explorer.entries where entry.texture.isValid()
+    for ref entry in explorer.entries where entry.texture.isValid()
     {
         Swag.require(entry.attempted and not entry.onlinePending)
     }

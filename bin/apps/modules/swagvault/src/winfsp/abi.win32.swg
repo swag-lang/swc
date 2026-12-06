@@ -63,7 +63,7 @@ namespace WinFsp
     struct FspOpenFileInfo
     {
         fileInfo:           FileInfo
-        normalizedName:     [*] u16?
+        normalizedName:     maybe [*] u16
         normalizedNameSize: u16
     }
 
@@ -80,7 +80,7 @@ namespace WinFsp
     {
         version:          u16
         alignmentPadding: [6] u8
-        userContext:      *void?
+        userContext:      maybe *void
     }
 
     #assert(#sizeof(FspVolumeParams) == 504)
@@ -95,43 +95,43 @@ namespace WinFsp
     #[Swag.CallingConvention(.C)]
     alias FspGetVolumeInfoFn     = func(*FspFileSystem, *FspVolumeInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspSetVolumeLabelFn    = func(*FspFileSystem, [*] u16?, *FspVolumeInfo)->s32
+    alias FspSetVolumeLabelFn    = func(*FspFileSystem, maybe [*] u16, *FspVolumeInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspGetSecurityByNameFn = func(*FspFileSystem, [*] u16?, *u32?, *void?, *u64?)->s32
+    alias FspGetSecurityByNameFn = func(*FspFileSystem, maybe [*] u16, maybe *u32, maybe *void, maybe *u64)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspCreateFn            = func(*FspFileSystem, [*] u16?, u32, u32, u32, *void?, u64, *(*void?), *FspOpenFileInfo)->s32
+    alias FspCreateFn            = func(*FspFileSystem, maybe [*] u16, u32, u32, u32, maybe *void, u64, *maybe *void, *FspOpenFileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspOpenFn              = func(*FspFileSystem, [*] u16?, u32, u32, *(*void?), *FspOpenFileInfo)->s32
+    alias FspOpenFn              = func(*FspFileSystem, maybe [*] u16, u32, u32, *maybe *void, *FspOpenFileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspOverwriteFn         = func(*FspFileSystem, *void?, u32, u8, u64, *FileInfo)->s32
+    alias FspOverwriteFn         = func(*FspFileSystem, maybe *void, u32, u8, u64, *FileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspCleanupFn           = func(*FspFileSystem, *void?, [*] u16?, u32)
+    alias FspCleanupFn           = func(*FspFileSystem, maybe *void, maybe [*] u16, u32)
     #[Swag.CallingConvention(.C)]
-    alias FspCloseFn             = func(*FspFileSystem, *void?)
+    alias FspCloseFn             = func(*FspFileSystem, maybe *void)
     #[Swag.CallingConvention(.C)]
-    alias FspReadFn              = func(*FspFileSystem, *void?, *void?, u64, u32, *u32)->s32
+    alias FspReadFn              = func(*FspFileSystem, maybe *void, maybe *void, u64, u32, *u32)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspWriteFn             = func(*FspFileSystem, *void?, *void?, u64, u32, u8, u8, *u32, *FileInfo)->s32
+    alias FspWriteFn             = func(*FspFileSystem, maybe *void, maybe *void, u64, u32, u8, u8, *u32, *FileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspFlushFn             = func(*FspFileSystem, *void?, *FileInfo?)->s32
+    alias FspFlushFn             = func(*FspFileSystem, maybe *void, maybe *FileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspGetFileInfoFn       = func(*FspFileSystem, *void?, *FileInfo)->s32
+    alias FspGetFileInfoFn       = func(*FspFileSystem, maybe *void, *FileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspSetBasicInfoFn      = func(*FspFileSystem, *void?, u32, u64, u64, u64, u64, *FileInfo)->s32
+    alias FspSetBasicInfoFn      = func(*FspFileSystem, maybe *void, u32, u64, u64, u64, u64, *FileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspSetFileSizeFn       = func(*FspFileSystem, *void?, u64, u8, *FileInfo)->s32
+    alias FspSetFileSizeFn       = func(*FspFileSystem, maybe *void, u64, u8, *FileInfo)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspCanDeleteFn         = func(*FspFileSystem, *void?, [*] u16?)->s32
+    alias FspCanDeleteFn         = func(*FspFileSystem, maybe *void, maybe [*] u16)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspRenameFn            = func(*FspFileSystem, *void?, [*] u16?, [*] u16?, u8)->s32
+    alias FspRenameFn            = func(*FspFileSystem, maybe *void, maybe [*] u16, maybe [*] u16, u8)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspGetSecurityFn       = func(*FspFileSystem, *void?, *void?, *u64)->s32
+    alias FspGetSecurityFn       = func(*FspFileSystem, maybe *void, maybe *void, *u64)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspSetSecurityFn       = func(*FspFileSystem, *void?, u32, *void?)->s32
+    alias FspSetSecurityFn       = func(*FspFileSystem, maybe *void, u32, maybe *void)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspReadDirectoryFn     = func(*FspFileSystem, *void?, [*] u16?, [*] u16?, *void?, u32, *u32)->s32
+    alias FspReadDirectoryFn     = func(*FspFileSystem, maybe *void, maybe [*] u16, maybe [*] u16, maybe *void, u32, *u32)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspGetDirInfoByNameFn  = func(*FspFileSystem, *void?, [*] u16?, *FspDirInfo)->s32
+    alias FspGetDirInfoByNameFn  = func(*FspFileSystem, maybe *void, maybe [*] u16, *FspDirInfo)->s32
 
     #[Swag.CallingConvention(.C)]
     alias FspDispatcherStoppedFn = func(*FspFileSystem, u8)
@@ -164,25 +164,25 @@ namespace WinFsp
             readDirectory:     FspReadDirectoryFn
         }
 
-        unused19To23: [5] (const *void?)
+        unused19To23: [5] maybe *const void
 
         late getDirInfoByName: FspGetDirInfoByNameFn
 
-        unused25To31: [7] (const *void?)
+        unused25To31: [7] maybe *const void
         late dispatcherStopped: FspDispatcherStoppedFn
-        reserved:     [31] (const *void?)
+        reserved:     [31] maybe *const void
     }
 
-    #assert(#sizeof(FspInterface) == 64 * #sizeof(*void?))
-    #assert(#offsetof(FspInterface.getDirInfoByName) == 24 * #sizeof(*void?))
-    #assert(#offsetof(FspInterface.dispatcherStopped) == 32 * #sizeof(*void?))
+    #assert(#sizeof(FspInterface) == 64 * #sizeof(maybe *void))
+    #assert(#offsetof(FspInterface.getDirInfoByName) == 24 * #sizeof(maybe *void))
+    #assert(#offsetof(FspInterface.dispatcherStopped) == 32 * #sizeof(maybe *void))
 
     #[Swag.CallingConvention(.C)]
-    alias FspFileSystemCreateFn           = func(const [*] u16?, const *FspVolumeParams, const *FspInterface, *(*FspFileSystem?))->s32
+    alias FspFileSystemCreateFn           = func(maybe [*] const u16, *const FspVolumeParams, *const FspInterface, *maybe *FspFileSystem)->s32
     #[Swag.CallingConvention(.C)]
     alias FspFileSystemDeleteFn           = func(*FspFileSystem)
     #[Swag.CallingConvention(.C)]
-    alias FspFileSystemSetMountPointFn    = func(*FspFileSystem, const [*] u16?)->s32
+    alias FspFileSystemSetMountPointFn    = func(*FspFileSystem, maybe [*] const u16)->s32
     #[Swag.CallingConvention(.C)]
     alias FspFileSystemRemoveMountPointFn = func(*FspFileSystem)
     #[Swag.CallingConvention(.C)]
@@ -190,13 +190,13 @@ namespace WinFsp
     #[Swag.CallingConvention(.C)]
     alias FspFileSystemStopDispatcherFn   = func(*FspFileSystem)
     #[Swag.CallingConvention(.C)]
-    alias FspFileSystemAddDirInfoFn       = func(*FspDirInfo?, *void?, u32, *u32)->u8
+    alias FspFileSystemAddDirInfoFn       = func(maybe *FspDirInfo, maybe *void, u32, *u32)->u8
     #[Swag.CallingConvention(.C)]
     alias FspFileSystemSetGuardFn         = func(*FspFileSystem, s32)
     #[Swag.CallingConvention(.C)]
-    alias FspSetSecurityDescriptorFn      = func(const *void?, u32, *void?, *(*void?))->s32
+    alias FspSetSecurityDescriptorFn      = func(maybe *const void, u32, maybe *void, *maybe *void)->s32
     #[Swag.CallingConvention(.C)]
-    alias FspDeleteSecurityDescriptorFn   = func(*void?, const *void?)
+    alias FspDeleteSecurityDescriptorFn   = func(maybe *void, maybe *const void)
     #[Swag.CallingConvention(.C)]
     alias WinFspRegistrationFn            = func()->s32
     #[Swag.CallingConvention(.C)]
@@ -231,7 +231,7 @@ namespace WinFsp
 
         // The address of `FspSetSecurityDescriptor`, which `deleteSecurityDescriptor` is given
         // back to free what that function allocated.
-        setSecurityAddress: const *void?
+        setSecurityAddress: maybe *const void
 
         runtimeRoot:     String
         dllPath:         String

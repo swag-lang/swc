@@ -8,9 +8,9 @@ using Core
     let scheduler = Swag.schedulerInstance()
     let started   = scheduler.started.load()
     var storage: Array!{u8}
-    let view      = flatPlanarPicture(&storage, 8, 1, 100, 90, 200)
+    let view      = flatPlanarPicture(ref storage, 8, 1, 100, 90, 200)
     var image:   Image
-    view.convertToRgb(&image)
+    view.convertToRgb(ref image)
     Swag.require(image.pixelColor(7, 0) == expectedPlanarColor(100, 90, 200))
     Swag.require(scheduler.started.load() == started)
 }
@@ -45,7 +45,7 @@ using Core
             view.studioRange = range == 0
             for 3
             {
-                view.convertToRgb(&image)
+                view.convertToRgb(ref image)
                 for y in Height
                 {
                     for x in Width
@@ -92,7 +92,7 @@ using Core
                 for range in 2
                 {
                     view.studioRange = range == 0
-                    view.convertToRgb(&result)
+                    view.convertToRgb(ref result)
                     for y in height
                     {
                         for x in width

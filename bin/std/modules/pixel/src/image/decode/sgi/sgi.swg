@@ -18,19 +18,19 @@ private struct Layout
     format:        PixelFormat
     compressed:    bool
     tableBytes:    u64
-    bytes:         const [..] u8
+    bytes:         [..] const u8
 }
 
 private impl Layout
 {
-    func parse(bytes: const [..] u8)->Layout fail
+    func parse(bytes: [..] const u8)->Layout fail
     {
         if bytes.count < HeaderSize
         {
             fail InvalidFormatError{"SGI image header is truncated"}
         }
 
-        let words = cast(const [*] u16, bytes.buffer)
+        let words = cast([*] const u16, bytes.buffer)
         if Math.bigEndianToNative(words[0]) != Magic
         {
             fail InvalidFormatError{"SGI image signature is invalid"}
@@ -42,7 +42,7 @@ private impl Layout
         let width       = Math.bigEndianToNative(words[3])
         let height      = Math.bigEndianToNative(words[4])
         let channels    = Math.bigEndianToNative(words[5])
-        let mapKind     = Math.bigEndianToNative(cast(const [*] u32, bytes.buffer + 104)[0])
+        let mapKind     = Math.bigEndianToNative(cast([*] const u32, bytes.buffer + 104)[0])
         if not width or
            not height or
            dimension < 1 or
@@ -86,8 +86,8 @@ private impl Layout
 
         if storage == 1
         {
-            let startTable = cast(const [*] u32, bytes.buffer + HeaderSize)
-            let sizeTable  = cast(const [*] u32, bytes.buffer + HeaderSize + tableBytes)
+            let startTable = cast([*] const u32, bytes.buffer + HeaderSize)
+            let sizeTable  = cast([*] const u32, bytes.buffer + HeaderSize + tableBytes)
             let raster     = HeaderSize + tableBytes * 2
 
             // Each packet uses at least two words and holds at most 127 samples.
@@ -115,10 +115,10 @@ private impl Layout
             bytes: bytes}
     }
 
-    mtd(B: u64) const expandRow(rowIndex: u64, destination: [*] u8, width: u64) fail
+    mtd const expandRow!{B: u64}(rowIndex: u64, destination: [*] u8, width: u64) fail
     {
-        let startTable = cast(const [*] u32, .bytes.buffer + HeaderSize)
-        let sizeTable  = cast(const [*] u32, .bytes.buffer + HeaderSize + .tableBytes)
+        let startTable = cast([*] const u32, .bytes.buffer + HeaderSize)
+        let sizeTable  = cast([*] const u32, .bytes.buffer + HeaderSize + .tableBytes)
         let start      = cast(u64, Math.bigEndianToNative(startTable[rowIndex]))
         let length     = cast(u64, Math.bigEndianToNative(sizeTable[rowIndex]))
         let source     = .bytes.buffer + start
@@ -161,7 +161,7 @@ private impl Layout
                 }
                 else
                 {
-                    let sample = cast(const [*] u16, source + offset)[0]
+                    let sample = cast([*] const u16, source + offset)[0]
                     let words  = cast([*] u16, target)
                     if count >= 8
                     {
@@ -196,7 +196,7 @@ private impl Layout
         }
     }
 
-    mtd(CHANNELS: u64, B: u64) const writeImage(image: *Image) fail
+    mtd const writeImage!{CHANNELS: u64, B: u64}(image: *Image) fail
     {
         let width       = cast(u64, .width)
         let height      = cast(u64, .height)
@@ -227,7 +227,7 @@ private impl Layout
         for y in height
         {
             let target = image.pixels.storage() + y * resultBytes
-            var source: const [*] u8
+            var source: [*] const u8
             if .compressed
             {
                 let planes = scratch.storage()
@@ -249,7 +249,7 @@ private impl Layout
 }
 
 #[Swag.Inline]
-private func copySgiLiteral(target: [*] u8, source: const [*] u8, count: u64)
+private func copySgiLiteral(target: [*] u8, source: [*] const u8, count: u64)
 {
     // The first and last fixed-width blocks cover the packet without reading beyond it.
     if count > 32
@@ -263,18 +263,18 @@ private func copySgiLiteral(target: [*] u8, source: const [*] u8, count: u64)
     }
     else if count >= 8
     {
-        cast([*] u64, target)[0] = cast(const [*] u64, source)[0]
-        cast([*] u64, target + count - 8)[0] = cast(const [*] u64, source + count - 8)[0]
+        cast([*] u64, target)[0] = cast([*] const u64, source)[0]
+        cast([*] u64, target + count - 8)[0] = cast([*] const u64, source + count - 8)[0]
     }
     else if count >= 4
     {
-        cast([*] u32, target)[0] = cast(const [*] u32, source)[0]
-        cast([*] u32, target + count - 4)[0] = cast(const [*] u32, source + count - 4)[0]
+        cast([*] u32, target)[0] = cast([*] const u32, source)[0]
+        cast([*] u32, target + count - 4)[0] = cast([*] const u32, source + count - 4)[0]
     }
     else if count >= 2
     {
-        cast([*] u16, target)[0] = cast(const [*] u16, source)[0]
-        cast([*] u16, target + count - 2)[0] = cast(const [*] u16, source + count - 2)[0]
+        cast([*] u16, target)[0] = cast([*] const u16, source)[0]
+        cast([*] u16, target + count - 2)[0] = cast([*] const u16, source + count - 2)[0]
     }
     else
     {
@@ -321,7 +321,7 @@ private func storeSgiRepeat(target: [*] u8, sample: u8, count: u64)
 }
 
 #[Swag.Inline]
-private func(B: u64) loadBlock(source: const [*] u8)->Simd.U8x16
+private func loadBlock!{B: u64}(source: [*] const u8)->Simd.U8x16
 {
     #static if B == 1
     {
@@ -329,11 +329,11 @@ private func(B: u64) loadBlock(source: const [*] u8)->Simd.U8x16
     }
     else
     {
-        return cast #bit(Simd.U8x16, Math.bigEndianToNative(Simd.load(cast(const [*] u16, source))))
+        return cast #bit(Simd.U8x16, Math.bigEndianToNative(Simd.load(cast([*] const u16, source))))
     }
 }
 
-private func(CHANNELS: u64, B: u64) packRow(target: [*] u8, source: const [*] u8, width, planeStride: u64)
+private func packRow!{CHANNELS: u64, B: u64}(target: [*] u8, source: [*] const u8, width, planeStride: u64)
 {
     #static if CHANNELS == 1 and B == 1
     {
@@ -389,7 +389,7 @@ private func(CHANNELS: u64, B: u64) packRow(target: [*] u8, source: const [*] u8
                 }
                 else
                 {
-                    let sample = cast(const [*] u16, src + channel * planeStride)[0]
+                    let sample = cast([*] const u16, src + channel * planeStride)[0]
                     cast([*] u16, dst)[channel] = Math.bigEndianToNative(sample)
                 }
             }
@@ -401,7 +401,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"SGI - Silicon Graphics RGB", ".sgi;.rgb;.rgba;.bw"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let layout = try Layout.parse(buffer)
         try options.checkImage(layout.width, layout.height, layout.format)
@@ -416,12 +416,12 @@ internal impl IImageDecoder for Decoder
         image.allocPixels()
         switch layout.format
         {
-        case .Gray8:  try layout.writeImage!{1, 1}(&image)
-        case .Gray16: try layout.writeImage!{1, 2}(&image)
-        case .RGB8:   try layout.writeImage!{3, 1}(&image)
-        case .RGB16:  try layout.writeImage!{3, 2}(&image)
-        case .RGBA8:  try layout.writeImage!{4, 1}(&image)
-        case .RGBA16: try layout.writeImage!{4, 2}(&image)
+        case .Gray8:  try layout.writeImage!{1, 1}(ref image)
+        case .Gray16: try layout.writeImage!{1, 2}(ref image)
+        case .RGB8:   try layout.writeImage!{3, 1}(ref image)
+        case .RGB16:  try layout.writeImage!{3, 2}(ref image)
+        case .RGBA8:  try layout.writeImage!{4, 1}(ref image)
+        case .RGBA16: try layout.writeImage!{4, 2}(ref image)
         default:      unreachable
         }
 

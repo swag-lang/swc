@@ -13,7 +13,7 @@ internal impl Properties
     // it). The scroll bars are drawn by the scroll window itself, so a click or hover on
     // them targets the scrollWnd and is excluded — scrolling never selects or hot-tracks
     // a row through the bar.
-    mtd isOverRows(target: *Wnd?)->bool
+    mtd isOverRows(target: maybe *Wnd)->bool
     {
         if not target or .edView == null
         {
@@ -24,7 +24,7 @@ internal impl Properties
         return target == view or view.isAncestorOf(target)
     }
 
-    mtd hitTest(ptLoc: Math.Point)->*PropertiesItem?
+    mtd hitTest(ptLoc: Math.Point)->maybe *PropertiesItem
     {
         let pt = ptLoc + .scrollWnd.scrollPosition()
         for itemIt in .items

@@ -21,7 +21,7 @@ private
 }
 
 // Replicates a row's luma samples across the three channels of the BGR image.
-private func expandGrayRow(output: [*] u8, input: const [*] u8, width: s32)
+private func expandGrayRow(output: [*] u8, input: [*] const u8, width: s32)
 {
     const Triplets0 = cast(Math.Simd.U8x16, [0_u8, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5])
     const Triplets1 = cast(Math.Simd.U8x16, [5_u8, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10])
@@ -73,7 +73,7 @@ private
         return cast #bit(Math.Simd.U8x16, joined)
     }
 
-    func joinLow8(low, high: const [*] u8)->Math.Simd.U8x16 => joinLow8(Math.Simd.load(low), Math.Simd.load(high))
+    func joinLow8(low, high: [*] const u8)->Math.Simd.U8x16 => joinLow8(Math.Simd.load(low), Math.Simd.load(high))
 
     // High-half multiplication plus the discarded high bit rounds exactly at 16 fractional bits.
     func roundedHigh(samples: Math.Simd.S16x8, factor: s16)->Math.Simd.S16x8
@@ -104,10 +104,10 @@ private
         return result
     }
 
-    func chromaBias8(cb, cr: const [*] u8)->ChromaBias => chromaBias8Samples(Math.Simd.load(cb), Math.Simd.load(cr))
+    func chromaBias8(cb, cr: [*] const u8)->ChromaBias => chromaBias8Samples(Math.Simd.load(cb), Math.Simd.load(cr))
 
     // Each sample of a chroma half serves two horizontally adjacent luma samples.
-    func(High: bool) duplicateBias(bias: ChromaBias)->ChromaBias
+    func duplicateBias!{High: bool}(bias: ChromaBias)->ChromaBias
     {
         #static if High
         {
@@ -120,7 +120,7 @@ private
     }
 
     // Writes the twenty-four bytes of eight interleaved pixels.
-    func(SecondRow: bool = false) storeTriplets(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
+    func storeTriplets!{SecondRow: bool = false}(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
     {
         // The second row occupies the upper half of the shared last-channel pack.
         const LastOffset = SecondRow ? 8_u8 : 0_u8
@@ -139,7 +139,7 @@ private
     //
     // The saturating narrowing is the clamp the conversion needs: a corrected sample outside the
     // byte range lands on its nearest end.
-    func(Rgb: bool) storeColorSamples(destination: [*] u8, luma: Math.Simd.U8x16, bias: ChromaBias)
+    func storeColorSamples!{Rgb: bool}(destination: [*] u8, luma: Math.Simd.U8x16, bias: ChromaBias)
     {
         let y     = cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(luma))
         let first = Rgb ? bias.rc : bias.bc
@@ -147,9 +147,9 @@ private
         storeTriplets(destination, Math.Simd.packUnsigned(y + first, y + bias.gc), Math.Simd.packUnsigned(y + last, y + last))
     }
 
-    func(Rgb: bool) storeColor(destination: [*] u8, luma: const [*] u8, bias: ChromaBias) => storeColorSamples!{Rgb}(destination, Math.Simd.load(luma), bias)
+    func storeColor!{Rgb: bool}(destination: [*] u8, luma: [*] const u8, bias: ChromaBias) => storeColorSamples!{Rgb}(destination, Math.Simd.load(luma), bias)
 
-    func(Rgb: bool) storeColorPair(firstRow, secondRow: [*] u8, luma: const [*] u8, red, green, blue: Math.Simd.S16x8)
+    func storeColorPair!{Rgb: bool}(firstRow, secondRow: [*] u8, luma: [*] const u8, red, green, blue: Math.Simd.S16x8)
     {
         using Math.Simd
         let y0    = cast #bit(S16x8, widenLow(load(luma)))
@@ -244,7 +244,7 @@ private
 
     // Add the bias to the even terms shared by all eight results. The caller applies
     // the shift and saturation for its pass.
-    func(LowBand: bool) transformHalf(pair04, pair26, pair13, pair57: Math.Simd.S16x8, bias: Math.Simd.S32x4, result: [*] Math.Simd.S32x4)
+    func transformHalf!{LowBand: bool}(pair04, pair26, pair13, pair57: Math.Simd.S16x8, bias: Math.Simd.S32x4, result: [*] Math.Simd.S32x4)
     {
         let tmp0 = Math.Simd.mulAddPairs(pair04, EvenSum) + bias
         let tmp1 = LowBand ? tmp0 : Math.Simd.mulAddPairs(pair04, EvenDifference) + bias
@@ -279,7 +279,7 @@ private
         transformHalf!{false}(pairHigh(v[0], v[4]), pairHigh(v[2], v[6]), pairHigh(v[1], v[3]), pairHigh(v[5], v[7]), bias, high)
     }
 
-    func(Upper: bool) transformLowBandHalf(v: [*] Math.Simd.S16x8, bias: Math.Simd.S32x4, result: [*] Math.Simd.S32x4)
+    func transformLowBandHalf!{Upper: bool}(v: [*] Math.Simd.S16x8, bias: Math.Simd.S32x4, result: [*] Math.Simd.S32x4)
     {
         let zero = Math.Simd.splat(0_s16)
         #static if Upper
@@ -306,7 +306,7 @@ impl Decoder
         // A block that carries nothing but its average is the common case of a photograph, and the
         // whole transform then reduces to one repeated sample.
         const AcOnly = cast(Math.Simd.U16x8, [0_u16, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF])
-        let coefficients = cast(const [*] u16, data)
+        let coefficients = cast([*] const u16, data)
         var ac = Math.Simd.load(coefficients) & AcOnly
         for i in 1 to 7
         {
@@ -336,7 +336,7 @@ impl Decoder
         }
     }
 
-    func(LowBand: bool) idctFull(data: [*] s16, buf: [*] u8)
+    func idctFull!{LowBand: bool}(data: [*] s16, buf: [*] u8)
     {
         var v:    [8] Math.Simd.S16x8
         var low:  [8] Math.Simd.S32x4
@@ -424,14 +424,14 @@ impl Decoder
         var s   = .safeSampleBuf() + row * 8
         for _ in rangeTo(1, .maxMcusPerRow).reversed()
         {
-            cast([*] u64, d)[0] = cast(const [*] u64, s)[0]
+            cast([*] u64, d)[0] = cast([*] const u64, s)[0]
 
             s += 64
             d += 8
         }
     }
 
-    mtd(Rgb: bool) convertH1V1(output: [*] u8, clipTail: bool)
+    mtd convertH1V1!{Rgb: bool}(output: [*] u8, clipTail: bool)
     {
         let row         = .maxMcuSizeY - .mcuLinesLeft
         let planeBytes  = .compSampV[0] * 64
@@ -455,7 +455,7 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) convertRgbH1V1(output: [*] u8)
+    mtd convertRgbH1V1!{Rgb: bool}(output: [*] u8)
     {
         let row = .maxMcuSizeY - .mcuLinesLeft
         var d   = output
@@ -465,7 +465,7 @@ impl Decoder
             const First = Rgb ? 0 : 128
             const Last  = 128 - First
             let firstGreen = joinLow8(s + First, s + 64)
-            storeTriplets(d, firstGreen, Math.Simd.load(cast(const [*] u8, s + Last)))
+            storeTriplets(d, firstGreen, Math.Simd.load(cast([*] const u8, s + Last)))
 
             d += 24
             s += 64 * 3
@@ -474,9 +474,9 @@ impl Decoder
 
     // Map the eight consecutive samples in an unsubsampled ink row.
     #[Inline]
-    mtd mappedInkRow(source: const [*] u8, component: s32)->Math.Simd.U8x16
+    mtd mappedInkRow(source: [*] const u8, component: s32)->Math.Simd.U8x16
     {
-        let table = cast(const [*] u8, &.cmykSamples[component][0])
+        let table = cast([*] const u8, ref .cmykSamples[component][0])
         var mapped: [16] u8
         for lane in 8
         {
@@ -486,7 +486,7 @@ impl Decoder
         return cast(Math.Simd.U8x16, mapped)
     }
 
-    mtd(Rgb: bool, Simple: bool) convertMappedCmykH1V1(output: [*] u8)
+    mtd convertMappedCmykH1V1!{Rgb: bool, Simple: bool}(output: [*] u8)
     {
         using Math.Simd
 
@@ -532,7 +532,7 @@ impl Decoder
     // each ink, and the black channel is stored plainly. The direct form spells the four inks
     // themselves, complemented when the file carries the Adobe marker, which is what that
     // producer writes and what the marker is read for here.
-    mtd(Rgb: bool) convertCmykH1V1(output: [*] u8)
+    mtd convertCmykH1V1!{Rgb: bool}(output: [*] u8)
     {
         if .mapCmyk
         {
@@ -585,7 +585,7 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) convertH1V2(output0, output1: [*] u8)
+    mtd convertH1V2!{Rgb: bool}(output0, output1: [*] u8)
     {
         let row = .maxMcuSizeY - .mcuLinesLeft
         var d0  = output0
@@ -616,7 +616,7 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) convertH2V1(output: [*] u8)
+    mtd convertH2V1!{Rgb: bool}(output: [*] u8)
     {
         let row              = .maxMcuSizeY - .mcuLinesLeft
         let blockRow         = row >> 3
@@ -641,7 +641,7 @@ impl Decoder
         }
     }
 
-    func(Rgb: bool) convert422Mcu(output, samples: [*] u8, rows, columns, stride: s32)
+    func convert422Mcu!{Rgb: bool}(output, samples: [*] u8, rows, columns, stride: s32)
     {
         var destination = output
         var luma        = samples
@@ -669,7 +669,7 @@ impl Decoder
     }
 
     #[Swag.Inline]
-    func(Rgb: bool) storeH2V2(d0, d1, y, c: [*] u8)
+    func storeH2V2!{Rgb: bool}(d0, d1, y, c: [*] u8)
     {
         // The same eight chroma corrections feed sixteen pixels in both luma rows.
         let bias  = chromaBias8(c, c + 64)
@@ -682,7 +682,7 @@ impl Decoder
                              pairHigh(red, red), pairHigh(green, green), pairHigh(blue, blue))
     }
 
-    mtd(Rgb: bool) convertH2V2(output0, output1: [*] u8, clipTail: bool)
+    mtd convertH2V2!{Rgb: bool}(output0, output1: [*] u8, clipTail: bool)
     {
         let row = .maxMcuSizeY - .mcuLinesLeft
         var d0  = output0
@@ -758,13 +758,13 @@ impl Decoder
         return result
     }
 
-    mtd(Rgb: bool, KeepSamples: bool) convertGeneric(output: [*] u8)
+    mtd convertGeneric!{Rgb: bool, KeepSamples: bool}(output: [*] u8)
     {
         using Math.Simd
         let layout      = .genericRowLayout()
         let groups      = .maxMcuSizeX / 8
         var destination = output
-        var mcu         = cast(const [*] u8, .safeSampleBuf())
+        var mcu         = cast([*] const u8, .safeSampleBuf())
         for .maxMcusPerRow
         {
             for group in groups
@@ -788,7 +788,7 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) convertCmykGeneric(output: [*] u8)
+    mtd convertCmykGeneric!{Rgb: bool}(output: [*] u8)
     {
         using Math.Simd
 
@@ -798,7 +798,7 @@ impl Decoder
         let colorMask   = splat(.hasAdobeMarker and not chromatic ? 0_u8 : 255_u8)
         let blackMask   = ~colorMask
         var destination = output
-        var mcu         = cast(const [*] u8, .safeSampleBuf())
+        var mcu         = cast([*] const u8, .safeSampleBuf())
         for .maxMcusPerRow
         {
             for group in groups

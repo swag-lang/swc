@@ -110,7 +110,7 @@ func day7A()
 
     for line in lines
     {
-        let handAndBid = Tokenize.split(line[], ' '_u8)
+        let handAndBid = Tokenize.split(deref line, ' '_u8)
 
         var hand: Card
         for label in handAndBid[0]

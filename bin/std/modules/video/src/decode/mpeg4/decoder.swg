@@ -76,7 +76,7 @@ struct Decoder
 impl Decoder
 {
     // Reads the setup headers a container carries beside the stream.
-    mtd configure(config: const [..] u8) fail
+    mtd configure(config: [..] const u8) fail
     {
         discard try .readStartCodes(config, null)
         if not .layer.configured
@@ -89,7 +89,7 @@ impl Decoder
     //
     // When `header` is given, a video object plane stops the walk and its header is read into it;
     // the answer is the bit its payload starts at, or -1 when the run holds no further plane.
-    mtd readStartCodes(bytes: const [..] u8, header: *PlaneHeader?, from = 0_u64)->s64 fail
+    mtd readStartCodes(bytes: [..] const u8, header: maybe *PlaneHeader, from = 0_u64)->s64 fail
     {
         var at = nextStartCode(bytes, from)
         while at + 4 <= bytes.count
@@ -109,14 +109,14 @@ impl Decoder
                 }
 
                 var reader = BitReader.create(bytes[body until bytes.count])
-                try readPlaneHeader(&.layer, &reader, header)
+                try readPlaneHeader(ref .layer, ref reader, header)
                 return cast(s64, (body * 8 + reader.bitPos))
             }
 
             if code >= 0x20 and code <= 0x2F
             {
                 var reader = BitReader.create(bytes[body until bytes.count])
-                try .layer.readVideoObjectLayer(&reader)
+                try .layer.readVideoObjectLayer(ref reader)
             }
 
             at = nextStartCode(bytes, body)
@@ -136,12 +136,12 @@ impl Decoder
     //
     // A sample can carry more than one plane, so a caller asks again, handing the same bytes back
     // each time, until the answer is no.
-    mtd nextPicture(bytes: const [..] u8)->bool fail
+    mtd nextPicture(bytes: [..] const u8)->bool fail
     {
         while true
         {
             var header: PlaneHeader
-            let bitAt = try .readStartCodes(bytes, &header, .sampleAt)
+            let bitAt = try .readStartCodes(bytes, ref header, .sampleAt)
             if bitAt < 0
             {
                 return false
@@ -154,7 +154,7 @@ impl Decoder
 
             .sampleAt = (cast(u64, bitAt) + 7) / 8
             .allocate()
-            let time = .readClock(&header)
+            let time = .readClock(ref header)
 
             if not header.coded
             {
@@ -203,7 +203,7 @@ impl Decoder
 
             var reader = BitReader.create(bytes)
             reader.bitPos = cast(u64, bitAt)
-            try .decodePlane(&reader, &header)
+            try .decodePlane(ref reader, ref header)
             .sampleAt    = (reader.bitPos + 7) / 8
             .pictureTime = time
 
@@ -238,7 +238,7 @@ impl Decoder
     //
     // Direct prediction and reordered presentation use this clock. Container timestamps do
     // not necessarily have the resolution or order needed for those operations.
-    mtd readClock(header: const *PlaneHeader)->s64
+    mtd readClock(header: *const PlaneHeader)->s64
     {
         let resolution = cast(s64, .layer.timeResolution)
         if header.codingType == VopBidirectional
@@ -273,7 +273,7 @@ impl Decoder
     }
 
     // The picture the last call produced.
-    mtd reference()->*Frame => .showsCurrent ? &.current : &.anchorNew
+    mtd reference()->*Frame => .showsCurrent ? ref .current : ref .anchorNew
 
     // Sizes the pictures and the prediction state for the layer geometry.
     mtd allocate()
@@ -330,9 +330,9 @@ impl Decoder
     // A plane may be cut into video packets, each announced by a resync marker and a header of
     // its own. A packet starts a fresh prediction: nothing before it may be predicted from, and
     // its header may move the quantiser and the thresholds the rest of the plane reads with.
-    mtd decodePlane(reader: *BitReader, header: const *PlaneHeader) fail
+    mtd decodePlane(reader: *BitReader, header: *const PlaneHeader) fail
     {
-        var active = header[]
+        var active = deref header
         .quant       = active.quant
         .packetStart = 0
         .forward     = {}
@@ -362,12 +362,12 @@ impl Decoder
 
             if index and not .layer.resyncDisabled
             {
-                let after = .findResyncMarker(reader, &active)
+                let after = .findResyncMarker(reader, ref active)
                 if after >= 0
                 {
                     reader.bitPos = cast(u64, after)
                     let first = index
-                    try .readPacketHeader(reader, &active, &index)
+                    try .readPacketHeader(reader, ref active, ref index)
                     if index > first and active.codingType == VopBidirectional
                     {
                         // A B macroblock whose future anchor is uncoded spends no bits. A
@@ -379,7 +379,7 @@ impl Decoder
                                 fail InvalidFormatError{"MPEG-4 B-picture packet skips a coded macroblock"}
                             }
 
-                            try .decodeBidirectionalMacroblock(reader, &active, cast(s32, skipped % columns), cast(s32, skipped / columns))
+                            try .decodeBidirectionalMacroblock(reader, ref active, cast(s32, skipped % columns), cast(s32, skipped / columns))
                         }
                     }
 
@@ -393,7 +393,7 @@ impl Decoder
                 }
             }
 
-            try .decodeMacroblock(reader, &active, cast(s32, (index % columns)), cast(s32, (index / columns)))
+            try .decodeMacroblock(reader, ref active, cast(s32, (index % columns)), cast(s32, (index / columns)))
             index += 1
         }
 
@@ -403,7 +403,7 @@ impl Decoder
     }
 
     // Reads one bit of the reader without moving it.
-    mtd const peekBit(reader: const *BitReader, at: u64)->u32
+    mtd const peekBit(reader: *const BitReader, at: u64)->u32
     {
         if at >= reader.bitEnd
         {
@@ -414,7 +414,7 @@ impl Decoder
     }
 
     // How long the marker that opens a video packet is, clause 6.3.3.
-    mtd const resyncMarkerBits(header: const *PlaneHeader)->u32
+    mtd const resyncMarkerBits(header: *const PlaneHeader)->u32
     {
         if header.codingType == VopIntra
         {
@@ -434,7 +434,7 @@ impl Decoder
     //
     // A marker is byte aligned, and the encoder pads up to that boundary with a zero followed by
     // ones. The marker itself is a run of zeros closed by a one, which no macroblock can produce.
-    mtd const findResyncMarker(reader: const *BitReader, header: const *PlaneHeader)->s64
+    mtd const findResyncMarker(reader: *const BitReader, header: *const PlaneHeader)->s64
     {
         // The stuffing is always there, even when the position is already on a byte: a zero, then
         // ones up to the next boundary. That is what makes the pattern impossible to mistake for
@@ -491,7 +491,7 @@ impl Decoder
             fail InvalidFormatError{"MPEG-4 video packet starts past the end of its plane"}
         }
 
-        index[] = number
+        deref index = number
 
         .quant = reader.read(.layer.quantPrecision)
         if not .quant
@@ -540,11 +540,11 @@ impl Decoder
     }
 
     // Decodes one macroblock, clause 6.3.7.
-    mtd decodeMacroblock(reader: *BitReader, header: const *PlaneHeader, mbX, mbY: s32) fail
+    mtd decodeMacroblock(reader: *BitReader, header: *const PlaneHeader, mbX, mbY: s32) fail
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
-        let state   = &.macroblocks[mbIndex]
-        state[] = {}
+        let state   = ref .macroblocks[mbIndex]
+        deref state = {}
 
         if header.codingType == VopBidirectional
         {
@@ -561,7 +561,7 @@ impl Decoder
         if not coded
         {
             // A macroblock the plane did not code repeats what the reference holds, unmoved.
-            .copyMacroblock(&.anchorNew, mbX, mbY)
+            .copyMacroblock(ref .anchorNew, mbX, mbY)
             .clearBlockState(mbIndex)
             return
         }
@@ -570,9 +570,9 @@ impl Decoder
         var cbpc   = 0_u32
         for 64_u32
         {
-            let tree:   const [..] s16 = header.codingType == VopIntra ? McbpcITree : McbpcPTree
-            let types:  const [..] u8  = header.codingType == VopIntra ? McbpcIType : McbpcPType
-            let chroma: const [..] u8  = header.codingType == VopIntra ? McbpcICbpc : McbpcPCbpc
+            let tree:   [..] const s16 = header.codingType == VopIntra ? McbpcITree : McbpcPTree
+            let types:  [..] const u8  = header.codingType == VopIntra ? McbpcIType : McbpcPType
+            let chroma: [..] const u8  = header.codingType == VopIntra ? McbpcICbpc : McbpcPCbpc
             let entry = reader.decode(tree)
             if entry < 0
             {
@@ -623,7 +623,7 @@ impl Decoder
             {
                 var vector: Vector
                 let predicted = .predictVector(mbX, mbY, index, mbType == TypeInter4V)
-                if not readVectorDelta(reader, header.fcodeForward, &vector)
+                if not readVectorDelta(reader, header.fcodeForward, ref vector)
                 {
                     fail InvalidFormatError{"MPEG-4 macroblock states no motion vector"}
                 }
@@ -661,11 +661,11 @@ impl Decoder
     //
     // A bidirectional macroblock says which of its two references it uses, or says nothing at all
     // and takes the motion of the plane that follows it, scaled to where it sits between them.
-    mtd decodeBidirectionalMacroblock(reader: *BitReader, header: const *PlaneHeader, mbX, mbY: s32) fail
+    mtd decodeBidirectionalMacroblock(reader: *BitReader, header: *const PlaneHeader, mbX, mbY: s32) fail
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
-        let state   = &.macroblocks[mbIndex]
-        state[] = {}
+        let state   = ref .macroblocks[mbIndex]
+        deref state = {}
         .clearBlockState(mbIndex)
 
         // Each direction predicts from the macroblock before it, and a row starts over: the
@@ -682,7 +682,7 @@ impl Decoder
         {
             if .anchorSpan > 0
             {
-                .copyMacroblock(&.anchorOld, mbX, mbY)
+                .copyMacroblock(ref .anchorOld, mbX, mbY)
             }
 
             return
@@ -731,7 +731,7 @@ impl Decoder
             if kind == TypeDirect
             {
                 // The direct mode states one delta, read as though the code were one.
-                if not readVectorDelta(reader, 1, &delta)
+                if not readVectorDelta(reader, 1, ref delta)
                 {
                     fail InvalidFormatError{"MPEG-4 direct macroblock states no motion vector"}
                 }
@@ -743,7 +743,7 @@ impl Decoder
                 if kind == TypeForward or kind == TypeInterpolated
                 {
                     var step: Vector
-                    if not readVectorDelta(reader, header.fcodeForward, &step)
+                    if not readVectorDelta(reader, header.fcodeForward, ref step)
                     {
                         fail InvalidFormatError{"MPEG-4 macroblock states no forward vector"}
                     }
@@ -756,7 +756,7 @@ impl Decoder
                 if kind == TypeBackward or kind == TypeInterpolated
                 {
                     var step: Vector
-                    if not readVectorDelta(reader, header.fcodeBackward, &step)
+                    if not readVectorDelta(reader, header.fcodeBackward, ref step)
                     {
                         fail InvalidFormatError{"MPEG-4 macroblock states no backward vector"}
                     }
@@ -800,7 +800,7 @@ impl Decoder
                 vectors[index] = mvForward
             }
 
-            .predictFrom(&.anchorOld, mbX, mbY, vectors, rounding, false)
+            .predictFrom(ref .anchorOld, mbX, mbY, vectors, rounding, false)
         }
 
         if kind != TypeForward
@@ -810,7 +810,7 @@ impl Decoder
                 vectors[index] = mvBackward
             }
 
-            .predictFrom(&.anchorNew, mbX, mbY, vectors, rounding, kind == TypeInterpolated)
+            .predictFrom(ref .anchorNew, mbX, mbY, vectors, rounding, kind == TypeInterpolated)
         }
     }
 
@@ -818,7 +818,7 @@ impl Decoder
     mtd predictDirect(mbX, mbY: s32, delta: Vector, rounding: u32)
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
-        let source  = &.coLocated[mbIndex]
+        let source  = ref .coLocated[mbIndex]
         let trd     = .anchorSpan
         let trb     = .planeSpan
         if trd <= 0
@@ -842,8 +842,8 @@ impl Decoder
             backward[block].y = not delta.y ? cast(s32, (((trb - trd) * cast(s64, mv.y)) / trd)) : forward[block].y - mv.y
         }
 
-        .predictFrom(&.anchorOld, mbX, mbY, forward, rounding, false)
-        .predictFrom(&.anchorNew, mbX, mbY, backward, rounding, true)
+        .predictFrom(ref .anchorOld, mbX, mbY, forward, rounding, false)
+        .predictFrom(ref .anchorNew, mbX, mbY, backward, rounding, true)
     }
 
     // Fills one macroblock from one anchor, either outright or averaged into what is there.
@@ -861,8 +861,8 @@ impl Decoder
             let target = .current.lumaOrigin() + cast(u64, cast(s64, (cast(s64, by) * cast(s64, .current.strideLuma) + cast(s64, bx))))
             if average
             {
-                compensate(&.blend[0], 8, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
-                blendInto(.current.luma.storage() + target, .current.strideLuma, &.blend[0], 8)
+                compensate(ref .blend[0], 8, anchor.luma.storage(), lumaAt, anchor.strideLuma, bx, by, vectors[block], rounding, anchor.width, anchor.height)
+                blendInto(.current.luma.storage() + target, .current.strideLuma, ref .blend[0], 8)
             }
             else
             {
@@ -880,8 +880,8 @@ impl Decoder
             let into = plane == 0 ? .current.chromaB.storage() : .current.chromaR.storage()
             if average
             {
-                compensate(&.blend[0], 8, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
-                blendInto(into + target, .current.strideChroma, &.blend[0], 8)
+                compensate(ref .blend[0], 8, from, chromaAt, anchor.strideChroma, cx, cy, chroma, rounding, anchor.width / 2, anchor.height / 2)
+                blendInto(into + target, .current.strideChroma, ref .blend[0], 8)
             }
             else
             {
@@ -895,8 +895,8 @@ impl Decoder
     {
         for block in 6_u64
         {
-            let state = &.blocks[mbIndex * 6 + block]
-            state[]     = {}
+            let state = ref .blocks[mbIndex * 6 + block]
+            deref state     = {}
             state.dc    = DefaultNeighbourDc
             state.quant = cast(u8, .quant)
         }
@@ -985,7 +985,7 @@ impl Decoder
             // picture, or in a macroblock that carries no vector, is not.
             if nx == mbX and ny == mbY
             {
-                let state = &.macroblocks[cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)]
+                let state = ref .macroblocks[cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)]
                 candidates[slot] = state.vectors[fourVectors ? which : 0]
                 valid[slot]      = true
                 continue
@@ -1003,7 +1003,7 @@ impl Decoder
                 continue
             }
 
-            let state = &.macroblocks[neighbourIndex]
+            let state = ref .macroblocks[neighbourIndex]
             candidates[slot] = state.vectors[which]
             valid[slot]      = true
         }
@@ -1064,7 +1064,7 @@ impl Decoder
         }
     }
 
-    private mtd copyMacroblock(anchor: const *Frame, mbX, mbY: s32)
+    private mtd copyMacroblock(anchor: *const Frame, mbX, mbY: s32)
     {
         // All three frames use the same strides and padding.
         let x      = cast(u64, mbX)
@@ -1080,13 +1080,13 @@ impl Decoder
         for row in 8_u64
         {
             let at = chromaAt + row * .current.strideChroma
-            cast([*] u64, .current.chromaB.storage() + at)[0] = cast(const [*] u64, anchor.chromaB.storage() + at)[0]
-            cast([*] u64, .current.chromaR.storage() + at)[0] = cast(const [*] u64, anchor.chromaR.storage() + at)[0]
+            cast([*] u64, .current.chromaB.storage() + at)[0] = cast([*] const u64, anchor.chromaB.storage() + at)[0]
+            cast([*] u64, .current.chromaR.storage() + at)[0] = cast([*] const u64, anchor.chromaR.storage() + at)[0]
         }
     }
 
     // Fills one macroblock of the current picture from the reference it points at.
-    mtd predictMacroblock(mbX, mbY: s32, state: const *MacroblockState, rounding: u32)
+    mtd predictMacroblock(mbX, mbY: s32, state: *const MacroblockState, rounding: u32)
     {
         if not .anchors
         {
@@ -1116,15 +1116,15 @@ impl Decoder
     }
 
     // Decodes one block and writes its samples, clause 6.3.7.3.
-    mtd decodeBlock(reader: *BitReader, header: const *PlaneHeader, mbX, mbY: s32, block: u64, intra, acPred, coded: bool) fail
+    mtd decodeBlock(reader: *BitReader, header: *const PlaneHeader, mbX, mbY: s32, block: u64, intra, acPred, coded: bool) fail
     {
         let mbIndex = cast(u64, mbY) * cast(u64, .layer.mbWidth) + cast(u64, mbX)
         let isLuma  = block < 4
-        let state   = &.blocks[mbIndex * 6 + block]
+        let state   = ref .blocks[mbIndex * 6 + block]
         let quant   = cast(u8, .quant)
         if not intra and not coded
         {
-            state[] = BlockState{dc: DefaultNeighbourDc, quant: quant}
+            deref state = BlockState{dc: DefaultNeighbourDc, quant: quant}
             return
         }
 
@@ -1174,8 +1174,8 @@ impl Decoder
             // the plane states, clause 6.3.5.
             if separateDc
             {
-                let tree:  const [..] s16 = isLuma ? DcLumaTree : DcChromaTree
-                let sizes: const [..] u8  = isLuma ? DcLumaSize : DcChromaSize
+                let tree:  [..] const s16 = isLuma ? DcLumaTree : DcChromaTree
+                let sizes: [..] const u8  = isLuma ? DcLumaSize : DcChromaSize
                 let entry = reader.decode(tree)
                 if entry < 0
                 {
@@ -1206,7 +1206,7 @@ impl Decoder
         {
             let level = Math.clamp(dcDelta + divideRound(predictor, cast(s32, scaler)), CoefficientFloor, CoefficientCeil)
             let dc    = level * cast(s32, scaler)
-            state[] = BlockState{dc: dc, quant: quant, intra: true}
+            deref state = BlockState{dc: dc, quant: quant, intra: true}
 
             let coefficient = .layer.quantType ? Math.clamp(dc, CoefficientFloor, CoefficientCeil) : dc
             let samples     = Math.Simd.splat(dcSample(coefficient))
@@ -1224,14 +1224,14 @@ impl Decoder
 
         if coded
         {
-            let scan: const [..] u8 = not intra or not acPred ? ScanZigzag
+            let scan: [..] const u8 = not intra or not acPred ? ScanZigzag
                                       : (fromAbove ? ScanAlternateHorizontal : ScanAlternateVertical)
             let prefixes = coefficientPrefixes(not intra)
             var at       = separateDc ? 1_u64 : 0_u64
             for 64_u32
             {
                 var event: Coefficient
-                if not readCoefficientPrefix(reader, prefixes, &event) and not (try readCoefficient(reader, not intra, &event))
+                if not readCoefficientPrefix(reader, prefixes, ref event) and not (try readCoefficient(reader, not intra, ref event))
                 {
                     fail InvalidFormatError{"MPEG-4 block states an unknown coefficient"}
                 }
@@ -1294,7 +1294,7 @@ impl Decoder
         }
         else
         {
-            state[] = BlockState{dc: DefaultNeighbourDc, quant: quant}
+            deref state = BlockState{dc: DefaultNeighbourDc, quant: quant}
         }
 
         if intra
@@ -1302,11 +1302,11 @@ impl Decoder
             levels[0] *= cast(s32, scaler)
         }
 
-        dequantise(&levels, &.layer, .quant, intra)
+        dequantise(ref levels, ref .layer, .quant, intra)
 
         var samples: [64] s16
-        inverseTransform(&levels, &samples)
-        .writeBlock(mbX, mbY, block, &samples, intra)
+        inverseTransform(ref levels, ref samples)
+        .writeBlock(mbX, mbY, block, ref samples, intra)
     }
 
     #[Swag.Inline]
@@ -1330,13 +1330,13 @@ impl Decoder
     }
 
     // Writes one reconstructed block, either outright or on top of what motion left.
-    mtd writeBlock(mbX, mbY: s32, block: u64, samples: const *[64] s16, intra: bool)
+    mtd writeBlock(mbX, mbY: s32, block: u64, samples: *const ([64] s16), intra: bool)
     {
         let destination = .blockDestination(mbX, mbY, block)
         for row in 8_u64
         {
             let line   = destination.pixels + row * destination.stride
-            var values = Math.Simd.load(&samples[][row * 8])
+            var values = Math.Simd.load(ref (deref samples)[row * 8])
             if not intra
             {
                 let prediction = Math.Simd.widenLow(loadPixels(line))

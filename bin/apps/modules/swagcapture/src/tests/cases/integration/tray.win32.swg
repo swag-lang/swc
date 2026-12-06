@@ -37,7 +37,7 @@ using Core, Gui, Pixel
     let menu        = unwrap contextMenu
     Swag.require(menu.placement == .AtPointer and testPanelOffers(menu, ActionGlobal.ShowHub))
     var escape = KeyEvent{kind: .Pressed, key: .Escape}
-    menu.sendEvent(&escape)
+    menu.sendEvent(ref escape)
     Swag.require(escape.accepted and main.residentPanel == null and surface.hasTrayIcon())
 
     discard Win32.SendMessageW(handle, Win32.WM_USER, 0, iconId | Win32.WM_LBUTTONDBLCLK)
@@ -51,7 +51,7 @@ using Core, Gui, Pixel
     main.sendCommandEvent(ActionGlobal.ShowEditor)
     Swag.require(main.workspace == .Editor and not surface.isHidden and main.residentPanel == null)
     var close = SysCommandEvent{kind: .Close}
-    main.sendEvent(&close)
+    main.sendEvent(ref close)
     Swag.require(close.accepted and not surface.hasTrayIcon())
     let frameLimit = cast(u32, app.timing.frameCount) + 15
     app.maxRunFrame = frameLimit

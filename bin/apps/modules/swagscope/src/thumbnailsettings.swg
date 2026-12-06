@@ -21,7 +21,7 @@ struct ThumbnailSettings
 impl ThumbnailSettings
 {
     func capture(window: *ViewerWindow,
-                 entry: const *ExplorerEntry? = null,
+                 entry: maybe *const ExplorerEntry = null,
                  localArtworkOnly = false,
                  previewEpoch: u64 = 0)->String
     {
@@ -62,7 +62,7 @@ impl ThumbnailSettings
 
         var output:  ConcatBuffer
         var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-        expect encoder.writeAll(&output, settings)
+        expect encoder.writeAll(ref output, settings)
         return output.toString()
     }
 
@@ -74,13 +74,13 @@ impl ThumbnailSettings
         }
 
         var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-        let settings = try decoder.readAll!{ThumbnailSettings}(cast(const [..] u8, bytes))
+        let settings = try decoder.readAll!{ThumbnailSettings}(cast([..] const u8, bytes))
         defer Memory.delete(settings)
-        return settings[]
+        return deref settings
     }
 
     // A file can be replaced after the listing was populated and before its job starts.
-    mtd choiceMatches(file: const *File.FileInfo)->bool
+    mtd choiceMatches(file: *const File.FileInfo)->bool
     {
         return .choiceSize == file.size and
                .choiceCreationStamp == Hash.hash64(file.creationTime) and

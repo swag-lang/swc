@@ -3,7 +3,7 @@
 
 using Swag
 
-func assertStringArray(values: Array!{string}, expected: const [..] string)->bool => Slice.equals(values.toSlice(), expected)
+func assertStringArray(values: Array!{string}, expected: [..] const string)->bool => Slice.equals(values.toSlice(), expected)
 
 #test
 {

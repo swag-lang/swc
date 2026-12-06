@@ -7,12 +7,12 @@
 
 using Core, Core.Errors
 
-func decodeRle8(result: *Image, src, last: const [*] u8, palette: const [*] u8, paletteEntrySize, paletteCount: u32) fail
+func decodeRle8(result: *Image, src, last: [*] const u8, palette: [*] const u8, paletteEntrySize, paletteCount: u32) fail
 {
     try checkBuffer(src, last, 2)
     let commandEnd = last - 1
     let entries    = makePackedPalette(palette, paletteEntrySize, paletteCount)
-    let colors     = cast(const [*] u32, &entries[0])
+    let colors     = cast([*] const u32, ref entries[0])
     let pixels     = result.pixels.storage()
     let height     = result.height
     let stride     = cast(u64, result.rowStride)
@@ -134,12 +134,12 @@ private func fillPalettePair(destination: [*] u8, count: u64, pair: u64)
     }
 }
 
-func decodeRle4(result: *Image, src, last: const [*] u8, palette: const [*] u8, paletteEntrySize, paletteCount: u32) fail
+func decodeRle4(result: *Image, src, last: [*] const u8, palette: [*] const u8, paletteEntrySize, paletteCount: u32) fail
 {
     try checkBuffer(src, last, 2)
     let commandEnd = last - 1
     let entries    = makePackedPalette(palette, paletteEntrySize, paletteCount)
-    let colors     = cast(const [*] u32, &entries[0])
+    let colors     = cast([*] const u32, ref entries[0])
     let pairs      = makePalettePairs(colors)
     let pixels     = result.pixels.storage()
     let height     = result.height
@@ -218,7 +218,7 @@ func decodeRle4(result: *Image, src, last: const [*] u8, palette: const [*] u8, 
             }
 
             let dst = pixels + offset
-            decodePalette4Row(p, dst, pixelCount, colors, cast(const [*] u64, &pairs[0]))
+            decodePalette4Row(p, dst, pixelCount, colors, cast([*] const u64, ref pairs[0]))
 
             p      += byteCount + padding
             offset += runBytes

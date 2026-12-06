@@ -15,7 +15,7 @@ public func answer()->s32 => answerValue
 public func contextValue()->u64 => Swag.getContext().user0
 
 #[Swag.NoInline]
-public func verifyArguments(expected: const [..] string)->bool
+public func verifyArguments(expected: [..] const string)->bool
 {
     let actual = Swag.args()
     if actual.count != expected.count

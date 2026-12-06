@@ -85,7 +85,7 @@ impl Capture
     private func sccId(text: string)->Guid128
     {
         var result: Guid128
-        let valid = Guid128.tryParse(text, &result)
+        let valid = Guid128.tryParse(text, ref result)
         Swag.assert(valid)
         return result
     }
@@ -121,11 +121,11 @@ impl Capture
         return reader.kind() == containerKind()
     }
 
-    private func(T) encodeValue(value: const *T)->Array!{u8} fail
+    private func encodeValue!{T}(value: *const T)->Array!{u8} fail
     {
         var output:  ConcatBuffer
         var encoder: Encoder!{Write.TagBin}
-        try encoder.writeAll(&output, value[])
+        try encoder.writeAll(ref output, deref value)
         output.makeLinear()
 
         var result: #returntype
@@ -184,7 +184,7 @@ impl Capture
     }
 
     // Creates a capture from the metadata the library reads without decoding the image.
-    private func fromLibraryMetadata(metadata: CaptureLibraryMetadata, manifest: const *Scc.Manifest)->*Capture
+    private func fromLibraryMetadata(metadata: CaptureLibraryMetadata, manifest: *const Scc.Manifest)->*Capture
     {
         with let result = Memory.new!{Capture}()
         {
@@ -314,8 +314,8 @@ impl Capture
             model.linkedUpToDate = true
         }
 
-        var profileBytes = try encodeValue(&metadata)
-        var modelBytes   = try encodeValue(&model)
+        var profileBytes = try encodeValue(ref metadata)
+        var modelBytes   = try encodeValue(ref model)
 
         let job = Memory.new!{CaptureSaveJob}()
         job.file                    = target.count == 0 ? .file : String.from(target)
@@ -394,8 +394,8 @@ impl Capture
             return false
         }
 
-        return storedChunkIs(&reader, .savedBackChunk, backgroundRole()) and
-               storedChunkIs(&reader, .savedOrigChunk, originalRole())
+        return storedChunkIs(ref reader, .savedBackChunk, backgroundRole()) and
+               storedChunkIs(ref reader, .savedOrigChunk, originalRole())
     }
 
     // Whether a null `id` is absent, or the chunk `id` exists with `role`.
@@ -421,7 +421,7 @@ impl Capture
     {
         var writer: Scc.Writer
         writer.initialize(containerKind())
-        writer.manifest()[] = #move job.manifest
+        deref writer.manifest() = #move job.manifest
 
         let typeTagBin     = tagBinType()
         let typePng        = pngType()
@@ -457,13 +457,13 @@ impl Capture
         {
             if job.backImg.isValid()
             {
-                var bytes = try encodeValue(&job.backImg)
+                var bytes = try encodeValue(ref job.backImg)
                 variants.add(try writer.addChunk(bytes.toSlice(), {id: job.backChunk, typeId: typeTagBin, roleId: roleBackground, codecId: codecDeflate, flags: .Required}))
             }
 
             if job.backOrig.isValid()
             {
-                var bytes = try encodeValue(&job.backOrig)
+                var bytes = try encodeValue(ref job.backOrig)
                 variants.add(try writer.addChunk(bytes.toSlice(), {id: job.origChunk, typeId: typeTagBin, roleId: roleOriginal, codecId: codecDeflate}))
             }
         }
@@ -489,7 +489,7 @@ impl Capture
     // preview images. The model chunk is rewritten so older readers see the same values as the
     // manifest; every other stored chunk keeps its exact bytes and identifier.
     // `unlink` removes the link to an external image.
-    func updateFileMetadata(file: String, title: string? = null, tags: const *Array!{String}? = null, favorite: const *bool? = null, rating: const *u8? = null, unlink = false) fail
+    func updateFileMetadata(file: String, title: maybe string = null, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null, unlink = false) fail
     {
         if title == null and not tags and not favorite and not rating and not unlink
         {
@@ -541,7 +541,7 @@ impl Capture
         try writeScc(snapshot)
     }
 
-    private func rewriteFileMetadata(source: String, target: String, title: string?, tags: const *Array!{String}?, favorite: const *bool?, rating: const *u8?, duplicate: bool, unlink: bool) fail
+    private func rewriteFileMetadata(source: String, target: String, title: maybe string, tags: maybe *const Array!{String}, favorite: maybe *const bool, rating: maybe *const u8, duplicate: bool, unlink: bool) fail
     {
         var reader: Scc.Reader
         try reader.initialize(source)
@@ -578,17 +578,17 @@ impl Capture
 
         if tags
         {
-            model.tags = tags[]
+            model.tags = deref tags
         }
 
         if favorite
         {
-            model.favorite = favorite[]
+            model.favorite = deref favorite
         }
 
         if rating
         {
-            model.rating = rating[]
+            model.rating = deref rating
         }
 
         if unlink
@@ -609,11 +609,11 @@ impl Capture
             writer.setIdentity(reader.id(), reader.generation() + 1)
         }
 
-        writer.manifest()[] = reader.manifest()[]
+        deref writer.manifest() = deref reader.manifest()
         writer.manifest().modifiedAt = Time.DateTime.now()
         if duplicate
         {
-            for &entry in writer.manifest().entries
+            for ref entry in writer.manifest().entries
             {
                 entry.name = Path.fileName(target) orelse ""
             }
@@ -626,10 +626,10 @@ impl Capture
 
         if tags
         {
-            writer.manifest().tags = tags[]
-            for &entry in writer.manifest().entries where entry.primaryChunk == modelInfo.id
+            writer.manifest().tags = deref tags
+            for ref entry in writer.manifest().entries where entry.primaryChunk == modelInfo.id
             {
-                entry.tags = tags[]
+                entry.tags = deref tags
             }
         }
 
@@ -645,12 +645,12 @@ impl Capture
 
             if favorite
             {
-                metadata.favorite = favorite[]
+                metadata.favorite = deref favorite
             }
 
             if rating
             {
-                metadata.rating = rating[]
+                metadata.rating = deref rating
             }
 
             if unlink
@@ -697,20 +697,20 @@ impl Capture
             var decoder: Decoder!{Read.TagBin}
             let image = try decoder.readAll!{Image}(bytes.toSlice())
             defer Memory.delete(image)
-            issues[] += decoder.serializer.diag.lostCount()
-            return #move image[]
+            deref issues += decoder.serializer.diag.lostCount()
+            return #move deref image
         }
 
         let background = reader.findRole(backgroundRole())
         if background
         {
-            .backImg = try readImage(reader, background.id, &.loadIssues)
+            .backImg = try readImage(reader, background.id, ref .loadIssues)
         }
 
         let original = reader.findRole(originalRole())
         if original
         {
-            .backImgOriginal = try readImage(reader, original.id, &.loadIssues)
+            .backImgOriginal = try readImage(reader, original.id, ref .loadIssues)
         }
 
         // Pixels read without loss are those of the file, so a save that comes before any
@@ -755,7 +755,7 @@ impl Capture
             let metadata = try decoder.readAll!{CaptureLibraryMetadata}(reader.manifest().profileData.toSlice())
             defer Memory.delete(metadata)
             metadata.sanitize()
-            capture = fromLibraryMetadata(metadata[], reader.manifest())
+            capture = fromLibraryMetadata(deref metadata, reader.manifest())
         }
         else
         {
@@ -780,7 +780,7 @@ impl Capture
 
         if not preview
         {
-            try capture.readBackgrounds(&reader)
+            try capture.readBackgrounds(ref reader)
         }
 
         let previewInfo = reader.findRole(previewRole())

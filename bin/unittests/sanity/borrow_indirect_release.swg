@@ -7,7 +7,7 @@ struct IndirectReleaseRecord
 
 struct IndirectReleaseSlot
 {
-    record: *IndirectReleaseRecord?
+    record: maybe *IndirectReleaseRecord
 }
 
 struct IndirectReleaseContext
@@ -22,13 +22,13 @@ func indirectReleaseRecord(record: *IndirectReleaseRecord)
     var request: Swag.AllocatorRequest
     request.address = record
     request.size    = #sizeof(IndirectReleaseRecord)
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
 }
 
 #[Swag.NoInline, Swag.Sanity(.Lifecycle, true)]
 func indirectReleaseClear(context: *IndirectReleaseContext)
 {
-    for &slot in context.slots
+    for ref slot in context.slots
     {
         let record = slot.record
         slot.record = null
@@ -53,17 +53,17 @@ func indirectReleaseClearAndRead(context: *IndirectReleaseContext)->s32
 {
     var request: Swag.AllocatorRequest
     request.size = #sizeof(IndirectReleaseRecord)
-    Swag.getContext().allocator!.alloc(&request)
+    Swag.getContext().allocator!.alloc(ref request)
 
     var context: IndirectReleaseContext
     context.slots[0].record = cast(*IndirectReleaseRecord, unwrap request.address)
-    let marker = indirectReleaseClearAndRead(&context)
+    let marker = indirectReleaseClearAndRead(ref context)
     Swag.require(marker == 37)
     Swag.require(context.slots[0].record == null)
 }
 
 var indirectReleaseSavedLocation: Swag.SourceCodeLocation
-var indirectReleaseSavedRequest:  *Swag.AllocatorRequest?
+var indirectReleaseSavedRequest:  maybe *Swag.AllocatorRequest
 
 #[Swag.NoInline]
 func indirectReleaseKeepLocation(location: Swag.SourceCodeLocation)
@@ -80,8 +80,8 @@ func indirectReleaseReadLocation(request: *Swag.AllocatorRequest)
 #[Swag.NoInline]
 func indirectReleaseCopyRequest(request: *Swag.AllocatorRequest)
 {
-    var copy = request[]
-    indirectReleaseReadLocation(&copy)
+    var copy = deref request
+    indirectReleaseReadLocation(ref copy)
 }
 
 // The copied location contains static strings; the intermediate request slot dies.
@@ -89,7 +89,7 @@ func indirectReleaseCopyRequest(request: *Swag.AllocatorRequest)
 {
     var request: Swag.AllocatorRequest
     request.callerLoc = #curlocation
-    indirectReleaseCopyRequest(&request)
+    indirectReleaseCopyRequest(ref request)
     Swag.require(indirectReleaseSavedLocation.fileName == request.callerLoc.fileName)
     Swag.require(indirectReleaseSavedLocation.lineStart == request.callerLoc.lineStart)
 }
@@ -103,13 +103,13 @@ func indirectReleaseKeepRequest(request: *Swag.AllocatorRequest)
 // The address of the copied request is still frame storage, unlike its contents.
 func indirectReleaseRejectCopiedSlot(request: *Swag.AllocatorRequest)
 {
-    var copy = request[]
-    indirectReleaseKeepRequest(&copy)     // swc-expected-error {{sanity_err_borrow_escape}}
+    var copy = deref request
+    indirectReleaseKeepRequest(ref copy)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 struct IndirectReleaseDetails
 {
-    pointer: *s32?
+    pointer: maybe *s32
 }
 
 struct IndirectReleaseParent
@@ -136,8 +136,8 @@ func indirectReleaseRejectDetails()
 {
     var local = 7
     var parent: IndirectReleaseParent
-    parent.details.pointer = &local
-    indirectReleaseReadDetails(&parent)     // swc-expected-error {{sanity_err_borrow_escape}}
+    parent.details.pointer = ref local
+    indirectReleaseReadDetails(ref parent)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // Exact field provenance still identifies a forbidden release after a value copy.
@@ -146,8 +146,8 @@ func indirectReleaseRejectCopiedAddress()
 {
     var local:   s32
     var request: Swag.AllocatorRequest
-    request.address = &local
+    request.address = ref local
     request.size    = #sizeof(s32)
     var copy = request
-    Swag.getContext().allocator!.free(&copy)     // swc-expected-error {{sanity_err_free_borrowed}}
+    Swag.getContext().allocator!.free(ref copy)     // swc-expected-error {{sanity_err_free_borrowed}}
 }

@@ -18,7 +18,7 @@ struct TileCursor
 impl TileCursor
 {
     // Non-final tiles carry a four-byte big-endian size. The last consumes the remaining packet.
-    mtd next(packet: const [..] u8)->TileSpan fail
+    mtd next(packet: [..] const u8)->TileSpan fail
     {
         if not .remaining or .offset >= packet.count
         {

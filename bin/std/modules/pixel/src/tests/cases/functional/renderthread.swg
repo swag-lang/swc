@@ -10,13 +10,13 @@ using Core, Core.Math
     backend.allow.init()
     var worker: RenderThread
     Swag.require(worker.isReady())
-    worker.start(&backend)
+    worker.start(ref backend)
     defer worker.close()
-    let renderer: IRenderer = &worker
+    let renderer: IRenderer = ref worker
     scope
     {
         var context = expect renderer.createContext(null, 64, 64)
-        defer renderer.deleteContext(&context)
+        defer renderer.deleteContext(ref context)
         Swag.require(backend.workerId != Env.Process.currentThreadId())
         renderer.init()
         for iteration in 2
@@ -42,13 +42,13 @@ using Core, Core.Math
 {
     var backend: RenderCpu
     var worker:  RenderThread
-    worker.start(&backend)
+    worker.start(ref backend)
     defer worker.close()
-    let renderer: IRenderer = &worker
+    let renderer: IRenderer = ref worker
     for 3
     {
         var errorOutcome: Swag.Error
-        discard catch renderer.addImage("render-thread-missing-image.png") as errorOutcome
+        discard catch renderer.addImage("render-thread-missing-image.png") into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error is RenderThreadError)
         let message = String.from(Errors.message(error))

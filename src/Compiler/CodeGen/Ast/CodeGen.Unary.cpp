@@ -266,9 +266,9 @@ Result AstUnaryExpr::codeGenPostNode(CodeGen& codeGen) const
             return codeGenUnaryNot(codeGen, nodeExprRef);
         case TokenId::SymTilde:
             return codeGenUnaryBitwiseNot(codeGen, nodeExprRef);
-        case TokenId::SymLeftBracket:
+        case TokenId::KwdDeref:
             return codeGenUnaryDeref(codeGen, nodeExprRef);
-        case TokenId::SymAmpersand:
+        case TokenId::KwdRef:
             return codeGenUnaryTakeAddress(codeGen, nodeExprRef);
         case TokenId::ModifierMove:
         case TokenId::ModifierFwd:

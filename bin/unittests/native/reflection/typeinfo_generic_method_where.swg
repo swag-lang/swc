@@ -8,7 +8,7 @@ func typeCanCompare(type: typeinfo)->bool
 }
 
 #[Swag.ExportType(.Methods)]
-struct(T) GenericLazyMethodBox
+struct GenericLazyMethodBox!{T}
 {
     value: s32
 }
@@ -34,7 +34,7 @@ func genericLazyMethodReflectionSkipsFailedWhere()->bool
         return false
     }
 
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(GenericLazyMethodBox!{func||()->s32}))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(GenericLazyMethodBox!{func||()->s32}))
     if info.methods.count < 1
     {
         return false
@@ -42,7 +42,7 @@ func genericLazyMethodReflectionSkipsFailedWhere()->bool
 
     var hasCount = false
     var defaultCompareCallable = false
-    for &methodInfo in info.methods
+    for ref methodInfo in info.methods
     {
         if methodInfo.name == "defaultCompare"
         {
@@ -55,7 +55,7 @@ func genericLazyMethodReflectionSkipsFailedWhere()->bool
             continue
         }
 
-        let methodType = assume cast(const *Swag.TypeInfoFunc?, methodInfo.pointedType)
+        let methodType = assume cast(maybe *const Swag.TypeInfoFunc, methodInfo.pointedType)
         if methodType == null
         {
             return false

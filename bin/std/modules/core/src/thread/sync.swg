@@ -2,7 +2,7 @@
 
 // Locks `syncObj` exclusively until the end of the calling scope.
 #[Swag.Mixin]
-public func(T) scopedLock(syncObj: *T)
+public func scopedLock!{T}(syncObj: *T)
 {
     syncObj.lock()
     defer syncObj.unlock()
@@ -10,7 +10,7 @@ public func(T) scopedLock(syncObj: *T)
 
 // Locks `syncObj` for shared access until the end of the calling scope.
 #[Swag.Mixin]
-public func(T) sharedLock(syncObj: *T)
+public func sharedLock!{T}(syncObj: *T)
 {
     syncObj.lockShared()
     defer syncObj.unlockShared()

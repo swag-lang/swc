@@ -34,7 +34,7 @@ impl Pool
 
 struct Leaf
 {
-    owner: *Holder?
+    owner: maybe *Holder
     value: s32
 }
 
@@ -44,7 +44,7 @@ struct Holder
 }
 
 // The same ring through a generic instance, which is the shape the standard containers use.
-struct(T) GenericPool
+struct GenericPool!{T}
 {
     count: s32
 }
@@ -59,7 +59,7 @@ impl GenericPool
 
 struct GenericLeaf
 {
-    owner: *GenericHolder?
+    owner: maybe *GenericHolder
     value: s32
 }
 

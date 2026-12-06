@@ -135,7 +135,7 @@ private func ed25519CompleteAddition(a, b, c2, d: X25519Field)->Ed25519Point
     return result
 }
 
-private func(UpdateT: bool) ed25519Double(point: Ed25519Point)->Ed25519Point
+private func ed25519Double!{UpdateT: bool}(point: Ed25519Point)->Ed25519Point
 {
     let a  = x25519Square(point.x)
     let b  = x25519Square(point.y)
@@ -186,7 +186,7 @@ private func ed25519BuildMultiples(point: Ed25519Point)->[16] Ed25519Cached
     return result
 }
 
-private func ed25519SelectMultiple(multiples: const [..] Ed25519Cached, digit: u8)->Ed25519Cached
+private func ed25519SelectMultiple(multiples: [..] const Ed25519Cached, digit: u8)->Ed25519Cached
 {
     var result: #returntype
     for index in 16
@@ -204,11 +204,11 @@ private func ed25519SelectMultiple(multiples: const [..] Ed25519Cached, digit: u
     return result
 }
 
-private func ed25519ScalarMultiply(multiples: const [..] Ed25519Cached, scalar: const [..] u8)->Ed25519Point
+private func ed25519ScalarMultiply(multiples: [..] const Ed25519Cached, scalar: [..] const u8)->Ed25519Point
 {
     var result = ed25519Identity()
     var selected: Ed25519Cached
-    defer Crypto.secureClear(Swag.makeSlice(&selected, 1))
+    defer Crypto.secureClear(Swag.makeSlice(ref selected, 1))
     for window in 2 * Ed25519KeySize
     {
         result = ed25519DoubleRepeated(result, 4)
@@ -277,7 +277,7 @@ private func ed25519BuildGeneratorRadix16()->[32] Ed25519AffineTable
         let y     = x25519Multiply(points[index].y, inverseZ)
         let point = Ed25519Affine{yMinusX: x25519Subtract(y, x), yPlusX: x25519Add(y, x),
                                   twiceDT: x25519Multiply(twiceD, x25519Multiply(x, y))}
-        let words = cast(const [*] u64, &point)
+        let words = cast([*] const u64, ref point)
         for limb in Ed25519AffineWordCount
         {
             result[index / 8].words[limb][index & 7] = words[limb]
@@ -287,7 +287,7 @@ private func ed25519BuildGeneratorRadix16()->[32] Ed25519AffineTable
     return result
 }
 
-private func ed25519SelectAffine(table: const [..] [8] u64, digit: s8)->Ed25519Affine
+private func ed25519SelectAffine(table: [..] const ([8] u64), digit: s8)->Ed25519Affine
 {
     let sign      = digit >> 7
     let magnitude = cast(u8, ((digit ^ sign) - sign))
@@ -298,10 +298,10 @@ private func ed25519SelectAffine(table: const [..] [8] u64, digit: s8)->Ed25519A
     let fourth    = desired == cast(Math.Simd.U64x2, [7_u64, 8])
 
     var result: #returntype
-    let words = cast([*] u64, &result)
+    let words = cast([*] u64, ref result)
     for index in Ed25519AffineWordCount
     {
-        let pairs = cast(const [*] Math.Simd.U64x2, table[index].buffer)
+        let pairs = cast([*] const Math.Simd.U64x2, table[index].buffer)
         words[index] = Math.Simd.sum((pairs[0] & first) | (pairs[1] & second) |
                                      (pairs[2] & third) | (pairs[3] & fourth))
     }
@@ -327,7 +327,7 @@ private func ed25519SelectAffine(table: const [..] [8] u64, digit: s8)->Ed25519A
     return result
 }
 
-private func ed25519MultiplyGenerator(scalar: const [..] u8)->Ed25519Point
+private func ed25519MultiplyGenerator(scalar: [..] const u8)->Ed25519Point
 {
     // The caller supplies a clamped or reduced scalar below 2^255. Carrying
     // across its radix-16 digits gives signed digits in [-8, 8].
@@ -352,12 +352,12 @@ private func ed25519MultiplyGenerator(scalar: const [..] u8)->Ed25519Point
     // Odd-position digits share the same rows as even digits after four doublings.
     var result = ed25519Identity()
     var selected: Ed25519Affine
-    defer Crypto.secureClear(Swag.makeSlice(&selected, 1))
+    defer Crypto.secureClear(Swag.makeSlice(ref selected, 1))
     for pass in 2
     {
         for row in 32
         {
-            const tables: const [..] Ed25519AffineTable = Ed25519GeneratorRadix16
+            const tables: [..] const Ed25519AffineTable = Ed25519GeneratorRadix16
             selected = ed25519SelectAffine(tables[row].words, digits[row * 2 + 1 - pass])
             result   = ed25519AddAffine(result, selected)
         }
@@ -373,10 +373,10 @@ private func ed25519MultiplyGenerator(scalar: const [..] u8)->Ed25519Point
 
 // Edwards y = 4/5 maps to the X25519 generator u = 9. In projective
 // coordinates the Montgomery map is u = (Z + Y) / (Z - Y).
-internal func x25519MultiplyGenerator(scalar: const [..] u8, destination: [..] u8)
+internal func x25519MultiplyGenerator(scalar: [..] const u8, destination: [..] u8)
 {
     var point = ed25519MultiplyGenerator(scalar)
-    defer Crypto.secureClear(Swag.makeSlice(&point, 1))
+    defer Crypto.secureClear(Swag.makeSlice(ref point, 1))
     var numerator = x25519Add(point.z, point.y)
     defer Crypto.secureClear(numerator.limbs)
     var denominator = x25519Subtract(point.z, point.y)
@@ -386,18 +386,18 @@ internal func x25519MultiplyGenerator(scalar: const [..] u8, destination: [..] u
     x25519Encode(coordinate, destination)
 }
 
-private func ed25519HashSeed(seed: const [..] u8)->[64] u8
+private func ed25519HashSeed(seed: [..] const u8)->[64] u8
 {
     var hash: Hash.Sha512
     hash.reset()
     hash.update(seed)
-    return ed25519HashFinalize(&hash)
+    return ed25519HashFinalize(ref hash)
 }
 
-private func ed25519DecodePoint(encoded: const [..] u8)->(Ed25519Point, bool)
+private func ed25519DecodePoint(encoded: [..] const u8)->(Ed25519Point, bool)
 {
     var yBytes: [32] u8
-    Swag.memcpy(&yBytes[0], encoded.buffer, 32)
+    Swag.memcpy(ref yBytes[0], encoded.buffer, 32)
     let sign = yBytes[31] >> 7
     yBytes[31] &= 0x7F
     let y = x25519Decode(yBytes)
@@ -481,7 +481,7 @@ private func ed25519EncodePoint(point: Ed25519Point)->[32] u8
 
 private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
 {
-    let words = hash[].finalize()
+    let words = (deref hash).finalize()
     var result: #returntype
     for word in 8
     {
@@ -492,12 +492,12 @@ private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
         }
     }
 
-    hash[].clear()
+    (deref hash).clear()
     return result
 }
 
 // Multiplies little-endian words into a zeroed result of the requested width.
-private func ed25519MultiplyWords(left, right: const [..] u64, result: [..] u64)
+private func ed25519MultiplyWords(left, right: [..] const u64, result: [..] u64)
 {
     for row in Math.min(left.count, result.count)
     {
@@ -526,14 +526,14 @@ private func ed25519SubtractWords(left, right: [5] u64, result: *[5] u64)->u64
     for index in 5
     {
         let difference = left[index] - right[index]
-        result[][index] = difference - borrow
+        (deref result)[index] = difference - borrow
         borrow = cast(u64, left[index] < right[index]) | cast(u64, difference < borrow)
     }
 
     return borrow
 }
 
-private func ed25519Reduce(digest: const [..] u8)->[32] u8
+private func ed25519Reduce(digest: [..] const u8)->[32] u8
 {
     var scratch: struct
     {
@@ -541,9 +541,9 @@ private func ed25519Reduce(digest: const [..] u8)->[32] u8
         reciprocalProduct: [10] u64
         product, remainder, difference: [5] u64
     }
-    defer Crypto.secureClear(Swag.makeSlice(&scratch, 1))
+    defer Crypto.secureClear(Swag.makeSlice(ref scratch, 1))
 
-    let words = cast(const [*] u64, digest.buffer)
+    let words = cast([*] const u64, digest.buffer)
     for index in 8
     {
         scratch.input[index] = Math.littleEndianToNative(words[index])
@@ -554,11 +554,11 @@ private func ed25519Reduce(digest: const [..] u8)->[32] u8
 
     ed25519MultiplyWords(scratch.input[3 until 8], Ed25519Reciprocal, scratch.reciprocalProduct)
     ed25519MultiplyWords(scratch.reciprocalProduct[5 until 10], Ed25519Order[until 4], scratch.product)
-    discard ed25519SubtractWords(cast(*[5] u64, scratch.input.buffer)[], scratch.product, &scratch.remainder)
+    discard ed25519SubtractWords(deref cast(*[5] u64, scratch.input.buffer), scratch.product, ref scratch.remainder)
 
     for 2
     {
-        let borrow = ed25519SubtractWords(scratch.remainder, Ed25519Order, &scratch.difference)
+        let borrow = ed25519SubtractWords(scratch.remainder, Ed25519Order, ref scratch.difference)
         let keep   = 0_u64 - borrow
         for index in 5
         {
@@ -576,7 +576,7 @@ private func ed25519Reduce(digest: const [..] u8)->[32] u8
     return result
 }
 
-private func ed25519ScalarMultiplyAdd(left, right, addend: const [..] u8)->[32] u8
+private func ed25519ScalarMultiplyAdd(left, right, addend: [..] const u8)->[32] u8
 {
     var leftDigits:   [16] u64
     var rightDigits:  [16] u64
@@ -626,16 +626,16 @@ private func ed25519ScalarMultiplyAdd(left, right, addend: const [..] u8)->[32] 
     return result
 }
 
-private func ed25519IsCanonicalScalar(value: const [..] u8)->bool
+private func ed25519IsCanonicalScalar(value: [..] const u8)->bool
 {
     var words, difference: [5] u64
-    let source = cast(const [*] u64, value.buffer)
+    let source = cast([*] const u64, value.buffer)
     for index in 4
     {
         words[index] = Math.littleEndianToNative(source[index])
     }
 
-    return ed25519SubtractWords(words, Ed25519Order, &difference) != 0
+    return ed25519SubtractWords(words, Ed25519Order, ref difference) != 0
 }
 
 private func ed25519IsIdentity(point: Ed25519Point)->bool
@@ -646,7 +646,7 @@ private func ed25519IsIdentity(point: Ed25519Point)->bool
            ed25519FieldEqual(point.y, point.z)
 }
 
-private func ed25519IsPrimeSubgroup(point: Ed25519Point, multiples: const [..] Ed25519Cached)->bool
+private func ed25519IsPrimeSubgroup(point: Ed25519Point, multiples: [..] const Ed25519Cached)->bool
 {
     // The public group order starts with digit one. Its remaining digits can
     // index the table directly, with only doublings for a zero digit.
@@ -676,7 +676,7 @@ private func ed25519IsPrimeSubgroup(point: Ed25519Point, multiples: const [..] E
 private func ed25519PublicKeyFromExpanded(expanded: [64] u8)->[32] u8
 {
     var scalar: [32] u8
-    Swag.memcpy(&scalar[0], &expanded[0], 32)
+    Swag.memcpy(ref scalar[0], ref expanded[0], 32)
 
     scalar[0]  &= 248
     scalar[31] &= 63
@@ -694,7 +694,7 @@ private func ed25519PublicKeyFromExpanded(expanded: [64] u8)->[32] u8
 // Derives the Ed25519 public key corresponding to a 32-byte private seed.
 //
 // Fails with [[Core.Errors.BadParameterError]] unless the seed and destination are exactly 32 bytes.
-func ed25519PublicKey(privateSeed: const [..] u8, destination: [..] u8) fail
+func ed25519PublicKey(privateSeed: [..] const u8, destination: [..] u8) fail
 {
     if privateSeed.count != Ed25519KeySize or destination.count != Ed25519KeySize
     {
@@ -703,14 +703,14 @@ func ed25519PublicKey(privateSeed: const [..] u8, destination: [..] u8) fail
 
     var expanded = ed25519HashSeed(privateSeed)
     let encoded  = ed25519PublicKeyFromExpanded(expanded)
-    Swag.memcpy(destination.buffer, &encoded[0], Ed25519KeySize)
+    Swag.memcpy(destination.buffer, ref encoded[0], Ed25519KeySize)
     Crypto.secureClear(expanded)
 }
 
 // Signs `message` with a 32-byte Ed25519 seed and writes the 64-byte RFC 8032 signature.
 //
 // Fails with [[Core.Errors.BadParameterError]] unless the seed is 32 bytes and the output is 64 bytes.
-func ed25519Sign(privateSeed, message: const [..] u8, signature: [..] u8) fail
+func ed25519Sign(privateSeed, message: [..] const u8, signature: [..] u8) fail
 {
     if privateSeed.count != Ed25519KeySize or signature.count != Ed25519SignatureSize
     {
@@ -734,7 +734,7 @@ func ed25519Sign(privateSeed, message: const [..] u8, signature: [..] u8) fail
     nonceHash.reset()
     nonceHash.update(prefix)
     nonceHash.update(message)
-    let nonceDigest = ed25519HashFinalize(&nonceHash)
+    let nonceDigest = ed25519HashFinalize(ref nonceHash)
     let nonce       = ed25519Reduce(nonceDigest)
     var noncePoint  = ed25519MultiplyGenerator(nonce)
     let encodedR    = ed25519EncodePoint(noncePoint)
@@ -749,11 +749,11 @@ func ed25519Sign(privateSeed, message: const [..] u8, signature: [..] u8) fail
     challengeHash.update(encodedR)
     challengeHash.update(publicKey)
     challengeHash.update(message)
-    let challengeDigest = ed25519HashFinalize(&challengeHash)
+    let challengeDigest = ed25519HashFinalize(ref challengeHash)
     let challenge       = ed25519Reduce(challengeDigest)
     let response        = ed25519ScalarMultiplyAdd(challenge, scalar, nonce)
-    Swag.memcpy(signature.buffer, &encodedR[0], 32)
-    Swag.memcpy(signature.buffer + 32, &response[0], 32)
+    Swag.memcpy(signature.buffer, ref encodedR[0], 32)
+    Swag.memcpy(signature.buffer + 32, ref response[0], 32)
     Crypto.secureClear(scalar)
     Crypto.secureClear(prefix)
     Crypto.secureClear(nonceDigest)
@@ -768,7 +768,7 @@ func ed25519Sign(privateSeed, message: const [..] u8, signature: [..] u8) fail
 //
 // Requires a 32-byte public key and 64-byte signature. Invalid lengths fail with
 // [[Core.Errors.BadParameterError]]; invalid signatures return `false`.
-func ed25519Verify(publicKey, message, signature: const [..] u8)->bool fail
+func ed25519Verify(publicKey, message, signature: [..] const u8)->bool fail
 {
     if publicKey.count != Ed25519KeySize or signature.count != Ed25519SignatureSize
     {
@@ -803,7 +803,7 @@ func ed25519Verify(publicKey, message, signature: const [..] u8)->bool fail
     challengeHash.update(encodedR)
     challengeHash.update(publicKey)
     challengeHash.update(message)
-    let challengeDigest = ed25519HashFinalize(&challengeHash)
+    let challengeDigest = ed25519HashFinalize(ref challengeHash)
     let challenge       = ed25519Reduce(challengeDigest)
     let left            = ed25519MultiplyGenerator(encodedS)
     let right           = ed25519Add(rPoint, ed25519ScalarMultiply(multiples, challenge))

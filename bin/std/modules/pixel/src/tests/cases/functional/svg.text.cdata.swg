@@ -30,7 +30,7 @@ using Swag, Core
         source += span
         source += Truncated
         var error: Swag.Error
-        discard catch Svg.Drawing.parse(source, options) as error
+        discard catch Svg.Drawing.parse(source, options) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }

@@ -18,9 +18,9 @@ public impl Image
             var target = PixelValue{cast(f32, color.r) / 255.0, cast(f32, color.g) / 255.0,
                                     cast(f32, color.b) / 255.0, cast(f32, color.a) / 255.0}
             var context = {target: target, factor: factor}
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let params = cast(const *#decltype(context), unwrap userData)[]
+                let params = deref cast(*const #decltype(context), unwrap userData)
                 value.r = Math.lerp(value.r, params.target.r, params.factor)
                 value.g = Math.lerp(value.g, params.target.g, params.factor)
                 value.b = Math.lerp(value.b, params.target.b, params.factor)
@@ -53,6 +53,6 @@ public impl Image
             }
         }
 
-        .applyColorLuts(&channel0Lut[0], &channel1Lut[0], &channel2Lut[0])
+        .applyColorLuts(ref channel0Lut[0], ref channel1Lut[0], ref channel2Lut[0])
     }
 }

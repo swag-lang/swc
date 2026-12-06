@@ -223,7 +223,7 @@ private const FrenchMediaStrings     = #include("../datas/lang/fr/scope.media.tw
 
 private var g_MediaInfoStrings: MediaInfoStrings
 
-func mediaInfoStrings()->*MediaInfoStrings => &g_MediaInfoStrings
+func mediaInfoStrings()->*MediaInfoStrings => ref g_MediaInfoStrings
 
 const VideoInfoFormatTag      = "ScopeVideoFormat"
 const VideoInfoCodecTag       = "ScopeVideoCodec"
@@ -242,7 +242,7 @@ const VideoInfoBitrateTag     = "ScopeVideoBitrate"
 func registerMediaInfoStrings(bundle: *Core.Resources.Bundle)
 {
     bundle.addEmbedded(FrenchMediaStringsName, FrenchMediaStrings)
-    Gui.registerStrings!{MediaInfoStrings}(&g_MediaInfoStrings, "scope.media")
+    Gui.registerStrings!{MediaInfoStrings}(ref g_MediaInfoStrings, "scope.media")
 }
 
 #run
@@ -266,7 +266,7 @@ impl MediaInfoRow
     // Returns the name of the row in the active language, or its own name for a format-owned tag.
     mtd const label()->string
     {
-        let s = &g_MediaInfoStrings
+        let s = ref g_MediaInfoStrings
         switch #complete .field
         {
         case .Custom:            return .name.toString()
@@ -387,7 +387,7 @@ func sampleCountText(count: u64)->String => count == 1 ? String.from(g_MediaInfo
 // Names a channel layout as a reader says it: mono, stereo, or a count.
 func channelsText(channels: u32)->String
 {
-    let s = &g_MediaInfoStrings
+    let s = ref g_MediaInfoStrings
     switch channels
     {
     case 1: return String.from(s.mono)
@@ -409,7 +409,7 @@ func knownLanguage(language: string)->String
 }
 
 // Joins the measures of a track with the middle dot of the sheet's mono lines.
-func joinMeasures(measures: const [..] String)->String
+func joinMeasures(measures: [..] const String)->String
 {
     var result: #returntype
     for index in measures.count where not measures[index].isEmpty()
@@ -459,12 +459,12 @@ private func xmpQNameParts(name: string, prefix: *String, local: *String)->bool
         return false
     }
 
-    prefix[] = String.from(name[until separator])
-    local[]  = String.from(name[separator + 1 to])
+    deref prefix = String.from(name[until separator])
+    deref local  = String.from(name[separator + 1 to])
     return true
 }
 
-private func xmpNamespace(bindings: const [..] XmpBinding, prefix: string)->string?
+private func xmpNamespace(bindings: [..] const XmpBinding, prefix: string)->maybe string
 {
     var index = bindings.count
     while index
@@ -484,11 +484,11 @@ private func xmpNamespace(bindings: const [..] XmpBinding, prefix: string)->stri
     return null
 }
 
-private func xmpProperty(name: string, bindings: const [..] XmpBinding, attribute: bool)->String
+private func xmpProperty(name: string, bindings: [..] const XmpBinding, attribute: bool)->String
 {
     var prefix: String
     var local:  String
-    if not xmpQNameParts(name, &prefix, &local)
+    if not xmpQNameParts(name, ref prefix, ref local)
     {
         // XML's default namespace applies to element names, but never to attributes.
         if attribute or not name.count
@@ -522,17 +522,17 @@ private func xmpProperty(name: string, bindings: const [..] XmpBinding, attribut
 
 // Parses a small descriptive XMP subset by namespace URI. The XML scanner disables DTDs and
 // external entities; size and depth are bounded before any value is surfaced.
-private func readXmp(bytes: const [..] u8, fields: *Array!{XmpField}, problem: *String)->bool
+private func readXmp(bytes: [..] const u8, fields: *Array!{XmpField}, problem: *String)->bool
 {
     if bytes.count > XmpPacketLimit
     {
-        problem[] = "XMP packet exceeds the 1 MiB inspection limit"
+        deref problem = "XMP packet exceeds the 1 MiB inspection limit"
         return false
     }
 
     if not bytes.count or not Utf8.isValid(bytes)
     {
-        problem[] = "XMP packet is empty or is not valid UTF-8"
+        deref problem = "XMP packet is empty or is not valid UTF-8"
         return false
     }
 
@@ -548,14 +548,14 @@ private func readXmp(bytes: const [..] u8, fields: *Array!{XmpField}, problem: *
     var rootSeen    = false
     var rootClosed  = false
 
-    while scanner.next(&token)
+    while scanner.next(ref token)
     {
         switch token.kind
         {
         case .Start:
             if depth >= 64
             {
-                problem[] = "XMP XML nesting exceeds the 64-element limit"
+                deref problem = "XMP XML nesting exceeds the 64-element limit"
                 return false
             }
 
@@ -563,7 +563,7 @@ private func readXmp(bytes: const [..] u8, fields: *Array!{XmpField}, problem: *
             {
                 if rootSeen
                 {
-                    problem[] = "XMP packet contains more than one root element"
+                    deref problem = "XMP packet contains more than one root element"
                     return false
                 }
 
@@ -575,7 +575,7 @@ private func readXmp(bytes: const [..] u8, fields: *Array!{XmpField}, problem: *
 
             // Preserve namespace scope by recording declarations at their source depth; bindings
             // are removed as their elements close, so a nested prefix override cannot leak out.
-            for &attribute in token.attributes
+            for ref attribute in token.attributes
             {
                 if attribute.name == "xmlns"
                 {
@@ -597,7 +597,7 @@ private func readXmp(bytes: const [..] u8, fields: *Array!{XmpField}, problem: *
                 activeDepth = depth
             }
 
-            for &attribute in token.attributes
+            for ref attribute in token.attributes
             {
                 let attributeName = xmpProperty(attribute.name.toString(), bindings.toSlice(), true)
                 if attributeName.count
@@ -651,7 +651,7 @@ private func readXmp(bytes: const [..] u8, fields: *Array!{XmpField}, problem: *
         case .End:
             if not depth or elements[depth - 1] != token.name
             {
-                problem[] = "XMP XML has mismatched or unexpected closing elements"
+                deref problem = "XMP XML has mismatched or unexpected closing elements"
                 return false
             }
 
@@ -683,28 +683,28 @@ private func readXmp(bytes: const [..] u8, fields: *Array!{XmpField}, problem: *
 
     if scanner.damaged or not rootSeen or not rootClosed or depth
     {
-        problem[] = "XMP XML is malformed or incomplete"
+        deref problem = "XMP XML is malformed or incomplete"
         return false
     }
 
     return true
 }
 
-private func readIccU32(bytes: const [..] u8, offset: u64, value: *u32)->bool
+private func readIccU32(bytes: [..] const u8, offset: u64, value: *u32)->bool
 {
     if offset > bytes.count or bytes.count - offset < 4
     {
         return false
     }
 
-    value[] = (cast(u32, bytes[offset]) << 24) |
+    deref value = (cast(u32, bytes[offset]) << 24) |
               (cast(u32, bytes[offset + 1]) << 16) |
               (cast(u32, bytes[offset + 2]) << 8) |
               cast(u32, bytes[offset + 3])
     return true
 }
 
-private func iccSignature(bytes: const [..] u8, offset: u64)->String
+private func iccSignature(bytes: [..] const u8, offset: u64)->String
 {
     var result: #returntype
     for index in 4
@@ -718,30 +718,30 @@ private func iccSignature(bytes: const [..] u8, offset: u64)->String
 
 // Reads a bounded ICC `mluc` description, preferring an English locale and otherwise the first
 // valid record. Malformed UTF-16 or record ranges fail rather than displaying replacement text.
-private func readIccMlucName(bytes: const [..] u8, name: *String, problem: *String)->bool
+private func readIccMlucName(bytes: [..] const u8, name: *String, problem: *String)->bool
 {
     if bytes.count < 16 or iccSignature(bytes, 0) != "mluc"
     {
-        problem[] = "profile `mluc` description header is truncated"
+        deref problem = "profile `mluc` description header is truncated"
         return false
     }
 
     var count:      u32
     var recordSize: u32
-    if not readIccU32(bytes, 8, &count) or
-       not readIccU32(bytes, 12, &recordSize) or
+    if not readIccU32(bytes, 8, ref count) or
+       not readIccU32(bytes, 12, ref recordSize) or
        count == 0 or
        count > 64 or
        recordSize < 12 or
        recordSize > 128
     {
-        problem[] = "profile `mluc` record table is invalid or exceeds the inspection limit"
+        deref problem = "profile `mluc` record table is invalid or exceeds the inspection limit"
         return false
     }
 
     if cast(u64, count) > (bytes.count - 16) / recordSize
     {
-        problem[] = "profile `mluc` record table is truncated"
+        deref problem = "profile `mluc` record table is truncated"
         return false
     }
 
@@ -753,15 +753,15 @@ private func readIccMlucName(bytes: const [..] u8, name: *String, problem: *Stri
         let at = 16 + cast(u64, index) * recordSize
         var byteLength: u32
         var offset:     u32
-        if not readIccU32(bytes, at + 4, &byteLength) or
-           not readIccU32(bytes, at + 8, &offset) or
+        if not readIccU32(bytes, at + 4, ref byteLength) or
+           not readIccU32(bytes, at + 8, ref offset) or
            byteLength > 512 or
            byteLength % 2 != 0 or
            cast(u64, offset) < tableEnd or
            cast(u64, offset) > bytes.count or
            cast(u64, byteLength) > bytes.count - cast(u64, offset)
         {
-            problem[] = "profile `mluc` text range is invalid or exceeds the 512-byte limit"
+            deref problem = "profile `mluc` text range is invalid or exceeds the 512-byte limit"
             return false
         }
 
@@ -783,7 +783,7 @@ private func readIccMlucName(bytes: const [..] u8, name: *String, problem: *Stri
                    units[unit + 1] < Utf16.Surr2 or
                    units[unit + 1] >= Utf16.Surr3
                 {
-                    problem[] = "profile `mluc` text contains an unpaired high surrogate"
+                    deref problem = "profile `mluc` text contains an unpaired high surrogate"
                     return false
                 }
             }
@@ -791,7 +791,7 @@ private func readIccMlucName(bytes: const [..] u8, name: *String, problem: *Stri
             {
                 if unit == 0 or units[unit - 1] < Utf16.Surr1 or units[unit - 1] >= Utf16.Surr2
                 {
-                    problem[] = "profile `mluc` text contains an unpaired low surrogate"
+                    deref problem = "profile `mluc` text contains an unpaired low surrogate"
                     return false
                 }
             }
@@ -818,15 +818,15 @@ private func readIccMlucName(bytes: const [..] u8, name: *String, problem: *Stri
 
     if english.count
     {
-        name[] = #move english
+        deref name = #move english
     }
     else if firstValid.count
     {
-        name[] = #move firstValid
+        deref name = #move firstValid
     }
     else
     {
-        problem[] = "profile `mluc` has no nonempty valid locale description"
+        deref problem = "profile `mluc` has no nonempty valid locale description"
         return false
     }
 
@@ -835,31 +835,31 @@ private func readIccMlucName(bytes: const [..] u8, name: *String, problem: *Stri
 
 // Reads only the bounded ICC header and optional ASCII `desc` tag. This names embedded profile
 // data; it does not validate color transforms or imply that the display pipeline applies it.
-private func inspectIccProfile(bytes: const [..] u8, identity: *String, problem: *String)->bool
+private func inspectIccProfile(bytes: [..] const u8, identity: *String, problem: *String)->bool
 {
     if bytes.count > IccProfileLimit
     {
-        problem[] = "profile exceeds the 1 MiB inspection limit"
+        deref problem = "profile exceeds the 1 MiB inspection limit"
         return false
     }
 
     if bytes.count < 128
     {
-        problem[] = "profile header is shorter than 128 bytes"
+        deref problem = "profile header is shorter than 128 bytes"
         return false
     }
 
     var declaredSize: u32
-    if not readIccU32(bytes, 0, &declaredSize) or declaredSize < 128 or declaredSize > bytes.count
+    if not readIccU32(bytes, 0, ref declaredSize) or declaredSize < 128 or declaredSize > bytes.count
     {
-        problem[] = "declared profile size is outside the embedded data"
+        deref problem = "declared profile size is outside the embedded data"
         return false
     }
 
     let profile = bytes[until declaredSize]
     if iccSignature(profile, 36) != "acsp"
     {
-        problem[] = "profile header has no `acsp` signature"
+        deref problem = "profile header has no `acsp` signature"
         return false
     }
 
@@ -867,12 +867,12 @@ private func inspectIccProfile(bytes: const [..] u8, identity: *String, problem:
     let pcs        = iccSignature(profile, 20)
     var name:     String
     var tagCount: u32
-    if declaredSize >= 132 and readIccU32(profile, 128, &tagCount)
+    if declaredSize >= 132 and readIccU32(profile, 128, ref tagCount)
     {
         // Profile tag tables are small in conforming files; do not walk attacker-sized tables.
         if tagCount > 256 or cast(u64, tagCount) > (declaredSize - 132) / 12
         {
-            problem[] = "profile tag table is truncated or exceeds the inspection limit"
+            deref problem = "profile tag table is truncated or exceeds the inspection limit"
             return false
         }
 
@@ -886,20 +886,20 @@ private func inspectIccProfile(bytes: const [..] u8, identity: *String, problem:
 
             var offset: u32
             var length: u32
-            if not readIccU32(profile, recordAt + 4, &offset) or
-               not readIccU32(profile, recordAt + 8, &length) or
+            if not readIccU32(profile, recordAt + 4, ref offset) or
+               not readIccU32(profile, recordAt + 8, ref length) or
                offset > declaredSize or
                length < 12 or
                cast(u64, offset) + length > declaredSize
             {
-                problem[] = "profile description tag points outside the embedded data"
+                deref problem = "profile description tag points outside the embedded data"
                 return false
             }
 
             let description = profile[offset until cast(u64, offset) + length]
             if iccSignature(description, 0) == "mluc"
             {
-                if not readIccMlucName(description, &name, problem)
+                if not readIccMlucName(description, ref name, problem)
                 {
                     return false
                 }
@@ -907,11 +907,11 @@ private func inspectIccProfile(bytes: const [..] u8, identity: *String, problem:
             else if iccSignature(description, 0) == "desc"
             {
                 var textLength: u32
-                if not readIccU32(description, 8, &textLength) or
+                if not readIccU32(description, 8, ref textLength) or
                    textLength > 512 or
                    textLength > length - 12
                 {
-                    problem[] = "profile description text is truncated or too long"
+                    deref problem = "profile description text is truncated or too long"
                     return false
                 }
 
@@ -932,10 +932,10 @@ private func inspectIccProfile(bytes: const [..] u8, identity: *String, problem:
         }
     }
 
-    identity[] = Format.toString("Embedded ICC · % · PCS %", colorSpace, pcs)
+    deref identity = Format.toString("Embedded ICC · % · PCS %", colorSpace, pcs)
     if name.count
     {
-        identity[] += Format.toString(" · %", name)
+        deref identity += Format.toString(" · %", name)
     }
 
     return true
@@ -948,7 +948,7 @@ private struct JpegIccChunk
 }
 
 // Reassembles bounded JPEG APP2 ICC_PROFILE records in their declared sequence order.
-private func assembleJpegIccProfile(records: const [..] ImageMetadata, profile: *Array!{u8}, problem: *String)->bool
+private func assembleJpegIccProfile(records: [..] const ImageMetadata, profile: *Array!{u8}, problem: *String)->bool
 {
     var segmentCount: u8
     var chunkCount:   u64
@@ -958,7 +958,7 @@ private func assembleJpegIccProfile(records: const [..] ImageMetadata, profile: 
         let bytes = record.toSlice()
         if bytes.count < 2
         {
-            problem[] = "JPEG ICC segment is missing its sequence header"
+            deref problem = "JPEG ICC segment is missing its sequence header"
             return false
         }
 
@@ -966,13 +966,13 @@ private func assembleJpegIccProfile(records: const [..] ImageMetadata, profile: 
         let count    = bytes[1]
         if count == 0 or sequence == 0 or sequence > count
         {
-            problem[] = "JPEG ICC segment has an invalid sequence number"
+            deref problem = "JPEG ICC segment has an invalid sequence number"
             return false
         }
 
         if segmentCount and segmentCount != count
         {
-            problem[] = "JPEG ICC segments disagree on their total count"
+            deref problem = "JPEG ICC segments disagree on their total count"
             return false
         }
 
@@ -986,7 +986,7 @@ private func assembleJpegIccProfile(records: const [..] ImageMetadata, profile: 
 
     if chunkCount != segmentCount
     {
-        problem[] = "JPEG ICC profile is missing one or more segments"
+        deref problem = "JPEG ICC profile is missing one or more segments"
         return false
     }
 
@@ -1000,13 +1000,13 @@ private func assembleJpegIccProfile(records: const [..] ImageMetadata, profile: 
         let payloadSize = bytes.count - 2
         if chunks[sequence - 1].present
         {
-            problem[] = "JPEG ICC profile contains a duplicate segment"
+            deref problem = "JPEG ICC profile contains a duplicate segment"
             return false
         }
 
         if payloadSize > IccProfileLimit - totalBytes
         {
-            problem[] = "JPEG ICC profile exceeds the 1 MiB assembly limit"
+            deref problem = "JPEG ICC profile exceeds the 1 MiB assembly limit"
             return false
         }
 
@@ -1015,16 +1015,16 @@ private func assembleJpegIccProfile(records: const [..] ImageMetadata, profile: 
         chunks[sequence - 1].present = true
     }
 
-    profile[].reserve(totalBytes)
+    (deref profile).reserve(totalBytes)
     for chunk in chunks
     {
         if not chunk.present
         {
-            problem[] = "JPEG ICC profile is missing one or more segments"
+            deref problem = "JPEG ICC profile is missing one or more segments"
             return false
         }
 
-        profile[].add(chunk.bytes.toSlice())
+        (deref profile).add(chunk.bytes.toSlice())
     }
 
     return true
@@ -1038,45 +1038,45 @@ struct MediaInfoData
 impl MediaInfoData
 {
     // Recovers stream readings recorded beside a film thumbnail, independently of its artwork.
-    func fromVideoThumbnail(image: const *Image)->MediaInfoData
+    func fromVideoThumbnail(image: *const Image)->MediaInfoData
     {
         var result: #returntype
-        for &record in image.metadata
+        for ref record in image.metadata
         {
             let value = cast(string, record.toSlice())
-            if record.isTag(cast(const [..] u8, VideoInfoFormatTag))
+            if record.isTag(cast([..] const u8, VideoInfoFormatTag))
             {
                 result.add(.Format, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoCodecTag))
+            else if record.isTag(cast([..] const u8, VideoInfoCodecTag))
             {
                 result.add(.Codec, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoDimensionsTag))
+            else if record.isTag(cast([..] const u8, VideoInfoDimensionsTag))
             {
                 result.add(.Dimensions, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoDisplaySizeTag))
+            else if record.isTag(cast([..] const u8, VideoInfoDisplaySizeTag))
             {
                 result.add(.DisplaySize, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoAspectRatioTag))
+            else if record.isTag(cast([..] const u8, VideoInfoAspectRatioTag))
             {
                 result.add(.AspectRatio, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoFrameRateTag))
+            else if record.isTag(cast([..] const u8, VideoInfoFrameRateTag))
             {
                 result.add(.FrameRate, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoExactRateTag))
+            else if record.isTag(cast([..] const u8, VideoInfoExactRateTag))
             {
                 result.add(.ExactFrameRate, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoFramesTag))
+            else if record.isTag(cast([..] const u8, VideoInfoFramesTag))
             {
                 result.add(.Frames, value)
             }
-            else if record.isTag(cast(const [..] u8, VideoInfoBitrateTag))
+            else if record.isTag(cast([..] const u8, VideoInfoBitrateTag))
             {
                 result.add(.Bitrate, value)
             }
@@ -1113,9 +1113,9 @@ impl MediaInfoData
 
     // Appends the figures of a counted text, its lines first, then its words and characters when
     // `withWords`, and how its lines end as a reading of the current section.
-    mtd addTextStatistics(statistics: const *TextStatistics, withWords = true)
+    mtd addTextStatistics(statistics: *const TextStatistics, withWords = true)
     {
-        let s = &g_MediaInfoStrings
+        let s = ref g_MediaInfoStrings
         .addFigure(.Lines, statistics.lines == 1 ? String.from(s.oneLine) : Format.toString(s.lineCount, statistics.lines))
         if statistics.extent != .Unknown
         {
@@ -1177,7 +1177,7 @@ impl MediaInfoData
     }
 
     // Appends decoded Exif properties, PNG text, or a size description for opaque records.
-    mtd addImageMetadata(records: const [..] ImageMetadata, pngText = false)
+    mtd addImageMetadata(records: [..] const ImageMetadata, pngText = false)
     {
         .add(.Metadata, group: true)
         if not records.count
@@ -1194,13 +1194,13 @@ impl MediaInfoData
 
         if hasJpegIcc
         {
-            let strings = &g_MediaInfoStrings
+            let strings = ref g_MediaInfoStrings
             var profile:  Array!{u8}
             var identity: String
             var problem:  String
-            if assembleJpegIccProfile(records, &profile, &problem)
+            if assembleJpegIccProfile(records, ref profile, ref problem)
             {
-                if inspectIccProfile(profile.toSlice(), &identity, &problem)
+                if inspectIccProfile(profile.toSlice(), ref identity, ref problem)
                 {
                     .addText(strings.iccProfile, Format.toString(strings.iccInspectionOnly, identity))
                 }
@@ -1222,9 +1222,9 @@ impl MediaInfoData
                 // JPEG splits APP1 at its first NUL, leaving the second prefix NUL in value.
                 let bytes      = record.toSlice()
                 let payload    = bytes.count and bytes[0] == 0 ? bytes[1 to] : bytes
-                let properties = catch Exif.decode(payload)
+                let properties = catch Exif.decode(payload) as e
                 {
-                    .add(.Unavailable, Viewer.failureText(Swag.err))
+                    .add(.Unavailable, Viewer.failureText(e))
                     continue
                 }
 
@@ -1238,10 +1238,10 @@ impl MediaInfoData
 
             if record.isTag("ICC")
             {
-                let strings = &g_MediaInfoStrings
+                let strings = ref g_MediaInfoStrings
                 var identity: String
                 var problem:  String
-                if inspectIccProfile(record.toSlice(), &identity, &problem)
+                if inspectIccProfile(record.toSlice(), ref identity, ref problem)
                 {
                     .addText(strings.iccProfile, Format.toString(strings.iccInspectionOnly, identity))
                 }
@@ -1258,9 +1258,9 @@ impl MediaInfoData
             {
                 var fields:  Array!{XmpField}
                 var problem: String
-                if readXmp(record.toSlice(), &fields, &problem)
+                if readXmp(record.toSlice(), ref fields, ref problem)
                 {
-                    for &field in fields
+                    for ref field in fields
                     {
                         .addText(field.name, field.value)
                     }

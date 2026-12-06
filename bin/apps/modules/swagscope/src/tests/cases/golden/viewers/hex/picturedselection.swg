@@ -9,7 +9,7 @@ using Core, Pixel, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = picturedWindowAs(&host, picturedFixture("title.png"), "hex", false)
+    let window = picturedWindowAs(ref host, picturedFixture("title.png"), "hex", false)
     let view   = assume cast(*Viewers.Hex.Panel, window.currentView)
 
     var labels: Array!{String}
@@ -34,5 +34,5 @@ using Core, Pixel, Gui, Viewers
     }
 
     Swag.require(view.details == "0.0% · value 5000 · sel 0x10–0x1C (16–28) · len 13/0xD · caret 0x10/16")
-    photographViewer(&host, window, "pictured.hex")
+    photographViewer(ref host, window, "pictured.hex")
 }

@@ -1,17 +1,17 @@
 #global private
 
-func widenNullablePointer(value: *s32)->*s32?          => value
-func widenNullableString(value: string)->string?       => value
-func widenNullableSlice(value: [..] s32)->[..] s32?    => value
-func widenNullableAny(value: any)->any?                => value
-func widenNullableCString(value: cstring)->cstring?    => value
-func widenNullableTypeInfo(value: typeinfo)->typeinfo? => value
+func widenNullablePointer(value: *s32)->maybe *s32          => value
+func widenNullableString(value: string)->maybe string       => value
+func widenNullableSlice(value: [..] s32)->maybe [..] s32    => value
+func widenNullableAny(value: any)->maybe any                => value
+func widenNullableCString(value: cstring)->maybe cstring    => value
+func widenNullableTypeInfo(value: typeinfo)->maybe typeinfo => value
 
 func nullableWidening()->bool
 {
     var storage: s32 = 7
-    let ptr = widenNullablePointer(&storage)
-    if ptr == null or ptr != &storage
+    let ptr = widenNullablePointer(ref storage)
+    if ptr == null or ptr != ref storage
     {
         return false
     }
@@ -40,7 +40,7 @@ func nullableWidening()->bool
     }
 
     var cstrData: [4] u8 = ['a'_u8, 'b'_u8, 'c'_u8, 0]
-    let cstr = widenNullableCString(cast(cstring, &cstrData[0]))
+    let cstr = widenNullableCString(cast(cstring, ref cstrData[0]))
     if cstr == null or cstr.count != 3
     {
         return false

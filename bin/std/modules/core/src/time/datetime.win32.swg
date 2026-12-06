@@ -19,8 +19,8 @@ internal func readWallClock(kind: WallClockKind)->WallClockFields
     var systemTime: SYSTEMTIME
     switch kind
     {
-    case .Utc:   GetSystemTime(&systemTime)
-    case .Local: GetLocalTime(&systemTime)
+    case .Utc:   GetSystemTime(ref systemTime)
+    case .Local: GetLocalTime(ref systemTime)
     }
 
     return wallClockFields(systemTime)
@@ -38,7 +38,7 @@ internal func localWallClock(utc: WallClockFields)->WallClockFields
     universal.wMilliseconds = utc.millisecond
 
     var local: SYSTEMTIME
-    if not SystemTimeToTzSpecificLocalTime(null, &universal, &local)
+    if not SystemTimeToTzSpecificLocalTime(null, ref universal, ref local)
     {
         return utc
     }

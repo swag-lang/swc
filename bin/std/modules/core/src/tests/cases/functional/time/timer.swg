@@ -15,27 +15,27 @@ var g_timerMarker: u64
 func timerTestCallback(_: *Time.Timer)
 {
     g_timerMarker = Swag.getContext().user0
-    Atomic.add(&g_timerFired, 1)
+    Atomic.add(ref g_timerFired, 1)
 }
 
 #test
 {
     var zeroFailure: Swag.Error
-    discard catch Time.Timer.create(0_ms, &timerTestCallback) as zeroFailure
+    discard catch Time.Timer.create(0_ms, ref timerTestCallback) into zeroFailure
     Swag.require(zeroFailure.value() is Errors.BadParameterError)
     Swag.require(Errors.message(zeroFailure.value()) == "timer delay must be positive and finite")
 
     var infiniteDelay = Time.Duration.fromSeconds(1)
-    let seconds       = cast(*f64, &infiniteDelay)
-    seconds[] = Swag.F64.Inf
+    let seconds       = cast(*f64, ref infiniteDelay)
+    deref seconds = Swag.F64.Inf
     var infiniteFailure: Swag.Error
-    discard catch Time.Timer.create(infiniteDelay, &timerTestCallback) as infiniteFailure
+    discard catch Time.Timer.create(infiniteDelay, ref timerTestCallback) into infiniteFailure
     Swag.require(infiniteFailure.value() is Errors.BadParameterError)
     Swag.require(Errors.message(infiniteFailure.value()) == "timer delay must be positive and finite")
 
     let tooLong = Time.Duration.fromSeconds(cast(f64, Swag.U32.Max) / 1000.0)
     var rangeFailure: Swag.Error
-    discard catch Time.Timer.create(tooLong, &timerTestCallback) as rangeFailure
+    discard catch Time.Timer.create(tooLong, ref timerTestCallback) into rangeFailure
     Swag.require(rangeFailure.value() is Errors.OverflowError)
     Swag.require(Errors.message(rangeFailure.value()) == "timer delay must be between 1 and 4294967294 milliseconds")
 }
@@ -47,12 +47,12 @@ func timerTestCallback(_: *Time.Timer)
     context.user0 = TimerTestMarker
     defer context.user0 = previousUser0
 
-    var timer = expect Time.Timer.create(1_ms, &timerTestCallback)
+    var timer = expect Time.Timer.create(1_ms, ref timerTestCallback)
 
     // The worker thread is scheduled by the operating system: wait for it, but never forever.
     for 200
     {
-        if Atomic.get(&g_timerFired) != 0
+        if Atomic.get(ref g_timerFired) != 0
         {
             break
         }
@@ -60,7 +60,7 @@ func timerTestCallback(_: *Time.Timer)
         Threading.Thread.sleep(10_ms)
     }
 
-    Swag.require(Atomic.get(&g_timerFired) != 0)
+    Swag.require(Atomic.get(ref g_timerFired) != 0)
     Swag.require(g_timerMarker == TimerTestMarker)
 
     timer.release()
@@ -90,7 +90,7 @@ func timerOwnedContextCallback(_: *Time.Timer)
     }
 
     var errorOutcome: Swag.Error
-    catch failTimerMessage("the callback owns this copied error message") as errorOutcome
+    catch failTimerMessage("the callback owns this copied error message") into errorOutcome
     let error = errorOutcome.value()
     if Errors.message(error) != "the callback owns this copied error message"
     {
@@ -113,9 +113,9 @@ func timerOwnedContextCallback(_: *Time.Timer)
     g_timerOwnedFired.store(0)
     g_timerOwnedBad.store(0)
     var creatorErrorOutcome: Swag.Error
-    catch failTimerMessage("the creator retains its own copied error message") as creatorErrorOutcome
+    catch failTimerMessage("the creator retains its own copied error message") into creatorErrorOutcome
     let creatorError = creatorErrorOutcome.value()
-    var timer        = expect Time.Timer.create(1_ms, &timerOwnedContextCallback, periodic: true)
+    var timer        = expect Time.Timer.create(1_ms, ref timerOwnedContextCallback, periodic: true)
     for 200
     {
         if g_timerOwnedFired.load() >= 4

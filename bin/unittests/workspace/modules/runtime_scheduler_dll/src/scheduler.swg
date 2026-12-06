@@ -19,7 +19,7 @@ public func submitObserved(task: *Swag.Task, started: *Swag.AtomicFlag, parked: 
         {
             if scheduler.joining.load() != 0
             {
-                parked[] = true
+                deref parked = true
                 return
             }
             sleep(1)

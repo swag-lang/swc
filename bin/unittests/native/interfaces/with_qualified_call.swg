@@ -16,7 +16,7 @@ struct WithQualifiedOwner
 
 struct WithQualifiedThing
 {
-    owner: *WithQualifiedOwner?
+    owner: maybe *WithQualifiedOwner
     value: s32
 }
 
@@ -45,21 +45,21 @@ func withQualifiedThroughPointer(thing: *WithQualifiedThing, owner: *WithQualifi
 {
     var owner: WithQualifiedOwner
     var thing: WithQualifiedThing
-    thing.IWithQualifiedSetup.setup(&owner)
-    Swag.require(thing.owner == &owner)
+    thing.IWithQualifiedSetup.setup(ref owner)
+    Swag.require(thing.owner == ref owner)
 
     var other: WithQualifiedThing
     with other
     {
-        .IWithQualifiedSetup.setup(&owner)
+        .IWithQualifiedSetup.setup(ref owner)
         .value = 2
     }
-    Swag.require(other.owner == &owner)
+    Swag.require(other.owner == ref owner)
     Swag.require(other.IWithQualifiedSetup.total() == 3)
     Swag.require(owner.count == 2)
 
     var third: WithQualifiedThing
-    Swag.require(withQualifiedThroughPointer(&third, &owner) == 6)
-    Swag.require(third.owner == &owner)
+    Swag.require(withQualifiedThroughPointer(ref third, ref owner) == 6)
+    Swag.require(third.owner == ref owner)
     Swag.require(owner.count == 3)
 }

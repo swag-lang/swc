@@ -22,7 +22,7 @@ func wideTens(a: u16)->u64 => cast(u64, a) / 10
 #[Swag.Optimize(true), Swag.NoInline]
 func wholeTens(x: u32)->u64 => cast(u64, x) / 10
 #[Swag.Optimize(true), Swag.NoInline]
-func averageThird(a: const [*] u8, n: u64)->u32
+func averageThird(a: [*] const u8, n: u64)->u32
 {
     var sum = 0_u32
     for i in n
@@ -72,5 +72,5 @@ func div64(x, d: u64)->u64 => x / d
     }
 
     var bytes: [5] u8 = [255, 255, 255, 255, 254]
-    Swag.require(averageThird(&bytes[0], 5) == 1274 / 3)
+    Swag.require(averageThird(ref bytes[0], 5) == 1274 / 3)
 }

@@ -857,7 +857,7 @@ func eiselLemire64(neg: bool, mantissa: u64, exp10: s64)->{ f: f64, ok: bool }
 }
 
 #[Swag.Safety(.NaN, false)]
-func special(s: const [..] u8)->{ value: f64, eat: u32 }
+func special(s: [..] const u8)->{ value: f64, eat: u32 }
 {
     var result: #returntype
 
@@ -889,7 +889,7 @@ func special(s: const [..] u8)->{ value: f64, eat: u32 }
 // fit in an `f64`. `NaN`, `Inf`, `+Inf` and `-Inf` are accepted, ignoring case, when they make up
 // the whole of `s`. Fails with [[Core.Errors.SyntaxError]] when `s` is empty, like the integer
 // parsers.
-public func parse(s: const [..] u8)->{ value: f64, eat: u32, ovf: bool } fail
+public func parse(s: [..] const u8)->{ value: f64, eat: u32, ovf: bool } fail
 {
     // Short tokens return without the error test of a forwarded `try`.
     if s.count
@@ -907,7 +907,7 @@ public func parse(s: const [..] u8)->{ value: f64, eat: u32, ovf: bool } fail
 // Reads the number at the start of `s` in one pass when its mantissa has at most nineteen digits
 // and its exponent at most three, stopping where the general reader stops. Leaves every other
 // token, every malformed one and every exponent of four digits or more to the general reader.
-private func shortNumber(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f: f64, eat: u64, ok: bool }
+private func shortNumber(s: [..] const u8, numberFormat: NumberFormatInfo)->{ f: f64, eat: u64, ok: bool }
 {
     let unmatched: #returntype = {0, 0, false}
 
@@ -929,7 +929,7 @@ private func shortNumber(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f:
     {
         while position + 8 <= s.count
         {
-            var chunk = cast(const *u64, &s[position])[]
+            var chunk = deref cast(*const u64, ref s[position])
             if ((chunk + 0x4646464646464646) | (chunk - 0x3030303030303030)) & 0x8080808080808080
             {
                 break
@@ -1014,7 +1014,7 @@ private func shortNumber(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f:
 }
 
 // Parses a floating-point number using the supplied separators and signs.
-public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
+public func parse(s: [..] const u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
 {
     if s.count
     {
@@ -1029,7 +1029,7 @@ public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f6
 }
 
 // Parses what the short reader leaves: special values, long mantissas and malformed tokens.
-internal func parseGeneral(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
+internal func parseGeneral(s: [..] const u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
 {
     var result: #returntype
     if s.count == 0
@@ -1085,7 +1085,7 @@ internal func parseGeneral(s: const [..] u8, numberFormat: NumberFormatInfo)->{ 
     return result
 }
 
-private func roundF32Midpoint(source: const [..] u8, numberFormat: NumberFormatInfo)->f32 fail
+private func roundF32Midpoint(source: [..] const u8, numberFormat: NumberFormatInfo)->f32 fail
 {
     var decimal: Decimal
     discard try decimal.readF64(source, numberFormat)
@@ -1095,7 +1095,7 @@ private func roundF32Midpoint(source: const [..] u8, numberFormat: NumberFormatI
 
 // Resolves binary32 midpoints with the original decimal digits, where a binary64 round can lose the deciding bit.
 #[Swag.Inline]
-internal func roundF32(value: f64, source: const [..] u8, length: u32, numberFormat: NumberFormatInfo)->f32 fail
+internal func roundF32(value: f64, source: [..] const u8, length: u32, numberFormat: NumberFormatInfo)->f32 fail
 {
     const MinNormalExponent = Swag.F32.Bias + 1
     const MinHalfExponent   = MinNormalExponent - Swag.F32.MantBits - 1
@@ -1132,14 +1132,14 @@ internal func roundF32(value: f64, source: const [..] u8, length: u32, numberFor
 
 // Reports overflow when a finite invariant decimal rounds to infinity in binary32.
 #[Swag.Inline]
-internal func roundF32WithOverflow(value: f64, source: const [..] u8, length: u32, overflow: *bool)->f32 fail
+internal func roundF32WithOverflow(value: f64, source: [..] const u8, length: u32, overflow: *bool)->f32 fail
 {
     const MaxF32Bits       = cast #bit(u64, cast(f64, Swag.F32.Max))
     const HalfUlp          = 1_u64 << (Swag.F64.MantBits - Swag.F32.MantBits - 1)
     const OverflowMidpoint = MaxF32Bits + HalfUlp
     const InfinityBits     = cast #bit(u64, Swag.F64.Inf)
     let absValueBits = cast #bit(u64, value) & cast(u64, Swag.S64.Max)
-    overflow[] = false
+    deref overflow = false
     if absValueBits > MaxF32Bits and absValueBits < InfinityBits
     {
         if absValueBits < OverflowMidpoint
@@ -1149,13 +1149,13 @@ internal func roundF32WithOverflow(value: f64, source: const [..] u8, length: u3
 
         if absValueBits > OverflowMidpoint
         {
-            overflow[] = true
+            deref overflow = true
             return value < 0 ? Swag.F32.NegInf : Swag.F32.Inf
         }
 
         // Binary64 can land on the midpoint even when the original decimal lies below it.
         let rounded = try roundF32Midpoint(source[until length], {})
-        overflow[] = not Math.isFinite(rounded)
+        deref overflow = not Math.isFinite(rounded)
         return rounded
     }
 

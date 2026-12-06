@@ -6,7 +6,7 @@
 
 struct SelfBuf
 {
-    buffer:  [*] u8?
+    buffer:  maybe [*] u8
     count:   u32
     storage: [4] u8
 }
@@ -17,7 +17,7 @@ impl SelfBuf
     {
         if buffer
         {
-            buffer = cast([*] u8, &storage[0])
+            buffer = cast([*] u8, ref storage[0])
         }
     }
 
@@ -25,12 +25,12 @@ impl SelfBuf
     {
         if buffer
         {
-            buffer = cast([*] u8, &storage[0])
+            buffer = cast([*] u8, ref storage[0])
         }
     }
 
     #[Swag.NoInline]
-    mtd const valid()->bool => buffer == cast([*] u8, &storage[0])
+    mtd const valid()->bool => buffer == cast([*] u8, ref storage[0])
 }
 
 #[Swag.NoInline]
@@ -38,7 +38,7 @@ func makeSelfBuf(a, b: u8, count: u32)->SelfBuf
 {
     var result: #returntype
     result.storage = [a, b, 0, 0]
-    result.buffer  = cast([*] u8, &result.storage[0])
+    result.buffer  = cast([*] u8, ref result.storage[0])
     result.count   = count
     return result
 }

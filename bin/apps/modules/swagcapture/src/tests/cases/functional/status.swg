@@ -7,7 +7,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, text: false)
+    let main = testSetupEditorSurface(ref host, dark: true, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -36,7 +36,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -53,9 +53,9 @@ using Swag, Core
     Swag.require(main.taskStrip.shortcutWarning.iconColor == main.themeColors().critical)
 
     var inspected: bool
-    host.app.sigFrame += func|host = &host, inspected = &inspected|(_)
+    host.app.sigFrame += func|host = ref host, inspected = ref inspected|(_)
     {
-        if inspected[]
+        if deref inspected
         {
             return
         }
@@ -64,7 +64,7 @@ using Swag, Core
         Swag.require(menu.items.count == 4)
         Swag.require(menu.items[1]!.name.text == "PrintScreen" and menu.items[1]!.disabled)
         Swag.require(menu.items[3]!.name.text == appStrings().msg_ShortcutsUnavailableHelp and menu.items[3]!.disabled)
-        inspected[] = true
+        deref inspected = true
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -77,7 +77,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false, caption: true, dpiScale: 1.25)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false, caption: true, dpiScale: 1.25)
     defer
     {
         discard catch main.appearanceButton.setAppearanceLanguage(Gui.ReferenceLanguage)

@@ -9,7 +9,7 @@ public impl Gamepad
     func isConnected(padIndex: u32)->bool
     {
         var state: XINPUT_STATE
-        return XInputGetState(padIndex, &state) == ERROR_SUCCESS
+        return XInputGetState(padIndex, ref state) == ERROR_SUCCESS
     }
 
     // Sets the speeds of the left and right vibration motors of the gamepad at `padIndex`.
@@ -22,7 +22,7 @@ public impl Gamepad
         var vibration: XINPUT_VIBRATION
         vibration.wLeftMotorSpeed  = cast(WORD, (0xFFFF * Math.saturate(left)))
         vibration.wRightMotorSpeed = cast(WORD, (0xFFFF * Math.saturate(right)))
-        let res = XInputSetState(padIndex, &vibration)
+        let res = XInputSetState(padIndex, ref vibration)
         switch res
         {
         case ERROR_SUCCESS: return

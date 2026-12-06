@@ -1,6 +1,6 @@
 impl Capture
 {
-    mtd getSelectedBaseForm()->*BaseForm?
+    mtd getSelectedBaseForm()->maybe *BaseForm
     {
         if .selection.isEmpty()
         {
@@ -10,7 +10,7 @@ impl Capture
         return .forms[.selection.back()]
     }
 
-    mtd getSelectedFormType()->typeinfo?
+    mtd getSelectedFormType()->maybe typeinfo
     {
         if .selection.isEmpty()
         {

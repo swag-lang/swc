@@ -68,7 +68,7 @@ func applyProbabilityUpdate(probability, update: u8)->u8
     return cast(u8, center <= 127 ? 1 + recenter(distance, center) : 255 - recenter(distance, 254 - center))
 }
 
-func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)->KeyProbabilityUpdates fail
+func readKeyProbabilityUpdates(compressedHeader: [..] const u8, lossless: bool)->KeyProbabilityUpdates fail
 {
     var reader = try startRangeReader(compressedHeader)
     var updates: KeyProbabilityUpdates
@@ -89,7 +89,7 @@ func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)-
             {
                 for node in size + 1
                 {
-                    updates.transform[size, context, node] = try readProbabilityUpdate(&reader)
+                    updates.transform[size, context, node] = try readProbabilityUpdate(ref reader)
                 }
             }
         }
@@ -112,7 +112,7 @@ func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)-
                     {
                         for node in 3_u64
                         {
-                            updates.coefficient[size, plane, reference, band, context, node] = try readProbabilityUpdate(&reader)
+                            updates.coefficient[size, plane, reference, band, context, node] = try readProbabilityUpdate(ref reader)
                         }
                     }
                 }
@@ -122,7 +122,7 @@ func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)-
 
     for context in updates.skip.count
     {
-        updates.skip[context] = try readProbabilityUpdate(&reader)
+        updates.skip[context] = try readProbabilityUpdate(ref reader)
     }
 
     return updates

@@ -31,7 +31,7 @@ using Core
     {
         Swag.require(not TypeFace.exists(name), name)
         var outcome: Swag.Error
-        discard catch TypeFace.load(name) as outcome
+        discard catch TypeFace.load(name) into outcome
         Swag.require(outcome.value() != null, name)
     }
 

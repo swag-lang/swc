@@ -7,9 +7,9 @@
 
 namespace __Win32RT
 {
-    alias HANDLE                 = *void?
+    alias HANDLE                 = maybe *void
     alias DWORD                  = u32
-    alias SRWLOCK                = *void?
+    alias SRWLOCK                = maybe *void
     alias USHORT                 = u16
     alias ULONG                  = u32
     alias ULONG64                = u64
@@ -17,12 +17,12 @@ namespace __Win32RT
     alias WCHAR                  = u16
     alias BOOL                   = u8
     #[Swag.CallingConvention(.C)]
-    alias PFLS_CALLBACK_FUNCTION = func(*void?)
-    alias CONDITION_VARIABLE     = *void?
+    alias PFLS_CALLBACK_FUNCTION = func(maybe *void)
+    alias CONDITION_VARIABLE     = maybe *void
     #[Swag.CallingConvention(.C)]
-    alias THREAD_START_ROUTINE   = func(*void?)->DWORD
+    alias THREAD_START_ROUTINE   = func(maybe *void)->DWORD
     #[Swag.CallingConvention(.C)]
-    alias RtlDecompressBufferFn  = func(USHORT, [*] u8, ULONG, const [*] u8, ULONG, *ULONG)->s32
+    alias RtlDecompressBufferFn  = func(USHORT, [*] u8, ULONG, [*] const u8, ULONG, *ULONG)->s32
 
     const STD_OUTPUT_HANDLE       = 0xFFFF_FFF5_u32
     const MB_CANCELTRYCONTINUE    = 0x00000006
@@ -52,8 +52,8 @@ namespace __Win32RT
 
     struct MEMORY_BASIC_INFORMATION
     {
-        BaseAddress:       *void?
-        AllocationBase:    *void?
+        BaseAddress:       maybe *void
+        AllocationBase:    maybe *void
         AllocationProtect: DWORD
         PartitionId:       USHORT
         RegionSize:        ULONG64
@@ -79,48 +79,48 @@ namespace __Win32RT
     const CP_UTF8 = 65001_u32
 
     #[Swag.Foreign("shell32", callconv: Swag.CallConv.C)]
-    func CommandLineToArgvW(commandLine: const [*] u16, count: *s32)->[*] ([*] u16)?
+    func CommandLineToArgvW(commandLine: [*] const u16, count: *s32)->maybe [*] ([*] u16)
 
     #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
     {
         func RtlCaptureContext(contextRecord: *void)
         #[Swag.NoReturn]
-        func RtlRestoreContext(contextRecord: *void, exceptionRecord: *void?)
-        func RtlCaptureStackBackTrace(framesToSkip: ULONG, framesToCapture: ULONG, backTrace: **void, backTraceHash: *ULONG?)->USHORT
-        func GetModuleHandleA(lpModuleName: const *u8?)->*void?
-        func GetModuleHandleExA(dwFlags: DWORD, lpModuleName: const *u8?, phModule: *(*void?))->BOOL
-        func GetProcAddress(hModule: HANDLE, lpProcName: const [*] u8)->const *void?
-        func GetCommandLineA()->const [*] u8?
-        func GetCommandLineW()->const [*] u16?
-        func LocalFree(memory: *void?)->*void?
-        func GetEnvironmentVariableA(lpName: const [*] u8, lpBuffer: [*] u8, nSize: DWORD)->DWORD
-        func WideCharToMultiByte(codePage, dwFlags: DWORD, lpWideCharStr: const [*] u16, cchWideChar: s32, lpMultiByteStr: [*] u8?, cbMultiByte: s32, lpDefaultChar: const *u8?, lpUsedDefaultChar: *s32?)->s32
+        func RtlRestoreContext(contextRecord: *void, exceptionRecord: maybe *void)
+        func RtlCaptureStackBackTrace(framesToSkip: ULONG, framesToCapture: ULONG, backTrace: **void, backTraceHash: maybe *ULONG)->USHORT
+        func GetModuleHandleA(lpModuleName: maybe *const u8)->maybe *void
+        func GetModuleHandleExA(dwFlags: DWORD, lpModuleName: maybe *const u8, phModule: *maybe *void)->BOOL
+        func GetProcAddress(hModule: HANDLE, lpProcName: [*] const u8)->maybe *const void
+        func GetCommandLineA()->maybe [*] const u8
+        func GetCommandLineW()->maybe [*] const u16
+        func LocalFree(memory: maybe *void)->maybe *void
+        func GetEnvironmentVariableA(lpName: [*] const u8, lpBuffer: [*] u8, nSize: DWORD)->DWORD
+        func WideCharToMultiByte(codePage, dwFlags: DWORD, lpWideCharStr: [*] const u16, cchWideChar: s32, lpMultiByteStr: maybe [*] u8, cbMultiByte: s32, lpDefaultChar: maybe *const u8, lpUsedDefaultChar: maybe *s32)->s32
         func GetStdHandle(nStdHandle: u32)->HANDLE
-        func WriteFile(hFile: HANDLE, lpBuffer: const *void?, nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: *u32?, lpOverlapped: *void?)->u32
+        func WriteFile(hFile: HANDLE, lpBuffer: maybe *const void, nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: maybe *u32, lpOverlapped: maybe *void)->u32
         func GetCurrentProcess()->HANDLE
         func GetCurrentThreadId()->DWORD
-        func SetUnhandledExceptionFilter(lpTopLevelExceptionFilter: *void?)->*void?
+        func SetUnhandledExceptionFilter(lpTopLevelExceptionFilter: maybe *void)->maybe *void
         #[Swag.NoReturn]
         func ExitProcess(uExitCode: u32)
         func TerminateProcess(hProcess: HANDLE, uExitCode: u32)->BOOL
-        func RaiseException(dwExceptionCode: u32, dwExceptionFlags: u32, nNumberOfArguments: u32, lpArguments: *const *void)
+        func RaiseException(dwExceptionCode: u32, dwExceptionFlags: u32, nNumberOfArguments: u32, lpArguments: **const void)
         func DebugBreak()
-        func LoadLibraryA(name: const *u8)->*void?
+        func LoadLibraryA(name: *const u8)->maybe *void
         func TlsAlloc()->u32
         func TlsFree(dwTlsIndex: u32)->BOOL
-        func TlsSetValue(dwTlsIndex: u32, lpTlsValue: *void?)->BOOL
-        func TlsGetValue(dwTlsIndex: u32)->*void?
-        func FlsAlloc(lpCallback: PFLS_CALLBACK_FUNCTION?)->u32
+        func TlsSetValue(dwTlsIndex: u32, lpTlsValue: maybe *void)->BOOL
+        func TlsGetValue(dwTlsIndex: u32)->maybe *void
+        func FlsAlloc(lpCallback: maybe PFLS_CALLBACK_FUNCTION)->u32
         func FlsFree(dwFlsIndex: u32)->BOOL
-        func FlsSetValue(dwFlsIndex: u32, lpFlsData: *void?)->BOOL
-        func FlsGetValue(dwFlsIndex: u32)->*void?
+        func FlsSetValue(dwFlsIndex: u32, lpFlsData: maybe *void)->BOOL
+        func FlsGetValue(dwFlsIndex: u32)->maybe *void
         func AcquireSRWLockExclusive(SRWLock: *SRWLOCK)
         func ReleaseSRWLockExclusive(SRWLock: *SRWLOCK)
-        func VirtualAlloc(lpAddress: *void?, dwSize: ULONG64, flAllocationType: DWORD, flProtect: DWORD)->*void?
-        func VirtualFree(lpAddress: *void?, dwSize: ULONG64, dwFreeType: DWORD)->BOOL
-        func VirtualQuery(lpAddress: const *void?, lpBuffer: *MEMORY_BASIC_INFORMATION, dwLength: ULONG64)->ULONG64
+        func VirtualAlloc(lpAddress: maybe *void, dwSize: ULONG64, flAllocationType: DWORD, flProtect: DWORD)->maybe *void
+        func VirtualFree(lpAddress: maybe *void, dwSize: ULONG64, dwFreeType: DWORD)->BOOL
+        func VirtualQuery(lpAddress: maybe *const void, lpBuffer: *MEMORY_BASIC_INFORMATION, dwLength: ULONG64)->ULONG64
         func IsProcessorFeaturePresent(processorFeature: DWORD)->BOOL
-        func CreateThread(lpThreadAttributes: *void?, dwStackSize: ULONG64, lpStartAddress: THREAD_START_ROUTINE, lpParameter: *void?, dwCreationFlags: DWORD, lpThreadId: *DWORD?)->HANDLE?
+        func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: ULONG64, lpStartAddress: THREAD_START_ROUTINE, lpParameter: maybe *void, dwCreationFlags: DWORD, lpThreadId: maybe *DWORD)->maybe HANDLE
         func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
         func CloseHandle(hObject: HANDLE)->BOOL
         func SwitchToThread()->BOOL
@@ -144,13 +144,13 @@ namespace __Win32RT
         func SleepConditionVariableSRW(conditionVariable: *CONDITION_VARIABLE, SRWLock: *SRWLOCK, dwMilliseconds: DWORD, flags: ULONG)->BOOL
         func WakeConditionVariable(conditionVariable: *CONDITION_VARIABLE)
         func WakeAllConditionVariable(conditionVariable: *CONDITION_VARIABLE)
-        func CreateFileMappingW(hFile: HANDLE, lpAttributes: *void?, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: const [*] WCHAR?)->HANDLE?
-        func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: ULONG64)->*void?
+        func CreateFileMappingW(hFile: HANDLE, lpAttributes: maybe *void, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: maybe [*] const WCHAR)->maybe HANDLE
+        func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: ULONG64)->maybe *void
     }
 
     #[Swag.Foreign("user32", callconv: Swag.CallConv.C)]
     {
-        func MessageBoxA(hWnd: const *void?, lpText: const *void, lpCaption: const *void, uType: u32)->s32
+        func MessageBoxA(hWnd: maybe *const void, lpText: *const void, lpCaption: *const void, uType: u32)->s32
     }
 }
 
@@ -170,14 +170,14 @@ func __hostTlsFree(id: u64)
 }
 
 #[Swag.Inline]
-func __hostTlsGet(id: u64)->*void? => __Win32RT.TlsGetValue(cast(u32, id))
-func __hostTlsSet(id: u64, value: *void?)->bool => __Win32RT.TlsSetValue(cast(u32, id), value) != 0
+func __hostTlsGet(id: u64)->maybe *void => __Win32RT.TlsGetValue(cast(u32, id))
+func __hostTlsSet(id: u64, value: maybe *void)->bool => __Win32RT.TlsSetValue(cast(u32, id), value) != 0
 
 // Generated code reads a Windows slot from the thread environment block by its number, so no
 // distance is learned: 1 says so.
 func __hostTlsThreadOffset(id: u64)->u64 => 1
 
-func __hostThreadStorageAlloc(cleanup: __Win32RT.PFLS_CALLBACK_FUNCTION?)->u64
+func __hostThreadStorageAlloc(cleanup: maybe __Win32RT.PFLS_CALLBACK_FUNCTION)->u64
 {
     let slot = __Win32RT.FlsAlloc(cleanup)
     return slot == 0xFFFF_FFFF ? 0 : cast(u64, slot) + 1
@@ -191,19 +191,19 @@ func __hostThreadStorageFree(id: u64)
     }
 }
 
-func __hostThreadStorageGet(id: u64)->*void? => id ? __Win32RT.FlsGetValue(cast(u32, (id - 1))) : null
+func __hostThreadStorageGet(id: u64)->maybe *void => id ? __Win32RT.FlsGetValue(cast(u32, (id - 1))) : null
 
-func __hostThreadStorageSet(id: u64, value: *void?)->bool => id != 0 and __Win32RT.FlsSetValue(cast(u32, (id - 1)), value) != 0
+func __hostThreadStorageSet(id: u64, value: maybe *void)->bool => id != 0 and __Win32RT.FlsSetValue(cast(u32, (id - 1)), value) != 0
 
 func __hostCurrentThreadId()->u64 => __Win32RT.GetCurrentThreadId()
 
 // EXECUTION RESOURCES
 
 // Starts one host thread running `entry` with `param`, or returns null when the host refuses.
-func __hostThreadCreate(entry: __Win32RT.THREAD_START_ROUTINE, param: *void?)->*void? => __Win32RT.CreateThread(null, 0, entry, param, 0, null)
+func __hostThreadCreate(entry: __Win32RT.THREAD_START_ROUTINE, param: maybe *void)->maybe *void => __Win32RT.CreateThread(null, 0, entry, param, 0, null)
 
 // Waits for a host thread to finish and releases the handle this runtime owns for it.
-func __hostThreadJoin(handle: *void?)
+func __hostThreadJoin(handle: maybe *void)
 {
     if not handle
     {
@@ -252,10 +252,10 @@ func __hostProcessorCount()->u32
 func __hostRuntimeThreadLimit()->u32
 {
     var buffer: [11] u8
-    let length = __Win32RT.GetEnvironmentVariableA("SWAG_RUNTIME_THREADS".buffer, &buffer[0], cast(u32, buffer.count))
+    let length = __Win32RT.GetEnvironmentVariableA("SWAG_RUNTIME_THREADS".buffer, ref buffer[0], cast(u32, buffer.count))
     if length < buffer.count
     {
-        let value = cast(string, Swag.makeSlice(&buffer[0], cast(u64, length)))
+        let value = cast(string, Swag.makeSlice(ref buffer[0], cast(u64, length)))
         let (limit, valid) = Swag.parseRuntimeThreadLimit(value)
         if valid
         {
@@ -274,12 +274,12 @@ func __hostWorkPressure()->Swag.WorkPressure
     var idle, kernel, user, creation, exit, processKernel, processUser: u64
     if __hostProcessorCount() <= 64
     {
-        let systemRead  = __Win32RT.GetSystemTimes(&idle, &kernel, &user)
+        let systemRead  = __Win32RT.GetSystemTimes(ref idle, ref kernel, ref user)
         let processRead = __Win32RT.GetProcessTimes(__Win32RT.GetCurrentProcess(),
-                                                    &creation,
-                                                    &exit,
-                                                    &processKernel,
-                                                    &processUser)
+                                                    ref creation,
+                                                    ref exit,
+                                                    ref processKernel,
+                                                    ref processUser)
         result.cpuValid     = systemRead != 0 and processRead != 0
         result.totalTicks   = kernel + user
         result.idleTicks    = idle
@@ -288,7 +288,7 @@ func __hostWorkPressure()->Swag.WorkPressure
 
     var memory: __Win32RT.MEMORYSTATUSEX
     memory.dwLength             = cast(u32, #sizeof(__Win32RT.MEMORYSTATUSEX))
-    result.memoryValid          = __Win32RT.GlobalMemoryStatusEx(&memory) != 0
+    result.memoryValid          = __Win32RT.GlobalMemoryStatusEx(ref memory) != 0
     result.physicalBytes        = memory.ullTotalPhys
     result.availableBytes       = memory.ullAvailPhys
     result.commitBytes          = memory.ullTotalPageFile
@@ -300,7 +300,7 @@ func __hostWorkPressure()->Swag.WorkPressure
 func __hostMonotonicTicks()->u64
 {
     var counter: s64
-    discard __Win32RT.QueryPerformanceCounter(&counter)
+    discard __Win32RT.QueryPerformanceCounter(ref counter)
     return cast(u64, counter)
 }
 
@@ -308,7 +308,7 @@ func __hostMonotonicTicks()->u64
 func __hostMonotonicFrequency()->u64
 {
     var frequency: s64
-    discard __Win32RT.QueryPerformanceFrequency(&frequency)
+    discard __Win32RT.QueryPerformanceFrequency(ref frequency)
     return cast(u64, frequency)
 }
 
@@ -333,7 +333,7 @@ func __hostConditionWait(condition: *__Win32RT.CONDITION_VARIABLE, lock: *__Win3
 // Opens zero-initialized, process-wide storage shared by independently loaded artifacts.
 // The mapped view remains valid for the lifetime of the process.
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostProcessStorage(key: u32, size: u32)->*void?
+func __hostProcessStorage(key: u32, size: u32)->maybe *void
 {
     // "Local\Swag.Rt.<pid>.<key>", built without any allocation or string formatting.
     const Prefix = "Local\\Swag.Rt."
@@ -346,13 +346,13 @@ func __hostProcessStorage(key: u32, size: u32)->*void?
         length       += 1
     }
 
-    __hostAppendHex(&name, &length, __Win32RT.GetCurrentProcessId())
+    __hostAppendHex(ref name, ref length, __Win32RT.GetCurrentProcessId())
     name[length] = cast(__Win32RT.WCHAR, 46)     // '.'
     length       += 1
-    __hostAppendHex(&name, &length, key)
+    __hostAppendHex(ref name, ref length, key)
     name[length] = 0
 
-    let mapping = __Win32RT.CreateFileMappingW(__Win32RT.INVALID_HANDLE, null, __Win32RT.PAGE_READWRITE_MAP, 0, size, &name[0])
+    let mapping = __Win32RT.CreateFileMappingW(__Win32RT.INVALID_HANDLE, null, __Win32RT.PAGE_READWRITE_MAP, 0, size, ref name[0])
     if not mapping
     {
         return null
@@ -406,40 +406,40 @@ private func __hostAppendHex(name: *[64] __Win32RT.WCHAR, length: *u64, value: u
         if digit != 0 or seen or shift == 0
         {
             seen             = true
-            name[][length[]] = cast(__Win32RT.WCHAR, Digits[digit])
-            length[]         += 1
+            (deref name)[deref length] = cast(__Win32RT.WCHAR, Digits[digit])
+            deref length         += 1
         }
 
         shift -= 4
     }
 }
 
-func __hostPageReserve(size: u64)->[*] u8? => cast([*] u8?, __Win32RT.VirtualAlloc(null, size, __Win32RT.MEM_RESERVE, __Win32RT.PAGE_READWRITE))
+func __hostPageReserve(size: u64)->maybe [*] u8 => cast(maybe [*] u8, __Win32RT.VirtualAlloc(null, size, __Win32RT.MEM_RESERVE, __Win32RT.PAGE_READWRITE))
 
-func __hostPageCommit(address: *void?, size: u64)->bool => __Win32RT.VirtualAlloc(address, size, __Win32RT.MEM_COMMIT, __Win32RT.PAGE_READWRITE) != null
+func __hostPageCommit(address: maybe *void, size: u64)->bool => __Win32RT.VirtualAlloc(address, size, __Win32RT.MEM_COMMIT, __Win32RT.PAGE_READWRITE) != null
 
-func __hostPageDecommit(address: *void?, size: u64)
+func __hostPageDecommit(address: maybe *void, size: u64)
 {
     #static if #safety(Swag.SafetyWhat.ValueBorrow)
     {
         if address
         {
             let location = #curlocation
-            Swag.__valueBorrowWrite(address, size, &location)
+            Swag.__valueBorrowWrite(address, size, ref location)
         }
     }
 
     discard __Win32RT.VirtualFree(address, size, __Win32RT.MEM_DECOMMIT)
 }
 
-func __hostPageRelease(address: *void?, size: u64)
+func __hostPageRelease(address: maybe *void, size: u64)
 {
     #static if #safety(Swag.SafetyWhat.ValueBorrow)
     {
         if address
         {
             let location = #curlocation
-            Swag.__valueBorrowWrite(address, size, &location)
+            Swag.__valueBorrowWrite(address, size, ref location)
         }
     }
 
@@ -447,14 +447,14 @@ func __hostPageRelease(address: *void?, size: u64)
     discard __Win32RT.VirtualFree(address, 0, __Win32RT.MEM_RELEASE)
 }
 
-func allocatorHostPageRelease(address: *void?, reservedSize, committedSize: u64)
+func allocatorHostPageRelease(address: maybe *void, reservedSize, committedSize: u64)
 {
     #static if #safety(Swag.SafetyWhat.ValueBorrow)
     {
         if address
         {
             let location = #curlocation
-            Swag.__valueBorrowWrite(address, committedSize, &location)
+            Swag.__valueBorrowWrite(address, committedSize, ref location)
         }
     }
 
@@ -469,13 +469,13 @@ func __hostPageAllocationBase(address: u64)->u64
 {
     using __Win32RT
     var info: MEMORY_BASIC_INFORMATION
-    if VirtualQuery(cast(const *void, address), &info, #sizeof(info)) == 0 or info.State == MEM_FREE
+    if VirtualQuery(cast(*const void, address), ref info, #sizeof(info)) == 0 or info.State == MEM_FREE
     {
         return 0
     }
 
     let base = info.AllocationBase
-    if VirtualQuery(base, &info, #sizeof(info)) == 0 or info.State != MEM_COMMIT
+    if VirtualQuery(base, ref info, #sizeof(info)) == 0 or info.State != MEM_COMMIT
     {
         return 0
     }
@@ -501,12 +501,12 @@ impl MutexRW
 {
     mtd lock()
     {
-        __Win32RT.AcquireSRWLockExclusive(&.v)
+        __Win32RT.AcquireSRWLockExclusive(ref .v)
     }
 
     mtd unlock()
     {
-        __Win32RT.ReleaseSRWLockExclusive(&.v)
+        __Win32RT.ReleaseSRWLockExclusive(ref .v)
     }
 }
 
@@ -611,7 +611,7 @@ func __hostSetupProcessArguments()->bool
     }
 
     var count: s32
-    let values = CommandLineToArgvW(wide, &count)
+    let values = CommandLineToArgvW(wide, ref count)
     if not values
     {
         return false
@@ -658,7 +658,7 @@ func __hostSetupProcessArguments()->bool
     return true
 }
 
-func __osCommandLine()->string?
+func __osCommandLine()->maybe string
 {
     // The system states the command line in both eight-bit and wide forms, and only the wide one
     // carries what the user actually typed: the eight-bit one is folded into the machine's legacy
@@ -673,7 +673,7 @@ func __osCommandLine()->string?
         let bytes = WideCharToMultiByte(CP_UTF8, 0, wide, -1, null, 0, null, null)
         if bytes > 1
         {
-            let buffer = cast([*] u8?, VirtualAlloc(null, cast(u64, bytes), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))
+            let buffer = cast(maybe [*] u8, VirtualAlloc(null, cast(u64, bytes), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))
             if buffer and WideCharToMultiByte(CP_UTF8, 0, wide, -1, buffer, bytes, null, null) == bytes
             {
                 return Swag.makeString(buffer, cast(u64, (bytes - 1)))
@@ -694,7 +694,7 @@ func __osCommandLine()->string?
 // what the VEX-encoded forms the backend emits depend on. A CPUID bit alone would not prove it.
 func __hostHasAvx2()->bool => __Win32RT.IsProcessorFeaturePresent(__Win32RT.PF_AVX2_INSTRUCTIONS_AVAILABLE) != __Win32RT.FALSE
 
-func __printString(message: string?)
+func __printString(message: maybe string)
 {
     if not message or not message.count
     {
@@ -709,7 +709,7 @@ func __printString(message: string?)
         let remaining = message.count - offset
         let length    = remaining > Swag.U32.Max ? Swag.U32.Max : cast(u32, remaining)
         var written: u32
-        if not WriteFile(handle, message.buffer + offset, length, &written, null) or not written
+        if not WriteFile(handle, message.buffer + offset, length, ref written, null) or not written
         {
             break
         }
@@ -719,7 +719,7 @@ func __printString(message: string?)
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __raiseException666(message: string?, loc: Swag.SourceCodeLocation, kind: Swag.ExceptionKind)
+func __raiseException666(message: maybe string, loc: Swag.SourceCodeLocation, kind: Swag.ExceptionKind)
 {
     // JIT assertions normally raise an exception for the compiler to report. An active panic
     // catcher owns the assertion, so route it through the same hook as a native assertion.
@@ -758,10 +758,10 @@ func __raiseException666(message: string?, loc: Swag.SourceCodeLocation, kind: S
     }
 
     cxt.exceptionLoc       = loc
-    cxt.exceptionParams[0] = cast(const *void, &cxt.exceptionLoc)
-    cxt.exceptionParams[1] = cast(const *void?, message.buffer)
-    cxt.exceptionParams[2] = cast(const *void, cast(u64, message.count))
-    cxt.exceptionParams[3] = cast(const *void, cast(u64, kind))
+    cxt.exceptionParams[0] = cast(*const void, ref cxt.exceptionLoc)
+    cxt.exceptionParams[1] = cast(maybe *const void, message.buffer)
+    cxt.exceptionParams[2] = cast(*const void, cast(u64, message.count))
+    cxt.exceptionParams[3] = cast(*const void, cast(u64, kind))
 
     // A check resumes where it failed, with every borrow still live.
     if kind != .Check
@@ -769,7 +769,7 @@ func __raiseException666(message: string?, loc: Swag.SourceCodeLocation, kind: S
         Swag.__valueBorrowReset()
     }
 
-    __Win32RT.RaiseException(666, 0, 4, &cxt.exceptionParams[0])
+    __Win32RT.RaiseException(666, 0, 4, ref cxt.exceptionParams[0])
 }
 
 func __loaddll(name: string) => __Win32RT.LoadLibraryA(name.buffer)
@@ -793,7 +793,7 @@ private var g_TestContextBuf: [1360] u8
 private func __hostTestResumeContext()->*void
 {
     // RtlCaptureContext/RtlRestoreContext require a 16-byte aligned CONTEXT.
-    let addr = cast(u64, &g_TestContextBuf[0])
+    let addr = cast(u64, ref g_TestContextBuf[0])
     return cast(*void, ((addr + 15) & 0xFFFF_FFFF_FFFF_FFF0))
 }
 
@@ -831,7 +831,7 @@ private func __hostAlignResume(storage: *u8)->*void => cast(*void, (cast(u64, st
 func __hostCatchCall(storage: *u8, resumed: *bool, fn: func||())
 {
     __Win32RT.RtlCaptureContext(__hostAlignResume(storage))
-    if resumed[]
+    if deref resumed
     {
         return
     }
@@ -864,8 +864,8 @@ private struct __HostExceptionRecord
 {
     code:           u32
     flags:          u32
-    nested:         *void?
-    address:        *void?
+    nested:         maybe *void
+    address:        maybe *void
     parameterCount: u32
     padding:        u32
     information:    [15] u64
@@ -885,7 +885,7 @@ private func __hostTestUnhandledFilter(exceptionPointers: *void)->s32
         return 0
     }     // EXCEPTION_CONTINUE_SEARCH
 
-    let pointers = cast(const *__HostExceptionPointers, exceptionPointers)
+    let pointers = cast(*const __HostExceptionPointers, exceptionPointers)
     let record   = pointers.record
     var accessKind, accessAddress: u64
     if record.parameterCount >= 2
@@ -898,24 +898,24 @@ private func __hostTestUnhandledFilter(exceptionPointers: *void)->s32
     return 0
 }
 
-func __hostTestInstallHardwareFilter()->*void? => __Win32RT.SetUnhandledExceptionFilter(cast(*void?, &__hostTestUnhandledFilter))
+func __hostTestInstallHardwareFilter()->maybe *void => __Win32RT.SetUnhandledExceptionFilter(cast(maybe *void, ref __hostTestUnhandledFilter))
 
-func __hostTestRestoreHardwareFilter(previous: *void?)
+func __hostTestRestoreHardwareFilter(previous: maybe *void)
 {
     discard __Win32RT.SetUnhandledExceptionFilter(previous)
 }
 
-func __captureStack(skip: u32, wh: [..] (*void?))->u32
+func __captureStack(skip: u32, wh: [..] maybe *void)->u32
 {
     using __Win32RT
     return RtlCaptureStackBackTrace(skip + 1, cast(ULONG, wh.count), cast(**void, wh.buffer), null)
 }
 
 // Returns the image that owns an address without changing its loader reference count.
-func __hostImageBaseForAddress(address: *void)->*void?
+func __hostImageBaseForAddress(address: *void)->maybe *void
 {
-    var result: *void?
-    if __Win32RT.GetModuleHandleExA(6, cast(const *u8, address), &result) == 0
+    var result: maybe *void
+    if __Win32RT.GetModuleHandleExA(6, cast(*const u8, address), ref result) == 0
     {
         return null
     }
@@ -923,18 +923,18 @@ func __hostImageBaseForAddress(address: *void)->*void?
     return result
 }
 
-private func __peU16(p: [*] u8, off: u64)->u16 => cast(const *u16, (&p[off]))[]
-private func __peU32(p: [*] u8, off: u64)->u32 => cast(const *u32, (&p[off]))[]
+private func __peU16(p: [*] u8, off: u64)->u16 => deref cast(*const u16, (ref p[off]))
+private func __peU32(p: [*] u8, off: u64)->u32 => deref cast(*const u32, (ref p[off]))
 
-func __hostAllocateDebugImage()->*SwagDebugImage?
+func __hostAllocateDebugImage()->maybe *SwagDebugImage
 {
-    return cast(*SwagDebugImage?, __Win32RT.VirtualAlloc(null, #sizeof(SwagDebugImage), __Win32RT.MEM_COMMIT | __Win32RT.MEM_RESERVE, __Win32RT.PAGE_READWRITE))
+    return cast(maybe *SwagDebugImage, __Win32RT.VirtualAlloc(null, #sizeof(SwagDebugImage), __Win32RT.MEM_COMMIT | __Win32RT.MEM_RESERVE, __Win32RT.PAGE_READWRITE))
 }
 
 // Locates the linker-owned `.swagdbg` payload in one Windows PE image.
-func __hostDebugSection(base: *void, size: *u64)->[*] u8?
+func __hostDebugSection(base: *void, size: *u64)->maybe [*] u8
 {
-    size[] = 0
+    deref size = 0
     let image = cast([*] u8, base)
     if image[0] != 'M'_u8 or image[1] != 'Z'_u8
     {
@@ -987,8 +987,8 @@ func __hostDebugSection(base: *void, size: *u64)->[*] u8?
                 return null
             }
 
-            size[] = sectionSize
-            return cast([*] u8, &image[cast(u64, rva)])
+            deref size = sectionSize
+            return cast([*] u8, ref image[cast(u64, rva)])
         }
 
         sectionOffset += 40
@@ -998,9 +998,9 @@ func __hostDebugSection(base: *void, size: *u64)->[*] u8?
 }
 
 // Own a stable copy of the table so symbol names can outlive the mapped PE image.
-func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSizeOut: *u64)->[*] u8?
+func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSizeOut: *u64)->maybe [*] u8
 {
-    func decodeLznt1(source: const [*] u8, sourceSize: u32, target: [*] u8, targetSize: u32)->bool
+    func decodeLznt1(source: [*] const u8, sourceSize: u32, target: [*] u8, targetSize: u32)->bool
     {
         let ntdll = __Win32RT.GetModuleHandleA(("ntdll.dll").buffer)
         if not ntdll
@@ -1016,17 +1016,17 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSizeOut:
 
         let decompress = cast(__Win32RT.RtlDecompressBufferFn, address)
         var finalSize: u32
-        let status     = decompress(2, target, targetSize, source, sourceSize, &finalSize)
+        let status     = decompress(2, target, targetSize, source, sourceSize, ref finalSize)
         return status >= 0 and finalSize == targetSize
     }
 
-    func allocate(size: u64)->[*] u8?
+    func allocate(size: u64)->maybe [*] u8
     {
         let flags = __Win32RT.MEM_COMMIT | __Win32RT.MEM_RESERVE
-        return cast([*] u8?, __Win32RT.VirtualAlloc(null, size, flags, __Win32RT.PAGE_READWRITE))
+        return cast(maybe [*] u8, __Win32RT.VirtualAlloc(null, size, flags, __Win32RT.PAGE_READWRITE))
     }
 
-    decodedSizeOut[] = 0
+    deref decodedSizeOut = 0
     if sectionSize < 16 or __peU32(section, 0) != 0x4244_5753
     {
         return null
@@ -1042,7 +1042,7 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSizeOut:
         }
 
         Swag.memcpy(decoded, section, sectionSize)
-        decodedSizeOut[] = sectionSize
+        deref decodedSizeOut = sectionSize
         return decoded
     }
 
@@ -1063,7 +1063,7 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSizeOut:
         return null
     }
 
-    let ok = packed.format == 2 ? decodeLznt1(&section[packed.payloadOffset],
+    let ok = packed.format == 2 ? decodeLznt1(ref section[packed.payloadOffset],
                                               cast(u32, packed.payloadSize),
                                               decoded,
                                               cast(u32, packed.decodedSize))
@@ -1074,11 +1074,11 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSizeOut:
         return null
     }
 
-    decodedSizeOut[] = packed.decodedSize
+    deref decodedSizeOut = packed.decodedSize
     return decoded
 }
 
-func __hostReleaseDecodedDebugSection(section: [*] u8?)
+func __hostReleaseDecodedDebugSection(section: maybe [*] u8)
 {
     if section
     {

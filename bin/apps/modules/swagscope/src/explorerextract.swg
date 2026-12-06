@@ -79,7 +79,7 @@ impl ArchiveExtraction
             catch
             {
                 try Directory.create(operation.target, recurse: true)
-                for &member in operation.members
+                for ref member in operation.members
                 {
                     let path = destination(operation.target, operation.strip, member.path)
                     if path.isEmpty()
@@ -108,9 +108,9 @@ impl ArchiveExtraction
                     try Viewers.Archive.Zip.extractEntry(operation.archiveFile, member, path)
                     operation.written += 1
                 }
-            }
+            } as e
             {
-                operation.error = Viewer.failureText(Swag.err)
+                operation.error = Viewer.failureText(e)
             }
         },
                 owner)

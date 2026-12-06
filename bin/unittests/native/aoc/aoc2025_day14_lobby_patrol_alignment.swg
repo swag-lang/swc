@@ -39,7 +39,7 @@ func robotY(robot: PatrolRobot, step, height: s32)->s32
     return wrapCoordinate(robot.startY + robot.speedY * step, height)
 }
 
-func computeSafetyFactor(robots: const [..] PatrolRobot, width, height, step: s32)->u64
+func computeSafetyFactor(robots: [..] const PatrolRobot, width, height, step: s32)->u64
 {
     let middleX = width / 2
     let middleY = height / 2
@@ -85,7 +85,7 @@ func computeSafetyFactor(robots: const [..] PatrolRobot, width, height, step: s3
     return topLeft * topRight * bottomLeft * bottomRight
 }
 
-func analyzePatrol(robots: const [..] PatrolRobot, width, height, safetyStep, searchLimit: s32)->PatrolReport
+func analyzePatrol(robots: [..] const PatrolRobot, width, height, safetyStep, searchLimit: s32)->PatrolReport
 {
     var result: PatrolReport
     result.safetyFactor = computeSafetyFactor(robots, width, height, safetyStep)

@@ -22,12 +22,12 @@ using Audio, Core, Gui
     }
 
     workspace.openDocument(folder)
-    let explorerReady = func|workspace, folder = &folder|()->bool
+    let explorerReady = func|workspace, folder = ref folder|()->bool
     {
         let document = workspace.activeDocument()
         return document.isExploring() and
                not document.explorer!.load.started and
-               Path.equals(document.explorer!.listing.path, folder[])
+               Path.equals(document.explorer!.listing.path, deref folder)
     }
 
     journey.waitFor("Explorer loaded the ten-film folder", explorerReady)
@@ -41,16 +41,16 @@ using Audio, Core, Gui
     videoTab.setPlayMode(.Folder)
 
     var expectedPath: String
-    let playingFile = func|videoTab, expectedPath = &expectedPath|()->bool
+    let playingFile = func|videoTab, expectedPath = ref expectedPath|()->bool
     {
-        if videoTab.currentFile != expectedPath[] or
+        if videoTab.currentFile != deref expectedPath or
            not videoTab.pendingFile.isEmpty() or
            videoTab.activeChoiceIndex >= videoTab.instances.count
         {
             return false
         }
 
-        let instance = &videoTab.instances[videoTab.activeChoiceIndex]
+        let instance = ref videoTab.instances[videoTab.activeChoiceIndex]
         if instance.view is Viewers.Film.Panel as view
         {
             Swag.require(instance.failureReason.isEmpty())

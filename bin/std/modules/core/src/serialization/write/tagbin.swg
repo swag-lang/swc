@@ -73,7 +73,7 @@ struct TagBinSection
         mapSeek:      HashTable!{string, ConcatBufferPosition}     // Ad-hoc sections: maps field keys to their position.
         keys:         ArrayPtr!{String}        // Owns stable text borrowed by 'mapSeek'.
         offsets:      Array!{u32}              // Shaped sections: per-field offsets, relative to the section payload.
-        plan:         const *Plan?             // Shaped sections: the plan driving the field order.
+        plan:         maybe *const Plan             // Shaped sections: the plan driving the field order.
         payloadStart: u64                      // Offset of the first payload byte of the section.
         fieldIndex:   u64                      // Shaped sections: index of the next field to write.
         kind:         SectionKind              // How the values of the section are framed.
@@ -105,34 +105,34 @@ struct TagBin
         compressStream: bool
     }
 
-    private u64FieldPositionCallback: (func||(const *Plan, u64, ConcatBufferPosition))?
+    private u64FieldPositionCallback: maybe func||(*const Plan, u64, ConcatBufferPosition)
 
     // Writing state: the compressor, the section stack and the buffer pools it recycles.
 
     private
     {
-        rootType:         typeinfo?                    // Root type supplied by the high-level encoder.
+        rootType:         maybe typeinfo                    // Root type supplied by the high-level encoder.
         compressor:       Core.Compress.Deflate        // Compressor used for compressed sections.
-        finalOutput:      *ConcatBuffer?               // Caller buffer receiving the document.
-        output:           *ConcatBuffer?               // Current sink: the document body or a field scratch buffer.
+        finalOutput:      maybe *ConcatBuffer               // Caller buffer receiving the document.
+        output:           maybe *ConcatBuffer               // Current sink: the document body or a field scratch buffer.
         body:             ConcatBuffer                 // Stages a compressed body or a document overwriting existing bytes.
         bodyStart:        u64                          // Position of the body when writing directly to the caller.
         streamCompressed: bool                         // Compression mode recorded in the document header.
         shapeIds:         HashTable!{u64, u32}         // Maps each serialization plan address to its shape id.
-        shapePlans:       Array!{const *Plan}          // The plan of each registered shape, by shape id.
+        shapePlans:       Array!{*const Plan}          // The plan of each registered shape, by shape id.
         headerPatch:      ConcatBufferPosition         // Position of the shape directory offset in the header.
         freeSections:     ArrayPtr!{TagBinSection}     // Pool of reusable section structures.
         sections:         ArrayPtr!{TagBinSection}     // Stack of currently active sections.
-        outStack:         Array!{*ConcatBuffer?}       // Output buffers of the enclosing sections.
-        elemStack:        Array!{{ compressed: bool, tmpBuf: *ConcatBuffer? }}     // Element stack.
-        freeTmpBuf:       Array!{*ConcatBuffer?}       // Pool of reusable scratch buffers, owned by the writer.
+        outStack:         Array!{maybe *ConcatBuffer}       // Output buffers of the enclosing sections.
+        elemStack:        Array!{{ compressed: bool, tmpBuf: maybe *ConcatBuffer }}     // Element stack.
+        freeTmpBuf:       Array!{maybe *ConcatBuffer}       // Pool of reusable scratch buffers, owned by the writer.
     }
 }
 
 internal impl TagBin
 {
     // Observes native u64 fields written directly to the caller's buffer.
-    mtd setU64FieldPositionCallback(callback: (func||(const *Plan, u64, ConcatBufferPosition))?)
+    mtd setU64FieldPositionCallback(callback: maybe func||(*const Plan, u64, ConcatBufferPosition))
     {
         .u64FieldPositionCallback = callback
     }
@@ -174,7 +174,7 @@ private impl TagBin
             Memory.delete(buf)
         }
 
-        for &element in .elemStack where element.tmpBuf
+        for ref element in .elemStack where element.tmpBuf
         {
             Memory.delete(element.tmpBuf)
         }
@@ -199,7 +199,7 @@ private impl TagBin
     }
 
     // Returns the shape id of a plan, registering the shape on first use.
-    mtd shapeIdFor(plan: const *Plan)->u32
+    mtd shapeIdFor(plan: *const Plan)->u32
     {
         let key = cast(u64, plan)
         let e   = .shapeIds.tryFind(key)
@@ -222,7 +222,7 @@ private impl TagBin
     }
 
     // Emits the same versioned records as the field-wise path, omitting native padding.
-    mtd writeNumericRecords(plan: const *Plan, data: const [*] u8, count: u64)
+    mtd writeNumericRecords(plan: *const Plan, data: [*] const u8, count: u64)
     {
         let output      = unwrap .output
         let offsetsSize = plan.numericOffsets.count * #sizeof(u32)
@@ -239,7 +239,7 @@ private impl TagBin
         {
             let record = output.reserveInPlace(rowSize)
             let packed = record + #sizeof(TagBinStructPrefix)
-            Memory.copy(record, &prefix, #sizeof(TagBinStructPrefix))
+            Memory.copy(record, ref prefix, #sizeof(TagBinStructPrefix))
             if plan.numericRuns.isEmpty()
             {
                 Memory.copy(packed, source, plan.numericSize)
@@ -247,7 +247,7 @@ private impl TagBin
             else
             {
                 var destination = packed
-                for &run in plan.numericRuns
+                for ref run in plan.numericRuns
                 {
                     Memory.copy(destination, source + run.offset, run.size)
                     destination += run.size
@@ -262,7 +262,7 @@ private impl TagBin
 
     // Opens a section. A raw section starts with a patched byte length, so a reader can
     // verify that the raw layout it decoded is the one that was written.
-    mtd beginSectionWithPlan(kind: SectionKind, plan: const *Plan?)
+    mtd beginSectionWithPlan(kind: SectionKind, plan: maybe *const Plan)
     {
         let sec = .newSection()
         sec.kind = kind
@@ -319,7 +319,7 @@ impl TagBin
     //
     // Aliases are resolved, enums use their underlying type, and named structs use the CRC of
     // their qualified name. A missing type returns zero.
-    mtd typeCrcOf(type: typeinfo?)->u32 => wireTypeCrc(type)
+    mtd typeCrcOf(type: maybe typeinfo)->u32 => wireTypeCrc(type)
 
     // Writes `value` as LEB128 to `output`.
     mtd writeVarintTo(output: *ConcatBuffer, value: u64)
@@ -332,7 +332,7 @@ impl TagBin
 
         var bytes: [10] u8
         let width = leb128Length(value)
-        writeLeb128(cast([*] u8, &bytes[0]), value, width)
+        writeLeb128(cast([*] u8, ref bytes[0]), value, width)
         output.addBytes(bytes[until width], contiguous: false)
     }
 
@@ -344,7 +344,7 @@ impl TagBin
 
     // Validates and returns the stable key of a concrete interface object.
     #[Swag.NoDoc]
-    mtd interfaceTypeKey(type: typeinfo?)->string fail
+    mtd interfaceTypeKey(type: maybe typeinfo)->string fail
     {
         if not type
         {
@@ -367,7 +367,7 @@ impl TagBin
 
     // Writes the stable key of a concrete interface object.
     #[Swag.NoDoc]
-    mtd writeInterfaceType(type: typeinfo?) fail
+    mtd writeInterfaceType(type: maybe typeinfo) fail
     {
         let key = try .interfaceTypeKey(type)
         .writeVarint(key.count)
@@ -378,12 +378,12 @@ impl TagBin
     mtd startWrite(buf: *ConcatBuffer)
     {
         .finalOutput = buf
-        .output      = &.body
+        .output      = ref .body
         .body.clear()
         .shapeIds.clear()
         .shapePlans.clear()
         .outStack.clear()
-        for &element in .elemStack where element.tmpBuf
+        for ref element in .elemStack where element.tmpBuf
         {
             .releaseTmpBuf(element.tmpBuf)
         }
@@ -433,7 +433,7 @@ impl TagBin
         Swag.assert(.sections.isEmpty())
         let header = unwrap .finalOutput
         let output = unwrap .output
-        Swag.assert(output == header or output == &.body)
+        Swag.assert(output == header or output == ref .body)
 
         // Shape directory: the field list of every struct type used by the stream,
         // written once.
@@ -443,7 +443,7 @@ impl TagBin
         for plan in .shapePlans
         {
             .writeVarint(plan.fields.count)
-            for &pf in plan.fields
+            for ref pf in plan.fields
             {
                 .writeVarint(pf.key.count)
                 output.addBytes(pf.key)
@@ -478,7 +478,7 @@ impl TagBin
 
             var compressBuffer: Array!{u8}
             var errOutcome:     Swag.Error
-            catch .compressor.compress(&compressBuffer, bodyBytes) as errOutcome
+            catch .compressor.compress(ref compressBuffer, bodyBytes) into errOutcome
             let err = errOutcome.value()
 
             if err != null or compressBuffer.count >= bodyBytes.count
@@ -528,7 +528,7 @@ impl TagBin
         {
             // Shaped section: the fat is the per-field offsets, in shape order.
             let fatSeek = .frameOffset(output.position())
-            let offsets = Swag.makeSlice(cast(const [*] u8, sec.offsets.storage()), sec.offsets.count * #sizeof(u32))
+            let offsets = Swag.makeSlice(cast([*] const u8, sec.offsets.storage()), sec.offsets.count * #sizeof(u32))
             output.addBytes(offsets, contiguous: false)
 
             let curSeek = output.position()
@@ -559,7 +559,7 @@ impl TagBin
     }
 
     // Opens the struct `structType` and returns whether it wrote all of its fields.
-    mtd beginStruct(structType: typeinfo?, data: const [*] u8?)->bool fail
+    mtd beginStruct(structType: maybe typeinfo, data: maybe [*] const u8)->bool fail
     {
         let output = unwrap .output
         if not structType
@@ -570,7 +570,7 @@ impl TagBin
             return false
         }
 
-        let plan = try planFor(assume cast(const *Swag.TypeInfoStruct, structType))
+        let plan = try planFor(assume cast(*const Swag.TypeInfoStruct, structType))
         if data and plan.numericSize
         {
             .writeNumericRecords(plan, data, 1)
@@ -659,8 +659,8 @@ impl TagBin
             }
 
             let ownedKey = sec.keys.addNew()
-            ownedKey[] = String.from(key)
-            sec.mapSeek.add(ownedKey[].toString(), output.position())
+            deref ownedKey = String.from(key)
+            sec.mapSeek.add((deref ownedKey).toString(), output.position())
 
             // Write element signature
             .writeVarint(key.count)
@@ -725,7 +725,7 @@ impl TagBin
 
         var compressBuffer: Array!{u8}
         var errOutcome:     Swag.Error
-        catch .compressor.compress(&compressBuffer, childBytes.toSlice()) as errOutcome
+        catch .compressor.compress(ref compressBuffer, childBytes.toSlice()) into errOutcome
         let err = errOutcome.value()
 
         if compressBuffer.count >= childBytes.length or err != null
@@ -754,7 +754,7 @@ impl TagBin
     mtd endValue() {}
 
     // Opens a sequence of `countElem` values and returns whether it wrote all of them.
-    mtd beginSequence(typeElem: typeinfo?, data: const *void?, countElem: u64)->bool
+    mtd beginSequence(typeElem: maybe typeinfo, data: maybe *const void, countElem: u64)->bool
     {
         let output = unwrap .output
         output.addNative(TagBinSignature.Sequence)
@@ -771,7 +771,7 @@ impl TagBin
             .writeVarint(byteCount)
             if data
             {
-                let bytes = dynamicArray ? cast(const *Array!{u8}, data).storage() : cast(const [*] u8, data)
+                let bytes = dynamicArray ? cast(*const Array!{u8}, data).storage() : cast([*] const u8, data)
                 output.addBytes(Swag.makeSlice(bytes, byteCount))
             }
 
@@ -791,7 +791,7 @@ impl TagBin
             return false
         }
 
-        let plan = catch planFor(assume cast(const *Swag.TypeInfoStruct, resolved))
+        let plan = catch planFor(assume cast(*const Swag.TypeInfoStruct, resolved))
         {
             // The field-wise writer reports any invalid plan before writing an element.
             return false
@@ -802,7 +802,7 @@ impl TagBin
             return false
         }
 
-        let records = dynamicArray ? cast(const *Array!{u8}, data).storage() : cast(const [*] u8, data)
+        let records = dynamicArray ? cast(*const Array!{u8}, data).storage() : cast([*] const u8, data)
         .writeNumericRecords(plan, records, countElem)
         return true
     }
@@ -815,7 +815,7 @@ impl TagBin
     /////////////////////////////////
 
     // Writes `value` as the host lays it out, or a string as its byte count followed by its bytes.
-    mtd(NT) writeNative(value: NT)
+    mtd writeNative!{NT}(value: NT)
     {
         let output = unwrap .output
         #static if Reflection.isString(NT)

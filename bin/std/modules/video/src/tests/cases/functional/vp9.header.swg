@@ -3,7 +3,7 @@
 
 using Core, Core.Errors
 
-func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
+func ivfPacket(bytes: [..] const u8, packetIndex: u64)->[..] const u8 fail
 {
     var offset = 32_u64
     for packetIndex
@@ -132,7 +132,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(shown.sizeReferenceIndex == 0 and not shown.renderSizeExplicit)
 
     var outcome: Swag.Error
-    discard catch Vp9.parseKeyFrameHeader(hiddenPacket) as outcome
+    discard catch Vp9.parseKeyFrameHeader(hiddenPacket) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -147,7 +147,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(header.width == 0 and header.height == 0)
 
     var outcome: Swag.Error
-    discard catch Vp9.parseKeyFrameHeader(packet) as outcome
+    discard catch Vp9.parseKeyFrameHeader(packet) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -160,26 +160,26 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
 
     for count in [0_u64, 1, 5, 8]
     {
-        discard catch Vp9.parseKeyFrameHeader(packet[until count]) as outcome
+        discard catch Vp9.parseKeyFrameHeader(packet[until count]) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
     var malformed: Array!{u8}
     malformed.add(packet)
     malformed[0] &= 0x3F
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     malformed.clear()
     malformed.add(packet)
     malformed[1] ^= 0x80
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     malformed.clear()
     malformed.add(packet)
     malformed[0] ^= 0x04
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -191,7 +191,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     const AltSize      = [134_u8, 1, 41, 56, 192, 47, 192, 26, 192]
     const ExplicitSize = [134_u8, 1, 41, 56, 0, 119, 128, 67, 192, 47, 192, 26, 192]
 
-    func checkReference(bytes: const [..] u8, slot: u8)
+    func checkReference(bytes: [..] const u8, slot: u8)
     {
         let header = expect Vp9.parseFrameHeader(bytes)
         Swag.require(header.sizeFromReference and header.sizeReferenceIndex == slot)
@@ -207,7 +207,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(explicit.renderSizeExplicit and explicit.renderWidth == 192 and explicit.renderHeight == 108)
 
     var outcome: Swag.Error
-    discard catch Vp9.parseFrameHeader(LastSize[until 7]) as outcome
+    discard catch Vp9.parseFrameHeader(LastSize[until 7]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -230,10 +230,10 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
             let size = index.frameSizes[frame]
             Swag.require(decoded < Sizes.count and size == Sizes[decoded])
             let header  = expect Vp9.parseFrameHeader(packet[offset until offset + size])
-            let picture = expect slots.resolve(&header, decoded)
+            let picture = expect slots.resolve(ref header, decoded)
             Swag.require(picture.decodeIndex == decoded and picture.width == 96 and picture.height == 64)
             Swag.require(picture.renderWidth == 96 and picture.renderHeight == 64)
-            slots.refresh(header.refreshFrameFlags, &picture)
+            slots.refresh(header.refreshFrameFlags, ref picture)
             if header.showFrame
             {
                 displayed += 1
@@ -257,12 +257,12 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     let repeat       = expect Vp9.parseFrameHeader(repeatPacket)
     var slots:   Vp9.ReferenceSlots
     var outcome: Swag.Error
-    discard catch slots.resolve(&repeat, 1) as outcome
+    discard catch slots.resolve(ref repeat, 1) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
-    let picture = expect slots.resolve(&key, 0)
-    slots.refresh(key.refreshFrameFlags, &picture)
-    let shown = expect slots.resolve(&repeat, 1)
+    let picture = expect slots.resolve(ref key, 0)
+    slots.refresh(key.refreshFrameFlags, ref picture)
+    let shown = expect slots.resolve(ref repeat, 1)
     Swag.require(shown.decodeIndex == 0 and shown.width == 96 and shown.height == 64)
     Swag.require(shown.renderWidth == 96 and shown.renderHeight == 64)
 }
@@ -272,21 +272,21 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
 {
     var slots: Vp9.ReferenceSlots
     let original = Vp9.ReferencePicture{decodeIndex: 7, width: 96, height: 64, renderWidth: 104, renderHeight: 72}
-    slots.refresh(0x20, &original)
+    slots.refresh(0x20, ref original)
 
     var header = Vp9.ParsedFrameHeader{kind: .Inter, lastReference: 5, goldenReference: 5, altReference: 1,
                                        sizeFromReference: true, sizeReferenceIndex: 5}
     var outcome: Swag.Error
-    discard catch slots.resolve(&header, 8) as outcome
+    discard catch slots.resolve(ref header, 8) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     header.altReference = 5
-    let current = expect slots.resolve(&header, 8)
+    let current = expect slots.resolve(ref header, 8)
     Swag.require(current.decodeIndex == 8 and current.width == 96 and current.height == 64)
     Swag.require(current.renderWidth == 96 and current.renderHeight == 64)
 
     let repeat = Vp9.ParsedFrameHeader{kind: .ShowExisting, showExistingIndex: 5}
-    let shown  = expect slots.resolve(&repeat, 9)
+    let shown  = expect slots.resolve(ref repeat, 9)
     Swag.require(shown.decodeIndex == 7 and shown.renderWidth == 104 and shown.renderHeight == 72)
 }
 
@@ -312,10 +312,10 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
         Swag.require(size == 1)
     }
 
-    func reject(bytes: const [..] u8)
+    func reject(bytes: [..] const u8)
     {
         var outcome: Swag.Error
-        discard catch Vp9.indexPacket(bytes) as outcome
+        discard catch Vp9.indexPacket(bytes) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
@@ -349,7 +349,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
 
     var reader = Vp9.BitReader{bytes: Bytes, position: BitCount - 1}
     var outcome: Swag.Error
-    discard catch reader.read(2) as outcome
+    discard catch reader.read(2) into outcome
     Swag.require(outcome.value() is InvalidFormatError and reader.position == BitCount - 1)
 }
 
@@ -370,7 +370,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(layout.compressedOffset == 18 and layout.compressedSize == 112)
 
     let updates      = expect Vp9.readKeyProbabilityUpdates(packet[18 until 130], lossless: true)
-    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    let coefficients = Swag.makeSlice(cast([*] const u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
     Swag.require(updates.transformMode == 0 and updates.skip == [0_u8, 0, 0])
     Swag.require(Hash.Crc32.compute(coefficients) == 0x46E31013)
 
@@ -402,8 +402,8 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(layout.tileColumns == 2 and layout.tileRows == 2)
     Swag.require(layout.compressedOffset == 33 and layout.compressedSize == 161)
     let updates      = expect Vp9.readKeyProbabilityUpdates(packet[33 until 194], lossless: false)
-    let transform    = Swag.makeSlice(cast(const [*] u8, updates.transform.buffer), #sizeof(updates.transform))
-    let coefficients = Swag.makeSlice(cast(const [*] u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
+    let transform    = Swag.makeSlice(cast([*] const u8, updates.transform.buffer), #sizeof(updates.transform))
+    let coefficients = Swag.makeSlice(cast([*] const u8, updates.coefficient.buffer), #sizeof(updates.coefficient))
     Swag.require(updates.transformMode == 4 and updates.skip == [0_u8, 0, 5])
     Swag.require(Hash.Crc32.compute(transform) == 0x25CDB22C)
     Swag.require(Hash.Crc32.compute(coefficients) == 0xF8B17CD8)
@@ -437,30 +437,30 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     var outcome: Swag.Error
     for count in [0_u64, 17, 18, 129, 130]
     {
-        discard catch Vp9.parseKeyFrameLayout(packet[until count]) as outcome
+        discard catch Vp9.parseKeyFrameLayout(packet[until count]) into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
     var changed: Array!{u8}
     changed.add(packet)
     changed[17] |= 1
-    discard catch Vp9.parseKeyFrameLayout(changed.toSlice()) as outcome
+    discard catch Vp9.parseKeyFrameLayout(changed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
-    discard catch Vp9.readKeyProbabilityUpdates(packet[18 until 19], lossless: true) as outcome
+    discard catch Vp9.readKeyProbabilityUpdates(packet[18 until 19], lossless: true) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
-    discard catch Vp9.startRangeReader([0x80_u8]) as outcome
+    discard catch Vp9.startRangeReader([0x80_u8]) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     var cursor = Vp9.TileCursor{remaining: 2}
-    discard catch cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]) as outcome
+    discard catch cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]) into outcome
     Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
-    discard catch cursor.next([0_u8, 0, 1]) as outcome
+    discard catch cursor.next([0_u8, 0, 1]) into outcome
     Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
 }
 
 // Find the first leaf of a tile. Its top and left probability contexts start empty.
-func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.KeyBlockModes
+func firstKeyBlock(packet: [..] const u8, path: [..] const Vp9.Partition)->Vp9.KeyBlockModes
 {
     let layout  = expect Vp9.parseKeyFrameLayout(packet)
     let updates = expect Vp9.readKeyProbabilityUpdates(packet[layout.compressedOffset until layout.compressedOffset + layout.compressedSize],
@@ -476,7 +476,7 @@ func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.K
     for expected in path
     {
         let half      = 1_u32 << (size - 1)
-        let partition = expect Vp9.readKeyPartition(&reader,
+        let partition = expect Vp9.readKeyPartition(ref reader,
                                                     size,
                                                     aboveSplit: false,
                                                     leftSplit: false,
@@ -492,7 +492,7 @@ func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.K
         let width  = size - cast(u32, partition == .Vertical or partition == .Split)
         let height = size - cast(u32, partition == .Horizontal or partition == .Split)
         var neighbors: Vp9.KeyBlockNeighbors
-        return expect Vp9.readKeyBlockModes(&reader, width, height, &layout, &updates, &neighbors)
+        return expect Vp9.readKeyBlockModes(ref reader, width, height, ref layout, ref updates, ref neighbors)
     }
 
     Swag.require(false, "partition path must reach a leaf")

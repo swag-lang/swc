@@ -19,7 +19,7 @@ public struct TagBin2WriteFrame
 #[Swag.NoDoc]
 public struct TagBin2WriteRecord
 {
-    sidecar:      const *Array!{Serialization.UnknownField}?
+    sidecar:      maybe *const Array!{Serialization.UnknownField}
     unknownOrder: Array!{u64}
     nextUnknown:  u64
     unknownCount: u64
@@ -34,11 +34,11 @@ struct TagBin2
 {
     private
     {
-        output:         *ConcatBuffer?
+        output:         maybe *ConcatBuffer
         bytes:          Array!{u8}
-        rootPlan:       const *Serialization.TagBin2Plan?
-        cachedPlanType: const *Swag.TypeInfoStruct?
-        cachedPlan:     const *Serialization.TagBin2Plan?
+        rootPlan:       maybe *const Serialization.TagBin2Plan
+        cachedPlanType: maybe *const Swag.TypeInfoStruct
+        cachedPlan:     maybe *const Serialization.TagBin2Plan
         rootPending:    bool
         writeError:     bool
         valueNodes:     u64
@@ -51,7 +51,7 @@ struct TagBin2
 impl TagBin2
 {
     #[Swag.NoDoc]
-    mtd planIfCached(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBin2Plan?
+    mtd planIfCached(type: *const Swag.TypeInfoStruct)->maybe *const Serialization.TagBin2Plan
     {
         if .cachedPlanType == type and .cachedPlan
         {
@@ -69,7 +69,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd planFor(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBin2Plan fail
+    mtd planFor(type: *const Swag.TypeInfoStruct)->*const Serialization.TagBin2Plan fail
     {
         if .cachedPlanType == type and .cachedPlan
         {
@@ -123,7 +123,7 @@ impl TagBin2
         .bytes.add(value)
     }
 
-    private mtd appendBytes(bytes: const [..]u8)
+    private mtd appendBytes(bytes: [..] const u8)
     {
         if .writeError or
            bytes.count > Serialization.TagBin2.MaxDocumentBytes or
@@ -194,7 +194,7 @@ impl TagBin2
             .bytes.count -= 10 - width
         }
 
-        Memory.copy(.bytes.storage() + offset, &encoded, width)
+        Memory.copy(.bytes.storage() + offset, ref encoded, width)
     }
 
     private mtd beginLengthFrame(kind: u8)
@@ -311,7 +311,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd writeText(value: string)
     {
-        let bytes = cast(const [..]u8, value)
+        let bytes = cast([..] const u8, value)
         if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
         {
             .writeError = true
@@ -355,7 +355,7 @@ impl TagBin2
             fail UnsupportedFormatError{"TagBin v2 compression is not implemented"}
         }
 
-        .rootPlan = try .planFor(assume cast(const *Swag.TypeInfoStruct, type))
+        .rootPlan = try .planFor(assume cast(*const Swag.TypeInfoStruct, type))
     }
 
     #[Swag.NoDoc]
@@ -385,13 +385,13 @@ impl TagBin2
         }
 
         .bytes.add("SWAGTB2\0")
-        var stream = ByteStream.openWrite(&.bytes)
+        var stream = ByteStream.openWrite(ref .bytes)
         stream.setPosition(.bytes.count)
         stream.writeLittleEndian(2_u16)
         stream.writeLittleEndian(0_u16)
         stream.writeLittleEndian(0_u32)
         .bytes.add(plan.typeId.bytes)
-        stream = ByteStream.openWrite(&.bytes)
+        stream = ByteStream.openWrite(ref .bytes)
         stream.setPosition(.bytes.count)
         stream.writeLittleEndian(plan.version)
         stream.writeLittleEndian(0_u64)
@@ -417,7 +417,7 @@ impl TagBin2
             fail SerializationError{"TagBin v2 document contains an unsupported or invalid value"}
         }
 
-        var stream = ByteStream.openWrite(&.bytes)
+        var stream = ByteStream.openWrite(ref .bytes)
         stream.setPosition(36)
         stream.writeLittleEndian(.bytes.count - Serialization.TagBin2.HeaderSize)
         stream.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin2.HeaderSize to]))
@@ -429,7 +429,7 @@ impl TagBin2
     // Begins a record body. Root type metadata lives in the document header; nested records
     // carry their own type ID and version in a kind-11 value.
     #[Swag.NoDoc]
-    mtd beginStruct(type: const *Swag.TypeInfoStruct, data: const [*]u8?)->bool fail
+    mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*] const u8)->bool fail
     {
         let plan = try .planFor(type)
         return try .beginStructWithPlan(data, plan)
@@ -438,7 +438,7 @@ impl TagBin2
     // The encoder already resolves the plan to enumerate fields. Reuse it here rather than
     // entering the global plan cache a second time for every nested record.
     #[Swag.NoDoc]
-    mtd beginStructWithPlan(data: const [*]u8?, plan: const *Serialization.TagBin2Plan)->bool fail
+    mtd beginStructWithPlan(data: maybe [*] const u8, plan: *const Serialization.TagBin2Plan)->bool fail
     {
         let isRoot = .rootPending and .records.isEmpty()
         var record: TagBin2WriteRecord
@@ -450,7 +450,7 @@ impl TagBin2
 
         if plan.hasUnknownFields
         {
-            record.sidecar = assume cast(const *Array!{Serialization.UnknownField},
+            record.sidecar = assume cast(*const Array!{Serialization.UnknownField},
                                          unwrap data + plan.unknownFieldsOffset)
             let sidecar = record.sidecar
             if sidecar.count > Serialization.TagBin2.MaxItems
@@ -473,7 +473,7 @@ impl TagBin2
                 record.unknownOrder.add(index)
             }
 
-            let sidecarForSort = assume cast(const *Array!{Serialization.UnknownField},
+            let sidecarForSort = assume cast(*const Array!{Serialization.UnknownField},
                                              record.sidecar)
             record.unknownOrder.sort(func|sidecar = sidecarForSort|(left, right: u64)->s32 =>
                                      sidecar[left].id <=> sidecar[right].id)
@@ -539,7 +539,7 @@ impl TagBin2
             return
         }
 
-        let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&unknown.value, &.valueNodes, .records.count)
+        let raw = Serialization.TagBin2.encodeValueBytesWithBudget(ref unknown.value, ref .valueNodes, .records.count)
         if raw.isEmpty()
         {
             .writeError = true
@@ -694,7 +694,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd writePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind, data: const [*]u8?)->bool fail
+    mtd writePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind, data: maybe [*] const u8)->bool fail
     {
         switch kind
         {
@@ -705,7 +705,7 @@ impl TagBin2
             }
 
             try .beginPlannedField(id, 2)
-            .appendByte(cast(const *bool, data)[] ? 2 : 1)
+            .appendByte(deref cast(*const bool, data) ? 2 : 1)
             .appendByte(0)
             return true
 
@@ -715,7 +715,7 @@ impl TagBin2
                 fail SerializationError{"missing data for planned TagBin2 s64 field"}
             }
 
-            let value = cast(const *s64, data)[]
+            let value = deref cast(*const s64, data)
             var zigzag: u64
             if value >= 0
             {
@@ -739,8 +739,8 @@ impl TagBin2
                 fail SerializationError{"missing data for planned TagBin2 text field"}
             }
 
-            let text  = cast(const *Core.String, data).toString()
-            let bytes = cast(const [..]u8, text)
+            let text  = cast(*const Core.String, data).toString()
+            let bytes = cast([..] const u8, text)
             if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
             {
                 // Generic writeText records a deferred writer error that endRoot reports.
@@ -761,7 +761,7 @@ impl TagBin2
                 fail SerializationError{"missing data for planned TagBin2 byte array field"}
             }
 
-            let array = cast(const *Array!{u8}, data)
+            let array = cast(*const Array!{u8}, data)
             if array.count > Serialization.TagBin2.MaxValueBytes or
                (not array.buffer and array.count)
             {
@@ -792,7 +792,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd beginSequence(typeElem: typeinfo?, data: const *void?, count: u64)->bool fail
+    mtd beginSequence(typeElem: maybe typeinfo, data: maybe *const void, count: u64)->bool fail
     {
         if count > Serialization.TagBin2.MaxItems
         {
@@ -876,15 +876,15 @@ impl TagBin2
                     return true
                 }
 
-                var values: const [*]s32
+                var values: [*] const s32
                 if fastDynamicType
                 {
-                    let array = assume cast(const *Array!{u8}, data)
-                    values = assume cast(const [*]s32, array.buffer)
+                    let array = assume cast(*const Array!{u8}, data)
+                    values = assume cast([*] const s32, array.buffer)
                 }
                 else
                 {
-                    values = assume cast(const [*]s32, data)
+                    values = assume cast([*] const s32, data)
                 }
 
                 .valueNodes += count
@@ -906,7 +906,7 @@ impl TagBin2
                     // ZigZag in u32 bits is sufficient for every s32 value and avoids
                     // widening, sign branching, per-byte bounds checks, and per-element
                     // packed-frame bookkeeping.
-                    let raw     = cast #wrap (u32, values[])
+                    let raw     = cast #wrap (u32, deref values)
                     let zigzag  = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
                     var encoded = zigzag
                     while encoded >= 0x80
@@ -997,7 +997,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd(NT) writeNative(value: NT)
+    mtd writeNative!{NT}(value: NT)
     {
         #static switch NT
         {
@@ -1019,7 +1019,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd writeBufferU8(data: const [*]u8?, count: u64) fail
+    mtd writeBufferU8(data: maybe [*] const u8, count: u64) fail
     {
         if count > Serialization.TagBin2.MaxValueBytes or (not data and count)
         {
@@ -1133,7 +1133,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd writeString(value: string?)
+    mtd writeString(value: maybe string)
     {
         if not value
         {
@@ -1146,7 +1146,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd write(_: const [*] void, _: typeinfo) fail
+    mtd write(_: [*] const void, _: typeinfo) fail
     {
         fail UnsupportedFormatError{"TagBin v2 custom typed values are not implemented"}
     }

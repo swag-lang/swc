@@ -15,9 +15,9 @@ private func appendMidiU32(bytes: *Array!{u8}, value: u32)
     bytes.add(cast(u8, value & 0xFF))
 }
 
-private func appendMidiTrack(bytes: *Array!{u8}, events: const [..] u8)
+private func appendMidiTrack(bytes: *Array!{u8}, events: [..] const u8)
 {
-    bytes.add(cast(const [..] u8, "MTrk"))
+    bytes.add(cast([..] const u8, "MTrk"))
     appendMidiU32(bytes, cast(u32, events.count))
     for event in events
     {
@@ -31,7 +31,7 @@ private func writeMidiMatrixFixture(format, division: u16)->String
     const Events: [13] u8 = [0, 0x90, 60, 100, 0x87, 0x68, 0x80, 60, 0, 0, 0xFF, 0x2F, 0]
     let tracks = format == 0 ? 1_u16 : 2_u16
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "MThd"))
+    bytes.add(cast([..] const u8, "MThd"))
     bytes.add([0_u8, 0, 0, 6])
     bytes.add(cast(u8, format >> 8))
     bytes.add(cast(u8, format & 0xFF))
@@ -39,10 +39,10 @@ private func writeMidiMatrixFixture(format, division: u16)->String
     bytes.add(cast(u8, tracks & 0xFF))
     bytes.add(cast(u8, division >> 8))
     bytes.add(cast(u8, division & 0xFF))
-    appendMidiTrack(&bytes, Events)
+    appendMidiTrack(ref bytes, Events)
     if format != 0
     {
-        appendMidiTrack(&bytes, Events)
+        appendMidiTrack(ref bytes, Events)
     }
 
     let fileName = Gui.Testing.tempFilePath("scope-midi-matrix-", ".mid")
@@ -53,7 +53,7 @@ private func writeMidiMatrixFixture(format, division: u16)->String
 private func requireMidiFormatFailure(fileName: string)
 {
     var outcome: Swag.Error
-    discard catch Midi.loadDocument(fileName) as outcome
+    discard catch Midi.loadDocument(fileName) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -140,9 +140,9 @@ private func requireMidiFormatFailure(fileName: string)
     for key in [0_u8, 36, 100, 127]
     {
         var bytes: Array!{u8}
-        bytes.add(cast(const [..] u8, "MThd"))
+        bytes.add(cast([..] const u8, "MThd"))
         bytes.add([0_u8, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0])
-        bytes.add(cast(const [..] u8, "MTrk"))
+        bytes.add(cast([..] const u8, "MTrk"))
         bytes.add([0_u8, 0, 0, 13, 0, 0x90, key, 100, 0x83, 0x60, 0x80, key, 0, 0, 0xFF, 0x2F, 0])
         let fileName = Gui.Testing.tempFilePath("scope-midi-pitch-", ".mid")
         defer discard catch File.delete(fileName)
@@ -152,10 +152,10 @@ private func requireMidiFormatFailure(fileName: string)
 
         var host: Testing.HeadlessHost
         host.setup(640, 360)
-        let roll = Midi.RollView.create(&host.root, #move document)
+        let roll = Midi.RollView.create(ref host.root, #move document)
         roll.refreshLayout()
         Swag.require(roll.lowKey <= key and roll.highKey >= key and roll.highKey >= roll.lowKey)
-        let image = host.render(&host.root)
+        let image = host.render(ref host.root)
         Swag.require(image.isValid())
     }
 }
@@ -171,9 +171,9 @@ private func requireMidiFormatFailure(fileName: string)
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    let foot     = createTestViewerFoot(&host.root)
+    let foot     = createTestViewerFoot(ref host.root)
     let fileName = midiViewerFixturePath()
-    var result   = openTestViewer(Midi.viewerPlugin(), &host.root, fileName, commandParent: foot.commands, infoParent: foot.readings)
+    var result   = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: foot.commands, infoParent: foot.readings)
     Swag.require(result.view != null and result.commands == null and result.info != null)
 
     let viewer = assume cast(*Midi.Panel, result.view)
@@ -181,12 +181,12 @@ private func requireMidiFormatFailure(fileName: string)
     // While the score loads there is no roll yet: the information sheet says nothing of it, and
     // the lens offers the zoom of the roll disabled.
     Swag.require(viewer.load.isPending())
-    viewer.describeInformation(InfoSheet.create(&host.root))
+    viewer.describeInformation(InfoSheet.create(ref host.root))
     var pending: Lens.Results
-    var pendingEntries = Viewer.LensEntries.create(&pending, "MIDI", host.theme)
-    viewer.describeLens(&pendingEntries)
+    var pendingEntries = Viewer.LensEntries.create(ref pending, "MIDI", host.theme)
+    viewer.describeLens(ref pendingEntries)
     var zoomRows = 0
-    for &entry in pending.sections[0]!.entries where entry.title == appStrings().cmd_ZoomIn
+    for ref entry in pending.sections[0]!.entries where entry.title == appStrings().cmd_ZoomIn
     {
         Swag.require(entry.disabled)
         zoomRows += 1
@@ -194,14 +194,14 @@ private func requireMidiFormatFailure(fileName: string)
 
     Swag.require(zoomRows == 1)
 
-    completeViewerBackgroundLoad(&host, &viewer.load)
+    completeViewerBackgroundLoad(ref host, ref viewer.load)
     Swag.require(result.info.preferredSize.x == Viewer.InfoOptionsWidth + Viewer.ZoomSlotWidth)
     Swag.require(Utf8.contains(viewer.details.toSlice(), "7 notes"))
     viewer.dockStyle = .Center
     var options: OptionSheet.Page
-    viewer.describeOptions(&options)
+    viewer.describeOptions(ref options)
     var tracks: OptionSheet.Page
-    options.rows[0].buildLink(&tracks)
+    options.rows[0].buildLink(ref tracks)
     Swag.require(options.rows[0].value == Midi.texts().ui_AllTracks and tracks.rows.count == 2)
 
     host.activateOptionRowWhenShown(Midi.texts().ui_Track)
@@ -215,10 +215,10 @@ private func requireMidiFormatFailure(fileName: string)
 
     // The lens fits the score back, as `F` does.
     var zoomed: Lens.Results
-    var zoomedEntries = Viewer.LensEntries.create(&zoomed, "MIDI", host.theme)
-    viewer.describeLens(&zoomedEntries)
+    var zoomedEntries = Viewer.LensEntries.create(ref zoomed, "MIDI", host.theme)
+    viewer.describeLens(ref zoomedEntries)
     var fitRows = 0
-    for &entry in zoomed.sections[0]!.entries where entry.title == Midi.texts().ui_Fit
+    for ref entry in zoomed.sections[0]!.entries where entry.title == Midi.texts().ui_Fit
     {
         Swag.require(not entry.checked and not entry.disabled)
         entry.run!()
@@ -232,9 +232,9 @@ private func requireMidiFormatFailure(fileName: string)
     {
         viewer.roll.applyZoom(value)
         var limit: Lens.Results
-        var limitEntries = Viewer.LensEntries.create(&limit, "MIDI", host.theme)
-        viewer.describeLens(&limitEntries)
-        for &entry in limit.sections[0]!.entries
+        var limitEntries = Viewer.LensEntries.create(ref limit, "MIDI", host.theme)
+        viewer.describeLens(ref limitEntries)
+        for ref entry in limit.sections[0]!.entries
         {
             if entry.title == appStrings().cmd_ZoomIn
             {
@@ -250,10 +250,10 @@ private func requireMidiFormatFailure(fileName: string)
     // Actual size reads as chosen while the roll shows at it, as the readout's 100 %.
     viewer.roll.applyZoom(1)
     var actual: Lens.Results
-    var actualEntries = Viewer.LensEntries.create(&actual, "MIDI", host.theme)
-    viewer.describeLens(&actualEntries)
+    var actualEntries = Viewer.LensEntries.create(ref actual, "MIDI", host.theme)
+    viewer.describeLens(ref actualEntries)
     var actualRows = 0
-    for &entry in actual.sections[0]!.entries where entry.title == appStrings().cmd_ZoomReset
+    for ref entry in actual.sections[0]!.entries where entry.title == appStrings().cmd_ZoomReset
     {
         Swag.require(entry.checked)
         actualRows += 1
@@ -270,9 +270,9 @@ private func requireMidiFormatFailure(fileName: string)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     host.root.applyLayout()
-    discard host.render(&host.root)
+    discard host.render(ref host.root)
     var translated: OptionSheet.Page
-    viewer.describeOptions(&translated)
+    viewer.describeOptions(ref translated)
     Swag.require(translated.rows[0].value == "Toutes les pistes")
     Swag.require(viewer.zoomLabel.toolTip == Midi.texts().ui_ZoomMenu)
     Testing.assertContentFits(viewer.info)
@@ -284,9 +284,9 @@ private func requireMidiFormatFailure(fileName: string)
 {
     const ShortNotes = 64_u32
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "MThd"))
+    bytes.add(cast([..] const u8, "MThd"))
     bytes.add([0_u8, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0])
-    bytes.add(cast(const [..] u8, "MTrk"))
+    bytes.add(cast([..] const u8, "MTrk"))
     let trackSize = 4 + ShortNotes * 9 + 4 + 4
     bytes.add([0_u8, 0, cast(u8, trackSize >> 8), cast(u8, trackSize & 0xFF)])
     bytes.add([0_u8, 0x90, 60, 100])
@@ -305,7 +305,7 @@ private func requireMidiFormatFailure(fileName: string)
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let roll = Midi.RollView.create(&host.root, #move document)
+    let roll = Midi.RollView.create(ref host.root, #move document)
     host.root.applyLayout()
     roll.applyZoom(1)
     roll.scroll.setScrollPos(roll.timelineWidth * 0.5, 0)
@@ -318,7 +318,7 @@ private func requireMidiFormatFailure(fileName: string)
         return cast(s32, roll.surfaceRect().y + middle)
     }
 
-    let image = host.render(&host.root)
+    let image = host.render(ref host.root)
     let x     = cast(s32, roll.surfaceRect().x + roll.clientRect().width * 0.75)
     Swag.require(image.pixelColor(x, rowY(roll, 60)) != image.pixelColor(x, rowY(roll, 62)))
 }
@@ -331,15 +331,15 @@ private func requireMidiFormatFailure(fileName: string)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Midi.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.commands == null and result.info != null)
     let viewer = assume cast(*Midi.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &viewer.load)
+    completeViewerBackgroundLoad(ref host, ref viewer.load)
     Swag.require(not viewer.failureReason.isEmpty())
 
     // A file that failed has no roll to translate or describe.
     host.notify(.LanguageChanged)
-    viewer.describeInformation(InfoSheet.create(&host.root))
+    viewer.describeInformation(InfoSheet.create(ref host.root))
 }
 
 // The tenth channel is percussion: its notes are hits drawn where they strike, whatever their
@@ -358,9 +358,9 @@ private func requireMidiFormatFailure(fileName: string)
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "MThd"))
+    bytes.add(cast([..] const u8, "MThd"))
     bytes.add([0_u8, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0])
-    bytes.add(cast(const [..] u8, "MTrk"))
+    bytes.add(cast([..] const u8, "MTrk"))
     bytes.add([0_u8, 0, 0, 82])
     bytes.add([0x00_u8, 0xC0, 0x18, 0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20, 0x00, 0xFF, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08,
                0x00, 0xFF, 0x59, 0x02, 0x00, 0x00, 0x00, 0x90, 0x3C, 0x64, 0x83, 0x60, 0xFF, 0x51, 0x03,
@@ -383,9 +383,9 @@ private func requireMidiFormatFailure(fileName: string)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Midi.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Midi.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
 
     view.roll.setMode(.Pitches)
     view.setScaleHighlight(true)
@@ -394,21 +394,21 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(view.roll.pitchIsHighlighted(1440, 70) and not view.roll.pitchIsHighlighted(1440, 71))
 
     // Channel 10 remains a percussion map and never receives key-signature colouring.
-    for &note in view.roll.document.notes
+    for ref note in view.roll.document.notes
     {
         note.channel = 9
     }
 
     view.roll.collectLanes()
     Swag.require(view.roll.scaleHighlightMaskAt(1440) == 0)
-    for &note in view.roll.document.notes
+    for ref note in view.roll.document.notes
     {
         note.channel = 0
     }
 
     view.roll.collectLanes()
 
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "Tempo\n120–150 BPM · 2 changes"), text)

@@ -1,6 +1,6 @@
 #global private
 
-func nativeRetNothing()->string? => null
+func nativeRetNothing()->maybe string => null
 
 func nativeIfLetSimple()->s32
 {

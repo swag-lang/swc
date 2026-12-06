@@ -7,7 +7,7 @@ private func xcbSurface(rc: OglContext)->*Ogl.Platform.Xcb.Surface => cast #unco
 
 internal impl NativeRenderOgl
 {
-    mtd createWindowContext(renderHandle: const *void?, width, height: s32, mainRC: const *void? = null)->OglContext fail
+    mtd createWindowContext(renderHandle: maybe *const void, width, height: s32, mainRC: maybe *const void = null)->OglContext fail
     {
         var context: *Ogl.Platform.Xcb.Context
         if mainRC
@@ -28,25 +28,25 @@ internal impl NativeRenderOgl
         defer #fail Memory.delete(surface)
         if renderHandle
         {
-            let drawable = cast(const *Env.XcbDrawable, renderHandle)[]
+            let drawable = deref cast(*const Env.XcbDrawable, renderHandle)
             if mainRC
             {
-                surface[] = try context.createSurface(drawable)
+                deref surface = try context.createSurface(drawable)
             }
             else
             {
-                context[] = try Ogl.Platform.Xcb.createContextForDrawable(drawable)
-                surface[] = try context.takeSurface()
+                deref context = try Ogl.Platform.Xcb.createContextForDrawable(drawable)
+                deref surface = try context.takeSurface()
             }
         }
         else if mainRC
         {
-            surface[] = try context.createPbufferSurface(width, height)
+            deref surface = try context.createPbufferSurface(width, height)
         }
         else
         {
-            context[] = try Ogl.Platform.Egl.createOffscreenContext(width, height)
-            surface[] = try context.takeSurface()
+            deref context = try Ogl.Platform.Egl.createOffscreenContext(width, height)
+            deref surface = try context.takeSurface()
         }
 
         return {hDC: surface, hRC: context, hWnd: renderHandle, width: width, height: height, ownsDC: true, ownsRC: mainRC == null}
@@ -65,7 +65,7 @@ internal impl NativeRenderOgl
         }
     }
 
-    mtd deleteContextHandle(handle: const *void?)
+    mtd deleteContextHandle(handle: maybe *const void)
     {
         if handle
         {
@@ -75,7 +75,7 @@ internal impl NativeRenderOgl
 
     // EGL contexts here are not created to report device resets, so the renderer never asks for
     // a replacement; see [[Pixel.RenderOgl.recoverLostDevice]].
-    mtd replaceLostContext(_: const [..] *OglContext, _: const *void?)->const *void? fail
+    mtd replaceLostContext(_: [..] const (*OglContext), _: maybe *const void)->maybe *const void fail
     {
         fail RenderResourceError{"OpenGL device reset recovery is not available with EGL"}
     }
@@ -94,10 +94,10 @@ internal impl NativeRenderOgl
         // Mesa's XCB EGL window surface retains its original back-buffer size. Replace
         // the drawable after xcb_configure_window and keep the shared GL context.
         let nativeContext = cast #unconst (*Ogl.Platform.Xcb.Context, unwrap context.hRC)
-        let drawable      = cast(const *Env.XcbDrawable, unwrap context.hWnd)[]
-        let surface       = xcbSurface(context[])
+        let drawable      = deref cast(*const Env.XcbDrawable, unwrap context.hWnd)
+        let surface       = xcbSurface(deref context)
         surface.destroy()
-        surface[] = try nativeContext.createSurface(drawable)
+        deref surface = try nativeContext.createSurface(drawable)
         try surface.makeCurrent()
         context.width  = width
         context.height = height

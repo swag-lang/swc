@@ -9,7 +9,7 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     host.setup(880, 420)
     host.setReducedMotion(false)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.entries.add({name: "A very long file name that cannot fit inside a small thumbnail tile.txt", attempted: true})
     explorer.entries.add({name: "short.txt", attempted: true})
@@ -64,7 +64,7 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     host.setup(880, 640)
     host.setReducedMotion(false)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.entries.add({name: "A very long source filename that does not appear on a poster.mkv", attempted: true})
     explorer.entries.add({name: "short.mkv", attempted: true})

@@ -47,9 +47,9 @@ func isDigit(ch: u8)->bool
     return ch >= '0' and ch <= '9'
 }
 
-func matchLiteral(bytes: const [..] u8, pos: u64, lit: string)->bool
+func matchLiteral(bytes: [..] const u8, pos: u64, lit: string)->bool
 {
-    let litBytes = cast(const [..] u8, lit)
+    let litBytes = cast([..] const u8, lit)
     if pos + litBytes.count > bytes.count
     {
         return false
@@ -64,7 +64,7 @@ func matchLiteral(bytes: const [..] u8, pos: u64, lit: string)->bool
     return true
 }
 
-func parseNumber(bytes: const [..] u8, pos: u64, outVal: *s32, outEnd: *u64)->bool
+func parseNumber(bytes: [..] const u8, pos: u64, outVal: *s32, outEnd: *u64)->bool
 {
     var digits: u32
     var value:  s32
@@ -82,8 +82,8 @@ func parseNumber(bytes: const [..] u8, pos: u64, outVal: *s32, outEnd: *u64)->bo
         return false
     }
 
-    outVal[] = value
-    outEnd[] = i
+    deref outVal = value
+    deref outEnd = i
     return true
 }
 
@@ -91,7 +91,7 @@ func parseNumber(bytes: const [..] u8, pos: u64, outVal: *s32, outEnd: *u64)->bo
 // Clean approach: state-machine scanner
 // ---------------------------------------------------------------------------
 
-func tokenizeClean(bytes: const [..] u8)->TokenStream
+func tokenizeClean(bytes: [..] const u8)->TokenStream
 {
     var result: TokenStream
     var i:      u64
@@ -123,11 +123,11 @@ func tokenizeClean(bytes: const [..] u8)->TokenStream
             var afterLhs: u64
             var afterRhs: u64
 
-            if parseNumber(bytes, i + 4, &lhs, &afterLhs)
+            if parseNumber(bytes, i + 4, ref lhs, ref afterLhs)
             {
                 if afterLhs < bytes.count and bytes[afterLhs] == ','
                 {
-                    if parseNumber(bytes, afterLhs + 1, &rhs, &afterRhs)
+                    if parseNumber(bytes, afterLhs + 1, ref rhs, ref afterRhs)
                     {
                         if afterRhs < bytes.count and bytes[afterRhs] == ')'
                         {
@@ -221,7 +221,7 @@ func visitTokens(stream: TokenStream, stmt: #code(tok, idx: u32))
     }
 }
 
-func tokenizeWithLanguageFeatures(bytes: const [..] u8)->TokenStream
+func tokenizeWithLanguageFeatures(bytes: [..] const u8)->TokenStream
 {
     declareScannerState()
     defer Swag.assert(scanPos >= bytes.count)
@@ -249,11 +249,11 @@ func tokenizeWithLanguageFeatures(bytes: const [..] u8)->TokenStream
             var afterLhs: u64
             var afterRhs: u64
 
-            if parseNumber(bytes, scanPos + 4, &lhs, &afterLhs)
+            if parseNumber(bytes, scanPos + 4, ref lhs, ref afterLhs)
             {
                 if afterLhs < bytes.count and bytes[afterLhs] == ','
                 {
-                    if parseNumber(bytes, afterLhs + 1, &rhs, &afterRhs)
+                    if parseNumber(bytes, afterLhs + 1, ref rhs, ref afterRhs)
                     {
                         if afterRhs < bytes.count and bytes[afterRhs] == ')'
                         {
@@ -302,69 +302,69 @@ func evaluateWithLanguageFeatures(stream: TokenStream)->MulResult
 
 #test
 {
-    let sampleStreamA = tokenizeClean(cast(const [..] u8, SampleInputA))
+    let sampleStreamA = tokenizeClean(cast([..] const u8, SampleInputA))
     let sampleCleanA  = evaluateClean(sampleStreamA)
 
     Swag.require(sampleStreamA.count == 4_u32)
     Swag.require(sampleCleanA.sumAll == 161)
     Swag.require(sampleCleanA.sumEnabled == 161)
 
-    let sampleFeatA = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast(const [..] u8, SampleInputA)))
+    let sampleFeatA = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast([..] const u8, SampleInputA)))
     Swag.require(sampleFeatA.sumAll == sampleCleanA.sumAll)
     Swag.require(sampleFeatA.sumEnabled == sampleCleanA.sumEnabled)
 }
 
 #test
 {
-    let sampleStreamB = tokenizeClean(cast(const [..] u8, SampleInputB))
+    let sampleStreamB = tokenizeClean(cast([..] const u8, SampleInputB))
     let sampleCleanB  = evaluateClean(sampleStreamB)
 
     Swag.require(sampleCleanB.sumAll == 161)
     Swag.require(sampleCleanB.sumEnabled == 48)
 
-    let sampleFeatB = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast(const [..] u8, SampleInputB)))
+    let sampleFeatB = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast([..] const u8, SampleInputB)))
     Swag.require(sampleFeatB.sumAll == sampleCleanB.sumAll)
     Swag.require(sampleFeatB.sumEnabled == sampleCleanB.sumEnabled)
 }
 
 #test
 {
-    let edgeStream = tokenizeClean(cast(const [..] u8, EdgeInput))
+    let edgeStream = tokenizeClean(cast([..] const u8, EdgeInput))
     let edgeClean  = evaluateClean(edgeStream)
 
     Swag.require(edgeStream.count == 5_u32)
     Swag.require(edgeClean.sumAll == 14)
     Swag.require(edgeClean.sumEnabled == 10)
 
-    let edgeFeat = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast(const [..] u8, EdgeInput)))
+    let edgeFeat = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast([..] const u8, EdgeInput)))
     Swag.require(edgeFeat.sumAll == edgeClean.sumAll)
     Swag.require(edgeFeat.sumEnabled == edgeClean.sumEnabled)
 }
 
 #test
 {
-    let emptyStream = tokenizeClean(cast(const [..] u8, EmptyInput))
+    let emptyStream = tokenizeClean(cast([..] const u8, EmptyInput))
     let emptyClean  = evaluateClean(emptyStream)
 
     Swag.require(emptyStream.count == 0_u32)
     Swag.require(emptyClean.sumAll == 0)
     Swag.require(emptyClean.sumEnabled == 0)
 
-    let emptyFeat = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast(const [..] u8, EmptyInput)))
+    let emptyFeat = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast([..] const u8, EmptyInput)))
     Swag.require(emptyFeat.sumAll == 0)
     Swag.require(emptyFeat.sumEnabled == 0)
 }
 
 #test
 {
-    let coverageStream = tokenizeClean(cast(const [..] u8, CoverageInput))
+    let coverageStream = tokenizeClean(cast([..] const u8, CoverageInput))
     let coverageClean  = evaluateClean(coverageStream)
 
     Swag.require(coverageStream.count == 9_u32)
     Swag.require(coverageClean.sumAll == 81)
     Swag.require(coverageClean.sumEnabled == 60)
 
-    let coverageFeat = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast(const [..] u8, CoverageInput)))
+    let coverageFeat = evaluateWithLanguageFeatures(tokenizeWithLanguageFeatures(cast([..] const u8, CoverageInput)))
     Swag.require(coverageFeat.sumAll == coverageClean.sumAll)
     Swag.require(coverageFeat.sumEnabled == coverageClean.sumEnabled)
 }

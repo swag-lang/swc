@@ -38,7 +38,7 @@ private impl TileBits
 }
 
 #[Swag.Inline]
-private func(Sample, UnsignedWords: bool) riceWord(value: u32)->Sample
+private func riceWord!{Sample, UnsignedWords: bool}(value: u32)->Sample
 {
     let sample = cast #wrap(Sample, value)
     #static if UnsignedWords
@@ -52,7 +52,7 @@ private func(Sample, UnsignedWords: bool) riceWord(value: u32)->Sample
     }
 }
 
-private func(Sample, UnsignedWords: bool) decodeRiceWords(output: [*] Sample, count: u64, packet: const [..] u8, bytesPerCode, blockSize: u32) fail
+private func decodeRiceWords!{Sample, UnsignedWords: bool}(output: [*] Sample, count: u64, packet: [..] const u8, bytesPerCode, blockSize: u32) fail
 {
     let codeWidth    = bytesPerCode * 8
     let selectorBits = bytesPerCode == 1 ? 3_u32 : bytesPerCode == 2 ? 4_u32 : 5_u32
@@ -97,7 +97,7 @@ private func(Sample, UnsignedWords: bool) decodeRiceWords(output: [*] Sample, co
     }
 }
 
-internal func decodeRice(output: [*] u8, count: u64, packet: const [..] u8, bitpix: s32, layout: const *TiledLayout, unsignedWords = false) fail
+internal func decodeRice(output: [*] u8, count: u64, packet: [..] const u8, bitpix: s32, layout: *const TiledLayout, unsignedWords = false) fail
 {
     switch bitpix
     {

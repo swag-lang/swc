@@ -6,14 +6,14 @@ namespace InlineMacroParamShadowing
     // declares. Inside 'first' the name is the function's own: the macro argument must not be
     // substituted for it.
     #[Swag.Macro]
-    func visitTwice(count: u32, contextData: *void? = null, stmt: #code(index: u32, data))
+    func visitTwice(count: u32, contextData: maybe *void = null, stmt: #code(index: u32, data))
     {
-        func first(start, count: u32, contextData: *void?)
+        func first(start, count: u32, contextData: maybe *void)
         {
             second(start, count, contextData)
         }
 
-        func second(start, count: u32, contextData: *void?)
+        func second(start, count: u32, contextData: maybe *void)
         {
             var index = start
             for count
@@ -33,7 +33,7 @@ namespace InlineMacroParamShadowing
     func scaledSum(value, factor: s32)->s32
     {
         var total = 0
-        let scale = func|&total, factor|(value: s32)
+        let scale = func|ref total, factor|(value: s32)
         {
             total += value * factor
         }

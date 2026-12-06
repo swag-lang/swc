@@ -16,7 +16,7 @@ func boundCheckEnabled()->bool
 
 #test
 {
-    const cfg      = #run Swag.compiler().getBuildCfg()![]
+    const cfg      = #run deref unwrap Swag.compiler().getBuildCfg()
     const expected = cfg.safetyGuards & Swag.SafetyWhat.BoundCheck ? true : false
     #assert(#safety(Swag.SafetyWhat.BoundCheck) == expected)
 }
@@ -183,7 +183,7 @@ func opaqueIdx(v: u64)->u64
     func emptySliceBoundCheck()->s32
     {
         var values: [1] s32
-        let slice:  [..] s32 = Swag.makeSlice(&values[0], 0)
+        let slice:  [..] s32 = Swag.makeSlice(ref values[0], 0)
         return slice[0]     // swc-expected-error {{safety_err_runtime}}
     }
 
@@ -204,7 +204,7 @@ func opaqueIdx(v: u64)->u64
     func readUnsigned(index: u64)
     {
         var storage: [1] s32 = [0]
-        let values = Swag.makeSlice(&storage[0], 0)
+        let values = Swag.makeSlice(ref storage[0], 0)
         discard values[index]
     }
 
@@ -368,7 +368,7 @@ func opaqueIdx(v: u64)->u64
     func sliceInvertedRange(low: u64, high: u64)->u64
     {
         var storage: [4] s32        = [10, 20, 30, 40]
-        let values:  const [..] s32 = storage
+        let values:  [..] const s32 = storage
         return values[low to high].count     // swc-expected-error {{safety_err_runtime}}
     }
 
@@ -382,7 +382,7 @@ func opaqueIdx(v: u64)->u64
     func sliceUpperOutOfSource(low: u64, high: u64)->u64
     {
         var storage: [4] s32        = [10, 20, 30, 40]
-        let values:  const [..] s32 = storage
+        let values:  [..] const s32 = storage
         return values[low to high].count     // swc-expected-error {{safety_err_runtime}}
     }
 

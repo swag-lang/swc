@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-func writePdf(layout: const *Layout, options: JobOptions, fileName: string) fail
+func writePdf(layout: *const Layout, options: JobOptions, fileName: string) fail
 {
     if options.first >= options.end or options.end > layout.pageCount
     {
@@ -11,7 +11,7 @@ func writePdf(layout: const *Layout, options: JobOptions, fileName: string) fail
     }
 
     var output = try File.open(fileName, .CreateNew, .Write, .Delete)
-    try Pdf.writeGeneratedDocument(&output, options.end - options.first, func|layout, first = options.first|(index)->Pdf.Page fail
+    try Pdf.writeGeneratedDocument(ref output, options.end - options.first, func|layout, first = options.first|(index)->Pdf.Page fail
     {
         var image = #move try layout.render(first + index, OutputDpi)
         image.convertTo(.RGB8)
@@ -23,7 +23,7 @@ func writePdf(layout: const *Layout, options: JobOptions, fileName: string) fail
     try output.flush()
 }
 
-func savePdf(layout: const *Layout, options: JobOptions, target: string) fail
+func savePdf(layout: *const Layout, options: JobOptions, target: string) fail
 {
     let folder    = Path.directoryName(target) orelse "."
     let temporary = Path.combine(folder, Format.toString(".swag-print-%.tmp", Guid128.random()))

@@ -14,25 +14,25 @@ using Core, Pixel
     surface.show()
     let width  = surface.rc.width
     let height = surface.rc.height
-    let normal = app.renderer.readRenderTarget(&surface.rt, 0, 0, width, height)
+    let normal = app.renderer.readRenderTarget(ref surface.rt, 0, 0, width, height)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     surface.disable()
     surface.paint()
-    let dimmed = app.renderer.readRenderTarget(&surface.presentationTarget, 0, 0, width, height)
+    let dimmed = app.renderer.readRenderTarget(ref surface.presentationTarget, 0, 0, width, height)
     Swag.require(dimmed.isValid() and not Slice.equals(normal.pixels.toSlice(), dimmed.pixels.toSlice()))
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     button.invalidate()
     surface.enable()
     surface.paint()
-    let restored = app.renderer.readRenderTarget(&surface.rt, 0, 0, width, height)
+    let restored = app.renderer.readRenderTarget(ref surface.rt, 0, 0, width, height)
     Swag.require(Slice.equals(normal.pixels.toSlice(), restored.pixels.toSlice()))
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     surface.setOpacity(0.5)
     surface.paint()
-    let faded = app.renderer.readRenderTarget(&surface.presentationTarget, 0, 0, width, height)
+    let faded = app.renderer.readRenderTarget(ref surface.presentationTarget, 0, 0, width, height)
     let alpha = faded.pixelColor(width / 2, height / 2).a
     Swag.require(alpha == 127 or alpha == 128)
     Swag.require(expect Testing.verifyNativePresentation(surface))

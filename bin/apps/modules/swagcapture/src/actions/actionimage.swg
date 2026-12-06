@@ -352,7 +352,7 @@ impl MainWnd
             return
         }
 
-        let image = &capture.backImg
+        let image = ref capture.backImg
         if not acceptsNewSize(g_Width, g_Height, image.width, image.height)
         {
             return
@@ -393,7 +393,7 @@ impl MainWnd
     }
 
     // Whether column `x`, or row `y`, of `img` holds a pixel that is not fully transparent.
-    func columnOpaque(img: const *Image, x: s32)->bool
+    func columnOpaque(img: *const Image, x: s32)->bool
     {
         for y in img.height where img.pixelColor(x, y).a
         {
@@ -403,7 +403,7 @@ impl MainWnd
         return false
     }
 
-    func rowOpaque(img: const *Image, y: s32)->bool
+    func rowOpaque(img: *const Image, y: s32)->bool
     {
         for x in img.width where img.pixelColor(x, y).a
         {
@@ -448,7 +448,7 @@ impl MainWnd
         }
 
         // The opaque pixels of the image inside the canvas widen the box too.
-        let img = &capture.backImg
+        let img = ref capture.backImg
         let pos = capture.backImagePos
         for x in img.width where x + pos.x >= 0 and columnOpaque(img, x)
         {

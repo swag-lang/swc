@@ -3,7 +3,7 @@ public struct ActionContext
 {
     public
     {
-        wnd: *Wnd?     // Window receiving the command, when available.
+        wnd: maybe *Wnd     // Window receiving the command, when available.
         id:  WndId     // Command identifier.
     }
 }

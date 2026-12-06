@@ -5,9 +5,9 @@ struct GenericResizeTracked
     value: s32 = 1
 }
 
-struct(T) GenericResizeBuffer
+struct GenericResizeBuffer!{T}
 {
-    buffer:   [*] T?
+    buffer:   maybe [*] T
     count:    u64
     capacity: u64
 }

@@ -27,7 +27,7 @@ private func checkHmacSha3DigestSize(digestSize: u64) fail
 impl HmacSha3
 {
     // Creates an initialized HMAC-SHA-3 sequence for a 28, 32, 48, or 64-byte digest.
-    func create(key: const [..] u8, digestSize: u64)->HmacSha3 fail
+    func create(key: [..] const u8, digestSize: u64)->HmacSha3 fail
     {
         var result: #returntype
         try result.reset(key, digestSize)
@@ -35,19 +35,19 @@ impl HmacSha3
     }
 
     // Replaces previous keyed state and starts a new sequence for `key` and `digestSize`.
-    mtd reset(key: const [..] u8, digestSize: u64) fail
+    mtd reset(key: [..] const u8, digestSize: u64) fail
     {
         try checkHmacSha3DigestSize(digestSize)
 
         .initialized = false
         .digestSize  = digestSize
         .blockSize   = 200 - 2 * digestSize
-        Hash.resetHmacSha3Sponges(&.inner, &.outer, key, .blockSize, digestSize)
+        Hash.resetHmacSha3Sponges(ref .inner, ref .outer, key, .blockSize, digestSize)
         .initialized = true
     }
 
     // Includes `data` in the running authentication code.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         Swag.assert(.initialized, "HMAC-SHA-3 needs an initialized sequence")
         .inner.update(data)
@@ -68,7 +68,7 @@ impl HmacSha3
             fail Errors.BadParameterError{"HMAC-SHA-3 destination must match the configured digest size"}
         }
 
-        Hash.finalizeHmacSha3Sponges(&.inner, &.outer, destination)
+        Hash.finalizeHmacSha3Sponges(ref .inner, ref .outer, destination)
         .initialized = false
         .digestSize  = 0
         .blockSize   = 0
@@ -95,7 +95,7 @@ impl HmacSha3
     }
 
     // Computes HMAC-SHA-3 for `data` with the requested standard digest size.
-    func compute(key, data: const [..] u8, digestSize: u64, destination: [..] u8) fail
+    func compute(key, data: [..] const u8, digestSize: u64, destination: [..] u8) fail
     {
         try checkHmacSha3DigestSize(digestSize)
 

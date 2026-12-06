@@ -3,10 +3,10 @@
 using Core, Core.Errors
 
 // Decodes a sound to interleaved PCM16 through the device-independent path.
-private func adpcmDecodeAll(sound: const *SoundFile)->Array!{s16} fail
+private func adpcmDecodeAll(sound: *const SoundFile)->Array!{s16} fail
 {
     var result: #returntype
-    try sound.decodePcm16(func|result = &result|(samples: const [..] s16)->bool
+    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
     {
         result.add(samples)
         return true
@@ -26,12 +26,12 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
     Swag.require((expect sound.packet(0)).byteSize == 1024 and (expect sound.packet(0)).sampleFrameCount == blockFrames)
 
-    let decoded = expect adpcmDecodeAll(&sound)
+    let decoded = expect adpcmDecodeAll(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestDataPath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
 
-    let wantedAt   = cast(const [*] s16, wanted.storage())
+    let wantedAt   = cast([*] const s16, wanted.storage())
     var mismatches = 0_u64
     for index in decoded.count where decoded[index] != wantedAt[index]
     {
@@ -78,10 +78,10 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     defer discard catch File.delete(path.toString())
 
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
-    writer.writeBytes(cast(const [..] u8, "RIFF"))
+    var writer = ByteStream.openWrite(ref bytes)
+    writer.writeBytes(cast([..] const u8, "RIFF"))
     writer.writeLittleEndian(54_u32)     // File size minus the RIFF marker and size.
-    writer.writeBytes(cast(const [..] u8, "WAVEfmt "))
+    writer.writeBytes(cast([..] const u8, "WAVEfmt "))
     writer.writeLittleEndian(26_u32)
     writer.writeLittleEndian(2_u16)     // Microsoft ADPCM.
     writer.writeLittleEndian(1_u16)     // Mono.
@@ -94,7 +94,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(1_u16)     // One custom predictor.
     writer.writeLittleEndian(-32_768_s16)
     writer.writeLittleEndian(-32_768_s16)
-    writer.writeBytes(cast(const [..] u8, "data"))
+    writer.writeBytes(cast([..] const u8, "data"))
     writer.writeLittleEndian(8_u32)
     writer.writeLittleEndian(0_u8)     // Predictor index.
     writer.writeLittleEndian(16_s16)
@@ -104,7 +104,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
     var sound   = expect SoundFile.load(path.toString())
-    let decoded = expect adpcmDecodeAll(&sound)
+    let decoded = expect adpcmDecodeAll(ref sound)
     Swag.require(decoded.count == 4)
     Swag.require(decoded[2] == Swag.S16.Max)
 }
@@ -117,10 +117,10 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     defer discard catch File.delete(path.toString())
 
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
-    writer.writeBytes(cast(const [..] u8, "RIFF"))
+    var writer = ByteStream.openWrite(ref bytes)
+    writer.writeBytes(cast([..] const u8, "RIFF"))
     writer.writeLittleEndian(50_u32)     // File size minus the RIFF marker and size.
-    writer.writeBytes(cast(const [..] u8, "WAVEfmt "))
+    writer.writeBytes(cast([..] const u8, "WAVEfmt "))
     writer.writeLittleEndian(22_u32)     // Stops before the declared predictor coefficients.
     writer.writeLittleEndian(2_u16)      // Microsoft ADPCM.
     writer.writeLittleEndian(1_u16)      // Mono.
@@ -131,7 +131,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(8_u16)     // Extension bytes claim eight, but only four follow.
     writer.writeLittleEndian(4_u16)     // Samples per block.
     writer.writeLittleEndian(1_u16)     // One custom predictor.
-    writer.writeBytes(cast(const [..] u8, "data"))
+    writer.writeBytes(cast([..] const u8, "data"))
     writer.writeLittleEndian(8_u32)
     writer.writeLittleEndian(0_u8)
     writer.writeLittleEndian(16_s16)
@@ -141,7 +141,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) as errOutcome
+    discard catch SoundFile.load(path.toString()) into errOutcome
     Swag.require(errOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -154,15 +154,15 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     defer destroyEngine()
 
     var sound  = expect SoundFile.load(audioGetTestDataPath("adpcm-ms-stereo-22050.wav").toString())
-    let wanted = expect adpcmDecodeAll(&sound)
-    let voice  = expect Voice.create(&sound)
+    let wanted = expect adpcmDecodeAll(ref sound)
+    let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
 
     const Target = 1500_u64
     expect voice.seekSampleFrame(Target)
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.buffer != null and decoded.size >= 512 * 2 * #sizeof(s16))
-    let samples = cast(const [*] s16, decoded.buffer)
+    let samples = cast([*] const s16, decoded.buffer)
     for index in 512 * 2
     {
         Swag.require(samples[index] == wanted[Target * 2 + index])
@@ -173,7 +173,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 #test
 {
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("malformed_adpcm.wav")) as errOutcome
+    discard catch SoundFile.load(audioGetTestDataPath("malformed_adpcm.wav")) into errOutcome
     let err = errOutcome.value()
     Swag.require((err is Errors.InvalidFormatError))
 }
@@ -186,10 +186,10 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     defer discard catch File.delete(path.toString())
 
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
-    writer.writeBytes(cast(const [..] u8, "RIFF"))
+    var writer = ByteStream.openWrite(ref bytes)
+    writer.writeBytes(cast([..] const u8, "RIFF"))
     writer.writeLittleEndian(48_u32)     // File size minus the RIFF marker and size.
-    writer.writeBytes(cast(const [..] u8, "WAVEfmt "))
+    writer.writeBytes(cast([..] const u8, "WAVEfmt "))
     writer.writeLittleEndian(20_u32)
     writer.writeLittleEndian(0x11_u16)     // IMA ADPCM.
     writer.writeLittleEndian(1_u16)        // Mono.
@@ -199,7 +199,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(4_u16)     // Bits per sample.
     writer.writeLittleEndian(2_u16)     // Extension bytes.
     writer.writeLittleEndian(9_u16)     // Samples per block.
-    writer.writeBytes(cast(const [..] u8, "data"))
+    writer.writeBytes(cast([..] const u8, "data"))
     writer.writeLittleEndian(8_u32)
     writer.writeLittleEndian(0_s16)     // Predictor seed.
     writer.writeLittleEndian(89_u8)     // Outside the valid IMA step-index range 0-88.
@@ -215,7 +215,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     Swag.require(sound.isPacketStream() and sound.sampleFrameCount() == 9)
 
     var errOutcome: Swag.Error
-    discard catch adpcmDecodeAll(&sound) as errOutcome
+    discard catch adpcmDecodeAll(ref sound) into errOutcome
     Swag.require(errOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -227,10 +227,10 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     defer discard catch File.delete(path.toString())
 
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
-    writer.writeBytes(cast(const [..] u8, "RIFF"))
+    var writer = ByteStream.openWrite(ref bytes)
+    writer.writeBytes(cast([..] const u8, "RIFF"))
     writer.writeLittleEndian(46_u32)     // File size minus the RIFF marker and size.
-    writer.writeBytes(cast(const [..] u8, "WAVEfmt "))
+    writer.writeBytes(cast([..] const u8, "WAVEfmt "))
     writer.writeLittleEndian(20_u32)
     writer.writeLittleEndian(0x11_u16)     // IMA ADPCM.
     writer.writeLittleEndian(1_u16)        // Mono.
@@ -240,7 +240,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(4_u16)     // Four bits per sample.
     writer.writeLittleEndian(2_u16)     // Extension bytes.
     writer.writeLittleEndian(3_u16)     // One seed sample and two nibble samples.
-    writer.writeBytes(cast(const [..] u8, "data"))
+    writer.writeBytes(cast([..] const u8, "data"))
     writer.writeLittleEndian(5_u32)
     writer.writeLittleEndian(0_s16)       // Seed predictor.
     writer.writeLittleEndian(0_u8)        // Initial step index.
@@ -252,7 +252,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     var sound = expect SoundFile.load(path.toString())
     Swag.require(sound.sampleFrameCount() == 3)
 
-    let decoded = expect adpcmDecodeAll(&sound)
+    let decoded = expect adpcmDecodeAll(ref sound)
     Swag.require(decoded.count == 3)
     Swag.require(decoded[0] == 0 and decoded[1] == 1 and decoded[2] == 4)
 }

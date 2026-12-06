@@ -13,7 +13,7 @@ internal struct HCompressTileWriter
 }
 
 #[Swag.Inline]
-func(T) roundHDetail(value, unit: T)->T
+func roundHDetail!{T}(value, unit: T)->T
 {
     return (value + (value >= 0 ? unit / 2 : 0)) & -unit
 }
@@ -26,7 +26,7 @@ func roundHInitialDetail(values: Math.Simd.S32x4)->Math.Simd.S32x4
     return (values + (positive & 1_s32)) & -2_s32
 }
 
-func forwardHWordBlocks(top, bottom: const [*] u16, mean, detail: [*] s32, blocks, lowWidth: u64)->u64
+func forwardHWordBlocks(top, bottom: [*] const u16, mean, detail: [*] s32, blocks, lowWidth: u64)->u64
 {
     using Math.Simd
     const Even: U8x16 = [0, 1, 128, 128, 4, 5, 128, 128, 8, 9, 128, 128, 12, 13, 128, 128]
@@ -58,7 +58,7 @@ func forwardHWordBlocks(top, bottom: const [*] u16, mean, detail: [*] s32, block
     return column
 }
 
-func(Coefficient, Sample, Step: u64, Bias: s64) forwardHLevel(input: const [*] Sample, sourcePitch: u64, output: [*] Coefficient, pitch: u64, size: HSize, unit: s64, shift: u32)
+func forwardHLevel!{Coefficient, Sample, Step: u64, Bias: s64}(input: [*] const Sample, sourcePitch: u64, output: [*] Coefficient, pitch: u64, size: HSize, unit: s64, shift: u32)
 {
     let rounding   = cast(Coefficient, unit)
     let bias       = cast(Coefficient, Bias)
@@ -126,7 +126,7 @@ func(Coefficient, Sample, Step: u64, Bias: s64) forwardHLevel(input: const [*] S
     }
 }
 
-func(Coefficient, Sample, Step: u64, Bias: s64) forwardHTile(codec: *HCompressTileWriter, input: const [*] Sample, coefficients: [*] Coefficient, width, height: u64)
+func forwardHTile!{Coefficient, Sample, Step: u64, Bias: s64}(codec: *HCompressTileWriter, input: [*] const Sample, coefficients: [*] Coefficient, width, height: u64)
 {
     forwardHLevel!{Coefficient, Sample, Step, Bias}(input, width * Step, coefficients, width, {width, height}, 2, 0)
     var size = HSize{(width + 1) / 2, (height + 1) / 2}
@@ -175,7 +175,7 @@ func putHMapPair(target: [*] u8, top, bottom: u32)->u32
 }
 
 // A nibble places its high bit at the upper left and its low bit at the lower right.
-func(Sample, VectorParents: bool = false) makeHTreeMap(output: [*] u8, input: const [*] Sample, size: HSize, stride: u64, bit: u32)->u64
+func makeHTreeMap!{Sample, VectorParents: bool = false}(output: [*] u8, input: [*] const Sample, size: HSize, stride: u64, bit: u32)->u64
 {
     using Math.Simd
     let mapWidth  = (size.width + 1) / 2
@@ -267,7 +267,7 @@ func(Sample, VectorParents: bool = false) makeHTreeMap(output: [*] u8, input: co
     return huffmanBits
 }
 
-func writeHDirect(writer: *TileBitWriter, symbols: const [*] u8, count: u64)
+func writeHDirect(writer: *TileBitWriter, symbols: [*] const u8, count: u64)
 {
     using Math.Simd
     var index: u64
@@ -312,7 +312,7 @@ func buildHCodePairs()->[256] u32
 
 const HCodePairs = #run buildHCodePairs()
 
-func emitHMap(writer: *TileBitWriter, data: const [*] u8, count: u64)
+func emitHMap(writer: *TileBitWriter, data: [*] const u8, count: u64)
 {
     var index = count
     while index >= 2
@@ -333,7 +333,7 @@ func emitHMap(writer: *TileBitWriter, data: const [*] u8, count: u64)
     }
 }
 
-func writeHPlanes(codec: *HCompressTileWriter, writer: *TileBitWriter, input: const [*] u32, size: HSize, stride: u64, depth: u32)
+func writeHPlanes(codec: *HCompressTileWriter, writer: *TileBitWriter, input: [*] const u32, size: HSize, stride: u64, depth: u32)
 {
     if not depth
     {
@@ -492,7 +492,7 @@ func collectHWordSigns(signs: *TileBitWriter, words: [*] s32, count: u64)->s32
 
 const HPacketHeader = 25_u64
 
-func writeHHeader(raw: [*] u8, width, height: u64, dc: s64, depths: const [*] u32)
+func writeHHeader(raw: [*] u8, width, height: u64, dc: s64, depths: [*] const u32)
 {
     raw[0] = 0xDD
     raw[1] = 0x99
@@ -507,7 +507,7 @@ func writeHHeader(raw: [*] u8, width, height: u64, dc: s64, depths: const [*] u3
     }
 }
 
-func(Sample) hGrayIsConstant(input: const [*] Sample, count: u64)->bool
+func hGrayIsConstant!{Sample}(input: [*] const Sample, count: u64)->bool
 {
     using Math.Simd
     const Lanes = 16 / #sizeof(Sample)
@@ -540,7 +540,7 @@ func(Sample) hGrayIsConstant(input: const [*] Sample, count: u64)->bool
     return true
 }
 
-func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, sample: s64)->const [..] u8 fail
+func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, sample: s64)->[..] const u8 fail
 {
     // The H transform mirrors its odd edges, so a constant tile has only a DC coefficient.
     var axis = Math.max(width, height)
@@ -565,7 +565,7 @@ func encodeHConstant(codec: *HCompressTileWriter, width, height: u64, sample: s6
     return codec.packet.toSlice()
 }
 
-func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const [*] u8, width, height, planes, bytes: u64)->const [..] u8 fail
+func encodeHCompressWords!{Coefficient}(codec: *HCompressTileWriter, input: [*] const u8, width, height, planes, bytes: u64)->[..] const u8 fail
 {
     let count = width * height
     codec.coefficients.reserve((count * #sizeof(Coefficient) + #sizeof(s64) - 1) / #sizeof(s64))
@@ -583,7 +583,7 @@ func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const
     }
     else
     {
-        let words = cast(const [*] u16, input)
+        let words = cast([*] const u16, input)
         if planes == 1
         {
             forwardHTile!{Coefficient, u16, 1, -32768}(codec, words, coefficients, width, height)
@@ -616,8 +616,8 @@ func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const
         {
             let row  = coefficients + y * width
             let half = cast(u32, y >= lowHeight)
-            maxima[half]     = Math.max(maxima[half], collectHWordSigns(&signs, row, lowWidth))
-            maxima[half + 1] = Math.max(maxima[half + 1], collectHWordSigns(&signs, row + lowWidth, width - lowWidth))
+            maxima[half]     = Math.max(maxima[half], collectHWordSigns(ref signs, row, lowWidth))
+            maxima[half + 1] = Math.max(maxima[half + 1], collectHWordSigns(ref signs, row + lowWidth, width - lowWidth))
         }
     }
     else
@@ -665,10 +665,10 @@ func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const
     writeHHeader(raw, width, height, dc, depths.buffer)
     var writer = TileBitWriter{raw + HPacketHeader}
     let lower  = magnitudes + lowHeight * width
-    writeHPlanes(codec, &writer, magnitudes, ll, width, depths[0])
-    writeHPlanes(codec, &writer, magnitudes + lowWidth, hl, width, depths[1])
-    writeHPlanes(codec, &writer, lower, lh, width, depths[1])
-    writeHPlanes(codec, &writer, lower + lowWidth, hh, width, depths[2])
+    writeHPlanes(codec, ref writer, magnitudes, ll, width, depths[0])
+    writeHPlanes(codec, ref writer, magnitudes + lowWidth, hl, width, depths[1])
+    writeHPlanes(codec, ref writer, lower, lh, width, depths[1])
+    writeHPlanes(codec, ref writer, lower + lowWidth, hh, width, depths[2])
     writer.write(4, 0)
     writer.finish()
     Memory.copy(writer.next, signStart, signBytes)
@@ -676,7 +676,7 @@ func(Coefficient) encodeHCompressWords(codec: *HCompressTileWriter, input: const
     return codec.packet.toSlice()
 }
 
-internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, width, height, planes, bytes: u64)->const [..] u8 fail
+internal func encodeHCompress(codec: *HCompressTileWriter, input: [*] const u8, width, height, planes, bytes: u64)->[..] const u8 fail
 {
     let count = width * height
     if planes == 1 and count >= 4096
@@ -690,7 +690,7 @@ internal func encodeHCompress(codec: *HCompressTileWriter, input: const [*] u8, 
         }
         else
         {
-            let words = cast(const [*] u16, input)
+            let words = cast([*] const u16, input)
             if hGrayIsConstant(words, count)
             {
                 return try encodeHConstant(codec, width, height, cast(s64, words[0]) - 32768)

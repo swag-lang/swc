@@ -7,9 +7,9 @@
     let fileName = CoreTests.makeFilesystemTestPath("core_mapped_snapshot.tmp")
     defer discard catch File.delete(fileName)
     var source: [130 * 1024] u8
-    for &value, index in source
+    for ref value, index in source
     {
-        value[] = cast(u8, (index % 251))
+        deref value = cast(u8, (index % 251))
     }
 
     discard expect File.writeAllBytes(fileName, source)
@@ -49,9 +49,9 @@
     defer discard catch File.delete(fileName)
 
     var source: [96 * 1024] u8
-    for &value, index in source
+    for ref value, index in source
     {
-        value[] = cast(u8, (index % 251))
+        deref value = cast(u8, (index % 251))
     }
 
     discard expect File.writeAllBytes(fileName, source)
@@ -114,7 +114,7 @@
     expect mapped.resize(8192)
     Swag.require(expect mapped.size() == 8192)
     var rangeErrorOutcome: Swag.Error
-    discard catch mapped.map(8190, 4) as rangeErrorOutcome
+    discard catch mapped.map(8190, 4) into rangeErrorOutcome
     let rangeError = rangeErrorOutcome.value()
     Swag.require(rangeError != null)
 
@@ -133,9 +133,9 @@
     defer discard catch File.delete(fileName)
 
     var source: [96 * 1024] u8
-    for &value, index in source
+    for ref value, index in source
     {
-        value[] = cast(u8, (index % 239))
+        deref value = cast(u8, (index % 239))
     }
 
     discard expect File.writeAllBytes(fileName, source)

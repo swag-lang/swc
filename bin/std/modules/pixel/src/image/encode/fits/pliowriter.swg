@@ -30,7 +30,7 @@ func appendPlioRuns(packet: *Array!{u16}, count: u64, opcode: u16)
     }
 }
 
-func(Sample, Step: u64) encodePlioRuns(packet: *Array!{u16}, input: const [*] Sample, count: u64)
+func encodePlioRuns!{Sample, Step: u64}(packet: *Array!{u16}, input: [*] const Sample, count: u64)
 {
     var cursor: u64
     var currentLabel = 1_s32
@@ -99,7 +99,7 @@ func(Sample, Step: u64) encodePlioRuns(packet: *Array!{u16}, input: const [*] Sa
     }
 }
 
-internal func encodePlio(packet: *Array!{u16}, input: const [*] u8, count, planes, bytes: u64) fail
+internal func encodePlio(packet: *Array!{u16}, input: [*] const u8, count, planes, bytes: u64) fail
 {
     packet.clear()
     packet.resize(PlioHeaderWords)
@@ -116,7 +116,7 @@ internal func encodePlio(packet: *Array!{u16}, input: const [*] u8, count, plane
     }
     else
     {
-        let words = cast(const [*] u16, input)
+        let words = cast([*] const u16, input)
         if planes == 1
         {
             encodePlioRuns!{u16, 1}(packet, words, count)

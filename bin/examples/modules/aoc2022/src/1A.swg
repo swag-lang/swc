@@ -56,7 +56,7 @@ func day1A()
             continue
         }
 
-        currentCalories += expect StrConv.toU64(l[])
+        currentCalories += expect StrConv.toU64(deref l)
     }
 
     Swag.assert(highestCalories == 70369)

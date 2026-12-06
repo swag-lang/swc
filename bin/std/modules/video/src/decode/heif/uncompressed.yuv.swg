@@ -11,14 +11,14 @@ struct UncompressedYuvTiles
     planar: bool
 }
 
-func decodeUncompressedYuv444(input: const [..] u8, raster: const *Layout, tiling: const *UncompressedYuvTiles)->Image fail
+func decodeUncompressedYuv444(input: [..] const u8, raster: *const Layout, tiling: *const UncompressedYuvTiles)->Image fail
 {
     if raster.identityMatrix
     {
         fail UnsupportedFormatError{"HEIF YCbCr uncompressed items require a non-identity color matrix"}
     }
 
-    let layout = &raster.uncompressed
+    let layout = ref raster.uncompressed
     let width  = cast(u64, raster.width)
     let source = input.buffer
     var planes = YuvPlanarView{luma: source, chromaB: source, chromaR: source,
@@ -87,11 +87,11 @@ func decodeUncompressedYuv444(input: const [..] u8, raster: const *Layout, tilin
                     }
                     else if hasAlpha
                     {
-                        splitPackedYuva444(luma + at, cb + at, cr + at, a + at, row, tiling.width, &layout.order)
+                        splitPackedYuva444(luma + at, cb + at, cr + at, a + at, row, tiling.width, ref layout.order)
                     }
                     else
                     {
-                        splitPackedYuv444(luma + at, cb + at, cr + at, row, tiling.width, &layout.order)
+                        splitPackedYuv444(luma + at, cb + at, cr + at, row, tiling.width, ref layout.order)
                     }
                 }
             }
@@ -99,10 +99,10 @@ func decodeUncompressedYuv444(input: const [..] u8, raster: const *Layout, tilin
     }
 
     var image: Image
-    planes.convertToRgb(&image)
+    planes.convertToRgb(ref image)
     if hasAlpha
     {
-        try copyUncompressedYuvaAlpha(&image, alpha, alphaStride)
+        try copyUncompressedYuvaAlpha(ref image, alpha, alphaStride)
     }
 
     return #move image
@@ -119,11 +119,11 @@ private func buildPackedYuvShuffles()->[3] PackedYuvShuffle
     for channel in 3
     {
         var masks: [3][16] u8
-        for &mask in masks
+        for ref mask in masks
         {
             for i in 16
             {
-                mask[][i] = 128
+                (deref mask)[i] = 128
             }
         }
 
@@ -142,18 +142,18 @@ private func buildPackedYuvShuffles()->[3] PackedYuvShuffle
 private const PackedYuvShuffles = #run buildPackedYuvShuffles()
 
 #[Swag.Inline]
-private func unpackYuvChannel(first, middle, last: Math.Simd.U8x16, pattern: const *PackedYuvShuffle)->Math.Simd.U8x16
+private func unpackYuvChannel(first, middle, last: Math.Simd.U8x16, pattern: *const PackedYuvShuffle)->Math.Simd.U8x16
 {
     return Math.Simd.shuffle(first, pattern.first) |
            Math.Simd.shuffle(middle, pattern.middle) |
            Math.Simd.shuffle(last, pattern.last)
 }
 
-private func splitPackedYuv444(luma, cb, cr: [*] u8, input: const [*] u8, width: u64, order: const *[4] u8)
+private func splitPackedYuv444(luma, cb, cr: [*] u8, input: [*] const u8, width: u64, order: *const ([4] u8))
 {
-    let yOrder = order[][0]
-    let bOrder = order[][1]
-    let rOrder = order[][2]
+    let yOrder = (deref order)[0]
+    let bOrder = (deref order)[1]
+    let rOrder = (deref order)[2]
 
     // Each group of 16 pixels spans three 16-byte source blocks.
     let yPattern = PackedYuvShuffles[yOrder]
@@ -166,9 +166,9 @@ private func splitPackedYuv444(luma, cb, cr: [*] u8, input: const [*] u8, width:
         let first  = Math.Simd.load(at)
         let middle = Math.Simd.load(at + 16)
         let last   = Math.Simd.load(at + 32)
-        Math.Simd.store(luma + x, unpackYuvChannel(first, middle, last, &yPattern))
-        Math.Simd.store(cb + x, unpackYuvChannel(first, middle, last, &bPattern))
-        Math.Simd.store(cr + x, unpackYuvChannel(first, middle, last, &rPattern))
+        Math.Simd.store(luma + x, unpackYuvChannel(first, middle, last, ref yPattern))
+        Math.Simd.store(cb + x, unpackYuvChannel(first, middle, last, ref bPattern))
+        Math.Simd.store(cr + x, unpackYuvChannel(first, middle, last, ref rPattern))
         x += 16
     }
 

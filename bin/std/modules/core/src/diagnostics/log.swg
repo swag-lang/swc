@@ -88,42 +88,42 @@ impl Log
     // Replaces the owned prefix prepended to log messages.
     mtd setPrefix(prefix: string)
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .prefixText = prefix
     }
 
     // Returns an owned snapshot of the current prefix.
     mtd prefix()->String
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         return .prefixText
     }
 
     // Replaces the header components written before each message.
     mtd setFlags(flags: LogFlags)
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .formatFlags = flags
     }
 
     // Returns the current formatting flags.
     mtd flags()->LogFlags
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         return .formatFlags
     }
 
     // Registers a borrowed writer that must outlive its registration.
     mtd addWriter(writer: ILogWriter)
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .writers.add(writer)
     }
 
     // Removes every registered writer, so messages go to the console again.
     mtd clearWriters()
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .writers.clear()
     }
 
@@ -136,7 +136,7 @@ impl Log
         // The header reports when the call happened, not when the lock was obtained; the shared
         // fields are only read and written once the lock is held.
         let now = Time.DateTime.now()
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         if .formatFlags & (.Date | .Time)
         {
             .dt = now

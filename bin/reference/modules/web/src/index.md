@@ -66,10 +66,10 @@ answer can be read by a machine. Those are the three things Swag is built around
 This program returns a view of storage that dies with the function:
 
 ```swag
-func firstTwo()->const [..] u8
+func firstTwo()->[..] const u8
 {
     var buf: [4] u8
-    return cast(const [..] u8, buf)
+    return cast([..] const u8, buf)
 }
 ```
 
@@ -77,7 +77,7 @@ func firstTwo()->const [..] u8
 
 ```text
 e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
-    return cast(const [..] u8, buf)
+    return cast([..] const u8, buf)
 e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
 help: copy the data or keep 'buf' alive longer
@@ -115,7 +115,7 @@ func divide(numerator, denominator: s32)->s32 fail
 {
     // Independent iterations, and a visible list of what the body touches.
     var squares: [16] u64
-    parallel for |&squares| index in 16
+    parallel for |ref squares| index in 16
     {
         squares[index] = index * index
     }

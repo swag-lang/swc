@@ -25,7 +25,7 @@ impl PriorityItem
 func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 {
     let item = queue.peekPtr()
-    #assert(#typeof(item) == const *PriorityItem)
+    #assert(#typeof(item) == *const PriorityItem)
     return item.priority
 }
 
@@ -33,11 +33,11 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 #test
 {
     var queue: PriorityQueue!{s32}
-    let peekFailed         = Swag.catchPanic(func|&queue|() { discard queue.peek() })
-    let popFailed          = Swag.catchPanic(func|&queue|() { discard queue.pop() })
-    let pointerFailed      = Swag.catchPanic(func|&queue|() { discard queue.peekPtr() })
-    let constQueue         = cast(const *PriorityQueue!{s32}, &queue)
-    let constPointerFailed = Swag.catchPanic(func|constQueue|() { discard constQueue[].peekPtr() })
+    let peekFailed         = Swag.catchPanic(func|ref queue|() { discard queue.peek() })
+    let popFailed          = Swag.catchPanic(func|ref queue|() { discard queue.pop() })
+    let pointerFailed      = Swag.catchPanic(func|ref queue|() { discard queue.peekPtr() })
+    let constQueue         = cast(*const PriorityQueue!{s32}, ref queue)
+    let constPointerFailed = Swag.catchPanic(func|constQueue|() { discard (deref constQueue).peekPtr() })
 
     Swag.require(peekFailed.raised and popFailed.raised and pointerFailed.raised and constPointerFailed.raised)
     Swag.require(queue.isEmpty())
@@ -46,7 +46,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 #test
 {
     var queue: PriorityQueue!{s32}
-    queue.initialize(func(left, right: const *s32)->s32 => left[] <=> right[])
+    queue.initialize(func(left, right: *const s32)->s32 => deref left <=> deref right)
     queue.push(5)
     queue.push(1)
     queue.push(3)
@@ -63,7 +63,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 #test
 {
     var queue: PriorityQueue!{s32}
-    queue.initialize(func(left, right: const *s32)->s32 => right[] <=> left[])
+    queue.initialize(func(left, right: *const s32)->s32 => deref right <=> deref left)
     queue.reserve(8)
     queue.push(2)
     queue.push(9)
@@ -81,7 +81,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
     scope
     {
         var queue: PriorityQueue!{PriorityItem}
-        queue.initialize(func(left, right: const *PriorityItem)->s32 => left.priority <=> right.priority)
+        queue.initialize(func(left, right: *const PriorityItem)->s32 => left.priority <=> right.priority)
         var later  = PriorityItem{priority: 4, id: 4}
         var first  = PriorityItem{priority: 1, id: 1}
         var second = PriorityItem{priority: 2, id: 2}
@@ -104,7 +104,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 // Reserving less storage preserves the elements and their existing capacity.
 #test
 {
-    var queue = PriorityQueue!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var queue = PriorityQueue!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     queue.push(42)
     let capacity = queue.capacity()
     queue.reserve(0)
@@ -115,7 +115,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 // Clearing retains storage and its comparator so the queue can be reused.
 #test
 {
-    var queue = PriorityQueue!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var queue = PriorityQueue!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     queue.reserve(8)
     queue.push(4)
     queue.push(1)
@@ -133,7 +133,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 // Growing an existing heap keeps every value in priority order.
 #test
 {
-    var queue = PriorityQueue!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var queue = PriorityQueue!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     queue.push(7)
     queue.push(1)
     queue.push(5)
@@ -155,7 +155,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
 // Freeing releases the heap storage but preserves the comparator for later pushes.
 #test
 {
-    var queue = PriorityQueue!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var queue = PriorityQueue!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     queue.push(4)
     queue.push(1)
     queue.free()

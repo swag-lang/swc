@@ -139,7 +139,7 @@ private func parseBytePattern(source: string)->SearchParse
             continue
         }
 
-        appendSearchByte(&result.pattern, high, value)
+        appendSearchByte(ref result.pattern, high, value)
         hasHigh = false
     }
 
@@ -204,7 +204,7 @@ private func parseValuePattern(source: string, grouping: Grouping, bigEndian: bo
     case .Signed8, .Signed16, .Signed32, .Signed64:
         var parseErrorOutcome: Swag.Error
         var parsed: #decltype(expect StrConv.parseS64(source))
-        catch { parsed = try StrConv.parseS64(source) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseS64(source) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and parsed.eat == source.count and not parsed.ovf
         {
@@ -218,7 +218,7 @@ private func parseValuePattern(source: string, grouping: Grouping, bigEndian: bo
     case .Unsigned8, .Unsigned16, .Unsigned32, .Unsigned64:
         var parseErrorOutcome: Swag.Error
         var parsed: #decltype(expect StrConv.parseU64(source))
-        catch { parsed = try StrConv.parseU64(source) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseU64(source) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and parsed.eat == source.count and not parsed.ovf
         {
@@ -230,7 +230,7 @@ private func parseValuePattern(source: string, grouping: Grouping, bigEndian: bo
     case .Float32:
         var parseErrorOutcome: Swag.Error
         var parsed: #decltype(expect StrConv.parseF64(source))
-        catch { parsed = try StrConv.parseF64(source) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseF64(source) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and parsed.eat == source.count and not parsed.ovf
         {
@@ -241,7 +241,7 @@ private func parseValuePattern(source: string, grouping: Grouping, bigEndian: bo
     case .Float64:
         var parseErrorOutcome: Swag.Error
         var parsed: #decltype(expect StrConv.parseF64(source))
-        catch { parsed = try StrConv.parseF64(source) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseF64(source) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and parsed.eat == source.count and not parsed.ovf
         {
@@ -253,7 +253,7 @@ private func parseValuePattern(source: string, grouping: Grouping, bigEndian: bo
         let digits = Utf8.startsWith(source, "0x", .Latin1NoCase) ? cast(string, source[2 to]) : source
         var parseErrorOutcome: Swag.Error
         var parsed: #decltype(expect StrConv.parseX64(digits))
-        catch { parsed = try StrConv.parseX64(digits) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseX64(digits) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and parsed.eat == digits.count and not parsed.ovf
         {
@@ -270,7 +270,7 @@ private func parseValuePattern(source: string, grouping: Grouping, bigEndian: bo
         return result
     }
 
-    appendScalarPattern(&result.pattern, raw, size, bigEndian)
+    appendScalarPattern(ref result.pattern, raw, size, bigEndian)
     result.state = .Valid
     return result
 }
@@ -344,7 +344,7 @@ private func parseSearchRangeNumber(source: string)->SearchRangeNumber
     {
         var parsed: #decltype(expect StrConv.parseU64(digits))
         var parseErrorOutcome: Swag.Error
-        catch { parsed = try StrConv.parseU64(digits) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseU64(digits) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and parsed.eat == digits.count and not parsed.ovf
         {
@@ -357,7 +357,7 @@ private func parseSearchRangeNumber(source: string)->SearchRangeNumber
     {
         var parsed: #decltype(expect StrConv.parseX64(digits))
         var parseErrorOutcome: Swag.Error
-        catch { parsed = try StrConv.parseX64(digits) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseX64(digits) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and parsed.eat == digits.count and not parsed.ovf
         {

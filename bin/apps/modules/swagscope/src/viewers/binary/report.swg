@@ -322,7 +322,7 @@ func hexText(value: u64, digits: u64)->String
 func hexAndDecimalText(value: u64, digits: u64)->String => Format.toString("% (%)", hexText(value, digits), value)
 
 // Returns the names of every set bit of `value`, and the bits no name accounted for.
-func flagsText(value: u64, names: const [..] FlagName)->String
+func flagsText(value: u64, names: [..] const FlagName)->String
 {
     var result: #returntype
     var rest = value

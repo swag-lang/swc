@@ -35,8 +35,8 @@ using Swag, Core, Pixel
 
     var bgrFrame:  Nv12Frame
     var bgraFrame: Nv12Frame
-    expect bgrFrame.convertFrom(&bgr)
-    expect bgraFrame.convertFrom(&bgra)
+    expect bgrFrame.convertFrom(ref bgr)
+    expect bgraFrame.convertFrom(ref bgra)
     Swag.require(bgrFrame.bytes.count == cast(u64, Width) * Height * 3 / 2)
     Swag.require(bgraFrame.bytes.count == bgrFrame.bytes.count)
     for byte in bgrFrame.bytes.count

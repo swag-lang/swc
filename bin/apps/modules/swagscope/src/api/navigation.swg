@@ -7,16 +7,16 @@ using Core, Gui
 const PageReadoutWidth = 96.0
 
 // Returns the width of the previous, current/total and next group.
-func pageControlWidth(metrics: const *ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + PageReadoutWidth
+func pageControlWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + PageReadoutWidth
 
 // Returns the width of the previous and next arrows of a transport whose position reads on the reading line.
-func pageArrowsWidth(metrics: const *ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics)
+func pageArrowsWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics)
 
 // Formats a zero-based page index and its total; an empty document reads 0 / 0.
 func pageText(index, count: u64)->String => Format.toString("% / %", index < count ? index + 1 : count, count)
 
 // Returns the page direction requested by Ctrl Page Up/Down, or zero for another key.
-func pageKeyDirection(key: const *KeyEvent)->s32
+func pageKeyDirection(key: *const KeyEvent)->s32
 {
     if key.kind != .Pressed or key.modifiers != .Control
     {
@@ -106,12 +106,12 @@ struct PageSteps
         private selectPage: func||(u64)
     }
 
-    counter:             *IconButton?     // The position, between the arrows or on the reading line; absent when the reader names its places itself.
+    counter:             maybe *IconButton     // The position, between the arrows or on the reading line; absent when the reader names its places itself.
     reading:             bool             // Whether the position is the reading line's, fitted to its words.
     unit:                PageUnit
     ordinal, totalSteps: u64
-    labelAt:             (func||(u64)->string)?
-    resolveLabel:        (func||(string)->u64)?
+    labelAt:             maybe func||(u64)->string
+    resolveLabel:        maybe func||(string)->u64
 }
 
 impl PageSteps

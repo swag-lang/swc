@@ -5,7 +5,7 @@ func pushNullAllocatorContext()->bool
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.allocator = null
     Swag.setContext(cxt)
 
@@ -13,12 +13,12 @@ func pushNullAllocatorContext()->bool
 }
 
 #[Swag.Macro]
-func pushAllocatorLike(allocator: IAllocator?, stmt: #code)
+func pushAllocatorLike(allocator: maybe IAllocator, stmt: #code)
 {
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.allocator = allocator
     Swag.setContext(cxt)
 

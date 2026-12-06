@@ -399,7 +399,7 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
         rows[r] = cast(Simd.U32x4, lanes)
     }
 
-    Simd.transpose4x4(&rows)
+    Simd.transpose4x4(ref rows)
     for r in 4
     {
         for c in 4
@@ -420,7 +420,7 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
         wide[r] = cast(Simd.U16x8, lanes)
     }
 
-    Simd.transpose8x8(&wide)
+    Simd.transpose8x8(ref wide)
     for r in 8
     {
         for c in 8

@@ -26,10 +26,10 @@ using Swag
 #test
 {
     var invalid = Time.Duration.fromSeconds(1)
-    let seconds = cast(*f64, &invalid)
-    seconds[] = -1
+    let seconds = cast(*f64, ref invalid)
+    deref seconds = -1
 
-    let failure = Swag.catchPanic(func|&invalid|()
+    let failure = Swag.catchPanic(func|ref invalid|()
     {
         discard invalid.milliseconds()
     })
@@ -39,17 +39,17 @@ using Swag
 #test
 {
     var infinite        = Time.Duration.fromSeconds(1)
-    let infiniteSeconds = cast(*f64, &infinite)
-    infiniteSeconds[] = Swag.F64.Inf
-    let infiniteFailure = Swag.catchPanic(func|&infinite|()
+    let infiniteSeconds = cast(*f64, ref infinite)
+    deref infiniteSeconds = Swag.F64.Inf
+    let infiniteFailure = Swag.catchPanic(func|ref infinite|()
     {
         discard infinite.milliseconds()
     })
 
     var notANumber = Time.Duration.fromSeconds(1)
-    let nanSeconds = cast(*f64, &notANumber)
-    nanSeconds[] = Swag.F64.NaN
-    let nanFailure = Swag.catchPanic(func|&notANumber|()
+    let nanSeconds = cast(*f64, ref notANumber)
+    deref nanSeconds = Swag.F64.NaN
+    let nanFailure = Swag.catchPanic(func|ref notANumber|()
     {
         discard notANumber.milliseconds()
     })

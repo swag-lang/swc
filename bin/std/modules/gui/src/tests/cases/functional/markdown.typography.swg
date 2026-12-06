@@ -14,7 +14,7 @@ using Core
     style.headingLineHeights   = [48, 36, 30, 26, 24, 24]
     style.headingTopSpacing    = [40, 40, 40, 40, 40, 40]
     style.headingBottomSpacing = [16, 16, 16, 16, 16, 16]
-    let view = Markdown.View.createText(&host.root, "First line.\n\nSecond line.\n\n## A heading\n\nAfter the heading.", style)
+    let view = Markdown.View.createText(ref host.root, "First line.\n\nSecond line.\n\n## A heading\n\nAfter the heading.", style)
     view.resize(640, 480)
     view.applyLayout()
     Swag.require(view.blocks.count == 4)

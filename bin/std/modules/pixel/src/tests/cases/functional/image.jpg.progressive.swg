@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-private func checkJpegScanCount(bytes: const [..] u8, progressive: bool, scanCount: u32)
+private func checkJpegScanCount(bytes: [..] const u8, progressive: bool, scanCount: u32)
 {
     var scans: u32
     var foundFrame = false

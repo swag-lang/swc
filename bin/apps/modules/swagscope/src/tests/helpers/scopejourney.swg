@@ -21,7 +21,7 @@ impl ScopeJourney
         expect Directory.create(.root)
         .app.setAppIcon(expect Image.decode(".png", AppIcon))
         .app.setStatePath(Path.combine(.root, "settings.scc"))
-        registerAppStrings(&.app.resources)
+        registerAppStrings(ref .app.resources)
         .surface = expect .app.createSurface(40, 40, 1100, 790, surfaceId: "scope-test-journey")
 
         // Native clicks and full-window pixel readback need the entire surface on the desktop.
@@ -89,7 +89,7 @@ impl ScopeJourney
         }
     }
 
-    mtd waitForFile(path: string, document: *ViewerWindow? = null)
+    mtd waitForFile(path: string, document: maybe *ViewerWindow = null)
     {
         let window = document orelse .window
         .waitFor("file loaded", func|window, path|()->bool
@@ -103,20 +103,20 @@ impl ScopeJourney
                 return false
             }
 
-            let instance = &window.instances[window.activeChoiceIndex]
+            let instance = ref window.instances[window.activeChoiceIndex]
             Swag.require(instance.failureReason.isEmpty(), instance.failureReason.toString())
             return instance.isLoading == null or not instance.isLoading()
         })
     }
 
-    mtd chooseFile(document: *ViewerWindow, path: string, command: WndId = ViewerCommands.Open, cancel = false, input: *Testing.DesktopInput? = null)
+    mtd chooseFile(document: *ViewerWindow, path: string, command: WndId = ViewerCommands.Open, cancel = false, input: maybe *Testing.DesktopInput = null)
     {
         var answered: bool
         var watch:    Time.Stopwatch
         watch.start()
         let folder = Path.directoryName(path) orelse ""
         let name   = Path.fileName(path) orelse ""
-        .app.sigFrame += func|folder, name, cancel, &answered, &watch|(app)
+        .app.sigFrame += func|folder, name, cancel, ref answered, ref watch|(app)
         {
             if answered
             {

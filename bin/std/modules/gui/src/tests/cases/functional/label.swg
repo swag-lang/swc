@@ -9,7 +9,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 180)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 300, 170})
+    let row   = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 300, 170})
     let label = Label.create(row, "A long sentence that wraps into several lines when its width is limited", {0, 0, 240, 0})
     label.preferredSize.y = 0
     label.invalidateLayout()
@@ -31,7 +31,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 180)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 300, 170})
+    let row   = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 300, 170})
     let label = Label.create(row, "A long sentence that wraps into several lines when its width is limited", {0, 0, 240, 0}, flags: .AutoHeight)
     host.pump()
     let originalHeight = label.position.height
@@ -50,7 +50,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 180)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 300, 170})
+    let row   = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 300, 170})
     let label = Label.create(row, "First\nSecond\nThird\nFourth", {0, 0, 240, 0})
     label.preferredSize.y = 0
     label.invalidateLayout()
@@ -73,7 +73,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 180)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 300, 170})
+    let row   = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 300, 170})
     let label = Label.create(row, "First\nSecond\nThird\nFourth", {0, 0, 240, 0}, flags: .AutoHeight)
     host.pump()
     let originalHeight = label.position.height
@@ -92,7 +92,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row   = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let label = Label.create(row, "A label whose measured width includes its text insets")
     host.pump()
     let originalWidth = label.itf.measureContent({}).x
@@ -113,7 +113,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 100)
 
-    let label = Label.create(&host.root, "Text padding grows the label", {20, 20, 160, 0}, flags: .AutoHeight)
+    let label = Label.create(ref host.root, "Text padding grows the label", {20, 20, 160, 0}, flags: .AutoHeight)
     host.pump()
     let originalHeight = label.position.height
 
@@ -131,7 +131,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row   = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let label = Label.create(row, "A label that grows when its letters are spaced farther apart")
     host.pump()
     let originalWidth = label.itf.measureContent({}).x
@@ -152,7 +152,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 400)
 
-    let label = Label.create(&host.root, "A wrapped paragraph whose spaced letters need more room", {20, 20, 100, 0}, flags: .WordWrap | .AutoHeight)
+    let label = Label.create(ref host.root, "A wrapped paragraph whose spaced letters need more room", {20, 20, 100, 0}, flags: .WordWrap | .AutoHeight)
     host.pump()
     label.setLetterSpacing(3)
     host.pump()
@@ -167,7 +167,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(240, 60)
-    let label = Label.create(&host.root, "Hello", {20, 20, 200, 20})
+    let label = Label.create(ref host.root, "Hello", {20, 20, 200, 20})
     Swag.require(label.text() == "Hello")
     Swag.require(host.wndAt({40, 30}) == label)
 
@@ -183,7 +183,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(240, 160)
-    let label = Label.create(&host.root, "A wrapped label that spans several words", {20, 20, 100, 20})
+    let label = Label.create(ref host.root, "A wrapped label that spans several words", {20, 20, 100, 20})
     label.updateFlags(.WordWrap | .AutoHeight | .SecondaryText)
     label.setTextAlignment(.Left, .Top)
     label.setIconAlignment(.Right, .Bottom)
@@ -203,7 +203,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(240, 160)
-    let label = Label.create(&host.root, "First\nSecond\nThird", {0, 0, 200, 0}, flags: .WordWrap | .AutoHeight)
+    let label = Label.create(ref host.root, "First\nSecond\nThird", {0, 0, 200, 0}, flags: .WordWrap | .AutoHeight)
     label.setTextAlignment(.Left, .Top)
     let initial     = label.measure({200, 0}).preferred.y
     let initialText = label.name.boundRect.height
@@ -224,7 +224,7 @@ using Swag, Core
         var host: Testing.HeadlessHost
         host.setup(240, 400, scale)
 
-        let label = Label.create(&host.root, "A wrapped paragraph whose final words need another line", {20, 20, 100, 0}, flags: .WordWrap | .AutoHeight)
+        let label = Label.create(ref host.root, "A wrapped paragraph whose final words need another line", {20, 20, 100, 0}, flags: .WordWrap | .AutoHeight)
         label.padding = {8, 4, 8, 4}
         label.setTextPadding({2, 2, 2, 2})
 
@@ -249,7 +249,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(240, 160)
 
-    let label = Label.create(&host.root, "", {20, 20, 100, 0}, flags: .AutoHeight)
+    let label = Label.create(ref host.root, "", {20, 20, 100, 0}, flags: .AutoHeight)
     label.setIcon(host.theme.icon(.Folder, 48))
     var needed = label.itf.measureContent(Math.Point{label.position.width, label.position.height}).y
     Swag.require(needed <= label.position.height)

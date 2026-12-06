@@ -17,7 +17,7 @@ func putDngPreviewInteger(bytes: [..] u8, offset, size: u64, value: u32, littleE
     }
 }
 
-func writeDngPreviewDirectory(bytes: [..] u8, offset: u64, entries: const [..] [4] u32, littleEndian: bool)
+func writeDngPreviewDirectory(bytes: [..] u8, offset: u64, entries: [..] const ([4] u32), littleEndian: bool)
 {
     putDngPreviewInteger(bytes, offset, 2, cast(u32, entries.count), littleEndian)
     for entry, index in entries
@@ -81,12 +81,12 @@ func dngTiffPreviewFixture(littleEndian: bool, colorSpace = 2_u32, topStrip = Dn
     return #move result
 }
 
-func inspectDngPreviewFixture(bytes: const [..] u8, directory: u32, littleEndian: bool)->Raw.TiffRgbPreview fail
+func inspectDngPreviewFixture(bytes: [..] const u8, directory: u32, littleEndian: bool)->Raw.TiffRgbPreview fail
 {
     var reader      = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
     let fields      = try reader.readDirectory(directory)
     let orientation = try reader.orientationOf(fields)
-    return try Raw.inspectReducedTiffRgbPreview(&reader, &fields, directory, orientation)
+    return try Raw.inspectReducedTiffRgbPreview(ref reader, ref fields, directory, orientation)
 }
 
 #test
@@ -115,9 +115,9 @@ func inspectDngPreviewFixture(bytes: const [..] u8, directory: u32, littleEndian
         let geometry = expect Raw.decodeTiffRgbPreview(bytes, preview, {decodePixels: false})
         Swag.require(geometry.width == 3 and geometry.height == 2 and geometry.pixels.isEmpty())
         var rejected = false
-        discard catch Raw.decodeTiffRgbPreview(bytes, preview, {maxPixels: 5})
+        discard catch Raw.decodeTiffRgbPreview(bytes, preview, {maxPixels: 5}) as e
         {
-            Swag.require(Swag.err is UnsupportedFormatError)
+            Swag.require(e is UnsupportedFormatError)
             rejected = true
         }
 
@@ -133,9 +133,9 @@ func inspectDngPreviewFixture(bytes: const [..] u8, directory: u32, littleEndian
 
     let truncated = dngTiffPreviewFixture(false, topStrip: 570)
     var rejected  = false
-    discard catch inspectDngPreviewFixture(truncated.toSlice(), DngPreviewIfd, false)
+    discard catch inspectDngPreviewFixture(truncated.toSlice(), DngPreviewIfd, false) as e
     {
-        Swag.require(Swag.err is InvalidFormatError)
+        Swag.require(e is InvalidFormatError)
         rejected = true
     }
 

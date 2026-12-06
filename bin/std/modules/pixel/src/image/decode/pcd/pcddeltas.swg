@@ -33,7 +33,7 @@ private struct HuffmanLookup
 
 private struct BitReader
 {
-    source: const [..] u8
+    source: [..] const u8
     offset: u64
     window: u32
     bits:   u32
@@ -87,7 +87,7 @@ impl Planes
     }
 }
 
-private func readBasePlanes(source: const [*] u8)->Planes
+private func readBasePlanes(source: [*] const u8)->Planes
 {
     var planes = newPlanes(BaseWidth, BaseHeight)
     let target = planes.view()
@@ -102,7 +102,7 @@ private func readBasePlanes(source: const [*] u8)->Planes
     return #move planes
 }
 
-private func upscalePlane(source: const [*] u8, target: [*] u8, width, height: u64)
+private func upscalePlane(source: [*] const u8, target: [*] u8, width, height: u64)
 {
     let stride = width * 2
     for y in height
@@ -137,7 +137,7 @@ private func upscale(source: *Planes)->Planes
     return #move result
 }
 
-private func readLookup(source: const [*] u8, end: const [*] u8, result: *HuffmanLookup)->u64 fail
+private func readLookup(source: [*] const u8, end: [*] const u8, result: *HuffmanLookup)->u64 fail
 {
     if source >= end
     {
@@ -192,7 +192,7 @@ private func readLookup(source: const [*] u8, end: const [*] u8, result: *Huffma
     return size
 }
 
-private func applyRows(encoded: const [..] u8, tables: const [..] HuffmanLookup, planes: *Planes) fail
+private func applyRows(encoded: [..] const u8, tables: [..] const HuffmanLookup, planes: *Planes) fail
 {
     var reader     = BitReader{source: encoded}
     let components = planes.view()
@@ -263,7 +263,7 @@ private func applyRows(encoded: const [..] u8, tables: const [..] HuffmanLookup,
     }
 }
 
-private func applyDeltas(buffer: const [..] u8, tableSector, streamSector, count: u64, planes: *Planes) fail
+private func applyDeltas(buffer: [..] const u8, tableSector, streamSector, count: u64, planes: *Planes) fail
 {
     let stream = streamSector * SectorBytes
     let table  = tableSector * SectorBytes
@@ -277,28 +277,28 @@ private func applyDeltas(buffer: const [..] u8, tableSector, streamSector, count
     let end    = buffer.buffer + stream
     for i in count
     {
-        let decoded = try readLookup(cursor, end, &lookups[i])
+        let decoded = try readLookup(cursor, end, ref lookups[i])
         cursor += decoded
     }
 
     try applyRows(buffer[stream until buffer.count], lookups[until count], planes)
 }
 
-internal func readEnhanced(buffer: const [..] u8, level: u32)->Array!{u8} fail
+internal func readEnhanced(buffer: [..] const u8, level: u32)->Array!{u8} fail
 {
     var base   = readBasePlanes(buffer.buffer + BaseSector * SectorBytes)
-    var planes = upscale(&base)
-    try applyDeltas(buffer, Table4, Data4, 1, &planes)
+    var planes = upscale(ref base)
+    try applyDeltas(buffer, Table4, Data4, 1, ref planes)
     if level == 4
     {
-        var larger = upscale(&planes)
+        var larger = upscale(ref planes)
         let stop4  = (cast(u64, buffer[Stop4Offset]) << 8) | buffer[Stop4Offset + 1]
         if stop4 < Data4
         {
             fail InvalidFormatError{"Photo CD Base4 ending sector is invalid"}
         }
 
-        try applyDeltas(buffer, stop4 + 12, stop4 + 14, 3, &larger)
+        try applyDeltas(buffer, stop4 + 12, stop4 + 14, 3, ref larger)
         planes = #move larger
     }
 

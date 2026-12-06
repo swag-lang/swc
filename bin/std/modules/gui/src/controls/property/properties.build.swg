@@ -8,12 +8,12 @@ using Core, Pixel
 // editor lives with the editor (values/*.swg) and is driven by Properties.refreshItem.
 internal impl Properties
 {
-    func attributeString(value: any?)->string => assume cast (string, unwrap value)
+    func attributeString(value: maybe any)->string => assume cast (string, unwrap value)
 
     // The string an attribute declares, as the reader sees it: an attribute value is a
     // compile-time constant, so the installed resolver is what can turn it into a
     // translation. See Properties.setTextResolver.
-    func attributeText(value: any?)->string => resolveText(attributeString(value))
+    func attributeText(value: maybe any)->string => resolveText(attributeString(value))
 
     // Display name of a field: its Properties.Name attribute, or its beautified raw name.
     //
@@ -44,9 +44,9 @@ internal impl Properties
     // Custom editors registered with [[Gui.Properties.registerEditor]], possibly authored in
     // another module, build their row with it the same way the built-in editors do. A zero
     // `height` uses the grid line height.
-    public mtd addItem(value: Swag.TypeValue, data: *u8?, parentItem: *PropertiesItem?, height: f32 = 0, flags = PropertiesAddItemFlags.Name | PropertiesAddItemFlags.Description)->*PropertiesItem
+    public mtd addItem(value: Swag.TypeValue, data: maybe *u8, parentItem: maybe *PropertiesItem, height: f32 = 0, flags = PropertiesAddItemFlags.Name | PropertiesAddItemFlags.Description)->*PropertiesItem
     {
-        var rowWnd: *Wnd?
+        var rowWnd: maybe *Wnd
 
         if .isGridLike()
         {
@@ -184,7 +184,7 @@ internal impl Properties
         label.style.addStyleSheetColors("label_Text $softText")
     }
 
-    mtd addValue(value: Swag.TypeValue, data: [*] u8?, parentItem: *PropertiesItem?)
+    mtd addValue(value: Swag.TypeValue, data: maybe [*] u8, parentItem: maybe *PropertiesItem)
     {
         // The editor registry is the single dispatch for custom representations: the built-in
         // struct editors (Color, the vector family) register here too, and a later registration
@@ -204,7 +204,7 @@ internal impl Properties
         {
         case Reflection.isStaticArray(value.pointedType):
             let item           = .addItem(value, data, parentItem)
-            let typeArr        = assume cast(const *Swag.TypeInfoArray, value.pointedType)
+            let typeArr        = assume cast(*const Swag.TypeInfoArray, value.pointedType)
             let numItemsBefore = .items.count
 
             var newData = data
@@ -220,7 +220,7 @@ internal impl Properties
             item.numChilds += cast(u32, (.items.count - numItemsBefore))
 
         case Reflection.isEnum(value.pointedType):
-            let typeEnum = assume cast(const *Swag.TypeInfoEnum, value.pointedType)
+            let typeEnum = assume cast(*const Swag.TypeInfoEnum, value.pointedType)
             .constructEnum(value, typeEnum, data, parentItem)
 
         case value.pointedType == Core.String:
@@ -233,14 +233,14 @@ internal impl Properties
             .constructBool(value, data, parentItem)
 
         case Reflection.isInteger(value.pointedType) or Reflection.isFloat(value.pointedType):
-            let typeNative = assume cast(const *Swag.TypeInfoNative, value.pointedType)
+            let typeNative = assume cast(*const Swag.TypeInfoNative, value.pointedType)
             .constructNative(value, typeNative, data, parentItem)
 
         case value.pointedType == Array:
             .constructArray(value, data, parentItem)
 
         case Reflection.isStruct(value.pointedType):
-            let typeSubStruct = assume cast(const *Swag.TypeInfoStruct, value.pointedType)
+            let typeSubStruct = assume cast(*const Swag.TypeInfoStruct, value.pointedType)
             if typeSubStruct.fromGeneric == Array
             {
                 .constructArray(value, data, parentItem)
@@ -267,7 +267,7 @@ internal impl Properties
         }
     }
 
-    mtd addStructInternal(typeStruct: const *Swag.TypeInfoStruct, addr: [*] u8?, parentItem: *PropertiesItem?, bindNotify = true)
+    mtd addStructInternal(typeStruct: *const Swag.TypeInfoStruct, addr: maybe [*] u8, parentItem: maybe *PropertiesItem, bindNotify = true)
     {
         var newParent = parentItem
 
@@ -280,7 +280,7 @@ internal impl Properties
         // Currently open category path (nested subgroups). Each entry pairs a "/"-split name segment
         // with the header row created for it, so consecutive fields sharing a common prefix reuse the
         // same headers instead of recreating them.
-        var categPath: Array!{{ name: string?, item: *PropertiesItem? }}
+        var categPath: Array!{{ name: maybe string, item: maybe *PropertiesItem }}
 
         // Walk order: declaration order, except when 'usingFieldsLast' pushes the 'using' base
         // structs after the struct's own fields — a derived type then edits its most specific
@@ -416,7 +416,7 @@ internal impl Properties
             .addValue(value, addr + value.offset, newParent)
 
             let added = cast(u32, (.items.count - numItemsBefore))
-            for &c in categPath
+            for ref c in categPath
             {
                 c.item!.numChilds += added
             }
@@ -428,7 +428,7 @@ internal impl Properties
     // A host appending its own rows with [[Gui.Properties.addItem]] after the generated content
     // separates them with it, then calls [[Gui.Properties.endAppendRows]]. `name` feeds the notify
     // visibility dispatch and the filter.
-    public mtd addSeparator(name: string? = null, parentItem: *PropertiesItem? = null)->*PropertiesItem
+    public mtd addSeparator(name: maybe string = null, parentItem: maybe *PropertiesItem = null)->*PropertiesItem
     {
         let v         = Swag.TypeValue{name: name}
         with let item = .addItem(v, null, parentItem, 1, .None)
@@ -458,7 +458,7 @@ internal impl Properties
     // The row keeps the declared segment as its identity — a host looks a category up by the name
     // it wrote, and the nested-path matching in addStructInternal compares against it — so only
     // the header shown to the reader goes through the text resolver.
-    mtd addCategoryHeader(name: string?, parentForCateg: *PropertiesItem?)->*PropertiesItem
+    mtd addCategoryHeader(name: maybe string, parentForCateg: maybe *PropertiesItem)->*PropertiesItem
     {
         // A top-level category named like the one opened last goes on with it: a structure and
         // the one it uses can both file settings under STROKE, read as one group.
@@ -475,7 +475,7 @@ internal impl Properties
         let v    = Swag.TypeValue{name: name}
         let item = .addItem(v, null, parentForCateg)
         item.label.setText(String.from(resolveText(name orelse "")).toUpper(.Unicode))
-        item.label.style.setFont(&.fontCategory)
+        item.label.style.setFont(ref .fontCategory)
         item.label.style.addStyleSheetColors("label_Text $faintText")
         item.label.setLetterSpacing(.themeMetrics().sectionLabel_LetterSpacing)
         item.flags.add(.Category | .NoSeparator | .Expanded | .NoFocus)
@@ -521,7 +521,7 @@ internal impl Properties
 
     // Inject the decorator rows declared on 'value' (Space, Header, HelpBox) above the field, in a
     // fixed visual order. Grid modes only — list mode already stacks its own per-row description.
-    mtd addDecorators(value: Swag.TypeValue, parentItem: *PropertiesItem?)
+    mtd addDecorators(value: Swag.TypeValue, parentItem: maybe *PropertiesItem)
     {
         if not .isGridLike()
         {
@@ -545,7 +545,7 @@ internal impl Properties
     }
 
     // A blank vertical gap ('size' px). It paints nothing (paintBackItem short-circuits on .Spacer).
-    mtd addSpacerRow(parentItem: *PropertiesItem?, size: s32)->*PropertiesItem
+    mtd addSpacerRow(parentItem: maybe *PropertiesItem, size: s32)->*PropertiesItem
     {
         with let item = .addItem({}, null, parentItem, cast(f32, size), .None)
         {
@@ -558,14 +558,14 @@ internal impl Properties
 
     // A non-collapsible bold divider label spanning the row (Unity [Header]-style), aligned with the
     // sibling fields it introduces.
-    mtd addHeaderRow(text: string?, parentItem: *PropertiesItem?)->*PropertiesItem
+    mtd addHeaderRow(text: maybe string, parentItem: maybe *PropertiesItem)->*PropertiesItem
     {
         let v         = Swag.TypeValue{name: text}
         with let item = .addItem(v, null, parentItem)
         {
             if .label != null
             {
-                .label.style.setFont(&me.fontCategory)
+                .label.style.setFont(ref me.fontCategory)
             }
 
             .level = parentItem!.level
@@ -578,7 +578,7 @@ internal impl Properties
     // An informational note spanning the row, styled like the info validation bar (icon + text on a
     // soft info background). The bar is painted by paintBackItem on the .Note flag; the label drawn
     // on top carries the icon and text.
-    mtd addNoteRow(text: string?, parentItem: *PropertiesItem?)->*PropertiesItem
+    mtd addNoteRow(text: maybe string, parentItem: maybe *PropertiesItem)->*PropertiesItem
     {
         let item = .addItem({}, null, parentItem, 0, .None)
         item.level = parentItem!.level

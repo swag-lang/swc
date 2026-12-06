@@ -11,7 +11,7 @@ var SetCount, DropCount, PostMoveCount, PostCopyCount, StaleDropCount: u32
 // Points at itself, like a small 'Core.String' pointing at its inline buffer.
 struct Owned
 {
-    addr:  *Owned? = null
+    addr:  maybe *Owned = null
     value: string  = ""
 }
 
@@ -67,7 +67,7 @@ const Bytes: [3] u8 = [65, 66, 67]
 const FromBytes     = cast(string, Bytes)
 
 func name()->string     => "dyn"
-func ownsItself(owned: Owned)->bool => owned.addr == &owned
+func ownsItself(owned: Owned)->bool => owned.addr == ref owned
 func makeOwned()->Owned => name()
 
 // A conditional whose branch converts through 'opSet' owns its value: it adopts the selected
@@ -77,7 +77,7 @@ func assignConditional(flag: bool)
     var holder: Holder
     holder.owned = flag ? "lit" : makeOwned()
     Swag.assert(holder.owned.value == (flag ? "lit" : "dyn"))
-    Swag.assert(holder.owned.addr == &holder.owned)
+    Swag.assert(holder.owned.addr == ref holder.owned)
 }
 
 func resetCounts()
@@ -101,7 +101,7 @@ func assertBalanced(sets: u32)
     {
         let holder: Holder = Holder{owned: "abc"}
         Swag.require(holder.owned.value == "abc")
-        Swag.require(holder.owned.addr == &holder.owned)
+        Swag.require(holder.owned.addr == ref holder.owned)
     }
     assertBalanced(1)
 }
@@ -113,7 +113,7 @@ func assertBalanced(sets: u32)
     {
         let holder = Holder{owned: Holder.Default}
         Swag.require(holder.owned.value == "default")
-        Swag.require(holder.owned.addr == &holder.owned)
+        Swag.require(holder.owned.addr == ref holder.owned)
     }
     assertBalanced(1)
 }
@@ -125,9 +125,9 @@ func assertBalanced(sets: u32)
     {
         let request: Request = Request{stage: "pre-emit", holder: Holder{owned: Holder.Default}}
         Swag.require(request.stage.value == "pre-emit")
-        Swag.require(request.stage.addr == &request.stage)
+        Swag.require(request.stage.addr == ref request.stage)
         Swag.require(request.holder.owned.value == "default")
-        Swag.require(request.holder.owned.addr == &request.holder.owned)
+        Swag.require(request.holder.owned.addr == ref request.holder.owned)
     }
     assertBalanced(2)
 }
@@ -139,7 +139,7 @@ func assertBalanced(sets: u32)
     {
         let holder: Holder = Holder{owned: name()}
         Swag.require(holder.owned.value == "dyn")
-        Swag.require(holder.owned.addr == &holder.owned)
+        Swag.require(holder.owned.addr == ref holder.owned)
     }
     assertBalanced(1)
 }
@@ -151,7 +151,7 @@ func assertBalanced(sets: u32)
     {
         let holder: Holder = Holder{owned: FromBytes}
         Swag.require(holder.owned.value == "ABC")
-        Swag.require(holder.owned.addr == &holder.owned)
+        Swag.require(holder.owned.addr == ref holder.owned)
     }
     assertBalanced(1)
 }
@@ -164,7 +164,7 @@ func assertBalanced(sets: u32)
         var holder: Holder
         holder = {owned: name()}
         Swag.require(holder.owned.value == "dyn")
-        Swag.require(holder.owned.addr == &holder.owned)
+        Swag.require(holder.owned.addr == ref holder.owned)
     }
 
     // The default value the assignment replaces is dropped too.
@@ -180,9 +180,9 @@ func assertBalanced(sets: u32)
     scope
     {
         let owned: [2] Owned = ["a", name()]
-        Swag.require(owned[0].addr == &owned[0])
+        Swag.require(owned[0].addr == ref owned[0])
         Swag.require(owned[1].value == "dyn")
-        Swag.require(owned[1].addr == &owned[1])
+        Swag.require(owned[1].addr == ref owned[1])
     }
     assertBalanced(2)
 }
@@ -231,7 +231,7 @@ func assertBalanced(sets: u32)
     scope
     {
         let owned = cast(Owned, name())
-        Swag.require(owned.addr == &owned)
+        Swag.require(owned.addr == ref owned)
     }
     assertBalanced(1)
 }
@@ -243,7 +243,7 @@ func assertBalanced(sets: u32)
     {
         var owned: Owned
         owned = cast(Owned, name())
-        Swag.require(owned.addr == &owned)
+        Swag.require(owned.addr == ref owned)
     }
 
     // The default value the assignment replaces is dropped too.

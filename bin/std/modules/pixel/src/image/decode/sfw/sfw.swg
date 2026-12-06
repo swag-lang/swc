@@ -43,9 +43,9 @@ private func jpegMarker(marker: u8)->u8 fail
     }
 }
 
-private func readU32(source: const [*] u8)->u32 => Math.littleEndianToNative(cast(const [*] u32, source)[0])
+private func readU32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, source)[0])
 
-private func indexedJpeg(buffer: const [..] u8)->const [..] u8? fail
+private func indexedJpeg(buffer: [..] const u8)->maybe [..] const u8 fail
 {
     const HeaderSize = 12_u64
     const EntrySize  = 12_u64
@@ -93,7 +93,7 @@ private func indexedJpeg(buffer: const [..] u8)->const [..] u8? fail
     return null
 }
 
-private func restoreJpeg(buffer: const [..] u8, decodePixels: bool)->Array!{u8} fail
+private func restoreJpeg(buffer: [..] const u8, decodePixels: bool)->Array!{u8} fail
 {
     if buffer.count < Magic.count or not Slice.equals(buffer[0 until Magic.count], Magic)
     {
@@ -101,7 +101,7 @@ private func restoreJpeg(buffer: const [..] u8, decodePixels: bool)->Array!{u8} 
     }
 
     let indexed = try indexedJpeg(buffer)
-    var jpeg: const [..] u8
+    var jpeg: [..] const u8
     if indexed
     {
         jpeg = indexed
@@ -208,7 +208,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"Seattle FilmWorks", ".sfw"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         // Abbreviated SFW scans use the JPEG decoder's standard Huffman tables. If the file
         // supplies tables, the restored DHT segments take their normal precedence.
@@ -216,7 +216,7 @@ internal impl IImageDecoder for Decoder
         var image = try Image.decode("frame.jpg", jpeg.toSlice(), options)
         if options.decodePixels
         {
-            flipRows(&image)
+            flipRows(ref image)
         }
 
         return #move image

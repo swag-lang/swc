@@ -3,9 +3,9 @@
 
 #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
 {
-    func CreateThread(attributes: *void?, stackSize: u64, entry: func(*void?)->u32, param: *void?, flags: u32, id: *u32?)->*void?
-    func WaitForSingleObject(handle: *void?, milliseconds: u32)->u32
-    func CloseHandle(handle: *void?)->s32
+    func CreateThread(attributes: maybe *void, stackSize: u64, entry: func(maybe *void)->u32, param: maybe *void, flags: u32, id: maybe *u32)->maybe *void
+    func WaitForSingleObject(handle: maybe *void, milliseconds: u32)->u32
+    func CloseHandle(handle: maybe *void)->s32
     func Sleep(milliseconds: u32)
 }
 
@@ -53,7 +53,7 @@ func awaitParked(count: u32)->bool
         release.raise()
         blocker.wait()
     }
-    blocker.submit(func|&blocked, &release|()
+    blocker.submit(func|ref blocked, ref release|()
     {
         blocked.raise()
         while not release.isRaised()
@@ -61,13 +61,13 @@ func awaitParked(count: u32)->bool
             Sleep(1)
         }
     })
-    target.submit(func|&started, &parked|()
+    target.submit(func|ref started, ref parked|()
     {
         started.raise()
         parked = awaitParked(1)
     })
-    let blockerStarted = awaitFlag(&blocked)
-    let targetStarted  = awaitFlag(&started)
+    let blockerStarted = awaitFlag(ref blocked)
+    let targetStarted  = awaitFlag(ref started)
     target.wait()
     let blockerPending = blocker.isPending()
     release.raise()
@@ -80,15 +80,15 @@ func awaitParked(count: u32)->bool
 struct Observer
 {
     context:     Swag.Context
-    handle:      *void?
+    handle:      maybe *void
     late target: *Swag.Task
     finished:    bool
 }
 
-func observe(param: *void?)->u32
+func observe(param: maybe *void)->u32
 {
     let observer = cast(*Observer, unwrap param)
-    Swag.setContext(&observer.context)
+    Swag.setContext(ref observer.context)
     defer
     {
         observer.context.tempAllocator.release()
@@ -116,24 +116,24 @@ func observe(param: *void?)->u32
     {
         started.reset()
         parked = false
-        target.submit(func|&started, &parked|()
+        target.submit(func|ref started, ref parked|()
         {
             started.raise()
             parked = awaitParked(3)
         })
-        let targetStarted = awaitFlag(&started)
+        let targetStarted = awaitFlag(ref started)
         var observers: [2] Observer
         let allocator     = Swag.getContext().allocator
-        for &observer in observers
+        for ref observer in observers
         {
             observer.context.allocator        = allocator
             observer.context.defaultAllocator = allocator
-            observer.target                   = &target
-            observer.handle                   = CreateThread(null, 0, &observe, observer, 0, null)
+            observer.target                   = ref target
+            observer.handle                   = CreateThread(null, 0, ref observe, observer, 0, null)
         }
         target.wait()
         var joined = true
-        for &observer in observers
+        for ref observer in observers
         {
             if not observer.handle
             {

@@ -11,9 +11,9 @@ func readParameterCapture(input: u32 = 41)->u32
 }
 
 #[Swag.Macro]
-func readPointerParameterCapture(pixelUserData: *void? = null)->*void?
+func readPointerParameterCapture(pixelUserData: maybe *void = null)->maybe *void
 {
-    let callback = func|pixelUserData|()->*void?
+    let callback = func|pixelUserData|()->maybe *void
     {
         return pixelUserData
     }
@@ -26,13 +26,13 @@ func readPointerParameterCapture(pixelUserData: *void? = null)->*void?
     Swag.require(readParameterCapture(callerValue) == 17)
     Swag.require(readParameterCapture(29) == 29)
     Swag.require(readParameterCapture() == 41)
-    Swag.require(readPointerParameterCapture(&callerValue) == &callerValue)
+    Swag.require(readPointerParameterCapture(ref callerValue) == ref callerValue)
     Swag.require(readPointerParameterCapture(null) == null)
     Swag.require(readPointerParameterCapture() == null)
 }
 
 #[Swag.Macro]
-func captureParallelParameter(pixelUserData: *void? = null)
+func captureParallelParameter(pixelUserData: maybe *void = null)
 {
     parallel for |pixelUserData| index in 8_u64
     {
@@ -46,7 +46,7 @@ func captureParallelParameter(pixelUserData: *void? = null)
 #test
 {
     var values: [8] u64
-    captureParallelParameter(&values)
+    captureParallelParameter(ref values)
     for index in 8
     {
         Swag.require(values[index] == index + 1)

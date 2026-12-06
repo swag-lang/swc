@@ -20,16 +20,16 @@ impl IAliasValue for AliasValue
 alias RequiredInterface = IAliasValue
 
 #[Swag.Strict]
-alias RequiredPointer   = const *u32
+alias RequiredPointer   = *const u32
 
-func chooseInterface(primary: RequiredInterface?, fallback: RequiredInterface)->RequiredInterface
+func chooseInterface(primary: maybe RequiredInterface, fallback: RequiredInterface)->RequiredInterface
 {
     let chosen = primary orelse fallback
     #assert(#typeof(chosen) == RequiredInterface)
     return chosen
 }
 
-func choosePointer(primary: RequiredPointer?, fallback: RequiredPointer)->RequiredPointer
+func choosePointer(primary: maybe RequiredPointer, fallback: RequiredPointer)->RequiredPointer
 {
     let chosen = primary orelse fallback
     #assert(#typeof(chosen) == RequiredPointer)
@@ -40,8 +40,8 @@ func choosePointer(primary: RequiredPointer?, fallback: RequiredPointer)->Requir
 {
     var first    = AliasValue{number: 17}
     var second   = AliasValue{number: 29}
-    let primary  = cast(RequiredInterface, cast(IAliasValue, &first))
-    let fallback = cast(RequiredInterface, cast(IAliasValue, &second))
+    let primary  = cast(RequiredInterface, cast(IAliasValue, ref first))
+    let fallback = cast(RequiredInterface, cast(IAliasValue, ref second))
     Swag.require(cast(IAliasValue, chooseInterface(primary, fallback)).value() == 17)
     Swag.require(cast(IAliasValue, chooseInterface(null, fallback)).value() == 29)
 }
@@ -50,17 +50,17 @@ func choosePointer(primary: RequiredPointer?, fallback: RequiredPointer)->Requir
 {
     var first:  u32 = 17
     var second: u32 = 29
-    let primary     = cast(RequiredPointer, &first)
-    let fallback    = cast(RequiredPointer, &second)
+    let primary     = cast(RequiredPointer, ref first)
+    let fallback    = cast(RequiredPointer, ref second)
     Swag.require(choosePointer(primary, fallback) == primary)
     Swag.require(choosePointer(null, fallback) == fallback)
 }
 
 const PointerFallback = cast(RequiredPointer, 0x1234_u64)
-const PointerResolved = cast(RequiredPointer?, null) orelse PointerFallback
+const PointerResolved = cast(maybe RequiredPointer, null) orelse PointerFallback
 #assert(#typeof(PointerResolved) == RequiredPointer)
 #assert(PointerResolved == PointerFallback)
 
-const PointerPresent = cast(RequiredPointer?, 0x5678_u64) orelse PointerFallback
+const PointerPresent = cast(maybe RequiredPointer, 0x5678_u64) orelse PointerFallback
 #assert(#typeof(PointerPresent) == RequiredPointer)
 #assert(PointerPresent == cast(RequiredPointer, 0x5678_u64))

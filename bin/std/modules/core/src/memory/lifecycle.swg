@@ -7,7 +7,7 @@ internal func concreteRuntimeType(type: typeinfo)->typeinfo
     var result = type
     while result.kind == TypeInfoKind.Alias
     {
-        let typeAlias = assume cast(const *TypeInfoAlias, result)
+        let typeAlias = assume cast(*const TypeInfoAlias, result)
         result = typeAlias.rawType
     }
 
@@ -16,7 +16,7 @@ internal func concreteRuntimeType(type: typeinfo)->typeinfo
 
 // Assignments retain the destination's identity, including identities nested in
 // ordinary fields and arrays. Lifecycle hooks surround this storage copy.
-internal func copyValueStorage(dst: *void, src: const *void, type: typeinfo)
+internal func copyValueStorage(dst: *void, src: *const void, type: typeinfo)
 {
     if not (type.flags & .HasDynamicStorage)
     {
@@ -26,10 +26,10 @@ internal func copyValueStorage(dst: *void, src: const *void, type: typeinfo)
 
     let concreteType = concreteRuntimeType(type)
     let target       = cast([*] u8, dst)
-    let source       = cast(const [*] u8, src)
+    let source       = cast([*] const u8, src)
     if concreteType.kind == .Array
     {
-        let info = assume cast(const *TypeInfoArray, concreteType)
+        let info = assume cast(*const TypeInfoArray, concreteType)
         for i in info.count
         {
             let offset = i * info.pointedType.sizeof
@@ -39,14 +39,14 @@ internal func copyValueStorage(dst: *void, src: const *void, type: typeinfo)
         return
     }
 
-    let info = assume cast(const *TypeInfoStruct, concreteType)
+    let info = assume cast(*const TypeInfoStruct, concreteType)
     for field in info.fields
     {
         copyValueStorage(target + field.offset, source + field.offset, unwrap field.pointedType)
     }
 }
 
-private func resetDynamicSlots(dst: *void, type: const *TypeInfoStruct, index: u64)
+private func resetDynamicSlots(dst: *void, type: *const TypeInfoStruct, index: u64)
 {
     if index == type.dynamicSlots.count
     {
@@ -57,10 +57,10 @@ private func resetDynamicSlots(dst: *void, type: const *TypeInfoStruct, index: u
 
     // Keep each descriptor in the call frame; resetting needs no allocation.
     let address  = cast([*] u8, dst) + type.dynamicSlots![index].offset
-    let slot     = cast(*const *DynamicStructInfo, cast(*void, address))
-    let identity = slot[]
+    let slot     = cast(**const DynamicStructInfo, cast(*void, address))
+    let identity = deref slot
     resetDynamicSlots(dst, type, index + 1)
-    slot[] = identity
+    deref slot = identity
 }
 
 internal func resetValueStorage(dst: *void, type: typeinfo)
@@ -68,7 +68,7 @@ internal func resetValueStorage(dst: *void, type: typeinfo)
     let concreteType = concreteRuntimeType(type)
     if concreteType.kind == .Array and type.flags & TypeInfoFlags.HasDynamicStorage
     {
-        let typeArray = assume cast(const *TypeInfoArray, concreteType)
+        let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
         var scan      = cast([*] u8, dst)
         for typeArray.count
@@ -82,7 +82,7 @@ internal func resetValueStorage(dst: *void, type: typeinfo)
 
     if concreteType.kind == .Struct
     {
-        let info = assume cast(const *TypeInfoStruct, concreteType)
+        let info = assume cast(*const TypeInfoStruct, concreteType)
         if info.dynamicSlots.count
         {
             resetDynamicSlots(dst, info, 0)
@@ -99,7 +99,7 @@ internal func canDefaultInit(type: typeinfo)->bool
     let concreteType = concreteRuntimeType(type)
     if concreteType.kind == TypeInfoKind.Array
     {
-        let typeArray = assume cast(const *TypeInfoArray, concreteType)
+        let typeArray = assume cast(*const TypeInfoArray, concreteType)
         if not typeArray.count
         {
             return true
@@ -123,7 +123,7 @@ internal func canDefaultInit(type: typeinfo)->bool
         return true
     }
 
-    let typeStruct = assume cast(const *TypeInfoStruct, concreteType)
+    let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
     if typeStruct.opInit
     {
         return true
@@ -151,7 +151,7 @@ internal func canDefaultInit(type: typeinfo)->bool
     return true
 }
 
-internal func defaultInit(dst: *void?, type: typeinfo)
+internal func defaultInit(dst: maybe *void, type: typeinfo)
 {
     if not dst
     {
@@ -163,7 +163,7 @@ internal func defaultInit(dst: *void?, type: typeinfo)
     let concreteType = concreteRuntimeType(type)
     if concreteType.kind == TypeInfoKind.Array
     {
-        let typeArray = assume cast(const *TypeInfoArray, concreteType)
+        let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
         var scan      = cast([*] u8, data)
         for typeArray.count
@@ -177,7 +177,7 @@ internal func defaultInit(dst: *void?, type: typeinfo)
 
     if concreteType.kind == TypeInfoKind.Struct
     {
-        let typeStruct = assume cast(const *TypeInfoStruct, concreteType)
+        let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
         if typeStruct.opInit
         {
             typeStruct.opInit(data)
@@ -209,7 +209,7 @@ internal func defaultInit(dst: *void?, type: typeinfo)
     clear(data, cast(u64, concreteType.sizeof))
 }
 
-internal func dropType(dst: *void?, type: typeinfo)
+internal func dropType(dst: maybe *void, type: typeinfo)
 {
     if not dst
     {
@@ -226,7 +226,7 @@ internal func dropType(dst: *void?, type: typeinfo)
     let concreteType = concreteRuntimeType(type)
     if concreteType.kind == TypeInfoKind.Array
     {
-        let typeArray = assume cast(const *TypeInfoArray, concreteType)
+        let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
         var scan      = cast([*] u8, data)
         for typeArray.count
@@ -240,7 +240,7 @@ internal func dropType(dst: *void?, type: typeinfo)
 
     if concreteType.kind == TypeInfoKind.Struct
     {
-        let typeStruct = assume cast(const *TypeInfoStruct, concreteType)
+        let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
         if typeStruct.opDrop
         {
             typeStruct.opDrop(data)
@@ -263,7 +263,7 @@ internal func dropType(dst: *void?, type: typeinfo)
     }
 }
 
-internal func postCopyType(dst: *void?, type: typeinfo)
+internal func postCopyType(dst: maybe *void, type: typeinfo)
 {
     if not dst
     {
@@ -280,7 +280,7 @@ internal func postCopyType(dst: *void?, type: typeinfo)
     let concreteType = concreteRuntimeType(type)
     if concreteType.kind == TypeInfoKind.Array
     {
-        let typeArray = assume cast(const *TypeInfoArray, concreteType)
+        let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
         var scan      = cast([*] u8, data)
         for typeArray.count
@@ -294,7 +294,7 @@ internal func postCopyType(dst: *void?, type: typeinfo)
 
     if concreteType.kind == TypeInfoKind.Struct
     {
-        let typeStruct = assume cast(const *TypeInfoStruct, concreteType)
+        let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
         if typeStruct.opPostCopy
         {
             typeStruct.opPostCopy(data)
@@ -317,7 +317,7 @@ internal func postCopyType(dst: *void?, type: typeinfo)
     }
 }
 
-internal func postMoveType(dst: *void?, type: typeinfo)
+internal func postMoveType(dst: maybe *void, type: typeinfo)
 {
     if not dst
     {
@@ -334,7 +334,7 @@ internal func postMoveType(dst: *void?, type: typeinfo)
     let concreteType = concreteRuntimeType(type)
     if concreteType.kind == TypeInfoKind.Array
     {
-        let typeArray = assume cast(const *TypeInfoArray, concreteType)
+        let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
         var scan      = cast([*] u8, data)
         for typeArray.count
@@ -348,7 +348,7 @@ internal func postMoveType(dst: *void?, type: typeinfo)
 
     if concreteType.kind == TypeInfoKind.Struct
     {
-        let typeStruct = assume cast(const *TypeInfoStruct, concreteType)
+        let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
         if typeStruct.opPostMove
         {
             typeStruct.opPostMove(data)

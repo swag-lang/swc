@@ -1,6 +1,6 @@
 #global private
 
-struct(T) RequiresBool where 1
+struct RequiresBool!{T} where 1
 {
     value: T
 }

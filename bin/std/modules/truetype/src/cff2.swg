@@ -4,7 +4,7 @@ const MaxCff2CharstringStack = 513_u32
 
 struct Cff2VariationData
 {
-    indices: const [..] u8 = ""
+    indices: [..] const u8 = ""
     hasDefaultDeltas: bool
 }
 
@@ -26,7 +26,7 @@ func cff2UInt(value: f64)->u32 fail
 
 // Replaces the trailing defaults and deltas with their evaluated values. Each
 // default is followed, in the delta section, by one delta per selected region.
-func blendCff2Operands(store: const *Cff2VariationStore, vsIndex: u32, stack: [..] f64)->u64 fail
+func blendCff2Operands(store: *const Cff2VariationStore, vsIndex: u32, stack: [..] f64)->u64 fail
 {
     if not stack.count or vsIndex >= store.data.count
     {
@@ -34,7 +34,7 @@ func blendCff2Operands(store: const *Cff2VariationStore, vsIndex: u32, stack: [.
     }
 
     let blendCount   = try cff2UInt(stack[stack.count - 1])
-    let data         = &store.data[vsIndex]
+    let data         = ref store.data[vsIndex]
     let regionCount  = data.indices.count / 2
     let operandCount = cast(u64, blendCount) * (regionCount + 1)
     if not blendCount or operandCount >= stack.count
@@ -68,7 +68,7 @@ func blendCff2Operands(store: const *Cff2VariationStore, vsIndex: u32, stack: [.
 // A region at normalized zero either contributes its full delta or is inactive.
 // An axis with a zero peak, an unordered triple or support on both sides of
 // zero is nonparticipating under the OpenType variation scalar rules.
-private func regionAtDefault(region: const [..] u8, axisCount: u32)->bool fail
+private func regionAtDefault(region: [..] const u8, axisCount: u32)->bool fail
 {
     var active = true
     for axis in axisCount
@@ -102,7 +102,7 @@ private struct Cff2VariationLocation
 // CFF2 stores region lists and their indices in the OpenType Item Variation
 // Store layout. Its deltas live in the charstrings, so each item count is zero.
 #[Swag.Propagate]
-func readCff2VariationStore(block: const [..] u8, offset: u64)->Cff2VariationStore fail
+func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationStore fail
 {
     let encodedSize = readU16(block, offset)
     let start       = offset + 2
@@ -201,7 +201,7 @@ func readCff2VariationStore(block: const [..] u8, offset: u64)->Cff2VariationSto
 
 // Format 4 extends FDSelect format 3 with wider glyph and dictionary indices.
 #[Swag.Propagate]
-func readCff2FdSelect(font: const *CffFont, offset: u64)->const [..] u8 fail
+func readCff2FdSelect(font: *const CffFont, offset: u64)->[..] const u8 fail
 {
     let glyphCount = font.charStrings.count()
     let count      = readU32(font.block, offset + 1)
@@ -239,7 +239,7 @@ func readCff2FdSelect(font: const *CffFont, offset: u64)->const [..] u8 fail
 }
 
 #[Swag.Propagate]
-func parseCff2Font(block: const [..] u8)->CffFont fail
+func parseCff2Font(block: [..] const u8)->CffFont fail
 {
     if readU16(block, 0) != 0x0200
     {
@@ -325,7 +325,7 @@ func parseCff2Font(block: const [..] u8)->CffFont fail
         var privateData: CffPrivate
         if length
         {
-            privateDict.decodeEntries!{true}(getSlice(block, position, length), &result.variations)
+            privateDict.decodeEntries!{true}(getSlice(block, position, length), ref result.variations)
             privateData.vsIndex = cff2UInt(privateDict.value(CFF2_OP_VSINDEX, 0, 0))
             let subrs = cff2UInt(privateDict.value(CFF_OP_SUBRS, 0, 0))
             if subrs
@@ -344,7 +344,7 @@ func parseCff2Font(block: const [..] u8)->CffFont fail
 
     if select
     {
-        result.fdSelect = readCffFdSelect(&result, select)
+        result.fdSelect = readCffFdSelect(ref result, select)
     }
 
     return result

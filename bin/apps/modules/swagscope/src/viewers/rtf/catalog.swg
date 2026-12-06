@@ -20,7 +20,7 @@ struct Catalog
 
 impl Catalog
 {
-    func parse(source: const [..] u8, start, parentDepth: u64, fontTable: bool)->Catalog fail
+    func parse(source: [..] const u8, start, parentDepth: u64, fontTable: bool)->Catalog fail
     {
         func digit(value: u8)->s32
         {

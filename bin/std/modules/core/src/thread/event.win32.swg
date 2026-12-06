@@ -11,7 +11,7 @@ using Win32, Core.Errors, Math, Time
 #[Swag.NoCopy]
 struct Event
 {
-    public handle: HANDLE?     // Native event handle, or null when the event is not initialized.
+    public handle: maybe HANDLE     // Native event handle, or null when the event is not initialized.
 }
 
 impl Event

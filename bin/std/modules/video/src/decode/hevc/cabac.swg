@@ -31,7 +31,7 @@ struct CabacState
 // offset and its input in one shift. Refilling is needed only when the marker reaches bit 32.
 struct CabacReader
 {
-    data:     const [*] u8?     // Substream bytes, with emulation prevention already removed.
+    data:     maybe [*] const u8     // Substream bytes, with emulation prevention already removed.
     size:     u64
     position: u64     // Next byte to load, including synthetic zero bytes beyond size.
     low:      u64     // ivlOffset << 33, then look-ahead bits and the marker.
@@ -82,26 +82,26 @@ impl CabacReader
             }
         }
 
-        Memory.set(&.riceInit, 0, #sizeof(.riceInit))
+        Memory.set(ref .riceInit, 0, #sizeof(.riceInit))
     }
 
     // Copies the adapted contexts out, clause 9.3.2.4.
     mtd const save(state: *CabacState)
     {
-        Memory.copy(&state.contexts, &.contexts, #sizeof(.contexts))
-        Memory.copy(&state.riceInit, &.riceInit, #sizeof(.riceInit))
+        Memory.copy(ref state.contexts, ref .contexts, #sizeof(.contexts))
+        Memory.copy(ref state.riceInit, ref .riceInit, #sizeof(.riceInit))
         state.valid = true
     }
 
     // Restores contexts saved by an earlier substream, clause 9.3.2.2.
-    mtd restore(state: const *CabacState)
+    mtd restore(state: *const CabacState)
     {
-        Memory.copy(&.contexts, &state.contexts, #sizeof(.contexts))
-        Memory.copy(&.riceInit, &state.riceInit, #sizeof(.riceInit))
+        Memory.copy(ref .contexts, ref state.contexts, #sizeof(.contexts))
+        Memory.copy(ref .riceInit, ref state.riceInit, #sizeof(.riceInit))
     }
 
     // Starts the arithmetic engine on byte-aligned substream data, clause 9.3.2.5.
-    mtd start(data: const [*] u8, size: u64) fail
+    mtd start(data: [*] const u8, size: u64) fail
     {
         .data     = data
         .size     = size
@@ -135,7 +135,7 @@ impl CabacReader
         let data      = unwrap .data + offset
         if remaining >= 4
         {
-            return Swag.byteSwap(cast(const [*] u32, data)[0])
+            return Swag.byteSwap(cast([*] const u32, data)[0])
         }
 
         return readTail(data, remaining)
@@ -143,7 +143,7 @@ impl CabacReader
 
     // The last one to three bytes may be followed by another substream in the same buffer.
     #[Swag.NoInline]
-    private func readTail(data: const [*] u8, count: u64)->u32
+    private func readTail(data: [*] const u8, count: u64)->u32
     {
         var result = 0_u32
         for index in count

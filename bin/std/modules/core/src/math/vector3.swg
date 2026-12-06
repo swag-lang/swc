@@ -45,7 +45,7 @@ impl Vector3
 
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `other`.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) opAssign(other: Vector3)
+    mtd opAssign!{op: Swag.Operator}(other: Vector3)
         where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
@@ -74,7 +74,7 @@ impl Vector3
 
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to every component.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) opAssign(value: f32)
+    mtd opAssign!{op: Swag.Operator}(value: f32)
         where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
@@ -103,7 +103,7 @@ impl Vector3
 
     // Returns the component-wise sum, difference, product, or quotient with `other`.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) const opBinary(other: Vector3)->Vector3
+    mtd const opBinary!{op: Swag.Operator}(other: Vector3)->Vector3
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -119,7 +119,7 @@ impl Vector3
     //
     // Addition and multiplication are commutative, so the scalar may also come first.
     #[Swag.Inline, Swag.Commutative(.Add, .Mul)]
-    mtd(op: Swag.Operator) const opBinary(value: f32)->Vector3
+    mtd const opBinary!{op: Swag.Operator}(value: f32)->Vector3
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -133,7 +133,7 @@ impl Vector3
 
     // Returns this vector with every component negated.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) const opUnary()->Vector3
+    mtd const opUnary!{op: Swag.Operator}()->Vector3
         where op == .Neg
     {
         return Vector3{-.x, -.y, -.z}
@@ -257,7 +257,7 @@ impl Vector3
     mtd normalize()
     {
         Swag.assert(not Math.isZeroEpsilon(.length()))
-        me[] = normalizedVector3(me)
+        deref me = normalizedVector3(me)
     }
 
     // Returns this vector scaled to unit length.
@@ -299,7 +299,7 @@ impl Vector3
             return
         }
 
-        me[] = normalizedVector3(me)
+        deref me = normalizedVector3(me)
     }
 
     // Returns this vector scaled to unit length, or the zero vector when its length is near zero.
@@ -512,11 +512,11 @@ impl Vector3
 
         if dist <= maxDistance
         {
-            me[] = target
+            deref me = target
         }
         else
         {
-            me[] += dir * (maxDistance / dist)
+            deref me += dir * (maxDistance / dist)
         }
     }
 
@@ -530,7 +530,7 @@ impl Vector3
         let dist = dir.length()
         if dist == 0
         {
-            return me[]
+            return deref me
         }
 
         if dist <= maxDistance
@@ -538,7 +538,7 @@ impl Vector3
             return target
         }
 
-        return me[] + (dir * (maxDistance / dist))
+        return deref me + (dir * (maxDistance / dist))
     }
 
     // Returns `current` moved toward `target` along a critically damped spring over `deltaTime`.
@@ -548,9 +548,9 @@ impl Vector3
     func smoothDamp(current, target: Vector3, currentVelocity: *Vector3, smoothTime, deltaTime: f32)->Vector3
     {
         var result: #returntype
-        result.x = Math.smoothDamp(current.x, target.x, &currentVelocity.x, smoothTime, deltaTime)
-        result.y = Math.smoothDamp(current.y, target.y, &currentVelocity.y, smoothTime, deltaTime)
-        result.z = Math.smoothDamp(current.z, target.z, &currentVelocity.z, smoothTime, deltaTime)
+        result.x = Math.smoothDamp(current.x, target.x, ref currentVelocity.x, smoothTime, deltaTime)
+        result.y = Math.smoothDamp(current.y, target.y, ref currentVelocity.y, smoothTime, deltaTime)
+        result.z = Math.smoothDamp(current.z, target.z, ref currentVelocity.z, smoothTime, deltaTime)
         return result
     }
 

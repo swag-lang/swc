@@ -16,11 +16,11 @@ using Swag, Core
 
     let closingOffset = source.length
     source += "## Closing\n\nDone.\n"
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     for 64 where view.isLoading()
@@ -71,11 +71,11 @@ using Swag, Core
         source += "A paragraph after the far place.\n\n"
     }
 
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(640, 360)
     view.applyLayout()
     for 64 where view.isLoading()
@@ -131,7 +131,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 360)
     view.applyLayout()
     for 256 where view.isLoading()
@@ -152,7 +152,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let short = Markdown.View.createText(&host.root, "# Title\n\nOne paragraph.\n")
+    let short = Markdown.View.createText(ref host.root, "# Title\n\nOne paragraph.\n")
     short.resize(640, 360)
     short.applyLayout()
     discard host.render(short)
@@ -164,7 +164,7 @@ using Swag, Core
         source += "A paragraph that gives the document some height.\n\n"
     }
 
-    let long = Markdown.View.createText(&host.root, source.toString())
+    let long = Markdown.View.createText(ref host.root, source.toString())
     long.resize(640, 360)
     long.applyLayout()
     for 256 where long.isLoading()

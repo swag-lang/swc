@@ -323,8 +323,8 @@ asserts that some case matches, with a panic on a miss when `.Switch` safety is 
     switch value
     {
     case s32: Swag.require(false)
-    case string as text where text[] == "other": Swag.require(false)
-    case string as text: Swag.require(text[] == "value")
+    case string as text where deref text == "other": Swag.require(false)
+    case string as text: Swag.require(deref text == "value")
     default:  Swag.require(false)
     }
 }
@@ -371,7 +371,7 @@ An empty string or slice is present.
 */
 #test
 {
-    func readText(available: bool)->string? => available ? "" : null
+    func readText(available: bool)->maybe string => available ? "" : null
 
     switch
     {

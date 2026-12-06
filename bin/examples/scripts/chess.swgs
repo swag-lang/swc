@@ -38,8 +38,8 @@ enum ContentEnum: u8
 namespace Res
 {
     var piecesTexture: [2, 6] Texture
-    var font:          *Font?
-    var smallfont:     *Font?
+    var font:          maybe *Font
+    var smallfont:     maybe *Font
 }
 
 struct Cell
@@ -89,7 +89,7 @@ func moveIsPossible(fromP, toP: s8)->bool
 
 func initGame()
 {
-    Swag.init(&g_Game, 1)
+    Swag.init(ref g_Game, 1)
     g_Game.gameStatus = "Game is not over"
 }
 
@@ -157,28 +157,28 @@ func isCheck(board: [*] Cell, white: bool)->bool
     }
 
     var moves: Array!{s8}
-    getKnightMoves(board, kingCell, &moves)
+    getKnightMoves(board, kingCell, ref moves)
     for v in moves where board[v].piece == .Knight
     {
         return true
     }
 
     moves.clear()
-    getPawnAttacks(board, kingCell, &moves)
+    getPawnAttacks(board, kingCell, ref moves)
     for v in moves where board[v].piece == .Pawn
     {
         return true
     }
 
     moves.clear()
-    getBishopMoves(board, kingCell, &moves)
+    getBishopMoves(board, kingCell, ref moves)
     for v in moves where board[v].piece == .Bishop or board[v].piece == .Queen
     {
         return true
     }
 
     moves.clear()
-    getRookMoves(board, kingCell, &moves)
+    getRookMoves(board, kingCell, ref moves)
     for v in moves where board[v].piece == .Rook or board[v].piece == .Queen
     {
         return true
@@ -205,24 +205,24 @@ func computeMoves()
         switch cell.piece
         {
         case .Pawn:
-            getPawnMoves(g_Board, i, &moves)
-            getPawnAttacks(g_Board, i, &moves)
+            getPawnMoves(g_Board, i, ref moves)
+            getPawnAttacks(g_Board, i, ref moves)
 
         case .Knight:
-            getKnightMoves(g_Board, i, &moves)
+            getKnightMoves(g_Board, i, ref moves)
 
         case .Bishop:
-            getBishopMoves(g_Board, i, &moves)
+            getBishopMoves(g_Board, i, ref moves)
 
         case .Rook:
-            getRookMoves(g_Board, i, &moves)
+            getRookMoves(g_Board, i, ref moves)
 
         case .Queen:
-            getBishopMoves(g_Board, i, &moves)
-            getRookMoves(g_Board, i, &moves)
+            getBishopMoves(g_Board, i, ref moves)
+            getRookMoves(g_Board, i, ref moves)
 
         case .King:
-            getKingMoves(g_Board, i, &moves)
+            getKingMoves(g_Board, i, ref moves)
 
         case .None:
             break
@@ -452,13 +452,13 @@ func doMove(board: [*] Cell, fromP, toP: s8)->[96] Cell
 
 func paintCell(painter: *Pixel.Painter, index: s8)
 {
-    let cell = &g_Board[index]
+    let cell = ref g_Board[index]
     if cell.content == .Invalid
     {
         return
     }
 
-    let cellInfo = &g_BoardInfo[index]
+    let cellInfo = ref g_BoardInfo[index]
     painter.fillRect(cellInfo.rect, cellInfo.odd ? ColorOdd : ColorEven)
     if cell.piece == .None
     {
@@ -524,7 +524,7 @@ func paintBoard(paintEvt: *PaintEvent)
     {
         buf[0] = cast(u8, (65 + column))
         rs.set(str)
-        painter.drawRichString(rect, &rs, rsf)
+        painter.drawRichString(rect, ref rs, rsf)
         rect.x += CellSize
     }
 
@@ -533,7 +533,7 @@ func paintBoard(paintEvt: *PaintEvent)
     {
         buf[0] = cast(u8, (56 - row))
         rs.set(str)
-        painter.drawRichString(rect, &rs, rsf)
+        painter.drawRichString(rect, ref rs, rsf)
         rect.y += CellSize
     }
 
@@ -681,7 +681,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 {
     var app: Gui.Application
 
-    let surface = try app.createSurface(100, 100, 1050, 852, flags: .SmallCaption | .MinimizeButton | .CloseButton | .Border, hook: &onEvent)
+    let surface = try app.createSurface(100, 100, 1050, 852, flags: .SmallCaption | .MinimizeButton | .CloseButton | .Border, hook: ref onEvent)
     surface.setTitle("Chess")
 
     var dataPath: String = Path.directoryName(#curlocation.fileName)

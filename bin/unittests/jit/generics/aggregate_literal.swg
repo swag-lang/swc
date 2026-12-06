@@ -1,6 +1,6 @@
 #global private
 
-func(T, N: s32) genericArrayIdentity(values: [N] T)->[N] T => values
+func genericArrayIdentity!{T, N: s32}(values: [N] T)->[N] T => values
 
 #test
 {

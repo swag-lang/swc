@@ -37,7 +37,7 @@ public struct SensorPreviewProgress
     {
         side:          u32 = 640     // Target for the longer side, in pixels.
         minFullPixels: u64           // Minimum area of the full preview, in pixels.
-        onReady:       (func||(*Image, u32))?     // Receives the reduced image and its EXIF orientation.
+        onReady:       maybe func||(*Image, u32)     // Receives the reduced image and its EXIF orientation.
     }
 }
 
@@ -117,7 +117,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => DecoderFormat
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         var preview = try decodePreview(buffer, options, 0)
         return #move preview.image
@@ -186,7 +186,7 @@ internal struct Candidate
 
 internal struct Reader
 {
-    bytes:            const [..] u8
+    bytes:            [..] const u8
     littleEndian:     bool
     pentax:           bool
     nikon:            bool
@@ -219,7 +219,7 @@ internal impl Reader
     mtd const read16(offset: u64)->u32 => Tiff.rd16(.bytes.buffer + offset, .littleEndian)
     mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes.buffer + offset, .littleEndian)
 
-    mtd const checkedRange(offset, length: u64)->const [..] u8 fail
+    mtd const checkedRange(offset, length: u64)->[..] const u8 fail
     {
         if offset > .bytes.count or length > .bytes.count - offset
         {
@@ -315,50 +315,50 @@ internal impl Reader
         for index in count
         {
             let entry = entries + cast(u64, index) * 12
-            var slot: *u64?
+            var slot: maybe *u64
             switch .read16(entry)
             {
-            case 3:      slot = &result.noteJpegLength
-            case 4:      slot = &result.noteJpegOffset
-            case 0x090D: slot = &result.kodakExpansion
-            case 17:     slot = &result.nikonPreviewDirectory
-            case 53:     slot = &result.samsungPreviewDirectory
-            case 254:    slot = &result.subfileType
-            case 256:    slot = &result.width
-            case 257:    slot = &result.height
-            case 258:    slot = &result.bitsPerSample
-            case 259:    slot = &result.compression
-            case 262:    slot = &result.photometric
-            case 271:    slot = &result.make
-            case 272:    slot = &result.model
-            case 273:    slot = &result.stripOffsets
-            case 274:    slot = &result.orientation
-            case 277:    slot = &result.samplesPerPixel
-            case 278:    slot = &result.rowsPerStrip
-            case 279:    slot = &result.stripLengths
-            case 284:    slot = &result.planarConfiguration
-            case 305:    slot = &result.software
-            case 317:    slot = &result.predictor
-            case 324:    slot = &result.tileOffsets
-            case 325:    slot = &result.tileLengths
-            case 330:    slot = &result.subDirectories
-            case 339:    slot = &result.sampleFormat
-            case 513:    slot = &result.jpegOffset
-            case 514:    slot = &result.jpegLength
-            case 0x8290: slot = &result.kodakDirectory
-            case 34665:  slot = &result.exifDirectory
-            case 34675:  slot = &result.iccProfile
-            case 37500:  slot = &result.makerNote
-            case 50706:  slot = &result.dngVersion
-            case 50740:  slot = &result.dngPrivateData
-            case 50970:  slot = &result.dngPreviewColorSpace
-            case 65000:  slot = &result.kodakBlockWidth
-            case 65001:  slot = &result.kodakBlockEnds
+            case 3:      slot = ref result.noteJpegLength
+            case 4:      slot = ref result.noteJpegOffset
+            case 0x090D: slot = ref result.kodakExpansion
+            case 17:     slot = ref result.nikonPreviewDirectory
+            case 53:     slot = ref result.samsungPreviewDirectory
+            case 254:    slot = ref result.subfileType
+            case 256:    slot = ref result.width
+            case 257:    slot = ref result.height
+            case 258:    slot = ref result.bitsPerSample
+            case 259:    slot = ref result.compression
+            case 262:    slot = ref result.photometric
+            case 271:    slot = ref result.make
+            case 272:    slot = ref result.model
+            case 273:    slot = ref result.stripOffsets
+            case 274:    slot = ref result.orientation
+            case 277:    slot = ref result.samplesPerPixel
+            case 278:    slot = ref result.rowsPerStrip
+            case 279:    slot = ref result.stripLengths
+            case 284:    slot = ref result.planarConfiguration
+            case 305:    slot = ref result.software
+            case 317:    slot = ref result.predictor
+            case 324:    slot = ref result.tileOffsets
+            case 325:    slot = ref result.tileLengths
+            case 330:    slot = ref result.subDirectories
+            case 339:    slot = ref result.sampleFormat
+            case 513:    slot = ref result.jpegOffset
+            case 514:    slot = ref result.jpegLength
+            case 0x8290: slot = ref result.kodakDirectory
+            case 34665:  slot = ref result.exifDirectory
+            case 34675:  slot = ref result.iccProfile
+            case 37500:  slot = ref result.makerNote
+            case 50706:  slot = ref result.dngVersion
+            case 50740:  slot = ref result.dngPrivateData
+            case 50970:  slot = ref result.dngPreviewColorSpace
+            case 65000:  slot = ref result.kodakBlockWidth
+            case 65001:  slot = ref result.kodakBlockEnds
             }
 
-            if slot and not slot[]
+            if slot and not deref slot
             {
-                slot[] = entry
+                deref slot = entry
             }
         }
 
@@ -535,7 +535,7 @@ internal impl Reader
         }
     }
 
-    mtd considerNoteJpeg(note: const *Reader, fileOffset, offset, length: u64, orientation: u32) fail
+    mtd considerNoteJpeg(note: *const Reader, fileOffset, offset, length: u64, orientation: u32) fail
     {
         if not offset and not length
         {
@@ -602,7 +602,7 @@ internal impl Reader
         let preview = try note.readDirectory(target)
         let offset  = try note.scalar(preview.jpegOffset)
         let length  = try note.scalar(preview.jpegLength)
-        try .considerNoteJpeg(&note, base, offset, length, orientation)
+        try .considerNoteJpeg(ref note, base, offset, length, orientation)
     }
 
     mtd considerPentaxPreview(entry: u64, orientation: u32) fail
@@ -652,7 +652,7 @@ internal impl Reader
             fail InvalidFormatError{"camera RAW Pentax maker note preview has an invalid offset"}
         }
 
-        try .considerNoteJpeg(&note, field.offset, offset - field.offset, length, orientation)
+        try .considerNoteJpeg(ref note, field.offset, offset - field.offset, length, orientation)
     }
 
     mtd considerSamsungPreview(entry: u64, orientation: u32) fail
@@ -755,7 +755,7 @@ internal impl Reader
         let preview = try note.readDirectory(8)
         let offset  = try note.scalar(preview.noteJpegOffset)
         let length  = try note.scalar(preview.noteJpegLength)
-        try .considerNoteJpeg(&note, field.offset, offset, length, orientation)
+        try .considerNoteJpeg(ref note, field.offset, offset, length, orientation)
     }
 
     mtd considerOrfPreview(entry: u64, orientation: u32) fail
@@ -848,8 +848,8 @@ internal impl Reader
             var rgb: TiffRgbPreview
             catch
             {
-                rgb = .iiq or renderedRoot ? try inspectTiffRgbPreview(me, &directory, offset, orientation) :
-                      try inspectReducedTiffRgbPreview(me, &directory, offset, orientation)
+                rgb = .iiq or renderedRoot ? try inspectTiffRgbPreview(me, ref directory, offset, orientation) :
+                      try inspectReducedTiffRgbPreview(me, ref directory, offset, orientation)
             }
             {
                 .invalidTiffRgb = true
@@ -866,7 +866,7 @@ internal impl Reader
         if .kodak
         {
             var preview: KodakPreview
-            catch { preview = try inspectKodakPreview(me, &directory, orientation) }
+            catch { preview = try inspectKodakPreview(me, ref directory, orientation) }
             {
                 .invalidTiffRgb = true
             }
@@ -959,9 +959,9 @@ internal impl Reader
     }
 }
 
-private func hasSoi(bytes: const [..] u8)->bool => bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
+private func hasSoi(bytes: [..] const u8)->bool => bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
 
-internal func hasEoi(bytes: const [..] u8, maxZeroPadding = 16_u64)->bool
+internal func hasEoi(bytes: [..] const u8, maxZeroPadding = 16_u64)->bool
 {
     var end = bytes.count
 
@@ -974,14 +974,14 @@ internal func hasEoi(bytes: const [..] u8, maxZeroPadding = 16_u64)->bool
     return end >= 2 and bytes[end - 2] == 0xFF and bytes[end - 1] == 0xD9
 }
 
-private func nikonJpegEnd(bytes: const [..] u8)->u64
+private func nikonJpegEnd(bytes: [..] const u8)->u64
 {
     // Some Coolpix previews occupy a fixed-capacity field padded with 0xFF.
     // Look only at the tail of a candidate that can improve the selected geometry.
     const PaddingLimit = 512 * 1024
     var end        = bytes.count
     let lowerBound = end - Math.min(end, PaddingLimit)
-    while end - lowerBound >= 8 and cast(const *u64, bytes.buffer + end - 8)[] == Swag.U64.Max
+    while end - lowerBound >= 8 and deref cast(*const u64, bytes.buffer + end - 8) == Swag.U64.Max
     {
         end -= 8
     }
@@ -995,7 +995,7 @@ private func nikonJpegEnd(bytes: const [..] u8)->u64
 }
 
 // Within entropy data, FF 00 stores a byte of sample data and cannot start a marker.
-private func findJpegEntropyMarker(bytes: const [..] u8, start: u64)->u64
+private func findJpegEntropyMarker(bytes: [..] const u8, start: u64)->u64
 {
     alias Block = #simd [32] u8
     const Width = #sizeof(Block)
@@ -1005,10 +1005,10 @@ private func findJpegEntropyMarker(bytes: const [..] u8, start: u64)->u64
     while bytes.count - cursor > 2 * Width
     {
         let block    = bytes.buffer + cursor
-        let low      = cast(const [*] Block, block)[0]
-        let lowNext  = cast(const [*] Block, block + 1)[0]
-        let high     = cast(const [*] Block, block + Width)[0]
-        let highNext = cast(const [*] Block, block + Width + 1)[0]
+        let low      = cast([*] const Block, block)[0]
+        let lowNext  = cast([*] const Block, block + 1)[0]
+        let high     = cast([*] const Block, block + Width)[0]
+        let highNext = cast([*] const Block, block + Width + 1)[0]
         let lowMask  = Swag.vecMask((low == prefix) & (lowNext != zero))
         let highMask = Swag.vecMask((high == prefix) & (highNext != zero))
         let mask     = cast(u64, lowMask) | (cast(u64, highMask) << Width)
@@ -1035,7 +1035,7 @@ private func findJpegEntropyMarker(bytes: const [..] u8, start: u64)->u64
 
 // The P7100 can count opaque trailing data in its JPEG range. Walk markers instead
 // of searching for FF D9, which may occur in marker payloads and in the trailer.
-private func jpegStreamEnd(bytes: const [..] u8)->u64
+private func jpegStreamEnd(bytes: [..] const u8)->u64
 {
     var cursor = 2_u64
     var inScan, sawScan: bool
@@ -1091,7 +1091,7 @@ private func jpegStreamEnd(bytes: const [..] u8)->u64
     return 0
 }
 
-internal func inspectJpeg(bytes: const [..] u8, expectedStartByte = 0xFF_u8, keepExifFromIncomplete = false)->JpegHeader fail
+internal func inspectJpeg(bytes: [..] const u8, expectedStartByte = 0xFF_u8, keepExifFromIncomplete = false)->JpegHeader fail
 {
     const ExifSignature: [6] u8 = ['E', 'x', 'i', 'f', 0, 0]
     var result: #returntype
@@ -1201,7 +1201,7 @@ internal func betterPreview(candidate, current: JpegHeader, preferredSide: u32)-
 }
 
 // A zero result means TIFF does not declare a usable orientation.
-internal func readTiffOrientation(bytes: const [..] u8)->u32 fail
+internal func readTiffOrientation(bytes: [..] const u8)->u32 fail
 {
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
@@ -1209,7 +1209,7 @@ internal func readTiffOrientation(bytes: const [..] u8)->u32 fail
 }
 
 // Selects the JPEG referenced by IFD1, relative to the start of an EXIF TIFF record.
-internal func readTiffJpegThumbnail(bytes: const [..] u8)->Candidate fail
+internal func readTiffJpegThumbnail(bytes: [..] const u8)->Candidate fail
 {
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
@@ -1232,7 +1232,7 @@ internal func readTiffJpegThumbnail(bytes: const [..] u8)->Candidate fail
     return reader.candidate
 }
 
-private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+private func findTiffPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
     var reader = Reader{bytes: bytes, preferredSide: preferredSide}
     discard try reader.checkedRange(0, 8)
@@ -1282,7 +1282,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
 
     if reader.nikon
     {
-        let model = catch readTiffRawText(&reader, root.model) orelse ""
+        let model = catch readTiffRawText(ref reader, root.model) orelse ""
         reader.nikonP7100 = Latin1.compare(model, "COOLPIX P7100", ignoreCase: true) == 0
     }
 
@@ -1305,7 +1305,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
        (not selected.data.length or (preferredSide and betterPreview({kodak.width, kodak.height}, selected.jpeg, preferredSide)))
     {
         return {orientation: kodak.orientation ? kodak.orientation : reader.orientation,
-                kodakPreview: kodak, kodakCalibration: try readKodakCalibration(&reader, &root)}
+                kodakPreview: kodak, kodakCalibration: try readKodakCalibration(ref reader, ref root)}
     }
 
     let rgb = reader.tiffRgbPreview
@@ -1319,7 +1319,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     if reader.orf and
        previewSide <= 160 and
        (not preferredSide or preferredSide > previewSide) and
-       (catch isOrfInterlacedSensor(&reader, &root) orelse false)
+       (catch isOrfInterlacedSensor(ref reader, ref root) orelse false)
     {
         selected.orfSensorDirectory = first
         selected.orientation        = selected.orientation ? selected.orientation : reader.orientation
@@ -1334,32 +1334,32 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
             return {orientation: orientation, dngSensorDirectory: reader.dngSensorDirectory, dngProfileDirectory: first, dngLinear: reader.dngSensorLinear}
         }
 
-        if reader.nikon and hasNikonPreviewProfile(try readTiffRawText(&reader, root.model))
+        if reader.nikon and hasNikonPreviewProfile(try readTiffRawText(ref reader, root.model))
         {
             return {orientation: reader.orientation, nikonSensor: true}
         }
 
-        if try hasSonyPreviewProfile(&reader, &root)
+        if try hasSonyPreviewProfile(ref reader, ref root)
         {
             return {orientation: reader.orientation, sonySensor: true}
         }
 
-        if reader.pentax and hasPentaxPreviewProfile(try readTiffRawText(&reader, root.model))
+        if reader.pentax and hasPentaxPreviewProfile(try readTiffRawText(ref reader, root.model))
         {
             return {orientation: reader.orientation, pentaxSensor: true}
         }
 
-        if rawDirectory and hasCanonPreviewProfile(try readTiffRawText(&reader, root.model))
+        if rawDirectory and hasCanonPreviewProfile(try readTiffRawText(ref reader, root.model))
         {
             return {orientation: reader.orientation, canonSensor: true}
         }
 
-        if rawDirectory and try hasCanonSmallPreviewProfile(&reader, &root, rawDirectory)
+        if rawDirectory and try hasCanonSmallPreviewProfile(ref reader, ref root, rawDirectory)
         {
             return {orientation: reader.orientation, canonSmall: true}
         }
 
-        if reader.epson and try hasEpsonPreviewProfile(&reader, root.model)
+        if reader.epson and try hasEpsonPreviewProfile(ref reader, root.model)
         {
             return {orientation: reader.orientation, epsonSensor: true}
         }
@@ -1380,7 +1380,7 @@ private func findTiffPreview(bytes: const [..] u8, preferredSide: u32)->Candidat
     return selected
 }
 
-private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+private func findPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
     if hasCrwSignature(bytes)
     {
@@ -1415,13 +1415,13 @@ private func findPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fa
     return try findTiffPreview(bytes, preferredSide)
 }
 
-private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferredSide: u32, rasterSide: u32 = 0, progress: SensorPreviewProgress = {})->Preview fail
+private func decodePreview(bytes: [..] const u8, options: DecodeOptions, preferredSide: u32, rasterSide: u32 = 0, progress: SensorPreviewProgress = {})->Preview fail
 {
     try checkInputSize(bytes.count, options)
     let selected = try findPreview(bytes, preferredSide)
     if selected.kodakPreview.data.length
     {
-        return {image: try decodeKodakPreview(bytes, &selected.kodakPreview, &selected.kodakCalibration, options),
+        return {image: try decodeKodakPreview(bytes, ref selected.kodakPreview, ref selected.kodakCalibration, options),
                 orientation: selected.orientation ? selected.orientation : 1,
                 encodedBytes: selected.kodakPreview.data.length,
                 format: .Kodak}
@@ -1442,10 +1442,10 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         catch
         {
             let sensor = try inspectOrfSensorPreview(bytes, selected.orfSensorDirectory, selected.orientation)
-            preview = {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
+            preview = {image: try decodeDngSensorPreview(bytes, ref sensor, options, rasterSide, progress),
                        orientation: selected.orientation ? selected.orientation : 1,
                        encodedBytes: sensor.stripBytes, format: .Developed}
-        } as sensorError
+        } into sensorError
 
         if preview.format == .Developed
         {
@@ -1504,15 +1504,15 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         let reader = Reader{bytes: bytes, littleEndian: bytes[0] == 'I'}
         if selected.dngLinear
         {
-            let sensor = try inspectDngLinearPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory)
-            return {image: try decodeDngLinearPreview(bytes, &sensor, options, rasterSide),
+            let sensor = try inspectDngLinearPreview(ref reader, selected.dngProfileDirectory, selected.dngSensorDirectory)
+            return {image: try decodeDngLinearPreview(bytes, ref sensor, options, rasterSide),
                     orientation: selected.orientation ? selected.orientation : 1,
                     encodedBytes: sensor.blocks.encodedBytes,
                     format: .Developed}
         }
 
-        let sensor = try inspectDngSensorPreview(&reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
-        return {image: try decodeDngSensorPreview(bytes, &sensor, options, rasterSide, progress),
+        let sensor = try inspectDngSensorPreview(ref reader, selected.dngProfileDirectory, selected.dngSensorDirectory, selected.orientation)
+        return {image: try decodeDngSensorPreview(bytes, ref sensor, options, rasterSide, progress),
                 orientation: selected.orientation ? selected.orientation : 1,
                 encodedBytes: sensor.data.length + sensor.blocks.encodedBytes + sensor.stripBytes,
                 format: .Developed}
@@ -1541,7 +1541,7 @@ private func decodePreview(bytes: const [..] u8, options: DecodeOptions, preferr
         let factor  = (longest + 7) / 8 >= rasterSide ? 8_u32 : (longest + 3) / 4 >= rasterSide ? 4_u32 : 0_u32
         if factor
         {
-            discard try Jpg.decodeReduced(&result.image, jpeg, factor, options)
+            discard try Jpg.decodeReduced(ref result.image, jpeg, factor, options)
         }
     }
 

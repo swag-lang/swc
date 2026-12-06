@@ -34,22 +34,22 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     var host: Testing.HeadlessHost
     host.setup(320, 180)
 
-    let child = Wnd.create!{Wnd}(&host.root)
-    host.root.hookOnEvent = func|count = &rootNotifications|(_, evt)
+    let child = Wnd.create!{Wnd}(ref host.root)
+    host.root.hookOnEvent = func|count = ref rootNotifications|(_, evt)
     {
         if evt is NotifyEvent as notify where notify.kind == .LanguageChanged
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
     }
 
-    child.hookOnEvent = func|count = &childNotifications|(_, evt)
+    child.hookOnEvent = func|count = ref childNotifications|(_, evt)
     {
         if evt is NotifyEvent as notify where notify.kind == .LanguageChanged
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
@@ -76,13 +76,13 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     expect host.app.setLanguage(ReferenceLanguage)
-    let label = Label.create(&host.root, null, {10, 10, 180, 28})
-    label.setLocalizedText(&strings().dlg_Cancel)
+    let label = Label.create(ref host.root, null, {10, 10, 180, 28})
+    label.setLocalizedText(ref strings().dlg_Cancel)
     Swag.require(label.text() == "Cancel")
 
-    let popup = MenuCtrl.createPopup(&host.root)
-    let bar   = MenuCtrl.createBar(&host.root, {0, 48, 300, 0})
-    bar.addPopup(&localizedCancelMenuLabel, popup)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let bar   = MenuCtrl.createBar(ref host.root, {0, 48, 300, 0})
+    bar.addPopup(ref localizedCancelMenuLabel, popup)
     bar.computeLayoutBar()
     Swag.require(bar.items[0]!.name.text == "Cancel")
 
@@ -102,14 +102,14 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 #test
 {
     var res: Resources.Bundle
-    registerDefaultStrings(&res)
-    registerStrings!{TestStrings}(&g_TestStrings, "testtable")
-    res.addEmbedded("lang/fr/testtable.tweak", cast(const [..] u8, TestFrench))
+    registerDefaultStrings(ref res)
+    registerStrings!{TestStrings}(ref g_TestStrings, "testtable")
+    res.addEmbedded("lang/fr/testtable.tweak", cast([..] const u8, TestFrench))
 
     // Whatever this test asserts, the next test starts from the reference language.
-    defer discard catch applyLanguage(&res, "en")
+    defer discard catch applyLanguage(ref res, "en")
 
-    expect applyLanguage(&res, "fr")
+    expect applyLanguage(ref res, "fr")
     Swag.require(activeLanguage() == "fr")
     Swag.require(g_TestStrings.hello == "Bonjour")
     Swag.require(g_TestStrings.stay == "Stay")
@@ -119,7 +119,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     Swag.require(strings().dlg_Cancel == "Annuler")
     Swag.require(strings().dlg_ConfirmTitle == "Veuillez confirmer")
 
-    expect applyLanguage(&res, "en")
+    expect applyLanguage(ref res, "en")
     Swag.require(activeLanguage() == "en")
     Swag.require(g_TestStrings.hello == "Hello")
     Swag.require(strings().dlg_Cancel == "Cancel")
@@ -131,18 +131,18 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 #test
 {
     var res: Resources.Bundle
-    registerDefaultStrings(&res)
-    res.addEmbedded("lang/fr/latetable.tweak", cast(const [..] u8, TestFrench))
-    defer discard catch applyLanguage(&res, "en")
+    registerDefaultStrings(ref res)
+    res.addEmbedded("lang/fr/latetable.tweak", cast([..] const u8, TestFrench))
+    defer discard catch applyLanguage(ref res, "en")
 
-    expect applyLanguage(&res, "fr")
+    expect applyLanguage(ref res, "fr")
     Swag.require(g_LateStrings.hello == "Hello")
 
-    registerStrings!{LateStrings}(&g_LateStrings, "latetable")
+    registerStrings!{LateStrings}(ref g_LateStrings, "latetable")
     Swag.require(g_LateStrings.hello == "Bonjour")
 
     // And it follows every later switch like any other table.
-    expect applyLanguage(&res, "en")
+    expect applyLanguage(ref res, "en")
     Swag.require(g_LateStrings.hello == "Hello")
 }
 
@@ -150,10 +150,10 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 #test
 {
     var res: Resources.Bundle
-    registerDefaultStrings(&res)
+    registerDefaultStrings(ref res)
 
     var errOutcome: Swag.Error
-    discard catch applyLanguage(&res, "xx") as errOutcome
+    discard catch applyLanguage(ref res, "xx") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(err is Core.Errors.BadParameterError)
@@ -165,11 +165,11 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 #test
 {
     var res: Resources.Bundle
-    registerDefaultStrings(&res)
+    registerDefaultStrings(ref res)
     registerLanguage("xx", "Xhosa")
 
     var errOutcome: Swag.Error
-    discard catch applyLanguage(&res, "xx") as errOutcome
+    discard catch applyLanguage(ref res, "xx") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(err is Core.Errors.FileNotFoundError)
@@ -181,7 +181,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 #test
 {
     var res: Resources.Bundle
-    registerDefaultStrings(&res)
+    registerDefaultStrings(ref res)
 
     let all = languages()
     Swag.require(all.count >= 2)
@@ -205,17 +205,17 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     expect validateStrings!{TestStrings}("hello Bonjour\n")
 
     var errOutcome: Swag.Error
-    discard catch validateStrings!{TestStrings}("helo Bonjour\n") as errOutcome
+    discard catch validateStrings!{TestStrings}("helo Bonjour\n") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(err is Core.Errors.SyntaxError)
-    Swag.require(assume cast (const *Core.Errors.SyntaxError, err).line == 1)
+    Swag.require(assume cast (*const Core.Errors.SyntaxError, err).line == 1)
 
     var err2Outcome: Swag.Error
-    discard catch validateStrings!{TestStrings}("hello ok\n1bad value\n") as err2Outcome
+    discard catch validateStrings!{TestStrings}("hello ok\n1bad value\n") into err2Outcome
     let err2 = err2Outcome.value()
     Swag.require(err2 != null)
-    Swag.require(assume cast (const *Core.Errors.SyntaxError, err2).line == 2)
+    Swag.require(assume cast (*const Core.Errors.SyntaxError, err2).line == 2)
 }
 
 // Repeating a key cannot stand in for one omitted by a complete translation.
@@ -224,7 +224,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     expect validateStrings!{TestStrings}("hello Bonjour\nstay Stay\nquoted \"\"\n", requireComplete: true)
 
     var outcome: Swag.Error
-    discard catch validateStrings!{TestStrings}("hello Bonjour\nquoted Salut\nhello Bienvenue\n", requireComplete: true) as outcome
+    discard catch validateStrings!{TestStrings}("hello Bonjour\nquoted Salut\nhello Bienvenue\n", requireComplete: true) into outcome
     let error = outcome.value()
     Swag.require(error is Core.Errors.SyntaxError)
     Swag.require(Utf8.contains(Core.Errors.message(error), "stay"))
@@ -246,7 +246,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 
     // An unknown key is a sheet error carrying its line.
     var errOutcome: Swag.Error
-    discard catch theme.applySheet("/ThemeColors\nnotAColor 0xFF000000\n") as errOutcome
+    discard catch theme.applySheet("/ThemeColors\nnotAColor 0xFF000000\n") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(err is Core.Errors.SyntaxError)
@@ -258,14 +258,14 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     const CustomSheet = "/ThemeMetrics\nbtnPush_Width 123\n"
 
     var res: Resources.Bundle
-    res.addEmbedded("themes/custom.tweak", cast(const [..] u8, CustomSheet))
+    res.addEmbedded("themes/custom.tweak", cast([..] const u8, CustomSheet))
 
     var theme: Theme
-    expect theme.loadSheet(&res, "themes/custom.tweak")
+    expect theme.loadSheet(ref res, "themes/custom.tweak")
     Swag.require(theme.metrics.btnPush_Width == 123)
 
     var errOutcome: Swag.Error
-    discard catch theme.loadSheet(&res, "themes/missing.tweak") as errOutcome
+    discard catch theme.loadSheet(ref res, "themes/missing.tweak") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(err is Core.Errors.FileNotFoundError)

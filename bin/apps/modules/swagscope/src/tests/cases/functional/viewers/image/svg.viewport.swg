@@ -41,14 +41,14 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(640, 420)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(640, 420)
     window.openFile(fileName, remember: false)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
 
     Swag.require(window.activeChoiceIndex < window.instances.count and window.choices[window.activeChoiceIndex].key == "image")
     let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.failureReason.isEmpty() and view.facts.vector)
     let texture = view.imageView.presentationTexture()
     Swag.require(texture.isValid() and texture.width <= 640 and texture.height <= 420)

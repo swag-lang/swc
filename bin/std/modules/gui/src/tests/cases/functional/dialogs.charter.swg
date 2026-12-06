@@ -70,7 +70,7 @@ func assertDialogCharter(dlg: *Dialog)
     }
 
     // One primary action per box, and it stands rightmost, against the inset.
-    var primary: *PushButton?
+    var primary: maybe *PushButton
     for btn in dlg.buttons where btn.form == .Default
     {
         Swag.require(primary == null)
@@ -109,43 +109,43 @@ func assertDialogCharter(dlg: *Dialog)
     var host: Testing.HeadlessHost
     host.setup(1000, 700)
 
-    let message = MessageDlg.create(&host.surface, "The password is incorrect.", {title: "Cannot mount the vault."})
+    let message = MessageDlg.create(ref host.surface, "The password is incorrect.", {title: "Cannot mount the vault."})
     message.addButton(strings().dlg_Ok, Dialog.BtnOk, true)
     message.adaptSizeToMessage()
-    assertDialogCharter(&message.dialog)
+    assertDialogCharter(ref message.dialog)
 
-    let question = MessageDlg.create(&host.surface, "Reload viewerchrome.swg? The reading position is kept.", {title: "The file changed on disk."})
+    let question = MessageDlg.create(ref host.surface, "Reload viewerchrome.swg? The reading position is kept.", {title: "The file changed on disk."})
     question.addButton("Reload", Dialog.BtnOk, true)
     question.addButton("Ignore", Dialog.BtnCancel)
     question.adaptSizeToMessage()
-    assertDialogCharter(&question.dialog)
+    assertDialogCharter(ref question.dialog)
     Swag.require(question.buttons[0].position.x > question.buttons[1].position.x)
 
     let editOptions = EditDlgOptions{title: "Go to Address", message: "Decimal, or hexadecimal preceded by 0x.", confirmButtonText: "Go"}
-    let editOne     = EditDlg.createSingleLine(&host.surface, editOptions)
-    assertDialogCharter(&editOne.dialog)
+    let editOne     = EditDlg.createSingleLine(ref host.surface, editOptions)
+    assertDialogCharter(ref editOne.dialog)
     Swag.require(editOne.edit!.position.height == host.theme.metrics.control_DialogHeight)
     Swag.require(editOne.label.position.y >= editOne.edit.position.bottom())
 
-    let editMany = EditDlg.createMultiLine(&host.surface, editOptions)
-    assertDialogCharter(&editMany.dialog)
+    let editMany = EditDlg.createMultiLine(ref host.surface, editOptions)
+    assertDialogCharter(ref editMany.dialog)
 
-    let form = FormDlg.create(&host.surface, {title: "Change Password"})
+    let form = FormDlg.create(ref host.surface, {title: "Change Password"})
     discard form.form.addTextField("Current password", "Ada")
     form.form.computeLayout()
-    assertDialogCharter(&form.dialog)
+    assertDialogCharter(ref form.dialog)
 
-    let about = AboutDlg.create(&host.surface, {
+    let about = AboutDlg.create(ref host.surface, {
         surfaceTitle: "About",
         contentTitle: "Swag",
         message: "A systems programming language.",
         surfaceIcon: {},
         contentIcon: {}})
-    assertDialogCharter(&about.dialog)
+    assertDialogCharter(ref about.dialog)
     Swag.require(about.title.text.isEmpty())
 
-    let file = FileDlg.create(&host.surface, {mode: .SelectFile})
-    assertDialogCharter(&file.dialog)
+    let file = FileDlg.create(ref host.surface, {mode: .SelectFile})
+    assertDialogCharter(ref file.dialog)
 
     message.surface!.destroy()
     question.surface!.destroy()
@@ -162,7 +162,7 @@ func assertDialogCharter(dlg: *Dialog)
 {
     var host: Testing.HeadlessHost
     host.setup(900, 640)
-    let dlg  = Dialog.create(&host.surface, 520, 260, title: "Move This Box")
+    let dlg  = Dialog.create(ref host.surface, 520, 260, title: "Move This Box")
     let body = dlg.createContentView()
     dlg.addButton(strings().dlg_Close, Dialog.BtnCancel, true)
     dlg.surface!.wnd.view.applyLayout()
@@ -182,10 +182,10 @@ func assertDialogCharter(dlg: *Dialog)
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let dlg = MessageDlg.create(&host.surface, "The file is damaged.", {title: "Cannot open this file.", failure: true, detail: "Error code: 0x80070017"})
+    let dlg = MessageDlg.create(ref host.surface, "The file is damaged.", {title: "Cannot open this file.", failure: true, detail: "Error code: 0x80070017"})
     host.surface.cancelButton = dlg.addButton(strings().dlg_Close, Dialog.BtnOk, true)
     dlg.adaptSizeToMessage()
-    assertDialogCharter(&dlg.dialog)
+    assertDialogCharter(ref dlg.dialog)
 
     Swag.require(dlg.failure)
     Swag.require(dlg.detailLabel != null and dlg.detailLabel.text() == "Error code: 0x80070017")
@@ -201,11 +201,11 @@ func assertDialogCharter(dlg: *Dialog)
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let dlg = Dialog.create(&host.surface, 520, 240, title: "Open File")
+    let dlg = Dialog.create(ref host.surface, 520, 240, title: "Open File")
     dlg.addButton("Open", Dialog.BtnOk, true)
     dlg.addButton(strings().dlg_Cancel, Dialog.BtnCancel)
 
-    let filter = Label.create(&dlg.wnd, "All files", {0, 0, 400, 0})
+    let filter = Label.create(ref dlg.wnd, "All files", {0, 0, 400, 0})
     dlg.setLeadingControl(filter)
     discard dlg.createContentView()
     dlg.fitHeightToContent(120)
@@ -249,7 +249,7 @@ func assertDialogCharter(dlg: *Dialog)
     var host: Testing.HeadlessHost
     host.setup(900, 620)
 
-    let fb = FileBrowserCtrl.create(&host.root, {mode: .SelectFile, showLocationsPane: false}, {0, 0, 860, 580})
+    let fb = FileBrowserCtrl.create(ref host.root, {mode: .SelectFile, showLocationsPane: false}, {0, 0, 860, 580})
     fb.applyLayout()
 
     let list = fb.listCtrl
@@ -272,7 +272,7 @@ func assertDialogCharter(dlg: *Dialog)
     let missingFile      = Path.combine(folder.toString(), "capture.png")
     let missingPath      = missingFile.toString()
     var missingInspected = false
-    host.app.sigFrame += func|host = &host, &missingInspected|(app)
+    host.app.sigFrame += func|host = ref host, ref missingInspected|(app)
     {
         if missingInspected or app.modalSurfaces.isEmpty()
         {
@@ -287,7 +287,7 @@ func assertDialogCharter(dlg: *Dialog)
         }
     }
 
-    let missingConfirmed = FileDlg.askReplace(&host.surface, missingPath)
+    let missingConfirmed = FileDlg.askReplace(ref host.surface, missingPath)
     Swag.require(missingInspected and missingConfirmed)
 
     var emptyFile: String = folder.toString()
@@ -300,7 +300,7 @@ func assertDialogCharter(dlg: *Dialog)
     Swag.require(emptyInfo.size == 0 and not emptyInfo.isDirectory())
 
     var inspected = false
-    host.app.sigFrame += func|host = &host, &inspected|(app)
+    host.app.sigFrame += func|host = ref host, ref inspected|(app)
     {
         if inspected or app.modalSurfaces.isEmpty()
         {
@@ -316,11 +316,11 @@ func assertDialogCharter(dlg: *Dialog)
         }
     }
 
-    let confirmed = FileDlg.askReplace(&host.surface, emptyFile)
+    let confirmed = FileDlg.askReplace(ref host.surface, emptyFile)
     Swag.require(inspected and confirmed)
 
     host.clickModalButtonWhenShown(Dialog.BtnOk)
-    let name = FileDlg.askNewFolderName(&host.surface, folder.toString(), "Temp")
+    let name = FileDlg.askNewFolderName(ref host.surface, folder.toString(), "Temp")
     Swag.require(host.autoHandled and name == strings().fileDlg_NewFolderDefault)
     Swag.require(not Directory.exists(Path.combine(folder.toString(), name.toString()).toString()))
     host.pump()

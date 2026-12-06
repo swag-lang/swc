@@ -48,7 +48,7 @@ struct Type1Font
 impl Type1Font
 {
     #[Swag.Inline]
-    mtd const codeOf(code: Type1Code)->const [..] u8
+    mtd const codeOf(code: Type1Code)->[..] const u8
     {
         if not code.length
         {
@@ -58,7 +58,7 @@ impl Type1Font
         return Swag.makeSlice(.codeBytes.storage() + code.offset, code.length)
     }
 
-    mtd storeCode(data: const [..] u8, lenIV: s32)->Type1Code
+    mtd storeCode(data: [..] const u8, lenIV: s32)->Type1Code
     {
         let skip = lenIV >= 0 ? cast(u64, lenIV) : 0
         if data.count <= skip
@@ -85,7 +85,7 @@ impl Type1Font
 }
 
 // Reverses the stream cipher that protects a Type 1 private section or charstring.
-func eexecDecrypt(data: const [..] u8, key: u16, skip: u64)->Array!{u8}
+func eexecDecrypt(data: [..] const u8, key: u16, skip: u64)->Array!{u8}
 {
     var result: #returntype
     if data.count <= skip
@@ -126,21 +126,21 @@ private func decryptEexecLanes(cipher: Math.Simd.U16x8, state: *u32)->Math.Simd.
     let pairs   = terms + Math.Simd.align(zero, terms, 14) * EexecPowers[0]
     let quads   = pairs + Math.Simd.align(zero, pairs, 12) * EexecPowers[1]
     let octet   = quads + Math.Simd.align(zero, quads, 8) * EexecPowers[3]
-    let initial = cast #wrap(u16, state[])
+    let initial = cast #wrap(u16, deref state)
     let next    = octet + Powers * initial
     let prior   = Math.Simd.align(Math.Simd.splat(initial), next, 14)
-    state[] = next[7]
+    deref state = next[7]
     return cast #bit(Math.Simd.S16x8, cipher ^ (prior >> 8))
 }
 
-private func eexecDecryptInto(output: [*] u8, data: const [..] u8, key: u16, skip: u64)
+private func eexecDecryptInto(output: [*] u8, data: [..] const u8, key: u16, skip: u64)
 {
     // Only bits 8–15 feed the output. Higher bits never feed back into them.
     var state = cast(u32, key)
     var input = data.buffer
     for skip
     {
-        state = (cast(u32, input[]) + #wrap state) * #wrap EexecC1 + #wrap EexecC2
+        state = (cast(u32, deref input) + #wrap state) * #wrap EexecC1 + #wrap EexecC2
         input += 1
     }
 
@@ -149,8 +149,8 @@ private func eexecDecryptInto(output: [*] u8, data: const [..] u8, key: u16, ski
     while length - done >= 16
     {
         let packed = Math.Simd.load(input + done)
-        let lo     = decryptEexecLanes(Math.Simd.widenLow(packed), &state)
-        let hi     = decryptEexecLanes(Math.Simd.widenHigh(packed), &state)
+        let lo     = decryptEexecLanes(Math.Simd.widenLow(packed), ref state)
+        let hi     = decryptEexecLanes(Math.Simd.widenHigh(packed), ref state)
         Math.Simd.store(output + done, Math.Simd.packUnsigned(lo, hi))
         done += 16
     }
@@ -163,7 +163,7 @@ private func eexecDecryptInto(output: [*] u8, data: const [..] u8, key: u16, ski
     }
 }
 
-func findBytes(data: const [..] u8, from: u64, needle: string)->u64
+func findBytes(data: [..] const u8, from: u64, needle: string)->u64
 {
     if from >= data.count or not needle.count
     {
@@ -185,7 +185,7 @@ private func isPostScriptDelimiter(c: u8)->bool => isPostScriptSpace(c) or
                                                    c == '(' or
                                                    c == ')'
 
-private func skipPostScriptSpaces(data: const [..] u8, from: u64)->u64
+private func skipPostScriptSpaces(data: [..] const u8, from: u64)->u64
 {
     var pos = from
     while pos < data.count and isPostScriptSpace(data[pos])
@@ -197,7 +197,7 @@ private func skipPostScriptSpaces(data: const [..] u8, from: u64)->u64
 }
 
 // Reads the next whitespace-delimited token, without its leading delimiter.
-private func readPostScriptToken(data: const [..] u8, from: u64)->{ text: string, next: u64 }
+private func readPostScriptToken(data: [..] const u8, from: u64)->{ text: string, next: u64 }
 {
     var pos   = skipPostScriptSpaces(data, from)
     let start = pos
@@ -209,7 +209,7 @@ private func readPostScriptToken(data: const [..] u8, from: u64)->{ text: string
     return {text: cast(string, data[start until pos]), next: pos}
 }
 
-private func readPostScriptNumber(data: const [..] u8, from: u64)->{ value: f64, next: u64 }
+private func readPostScriptNumber(data: [..] const u8, from: u64)->{ value: f64, next: u64 }
 {
     var pos = skipPostScriptSpaces(data, from)
 
@@ -246,7 +246,7 @@ private func readPostScriptNumber(data: const [..] u8, from: u64)->{ value: f64,
 //
 // A PFB file interleaves ASCII and binary segments behind six-byte headers; the font
 // program itself is their concatenation.
-func unwrapPfb(bytes: const [..] u8)->Array!{u8} fail
+func unwrapPfb(bytes: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
     if not bytes.count or bytes[0] != 0x80
@@ -337,7 +337,7 @@ private const HexDigits: [256] u8 = #run
 // The common PFA line contains adjacent hexadecimal digits. Whitespace and
 // unusual tails fall through to the scalar decoder.
 #[Swag.Inline]
-private func scanHexPairs(input: const [*] u8, output: *Math.Simd.U16x8)->bool
+private func scanHexPairs(input: [*] const u8, output: *Math.Simd.U16x8)->bool
 {
     let ascii = Math.Simd.load(input)
     let lower = ascii | 0x20_u8
@@ -351,12 +351,12 @@ private func scanHexPairs(input: const [*] u8, output: *Math.Simd.U16x8)->bool
     const Weights = cast(Math.Simd.S8x16, [16_s8, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1, 16, 1])
     let nibbles = (ascii & 0x0F_u8) + (alpha & 9_u8)
     let pairs   = Math.Simd.mulAddPairs(nibbles, Weights)
-    output[] = cast #bit(Math.Simd.U16x8, pairs)
+    deref output = cast #bit(Math.Simd.U16x8, pairs)
     return true
 }
 
 // Recognizes and decrypts the hexadecimal form in one pass over its digits.
-private func decryptHexPrivateSection(data: const [..] u8)->{hex: bool, bytes: Array!{u8}}
+private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: Array!{u8}}
 {
     var prefixEnd = 0_u64
     var digits    = 0_u32
@@ -404,9 +404,9 @@ private func decryptHexPrivateSection(data: const [..] u8)->{hex: bool, bytes: A
         if not have and
            not skip and
            data.count - source >= 16 and
-           scanHexPairs(input + source, &block)
+           scanHexPairs(input + source, ref block)
         {
-            let plain = decryptEexecLanes(block, &state)
+            let plain = decryptEexecLanes(block, ref state)
             Math.Simd.storeLow8(output + count, Math.Simd.packUnsigned(plain, plain))
 
             source += 16
@@ -456,7 +456,7 @@ private func decryptHexPrivateSection(data: const [..] u8)->{hex: bool, bytes: A
 }
 
 // Reads one `<length> RD <bytes>` block, whatever spelling the font gives the operator.
-func readCharstringData(data: const [..] u8, from: u64)->{ bytes: const [..] u8, next: u64 } fail
+func readCharstringData(data: [..] const u8, from: u64)->{ bytes: [..] const u8, next: u64 } fail
 {
     var result: #returntype = {bytes: "", next: data.count}
     let length = readPostScriptNumber(data, from)
@@ -488,7 +488,7 @@ func readCharstringData(data: const [..] u8, from: u64)->{ bytes: const [..] u8,
     return result
 }
 
-private func parseType1Subrs(font: *Type1Font, data: const [..] u8, lenIV: s32) fail
+private func parseType1Subrs(font: *Type1Font, data: [..] const u8, lenIV: s32) fail
 {
     let marker = findBytes(data, 0, "/Subrs")
     if marker >= data.count
@@ -528,7 +528,7 @@ private func parseType1Subrs(font: *Type1Font, data: const [..] u8, lenIV: s32) 
 // The name every font reserves for the glyph drawn in place of one it does not have.
 private const NotDefName = ".notdef"
 
-private func parseType1CharStrings(font: *Type1Font, data: const [..] u8, lenIV: s32) fail
+private func parseType1CharStrings(font: *Type1Font, data: [..] const u8, lenIV: s32) fail
 {
     var pos = findBytes(data, 0, "/CharStrings")
     if pos >= data.count
@@ -616,7 +616,7 @@ private func parseType1CharStrings(font: *Type1Font, data: const [..] u8, lenIV:
     }
 }
 
-private func parseType1Encoding(font: *Type1Font, clear: const [..] u8) fail
+private func parseType1Encoding(font: *Type1Font, clear: [..] const u8) fail
 {
     let marker = findBytes(clear, 0, "/Encoding")
     if marker >= clear.count
@@ -681,9 +681,9 @@ private func parseType1Encoding(font: *Type1Font, clear: const [..] u8) fail
     }
 }
 
-private func readType1Bounds(font: *Type1Font, clear: const [..] u8, from: u64)
+private func readType1Bounds(font: *Type1Font, clear: [..] const u8, from: u64)
 {
-    func skipHeaderSpace(data: const [..] u8, start: u64)->u64
+    func skipHeaderSpace(data: [..] const u8, start: u64)->u64
     {
         var position = skipPostScriptSpaces(data, start)
         while position < data.count and data[position] == '%'
@@ -760,7 +760,7 @@ private func readType1Bounds(font: *Type1Font, clear: const [..] u8, from: u64)
     font.yMax = yMax
 }
 
-private func parseType1Header(font: *Type1Font, clear: const [..] u8)
+private func parseType1Header(font: *Type1Font, clear: [..] const u8)
 {
     let matrix = findBytes(clear, 0, "/FontMatrix")
     if matrix < clear.count
@@ -818,7 +818,7 @@ private func parseType1Header(font: *Type1Font, clear: const [..] u8)
 }
 
 // Reads a complete Type 1 font program, in its PFB, PFA, or bare form.
-func parseType1Font(bytes: const [..] u8)->Type1Font fail
+func parseType1Font(bytes: [..] const u8)->Type1Font fail
 {
     var result: #returntype
 
@@ -865,9 +865,9 @@ func parseType1Font(bytes: const [..] u8)->Type1Font fail
         }
     }
 
-    try parseType1Subrs(&result, decrypted, lenIV)
-    try parseType1CharStrings(&result, decrypted, lenIV)
-    try parseType1Encoding(&result, clear)
-    parseType1Header(&result, clear)
+    try parseType1Subrs(ref result, decrypted, lenIV)
+    try parseType1CharStrings(ref result, decrypted, lenIV)
+    try parseType1Encoding(ref result, clear)
+    parseType1Header(ref result, clear)
     return result
 }

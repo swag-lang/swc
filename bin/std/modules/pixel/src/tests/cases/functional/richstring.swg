@@ -11,7 +11,7 @@ using Swag, Core
 
     text.compute()
     Swag.require(not text.hasUrl)
-    for &chunk in text.chunks
+    for ref chunk in text.chunks
     {
         Swag.require(not chunk.hasFontStyle and not chunk.isUrl)
     }
@@ -35,7 +35,7 @@ using Swag, Core
     text.compute()
 
     var eolCount = 0
-    for &chunk in text.chunks where chunk.isEol
+    for ref chunk in text.chunks where chunk.isEol
     {
         eolCount += 1
     }
@@ -163,7 +163,7 @@ using Swag, Core
 {
     var text: RichString = "same"
     text.compute()
-    let chunk = &text.chunks[0]
+    let chunk = ref text.chunks[0]
     chunk.visible = true
 
     text.set("same")

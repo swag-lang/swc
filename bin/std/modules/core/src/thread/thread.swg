@@ -4,7 +4,7 @@
 using Core.Errors, Math, Time
 
 // Opaque platform handle of a thread.
-alias ThreadHandle = const *void?
+alias ThreadHandle = maybe *const void
 
 // Selects the scheduling priority of a thread.
 //
@@ -36,10 +36,10 @@ struct Thread
 {
     public
     {
-        userLambda: (func||(const *Thread))?     // Body the thread runs; it receives a pointer to this value.
+        userLambda: maybe func||(*const Thread)     // Body the thread runs; it receives a pointer to this value.
 
         context:   Swag.Context     // Inherited settings with thread-owned temporary and error storage.
-        userParam: *void?           // Caller data the body can read back.
+        userParam: maybe *void           // Caller data the body can read back.
 
         priority = ThreadPriority.Normal     // Current scheduling priority.
         requestEnd: Swag.AtomicFlag          // Cooperative stop flag; the body polls it with [[Swag.AtomicFlag.isRaised]].
@@ -97,12 +97,12 @@ impl Thread
     // it and polls `requestEnd` to stop when [[Core.Threading.Thread.safeForceEnd]] asks. Call
     // [[Core.Threading.Thread.start]] to run the thread. On failure, the body never runs and
     // the value owns no thread; it can be initialized again.
-    mtd init(lambda: func||(const *Thread), userParam: *void? = null, priority = ThreadPriority.Normal, tempAllocSize: s32 = -1) fail
+    mtd init(lambda: func||(*const Thread), userParam: maybe *void = null, priority = ThreadPriority.Normal, tempAllocSize: s32 = -1) fail
     {
         Swag.assert(not .isValid(), "thread already created")
         .started = false
 
-        .context = Swag.getContext()[]
+        .context = deref Swag.getContext()
         let inheritedCapacity = .context.tempAllocator.capacity
 
         // A worker inherits allocator policy, not the creator's live scratch blocks or errors.
@@ -137,7 +137,7 @@ impl Thread
             .context.tempAllocator.setCapacity(cast(u64, tempAllocSize), allocator)
         }
 
-        .handle     = try createSuspendedNative(&threadEntry, me, &.id)
+        .handle     = try createSuspendedNative(ref threadEntry, me, ref .id)
         .userLambda = lambda
         .userParam  = userParam
         .requestEnd.reset()
@@ -213,7 +213,7 @@ impl Thread
 }
 
 #[Swag.CallingConvention(.C)]
-private func threadEntry(param: *void?)->u32
+private func threadEntry(param: maybe *void)->u32
 {
     let thread = cast(*Thread, unwrap param)
     Swag.setContext(thread.context)

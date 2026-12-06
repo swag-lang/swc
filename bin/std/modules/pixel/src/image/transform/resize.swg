@@ -65,7 +65,7 @@ public impl Image
 
         using ResizeTools
         var result: #returntype = create(nw, nh, .pixelFormat, alphaMode: me.alphaMode)
-        ResizeTools.doResize(&result, me, mode)
+        ResizeTools.doResize(ref result, me, mode)
         result.metadata = .metadata
         return result
     }
@@ -91,7 +91,7 @@ public impl Image
            target.pixelFormat != .pixelFormat or
            target.alphaMode != .alphaMode
         {
-            target[] = create(nw, nh, .pixelFormat, alphaMode: me.alphaMode)
+            deref target = create(nw, nh, .pixelFormat, alphaMode: me.alphaMode)
         }
 
         target.metadata = .metadata
@@ -375,14 +375,14 @@ namespace ResizeTools
     }
 
     #[Swag.Safety(.All, false)]
-    func scaleRow(imgDst: *Image, imgSrc: const *Image, row: s64, contrib: const *LineContrib)
+    func scaleRow(imgDst: *Image, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
     {
         let bpp8   = imgDst.bytesPerPixel
         var dstRow = imgDst.pixels.storage() + row * bpp8 * imgDst.width
         let srcRow = imgSrc.pixels.storage() + row * bpp8 * imgSrc.width
 
         #[Swag.Mixin]
-        func(BPP: u8) doIt()
+        func doIt!{BPP: u8}()
         {
             let crow0 = contrib.row.storage()
             for x in imgDst.width
@@ -401,7 +401,7 @@ namespace ResizeTools
                 var ptr = srcRow + left * bpp8
                 for (right - left) + 1
                 {
-                    let f = pw[]
+                    let f = deref pw
                     db += f * ptr[0]
                     dg += f * ptr[1]
                     dr += f * ptr[2]
@@ -435,7 +435,7 @@ namespace ResizeTools
     }
 
     #[Swag.Safety(.All, false)]
-    func scaleCol(imgDst: *Image, imgSrc: const *Image, col: s64, contrib: const *LineContrib)
+    func scaleCol(imgDst: *Image, imgSrc: *const Image, col: s64, contrib: *const LineContrib)
     {
         let bpp8   = imgDst.bytesPerPixel
         var dstCol = imgDst.pixels.storage() + col * bpp8
@@ -444,7 +444,7 @@ namespace ResizeTools
         let w8Src  = imgSrc.width * bpp8
 
         #[Swag.Mixin]
-        func(BPP: u8) doIt()
+        func doIt!{BPP: u8}()
         {
             let crow0 = contrib.row.storage()
             for y in imgDst.height
@@ -463,7 +463,7 @@ namespace ResizeTools
                 var ptr = srcCol + left * w8Src
                 for (right - left) + 1
                 {
-                    let f = pw[]
+                    let f = deref pw
                     db += f * ptr[0]
                     dg += f * ptr[1]
                     dr += f * ptr[2]
@@ -497,7 +497,7 @@ namespace ResizeTools
     }
 
     #[Swag.Safety(.All, false)]
-    func scaleRowGeneric(imgDst: *Image, imgSrc: const *Image, row: s64, contrib: const *LineContrib)
+    func scaleRowGeneric(imgDst: *Image, imgSrc: *const Image, row: s64, contrib: *const LineContrib)
     {
         let srcRow = imgSrc.pixels.storage() + cast(u64, row) * cast(u64, imgSrc.rowStride)
         let dstRow = imgDst.pixels.storage() + cast(u64, row) * cast(u64, imgDst.rowStride)
@@ -510,8 +510,8 @@ namespace ResizeTools
                 var weight       = contribution.weights.storage()
                 for var sourceX = contribution.left; sourceX <= contribution.right; sourceX += 1
                 {
-                    let value  = cast(const [*] f32, srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel)
-                    let factor = cast(f32, weight[])
+                    let value  = cast([*] const f32, srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel)
+                    let factor = cast(f32, deref weight)
                     sum.r  += value[0] * factor
                     sum.g  += value[1] * factor
                     sum.b  += value[2] * factor
@@ -537,7 +537,7 @@ namespace ResizeTools
             for var sourceX = contribution.left; sourceX <= contribution.right; sourceX += 1
             {
                 let value  = readPixelValue(srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel, imgSrc.pixelFormat)
-                let factor = cast(f32, weight[])
+                let factor = cast(f32, deref weight)
                 sum.r  += value.r * factor
                 sum.g  += value.g * factor
                 sum.b  += value.b * factor
@@ -550,7 +550,7 @@ namespace ResizeTools
     }
 
     #[Swag.Safety(.All, false)]
-    func scaleColGeneric(imgDst: *Image, imgSrc: const *Image, col: s64, contrib: const *LineContrib)
+    func scaleColGeneric(imgDst: *Image, imgSrc: *const Image, col: s64, contrib: *const LineContrib)
     {
         let srcCol = imgSrc.pixels.storage() + cast(u64, col) * imgSrc.bytesPerPixel
         let dstCol = imgDst.pixels.storage() + cast(u64, col) * imgDst.bytesPerPixel
@@ -563,8 +563,8 @@ namespace ResizeTools
                 var weight       = contribution.weights.storage()
                 for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
                 {
-                    let value  = cast(const [*] f32, srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride))
-                    let factor = cast(f32, weight[])
+                    let value  = cast([*] const f32, srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride))
+                    let factor = cast(f32, deref weight)
                     sum.r  += value[0] * factor
                     sum.g  += value[1] * factor
                     sum.b  += value[2] * factor
@@ -590,7 +590,7 @@ namespace ResizeTools
             for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
             {
                 let value  = readPixelValue(srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride), imgSrc.pixelFormat)
-                let factor = cast(f32, weight[])
+                let factor = cast(f32, deref weight)
                 sum.r  += value.r * factor
                 sum.g  += value.g * factor
                 sum.b  += value.b * factor
@@ -602,7 +602,7 @@ namespace ResizeTools
         }
     }
 
-    func scaleCol(imgDst: *Image, imgSrc: const *Image, rmode: Image.ResizeMode)
+    func scaleCol(imgDst: *Image, imgSrc: *const Image, rmode: Image.ResizeMode)
     {
         let sh      = cast(s64, imgSrc.height)
         let dh      = cast(s64, imgDst.height)
@@ -611,7 +611,7 @@ namespace ResizeTools
         let legacy  = format == .BGR8 or format == .BGRA8 or format == .RGB8 or format == .RGBA8
 
         // Each column owns disjoint destination pixels. The join keeps the shared weights alive.
-        let weights = &contrib
+        let weights = ref contrib
         parallel for |imgDst, imgSrc, weights, legacy| index in imgDst.width
         {
             if legacy
@@ -625,7 +625,7 @@ namespace ResizeTools
         }
     }
 
-    func scaleRow(imgDst: *Image, imgSrc: const *Image, rmode: Image.ResizeMode)
+    func scaleRow(imgDst: *Image, imgSrc: *const Image, rmode: Image.ResizeMode)
     {
         let sw      = cast(s64, imgSrc.width)
         let dw      = cast(s64, imgDst.width)
@@ -634,7 +634,7 @@ namespace ResizeTools
         let legacy  = format == .BGR8 or format == .BGRA8 or format == .RGB8 or format == .RGBA8
 
         // Rows share only the source and weights; the next pass starts after this join.
-        let weights = &contrib
+        let weights = ref contrib
         parallel for |imgDst, imgSrc, weights, legacy| index in imgDst.height
         {
             if legacy
@@ -648,15 +648,15 @@ namespace ResizeTools
         }
     }
 
-    func doResizeFilter(dstImage: *Image, srcImage: const *Image, mode: Image.ResizeMode)
+    func doResizeFilter(dstImage: *Image, srcImage: *const Image, mode: Image.ResizeMode)
     {
         if srcImage.pixelFormat.hasAlpha() and srcImage.alphaMode == .Straight
         {
             let byteStraight = srcImage.pixelFormat == .RGBA8 or srcImage.pixelFormat == .BGRA8
 
-            func straightByteToPremultipliedFloat(dst: *Image, src: const *Image)
+            func straightByteToPremultipliedFloat(dst: *Image, src: *const Image)
             {
-                func(BLUEFIRST: bool) convertRows(dst: *Image, src: const *Image)
+                func convertRows!{BLUEFIRST: bool}(dst: *Image, src: *const Image)
                 {
                     parallel for |dst, src| row in src.height
                     {
@@ -695,9 +695,9 @@ namespace ResizeTools
                 }
             }
 
-            func premultipliedFloatToStraightByte(dst: *Image, src: const *Image)
+            func premultipliedFloatToStraightByte(dst: *Image, src: *const Image)
             {
-                func(BLUEFIRST: bool) convertRows(dst: *Image, src: const *Image)
+                func convertRows!{BLUEFIRST: bool}(dst: *Image, src: *const Image)
                 {
                     parallel for |dst, src| row in src.height
                     {
@@ -705,7 +705,7 @@ namespace ResizeTools
                         let targetRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
                         for x in src.width
                         {
-                            let source      = cast(const [*] f32, sourceRow + cast(u64, x) * 16)
+                            let source      = cast([*] const f32, sourceRow + cast(u64, x) * 16)
                             let destination = targetRow + cast(u64, x) * 4
                             let alpha       = source[3]
                             var red, green, blue: f32 = 0
@@ -749,21 +749,21 @@ namespace ResizeTools
             if byteStraight
             {
                 premultipliedSource = Image.create(srcImage.width, srcImage.height, .RGBAF32, alphaMode: .Premultiplied)
-                straightByteToPremultipliedFloat(&premultipliedSource, srcImage)
+                straightByteToPremultipliedFloat(ref premultipliedSource, srcImage)
             }
             else
             {
-                premultipliedSource = srcImage[].convertedTo(.RGBAF32)
+                premultipliedSource = (deref srcImage).convertedTo(.RGBAF32)
                 premultipliedSource.convertAlphaTo(.Premultiplied)
             }
 
             var tmp      = Image.create(dstImage.width, srcImage.height, .RGBAF32, alphaMode: .Premultiplied)
             var filtered = Image.create(dstImage.width, dstImage.height, .RGBAF32, alphaMode: .Premultiplied)
-            scaleRow(&tmp, &premultipliedSource, mode)
-            scaleCol(&filtered, &tmp, mode)
+            scaleRow(ref tmp, ref premultipliedSource, mode)
+            scaleCol(ref filtered, ref tmp, mode)
             if byteStraight
             {
-                premultipliedFloatToStraightByte(dstImage, &filtered)
+                premultipliedFloatToStraightByte(dstImage, ref filtered)
             }
             else
             {
@@ -776,8 +776,8 @@ namespace ResizeTools
         }
 
         var tmp = Image.create(dstImage.width, srcImage.height, srcImage.pixelFormat, alphaMode: srcImage.alphaMode)
-        scaleRow(&tmp, srcImage, mode)
-        scaleCol(dstImage, &tmp, mode)
+        scaleRow(ref tmp, srcImage, mode)
+        scaleCol(dstImage, ref tmp, mode)
     }
 
     func nearestSourceCoordinate(destinationCoordinate, sourceSize, destinationSize: s32)->u32
@@ -786,14 +786,14 @@ namespace ResizeTools
         return cast(u32, cast(u64, destinationCoordinate) * cast(u64, sourceSize) / cast(u64, destinationSize))
     }
 
-    func doResizeRaw(dstImage: *Image, srcImage: const *Image)
+    func doResizeRaw(dstImage: *Image, srcImage: *const Image)
     {
         var f = {srcImage: srcImage}
 
         #[Swag.Mixin]
-        func(BPP: u8) doIt()
+        func doIt!{BPP: u8}()
         {
-            dstImage.visitPixels(&f)
+            dstImage.visitPixels(ref f)
             {
                 let params = cast(*#decltype(f), unwrap userData)
                 let fx     = nearestSourceCoordinate(x, params.srcImage.width, image.width)
@@ -812,7 +812,7 @@ namespace ResizeTools
             doIt!{32}()
 
         default:
-            dstImage.visitPixels(&f)
+            dstImage.visitPixels(ref f)
             {
                 let params = cast(*#decltype(f), unwrap userData)
                 let fx     = nearestSourceCoordinate(x, params.srcImage.width, image.width)
@@ -823,7 +823,7 @@ namespace ResizeTools
         }
     }
 
-    func doResize(dstImage: *Image, srcImage: const *Image, mode: Image.ResizeMode)
+    func doResize(dstImage: *Image, srcImage: *const Image, mode: Image.ResizeMode)
     {
         switch mode
         {

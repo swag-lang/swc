@@ -59,14 +59,14 @@ public func resetFake() fail
 func fakeClear()
 {
     let enabled = g_Fake.enabled
-    Swag.drop(&g_Fake, 1)
-    Swag.init(&g_Fake, 1)
+    Swag.drop(ref g_Fake, 1)
+    Swag.init(ref g_Fake, 1)
     g_Fake.enabled = enabled
 }
 
-func fakeFind(fmt: ValueFormat)->*FakeTypedData?
+func fakeFind(fmt: ValueFormat)->maybe *FakeTypedData
 {
-    for &entry in g_Fake.typed where entry.fmt == fmt
+    for ref entry in g_Fake.typed where entry.fmt == fmt
     {
         return entry
     }
@@ -74,7 +74,7 @@ func fakeFind(fmt: ValueFormat)->*FakeTypedData?
     return null
 }
 
-func fakeAddTypedData(fmt: ValueFormat, type: typeinfo?, data: const [..] u8)
+func fakeAddTypedData(fmt: ValueFormat, type: maybe typeinfo, data: [..] const u8)
 {
     var entry = fakeFind(fmt)
     if not entry
@@ -89,7 +89,7 @@ func fakeAddTypedData(fmt: ValueFormat, type: typeinfo?, data: const [..] u8)
     e.data.add(data)
 }
 
-func fakeGetTypedData(fmt: ValueFormat, type: typeinfo?)->Array!{u8}
+func fakeGetTypedData(fmt: ValueFormat, type: maybe typeinfo)->Array!{u8}
 {
     var result: #returntype
     let entry = fakeFind(fmt)

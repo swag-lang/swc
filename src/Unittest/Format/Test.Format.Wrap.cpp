@@ -27,12 +27,12 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(FormatWrap_BitwiseChainsInsideCast)
 {
     static constexpr std::string_view SOURCE =
-        "func read(bytes: const [..] u8)->u32\n"
+        "func read(bytes: [..] const u8)->u32\n"
         "{\n"
         "    return cast(u32, (bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3]))\n"
         "}\n";
     static constexpr std::string_view EXPECTED =
-        "func read(bytes: const [..] u8)->u32\n"
+        "func read(bytes: [..] const u8)->u32\n"
         "{\n"
         "    return cast(u32,\n"
         "                (bytes[0] << 24 |\n"
@@ -1149,7 +1149,7 @@ SWC_TEST_BEGIN(FormatWrap_ClosureCapturesStayInsideArgument)
 
         "func run()\n"
         "{\n"
-        " call(surface, func|host = &host, frames = select(&count, 1)|(app)\n"
+        " call(surface, func|host = ref host, frames = select(ref count, 1)|(app)\n"
         " {\n"
         "  use(host, frames)\n"
         "  if ready {\n"
@@ -1163,7 +1163,7 @@ SWC_TEST_BEGIN(FormatWrap_ClosureCapturesStayInsideArgument)
         "func run()\n"
         "{\n"
         "    call(surface,\n"
-        "         func|host = &host, frames = select(&count, 1)|(app)\n"
+        "         func|host = ref host, frames = select(ref count, 1)|(app)\n"
         "         {\n"
         "             use(host, frames)\n"
         "             if ready {\n"

@@ -70,7 +70,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
 
     Swag.require(app.usesLightTheme())
     var themeChanges: u32
-    surface.wnd.view.hookOnEvent = func|&themeChanges|(_, event)->bool
+    surface.wnd.view.hookOnEvent = func|ref themeChanges|(_, event)->bool
     {
         if event is NotifyEvent as notice where notice.kind == .ThemeChanged
         {
@@ -81,30 +81,30 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
     }
 
     defer surface.wnd.view.hookOnEvent = null
-    let lightPixel = app.renderer.readRenderTarget(&surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
+    let lightPixel = app.renderer.readRenderTarget(ref surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
 
     let command = Path.combine(temporary, "command")
     let ack     = Path.combine(temporary, "ack")
     discard expect File.writeAllText(command, "dark")
-    Swag.require(waitForNativeTheme(&app, ack.toString(), "dark", false))
+    Swag.require(waitForNativeTheme(ref app, ack.toString(), "dark", false))
     for 4
     {
         app.runFrame()
     }
 
-    let darkPixel = app.renderer.readRenderTarget(&surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
+    let darkPixel = app.renderer.readRenderTarget(ref surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
     Swag.require(lightPixel != darkPixel, "native surface did not repaint with the dark theme")
     Swag.require(themeChanges > 0, "dark theme did not emit a portable notification")
     let changesAfterDark = themeChanges
 
     discard expect File.writeAllText(command, "light")
-    Swag.require(waitForNativeTheme(&app, ack.toString(), "light", true))
+    Swag.require(waitForNativeTheme(ref app, ack.toString(), "light", true))
     for 4
     {
         app.runFrame()
     }
 
-    let restoredPixel = app.renderer.readRenderTarget(&surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
+    let restoredPixel = app.renderer.readRenderTarget(ref surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
     Swag.require(restoredPixel == lightPixel, "native surface did not restore the light theme")
     Swag.require(themeChanges > changesAfterDark, "light theme did not emit a portable notification")
 
@@ -122,11 +122,11 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
                                         options)
     Swag.require(app.animator.isActive(first))
     discard expect File.writeAllText(command, "reduce")
-    Swag.require(waitForNativeMotion(&app, ack.toString(), "reduce", true))
+    Swag.require(waitForNativeMotion(ref app, ack.toString(), "reduce", true))
     Swag.require(not app.animator.isActive(first), "running decoration survived reduced motion")
 
     discard expect File.writeAllText(command, "restore")
-    Swag.require(waitForNativeMotion(&app, ack.toString(), "restore", false))
+    Swag.require(waitForNativeMotion(ref app, ack.toString(), "restore", false))
     let second = app.animator.animateF32(surface.wnd.view,
                                          AnimationChannel.from("linux.native.motion.second"),
                                          0,
@@ -137,9 +137,9 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
     app.animator.cancel(second)
 
     discard expect File.writeAllText(command, "dark")
-    Swag.require(waitForNativeTheme(&app, ack.toString(), "dark", false))
+    Swag.require(waitForNativeTheme(ref app, ack.toString(), "dark", false))
     discard expect File.writeAllText(command, "reduce")
-    Swag.require(waitForNativeMotion(&app, ack.toString(), "reduce", true))
+    Swag.require(waitForNativeMotion(ref app, ack.toString(), "reduce", true))
     let changesBeforeExit = themeChanges
     discard expect peer.kill()
     discard expect peer.waitForExit()
@@ -156,7 +156,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
         app.runFrame()
     }
 
-    let fallbackPixel = app.renderer.readRenderTarget(&surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
+    let fallbackPixel = app.renderer.readRenderTarget(ref surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
     Swag.require(fallbackPixel == lightPixel, "XSettings owner loss did not repaint the native surface")
 
     // The next selection owner announces itself with a MANAGER event. A running surface must
@@ -178,6 +178,6 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
         app.runFrame()
     }
 
-    let handoffPixel = app.renderer.readRenderTarget(&surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
+    let handoffPixel = app.renderer.readRenderTarget(ref surface.rt, 200, 150, 1, 1).pixelColor(0, 0)
     Swag.require(handoffPixel == darkPixel, "new XSettings owner did not repaint the native surface")
 }

@@ -134,15 +134,15 @@ impl WidgetWall
         .built = true
 
         .flow.reset(.view, .view.clientRect().width)
-        buildDocuments(&.flow)
-        buildButtons(&.flow)
-        buildChoices(&.flow)
-        buildFields(&.flow)
-        buildRanges(&.flow)
-        buildContainers(&.flow)
-        buildText(&.flow)
-        buildDialogs(&.flow)
-        buildOptionSheets(&.flow)
+        buildDocuments(ref .flow)
+        buildButtons(ref .flow)
+        buildChoices(ref .flow)
+        buildFields(ref .flow)
+        buildRanges(ref .flow)
+        buildContainers(ref .flow)
+        buildText(ref .flow)
+        buildDialogs(ref .flow)
+        buildOptionSheets(ref .flow)
         .setScrollSize(0, .flow.contentHeight())
     }
 }
@@ -445,13 +445,13 @@ private func buildDialogs(flow: *Flow)
     flow.caption("launch")
 
     let message = PushButton.create(flow.view, "Message", flow.next(128))
-    message.sigPressed += &showMessageDialog
+    message.sigPressed += ref showMessageDialog
 
     let edit = PushButton.create(flow.view, "Edit", flow.next(128))
-    edit.sigPressed += &showEditDialog
+    edit.sigPressed += ref showEditDialog
 
     let about = PushButton.create(flow.view, "About", flow.next(128))
-    about.sigPressed += &showAboutDialog
+    about.sigPressed += ref showAboutDialog
 }
 
 // What the option sheets of the wall set; nothing reads it but the sheets themselves.
@@ -502,7 +502,7 @@ private func describeSheet(page: *OptionSheet.Page)
 
 private func showSheet(button: *IconButton, placement: OptionSheet.Placement)
 {
-    let sheet = OptionSheet.View.create(button, &describeSheet)
+    let sheet = OptionSheet.View.create(button, ref describeSheet)
     sheet.placement = placement
     sheet.doModal(button, autoDestroy: true)
 }

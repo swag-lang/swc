@@ -103,7 +103,7 @@ impl Theme
     }
 
     // Draws a themed image region, using its optional nine-slice margins.
-    mtd drawSubRect(painter: *Painter, dstRect: Math.Rectangle, subRect: *ThemeImageRect?, color: Color, center = true, interpol = InterpolationMode.Linear)
+    mtd drawSubRect(painter: *Painter, dstRect: Math.Rectangle, subRect: maybe *ThemeImageRect, color: Color, center = true, interpol = InterpolationMode.Linear)
     {
         drawSubRect(painter, .res.imgWidgets, dstRect, subRect, color, center, interpol, .res.atlasScale)
     }
@@ -112,7 +112,7 @@ impl Theme
     //
     // `subRect` is expressed in authored atlas texels; `srcScale` maps it onto a texture
     // rasterized that many times larger, as the theme atlas is on a scaled display.
-    func drawSubRect(painter: *Painter, texture: Texture, dstRect: Math.Rectangle, subRect: *ThemeImageRect?, color: Color, center = true, interpol = InterpolationMode.Linear, srcScale = 1_f32)
+    func drawSubRect(painter: *Painter, texture: Texture, dstRect: Math.Rectangle, subRect: maybe *ThemeImageRect, color: Color, center = true, interpol = InterpolationMode.Linear, srcScale = 1_f32)
     {
         if not subRect or subRect.rect.isEmpty() or dstRect.isEmpty() or color.a == 0
         {
@@ -254,7 +254,7 @@ impl Theme
     // `accessKey` draws the label unchanged. Existing styled text keeps its source formatting.
     func drawIconText(painter: *Painter, position: Math.Rectangle, icon: Icon, name: *RichString, stringFormat: RichStringFormat, iconMargin = 4_f32, accessKey: rune = 0, showAccessKey = false)
     {
-        let count = (name[]).count
+        let count = (deref name).count
         if count == 0 and not icon.isValid()
         {
             return

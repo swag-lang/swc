@@ -7,18 +7,18 @@ using Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     workspace.openDocument(scopeTestDataPath("comprehensive.txt"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openDocument(scopeTestDataPath("sample.cpp"), newTab: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     let lens     = document.lens
     lens.open()
 
-    let session = &document.instances[document.activeChoiceIndex]
+    let session = ref document.instances[document.activeChoiceIndex]
     let retire  = session.retire
     session.retire = func()->bool => false
     let closed = document.runCommand(TabCommands.Close)

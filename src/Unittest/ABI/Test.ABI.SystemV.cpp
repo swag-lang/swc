@@ -1713,7 +1713,7 @@ SWC_TEST_BEGIN(ABI_SystemVSourceReturnCapturesValueBeforeDeferredMutation)
     defer
     {
         value = replacement
-        sink[] = value
+        deref sink = value
     }
     return value
 }
@@ -2086,7 +2086,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Runtime_LinuxStackCaptureBoundsAndImageOwnership)
 #global private
 
 #[Swag.NoInline]
-func captureLeaf(skip: u32, destination: [..] (*void?))->u32
+func captureLeaf(skip: u32, destination: [..] maybe *void)->u32
 {
     return __captureStack(skip, destination)
 }
@@ -2095,16 +2095,16 @@ func captureLeaf(skip: u32, destination: [..] (*void?))->u32
 func checkStackBounds(imageExpected: bool)
 {
     var marker:  u64 = 42
-    let sentinel     = cast(*void, &marker)
-    var guarded: [3] (*void?) = [sentinel, sentinel, sentinel]
-    let destination  = Swag.makeSlice(&guarded[1], 1)
+    let sentinel     = cast(*void, ref marker)
+    var guarded: [3] maybe *void = [sentinel, sentinel, sentinel]
+    let destination  = Swag.makeSlice(ref guarded[1], 1)
     Swag.assert(captureLeaf(0, destination) == 1)
     Swag.assert(guarded[0] == sentinel and guarded[2] == sentinel)
     Swag.assert(guarded[1] != null and guarded[1] != sentinel)
 
     // Empty and excessive-skip calls must preserve all caller storage.
     guarded[1] = sentinel
-    let empty = Swag.makeSlice(&guarded[1], 0)
+    let empty = Swag.makeSlice(ref guarded[1], 0)
     Swag.assert(captureLeaf(0, empty) == 0)
     Swag.assert(captureLeaf(128, destination) == 0)
     Swag.assert(captureLeaf(Swag.U32.Max, destination) == 0)
@@ -2112,14 +2112,14 @@ func checkStackBounds(imageExpected: bool)
 
     // A stack address is not an ELF image. JIT code also has no loader-owned image.
     Swag.assert(__hostImageBaseForAddress(sentinel) == null)
-    let image = __hostImageBaseForAddress(cast(*void, &captureLeaf))
+    let image = __hostImageBaseForAddress(cast(*void, ref captureLeaf))
     Swag.assert(imageExpected ? image != null : image == null)
 }
 
 #[Swag.NoInline]
 func checkStackOrder()
 {
-    var captures: [3][128] (*void?)
+    var captures: [3][128] maybe *void
     var counts:   [3] u32
 
     // All captures share one call site; skip advances through the same ordered frames.
@@ -2232,9 +2232,9 @@ SWC_FILESYSTEM_TEST_BEGIN(Runtime_LinuxPageReservationsAndProcessStorage)
     let second = __hostProcessStorage(0x5453_5431, 8)
     Swag.assert(first != null and second != null)
     let value = cast(*u64, first)
-    Swag.assert(value[] == 0)
-    value[] = 0x1234_5678_9ABC_DEF0
-    Swag.assert(cast(*u64, second)[] == value[])
+    Swag.assert(deref value == 0)
+    deref value = 0x1234_5678_9ABC_DEF0
+    Swag.assert(deref cast(*u64, second) == deref value)
     Swag.assert(__hostProcessStorage(0x5453_5431, 16) == null)
 }
 )";
@@ -2278,7 +2278,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Runtime_LinuxPageRegistryIsolatedAfterFork)
     }
 
     var status: s32
-    Swag.assert(waitpid(child, &status, 0) == child and status == 0)
+    Swag.assert(waitpid(child, ref status, 0) == child and status == 0)
     Swag.assert(__hostPageAllocationBase(parentAddress) == parentAddress)
     __hostPageRelease(parentReservation, size)
     Swag.assert(__hostPageAllocationBase(parentAddress) == 0)
@@ -2298,16 +2298,16 @@ SWC_FILESYSTEM_TEST_BEGIN(Runtime_LinuxCompilerRetiresOwnedThreadStorage)
 #global private
 
 #[Swag.CallingConvention(.C)]
-func compilerOwnedTlsCleanup(value: *void?)
+func compilerOwnedTlsCleanup(value: maybe *void)
 {
     if value {
-        cast(*u64, value)[] += 1
+        deref cast(*u64, value) += 1
     }
 }
 
 #run
 {
-    let key = __hostThreadStorageAlloc(&compilerOwnedTlsCleanup)
+    let key = __hostThreadStorageAlloc(ref compilerOwnedTlsCleanup)
     Swag.assert(key != 0)
     let count = unwrap __hostProcessStorage(0x544c5343, 8)
     Swag.assert(__hostThreadStorageSet(key, count))
@@ -2337,7 +2337,7 @@ struct LinuxTlsState
 }
 
 #[Swag.CallingConvention(.C)]
-func linuxTlsCleanup(value: *void?)
+func linuxTlsCleanup(value: maybe *void)
 {
     if value {
         cast(*LinuxTlsState, value).cleanupCount.add(1)
@@ -2345,7 +2345,7 @@ func linuxTlsCleanup(value: *void?)
 }
 
 #[Swag.CallingConvention(.C)]
-func linuxTlsWorker(value: *void?)->u32
+func linuxTlsWorker(value: maybe *void)->u32
 {
     let state = cast(*LinuxTlsState, unwrap value)
     state.correct = __hostThreadStorageGet(state.slot) == null and
@@ -2361,16 +2361,16 @@ func linuxTlsWorker(value: *void?)->u32
     defer __hostTlsFree(key)
     var value = 42_u64
     Swag.assert(__hostTlsGet(key) == null)
-    Swag.assert(__hostTlsSet(key, &value))
-    Swag.assert(__hostTlsGet(key) == &value)
+    Swag.assert(__hostTlsSet(key, ref value))
+    Swag.assert(__hostTlsGet(key) == ref value)
     Swag.assert(__hostTlsSet(key, null))
     Swag.assert(__hostTlsGet(key) == null)
 
     var state: LinuxTlsState
-    state.slot = __hostThreadStorageAlloc(&linuxTlsCleanup)
+    state.slot = __hostThreadStorageAlloc(ref linuxTlsCleanup)
     Swag.assert(state.slot != 0)
     defer __hostThreadStorageFree(state.slot)
-    let thread = __hostThreadCreate(&linuxTlsWorker, &state)
+    let thread = __hostThreadCreate(ref linuxTlsWorker, ref state)
     Swag.assert(thread != null)
     __hostThreadJoin(thread)
     Swag.assert(state.correct)
@@ -2389,8 +2389,8 @@ SWC_FILESYSTEM_TEST_BEGIN(Runtime_LinuxUnixArgumentVector)
 
 #run
 {
-    let values: [6] (const [*] u8) = ["program".buffer, "".buffer, "two words".buffer, "a\"b".buffer, "tail\\".buffer, "café".buffer]
-    let initialized = __setUnixArguments(6, &values[0])
+    let values: [6] [*] const u8 = ["program".buffer, "".buffer, "two words".buffer, "a\"b".buffer, "tail\\".buffer, "café".buffer]
+    let initialized = __setUnixArguments(6, ref values[0])
     Swag.assert(initialized)
     let actual = Swag.args()
     Swag.assert(actual.count == 6)
@@ -2411,7 +2411,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Runtime_LinuxNativeFaultRecovery)
     static constexpr std::string_view SOURCE = R"SWAG(#global if #os == Swag.TargetOs.Linux
 #global private
 
-var faultPage: *void?
+var faultPage: maybe *void
 var caughtFaults: u32
 var forwardedSignals: u32
 var signalMaskCorrect: bool
@@ -2420,15 +2420,15 @@ var signalMaskCorrect: bool
 func priorSignalHandler(signal: s32)
 {
     var mask: [16] u64
-    discard __LinuxRT.sigprocmask(0, null, &mask)
+    discard __LinuxRT.sigprocmask(0, null, ref mask)
     if signal == 7 {
         signalMaskCorrect = (mask[0] & (1_u64 << 9)) != 0
     }
-    discard Swag.atomicAdd(&forwardedSignals, 1)
+    discard Swag.atomicAdd(ref forwardedSignals, 1)
 }
 
 #[Swag.CallingConvention(.C)]
-func signalWorker(parameter: *void?)->u32
+func signalWorker(parameter: maybe *void)->u32
 {
     discard parameter
     discard __LinuxRT.raise(7)
@@ -2438,16 +2438,16 @@ func signalWorker(parameter: *void?)->u32
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
 func writeProtectedPage()
 {
-    cast(*u64, unwrap faultPage)[] = 42
+    deref cast(*u64, unwrap faultPage) = 42
 }
 
 #[Swag.NoInline, Swag.Optimize(false), Swag.Safety(.All, false)]
 func exhaustStack(depth: *u32)->u64
 {
     var frame: [1024] u64
-    frame[0] = depth[]
-    depth[] += 1
-    if depth[] < 100000 {
+    frame[0] = deref depth
+    deref depth += 1
+    if deref depth < 100000 {
         return exhaustStack(depth) + frame[0]
     }
     return 0
@@ -2457,7 +2457,7 @@ func testFaultBody()
 {
     Swag.assert(__LinuxRT.raise(7) == 0)
     Swag.assert(__LinuxRT.raise(4) == 0)
-    let thread = __hostThreadCreate(&signalWorker, null)
+    let thread = __hostThreadCreate(ref signalWorker, null)
     Swag.assert(thread != null)
     __hostThreadJoin(thread)
     for 2
@@ -2468,7 +2468,7 @@ func testFaultBody()
         caughtFaults += 1
     }
     var depth = 0_u32
-    let overflow = Swag.catchPanic(func|&depth|() { discard exhaustStack(&depth) })
+    let overflow = Swag.catchPanic(func|ref depth|() { discard exhaustStack(ref depth) })
     Swag.assert(overflow.raised and depth > 0 and depth < 100000)
     let panic = Swag.catchPanic(func() { Swag.panic("ordinary panic", #curlocation) })
     Swag.assert(panic.raised and panic.message() == "ordinary panic")
@@ -2477,7 +2477,7 @@ func testFaultBody()
 var faultDrops: [16] Swag.AtomicValue!{u32}
 var faultGeneration: u32
 var switchFaultContext: bool
-var faultContext: *Swag.Context?
+var faultContext: maybe *Swag.Context
 
 struct FaultError { generation: u32 }
 impl FaultError
@@ -2503,9 +2503,9 @@ func uncaughtFaultBody()
         local.panic = previous.panic
         Swag.setContext(local)
     }
-    catch failWithOwnedError()
+    catch failWithOwnedError() as e
     {
-        if Swag.err is FaultError as value {
+        if e is FaultError as value {
             faultGeneration = value.generation
         }
         writeProtectedPage()
@@ -2519,7 +2519,7 @@ func verifyFaultCleanup()
     Swag.assert(context.errorCaptures == null and context.errorIndex == 0)
     Swag.assert(context.hasError == 0 and context.curError == null)
     Swag.assert(faultDrops[faultGeneration].load() == 1)
-    catch failWithOwnedError() { Swag.assert((Swag.err is FaultError)) }
+    catch failWithOwnedError() as e { Swag.assert((e is FaultError)) }
 }
 
 #run
@@ -2530,33 +2530,33 @@ func verifyFaultCleanup()
     Swag.assert(cast(s64, faultPage) != -1)
     var before, after: __LinuxRT.SignalAction
     var stackBefore, stackAfter: __LinuxRT.SignalStack
-    Swag.assert(__LinuxRT.sigaction(11, null, &before) == 0)
-    Swag.assert(__LinuxRT.sigaltstack(null, &stackBefore) == 0)
+    Swag.assert(__LinuxRT.sigaction(11, null, ref before) == 0)
+    Swag.assert(__LinuxRT.sigaltstack(null, ref stackBefore) == 0)
     var busBefore, illegalBefore: __LinuxRT.SignalAction
     var observer: __LinuxRT.SignalAction
-    observer.handler = cast(*void, &priorSignalHandler)
+    observer.handler = cast(*void, ref priorSignalHandler)
     observer.mask[0] = 1_u64 << 9 // SIGUSR1 is blocked while the previous handler runs.
-    Swag.assert(__LinuxRT.sigaction(7, &observer, &busBefore) == 0)
+    Swag.assert(__LinuxRT.sigaction(7, ref observer, ref busBefore) == 0)
     observer.flags = 0x80000000 // SA_RESETHAND must stay consumed after restoration.
-    Swag.assert(__LinuxRT.sigaction(4, &observer, &illegalBefore) == 0)
+    Swag.assert(__LinuxRT.sigaction(4, ref observer, ref illegalBefore) == 0)
     var maskBefore, maskAfter: [16] u64
-    Swag.assert(__LinuxRT.sigprocmask(0, null, &maskBefore) == 0)
+    Swag.assert(__LinuxRT.sigprocmask(0, null, ref maskBefore) == 0)
     Swag.g_TestThreadId = __hostCurrentThreadId()
     let previous = __hostTestInstallHardwareFilter()
     Swag.g_TestRunning = true
-    __hostTestCall(cast(*void, &testFaultBody))
+    __hostTestCall(cast(*void, ref testFaultBody))
     Swag.g_TestRunning = false
     __hostTestRestoreHardwareFilter(previous)
     Swag.assert(caughtFaults == 2 and forwardedSignals == 3 and signalMaskCorrect)
-    Swag.assert(__LinuxRT.sigprocmask(0, null, &maskAfter) == 0)
+    Swag.assert(__LinuxRT.sigprocmask(0, null, ref maskAfter) == 0)
     Swag.assert(maskBefore[0] == maskAfter[0])
     var illegalAfter: __LinuxRT.SignalAction
-    Swag.assert(__LinuxRT.sigaction(4, null, &illegalAfter) == 0)
+    Swag.assert(__LinuxRT.sigaction(4, null, ref illegalAfter) == 0)
     Swag.assert(illegalAfter.handler == null)
-    Swag.assert(__LinuxRT.sigaction(4, &illegalBefore, null) == 0)
-    Swag.assert(__LinuxRT.sigaction(7, &busBefore, null) == 0)
-    Swag.assert(__LinuxRT.sigaction(11, null, &after) == 0)
-    Swag.assert(__LinuxRT.sigaltstack(null, &stackAfter) == 0)
+    Swag.assert(__LinuxRT.sigaction(4, ref illegalBefore, null) == 0)
+    Swag.assert(__LinuxRT.sigaction(7, ref busBefore, null) == 0)
+    Swag.assert(__LinuxRT.sigaction(11, null, ref after) == 0)
+    Swag.assert(__LinuxRT.sigaltstack(null, ref stackAfter) == 0)
     // glibc adds its private SA_RESTORER when reinstalling an initially default action.
     Swag.assert(before.handler == after.handler and (before.flags & 0xFBFFFFFF) == (after.flags & 0xFBFFFFFF))
     Swag.assert(before.mask[0] == after.mask[0])
@@ -2566,7 +2566,7 @@ func verifyFaultCleanup()
     let recoveryFilter = __hostTestInstallHardwareFilter()
     for useLocal in [false, true]
     {
-        for &count in faultDrops { count.store(0) }
+        for ref count in faultDrops { count.store(0) }
         switchFaultContext = useLocal
         let context = Swag.getContext()
         let previousPanic = context.panic
@@ -2574,9 +2574,9 @@ func verifyFaultCleanup()
         Swag.g_TestAbandoned = false
         Swag.g_TestContext = context
         Swag.g_TestThreadId = __hostCurrentThreadId()
-        context.panic = cast((func(string?, Swag.SourceCodeLocation))?, &__testPanicHandler)
+        context.panic = cast(maybe func(maybe string, Swag.SourceCodeLocation), ref __testPanicHandler)
         Swag.g_TestRunning = true
-        __hostTestCall(cast(*void, &uncaughtFaultBody))
+        __hostTestCall(cast(*void, ref uncaughtFaultBody))
         Swag.g_TestRunning = false
         context.panic = previousPanic
         Swag.g_TestContext = null

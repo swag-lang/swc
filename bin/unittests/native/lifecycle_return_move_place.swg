@@ -79,7 +79,7 @@ impl PlaceHolder
 
 func takePointee(source: *WidePlace)->WidePlace
 {
-    return #move source[]
+    return #move deref source
 }
 
 #test
@@ -143,7 +143,7 @@ func takePointee(source: *WidePlace)->WidePlace
     scope
     {
         var source = WidePlace{value: 9}
-        let taken  = takePointee(&source)
+        let taken  = takePointee(ref source)
         Swag.require(taken.value == 9 and source.value == 0)
         Swag.require(PlaceCopies == 0)
     }

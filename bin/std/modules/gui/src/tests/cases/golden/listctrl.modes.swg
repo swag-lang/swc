@@ -9,7 +9,7 @@ using Swag, Core, Pixel
 // on one row; and an empty list saying so.
 func buildListModes(host: *Testing.HeadlessHost)
 {
-    let root  = &host.root
+    let root  = ref host.root
     let theme = root.theme()
     let faint = root.themeColors().faintText
 
@@ -102,10 +102,10 @@ func buildListModes(host: *Testing.HeadlessHost)
 {
     var host: Testing.HeadlessHost
     host.setup(840, 420)
-    buildListModes(&host)
+    buildListModes(ref host)
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "listctrl.modes.ink")
+    Pixel.Testing.assertImageGolden(ref image, "listctrl.modes.ink")
 }
 
 // Papier.
@@ -116,8 +116,8 @@ func buildListModes(host: *Testing.HeadlessHost)
     host.setup(840, 420)
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    buildListModes(&host)
+    buildListModes(ref host)
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "listctrl.modes.paper")
+    Pixel.Testing.assertImageGolden(ref image, "listctrl.modes.paper")
 }

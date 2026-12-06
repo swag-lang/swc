@@ -19,7 +19,7 @@ func excludeCaptureChrome(surface: *Surface)
 }
 
 // Windows hides owned recording controls from BitBlt through display affinity.
-func captureRecordingFrame(drawCursor: bool, _: Math.Rectangle, _: *Surface?, x, y, w, h: s32)->Image fail
+func captureRecordingFrame(drawCursor: bool, _: Math.Rectangle, _: maybe *Surface, x, y, w, h: s32)->Image fail
     => try getScreenRectImage(drawCursor, x, y, w, h)
 
 // Restores the caller's DPI-awareness context when a capture operation ends.
@@ -60,15 +60,15 @@ internal
         }
 
         var r: RECT
-        GetWindowRect(hWnd, &r)
+        GetWindowRect(hWnd, ref r)
         if g_HitTest.x >= r.left and
            g_HitTest.x < r.right and
            g_HitTest.y >= r.top and
            g_HitTest.y < r.bottom
         {
             var className: [256] CHAR
-            let n   = GetClassNameA(hWnd, &className[0], 256)
-            let str = String.from(Swag.makeString(&className[0], n))
+            let n   = GetClassNameA(hWnd, ref className[0], 256)
+            let str = String.from(Swag.makeString(ref className[0], n))
 
             let systemClasses = [
                 "Windows.UI.Core.CoreWindow",     // UWP system windows
@@ -110,21 +110,21 @@ func captureWindowInfo(hWnd: HWND)->CaptureWindowInfo
     result.nativeWindow = cast(u64, window)
 
     var title: [1024] u16
-    let titleLength = GetWindowTextW(window, &title[0], cast(s32, title.count))
+    let titleLength = GetWindowTextW(window, ref title[0], cast(s32, title.count))
     if titleLength > 0
     {
-        result.title = Utf8.fromUtf16(Swag.makeSlice(&title[0], cast(u64, titleLength)))
+        result.title = Utf8.fromUtf16(Swag.makeSlice(ref title[0], cast(u64, titleLength)))
     }
 
     var className: [256] u16
-    let classLength = GetClassNameW(window, &className[0], cast(s32, className.count))
+    let classLength = GetClassNameW(window, ref className[0], cast(s32, className.count))
     if classLength > 0
     {
-        result.className = Utf8.fromUtf16(Swag.makeSlice(&className[0], cast(u64, classLength)))
+        result.className = Utf8.fromUtf16(Swag.makeSlice(ref className[0], cast(u64, classLength)))
     }
 
     var processId: u32
-    discard GetWindowThreadProcessId(window, &processId)
+    discard GetWindowThreadProcessId(window, ref processId)
     if not processId
     {
         return result
@@ -141,7 +141,7 @@ func captureWindowInfo(hWnd: HWND)->CaptureWindowInfo
     var path: Array!{u16}
     path.resize(32768)
     var pathLength = cast(u32, path.count)
-    if not QueryFullProcessImageNameW(process, 0, (path.toSlice()).buffer, &pathLength)
+    if not QueryFullProcessImageNameW(process, 0, (path.toSlice()).buffer, ref pathLength)
     {
         return result
     }
@@ -164,7 +164,7 @@ func getCaptureWindowBounds(id: u64)->{rect: Math.Rectangle, visible: bool, exis
     var frame:     RECT
     var placement: WINDOWPLACEMENT
     placement.length = #sizeof(WINDOWPLACEMENT)
-    if not GetWindowRect(window, &frame) or not GetWindowPlacement(window, &placement)
+    if not GetWindowRect(window, ref frame) or not GetWindowPlacement(window, ref placement)
     {
         return result
     }
@@ -190,7 +190,7 @@ func findWndAtPos(srf: *Surface, x, y: f32)->HWND
 
     g_Hit    = null
     g_Ignore = srf.win32Handle()
-    EnumWindows(cast(WNDENUMPROC, &enumProc), 0)
+    EnumWindows(cast(WNDENUMPROC, ref enumProc), 0)
     if not g_Hit
     {
         return null
@@ -201,7 +201,7 @@ func findWndAtPos(srf: *Surface, x, y: f32)->HWND
         var pt1: POINT
         pt1.x = g_HitTest.x
         pt1.y = g_HitTest.y
-        ScreenToClient(g_Hit, &pt1)
+        ScreenToClient(g_Hit, ref pt1)
         let child = ChildWindowFromPointEx(g_Hit, pt1, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT)
         if not child or child == g_Hit
         {
@@ -229,7 +229,7 @@ func getCaptureWindowAtPos(srf: *Surface, x, y: f32)->{ rect: Math.Rectangle, in
     }
 
     var r: RECT
-    GetWindowRect(hit, &r)
+    GetWindowRect(hit, ref r)
     result.rect = Math.Rectangle{r.left, r.top, r.right - r.left, r.bottom - r.top}
     result.info = captureWindowInfo(hit)
     return result
@@ -252,7 +252,7 @@ func getCaptureWindowForRect(srf: *Surface, captureRect: Math.Rectangle)->Captur
     }
 
     var r: RECT
-    GetWindowRect(window, &r)
+    GetWindowRect(window, ref r)
     if captureRect.x < r.left or
        captureRect.y < r.top or
        captureRect.right() > r.right or
@@ -279,7 +279,7 @@ func getBackgroundWindow()->{ rect: Math.Rectangle, info: CaptureWindowInfo }
     defer discard SetThreadDpiAwarenessContext(awareness)
 
     var r: RECT
-    GetWindowRect(hit, &r)
+    GetWindowRect(hit, ref r)
     result.rect = Math.Rectangle{r.left, r.top, r.right - r.left, r.bottom - r.top}
     result.info = captureWindowInfo(hit)
     return result
@@ -291,7 +291,7 @@ func drawCursorInto(memDC: HDC, offsetX, offsetY: s32)
 {
     var ci: CURSORINFO
     ci.cbSize = #sizeof(CURSORINFO)
-    if not GetCursorInfo(&ci)
+    if not GetCursorInfo(ref ci)
     {
         return
     }
@@ -304,7 +304,7 @@ func drawCursorInto(memDC: HDC, offsetX, offsetY: s32)
     let hIcon = cast(HICON, ci.hCursor)
 
     var ii: ICONINFO
-    catch GetIconInfo(hIcon, &ii)
+    catch GetIconInfo(hIcon, ref ii)
     defer
     {
         if ii.hbmMask
@@ -338,7 +338,7 @@ func getDesktopImage(drawCursor: bool)->Image fail
 func getScreenRectImage(drawCursor: bool, x, y, w, h: s32)->Image fail
 {
     var result: Image
-    try getScreenRectImageInto(&result, drawCursor, x, y, w, h)
+    try getScreenRectImageInto(ref result, drawCursor, x, y, w, h)
     return result
 }
 
@@ -351,7 +351,7 @@ func getScreenRectImageInto(target: *Image, drawCursor: bool, x, y, w, h: s32) f
         {
             if target.width != w or target.height != h or target.pixelFormat != .BGRA8
             {
-                target[] = Image.create(Math.max(w, 1), Math.max(h, 1), .BGRA8)
+                deref target = Image.create(Math.max(w, 1), Math.max(h, 1), .BGRA8)
             }
 
             return
@@ -381,8 +381,8 @@ func getScreenRectImageInto(target: *Image, drawCursor: bool, x, y, w, h: s32) f
     bi.bmiHeader.biBitCount    = 32
     bi.bmiHeader.biCompression = BI_RGB
 
-    var bits: *u8?
-    let memBMP = try CreateDIBSection(hDesktopDC, &bi, cast(UINT, DIB_RGB_COLORS), &bits, null, 0)
+    var bits: maybe *u8
+    let memBMP = try CreateDIBSection(hDesktopDC, ref bi, cast(UINT, DIB_RGB_COLORS), ref bits, null, 0)
     if not memBMP or not bits
     {
         try failWinError(GetLastError())
@@ -409,7 +409,7 @@ func getScreenRectImageInto(target: *Image, drawCursor: bool, x, y, w, h: s32) f
 
     if target.width != w or target.height != h or target.pixelFormat != .BGRA8
     {
-        target[] = Image.create(w, h, .BGRA8)
+        deref target = Image.create(w, h, .BGRA8)
     }
 
     Memory.copy(target.pixels.storage(), unwrap bits, target.byteCount)

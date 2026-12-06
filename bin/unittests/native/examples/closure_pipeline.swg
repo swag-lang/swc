@@ -102,7 +102,7 @@ const N = 8
     var dstCount: u32     = 0
 
     var callCount: s32 = 0
-    let aboveFive: func||(s32)->bool = func|&callCount|(x: s32)->bool
+    let aboveFive: func||(s32)->bool = func|ref callCount|(x: s32)->bool
     {
         callCount += 1
         return x > 5
@@ -210,7 +210,7 @@ func makeCounter(start: s32)->func||()->s32
 // Array of lambdas.
 #test
 {
-    var ops: [3] ((func||(s32)->s32)?) = cast((func||(s32)->s32)?, null)
+    var ops: [3] maybe (func||(s32)->s32) = cast(maybe func||(s32)->s32, null)
     ops[0] = func(x: s32)->s32 { return x + 1 }
     ops[1] = func(x: s32)->s32 { return x * 2 }
     ops[2] = func(x: s32)->s32 { return x * x }

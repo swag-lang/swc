@@ -12,34 +12,34 @@ var DestructuringCopies:  s32
 // Points at its own storage: only the post-move and post-copy hooks keep the pointer right.
 struct DestructuringSelfRef
 {
-    ptr:     *s32?
+    ptr:     maybe *s32
     storage: s32
 }
 
 impl DestructuringSelfRef
 {
-    mtd opPostMove() { .ptr = &.storage }
-    mtd opPostCopy() { .ptr = &.storage }
-    mtd const isValid()->bool => .ptr == &.storage
+    mtd opPostMove() { .ptr = ref .storage }
+    mtd opPostCopy() { .ptr = ref .storage }
+    mtd const isValid()->bool => .ptr == ref .storage
 }
 
 // The same shape with a drop, so the temporary owning it carries a drop of its own.
 struct DestructuringOwner
 {
-    ptr:     *s32?
+    ptr:     maybe *s32
     storage: s32
 }
 
 impl DestructuringOwner
 {
-    mtd opPostMove() { .ptr = &.storage }
+    mtd opPostMove() { .ptr = ref .storage }
     mtd opPostCopy()
     {
         if .ptr
         {
-            .storage = .ptr[]
+            .storage = deref .ptr
         }
-        .ptr = &.storage
+        .ptr = ref .storage
         DestructuringCopies += 1
     }
     mtd opDrop()
@@ -52,18 +52,18 @@ impl DestructuringOwner
         }
     }
 
-    mtd const isValid()->bool => .ptr == &.storage
+    mtd const isValid()->bool => .ptr == ref .storage
 }
 
-func(T) makeDestructuringValue(value: s32)->T
+func makeDestructuringValue!{T}(value: s32)->T
 {
     var result: #returntype
     result.storage = value
-    result.ptr     = &result.storage
+    result.ptr     = ref result.storage
     return result
 }
 
-func(T) makeDestructuringPair()->{ first: T, count: u32 }
+func makeDestructuringPair!{T}()->{ first: T, count: u32 }
 {
     var result: #returntype
     result.first = makeDestructuringValue!{T}(5)
@@ -71,7 +71,7 @@ func(T) makeDestructuringPair()->{ first: T, count: u32 }
     return result
 }
 
-func(T) makeDestructuringPairFail()->{ first: T, count: u32 } fail
+func makeDestructuringPairFail!{T}()->{ first: T, count: u32 } fail
 {
     var result: #returntype
     result.first = makeDestructuringValue!{T}(6)

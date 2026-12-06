@@ -1,13 +1,13 @@
 #global private
 
-struct(T, U = string, V) MiddleDefaultBox
+struct MiddleDefaultBox!{T, U = string, V}
 {
     first:  T
     second: U
     third:  V
 }
 
-struct(N: s32 = 2, T) PrefixDefaultBuffer
+struct PrefixDefaultBuffer!{N: s32 = 2, T}
 {
     values: [N] T
 }
@@ -17,17 +17,17 @@ alias MiddleDefaultAlias2 = MiddleDefaultAlias
 alias PrefixDefaultAlias  = PrefixDefaultBuffer
 alias PrefixDefaultAlias2 = PrefixDefaultAlias
 
-struct(A, B) AliasPartialHolder
+struct AliasPartialHolder!{A, B}
 {
     item: MiddleDefaultAlias2!{A}
 }
 
-struct(A) AliasExplicitPrefixHolder
+struct AliasExplicitPrefixHolder!{A}
 {
     item: PrefixDefaultAlias2!{3}
 }
 
-func(T, V) localAliasPartialTail(value: T, tail: V)->V
+func localAliasPartialTail!{T, V}(value: T, tail: V)->V
 {
     struct Local
     {
@@ -38,7 +38,7 @@ func(T, V) localAliasPartialTail(value: T, tail: V)->V
     return data.item.third
 }
 
-func(U) localAliasPrefixBuffer(value: U)->U
+func localAliasPrefixBuffer!{U}(value: U)->U
 {
     struct Local
     {

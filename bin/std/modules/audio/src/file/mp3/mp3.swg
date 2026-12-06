@@ -60,7 +60,7 @@ private struct EncoderInfo
 }
 
 // Reads the Xing or Info tag a first frame may carry, clause-free and encoder-specific.
-private func readEncoderInfo(frame: const [..] u8, header: const *FrameHeader)->EncoderInfo
+private func readEncoderInfo(frame: [..] const u8, header: *const FrameHeader)->EncoderInfo
 {
     var result: #returntype
 
@@ -153,7 +153,7 @@ private func readFrameIndex(source: *ByteSource,
         // A run often repeats the header fields used by the index.
         // Packet padding changes the length by a byte and is applied separately.
         // Copyright, original, emphasis and private bits are outside the shape.
-        let word = Math.littleEndianToNative(cast(const [*] u32, bytes.buffer)[0])
+        let word = Math.littleEndianToNative(cast([*] const u32, bytes.buffer)[0])
         let key  = word & 0xF0FC_FFFF
         var header: FrameHeader
         if key and key == previousKey
@@ -196,7 +196,7 @@ private func readFrameIndex(source: *ByteSource,
         if not hasFirstFrame
         {
             hasFirstFrame = true
-            firstHeader[] = header
+            deref firstHeader = header
             if offset + header.frameBytes > window.count
             {
                 windowStart = byteOffset
@@ -205,7 +205,7 @@ private func readFrameIndex(source: *ByteSource,
             }
 
             let frameOffset = byteOffset - windowStart
-            encoderInfo[] = readEncoderInfo(window[frameOffset until frameOffset + header.frameBytes], &header)
+            deref encoderInfo = readEncoderInfo(window[frameOffset until frameOffset + header.frameBytes], ref header)
             if encoderInfo.isHeaderFrame
             {
                 // The tag frame decodes to silence and belongs to no sample.
@@ -251,12 +251,12 @@ private func readFrameIndex(source: *ByteSource,
 internal func openFile(path: string)->SoundFile fail
 {
     var source      = try ByteSource.openFile(path)
-    let audioOffset = try skipMetadata(&source)
+    let audioOffset = try skipMetadata(ref source)
 
     var packets:     Array!{SoundPacket}
     var encoderInfo: EncoderInfo
     var firstHeader: FrameHeader
-    let totalFrames = try readFrameIndex(&source, audioOffset, &packets, &encoderInfo, &firstHeader)
+    let totalFrames = try readFrameIndex(ref source, audioOffset, ref packets, ref encoderInfo, ref firstHeader)
     if not packets.count
     {
         fail InvalidFormatError{"MP3 file carries no audio frame"}

@@ -18,7 +18,7 @@ func dynCastSafetyEnabled()->bool
 
 #test
 {
-    const cfg      = #run Swag.compiler().getBuildCfg()![]
+    const cfg      = #run deref unwrap Swag.compiler().getBuildCfg()
     const expected = cfg.safetyGuards & Swag.SafetyWhat.Assume ? true : false
     #assert(#safety(Swag.SafetyWhat.Assume) == expected)
 }

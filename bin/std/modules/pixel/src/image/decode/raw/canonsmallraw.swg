@@ -8,7 +8,7 @@ private struct CanonSmallChroma
 }
 
 #[Swag.Inline]
-private func readCanonSmallChroma(pair: const [*] u16)->CanonSmallChroma
+private func readCanonSmallChroma(pair: [*] const u16)->CanonSmallChroma
 {
     return {cast(s32, pair[2]) - 16384, cast(s32, pair[3]) - 16384}
 }
@@ -45,7 +45,7 @@ private struct CanonSmallLayout
     orientation: u32
 }
 
-internal func hasCanonSmallPreviewProfile(reader: *Reader, root: const *Directory, rawDirectory: u32)->bool fail
+internal func hasCanonSmallPreviewProfile(reader: *Reader, root: *const Directory, rawDirectory: u32)->bool fail
 {
     if try readTiffRawText(reader, root.model) != "Canon EOS 40D"
     {
@@ -56,7 +56,7 @@ internal func hasCanonSmallPreviewProfile(reader: *Reader, root: const *Director
     return try fields.integer(0xC6C5) == 4
 }
 
-private func inspectCanonSmallPreview(reader: *Reader, root: const *Directory)->CanonSmallLayout fail
+private func inspectCanonSmallPreview(reader: *Reader, root: *const Directory)->CanonSmallLayout fail
 {
     if not try hasCanonSmallPreviewProfile(reader, root, reader.read32(12))
     {
@@ -80,7 +80,7 @@ private func inspectCanonSmallPreview(reader: *Reader, root: const *Directory)->
     slices.lastWidth /= 2
 
     let note   = try readCanonCr2Note(reader, root)
-    let fields = try DngSensorIfd.open(&note, note.headerBytes)
+    let fields = try DngSensorIfd.open(ref note, note.headerBytes)
     let color  = try fields.field(0x4001)
     if color.kind != 3 or color.count != 692 or try color.readInteger(0) != 3
     {
@@ -118,7 +118,7 @@ private func inspectCanonSmallPreview(reader: *Reader, root: const *Directory)->
     return {data: sensor.data, slices, gain, toSrgb: cameraXyzToSrgb(xyz, 1.0), orientation: sensor.orientation}
 }
 
-private func renderCanonSmallPreview(result: *Image, layout: const *CanonSmallLayout, source: const [*] u16, step: u32) fail
+private func renderCanonSmallPreview(result: *Image, layout: *const CanonSmallLayout, source: [*] const u16, step: u32) fail
 {
     using Math.Simd
 
@@ -155,11 +155,11 @@ private func renderCanonSmallPreview(result: *Image, layout: const *CanonSmallLa
     }
 }
 
-internal func developCanonSmallPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32)->Preview fail
+internal func developCanonSmallPreview(bytes: [..] const u8, options: DecodeOptions, rasterSide: u32)->Preview fail
 {
     var reader = Reader{bytes: bytes}
-    let root   = try readCanonSensorRoot(&reader)
-    let layout = try inspectCanonSmallPreview(&reader, &root)
+    let root   = try readCanonSensorRoot(ref reader)
+    let layout = try inspectCanonSmallPreview(ref reader, ref root)
     let data   = layout.data
     let jpeg   = bytes[data.offset until data.offset + data.length]
     let width  = layout.slices.width
@@ -172,7 +172,7 @@ internal func developCanonSmallPreview(bytes: const [..] u8, options: DecodeOpti
     result.image.init(cols, rows, .RGB8)
     if not options.decodePixels
     {
-        try inspectCanonSmallLossless(jpeg, &layout.slices)
+        try inspectCanonSmallLossless(jpeg, ref layout.slices)
         return #move result
     }
 
@@ -185,8 +185,8 @@ internal func developCanonSmallPreview(bytes: const [..] u8, options: DecodeOpti
 
     var samples: Array!{u16}
     samples.reserve(count * 2)
-    try decodeCanonSmallLossless(jpeg, &layout.slices, samples.storage())
+    try decodeCanonSmallLossless(jpeg, ref layout.slices, samples.storage())
     result.image.allocPixels()
-    try renderCanonSmallPreview(&result.image, &layout, samples.storage(), step)
+    try renderCanonSmallPreview(ref result.image, ref layout, samples.storage(), step)
     return #move result
 }

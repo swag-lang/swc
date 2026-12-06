@@ -30,6 +30,7 @@ private struct KeyTile
     firstColumn:      u32
     columns:          u32
     rows:             u32
+    filterLevels:     [8] u8
 }
 
 impl KeyTile
@@ -160,7 +161,7 @@ impl KeyTile
         }
     }
 
-    private mtd(Lossless: bool) readBlock(column, row, log2Width, log2Height: u32) fail
+    private mtd(Lossless: bool, SegmentFilter: bool) readBlock(column, row, log2Width, log2Height: u32) fail
     {
         let above     = .above[column]
         let left      = .left[row]
@@ -175,10 +176,11 @@ impl KeyTile
 
         let chromaMaxTransform = cast(u32, max(0, cast(s32, min(log2Width, log2Height)) - 3))
         let chromaTransform    = min(block.transformSize, chromaMaxTransform)
-        if not Lossless and .loopMasks.luma.columns
+        if not Lossless and .loopMasks.luma.columns and (not SegmentFilter or .filterLevels[block.segment])
         {
-            .loopMasks.luma.recordBlock(column * 2, row * 2, columns * 2, rows * 2, block.transformSize, false)
-            .loopMasks.chroma.recordBlock(column, row, columns, rows, chromaTransform, true)
+            let segment = SegmentFilter ? cast(u32, block.segment) << LoopSegmentShift : 0_u32
+            .loopMasks.luma.recordBlock!{SegmentFilter}(column * 2, row * 2, columns * 2, rows * 2, block.transformSize | segment, false)
+            .loopMasks.chroma.recordBlock!{SegmentFilter}(column, row, columns, rows, chromaTransform | segment, true)
         }
 
         try .readTransformPlane!{Lossless}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, block.transformSize, &block)
@@ -199,7 +201,7 @@ impl KeyTile
         }
     }
 
-    mtd(Lossless: bool) readTile(firstColumn, endColumn, firstRow, endRow: u32) fail
+    mtd(Lossless: bool, SegmentFilter: bool) readTile(firstColumn, endColumn, firstRow, endRow: u32) fail
     {
         .firstColumn = firstColumn * 8
 
@@ -216,12 +218,12 @@ impl KeyTile
         {
             for column in firstColumn until endColumn
             {
-                try .readPartition!{Lossless}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+                try .readPartition!{Lossless, SegmentFilter}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
             }
         }
     }
 
-    private mtd(Lossless: bool) readPartition(column, row, log2Size: u32) fail
+    private mtd(Lossless: bool, SegmentFilter: bool) readPartition(column, row, log2Size: u32) fail
     {
         if column >= .columns or row >= .rows
         {
@@ -239,23 +241,23 @@ impl KeyTile
                                              hasBottom: hasBottom)
         if partition == .Split and half
         {
-            try .readPartition!{Lossless}(column, row, log2Size - 1)
-            try .readPartition!{Lossless}(column + half, row, log2Size - 1)
-            try .readPartition!{Lossless}(column, row + half, log2Size - 1)
-            try .readPartition!{Lossless}(column + half, row + half, log2Size - 1)
+            try .readPartition!{Lossless, SegmentFilter}(column, row, log2Size - 1)
+            try .readPartition!{Lossless, SegmentFilter}(column + half, row, log2Size - 1)
+            try .readPartition!{Lossless, SegmentFilter}(column, row + half, log2Size - 1)
+            try .readPartition!{Lossless, SegmentFilter}(column + half, row + half, log2Size - 1)
             return
         }
 
         let width  = log2Size - cast(u32, partition == .Vertical or partition == .Split)
         let height = log2Size - cast(u32, partition == .Horizontal or partition == .Split)
-        try .readBlock!{Lossless}(column, row, width, height)
+        try .readBlock!{Lossless, SegmentFilter}(column, row, width, height)
         if half and partition == .Horizontal and hasBottom
         {
-            try .readBlock!{Lossless}(column, row + half, width, height)
+            try .readBlock!{Lossless, SegmentFilter}(column, row + half, width, height)
         }
         else if half and partition == .Vertical and hasRight
         {
-            try .readBlock!{Lossless}(column + half, row, width, height)
+            try .readBlock!{Lossless, SegmentFilter}(column + half, row, width, height)
         }
     }
 }
@@ -275,6 +277,7 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
     }
 
     let segmentation = &layout.segmentation
+    var segmentFilter = false
     if segmentation.enabled
     {
         if header.kind != .Key or layout.quantization.lossless or segmentation.temporalUpdate
@@ -284,10 +287,12 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
 
         for segment in 8_u32
         {
-            if segmentation.features[segment, 1].enabled or segmentation.features[segment, 2].enabled
+            if segmentation.features[segment, 2].enabled
             {
-                fail UnsupportedFormatError{"VP9 key segmentation supports quantizer and skip features"}
+                fail UnsupportedFormatError{"VP9 key segmentation supports quantizer, filter and skip features"}
             }
+
+            segmentFilter = segmentFilter or segmentation.features[segment, 1].enabled
         }
     }
 
@@ -326,7 +331,13 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
 
     tile.columns = (header.width + 7) / 8
     tile.rows    = (header.height + 7) / 8
-    if layout.loopFilter.level and updates.transformMode
+    segmentFilter = segmentFilter and layout.loopFilter.level != 0
+    if segmentFilter
+    {
+        tile.filterLevels = keySegmentFilterLevels(&layout.loopFilter, segmentation)
+    }
+
+    if layout.loopFilter.level and (updates.transformMode or segmentFilter)
     {
         tile.loopMasks.luma.resize(tile.columns * 2, tile.rows * 2)
         tile.loopMasks.chroma.resize(tile.columns, tile.rows)
@@ -365,16 +376,24 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
 
             if layout.quantization.lossless
             {
-                try tile.readTile!{true}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
+                try tile.readTile!{true, false}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
+            }
+            else if segmentFilter
+            {
+                try tile.readTile!{false, true}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
             }
             else
             {
-                try tile.readTile!{false}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
+                try tile.readTile!{false, false}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
             }
         }
     }
 
-    if layout.loopFilter.level
+    if segmentFilter
+    {
+        filterSegmentedKeyPicture(&tile.frame, tile.columns, tile.rows, layout.loopFilter.sharpness, &tile.filterLevels, &tile.loopMasks)
+    }
+    else if layout.loopFilter.level
     {
         filterKeyPicture(&tile.frame, tile.columns, tile.rows, &layout.loopFilter, updates.transformMode ? &tile.loopMasks : null)
     }

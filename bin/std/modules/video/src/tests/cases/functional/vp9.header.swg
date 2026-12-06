@@ -766,7 +766,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     var masks: Vp9.KeyLoopMasks
     masks.luma.resize(8, 2)
     masks.chroma.resize(4, 1)
-    masks.luma.recordBlock(0, 0, 8, 2, 2, false)
+    masks.luma.recordBlock!{false}(0, 0, 8, 2, 2, false)
     let filter = Vp9.LoopFilter{level: 24}
     Vp9.filterKeyPicture(&frame, 4, 1, &filter, &masks)
     const Expected = [100_u8, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 116]
@@ -810,8 +810,8 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     var masks: Vp9.KeyLoopMasks
     masks.luma.resize(2, 2)
     masks.chroma.resize(1, 1)
-    masks.luma.horizontal[2] = .Four
-    masks.luma.horizontal[3] = .Four
+    masks.luma.horizontal[2] = cast(u8, Vp9.LoopWidth.Four)
+    masks.luma.horizontal[3] = cast(u8, Vp9.LoopWidth.Four)
     let filter = Vp9.LoopFilter{level: 24}
     Vp9.filterKeyPicture(&frame, 1, 1, &filter, &masks)
     for row in 8_u64
@@ -1627,9 +1627,60 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "796165C405665D92D1D86222D7E61FCE")
 
     let filtered = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-absolute-filter.ivf"))
-    var outcome: Swag.Error
-    discard catch Vp9.decodeKeyPicture(expect ivfPacket(filtered.toSlice(), 0)) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    let altFrame = expect Vp9.decodeKeyPicture(expect ivfPacket(filtered.toSlice(), 0))
+    let altPacked = packedVp9Frame(&altFrame)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(altPacked.toSlice())) == "796165C405665D92D1D86222D7E61FCE")
+}
+
+// A chroma filter edge uses the positive-side segment, including at the odd crop.
+#test
+{
+    const Names = ["vp9-profile0-segmented-filter-absolute-odd.ivf", "vp9-profile0-segmented-filter-absolute-zero-edge.ivf",
+                   "vp9-profile0-segmented-filter-delta-odd.ivf"]
+    const Md5 = ["0760E82331589A7826EE8D82076E0BB8", "BC8A12C9E591FE7A43B58B2BE43FD161", "0760E82331589A7826EE8D82076E0BB8"]
+    const Expected: [3, 3] u8 = [[0, 24, 24], [24, 0, 24], [1, 44, 32]]
+    for index in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[index]))
+        let packet = expect ivfPacket(source.toSlice(), 0)
+        let layout = expect Vp9.parseKeyFrameLayout(packet)
+        let levels = Vp9.keySegmentFilterLevels(&layout.loopFilter, &layout.segmentation)
+        for segment in 3_u32
+        {
+            Swag.require(levels[segment] == Expected[index, segment])
+        }
+
+        let frame  = expect Vp9.decodeKeyPicture(packet)
+        let packed = packedVp9Frame(&frame)
+        Swag.require(frame.width == 65 and frame.height == 24 and packed.count == 2352)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[index])
+
+        if index == 2
+        {
+            var segmentation = layout.segmentation
+            segmentation.features[0, 1].value = -40
+            segmentation.features[2, 1] = Vp9.SegmentFeature{true, 50}
+            let raised = Vp9.keySegmentFilterLevels(&layout.loopFilter, &segmentation)
+            Swag.require(raised[0] == 1 and raised[2] == 63)
+            var filter = layout.loopFilter
+            filter.refDeltas[0] = -3
+            let lowered = Vp9.keySegmentFilterLevels(&filter, &segmentation)
+            Swag.require(lowered[0] == 0 and lowered[1] == 40 and lowered[2] == 60)
+        }
+    }
+}
+
+// A fixed segment level also applies across both seams of the odd four-tile picture.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-filter-multitile.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.tileColumns == 2 and layout.tileRows == 2 and layout.segmentation.enabled and not layout.segmentation.updateMap)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(frame.width == 513 and frame.height == 193 and packed.count == 148867)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "37DFA652B614D32CAEF538E674D839D5")
 }
 
 // Switchable filters affect the syntax and saved context of stationary pictures.

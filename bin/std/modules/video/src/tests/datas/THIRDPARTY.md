@@ -1268,8 +1268,38 @@ flag in the segment data. FFmpeg 9.1 and libvpx 1.15.0 agree on all 6,144 sample
 MD5 `796165c405665d92d1d86222d7e61fce`. Its SHA-256 is
 `c0314d5d6f33ec074791e86cabe437246603d84f01c9169818ff39ac2624197d`.
 `vp9-profile0-segmented-absolute-filter.ivf` adds a segment filter level of 17
-and exercises the typed unsupported case. SHA-256
+while the picture filter level stays zero. Both references produce the same
+unfiltered samples. SHA-256
 `ec23bb25a81757fc7622a414804dd3073cbb5e32eb085f2f0f2b71ffba9d50da`.
+
+Three synthetic 65×24 Profile 0 keys exercise segment loop filter levels on a
+clipped chroma edge. They use 4×4 transforms and DC prediction. A skipped
+64×32 left block uses segment zero. A 16×32 right block uses segment one and
+codes only the first Cb transform's DC coefficient. FFmpeg 9.1 and libvpx
+1.15.0 agree byte for byte on all 2,352 visible samples.
+
+- `vp9-profile0-segmented-filter-absolute-odd.ivf` sets absolute levels zero
+  and 24 at picture level 24. It changes 44 Cb samples from the unfiltered
+  picture. Its raw YUV MD5 is `0760e82331589a7826ee8d82076e0bb8` and its
+  85-byte IVF SHA-256 is `0cbf0307a6e86e1f4bed344461d7841219c7e68c000109045a5602d5e615fab4`.
+- `vp9-profile0-segmented-filter-absolute-zero-edge.ivf` swaps the absolute
+  levels so the positive-side segment suppresses the filter. Its raw MD5 is
+  `bc8a12c9e591fe7a43b58b2be43fd161`, the same as clearing the picture level
+  in the first fixture. Its 85-byte IVF SHA-256 is
+  `5755a6c91da54e646d28a71a13aea09ff6de0016fe11b88973433c4684257ccf`.
+- `vp9-profile0-segmented-filter-delta-odd.ivf` sets picture level 31, segment
+  deltas −31 and 12, and intra reference delta 1. The effective levels are 1
+  and 44. Its raw MD5 is `0760e82331589a7826ee8d82076e0bb8` and its 86-byte
+  IVF SHA-256 is `23af36d495ed2abcedb574dbd160c5914b7d0feaf51c6e89b27c8bde02243e0e`.
+
+`vp9-profile0-segmented-filter-multitile.ivf` reuses the 513×193, four-tile
+lossy picture with a picture level of 24. Seven aligned bytes add absolute
+segment filter levels 44, 9 and 17 without changing the tile payload. The
+unchanged segment map selects segment zero throughout. FFmpeg 9.1 and libvpx
+1.15.0 agree on all 148,867 samples. Its raw MD5 is
+`37dfa652b614d32caef538e674d839d5`, with 43,631 samples changed from
+using picture level 24 without segmentation. The 92,424-byte IVF SHA-256 is
+`1ce2df00ed58f854f69f8d0d9c546aed378f25ce7ace4e3d9ba2ce0c0f606e79`.
 
 `vp9-profile0-lossy-dc-grid16.ivf` is a procedural 448×320 Profile 0 key. Python
 `random.Random(74163)` chooses constant values from 48 through 207 for 16×16

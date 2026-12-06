@@ -948,7 +948,12 @@ ms with a maximum per-sample difference of one level.
   7,776 visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 62 focused
   native Release tests pass on the current compiler, including rollback, both
   sub-block syntax orders and compact lossless headers.
-- Next: extend segmentation to per-segment filtering, then
+- Landed: segmented Profile 0 keys choose the loop filter level from the
+  positive-side block. The masked path preserves picture-level zero, segment
+  clamp order and the subsampled chroma edge rules. Four fixtures match all
+  155,923 visible samples against FFmpeg 9.1 and libvpx 1.15.0, including an odd
+  four-tile picture. The current compiler passes all 64 focused native tests.
+- Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

@@ -1196,7 +1196,8 @@ namespace
 
         AstNodeRef       indexRef;
         uint64_t         arrayCount = 0;
-        const AstNodeRef elementRef = fixedArrayIndex(codeGen, ptrRef);
+        bool             isAlias   = false;
+        const AstNodeRef elementRef = fixedArrayIndexThroughImmutableAlias(codeGen, ptrRef, isAlias);
         if (elementRef.isValid())
         {
             const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();

@@ -26,6 +26,16 @@ func viewWithSourceCount(index: u64)->u8
     return view[index]
 }
 
+func viewWithSourceCountThroughPointerAlias(index: u64)->u8
+{
+    var source:      [16] u8
+    var destination: [4] u8
+    let firstPointer = &destination[0]
+    let pointer      = firstPointer
+    let view         = Swag.makeSlice(pointer, source.count)     // swc-expected-error {{safety_err_runtime}}
+    return view[index]
+}
+
 // Once the pair is honest, the same access IS judged: the fault is the count, not the index.
 #[Swag.Safety(.BoundCheck, true)]
 func viewWithOwnCount(index: u64)->u8
@@ -38,6 +48,11 @@ func viewWithOwnCount(index: u64)->u8
 #test
 {
     #run viewWithSourceCount(opaqueU64(8))
+}
+
+#test
+{
+    #run viewWithSourceCountThroughPointerAlias(opaqueU64(8))
 }
 
 #test
@@ -98,6 +113,15 @@ func stringWithSourceCount()->u64
     return Swag.makeString(&destination[0], source.count).count     // swc-expected-error {{safety_err_runtime}}
 }
 
+func stringWithSourceCountThroughPointerAlias()->u64
+{
+    var source:      [16] u8
+    var destination: [4] u8
+    let firstPointer = &destination[0]
+    let pointer      = firstPointer
+    return Swag.makeString(pointer, source.count).count     // swc-expected-error {{safety_err_runtime}}
+}
+
 func stringFromDynamicElement(index: u64)->u64
 {
     var destination: [4] u8
@@ -114,6 +138,11 @@ func stringFromInteriorElement(index: u64)->u64
 {
     Swag.require(viewFromSizedValue() == 4)
     Swag.require(viewFromInteriorElement(opaqueU64(2)) == 0)
+    var destination: [4] u8
+    let firstPointer = &destination[0]
+    let pointer      = firstPointer
+    Swag.require(Swag.makeSlice(pointer, destination.count).count == 4)
+    Swag.require(Swag.makeString(pointer, destination.count).count == 4)
 }
 
 #test
@@ -144,6 +173,11 @@ func stringFromInteriorElement(index: u64)->u64
 #test
 {
     #run stringWithSourceCount()
+}
+
+#test
+{
+    #run stringWithSourceCountThroughPointerAlias()
 }
 
 #test

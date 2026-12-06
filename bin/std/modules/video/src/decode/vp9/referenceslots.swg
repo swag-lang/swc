@@ -10,6 +10,7 @@ struct ReferencePicture
     height:       u32
     renderWidth:  u32
     renderHeight: u32
+    surface:      u8
 }
 
 struct ReferenceSlots
@@ -58,6 +59,16 @@ impl ReferenceSlots
         picture.renderWidth  = header.renderSizeExplicit ? header.renderWidth : picture.width
         picture.renderHeight = header.renderSizeExplicit ? header.renderHeight : picture.height
         return picture
+    }
+
+    mtd const retainsSurface(surface: u8)->bool
+    {
+        for ref picture in .pictures where picture.width and picture.surface == surface
+        {
+            return true
+        }
+
+        return false
     }
 
     // Applies the refresh mask only after the caller has decoded the coded picture successfully.

@@ -15,7 +15,6 @@ using Swag, Core, Core.Serialization
 // var image = Image.create(64, 64, .RGBA8)
 // image.fill(Color.fromRgb(18, 24, 32))
 // ```
-#[Core.Serialization.Schema("pixel.image")]
 struct Image
 {
     public

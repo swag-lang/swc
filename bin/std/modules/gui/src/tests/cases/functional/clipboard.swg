@@ -3,6 +3,11 @@
 
 using Swag, Core, Pixel
 
+struct ClipboardBytes
+{
+    data: Array!{u8}
+}
+
 // Copying premultiplied samples preserves their logical color and owns the copied storage.
 #test
 {
@@ -64,6 +69,29 @@ using Swag, Core, Pixel
     Swag.require(not Clipboard.hasString())
     Swag.require(not Clipboard.hasImage())
     Swag.require(not Clipboard.hasTypedValue(s32))
+}
+
+// Large byte arrays travel alongside the TagBin value, with their own integrity check.
+#test
+{
+    expect Clipboard.resetFake()
+    defer Clipboard.clear()
+
+    var source: ClipboardBytes
+    source.data.resize(Serialization.TagBin.MaxValueBytes + 1)
+    source.data[0] = 4
+    source.data[source.data.count - 1] = 192
+    Clipboard.addTypedValue(ref source, ClipboardBytes)
+    var raw = Clipboard.getTypedData(Clipboard.g_ValueFormat, ClipboardBytes)
+    Swag.require(Serialization.TagBin.hasSignature(raw.toSlice()))
+
+    var restored: ClipboardBytes
+    Swag.require(Clipboard.getTypedValue(ref restored, ClipboardBytes))
+    Swag.require(Slice.equals(source.data.toSlice(), restored.data.toSlice()))
+
+    raw[raw.count - #sizeof(u64) - 1] = 0
+    Clipboard.addTypedData(Clipboard.g_ValueFormat, ClipboardBytes, raw.toSlice())
+    Swag.require(not Clipboard.getTypedValue(ref restored, ClipboardBytes))
 }
 
 // A standalone text copy replaces rich payloads, while adding text preserves them.

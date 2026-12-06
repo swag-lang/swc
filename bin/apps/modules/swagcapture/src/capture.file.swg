@@ -90,13 +90,17 @@ impl Capture
         return result
     }
 
-    private func containerKind()->Guid128  => sccId("4a67acc2-5930-4e81-81dc-d12675bc6deb")
-    private func tagBinType()->Guid128     => sccId("4d9b85e3-f2ec-4b30-81a9-4d7f6ca7fefa")
-    private func pngType()->Guid128        => sccId("9722207f-3561-44a9-bf04-3c8c5238c919")
-    private func modelRole()->Guid128      => sccId("6e677ece-9001-44bf-94cd-6721bdd7c339")
-    private func previewRole()->Guid128    => sccId("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
-    private func backgroundRole()->Guid128 => sccId("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
-    private func originalRole()->Guid128   => sccId("7206ea20-cd74-4832-afa9-0ce33c7699cd")
+    private func containerKind()->Guid128       => sccId("4a67acc2-5930-4e81-81dc-d12675bc6deb")
+    private func tagBinModelType()->Guid128    => sccId("ab4a39ca-26b8-424b-ad99-5336a0255825")
+    private func splitModelType()->Guid128      => sccId("87a1eef5-500b-463f-86a6-28437869f810")
+    private func formImageRole()->Guid128       => sccId("cff0643e-83f8-4423-a1f0-04ac8d761652")
+    private func tagBinImageType()->Guid128    => sccId("f82a6014-8c76-404c-a361-9eb3b2b038d9")
+    private func tagBinMetadataType()->Guid128 => sccId("737a0b71-0334-49db-925c-886925c82436")
+    private func pngType()->Guid128             => sccId("9722207f-3561-44a9-bf04-3c8c5238c919")
+    private func modelRole()->Guid128           => sccId("6e677ece-9001-44bf-94cd-6721bdd7c339")
+    private func previewRole()->Guid128         => sccId("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
+    private func backgroundRole()->Guid128      => sccId("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
+    private func originalRole()->Guid128        => sccId("7206ea20-cd74-4832-afa9-0ce33c7699cd")
 
     // Returns whether `file` is named like a capture.
     //
@@ -121,16 +125,114 @@ impl Capture
         return reader.kind() == containerKind()
     }
 
-    private func encodeValue!{T}(value: *const T)->Array!{u8} fail
+    private func decodeValue!{T}(bytes: [..] const u8, schema: Guid128)->*T fail
     {
-        var output:  ConcatBuffer
-        var encoder: Encoder!{Write.TagBin}
-        try encoder.writeAll(ref output, deref value)
-        output.makeLinear()
+        let value = Memory.new!{T}()
+        defer #fail Memory.delete(value)
+        try TagBin.decodeNamed(bytes, value, T, schema)
+        return value
+    }
 
-        var result: #returntype
-        result.add(unwrap output.toSlice())
-        return result
+    private func encodeSplitModel(model: *const CaptureFileModel,
+                                  images: *Array!{CaptureFormImageChunk},
+                                  references: maybe *const HashTable!{u64, Guid128} = null)->Array!{u8} fail
+    {
+        let replace = func|images, references|(data: *const void, type: typeinfo, value: *Value)->bool fail
+        {
+            if type != Image
+            {
+                return false
+            }
+
+            let image = cast(*const Image, data)
+            if references
+            {
+                if let id = references.tryFind(cast(u64, image))
+                {
+                    deref value = Value.fromBytes(id.value.bytes)
+                    return true
+                }
+            }
+
+            if not image.pixels.count
+            {
+                return false
+            }
+
+            let id = Guid128.random()
+            images.add({id, deref image})
+            deref value = Value.fromBytes(id.bytes)
+            return true
+        }
+
+        return try TagBin.encodeNamed(model, CaptureFileModel, splitModelType(), replace)
+    }
+
+    private func addFormImages(writer: *Scc.Writer, images: [..] const CaptureFormImageChunk) fail
+    {
+        let role  = formImageRole()
+        let codec = Scc.deflateCodecId()
+        for ref image in images
+        {
+            let options = Scc.ChunkOptions{id: image.id, roleId: role, codecId: codec, flags: .Required}
+            discard try SccImage.add(writer, ref image.image, options)
+        }
+    }
+
+    private func decodeModel(reader: *Scc.Reader,
+                             info: *const Scc.ChunkInfo,
+                             references: maybe *HashTable!{u64, Guid128} = null)->*CaptureFileModel fail
+    {
+        let bytes = try reader.readChunk(info.id)
+        if info.typeId != splitModelType()
+        {
+            if info.typeId != tagBinModelType()
+            {
+                fail Core.Errors.InvalidFormatError{"Capture model uses an unsupported format"}
+            }
+
+            return try decodeValue!{CaptureFileModel}(bytes.toSlice(), info.typeId)
+        }
+
+        let role    = formImageRole()
+        let restore = func|reader, references, role|(data: *void, type: typeinfo, value: *const Value)->bool fail
+        {
+            if type != Image or value.valueKind() != .Bytes
+            {
+                return false
+            }
+
+            let bytes = try value.asBytes()
+            if bytes.count != #sizeof(Guid128)
+            {
+                fail Core.Errors.InvalidFormatError{"Capture model has an invalid image reference"}
+            }
+
+            var id: Guid128
+            Memory.copy(ref id, bytes.storage(), bytes.count)
+            let info = reader.findChunk(id)
+            if not info or info.typeId != SccImage.descriptorType() or info.roleId != role
+            {
+                fail Core.Errors.InvalidFormatError{"Capture model references a missing image"}
+            }
+
+            let image = cast(*Image, data)
+            if references
+            {
+                references.add(cast(u64, image), id)
+            }
+            else
+            {
+                deref image = try SccImage.read(reader, id)
+            }
+
+            return true
+        }
+
+        let model = Memory.new!{CaptureFileModel}()
+        defer #fail Memory.delete(model)
+        try TagBin.decodeNamed(bytes.toSlice(), model, CaptureFileModel, splitModelType(), restore)
+        return model
     }
 
     // The part of the capture the library reads without decoding the image.
@@ -314,8 +416,9 @@ impl Capture
             model.linkedUpToDate = true
         }
 
-        var profileBytes = try encodeValue(ref metadata)
-        var modelBytes   = try encodeValue(ref model)
+        var profileBytes = try TagBin.encodeNamed(ref metadata, CaptureLibraryMetadata, tagBinMetadataType())
+        var images: Array!{CaptureFormImageChunk}
+        var modelBytes = try encodeSplitModel(ref model, ref images)
 
         let job = Memory.new!{CaptureSaveJob}()
         job.file                    = target.count == 0 ? .file : String.from(target)
@@ -326,6 +429,7 @@ impl Capture
         job.manifest.tags           = .tags
         job.manifest.profileData    = #move profileBytes
         job.modelBytes              = #move modelBytes
+        job.formImages              = #move images
         job.preview                 = .preview
 
         // The frames of a timed capture stay in their own file, which a save never rewrites.
@@ -394,12 +498,13 @@ impl Capture
             return false
         }
 
-        return storedChunkIs(ref reader, .savedBackChunk, backgroundRole()) and
-               storedChunkIs(ref reader, .savedOrigChunk, originalRole())
+        let type = SccImage.descriptorType()
+        return storedChunkIs(ref reader, .savedBackChunk, backgroundRole(), type) and
+               storedChunkIs(ref reader, .savedOrigChunk, originalRole(), type)
     }
 
     // Whether a null `id` is absent, or the chunk `id` exists with `role`.
-    private func storedChunkIs(reader: *Scc.Reader, id: Guid128, role: Guid128)->bool
+    private func storedChunkIs(reader: *Scc.Reader, id: Guid128, role, type: Guid128)->bool
     {
         if id.isNull()
         {
@@ -407,7 +512,7 @@ impl Capture
         }
 
         let info = reader.findChunk(id)
-        return info != null and info.roleId == role
+        return info != null and info.roleId == role and info.typeId == type
     }
 
     // Freezes the active editor state for a duplicate without saving or changing the original.
@@ -423,14 +528,15 @@ impl Capture
         writer.initialize(containerKind())
         deref writer.manifest() = #move job.manifest
 
-        let typeTagBin     = tagBinType()
+        let typeModel      = splitModelType()
         let typePng        = pngType()
         let roleModel      = modelRole()
         let roleBackground = backgroundRole()
         let roleOriginal   = originalRole()
         let rolePreview    = previewRole()
         let codecDeflate   = Scc.deflateCodecId()
-        let modelId        = try writer.addChunk(job.modelBytes.toSlice(), {typeId: typeTagBin, roleId: roleModel, codecId: codecDeflate, flags: .Required | .Metadata})
+        let modelId        = try writer.addChunk(job.modelBytes.toSlice(), {typeId: typeModel, roleId: roleModel, codecId: codecDeflate, flags: .Required | .Metadata})
+        try addFormImages(ref writer, job.formImages.toSlice())
 
         var variants: Array!{Guid128}
         if job.reuseBack
@@ -448,8 +554,16 @@ impl Capture
                     fail Core.Errors.InvalidFormatError{"Capture background chunk is missing"}
                 }
 
-                let stored = try reader.readStoredChunk(id)
-                try writer.addStoredChunk(stored.toSlice(), info)
+                if info.typeId == SccImage.descriptorType()
+                {
+                    try SccImage.copyStored(ref writer, ref reader, id)
+                }
+                else
+                {
+                    let stored = try reader.readStoredChunk(id)
+                    try writer.addStoredChunk(stored.toSlice(), info)
+                }
+
                 variants.add(id)
             }
         }
@@ -457,14 +571,16 @@ impl Capture
         {
             if job.backImg.isValid()
             {
-                var bytes = try encodeValue(ref job.backImg)
-                variants.add(try writer.addChunk(bytes.toSlice(), {id: job.backChunk, typeId: typeTagBin, roleId: roleBackground, codecId: codecDeflate, flags: .Required}))
+                let options = Scc.ChunkOptions{id: job.backChunk, roleId: roleBackground,
+                                               codecId: codecDeflate, flags: .Required}
+                variants.add(try SccImage.add(ref writer, ref job.backImg, options))
             }
 
             if job.backOrig.isValid()
             {
-                var bytes = try encodeValue(ref job.backOrig)
-                variants.add(try writer.addChunk(bytes.toSlice(), {id: job.origChunk, typeId: typeTagBin, roleId: roleOriginal, codecId: codecDeflate}))
+                let options = Scc.ChunkOptions{id: job.origChunk, roleId: roleOriginal,
+                                               codecId: codecDeflate}
+                variants.add(try SccImage.add(ref writer, ref job.backOrig, options))
             }
         }
 
@@ -561,15 +677,10 @@ impl Capture
             fail Core.Errors.InvalidFormatError{}
         }
 
-        let modelBytes = try reader.readChunk(modelInfo.id)
-        var decoder: Decoder!{Read.TagBin}
-        decoder.flags |= .IgnoreStructFieldError
-        let model = try decoder.readAll!{CaptureFileModel}(modelBytes.toSlice())
+        var references: HashTable!{u64, Guid128}
+        let model = try decodeModel(ref reader, modelInfo, ref references)
         defer Memory.delete(model)
-        if decoder.serializer.diag.lostCount() != 0
-        {
-            fail Core.Errors.InvalidFormatError{"Capture metadata update would discard document fields"}
-        }
+        defer freeForms(model.forms)
 
         if title != null
         {
@@ -598,8 +709,12 @@ impl Capture
         }
 
         var writer: Scc.Writer
-        writer.initialize(containerKind())
-        if not duplicate
+        writer.copyHeaderFrom(ref reader)
+        if duplicate
+        {
+            writer.setIdentity(Guid128.random(), 0)
+        }
+        else
         {
             if reader.generation() == Swag.U64.Max
             {
@@ -609,8 +724,8 @@ impl Capture
             writer.setIdentity(reader.id(), reader.generation() + 1)
         }
 
-        deref writer.manifest() = deref reader.manifest()
         writer.manifest().modifiedAt = Time.DateTime.now()
+
         if duplicate
         {
             for ref entry in writer.manifest().entries
@@ -633,15 +748,16 @@ impl Capture
             }
         }
 
+        let metadataBytes = reader.manifest().profileData.toSlice()
+        if not TagBin.hasSignature(metadataBytes)
+        {
+            fail Core.Errors.InvalidFormatError{"Capture library metadata uses an unsupported format"}
+        }
+
         if favorite or rating or unlink
         {
-            var metadataDecoder: Decoder!{Read.TagBin}
-            let metadata = try metadataDecoder.readAll!{CaptureLibraryMetadata}(reader.manifest().profileData.toSlice())
+            let metadata = try decodeValue!{CaptureLibraryMetadata}(metadataBytes, tagBinMetadataType())
             defer Memory.delete(metadata)
-            if metadataDecoder.serializer.diag.lostCount() != 0
-            {
-                fail Core.Errors.InvalidFormatError{"Capture metadata update would discard library fields"}
-            }
 
             if favorite
             {
@@ -659,74 +775,94 @@ impl Capture
                 metadata.linkedUpToDate = true
             }
 
-            writer.manifest().profileData = try encodeValue(metadata)
+            writer.manifest().profileData = try TagBin.encodeNamed(metadata, CaptureLibraryMetadata, tagBinMetadataType())
         }
 
-        let encodedModel = try encodeValue(model)
-        for chunk in reader.chunks()
+        var images: Array!{CaptureFormImageChunk}
+        let encodedModel = try encodeSplitModel(model, ref images, ref references)
+        for ref chunk in reader.chunks()
         {
             if chunk.id == modelInfo.id
             {
                 var options: Scc.ChunkOptions
-                options.id            = chunk.id
-                options.typeId        = chunk.typeId
-                options.roleId        = chunk.roleId
-                options.codecId       = chunk.codecId
-                options.schemaVersion = chunk.schemaVersion
-                options.flags         = chunk.flags
+                options.id      = chunk.id
+                options.typeId  = splitModelType()
+                options.roleId  = chunk.roleId
+                options.codecId = chunk.codecId
+                options.flags   = chunk.flags
                 discard try writer.addChunk(encodedModel.toSlice(), options)
             }
             else
             {
-                let stored = try reader.readStoredChunk(chunk.id)
-                try writer.addStoredChunk(stored.toSlice(), chunk)
+                try copyCaptureChunk(ref writer, ref reader, chunk)
             }
         }
+
+        try addFormImages(ref writer, images.toSlice())
 
         reader.close()
         try writer.saveAtomic(target)
     }
 
-    // Decodes the background and the original pictures of a full load, adding what their
-    // decoders could not read to the load issues.
-    private mtd readBackgrounds(reader: *Scc.Reader) fail
+    private func copyCaptureChunk(writer: *Scc.Writer, reader: *Scc.Reader, chunk: *const Scc.ChunkInfo) fail
     {
-        func readImage(reader: *Scc.Reader, chunk: Guid128, issues: *u32)->Image fail
+        if (chunk.roleId == backgroundRole() or chunk.roleId == originalRole()) and
+           chunk.typeId == tagBinImageType()
         {
-            let bytes = try reader.readChunk(chunk)
-            var decoder: Decoder!{Read.TagBin}
-            let image = try decoder.readAll!{Image}(bytes.toSlice())
-            defer Memory.delete(image)
-            deref issues += decoder.serializer.diag.lostCount()
-            return #move deref image
+            let image = try readImage(reader, chunk)
+            let options = Scc.ChunkOptions{id: chunk.id, roleId: chunk.roleId, codecId: chunk.codecId, flags: chunk.flags}
+            discard try SccImage.add(writer, ref image, options)
+            return
         }
 
+        let stored = try reader.readStoredChunk(chunk.id)
+        try writer.addStoredChunk(stored.toSlice(), chunk)
+    }
+
+    // Reads a stored background or original image.
+    private func readImage(reader: *Scc.Reader, chunk: *const Scc.ChunkInfo)->Image fail
+    {
+        if chunk.typeId == SccImage.descriptorType()
+        {
+            return try SccImage.read(reader, chunk.id)
+        }
+
+        if chunk.typeId != tagBinImageType()
+        {
+            fail Core.Errors.InvalidFormatError{"Capture image uses an unsupported format"}
+        }
+
+        let bytes = try reader.readChunk(chunk.id)
+        let image = try decodeValue!{Image}(bytes.toSlice(), chunk.typeId)
+        defer Memory.delete(image)
+        return #move deref image
+    }
+
+    private mtd readBackgrounds(reader: *Scc.Reader) fail
+    {
         let background = reader.findRole(backgroundRole())
         if background
         {
-            .backImg = try readImage(reader, background.id, ref .loadIssues)
+            .backImg = try readImage(reader, background)
         }
 
         let original = reader.findRole(originalRole())
         if original
         {
-            .backImgOriginal = try readImage(reader, original.id, ref .loadIssues)
+            .backImgOriginal = try readImage(reader, original)
         }
 
         // Pixels read without loss are those of the file, so a save that comes before any
         // background change copies the stored chunks instead of encoding them again.
-        if .loadIssues == 0
+        .savedBackKnown = true
+        if background
         {
-            .savedBackKnown = true
-            if background
-            {
-                .savedBackChunk = background.id
-            }
+            .savedBackChunk = background.id
+        }
 
-            if original
-            {
-                .savedOrigChunk = original.id
-            }
+        if original
+        {
+            .savedOrigChunk = original.id
         }
     }
 
@@ -751,8 +887,8 @@ impl Capture
         var capture: *Capture
         if preview
         {
-            var decoder: Decoder!{Read.TagBin}
-            let metadata = try decoder.readAll!{CaptureLibraryMetadata}(reader.manifest().profileData.toSlice())
+            let bytes    = reader.manifest().profileData.toSlice()
+            let metadata = try decodeValue!{CaptureLibraryMetadata}(bytes, tagBinMetadataType())
             defer Memory.delete(metadata)
             metadata.sanitize()
             capture = fromLibraryMetadata(deref metadata, reader.manifest())
@@ -765,14 +901,9 @@ impl Capture
                 fail Core.Errors.InvalidFormatError{}
             }
 
-            var bytes = try reader.readChunk(info.id)
-            var decoder: Decoder!{Read.TagBin}
-            decoder.flags |= .IgnoreStructFieldError
-            let model = try decoder.readAll!{CaptureFileModel}(bytes.toSlice())
+            let model = try decodeModel(ref reader, info)
             defer Memory.delete(model)
             capture = fromFileModel(model)
-
-            capture.loadIssues = decoder.serializer.diag.lostCount()
         }
 
         // A chunk that cannot be read past this point leaves no capture to the caller.

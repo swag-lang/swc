@@ -9,12 +9,19 @@ struct LegacyViewerPreference
     viewer: String
 }
 
+private func encodeTestState(fields: Serialization.Value)->Array!{u8}
+{
+    let schema = expect Guid128.parse("d388dd30-7075-44bc-8380-ae84e55b5fdb")
+    var document = expect Serialization.Value.record(schema, 1)
+    expect document.addField(1, fields)
+    return expect Serialization.TagBin.encode(ref document)
+}
+
 internal func saveViewerState(window: *ViewerWindow, legacyViewer = false)->String
 {
-    var result:     ConcatBuffer
-    var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
+    var fields:     Serialization.Value
     var serializer: Serialization.Serializer
-    expect serializer.startWrite(ref encoder, ref result)
+    expect serializer.startNamed(ref fields, true)
     expect serializer.beginSection(.Unordered)
     if legacyViewer
     {
@@ -26,21 +33,22 @@ internal func saveViewerState(window: *ViewerWindow, legacyViewer = false)->Stri
     expect window.serializeState(ref serializer)
     expect serializer.endSection()
     expect serializer.end()
-    return result.toString()
+    let wire = encodeTestState(fields)
+    return String.from(cast(string, wire.toSlice()))
 }
 
 internal func saveViewerTabWidthState(textWidth, codeWidth: s32)->String
 {
-    var result:     ConcatBuffer
-    var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
+    var fields:     Serialization.Value
     var serializer: Serialization.Serializer
-    expect serializer.startWrite(ref encoder, ref result)
+    expect serializer.startNamed(ref fields, true)
     expect serializer.beginSection(.Unordered)
     expect serializer.serialize("ViewerWindow.textTabWidth", ref textWidth)
     expect serializer.serialize("ViewerWindow.codeTabWidth", ref codeWidth)
     expect serializer.endSection()
     expect serializer.end()
-    return result.toString()
+    let wire = encodeTestState(fields)
+    return String.from(cast(string, wire.toSlice()))
 }
 
 // Reports whether the lens of `window` shows an entry titled `title`.
@@ -59,9 +67,10 @@ internal func lensHasEntry(window: *ViewerWindow, title: string)->bool
 
 internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
 {
-    var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
+    let document = expect Serialization.TagBin.decode(bytes)
+    var fields = expect document.field(0)
     var serializer: Serialization.Serializer
-    expect serializer.startRead(ref decoder, bytes)
+    expect serializer.startNamed(ref fields.value, false)
     expect serializer.beginSection(.Unordered)
     expect window.serializeState(ref serializer)
     expect serializer.endSection()

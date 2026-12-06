@@ -10,17 +10,21 @@ using Core
 //
 // Structured TagBin payloads are decoded through the statically requested type, so the
 // source type name is not part of this record's persisted identity.
+#[Core.Serialization.TagBinTypeId("04e85c7d-7a41-405f-8bf5-983105cff280")]
 struct ImageMetadata
 {
     public
     {
         #[Core.Serialization.Key("signature")]
+        #[Core.Serialization.TagBinFieldId(1)]
         signature: u32     // Codec-defined signature or namespace identifier.
 
         #[Core.Serialization.Key("tag")]
+        #[Core.Serialization.TagBinFieldId(2)]
         tag: Array!{u8}     // Owned byte tag that identifies the record within `signature`.
 
         #[Core.Serialization.Key("value")]
+        #[Core.Serialization.TagBinFieldId(3)]
         value: Array!{u8}     // Owned, codec-defined payload bytes.
     }
 }

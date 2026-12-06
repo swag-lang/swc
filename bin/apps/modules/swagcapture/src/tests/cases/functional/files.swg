@@ -1150,7 +1150,7 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
 }
 
 // An automatic save after an edit that leaves the background alone copies the stored
-// background and original instead of encoding the pixels again.
+// background and original descriptors and their pixel blocks instead of encoding them again.
 #test
 {
     let capture = Memory.new!{Capture}()
@@ -1168,7 +1168,7 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     expect capture.scheduleSave()
     Swag.require(g_CaptureSaves.flush().isEmpty())
 
-    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 2)
+    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 4)
     let loaded = expect Capture.load(path)
     defer Memory.delete(loaded)
     Swag.require(loaded.title == "Renamed")
@@ -1238,7 +1238,7 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     Swag.require(testSamePixels(ref loaded.backImg, ref capture.backImg))
 }
 
-// A capture opened from its file copies the stored background on its first save.
+// A reopened capture copies the stored background descriptor and pixels on its first save.
 #test
 {
     let capture = Memory.new!{Capture}()
@@ -1255,7 +1255,7 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     opened.title   = "Opened"
     opened.changed = true
     expect opened.save()
-    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 1)
+    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 2)
     let loaded = expect Capture.load(path)
     defer Memory.delete(loaded)
     Swag.require(testSamePixels(ref loaded.backImg, ref capture.backImg))

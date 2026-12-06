@@ -153,37 +153,17 @@ try encoder.writeAll(ref output, Status{true, 3})
 let xml = output.toString()
 ```
 
-TagBin stores one readable document schema in the root header and one readable key
-for every reflected field. Declare [[Core.Serialization.Schema]] on persisted root
-types and keep that value stable across type or module renames. Declare
-[[Core.Serialization.Key]] before renaming a persisted field; the source identifier
-can then change while its single wire identity remains unchanged. Concrete structs
-stored through an interface always need a [[Core.Serialization.TypeKey]], because
-their source type name is never used as a fallback identity.
+## TagBin documents
 
-```swag
-#[Serialization.Schema("example.settings")]
-struct Settings
-{
-    #[Serialization.Key("theme")]
-    selectedTheme: String
-}
-```
-
-Keys are canonical rather than aliases: a field or struct type accepts one identity,
-and stored documents should be rewritten deliberately when that identity changes.
-
-## TagBin v2 documents
-
-[[Core.Serialization.TagBin2]] encodes a versioned binary document with a stable UUID for each
+[[Core.Serialization.TagBin]] encodes a versioned binary document with a stable UUID for each
 record type and a stable nonzero integer ID for each serialized field. Its fixed header includes
-the format version, schema version, payload size, and CRC-32C checksum. Values are length-delimited,
-so readers can skip and retain fields whose kinds they do not understand. The v1 TagBin reader and
-writer remain available for existing files.
+the wire version, schema version, payload size, and CRC-32C checksum. Values are length-delimited,
+so readers can skip and retain fields whose kinds they do not understand. The current wire major
+is 2.
 
 Major-version 2 minor versions are additive: readers accept newer minor versions with the same
 framing rules, while nonzero header flags remain invalid. CRC-32C detects accidental corruption,
-not tampering; both TagBin2 decoders validate it before exposing values. Generic and direct
+not tampering; both TagBin decoders validate it before exposing values. Generic and direct
 decoders enforce document, value, string, depth, node, and decoded-allocation limits; the current
 decoded-allocation budget is 512 MiB per document.
 
@@ -206,18 +186,23 @@ struct Preferences
 }
 
 let original = Preferences{theme: String.from("paper")}
-let bytes = try Serialization.TagBin2.encodeTyped(ref original, #typeof(Preferences))
+let bytes = try Serialization.TagBin.encodeTyped(ref original, #typeof(Preferences))
 
 var restored: Preferences
-try Serialization.TagBin2.decodeTyped(bytes.toSlice(), ref restored, #typeof(Preferences))
+try Serialization.TagBin.decodeTyped(bytes.toSlice(), ref restored, #typeof(Preferences))
 ```
 
-[[Core.Serialization.TagBin2.encode]] and [[Core.Serialization.TagBin2.decode]] work with generic
+[[Core.Serialization.TagBin.encode]] and [[Core.Serialization.TagBin.decode]] work with generic
 [[Core.Serialization.Value]] record graphs. Both APIs reject invalid checksums, malformed or
 noncanonical lengths, invalid UTF-8, unsorted or duplicate field IDs, and documents beyond their
 resource limits. Unknown values keep their original wire bytes while they remain unchanged.
 Borrowed `string` fields need the unknown-field sidecar to own the backing text; [[Core.String]]
 fields own their text directly.
+
+For state with a named schema, [[Core.Serialization.TagBin.encodeNamed]] and
+[[Core.Serialization.TagBin.decodeNamed]] use a caller-supplied UUID. Keep
+[[Core.Serialization.Key]] unchanged when renaming a persisted field. Concrete structs stored
+through an interface use [[Core.Serialization.TypeKey]] as their registered wire identity.
 
 Treat external input as untrusted. Keep parsing errors at the boundary, add the
 filename or protocol context there, and only pass validated values into the rest

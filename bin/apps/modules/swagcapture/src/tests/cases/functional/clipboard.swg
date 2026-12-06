@@ -92,6 +92,29 @@ func testResetClipboardToImage()
     Swag.require(f.capture.forms.count == 2)
 }
 
+// Copying an image with another annotation keeps the typed forms and the ordinary bitmap.
+#test
+{
+    var f: HeadlessFixture
+    f.setup(registerHeadlessCommands: true)
+    defer f.shutdown()
+    testRegisterIoActions(f.main)
+
+    let image = testAddImage(f.capture, 3, 4, 12, 10)
+    image.image = Gui.Testing.indexedImage(12, 10)
+    discard testAddShape(f.capture, 6, 8, 24, 20)
+    f.capture.selection.add(0)
+    f.capture.selection.add(1)
+    f.main.sendCommandEvent(ActionCopyPaste.Copy)
+
+    var payload: CaptureClipboardForms
+    Swag.require(Clipboard.hasImage())
+    Swag.require(Clipboard.getTypedValue(ref payload, CaptureClipboardForms))
+    Swag.require(payload.forms.count == 2)
+    Swag.require(payload.forms[0].kind == .Image and payload.forms[1].kind == .Shape)
+    Swag.require(Slice.equals(payload.forms[0].image.image.pixels.toSlice(), image.image.pixels.toSlice()))
+}
+
 // Image clipboard paths are covered both as a whole-capture copy and as paste
 // targets: a new image form, then replacing the inside image of an existing one.
 #test

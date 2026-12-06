@@ -41,3 +41,5 @@ reports. External libraries appear only as comparison references in the [LZ4 dec
 [Zstandard levels](reports/2026-12-05-zstd-levels.md),
 [Zstandard compression reference](reports/2026-12-05-zstd-native-compression.md), [Zlib decode](reports/2026-12-05-zlib-decode-comparison.md), and
 [Zstandard owned-output reserve](reports/2026-12-05-zstd-owned-decode-reserve.md) reports; they are not Swag dependencies.
+Recent Swag-only algorithm optimizations are measured in the [Zstandard sequence fast paths](reports/2026-12-06-zstd-sequence-fast-paths.md) report.
+The shared [hybrid SIMD match-length scan](reports/2026-12-06-lzmatch-hybrid.md) is measured across LZ4, Snappy, and Zstandard.

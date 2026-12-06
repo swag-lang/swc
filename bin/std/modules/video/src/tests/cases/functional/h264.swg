@@ -3,6 +3,68 @@
 
 using Core, Core.Errors, Pixel
 
+struct ProgressWaitProbe
+{
+    frame:  *H264.Frame
+    rows:   s32
+    ready:  s32
+    pixels: bool
+}
+
+func waitForFrameProgress(thread: *const Threading.Thread)
+{
+    let probe = cast(*ProgressWaitProbe, unwrap thread.userParam)
+    probe.ready = probe.pixels ? probe.frame.awaitProgress(probe.rows) : probe.frame.awaitParsedRows(probe.rows)
+}
+
+// A completed row releases its borrower before the picture's final validation. Discarding
+// the picture must also release waiters that still need its whole metadata or its pixels.
+#test
+{
+    var frame: H264.Frame
+    frame.prepare(2, 2, 1)
+    var row    = ProgressWaitProbe{ref frame, 1, 0, false}
+    var full   = ProgressWaitProbe{ref frame, frame.progressComplete(), 0, false}
+    var pixels = ProgressWaitProbe{ref frame, 1, 0, true}
+    var rowReader, fullReader, pixelReader: Threading.Thread
+    expect rowReader.init(ref waitForFrameProgress, ref row)
+    expect fullReader.init(ref waitForFrameProgress, ref full)
+    expect pixelReader.init(ref waitForFrameProgress, ref pixels)
+    expect rowReader.start()
+    expect fullReader.start()
+    expect pixelReader.start()
+
+    var wait: Time.Stopwatch
+    wait.start()
+    while true
+    {
+        frame.progressLock.lock()
+        let allWaiting = frame.progressWaiters == 3
+        frame.progressLock.unlock()
+        if allWaiting
+        {
+            break
+        }
+
+        Swag.require(wait.elapsedMilliseconds() < 5_000)
+        Threading.Thread.yield()
+    }
+
+    frame.publishParsedRows(1)
+    Swag.require(expect rowReader.waitFor(Time.Duration.fromSeconds(5)))
+    Swag.require(row.ready == 1)
+    frame.publishParsedRows(2)
+    Swag.require(not (expect fullReader.waitFor(Time.Duration.fromMilliseconds(0))))
+
+    var decoder: H264.Decoder
+    decoder.current = ref frame
+    decoder.discardAccessUnit()
+    Swag.require(expect fullReader.waitFor(Time.Duration.fromSeconds(5)))
+    Swag.require(expect pixelReader.waitFor(Time.Duration.fromSeconds(5)))
+    Swag.require(full.ready == H264.FrameProgressFailed)
+    Swag.require(pixels.ready == H264.FrameProgressFailed)
+}
+
 // The first slice has covered macroblock zero in a two-macroblock picture. A second slice that
 // restarts at first_mb_in_slice zero must be rejected before it can overwrite that coverage.
 #test

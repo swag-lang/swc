@@ -115,7 +115,6 @@ struct CaptureTimeline
 
 // Small profile header read by the library without touching the editable document or pixels.
 #[Serialization.Version(1)]
-#[Serialization.Schema("swag.capture.library-metadata")]
 struct CaptureLibraryMetadata
 {
     width, height:     s32
@@ -185,7 +184,6 @@ impl CaptureLibraryMetadata
 
 // Editable capture state stored independently from the large background images.
 #[Serialization.Version(1)]
-#[Serialization.Schema("swag.capture.document")]
 struct CaptureFileModel
 {
     width, height:       s32
@@ -265,7 +263,6 @@ struct Capture
         // Anomalies the tolerant load had to swallow: reset fields, unknown types,
         // corrupt payloads. Nonzero means the file did not fully match the current
         // schema and a save would not preserve everything it held.
-        loadIssues: u32
 
         // Loaded for the library: its metadata and its preview, without its pictures.
         previewOnly: bool
@@ -377,14 +374,22 @@ struct CaptureSaveJob
     task:       Swag.Task     // Runtime task; it borrows this value until the save is collected.
     file:       String        // Destination path, atomically replaced when the write lands.
     manifest:   Scc.Manifest
-    modelBytes: Array!{u8}     // Document model, already TagBin-encoded: forms are only safe to read on the interface thread.
-    backImg:    Image          // Owned pixel copies, because a later crop or flatten must not race the encoder.
+    modelBytes: Array!{u8}     // Encoded on the interface thread, where it is safe to read forms.
+    formImages: Array!{CaptureFormImageChunk}
+    backImg:    Image     // Owned pixel copies, because a later crop or flatten must not race the encoder.
     backOrig:   Image
     backChunk:  Guid128     // Identifiers of the background chunks, chosen with the snapshot.
     origChunk:  Guid128
     reuseBack:  bool     // Copy those chunks from the current file instead of encoding the images.
     preview:    Image
     failed:     bool     // Set by the worker when producing or replacing the file failed.
+}
+
+// Detached pixel storage for an image referenced by the encoded document model.
+struct CaptureFormImageChunk
+{
+    id:    Guid128
+    image: Image
 }
 
 // One library edit owns its values until the file worker has written them.
@@ -609,7 +614,6 @@ struct CaptureClipboardForm
 }
 
 // The forms a copy puts on the clipboard, as a typed value only Swag Capture reads back.
-#[Serialization.Schema("swag.capture.clipboard-forms")]
 struct CaptureClipboardForms
 {
     forms: Array!{CaptureClipboardForm}

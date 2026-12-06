@@ -14,7 +14,7 @@ namespace SymbolSort
     {
         Utf8 key;
         if (const SourceFile* file = compiler.srcView(symbol.srcViewRef()).file())
-            key = Utf8(file->path());
+            key = Utf8(file->publishedPath());
 
         key += "|";
         key += std::format("{:010}", symbol.tokRef().get());
@@ -40,7 +40,7 @@ namespace SymbolSort
             if (inserted)
             {
                 if (file)
-                    it->second = Utf8(file->path());
+                    it->second = Utf8(file->publishedPath());
                 innerSeparator_ = innerSeparator_ || it->second.find('|') != Utf8::npos;
                 it->second += "|";
             }

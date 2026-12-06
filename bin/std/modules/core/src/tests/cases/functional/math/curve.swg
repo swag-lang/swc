@@ -429,14 +429,10 @@ func presetTolerance(preset: Math.CurvePreset)->f32 => preset == .EaseOutElastic
     curve.setWeights(1, 0.2, 0.8)
     curve.setRange(-1, 3, 5, -5)
 
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(ref buffer, curve)
-    let bytes = buffer.toString()
-
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let decoded = expect decoder.readAll!{Math.Curve}(bytes.toSlice())
-    defer Memory.delete(decoded)
+    let schema = expect Guid128.parse("06798653-6498-45b0-a319-2f96d3434fd2")
+    let bytes = expect Serialization.TagBin.encodeNamed(ref curve, Math.Curve, schema)
+    var decoded: Math.Curve
+    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref decoded, Math.Curve, schema)
 
     Swag.require(decoded.keys.count == curve.keys.count)
     Swag.require(decoded.startX == curve.startX and decoded.endX == curve.endX)

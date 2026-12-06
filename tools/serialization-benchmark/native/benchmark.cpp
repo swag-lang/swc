@@ -32,7 +32,7 @@ namespace fb = Swag::Serialization::Benchmark;
 namespace fbr = Swag::Serialization::Benchmark::Rich;
 static volatile uint64_t readSink = 0;
 
-// Match TagBin2's 48-byte document envelope while leaving the body in its native format.
+// Match TagBin's 48-byte document envelope while leaving the body in its native format.
 // The fixed type ID identifies the static corpus; record/field types remain represented by
 // each competitor's generated schema in this static, homogeneous profile.
 static constexpr uint8_t externalMagic[8] = {'S','W','A','G','E','X','2','\0'};

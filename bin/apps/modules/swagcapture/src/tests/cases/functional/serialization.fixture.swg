@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 func serializationFixturePath(name: string)->String => Path.combine(testSourceRoot(#curlocation), "datas", name)
 
@@ -18,11 +18,13 @@ func serializationFixturePath(name: string)->String => Path.combine(testSourceRo
     expect container.initialize(path)
     Swag.require(container.kind() == expect Guid128.parse("4a67acc2-5930-4e81-81dc-d12675bc6deb"))
     Swag.require(container.manifest().profileVersion == 1)
+    discard expect Serialization.TagBin.decode(container.manifest().profileData.toSlice())
+    let model = expect container.readChunk(container.manifest().entries[0].primaryChunk)
+    discard expect Serialization.TagBin.decode(model.toSlice())
     container.close()
 
     let capture = expect Capture.load(path)
     defer Memory.delete(capture)
-    Swag.require(capture.loadIssues == 0)
     Swag.require(capture.width == 128)
     Swag.require(capture.height == 96)
     Swag.require(capture.widthOrg == 128)
@@ -124,7 +126,6 @@ func serializationFixturePath(name: string)->String => Path.combine(testSourceRo
 
     let preview = expect Capture.load(path, preview: true)
     defer Memory.delete(preview)
-    Swag.require(preview.loadIssues == 0)
     Swag.require(preview.width == 12 and preview.height == 10)
     Swag.require(preview.forms.count == 0)
     Swag.require(not preview.backImg.isValid())
@@ -143,7 +144,6 @@ func serializationFixturePath(name: string)->String => Path.combine(testSourceRo
 
     let full = expect Capture.load(path)
     defer Memory.delete(full)
-    Swag.require(full.loadIssues == 0)
     Swag.require(full.forms.count == 0)
     Swag.require(full.backImg.isValid())
     Swag.require(full.backImg.width == 12 and full.backImg.height == 10)

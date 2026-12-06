@@ -88,7 +88,7 @@ Encodes reflected Swag values through a format backend such as [[Core.Serializat
 ```swag
 var buf:     ConcatBuffer
 var encoder: Encoder!{Write.TagBin}
-try encoder.writeAll(ref buf, myStruct)
+try encoder.writeAll(&buf, myStruct)
 try File.writeAllBytes(file, buf)
 ```
 
@@ -126,16 +126,12 @@ impl Encoder
 
     // Starts serialization with a reflected root type.
     //
-    // TagBin derives its document schema from [[Core.Serialization.Schema]] on `rootType`.
+    // TagBin takes the stable record identity from `rootType`.
     // JSON ignores the type information; XML uses it to reject unsupported root shapes.
     mtd start(result: *ConcatBuffer, rootType: typeinfo) fail
     {
-        #static if T == Write.TagBin
-        {
-            .serializer.setRootType(rootType)
-        }
 
-        #static if T == Write.TagBin2 or T == Write.Xml
+        #static if T == Write.TagBin or T == Write.Xml
         {
             try .serializer.setRootType(rootType)
         }
@@ -148,7 +144,7 @@ impl Encoder
     // JSON rejects invalid UTF-8; XML rejects unsupported value shapes and XML 1.0 forbidden characters here.
     mtd end() fail
     {
-        #static if T == Write.Xml or T == Write.Json or T == Write.TagBin2
+        #static if T == Write.Xml or T == Write.Json or T == Write.TagBin
         {
             try .serializer.endRoot()
         }
@@ -171,7 +167,7 @@ impl Encoder
             fail SerializationError{"missing data for type value"}
         }
 
-        #static if T == Write.TagBin or T == Write.TagBin2
+        #static if T == Write.TagBin
         {
             try .serializer.beginElement(typeVal)
         }
@@ -195,24 +191,6 @@ impl Encoder
         let declaredType = Reflection.resolveAliases(dataType)
         let type         = Reflection.enumUnderlyingType(declaredType)
 
-        // Validate dynamic identity before opening any TagBin section. A failure here is
-        // an ordinary serialization error; unwinding a half-open section would otherwise
-        // ask the binary writer to finalize framing that was never completed.
-        #static if T == Write.TagBin
-        {
-            if Reflection.isInterface(type)
-            {
-                let itf = cast(*const Swag.Interface, data)
-                if not itf.itable and type.flags & .Nullable == 0
-                {
-                    fail SerializationError{"non-null interface value is missing"}
-                }
-
-                let objType = itf.itable ? cast(maybe *const Swag.TypeInfo, deref itf.itable) : null
-                discard try .serializer.interfaceTypeKey(objType)
-            }
-        }
-
         .serializer.beginValue()
         defer #nofail .serializer.endValue()
 
@@ -235,7 +213,7 @@ impl Encoder
                 .serializer.writeNative(deref cast(*const u32, data))
 
             case .Rune:
-                #static if T == Write.TagBin2
+                #static if T == Write.TagBin
                 {
                     .serializer.writeRune(deref cast(*const rune, data))
                 }
@@ -272,7 +250,7 @@ impl Encoder
                 }
                 else
                 {
-                    #static if T == Write.TagBin2
+                    #static if T == Write.TagBin
                     {
                         if type.flags & .Nullable
                         {
@@ -294,9 +272,9 @@ impl Encoder
 
         if Reflection.isType(type)
         {
-            #static if T == Write.TagBin2
+            #static if T == Write.TagBin
             {
-                fail UnsupportedFormatError{"TagBin v2 type values need a registered stable type identity"}
+                fail UnsupportedFormatError{"TagBin type values need a registered stable type identity"}
             }
             else
             {
@@ -308,9 +286,9 @@ impl Encoder
 
         if Reflection.isInterface(type)
         {
-            #static if T == Write.TagBin2
+            #static if T == Write.TagBin
             {
-                fail UnsupportedFormatError{"TagBin v2 interface values need a registered stable type identity"}
+                fail UnsupportedFormatError{"TagBin interface values need a registered stable type identity"}
             }
             else
             {
@@ -326,23 +304,6 @@ impl Encoder
                     itfType = type
                 }
 
-                #static if T == Write.TagBin
-                {
-                    try .serializer.writeInterfaceType(objType)
-                    if objType
-                    {
-                        if not itf.obj
-                        {
-                            fail SerializationError{"interface object is missing"}
-                        }
-
-                        var objValue: TypeValue
-                        objValue.pointedType = objType
-                        try .writeTypeValue(objValue, itf.obj)
-                    }
-
-                    return
-                }
 
                 var typeVal: TypeValue
                 typeVal.pointedType = #typeof(maybe typeinfo)
@@ -368,9 +329,9 @@ impl Encoder
         {
             if Reflection.isTuple(type)
             {
-                #static if T == Write.TagBin2
+                #static if T == Write.TagBin
                 {
-                    fail UnsupportedFormatError{"TagBin v2 anonymous tuple records are unsupported"}
+                    fail UnsupportedFormatError{"TagBin anonymous tuple records are unsupported"}
                 }
 
                 if .errorIfUnknown
@@ -395,11 +356,11 @@ impl Encoder
             {
                 let ptrArr = cast(*const Array!{u8}, data)
 
-                #static if T == Write.TagBin2
+                #static if T == Write.TagBin
                 {
                     if Reflection.isString(valueType) and not Reflection.isEnum(valueType)
                     {
-                        fail UnsupportedFormatError{"TagBin v2 borrowed string arrays are unsupported; use Array!{Core.String}"}
+                        fail UnsupportedFormatError{"TagBin borrowed string arrays are unsupported; use Array!{Core.String}"}
                     }
 
                     if valueType == #typeof(u8)
@@ -409,7 +370,7 @@ impl Encoder
                     }
                 }
 
-                #static if T == Write.TagBin2
+                #static if T == Write.TagBin
                 {
                     let treated = try .serializer.beginSequence(type, data, ptrArr.count)
                     defer .serializer.endSequence()
@@ -448,7 +409,7 @@ impl Encoder
             // Start a fields section
             let structType = assume cast(*const TypeInfoStruct, type)
 
-            #static if T == Write.TagBin2
+            #static if T == Write.TagBin
             {
                 let cachedPlan = .serializer.planIfCached(structType)
                 if not cachedPlan or (unwrap cachedPlan).hasISerialize
@@ -465,7 +426,7 @@ impl Encoder
                     }
                 }
 
-                var plan: *const TagBin2Plan
+                var plan: *const TagBinPlan
                 if cachedPlan
                 {
                     plan = unwrap cachedPlan
@@ -486,7 +447,7 @@ impl Encoder
                 {
                     if field.compressed
                     {
-                        fail UnsupportedFormatError{"TagBin v2 field compression is not implemented"}
+                        fail UnsupportedFormatError{"TagBin field compression is not implemented"}
                     }
 
                     let fieldData = cast(maybe [*] const u8, data) + field.value.offset
@@ -535,14 +496,7 @@ impl Encoder
                 }
 
                 var treated: bool
-                #static if T == Write.TagBin
-                {
-                    treated = try .serializer.beginStruct(structType, data)
-                }
-                else
-                {
-                    treated = .serializer.beginStruct(structType, data)
-                }
+                treated = .serializer.beginStruct(structType, data)
 
                 defer #nofail .serializer.endStruct()
                 if treated
@@ -575,11 +529,11 @@ impl Encoder
             let typeArr  = assume cast(*const TypeInfoArray, type)
             let elemType = typeArr.pointedType
 
-            #static if T == Write.TagBin2
+            #static if T == Write.TagBin
             {
                 if Reflection.isString(elemType) and not Reflection.isEnum(elemType)
                 {
-                    fail UnsupportedFormatError{"TagBin v2 borrowed string arrays are unsupported; use Array!{Core.String}"}
+                    fail UnsupportedFormatError{"TagBin borrowed string arrays are unsupported; use Array!{Core.String}"}
                 }
 
                 if elemType == #typeof(u8)
@@ -589,7 +543,7 @@ impl Encoder
                 }
             }
 
-            #static if T == Write.TagBin2
+            #static if T == Write.TagBin
             {
                 let treated = try .serializer.beginSequence(elemType, data, typeArr.count)
                 defer .serializer.endSequence()
@@ -627,9 +581,9 @@ impl Encoder
             }
         }
 
-        #static if T == Write.TagBin2
+        #static if T == Write.TagBin
         {
-            fail UnsupportedFormatError{Errors.mkString(Format.toString("TagBin v2 cannot serialize type [[%]]", type.name))}
+            fail UnsupportedFormatError{Errors.mkString(Format.toString("TagBin cannot serialize type [[%]]", type.name))}
         }
 
         if .errorIfUnknown
@@ -661,15 +615,15 @@ impl Encoder
             }
         }
 
-        #static if T == Write.TagBin2
+        #static if T == Write.TagBin
         {
             // A plain record writes straight from its flat plan, with the same bytes.
             let rootType = assume cast(*const TypeInfoStruct, Swag.kindOf(value))
             // Tuples stay unsupported here, as on the general path.
-            let fastPlan = try Serialization.TagBin2.fastPlanFor(rootType)
+            let fastPlan = try Serialization.TagBin.fastPlanFor(rootType)
             if fastPlan and not fastPlan.usesValueNodes
             {
-                var writer: Serialization.TagBin2.FastWriter
+                var writer: Serialization.TagBin.FastWriter
                 let document = try writer.encode(fastPlan, cast([*] const u8, value.buffer))
                 result.addBytes(document.toSlice())
                 return
@@ -689,7 +643,7 @@ impl IEncoder for Encoder
     mtd impl start(result: *ConcatBuffer) fail
     {
         .serializer.startWrite(result)
-        #static if T == Write.TagBin2
+        #static if T == Write.TagBin
         {
             .serializer.beginRoot()
         }
@@ -701,7 +655,7 @@ impl IEncoder for Encoder
 
     mtd impl end() fail
     {
-        #static if T == Write.Xml or T == Write.Json or T == Write.TagBin2
+        #static if T == Write.Xml or T == Write.Json or T == Write.TagBin
         {
             try .serializer.endRoot()
         }
@@ -713,7 +667,7 @@ impl IEncoder for Encoder
 
     mtd impl beginField(val: Swag.TypeValue) fail
     {
-        #static if T == Write.TagBin or T == Write.TagBin2
+        #static if T == Write.TagBin
         {
             try .serializer.beginElement(val)
         }
@@ -733,7 +687,7 @@ impl IEncoder for Encoder
 
     mtd impl beginSection(kind: SectionKind) fail
     {
-        #static if T == Write.TagBin2
+        #static if T == Write.TagBin
         {
             try .serializer.beginSection(kind)
         }
@@ -755,7 +709,7 @@ impl IEncoder for Encoder
 
     mtd impl writeBufferU8(data: maybe [*] const u8, count: u64) fail
     {
-        #static if T == Write.TagBin2
+        #static if T == Write.TagBin
         {
             try .serializer.writeBufferU8(data, count)
             return
@@ -792,7 +746,7 @@ impl IEncoder for Encoder
 
     mtd impl writeBool(value: bool)
     {
-        #static if T == Write.TagBin2 { .serializer.writeBool(value) }
+        #static if T == Write.TagBin { .serializer.writeBool(value) }
         else
         {
             .serializer.writeNative(value)
@@ -801,7 +755,7 @@ impl IEncoder for Encoder
 
     mtd impl writeS8(value: s8)
     {
-        #static if T == Write.TagBin2 { .serializer.writeS8(value) }
+        #static if T == Write.TagBin { .serializer.writeS8(value) }
         else
         {
             .serializer.writeNative(value)
@@ -810,7 +764,7 @@ impl IEncoder for Encoder
 
     mtd impl writeS16(value: s16)
     {
-        #static if T == Write.TagBin2 { .serializer.writeS16(value) }
+        #static if T == Write.TagBin { .serializer.writeS16(value) }
         else
         {
             .serializer.writeNative(value)
@@ -819,7 +773,7 @@ impl IEncoder for Encoder
 
     mtd impl writeS32(value: s32)
     {
-        #static if T == Write.TagBin2 { .serializer.writeS32(value) }
+        #static if T == Write.TagBin { .serializer.writeS32(value) }
         else
         {
             .serializer.writeNative(value)
@@ -828,7 +782,7 @@ impl IEncoder for Encoder
 
     mtd impl writeS64(value: s64)
     {
-        #static if T == Write.TagBin2 { .serializer.writeS64(value) }
+        #static if T == Write.TagBin { .serializer.writeS64(value) }
         else
         {
             .serializer.writeNative(value)
@@ -837,7 +791,7 @@ impl IEncoder for Encoder
 
     mtd impl writeU8(value: u8)
     {
-        #static if T == Write.TagBin2 { .serializer.writeU8(value) }
+        #static if T == Write.TagBin { .serializer.writeU8(value) }
         else
         {
             .serializer.writeNative(value)
@@ -846,7 +800,7 @@ impl IEncoder for Encoder
 
     mtd impl writeU16(value: u16)
     {
-        #static if T == Write.TagBin2 { .serializer.writeU16(value) }
+        #static if T == Write.TagBin { .serializer.writeU16(value) }
         else
         {
             .serializer.writeNative(value)
@@ -855,7 +809,7 @@ impl IEncoder for Encoder
 
     mtd impl writeU32(value: u32)
     {
-        #static if T == Write.TagBin2 { .serializer.writeU32(value) }
+        #static if T == Write.TagBin { .serializer.writeU32(value) }
         else
         {
             .serializer.writeNative(value)
@@ -864,7 +818,7 @@ impl IEncoder for Encoder
 
     mtd impl writeU64(value: u64)
     {
-        #static if T == Write.TagBin2 { .serializer.writeU64(value) }
+        #static if T == Write.TagBin { .serializer.writeU64(value) }
         else
         {
             .serializer.writeNative(value)
@@ -873,7 +827,7 @@ impl IEncoder for Encoder
 
     mtd impl writeF32(value: f32)
     {
-        #static if T == Write.TagBin2 { .serializer.writeF32(value) }
+        #static if T == Write.TagBin { .serializer.writeF32(value) }
         else
         {
             .serializer.writeNative(value)
@@ -882,7 +836,7 @@ impl IEncoder for Encoder
 
     mtd impl writeF64(value: f64)
     {
-        #static if T == Write.TagBin2 { .serializer.writeF64(value) }
+        #static if T == Write.TagBin { .serializer.writeF64(value) }
         else
         {
             .serializer.writeNative(value)
@@ -891,7 +845,7 @@ impl IEncoder for Encoder
 
     mtd impl writeString(value: maybe string)
     {
-        #static if T == Write.TagBin2 { .serializer.writeString(value) }
+        #static if T == Write.TagBin { .serializer.writeString(value) }
         else
         {
             .serializer.writeNative(value)

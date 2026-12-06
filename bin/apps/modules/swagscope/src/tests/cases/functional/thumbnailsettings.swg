@@ -34,6 +34,11 @@ using Core, Gui, Pixel, Viewers
     Film.g_MovieDetectionSettings.namePattern    = #raw "^Movie_"
     Film.g_MovieDetectionSettings.minimumMinutes = 12
     let original = ThumbnailSettings.capture(window)
+    Swag.require(Serialization.TagBin.hasSignature(cast([..] const u8, original)))
+    let restored = expect ThumbnailSettings.decode(original)
+    Swag.require(restored.onlineMovies)
+    Swag.require(restored.movieDetection.namePattern == #raw "^Movie_")
+    Swag.require(restored.movieDetection.minimumMinutes == 12)
     for board in [ExplorerBoard.Grid, .Posters, .Covers]
     {
         explorer.forced      = true

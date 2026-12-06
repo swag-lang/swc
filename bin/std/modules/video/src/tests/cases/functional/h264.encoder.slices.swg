@@ -202,6 +202,100 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
     }
 }
 
+// Ordering prepared slices by row may change when a block is reconstructed. The pixels and
+// the requirement to cover every macroblock apply to either slice order.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 2560_s32
+    const Height = 1440_s32
+    let source  = expect sliceTestFrame(Width, Height, 0)
+    var encoder = expect H264.Encoder.create(Width, Height, sliceCount: 3)
+    let packet  = expect encoder.encode(ref source, 0, 3_000)
+    let bytes   = packet.bytes
+    var slices: Array!{[..] const u8}
+    var offset  = 0_u64
+    for 3
+    {
+        let size = (cast(u64, bytes[offset]) << 24) |
+                   (cast(u64, bytes[offset + 1]) << 16) |
+                   (cast(u64, bytes[offset + 2]) << 8) |
+                   cast(u64, bytes[offset + 3])
+        slices.add(bytes[offset until offset + 4 + size])
+        offset += 4 + size
+    }
+
+    var reordered: Array!{u8}
+    reordered.add(slices[0])
+    reordered.add(slices[2])
+    reordered.add(slices[1])
+    let samples: [2] [..] const u8 = [bytes, reordered.toSlice()]
+    for sample, index in samples
+    {
+        var decoder: H264.Decoder
+        expect decoder.configure(encoder.decoderConfig())
+        Swag.require(expect decoder.prepareAccessUnit(sample))
+        Swag.require(decoder.inlineRecon == (index == 0))
+        let frame = unwrap (expect decoder.decodePreparedAccessUnit())
+        defer decoder.releaseFrame(frame)
+        var decoded: PlanarFrame
+        frame.copyPlanes(ref decoded, Width, Height, 0, 0)
+        sliceTestExact(ref source, ref decoded)
+    }
+
+    // Slice 2 starts on a later row, but slice 0 stops before that row begins.
+    let incomplete = reordered.toSlice()[until slices[0].count + slices[2].count]
+    var decoder: H264.Decoder
+    expect decoder.configure(encoder.decoderConfig())
+    Swag.require(expect decoder.prepareAccessUnit(incomplete))
+    Swag.require(decoder.inlineRecon)
+    var rejected: Swag.Error
+    discard catch decoder.decodePreparedAccessUnit() into rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+    let unfinished = unwrap decoder.current
+    Swag.require(Atomic.get(ref unfinished.parseProgress) < unfinished.progressComplete())
+    Swag.require(Atomic.get(ref unfinished.progressRows) < unfinished.progressComplete())
+    decoder.failPreparedAccessUnit()
+
+    if Swag.workerCount() > 1
+    {
+        var next: H264.Decoder
+        expect next.configure(encoder.decoderConfig())
+        Swag.require(expect next.prepareAccessUnit(bytes))
+        let reference = unwrap (expect next.decodePreparedAccessUnit())
+        defer next.releaseFrame(reference)
+
+        let repeated = expect encoder.repeatPrevious(3_000, 3_000)
+        Swag.require(expect next.prepareAccessUnit(repeated.bytes))
+        Swag.require(next.inlineRecon)
+
+        // The P-skip run samples reference zero. Its other listed reference announced its
+        // metadata, then failed during pixel work. The ordered picture must fail as well.
+        let failed = Memory.new!{H264.Frame}()
+        next.pool.add(failed)
+        failed.prepare(Width / 16, Height / 16, 1)
+        failed.publishParsedRows(failed.progressComplete())
+        failed.publishProgress(H264.FrameProgressFailed)
+        for ref slice in next.pictureSlices
+        {
+            Swag.require(slice.header.type == H264.SliceTypeP and slice.refCount[0] == 1)
+            slice.refs[0, 1].frame = failed
+            slice.refCount[0]      = 2
+            discard Atomic.add(ref failed.reconstructionHolds, 1)
+        }
+
+        var lateFailure: Swag.Error
+        discard catch next.decodePreparedAccessUnit() into lateFailure
+        Swag.require(lateFailure.value() is InvalidFormatError)
+        Swag.require(next.decodedMbs == cast(u64, (Width / 16) * (Height / 16)))
+        let picture = unwrap next.current
+        Swag.require(Atomic.get(ref picture.parseProgress) < picture.progressComplete())
+        Swag.require(Atomic.get(ref picture.progressRows) < picture.progressComplete())
+        next.failPreparedAccessUnit()
+        Swag.require(Atomic.get(ref failed.reconstructionHolds) == 0)
+    }
+}
+
 // Slice counts must fit the picture and the bounded encoder contract.
 #test
 {

@@ -679,6 +679,7 @@ impl AvcStream
                 // A lane that shuts down before reaching this picture leaves it undecoded.
                 if Swag.isCancelled()
                 {
+                    decoder.failPreparedAccessUnit()
                     return null
                 }
 

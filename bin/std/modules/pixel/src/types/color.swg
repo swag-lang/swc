@@ -7,7 +7,7 @@ using Swag, Core, Core.Errors, Core.StrConv
 // The four components overlay `argb`, which reads as the packed `0xAARRGGBB` value on every platform.
 // A color converts implicitly from an [[Pixel.Argb]] name, and the factory functions build one
 // from bytes, normalized floats, HSL, or a [[Core.Math.Vector4]].
-#[ConstExpr, Core.Serialization.Final]
+#[ConstExpr]
 struct Color
 {
     public

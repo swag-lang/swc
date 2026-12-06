@@ -71,8 +71,10 @@ Utf8 nativeScopedSectionBaseSymbol(const uint32_t scopeHash, const std::string_v
 }
 
 // The emitted offset, unlike the shard and source offset, does not depend on compilation scheduling.
-Utf8 nativeScopedRDataAllocationSymbol(const uint32_t scopeHash, const uint32_t emittedOffset, const DataSegmentAllocationKind kind)
+Utf8 nativeScopedRDataAllocationSymbol(const uint32_t scopeHash, const uint32_t emittedOffset, const DataSegmentAllocationKind kind, const DataSegmentAllocationIdentity identity)
 {
+    if (identity.key && kind == DataSegmentAllocationKind::TypeMetadata)
+        return std::format("{}{:08x}_{:08x}_{:016x}_{:08x}", K_TYPE_METADATA_SYMBOL_PREFIX, scopeHash, emittedOffset, identity.key, identity.rank);
     if (kind >= DataSegmentAllocationKind::TypeDescriptorIdentity)
         return std::format("{}{:02x}_{:08x}_{:08x}", K_TYPE_IDENTITY_SYMBOL_PREFIX, std::to_underlying(kind), scopeHash, emittedOffset);
     return std::format("{}{:08x}_{:08x}", kind == DataSegmentAllocationKind::TypeMetadata ? K_TYPE_METADATA_SYMBOL_PREFIX : "__swc_rdata_", scopeHash, emittedOffset);
@@ -80,7 +82,7 @@ Utf8 nativeScopedRDataAllocationSymbol(const uint32_t scopeHash, const uint32_t 
 
 Utf8 nativeScopedRDataAllocationSymbol(const CompilerInstance& compiler, const uint32_t emittedOffset)
 {
-    return nativeScopedRDataAllocationSymbol(Math::hash(nativeArtifactScopeName(compiler).view()), emittedOffset, DataSegmentAllocationKind::Constant);
+    return nativeScopedRDataAllocationSymbol(Math::hash(nativeArtifactScopeName(compiler).view()), emittedOffset, DataSegmentAllocationKind::Constant, {});
 }
 
 Utf8 unresolvedFunctionSymbolName(const TaskContext& ctx, const SymbolFunction& function)
@@ -1674,7 +1676,7 @@ Utf8 NativeBackendBuilder::rdataAllocationSymbol(const NativeRDataAllocationMapE
 {
     if (!allocation.symbolName.empty())
         return allocation.symbolName;
-    return nativeScopedRDataAllocationSymbol(scopedSymbolNames().scopeHash, allocation.emittedOffset, allocation.kind);
+    return nativeScopedRDataAllocationSymbol(scopedSymbolNames().scopeHash, allocation.emittedOffset, allocation.kind, allocation.identity);
 }
 
 bool NativeBackendBuilder::tryMapRDataSourceOffset(uint32_t& outOffset, const uint32_t shardIndex, const uint32_t sourceOffset) const noexcept

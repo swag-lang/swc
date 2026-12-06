@@ -22,6 +22,19 @@ impl RangeReader
             fail InvalidFormatError{"VP9 boolean partition is truncated"}
         }
 
+        if remaining >= 8
+        {
+            var word: u64
+            Memory.copy(ref word, .bytes.buffer + .offset, 8)
+
+            // Fewer than eight buffered bits can remain at refill. Fit seven whole bytes below them.
+            let next = Math.bigEndianToNative(word) & 0xFFFFFFFFFFFFFF00_u64
+            .code      |= next >> (8 + .extraBits)
+            .offset    += 7
+            .extraBits += 56
+            return
+        }
+
         if remaining >= 4
         {
             var word: u32
@@ -60,6 +73,28 @@ impl RangeReader
 
         .range     = range << shift
         .code      <<= shift
+        .extraBits -= cast(s32, shift)
+        return bit
+    }
+
+    #[Swag.Inline]
+    mtd readHalf()->bool fail
+    {
+        if .extraBits < 0
+        {
+            try .refill()
+        }
+
+        let half  = (.range + 1) >> 1
+        let pivot = cast(u64, half) << 56
+        let bit   = .code >= pivot
+        let range = half - (.range & cast(u32, bit))
+
+        // The two halves of a normalized range fit in [64, 128].
+        let shift = 1 - (range >> 7)
+        let mask  = 0_u64 - cast(u64, bit)
+        .range     = range << shift
+        .code      = (.code - (pivot & mask)) << shift
         .extraBits -= cast(s32, shift)
         return bit
     }

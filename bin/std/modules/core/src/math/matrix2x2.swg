@@ -2,7 +2,6 @@
 #global public
 
 // Stores a 2 by 2 floating-point matrix in row-major order and transforms row vectors.
-#[Serialization.Final]
 struct Matrix2x2
 {
     public m: [2, 2] f32     // Matrix elements addressed by row, then column.

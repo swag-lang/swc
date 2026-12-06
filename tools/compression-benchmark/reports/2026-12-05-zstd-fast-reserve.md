@@ -35,6 +35,6 @@ predict throughput on compressible data; the corpus measurements above show the 
 
 ## Validation
 
-`compress/zstd.swg` passed 21/21 focused tests. Frame bytes matched before and after the change,
+`compress/zstd/frame.swg` passed 21/21 focused tests. Frame bytes matched before and after the change,
 and Swag decoded the generated frames on the synthetic, Silesia, and Canterbury inputs. The API
 doc audit found no broken anchors or internal references.

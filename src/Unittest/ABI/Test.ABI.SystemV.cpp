@@ -400,6 +400,23 @@ SWC_TEST_BEGIN(ABI_SystemVScalarRegisterAndStackBanks)
 }
 SWC_TEST_END()
 
+// A Swag-convention function on a Linux target keeps no float register, rsi or rdi across calls,
+// so one that only calls C functions saves nothing it does not use. Windows keeps them nonvolatile.
+SWC_TEST_BEGIN(ABI_SwagConventionVolatileRegistersOnLinux)
+{
+    const CallConv& swag = CallConv::swag();
+    if (CallConv::hostKind() != K_SYSTEM_V)
+        return Result::Continue;
+    if (!swag.floatPersistentRegs.empty() || swag.isIntPersistentReg(MicroReg::intReg(6)) || swag.isIntPersistentReg(MicroReg::intReg(7)))
+        return Result::Error;
+    if (!swag.isIntPersistentReg(MicroReg::intReg(12)))
+        return Result::Error;
+    if (CallConv::get(CallConvKind::WindowsX64).floatPersistentRegs.empty())
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(ABI_SystemVVariadicVectorCountAndStackArguments)
 {
     CommandLine commandLine = ctx.cmdLine();
@@ -1076,16 +1093,38 @@ SWC_TEST_BEGIN(JIT_LinuxNativeInterfaceAdaptersPreserveSwagRegisters)
     void*            adapter = JIT::getNativeInterfaceAdapter(context, reinterpret_cast<void*>(nativeCallbackTwo), 2);
     if (!adapter)
         return Result::Error;
+    const CallConv& swag = CallConv::get(CallConvKind::Swag);
+
+    // The adapter is a Swag function around a host C call: it keeps exactly the registers the Swag
+    // convention keeps. On Linux that is rbx and r12 to r15; rsi, rdi and xmm6 to xmm15 are volatile.
+    SmallVector<MicroReg> preserved{MicroReg::intReg(1), MicroReg::intReg(12)};
+    for (const MicroReg reg : swag.floatPersistentRegs)
+    {
+        if (preserved.size() >= 4)
+            break;
+        preserved.push_back(reg);
+    }
+    for (const MicroReg reg : preserved)
+    {
+        if (!reg.isFloat() && !swag.isIntPersistentReg(reg))
+            return Result::Error;
+    }
+
     MicroBuilder                  builder(context);
     const std::array<uint64_t, 4> sentinels{0x123456789abcdef0, 0xfedcba9876543210, 0xa1b2c3d4e5f60718, 0x1827364554637281};
-    builder.emitLoadRegImm(MicroReg::intReg(7), ApInt(sentinels[0], 64), MicroOpBits::B64);
-    builder.emitLoadRegImm(MicroReg::intReg(6), ApInt(sentinels[1], 64), MicroOpBits::B64);
-    for (uint32_t index = 0; index < 2; ++index)
+    for (uint32_t index = 0; index < preserved.size(); ++index)
     {
-        builder.emitLoadRegImm(MicroReg::intReg(10), ApInt(sentinels[index + 2], 64), MicroOpBits::B64);
-        builder.emitLoadRegReg(MicroReg::floatReg(6 + index), MicroReg::intReg(10), MicroOpBits::B64);
+        if (preserved[index].isFloat())
+        {
+            builder.emitLoadRegImm(MicroReg::intReg(10), ApInt(sentinels[index], 64), MicroOpBits::B64);
+            builder.emitLoadRegReg(preserved[index], MicroReg::intReg(10), MicroOpBits::B64);
+        }
+        else
+        {
+            builder.emitLoadRegImm(preserved[index], ApInt(sentinels[index], 64), MicroOpBits::B64);
+        }
     }
-    const CallConv& swag = CallConv::get(CallConvKind::Swag);
+
     builder.emitLoadRegImm(swag.intArgRegs[0], ApInt(31, 64), MicroOpBits::B64);
     builder.emitLoadRegImm(swag.intArgRegs[1], ApInt(37, 64), MicroOpBits::B64);
     builder.emitLoadRegPtrImm(swag.intReturn, reinterpret_cast<uint64_t>(adapter));
@@ -1094,13 +1133,11 @@ SWC_TEST_BEGIN(JIT_LinuxNativeInterfaceAdaptersPreserveSwagRegisters)
     std::array<uint64_t, 5> actual{};
     const MicroReg          output = MicroReg::intReg(10);
     builder.emitLoadRegPtrImm(output, reinterpret_cast<uint64_t>(actual.data()));
-    builder.emitLoadMemReg(output, 0, MicroReg::intReg(7), MicroOpBits::B64);
-    builder.emitLoadMemReg(output, 8, MicroReg::intReg(6), MicroOpBits::B64);
-    builder.emitLoadMemReg(output, 16, MicroReg::floatReg(6), MicroOpBits::B64);
-    builder.emitLoadMemReg(output, 24, MicroReg::floatReg(7), MicroOpBits::B64);
+    for (uint32_t index = 0; index < preserved.size(); ++index)
+        builder.emitLoadMemReg(output, index * 8, preserved[index], MicroOpBits::B64);
     builder.emitLoadMemReg(output, 32, swag.intReturn, MicroOpBits::B64);
     SWC_RESULT(executeSystemVThunk(context, builder, true));
-    for (uint32_t index = 0; index < sentinels.size(); ++index)
+    for (uint32_t index = 0; index < preserved.size(); ++index)
     {
         if (actual[index] != sentinels[index])
         {

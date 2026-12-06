@@ -659,3 +659,38 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     Swag.require(first != Item{String.from("same text"), 8})
     Swag.require(Item{String{}, 0} == Item{String.from(""), 0})
 }
+
+// Content equality of separate buffers across every size class the runtime compares in place
+// (1 to 3 bytes, 4 to 7, 8 to 15, 16 to 32) and the memcmp fallback above them. A difference is
+// placed at each position, so the head and the tail of an overlapping read are both exercised.
+#test
+{
+    for count in 49
+    {
+        let left  = makePatternString(count)
+        let right = makePatternString(count)
+        Swag.require(count == 0 or left.toString().buffer != right.toString().buffer)
+        Swag.require(left.toString() == right.toString())
+        Swag.require(not (left.toString() != right.toString()))
+
+        for at in count
+        {
+            let flipped = left[at] ^ 0x20
+            var changed: String
+            for i in count
+            {
+                changed.append(i == at ? flipped : left[i])
+            }
+
+            Swag.require(left.toString() != changed.toString())
+            Swag.require(not (left.toString() == changed.toString()))
+        }
+
+        // A shorter prefix is never equal, even when every byte it holds matches.
+        if count
+        {
+            let prefix = makePatternString(count - 1)
+            Swag.require(left.toString() != prefix.toString())
+        }
+    }
+}

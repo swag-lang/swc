@@ -110,13 +110,14 @@ struct Slice
     // instead of a fresh one per macroblock of the picture.
     scratchMb: Mb
 
-    qp:          s32     // Current luma QP, carried from macroblock to macroblock.
-    lastQpDelta: s32     // For the CABAC QP-delta context.
-    mbX:         s32
-    mbY:         s32
-    mbAddr:      u32
-    sliceId:     u16
-    neighbors:   MbNeighbors     // The macroblocks around the one being parsed.
+    qp:                  s32     // Current luma QP, carried from macroblock to macroblock.
+    lastQpDelta:         s32     // For the CABAC QP-delta context.
+    mbX:                 s32
+    mbY:                 s32
+    mbAddr:              u32
+    sliceId:             u16
+    publishMetadataRows: bool
+    neighbors:           MbNeighbors     // The macroblocks around the one being parsed.
 }
 
 impl Slice

@@ -5,6 +5,7 @@
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Encoder/Encoder.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroPassManager.h"
@@ -8459,7 +8460,8 @@ SWC_TEST_BEGIN(PostRAPeephole_ScalarCopyPreservesReturnAndCalleeSavedLanes)
             builder.emitRet();
             SWC_RESULT(runPostRaPeepholePass(builder));
             const auto* inst = builder.instructions().ptr(copy);
-            const bool  wide = destination != 6 && (destination != 0 || !floatReturn);
+            const bool  keptLane = destination == 6 && CallConv::swag().isFloatPersistentReg(copied);
+            const bool  wide     = !keptLane && (destination != 0 || !floatReturn);
             if (!inst || inst->op != MicroInstrOpcode::LoadRegReg ||
                 inst->ops(builder.operands())[2].opBits != (wide ? MicroOpBits::B128 : MicroOpBits::B64))
                 return Result::Error;
@@ -11025,6 +11027,95 @@ SWC_TEST_BEGIN(PostRAPeephole_NarrowsBooleanOrBeforeRebuiltByte)
         if (narrowed != (next == Next::Rebuilt) || hasBinaryRegRegDst(builder, first, MicroOp::Or, MicroOpBits::B64) == narrowed)
             return Result::Error;
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A long run of contractions settles within a few sweeps, not one site per sweep. The
+// products share their registers like the unrolled tail of an accumulation loop, so a site
+// can fuse only once the demand of the registers after it is known, and the copies that begin
+// each site only widen once nothing after them reads their upper lanes.
+SWC_TEST_BEGIN(PostRAPeephole_ContractionRunSettlesWithinFewSweeps)
+{
+    // More contractible sites than the sweep cap: every one fuses, and the loop reaches its fixed
+    // point on its own instead of stopping at the cap with the tail of the run left unfused.
+    constexpr uint32_t K_SITES = 40;
+    const MicroReg     base    = MicroReg::intReg(1);
+    const MicroReg     first   = MicroReg::floatReg(1);
+    const MicroReg     second  = MicroReg::floatReg(2);
+    const MicroReg     product = MicroReg::floatReg(11);
+    const MicroReg     value   = MicroReg::floatReg(5);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.math.fma   = true;
+    config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+    builder.setBackendBuildCfg(config);
+    for (uint32_t site = 0; site < K_SITES; ++site)
+    {
+        builder.emitLoadRegReg(product, first, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(product, first, second, MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitLoadRegMem(value, base, site * 16, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(product, value, product, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, site * 16 + 8, product, MicroOpBits::B64);
+    }
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+
+    MicroPostRaPeepholePass pass;
+    MicroPassManager        passManager;
+    passManager.addPostRaOptimPass(pass);
+    MicroOptimizerFunctionStats profile;
+    MicroPassContext            passContext;
+    passContext.callConvKind   = CallConvKind::Swag;
+    passContext.optimizerStats = &profile;
+    SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+    uint32_t fused = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+        fused += inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem ? 1 : 0;
+    if (fused != K_SITES)
+        return Result::Error;
+    const auto* sweeps = profile.budgets.empty() ? nullptr : &profile.budgets.front();
+    if (!sweeps || sweeps->name != "post-ra-sweeps" || sweeps->stopped || sweeps->peakWork > 8)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Clears of a register that is already zero go in one run, however many there are.
+SWC_TEST_BEGIN(PostRAPeephole_RedundantClearsGoInOneRun)
+{
+    constexpr uint32_t K_SITES = 40;
+    const MicroReg     zero    = MicroReg::intReg(0);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+    builder.setBackendBuildCfg(config);
+    for (uint32_t site = 0; site < K_SITES; ++site)
+    {
+        builder.emitClearReg(zero, MicroOpBits::B32);
+        builder.emitLoadRegReg(MicroReg::intReg(8), zero, MicroOpBits::B32);
+        builder.emitClearReg(zero, MicroOpBits::B8);
+        builder.emitLoadRegReg(MicroReg::intReg(9), zero, MicroOpBits::B64);
+    }
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+    MicroPostRaPeepholePass pass;
+    MicroPassManager        passManager;
+    passManager.addPostRaOptimPass(pass);
+    MicroPassContext passContext;
+    passContext.callConvKind = CallConvKind::Swag;
+    SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+    uint32_t clears = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+        clears += inst.op == MicroInstrOpcode::ClearReg ? 1 : 0;
+    if (clears != 1)
+        return Result::Error;
     return Result::Continue;
 }
 SWC_TEST_END()

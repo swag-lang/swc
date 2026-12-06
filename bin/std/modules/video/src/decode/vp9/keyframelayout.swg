@@ -1,4 +1,4 @@
-//! Format: VP9 key picture uncompressed decode header and tile layout.
+//! Format: VP9 intra picture uncompressed decode header and tile layout.
 //! Role: Separates the compressed header and tile partitions and reads the key-picture coding state.
 //
 #global namespace Vp9
@@ -171,14 +171,39 @@ private func readSegmentation(bits: *BitReader)->Segmentation fail
 
 func parseKeyFrameLayout(bytes: [..] const u8)->KeyFrameLayout fail
 {
-    var bits = BitReader{bytes: bytes}
-    var layout: KeyFrameLayout
-    layout.header = try readFrameHeader(ref bits)
-    if layout.header.kind != .Key
+    var bits   = BitReader{bytes: bytes}
+    let header = try readFrameHeader(ref bits)
+    if header.kind != .Key
     {
         fail UnsupportedFormatError{"VP9 key picture layout needs a key picture"}
     }
 
+    return try readIntraFrameLayout(ref bits, ref header)
+}
+
+func readIntraFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader)->KeyFrameLayout fail
+{
+    Swag.assert(header.kind == .Key or header.kind == .IntraOnly)
+    return try readFrameTileLayout(bits, header, header.width)
+}
+
+func readInterFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader, width: u32)->{tiles: KeyFrameLayout, highPrecisionMotion: bool, switchableInterpolation: bool} fail
+{
+    Swag.assert(header.kind == .Inter)
+    let highPrecisionMotion     = try bits.read(1) != 0
+    let switchableInterpolation = try bits.read(1) != 0
+    if not switchableInterpolation
+    {
+        discard try bits.read(2)
+    }
+
+    return {tiles: (try readFrameTileLayout(bits, header, width)), highPrecisionMotion: highPrecisionMotion, switchableInterpolation: switchableInterpolation}
+}
+
+private func readFrameTileLayout(bits: *BitReader, header: *const ParsedFrameHeader, width: u32)->KeyFrameLayout fail
+{
+    var layout: KeyFrameLayout
+    layout.header = deref header
     if not layout.header.errorResilient
     {
         layout.refreshFrameContext = try bits.read(1) != 0
@@ -190,12 +215,12 @@ func parseKeyFrameLayout(bytes: [..] const u8)->KeyFrameLayout fail
     }
 
     layout.frameContextIndex = cast(u8, try bits.read(2))
-    layout.loopFilter        = try readLoopFilter(ref bits)
-    layout.quantization      = try readQuantization(ref bits)
-    layout.segmentation      = try readSegmentation(ref bits)
+    layout.loopFilter        = try readLoopFilter(bits)
+    layout.quantization      = try readQuantization(bits)
+    layout.segmentation      = try readSegmentation(bits)
 
     // VP9 tiles are at most 64 superblocks wide and, except at the right edge, at least four.
-    let superblockColumns = (layout.header.width + 63) / 64
+    let superblockColumns = (width + 63) / 64
     var columns = 1_u32
     while superblockColumns > columns * 64
     {
@@ -222,7 +247,7 @@ func parseKeyFrameLayout(bytes: [..] const u8)->KeyFrameLayout fail
     }
 
     layout.compressedOffset = bits.position / 8
-    if not layout.compressedSize or layout.compressedSize >= bytes.count - layout.compressedOffset
+    if not layout.compressedSize or layout.compressedSize >= bits.bytes.count - layout.compressedOffset
     {
         fail InvalidFormatError{"VP9 key picture needs a compressed header followed by tile data"}
     }

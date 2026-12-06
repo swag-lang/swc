@@ -285,12 +285,10 @@ impl Decoder
     mtd discardAccessUnit()
     {
         .waitReconstructionJobs()
-        .releasePictureReferences()
+        .failPreparedAccessUnit()
         .pictureSlices.clear()
         .current       = null
-        .preparedData  = false
         .frameThreaded = false
-        .inlineRecon   = false
     }
 
     // Starts from the prediction state produced by the preceding decoder lane.
@@ -396,9 +394,49 @@ impl Decoder
             return true
         }
 
+        .inlineRecon = .inlineRecon or .canReconstructOrderedSlices()
+
         try .applyMarking(.current)
         .holdPictureReferences()
         .preparedData = true
+        return true
+    }
+
+    // Ordered slices that start on macroblock rows can share the single-slice reconstruction
+    // pipeline. The actual entropy slice ends are checked while decoding their data.
+    private mtd canReconstructOrderedSlices()->bool
+    {
+        if .pictureSlices.count < 2 or
+           .pictureSlices[0].header.firstMb != 0 or
+           .pictureSlices[0].pps != .pps
+        {
+            return false
+        }
+
+        // Large pictures benefit from reusing coefficients while they are still in cache.
+        // The smallest measured win used a 2560x1440 picture with 14,400 macroblocks.
+        const MinOrderedMacroblockCount = 14_400_u32
+        let mbWidth = cast(u32, .sps!.mbWidth)
+        let mbCount = mbWidth * cast(u32, .sps.mbHeight)
+
+        if mbCount < MinOrderedMacroblockCount
+        {
+            return false
+        }
+
+        var firstMb = 0_u32
+        for index in 1_u64 until .pictureSlices.count
+        {
+            let slice = ref .pictureSlices[index]
+            let start = slice.header.firstMb
+            if slice.pps != .pps or start <= firstMb or start >= mbCount or start % mbWidth != 0
+            {
+                return false
+            }
+
+            firstMb = start
+        }
+
         return true
     }
 
@@ -412,7 +450,9 @@ impl Decoder
                 return try .decodeSeparatePlanes()
             }
 
-            if .inlineRecon
+            let parallelOrdered = .inlineRecon and .pictureSlices.count > 1 and Swag.workerCount() > 1
+            var needsParseWait  = false
+            if .inlineRecon and .pictureSlices.count == 1
             {
                 let slice = ref .pictureSlices[0]
                 if slice.header.type == SliceTypeB
@@ -426,17 +466,43 @@ impl Decoder
             {
                 for ref slice in .pictureSlices where slice.header.type == SliceTypeB
                 {
-                    try .awaitReferenceProgress(false)
+                    needsParseWait = true
                     break
+                }
+
+                if needsParseWait and not parallelOrdered
+                {
+                    try .awaitReferenceProgress(false)
                 }
 
                 let activeSps = .sps
                 let activePps = .pps
-                for ref slice in .pictureSlices
+                let ordered   = .inlineRecon
+                for ref slice, index in .pictureSlices
                 {
                     .pps = slice.pps
                     .sps = ref .spsSet[.pps!.spsId]
-                    try slice.decodeData()
+
+                    var endMb = 0_u32
+                    if ordered
+                    {
+                        let next = index + 1
+                        endMb = next < .pictureSlices.count ? .pictureSlices[next].header.firstMb : cast(u32, (.sps.mbWidth * .sps.mbHeight))
+                    }
+
+                    if parallelOrdered
+                    {
+                        try slice.decodeDataWithRowProgress(endMb)
+                    }
+                    else
+                    {
+                        try slice.decodeData(endMb)
+                    }
+
+                    if ordered and slice.mbAddr != endMb
+                    {
+                        fail InvalidFormatError{"H.264 access unit does not cover the whole picture"}
+                    }
                 }
 
                 .sps = activeSps
@@ -444,7 +510,25 @@ impl Decoder
             }
 
             try .validatePicture()
-            .current!.publishParse(1)
+            if parallelOrdered
+            {
+                // Row waits cover the metadata and pixels sampled during reconstruction. Check
+                // every listed reference's final outcome before publishing this picture.
+                if needsParseWait
+                {
+                    try .awaitReferenceProgress(false)
+                }
+
+                try .awaitReferenceProgress(true)
+            }
+
+            let frame = unwrap .current
+            frame.publishParsedRows(frame.progressComplete())
+            if parallelOrdered
+            {
+                .completeInlinePicture()
+            }
+
             .preparedData = false
         }
 
@@ -456,7 +540,7 @@ impl Decoder
     {
         if .current
         {
-            .current.publishParse(2)
+            .current.publishParsedRows(FrameProgressFailed)
             .current.publishProgress(FrameProgressFailed)
         }
 
@@ -519,7 +603,7 @@ impl Decoder
         try .validatePicture()
         try .applyMarking(.current)
         .holdPictureReferences()
-        .current.publishParse(1)
+        .current.publishParsedRows(.current.progressComplete())
         return true
     }
 
@@ -608,7 +692,7 @@ impl Decoder
         }
 
         try .applyMarking(frame)
-        frame.publishParse(1)
+        frame.publishParsedRows(frame.progressComplete())
         .preparedData = false
         return .completeAccessUnit()
     }
@@ -701,7 +785,7 @@ impl Decoder
                         continue
                     }
 
-                    if frame.awaitParse() == 2
+                    if frame.awaitParsedRows(frame.progressComplete()) == FrameProgressFailed
                     {
                         fail InvalidFormatError{"H.264 inter block has no reference picture"}
                     }

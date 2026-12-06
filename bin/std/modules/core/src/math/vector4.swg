@@ -5,7 +5,6 @@
 //
 // It commonly holds homogeneous coordinates, where W separates points from directions, or an
 // RGBA color.
-#[Serialization.Final]
 struct Vector4
 {
     public x, y, z, w: f32     // Components along the X, Y, Z, and W axes

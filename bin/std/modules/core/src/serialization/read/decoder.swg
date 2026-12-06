@@ -317,12 +317,12 @@ impl Decoder
 
             case .U32, .Rune:
                 let value = try .serializer.readNative!{u32}()
-                #static if T == Read.TagBin2
+                #static if T == Read.TagBin
                 {
                     if type == #typeof(rune) and
                        (value > 0x10FFFF or (value >= 0xD800 and value <= 0xDFFF))
                     {
-                        fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
+                        fail SerializationError{"TagBin rune is not a Unicode scalar value"}
                     }
                 }
 
@@ -352,7 +352,7 @@ impl Decoder
             case .String:
                 if not isEnum
                 {
-                    #static if T == Read.TagBin2
+                    #static if T == Read.TagBin
                     {
                         try .serializer.readBorrowedString(cast([*]u8, data), type.flags & .Nullable != 0)
                         return
@@ -403,9 +403,9 @@ impl Decoder
 
         if Reflection.isInterface(type)
         {
-            #static if T == Read.TagBin2
+            #static if T == Read.TagBin
             {
-                fail SerializationError{"TagBin v2 interfaces are unsupported"}
+                fail SerializationError{"TagBin interfaces are unsupported"}
             }
             else
             {
@@ -419,18 +419,10 @@ impl Decoder
                 var typeVal: TypeValue
                 typeVal.pointedType = #typeof(maybe typeinfo)
 
-                #static if T == Read.TagBin
+                try .readTypeValue(typeVal, ref objType)
+                if objType
                 {
-                    objType = try .serializer.readInterfaceType()
-                    itfType = type
-                }
-                else
-                {
-                    try .readTypeValue(typeVal, ref objType)
-                    if objType
-                    {
-                        try .readTypeValue(typeVal, ref itfType)
-                    }
+                    try .readTypeValue(typeVal, ref itfType)
                 }
 
                 if objType
@@ -537,16 +529,12 @@ impl Decoder
                     try itf.postRead(data, idecoder)
                 }
 
-                // TagBin's bulk structs contain only plain numeric fields.
-                #static if T != Read.TagBin
-                {
-                    try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
-                }
+                try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
 
                 return
             }
 
-            #static if T == Read.TagBin2
+            #static if T == Read.TagBin
             {
                 let plan = try .serializer.currentPlan()
                 for ref planned in plan.fields
@@ -606,10 +594,6 @@ impl Decoder
                                 fail e
                             }
 
-                            #static if T == Read.TagBin
-                            {
-                                .serializer.diag.fieldErrors += 1
-                            }
                         }
 
                         continue
@@ -620,14 +604,7 @@ impl Decoder
                     var readField: bool
                     catch
                     {
-                        #static if T == Read.TagBin
-                        {
-                            readField = try .serializer.beginPlannedElement(plan, index)
-                        }
-                        else
-                        {
-                            readField = try .serializer.beginElement(field.value)
-                        }
+                        readField = try .serializer.beginElement(field.value)
                     } as e
                     {
                         if not (.flags & .IgnoreStructFieldError)
@@ -635,10 +612,6 @@ impl Decoder
                             fail e
                         }
 
-                        #static if T == Read.TagBin
-                        {
-                            .serializer.diag.fieldErrors += 1
-                        }
 
                         continue
                     }
@@ -665,11 +638,6 @@ impl Decoder
                             fail e
                         }
 
-                        #static if T == Read.TagBin
-                        {
-                            .serializer.diag.fieldErrors += 1
-                            .serializer.recoverElement()
-                        }
 
                         continue
                     }
@@ -702,7 +670,7 @@ impl Decoder
             }
 
             var bufArr = cast([*] u8, data)
-            #static if T == Read.TagBin2
+            #static if T == Read.TagBin
             {
                 while .serializer.toNextSequenceElement(ref count)
                 {
@@ -733,11 +701,10 @@ impl Decoder
 
     // Starts deserialization with a reflected root type.
     //
-    // TagBin validates its document schema against [[Core.Serialization.Schema]] on
-    // `rootType`. Textual decoders ignore the additional type information.
+    // TagBin validates the stable type identity on `rootType`. Textual decoders read their own framing.
     mtd start(input: [..] const u8, rootType: typeinfo) fail
     {
-        #static if T == Read.TagBin2
+        #static if T == Read.TagBin
         {
             try .serializer.startRead(input)
             try .serializer.setExpectedRootType(rootType)
@@ -746,32 +713,18 @@ impl Decoder
         }
         else
         {
-            #static if T == Read.TagBin
-            {
-                .serializer.setExpectedRootType(rootType)
-            }
 
             try .start(input)
         }
     }
 
-    // Finishes reading, and fails when a strict decode met corrupt payloads.
+    // Finishes reading and validates the end of the document.
     mtd end() fail => try .finishDocument()
 
     private mtd finishDocument() fail
     {
         try .serializer.endRoot()
 
-        // Payload corruption is detected inside no-fail cleanup paths, so it surfaces
-        // here: a strict decode refuses the result, a tolerant one keeps it and reports
-        // through the diagnostics.
-        #static if T == Read.TagBin
-        {
-            if .serializer.diag.corruptPayloads and not (.flags & .IgnoreStructFieldError)
-            {
-                fail SerializationError{"stream carried corrupt payloads"}
-            }
-        }
     }
 
     // Reads a whole document whose root is a `TR` struct and returns it in a new allocation.
@@ -798,17 +751,17 @@ impl Decoder
             .readAllAllocations.clear()
         }
 
-        #static if T == Read.TagBin2
+        #static if T == Read.TagBin
         {
             // A plain record reads through its flat plan, with the same validation.
             // Tuples stay unsupported here, as on the general path.
-            let fastPlan = try Serialization.TagBin2.fastPlanFor(assume cast(*const TypeInfoStruct, #typeof(TR)))
+            let fastPlan = try Serialization.TagBin.fastPlanFor(assume cast(*const TypeInfoStruct, #typeof(TR)))
             if fastPlan and not fastPlan.usesValueNodes
             {
                 let record = Memory.new!{TR}()
                 defer #fail Memory.delete(record)
 
-                var reader = Serialization.TagBin2.FastReader{input: input}
+                var reader = Serialization.TagBin.FastReader{input: input}
                 try reader.decode(fastPlan, cast([*]u8, record))
                 decoded = true
                 return record
@@ -883,7 +836,7 @@ impl IDecoder for Decoder
             return null
         }
 
-        #static if T == Read.TagBin2
+        #static if T == Read.TagBin
         {
             try .serializer.chargeReadAllocation(count)
         }

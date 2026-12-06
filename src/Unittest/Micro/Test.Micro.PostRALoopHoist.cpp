@@ -16,14 +16,14 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    Result runPostRaLoopHoistPass(MicroBuilder& builder, uint64_t spillLo = 0, uint64_t spillHi = 0, MicroReg protectedBase = MicroReg::invalid(), uint32_t savedFloatRegMask = 0, int64_t entryLo = 0, int64_t entryHi = 0)
+    Result runPostRaLoopHoistPass(MicroBuilder& builder, uint64_t spillLo = 0, uint64_t spillHi = 0, MicroReg protectedBase = MicroReg::invalid(), uint32_t savedFloatRegMask = 0, int64_t entryLo = 0, int64_t entryHi = 0, CallConvKind callConvKind = CallConvKind::Swag)
     {
         MicroPostRaLoopHoistPass pass;
         MicroPassManager         passManager;
         passManager.addStartPass(pass);
 
         MicroPassContext passContext;
-        passContext.callConvKind          = CallConvKind::Swag;
+        passContext.callConvKind          = callConvKind;
         passContext.spillAreaLo           = spillLo;
         passContext.spillAreaHi           = spillHi;
         passContext.debugStackBasePhysReg = protectedBase;
@@ -656,7 +656,7 @@ SWC_TEST_BEGIN(PostRALoopHoist_TransientFloatArgumentCopyStaysInLoop)
     for (const bool changesSource : {false, true})
     {
         MicroBuilder   builder(ctx);
-        const MicroReg source  = conv.floatPersistentRegs[6];
+        const MicroReg source  = MicroReg::floatReg(12);
         const MicroReg arg     = conv.floatArgRegs[0];
         const MicroReg counter = conv.intPersistentRegs[2];
         const auto     top     = builder.createLabel();
@@ -722,7 +722,10 @@ SWC_TEST_BEGIN(PostRALoopHoist_IntegerReloadUsesUnusedFloatRegister)
                 builder.emitClearReg(conv.floatTransientRegs[0], MicroOpBits::B128);
             builder.emitRet();
             SWC_RESULT(runPostRaLoopHoistPass(builder));
-            const bool cached    = mode == 0 || mode == 1 || mode == 5;
+            // A call after the loop reads every float argument register, so only a register
+            // outside that set can carry the value past it; the Swag convention on Linux has one.
+            const bool spareFloatRegister = conv.floatTransientRegs.size() > conv.floatArgRegs.size();
+            const bool cached             = mode == 0 || mode == 1 || mode == 5 || (mode == 4 && spareFloatRegister);
             uint32_t   loads     = 0;
             uint32_t   transfers = 0;
             bool       inLoop    = false;
@@ -1193,7 +1196,9 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(PostRALoopHoist_PrivateSpillUsesRecordedSavedFloatRegister)
 {
-    const CallConv& conv    = CallConv::get(CallConvKind::Swag);
+    // Only a convention with nonvolatile float registers records saved float registers; the Swag
+    // convention keeps them volatile on Linux.
+    const CallConv& conv    = CallConv::get(CallConvKind::WindowsX64);
     const MicroReg  scratch = conv.floatPersistentRegs[0];
     const MicroReg  counter = conv.intPersistentRegs[0];
     const MicroReg  value   = conv.intTransientRegs[0];
@@ -1204,7 +1209,7 @@ SWC_TEST_BEGIN(PostRALoopHoist_PrivateSpillUsesRecordedSavedFloatRegister)
         builder.emitLoadMemReg(conv.stackPointer, 0x20, scratch, MicroOpBits::B128);
         builder.emitLoadRegImm(counter, ApInt(0, 64), MicroOpBits::B64);
         builder.placeLabel(top);
-        builder.emitCallReg(conv.intArgRegs[0], CallConvKind::Swag, 0, 0);
+        builder.emitCallReg(conv.intArgRegs[0], CallConvKind::WindowsX64, 0, 0);
         builder.emitLoadRegMem(value, conv.stackPointer, 0x80, MicroOpBits::B64);
         builder.emitOpBinaryRegReg(counter, value, MicroOp::Add, MicroOpBits::B64);
         builder.emitLoadRegMem(value, conv.stackPointer, 0x80, MicroOpBits::B64);
@@ -1219,7 +1224,7 @@ SWC_TEST_BEGIN(PostRALoopHoist_PrivateSpillUsesRecordedSavedFloatRegister)
         builder.emitLoadRegReg(conv.intReturn, counter, MicroOpBits::B64);
         builder.emitRet();
         const uint32_t mask = mode == 1 ? 0 : 1u << scratch.index();
-        SWC_RESULT(runPostRaLoopHoistPass(builder, 0x80, 0x88, MicroReg::invalid(), mask));
+        SWC_RESULT(runPostRaLoopHoistPass(builder, 0x80, 0x88, MicroReg::invalid(), mask, 0, 0, CallConvKind::WindowsX64));
         SWC_ASSERT(Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) == (mode == 0 ? 2 : 3));
     }
     return Result::Continue;
@@ -1623,7 +1628,11 @@ SWC_TEST_BEGIN(PostRALoopHoist_LoopConstantMovesToFreeRegister)
     constexpr MicroReg count      = MicroReg::intReg(3);
     constexpr MicroReg factor     = MicroReg::intReg(10);
     constexpr MicroReg bits       = MicroReg::intReg(9);
-    constexpr MicroReg busy[]     = {MicroReg::intReg(2), MicroReg::intReg(8), MicroReg::intReg(11)};
+    // Every register the loop may use for the hoisted constant is busy, including the System V
+    // argument register that the Swag convention treats as volatile on Linux.
+    SmallVector<MicroReg> busy{MicroReg::intReg(2), MicroReg::intReg(8), MicroReg::intReg(11)};
+    if (!CallConv::swag().isIntPersistentReg(MicroReg::intReg(6)))
+        busy.push_back(MicroReg::intReg(6));
     for (uint32_t mode = 0; mode < 4; ++mode)
     {
         uint64_t     values[2] = {0x0123456789ABCDEFull, 0};

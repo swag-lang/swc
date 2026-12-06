@@ -5,7 +5,6 @@
 //
 // The same type serves as a position and as a direction. Angles are in radians, and a positive
 // angle turns the X axis toward the Y axis, which is counter-clockwise when Y points up.
-#[Serialization.Final]
 struct Vector2
 {
     public x, y: f32     // Components along the X and Y axes

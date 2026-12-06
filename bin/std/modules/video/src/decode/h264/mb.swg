@@ -981,16 +981,30 @@ impl Slice
         }
     }
 
-    // Decodes every macroblock of the slice.
-    mtd decodeData() fail
+    // Decodes every macroblock of the slice. An ordered slice with a known successor
+    // is bounded by the first macroblock of that successor.
+    #[Swag.Inline]
+    mtd decodeData(endMb: u32 = 0) fail
     {
-        let dec     = unwrap .dec
-        let sps     = unwrap dec.sps
-        let mbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        try .decodeSliceData!{false}(endMb)
+    }
+
+    #[Swag.Inline]
+    mtd decodeDataWithRowProgress(endMb: u32) fail
+    {
+        try .decodeSliceData!{true}(endMb)
+    }
+
+    private func decodeSliceData!{PublishRows: bool}(me, endMb: u32) fail
+    {
+        let dec            = unwrap .dec
+        let sps            = unwrap dec.sps
+        let pictureMbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let mbLimit        = endMb != 0 ? endMb : pictureMbCount
         .mbAddr = .header.firstMb
         .mbX    = cast(s32, (.mbAddr % cast(u32, sps.mbWidth)))
         .mbY    = cast(s32, (.mbAddr / cast(u32, sps.mbWidth)))
-        if .mbAddr >= mbCount
+        if .mbAddr >= mbLimit
         {
             fail InvalidFormatError{"H.264 slice starts past the end of the picture"}
         }
@@ -1009,9 +1023,12 @@ impl Slice
         }
 
         let inter = .header.type != SliceTypeI
+        let colocated: maybe *Frame = PublishRows and .header.type == SliceTypeB ? .refs[1, 0].frame : null
+        var colocatedReadyRows = colocated ? 0 : Swag.S32.Max
+        .publishMetadataRows = PublishRows
         while true
         {
-            if .mbAddr >= mbCount
+            if .mbAddr >= mbLimit
             {
                 fail InvalidFormatError{"H.264 slice data runs past the end of the picture"}
             }
@@ -1021,12 +1038,20 @@ impl Slice
                 var skipRun = .bits.ue()
                 while skipRun > 0
                 {
-                    if .mbAddr >= mbCount
+                    if .mbAddr >= mbLimit
                     {
                         fail InvalidFormatError{"H.264 skip run passes the end of the picture"}
                     }
 
                     try .validateUncoveredMb()
+                    #static if PublishRows
+                    {
+                        if .mbY >= colocatedReadyRows
+                        {
+                            colocatedReadyRows = try .awaitColocatedMetadata(unwrap colocated)
+                        }
+                    }
+
                     .resolveNeighbors()
                     try .decodeSkipMb(dec.inlineRecon ? ref .scratchMb : ref dec.parsedMbs[.mbAddr])
                     skipRun -= 1
@@ -1037,13 +1062,21 @@ impl Slice
                     break
                 }
 
-                if .mbAddr >= mbCount
+                if .mbAddr >= mbLimit
                 {
                     fail InvalidFormatError{"H.264 slice data runs past the end of the picture"}
                 }
             }
 
             try .validateUncoveredMb()
+            #static if PublishRows
+            {
+                if .mbY >= colocatedReadyRows
+                {
+                    colocatedReadyRows = try .awaitColocatedMetadata(unwrap colocated)
+                }
+            }
+
             .resolveNeighbors()
             let mb = dec.inlineRecon ? ref .scratchMb : ref dec.parsedMbs[.mbAddr]
             if inter and .isCabac and .decodeSkipFlagCabac()
@@ -1105,10 +1138,24 @@ impl Slice
             fail InvalidFormatError{"H.264 slice data is truncated"}
         }
 
-        if dec.inlineRecon and .mbAddr >= mbCount
+        if not PublishRows and dec.inlineRecon and .mbAddr >= pictureMbCount
         {
             dec.completeInlinePicture()
         }
+    }
+
+    // Direct prediction reads only the first list-1 reference's current macroblock row.
+    private mtd awaitColocatedMetadata(colocated: *Frame)->s32 fail
+    {
+        let sps   = unwrap .dec!.sps
+        let rows  = sps.mbWidth == colocated.mbWidth and sps.mbHeight == colocated.mbHeight ? .mbY + 1 : colocated.progressComplete()
+        let ready = colocated.awaitParsedRows(rows)
+        if ready == FrameProgressFailed
+        {
+            fail InvalidFormatError{"H.264 inter block has no reference picture"}
+        }
+
+        return ready
     }
 
     // Reject overlapping slices before they overwrite a macroblock already parsed for this picture.
@@ -1316,6 +1363,12 @@ impl Slice
             .mbY += 1
             if .dec.inlineRecon
             {
+                if .publishMetadataRows
+                {
+                    Swag.assert(.dec.decodedMbs == cast(u64, .mbAddr))
+                    .dec.current!.publishParsedRows(.mbY)
+                }
+
                 .dec.completeReconstructedRow(.mbY - 1)
             }
             else

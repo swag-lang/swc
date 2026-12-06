@@ -338,21 +338,23 @@ func stringCmp(str1: maybe string, str2: maybe string)->bool
         return false
     }
 
-    if num1 == 0 and num2 == 0
-    {
-        return true
-    }
-
     let data1 = str1.buffer
     let data2 = str2.buffer
-    if data1 == null or data2 == null
-    {
-        return data1 == data2
-    }
-
-    if data1 == data2
+    if num1 == 0 or data1 == data2
     {
         return true
+    }
+
+    // Different data cannot be equal when either side is null: an equal pair was answered above.
+    if data1 == null or data2 == null
+    {
+        return false
+    }
+
+    // Short contents, the common case for names and keys, are compared in place.
+    if num1 <= 32
+    {
+        return __memoryEqualSmall(data1, data2, num1)
     }
 
     return not Swag.memcmp(data1, data2, num1)

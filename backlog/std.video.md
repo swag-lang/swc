@@ -340,6 +340,13 @@ ms with a maximum per-sample difference of one level.
   packed DCT intermediates passes 153 native tests and matches 312 FFmpeg
   pictures exactly. Whole-decode CPU changes on camera Main10, all-intra
   Main12, and synthetic Main10 are +0.91%, −4.09%, and −1.15%, within A/A.
+- Landed: when the last significant coefficient is at (0, 0), HEVC reads its
+  level and sign directly and publishes the single row and column bits. All
+  49,152 parser states agree, including refill and overrun, and the 312 FFmpeg
+  pictures and 153 native tests pass. The DC parser uses 29.48% less CPU in 21
+  winning brackets with 3.41% A/A drift. The AC guard stays within its controls.
+  Whole camera 4K CPU changes by −8.88% in seven brackets with four wins and
+  5.95% A/A drift. Synthetic 4K and WPP changes stay within their controls.
 - Experiment: fixed reduction shifts, unsigned indexing and a four-output, two-load
   luma interpolation preserve all 264 tested pictures against FFmpeg 9.1, including
   Main 8, Main 10, Main 12 and a monochrome control. Neither fixture establishes

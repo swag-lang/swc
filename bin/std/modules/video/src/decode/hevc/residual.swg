@@ -50,6 +50,23 @@ impl Decoder
             result.transformSkip = .cabac.decision(context) != 0
         }
 
+        // Both prefixes are stated before either suffix, clause 7.3.8.11.
+        let prefixX = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffXPrefix)
+        let prefixY = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffYPrefix)
+        if not prefixX and not prefixY
+        {
+            // Every scan starts at (0, 0), so only the inferred coefficient is present.
+            .coefficients[0]    = .readDcLevel(component)
+            .coefficientRows[0] = 1
+            .coefficientColumns = 1
+            if .cabac.hasOverrun()
+            {
+                fail InvalidFormatError{"HEVC residual data runs past the end of its slice segment"}
+            }
+
+            return result
+        }
+
         // The scan follows the intra direction in the small blocks where it pays for itself,
         // clause 7.4.9.11.
         var scanIdx     = ScanDiagonal
@@ -68,9 +85,6 @@ impl Decoder
             }
         }
 
-        // Both prefixes are stated before either suffix, clause 7.3.8.11.
-        let prefixX = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffXPrefix)
-        let prefixY = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffYPrefix)
         var lastX   = prefixX
         var lastY   = prefixY
         if prefixX > 3
@@ -333,6 +347,30 @@ impl Decoder
         result.lastX = maxX
         result.lastY = maxY
         return result
+    }
+
+    // With only DC, the sub-block context set is zero and its first greater-one context is one.
+    #[Swag.NoInline]
+    private mtd readDcLevel(component: u32)->s16
+    {
+        let greater1Context = CtxCoeffAbsLevelGreater1Flag + (component ? 17_u32 : 1_u32)
+        let greater1        = .cabac.decision(greater1Context)
+        var greater2        = 0_u32
+        if greater1
+        {
+            let greater2Context = CtxCoeffAbsLevelGreater2Flag + (component ? 4_u32 : 0_u32)
+            greater2 = .cabac.decision(greater2Context)
+        }
+
+        let negative = .cabac.bypass()
+        var level    = 1 + greater1 + greater2
+        if greater2
+        {
+            level += .readCoeffAbsLevelRemaining(0)
+        }
+
+        let value = cast(s32, Math.min(level, 32767_u32))
+        return cast(s16, negative ? -value : value)
     }
 
     // Reads the prefix of one last-significant-coefficient position, clause 9.3.4.2.3.

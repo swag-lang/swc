@@ -21,6 +21,12 @@ struct StationaryProbabilities
 
 private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
 {
+    // With no transform-mode field, two zero bytes cover all absent update flags.
+    if lossless and bytes.count == 2 and not (bytes[0] | bytes[1])
+    {
+        return previous[]
+    }
+
     var reader  = try startRangeReader(bytes)
     let updates = try readInitialProbabilityUpdates(&reader, lossless)
     var result  = previous[]

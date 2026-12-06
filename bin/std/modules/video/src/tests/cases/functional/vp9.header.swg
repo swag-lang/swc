@@ -1328,3 +1328,52 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(packed.count == 1536)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "B8A24B9E33B5B90ED627A72133CB9D74")
 }
+
+// A compact lossless header retains the selected probabilities after a nondefault refresh.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-contexts.ivf"))
+    var decoder: Vp9.Decoder
+    for packetIndex in 4_u64
+    {
+        discard expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), packetIndex))
+    }
+
+    let original = expect ivfPacket(source.toSlice(), 4)
+    var compact: Array!{u8}
+    compact.add(original[until 12])
+    compact.add(original[14 until original.count])
+    compact[9] = 4     // Two compressed bytes and one header padding bit.
+
+    var outcome: Swag.Error
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    let storage  = retained.frame().luma.storage()
+    Swag.require(retained.info.decodeIndex == 3)
+    discard catch decoder.decodeFrame(compact.toSlice()[until 12]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    var shortHeader: Array!{u8}
+    shortHeader.add(compact.toSlice()[until 11])
+    shortHeader.add(compact.toSlice()[12 until compact.count])
+    shortHeader[9] = 2     // Only one compressed byte.
+    discard catch decoder.decodeFrame(shortHeader.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    compact[7] |= 0x40     // Nonzero base quantizer adds two transform-mode bits.
+    discard catch decoder.decodeFrame(compact.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    compact[7] &= 0xBF
+
+    let stillRetained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(stillRetained.info.decodeIndex == 3 and stillRetained.frame().luma.storage() == storage)
+    let carried = unwrap (expect decoder.decodeFrame(compact.toSlice()))
+    Swag.require(carried.info.decodeIndex == 4 and carried.frame().luma.storage() == storage)
+    let packed = packedVp9Frame(carried.frame())
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "13AFC8046ED090F34F68C8502ECF3812")
+
+    var lossy: Array!{u8}
+    lossy.add(original)
+    lossy[7] |= 0x40     // Four compressed bytes still carry the ordinary lossy syntax.
+    let longer = unwrap (expect decoder.decodeFrame(lossy.toSlice()))
+    Swag.require(longer.info.decodeIndex == 5 and longer.frame().luma.storage() == storage)
+}

@@ -873,6 +873,13 @@ ms with a maximum per-sample difference of one level.
   visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 51 focused native
   Release tests pass, including rollback on a truncated update and rejection of
   inter pictures that require backward adaptation.
+- Landed: two zero bytes cover the absent update flags of a stationary lossless
+  inter header. The decoder reuses the selected probabilities, including a
+  nondefault context. The 52 focused Release tests cover compact input and
+  truncation. Seven one-worker brackets on ordinary and resilient 128 by 96
+  clips use 59.61% and 57.38% less CPU for the three P pictures, with 3.16% and
+  1.49% A/A drift. Swag/FFmpeg 9.1 medians are 0.456/4.102 and 0.507/4.267
+  microseconds per P picture. Key-picture initialization is outside these times.
 - Landed: loop filtering handles 16 by 16 transforms, including sixteen-tap
   flat edges and clipped chroma groups. Both active levels on the 49 by 49 and
   33 by 33 controls match all 10,636 visible samples against FFmpeg 9.1 and

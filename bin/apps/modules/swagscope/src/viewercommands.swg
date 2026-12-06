@@ -1876,7 +1876,7 @@ impl ViewerWindow
         // field validator before deciding whether there is work to schedule.
         discard .searchBox.revalidate()
         .refreshSearchPresentation()
-        .restartSearch()
+        .restartSearch(keepPosition: .hasScrolledSource())
         catch .saveState()
     }
 }

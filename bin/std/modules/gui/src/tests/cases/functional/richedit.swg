@@ -153,6 +153,28 @@ using Swag, Core
     Swag.require(editor.runeAt({10, 0}).style == Control)
 }
 
+// A suffix after a closing quote is read separately from the literal and from a bare name.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 200)
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 460, 180})
+    var lexer: RichEditLexerSwag
+    editor.setLexer(ref lexer)
+    editor.setText("'/'_u8 0_u8\n'\\\\'_u8\n#[Tag('/'_u8)]\n\"text\"_label\n\"\"\"first\nlast\"\"\"_label\n'/' _u8")
+    editor.lexAll()
+
+    using RichEditLexerSwag.Style
+    Swag.require(editor.runeAt({0, 3}).style == Character)
+    Swag.require(editor.runeAt({0, 4}).style == Type and editor.runeAt({0, 5}).style == Type)
+    Swag.require(editor.runeAt({0, 9}).style == Type)
+    Swag.require(editor.runeAt({1, 4}).style == Character and editor.runeAt({1, 5}).style == Type)
+    Swag.require(editor.runeAt({2, 10}).style == Type and editor.runeAt({2, 13}).style == Preprocessor)
+    Swag.require(editor.runeAt({3, 6}).style == String and editor.runeAt({3, 7}).style == Default)
+    Swag.require(editor.runeAt({5, 7}).style == String and editor.runeAt({5, 8}).style == Default)
+    Swag.require(editor.runeAt({6, 4}).style == Default)
+}
+
 // The default shortcut table contains one command per key/modifier pair.
 #test
 {

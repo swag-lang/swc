@@ -20,6 +20,70 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(window.searchTimer == null)
 }
 
+// Live typing over a scrolled source counts the matches without returning to the top.
+#test
+{
+    for extension in [".swg", ".txt"]
+    {
+        let fileName = Testing.tempFilePath("scope-scrolled-search-", extension)
+        defer discard catch File.delete(fileName)
+        var source = String.from("// maybe at the start\n")
+        for 4_000
+        {
+            source += "// A line long enough to make this a streamed document.\n"
+        }
+
+        source += "// maybe at the end\n"
+        discard expect File.writeAllText(fileName, source)
+
+        var host: HeadlessHost
+        let window = framedViewerWindow(ref host, fileName, extension == ".txt")
+        let current = unwrap window.currentView
+        var editor: *RichEditCtrl
+        if current is Code.Panel as code
+        {
+            code.setZoom(100, remember: false)
+            editor = code.editor
+        }
+        else
+        {
+            let prose = assume cast(*PlainText.Panel, current)
+            completeTextReads(ref host, prose)
+            prose.setZoom(100, remember: false)
+            editor = prose.editor
+        }
+
+        window.showSearch()
+        discard host.render(window)
+        let pitch = editor.lineHeight()
+        Swag.require(pitch <= (extension == ".swg" ? 20 : 23))
+        let caret = editor.caretRect({})
+        Swag.require(caret.width == 1 and caret.height < pitch)
+        editor.setScrollPosition({0, pitch * 120})
+        discard host.render(window)
+        let origin = editor.scrollPosition()
+        Swag.require(origin.y > 0)
+
+        for query in ["m", "maybe"]
+        {
+            window.searchBox.setText(query)
+            for 32 where window.searchTimer
+            {
+                host.fireTimer(unwrap window.searchTimer)
+                discard host.render(window)
+                Swag.require(editor.scrollPosition() == origin)
+            }
+
+            Swag.require(window.searchComplete and window.searchMatches.count != 0)
+            Swag.require(window.searchIndex == Swag.U64.Max)
+        }
+
+        Swag.require(window.searchMatches.count == 2)
+        window.findNext()
+        Swag.require(window.searchIndex == 0 and editor.selectedText() == "maybe")
+    }
+}
+
 // Windows shell folder descriptions are UTF-16 INI documents. Search must select the actual occurrence.
 #test
 {

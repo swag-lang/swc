@@ -3,14 +3,13 @@
 
 using Core, Gui, Pixel
 
-// The measures of reading: prose in a column of 680 in a face of 16 on lines 29 apart, code in a
-// numbered column of 900 in the fixed face on lines twice its size apart. The column grows with
-// the zoom, so a line holds the same words at every size.
+// The measures of reading: prose in a column of 680 and code in a numbered column of 900.
+// The columns and line pitches grow with the zoom.
 const ProseColumn   = 680.0
 const ProseFontSize = 16_u32
-const ProsePitch    = 29.0 / 16.0
+const ProsePitch    = 22.0 / 16.0
 const CodeColumn    = 900.0
-const CodePitch     = 2.0
+const CodePitch     = 1.35
 
 // Air a reading column keeps from the edges of a window narrower than it.
 const ColumnInset = 24.0

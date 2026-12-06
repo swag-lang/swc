@@ -42,7 +42,7 @@ impl ViewerWindow
             .setValidator(func|window = me|(edit)->EditBoxCheckResult => window.validateSearchEdit(edit))
             .sigTextChanged += func|window = me|(_)
             {
-                window.restartSearch()
+                window.restartSearch(keepPosition: window.hasScrolledSource())
             }
 
             .sigSubmitted += func|window = me|(_)

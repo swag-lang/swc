@@ -168,10 +168,26 @@ impl ViewerWindow
         .layoutSearchBar()
     }
 
+    // A query edited over scrolled source text updates the count until the reader navigates.
+    private mtd hasScrolledSource()->bool
+    {
+        if .lineComparison()
+        {
+            return false
+        }
+
+        switch .currentView
+        {
+        case Viewers.Code.Panel as view:      return view.editor.scrollPosition().y > 0
+        case Viewers.PlainText.Panel as view: return view.editor.scrollPosition().y > 0
+        default:                            return false
+        }
+    }
+
     // Searches the active viewer again for the text of the search box. Filter mode hands the query
     // to the viewer's filter; otherwise matches come from the viewer or a scan of the file, and
     // `selectLast` selects the last one instead of the first. `keepPosition` rebuilds results
-    // for a restored document without scrolling away from its saved viewport.
+    // without moving the viewport.
     mtd restartSearch(selectLast = false, keepPosition = false)
     {
         if .isExploring()
@@ -380,7 +396,11 @@ impl ViewerWindow
             return
         }
 
-        if direction < 0
+        if .searchIndex >= .searchMatches.count
+        {
+            .searchIndex = direction < 0 ? .searchMatches.count - 1 : 0
+        }
+        else if direction < 0
         {
             .searchIndex = .searchIndex ? .searchIndex - 1 : .searchMatches.count - 1
         }
@@ -496,7 +516,8 @@ impl ViewerWindow
                 total += "+"
             }
 
-            .searchCountLabel.setText(Format.toString("%/%", .searchIndex + 1, total))
+            let current = .searchIndex < .searchMatches.count ? Format.toString("%", .searchIndex + 1) : String.from("–")
+            .searchCountLabel.setText(Format.toString("%/%", current, total))
             .searchCountLabel.toolTip = .searchCountLabel.text()
             if .searchMatchesCapped
             {
@@ -641,6 +662,12 @@ impl ViewerWindow
     {
         .stopSearch(clearPresentation: false)
         .searchComplete = true
+        if .searchKeepPosition
+        {
+            .refreshSearchReadout()
+            return
+        }
+
         if .searchSelectLast and not .searchMatches.isEmpty()
         {
             .searchIndex = .searchMatches.count - 1
@@ -650,7 +677,7 @@ impl ViewerWindow
             .searchIndex = 0
         }
 
-        if not .searchKeepPosition and not .searchMatches.isEmpty()
+        if not .searchMatches.isEmpty()
         {
             .revealCurrentSearchMatch()
         }
@@ -688,7 +715,7 @@ impl ViewerWindow
         .searchBar.show()
         if .searchComparison != .lineComparison()
         {
-            .updateSearchAvailability()
+            .updateSearchAvailability(keepPosition: .hasScrolledSource())
         }
 
         .updateDocumentInsets()
@@ -777,7 +804,7 @@ impl ViewerWindow
     // Offers the find bar only while the active viewer can reveal matches, keeps it on screen
     // while the reader asked for it, and restarts the search for the new viewer. An open lens asks
     // the new viewer for its rows as well.
-    mtd updateSearchAvailability()
+    mtd updateSearchAvailability(keepPosition = false)
     {
         let active    = .activeChoiceIndex < .instances.count
         let available = .isExploring() or
@@ -794,7 +821,7 @@ impl ViewerWindow
         .documentHost.applyLayout()
         .currentActions?.show()
         .layoutSearchBar()
-        .restartSearch()
+        .restartSearch(keepPosition: keepPosition)
         if not available and searchHadFocus
         {
             .viewerFocusTarget()?.setFocus()
@@ -1009,9 +1036,10 @@ impl ViewerWindow
             }
         }
 
-        if (.searchSelectLast or .searchIndex >= .searchMatches.count) and not .searchMatches.isEmpty()
+        if not .searchKeepPosition and not .searchSelectLast and
+           .searchIndex >= .searchMatches.count and not .searchMatches.isEmpty()
         {
-            .searchIndex = .searchSelectLast ? .searchMatches.count - 1 : 0
+            .searchIndex = 0
             .revealCurrentSearchMatch()
         }
 

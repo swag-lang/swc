@@ -304,19 +304,24 @@ impl IRichEditLexer for RichEditLexerSwag
             case .MultilineString, .MultilineRawString:
                 let quoted = quotedEnd(line, seek, '"', triple: true, raw: state == .MultilineRawString)
                 .paint(line, first, quoted.end, state)
+                seek = quoted.end
                 if quoted.closed
                 {
+                    seek  = .paintQuotedSuffix(line, seek, state)
                     state = .Default
                 }
-
-                seek = quoted.end
 
             case .Attribute:
                 if c == '"' or c == '\''
                 {
                     let quoted = quotedEnd(line, seek + 1, c)
+                    let literal = c == '"' ? State.String : State.Character
                     seek = quoted.end
-                    .paint(line, first, seek, c == '"' ? .String : .Character)
+                    .paint(line, first, seek, literal)
+                    if quoted.closed
+                    {
+                        seek = .paintQuotedSuffix(line, seek, literal)
+                    }
                 }
                 else if matchesSwagNamespace(line, seek) and
                         (seek == 0 or not isSwagWordRune(sourceRune(line, seek - 1)))
@@ -380,9 +385,14 @@ impl IRichEditLexer for RichEditLexerSwag
                 {
                     let triple = c == '"' and next == '"' and sourceRune(line, seek + 2) == '"'
                     let quoted = quotedEnd(line, seek + (triple ? 3 : 1), c, triple, raw and c == '"')
+                    let literal = c == '"' ? State.String : State.Character
                     seek = quoted.end
-                    .paint(line, first, seek, c == '"' ? .String : .Character)
-                    if triple and not quoted.closed
+                    .paint(line, first, seek, literal)
+                    if quoted.closed
+                    {
+                        seek = .paintQuotedSuffix(line, seek, literal)
+                    }
+                    else if triple
                     {
                         state = raw ? .MultilineRawString : .MultilineString
                     }
@@ -458,6 +468,29 @@ private impl RichEditLexerSwag
         {
             line.setStyleAt(index, cast(RichEditStyleRef, .mapStyles[state]))
         }
+    }
+
+    // The marker keeps the literal's style, as in a number. The suffix is a type
+    // name or an identifier, with the same style it uses after a numeric literal.
+    mtd paintQuotedSuffix(line: *RichEditLine, marker: u64, literal: State)->u64
+    {
+        let next = sourceRune(line, marker + 1)
+        if sourceRune(line, marker) != '_' or (not Unicode.isLetter(next) and next != '_')
+        {
+            return marker
+        }
+
+        var seek = marker + 1
+        var word: String
+        while isSwagWordRune(sourceRune(line, seek))
+        {
+            word += sourceRune(line, seek)
+            seek += 1
+        }
+
+        .paint(line, marker, marker + 1, literal)
+        .paint(line, marker + 1, seek, .wordState(word, 0))
+        return seek
     }
 
     mtd wordState(word: string, next: rune)->State

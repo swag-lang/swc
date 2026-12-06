@@ -228,15 +228,23 @@ impl RichEditCtrl
     // Returns the rectangle the caret is drawn in at `cp`: a bar, or an underline in overwrite mode.
     mtd caretRect(cp: RichEditCursor)->Math.Rectangle
     {
-        let pt   = .cursorDisplayPosition(cp)
-        let size = .xGlyphSize()
+        let font = .font().getFont(.styles[0].fontMode)
+        if not font
+        {
+            return {}
+        }
 
-        var result: #returntype
-        result.x      = pt.x
-        result.y      = .overwriteMode ? pt.y - 2 : pt.y - size.y
-        result.width  = .overwriteMode ? size.x : 2
-        result.height = .overwriteMode ? 2 : size.y
-        return result
+        let pt       = .cursorDisplayPosition(cp)
+        let top      = pt.y - .lineHeight()
+        let baseline = top + font.ascent
+        let bottom   = Math.min(pt.y, baseline - font.descent)
+        if .overwriteMode
+        {
+            return {pt.x, bottom - 2, .xGlyphSize().x, 2}
+        }
+
+        let capTop = Math.max(top, baseline - font.capHeight)
+        return {pt.x, capTop, 1, Math.max(bottom - capTop, 1)}
     }
 
     internal mtd ensureCaretIsVisibleInternal(center: bool)

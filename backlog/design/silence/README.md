@@ -790,8 +790,8 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/src/tests/
   size), large light figures (sections, imports, entropy, strings), the sections as one
   proportional bar with its legend, then the imports by library; the parts of the report are
   named in the reading line and are lens entries.
-- Text: prose in a reading column of 680, 16/29, no line numbers; code keeps the numbered column
-  of the reading picture.
+- Text: prose in a reading column of 680, 16/22, no line numbers; code keeps its numbered
+  column and a line pitch of 1.35 times the fixed face size.
 
 ### Swag Capture
 

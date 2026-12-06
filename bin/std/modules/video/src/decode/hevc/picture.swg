@@ -474,7 +474,7 @@ impl Decoder
         }
         else
         {
-            .cabac.initContexts(.header.initType, .header.sliceQp)
+            .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
         }
 
         for
@@ -529,7 +529,7 @@ impl Decoder
             try .startSubstream(ref substream, ref bounds)
             if newTile
             {
-                .cabac.initContexts(.header.initType, .header.sliceQp)
+                .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
             }
             else if .wppState.valid and .aboveRightAvailable(nextRs, sps)
             {
@@ -537,7 +537,7 @@ impl Decoder
             }
             else
             {
-                .cabac.initContexts(.header.initType, .header.sliceQp)
+                .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
             }
 
             .qpYPrev      = .header.sliceQp
@@ -821,7 +821,7 @@ impl Decoder
         }
         else
         {
-            .cabac.initContexts(.header.initType, .header.sliceQp)
+            .cabac.initContexts(.header.initType, .header.sliceQp, .activeSps!.explicitRdpcm)
         }
 
         for column in job.width

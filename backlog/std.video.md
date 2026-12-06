@@ -637,7 +637,7 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 9.1. MP4 and Annex B also agree after planar rounding and seeking. This
   uses the base coefficient range, unscaled SAO offsets, and transform skip up to
   4×4. Unequal depths, separate colour planes, GBR video and additional tools such as
-  explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
+  implicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
   prediction and per-unit chroma offsets remain outside the video decoder's coverage.
 - Landed: 12-bit video applies the PPS sample-adaptive offset scales to the luma
   and chroma offsets before filtering. The Main 12 I/P/B fixture uses distinct
@@ -649,6 +649,15 @@ ms with a maximum per-sample difference of one level.
   The 8- and 10-bit controls exercise the same block size and match both decoders.
   The integration passes 198 native Video Release tests on compiler source
   `4914609ec9`.
+- Landed: explicit inter residual DPCM in jointly coded 4:4:4 uses both directions
+  on 12-bit 8×8 transform skip and 8-bit transquant bypass. The two five-picture
+  HM 16.8 fixtures match FFmpeg 9.1 on 491,520 native samples. MP4 and Annex B
+  agree after planar output conversion and nonmonotone seeks. The 12-bit stream
+  exercises the adapted contexts on its second WPP row and explicit coefficient
+  signs with PPS sign hiding enabled. All 61 focused native tests pass at both
+  one and two workers on the same Release binary.
+  The integration passes 200 native Video Release tests on compiler source
+  `b56b3744ca`.
 - Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
   12 bits. Widening its interpolation before shifting matches all 149,299,200 native
   samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per

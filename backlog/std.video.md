@@ -284,6 +284,10 @@ ms with a maximum per-sample difference of one level.
   on Baseline 1080p, −0.14% on textured Baseline and +2.51% on High CABAC. Median
   absolute A/A drift is 3.70%, 1.79% and 3.05%. The initial gain on both Baseline clips
   does not reproduce, so the lookup stays out of production.
+- Experiment: reusing chroma deblocking quantizers or avoiding neighbor reads above the
+  low-QP threshold preserves 394 pictures against FFmpeg 9.1. The camera 4K control
+  changes by +4.16% and +3.06% paired CPU with 6.90% A/A drift. The 1080p controls
+  also stay within their drift. Keep the variants outside production.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -349,6 +353,13 @@ ms with a maximum per-sample difference of one level.
   absolute A/A drift. The WPP control, which keeps the second unescape pass, improves in only
   four of seven triplets. The reuse path stays outside production. Swag and FFmpeg use
   41.37 and 30.83 ms CPU per camera picture and 43.49 and 26.74 ms per synthetic picture.
+- Experiment: decoding groups of five to sixteen CABAC bypass bins by a reciprocal
+  quotient instead of one comparison per bin preserves 264 exact FFmpeg 9.1 pictures.
+  A 1.32 million-state native proof covers refill and overrun. In seven whole-decode
+  brackets the refill-capable variant changes CPU time by −5.53% on camera 4K,
+  +3.00% on synthetic 4K and −2.92% on Main WPP. A/A drift is 3.38%, 5.12% and
+  5.04%, and the synthetic clip improves in only one bracket. Measure the effect of
+  outlining the grouped refill before landing this path.
 - Experiment: hoisting a shared significance-context base preserves decoded
   samples against FFmpeg 7.1.5 on synthetic intra and motion streams, but seven
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four
@@ -610,6 +621,17 @@ ms with a maximum per-sample difference of one level.
   it, and 7.41 ms for packed-output FFmpeg 9.1. All 558 comparison pictures
   and timestamps match at one and four workers. The 128 native H.264 Release
   tests also cover the separate-colour-plane reference against JM.
+- Landed: one worker reconstructs prepared slices in macroblock-row order while their
+  coefficients are still hot, on pictures of at least 14,400 macroblocks with matching
+  picture parameters. The entropy loop checks each slice against the next slice's start.
+  Five one-worker brackets show −11.29% paired CPU on camera 4K and −7.48% on 1440p,
+  with 2.70% and 4.44% A/A drift. Swag and FFmpeg 9.1 take 42.51 and 23.03 ms CPU per
+  camera picture, and 20.47 and 10.93 ms at 1440p. A final camera spot check gives −17.76%
+  CPU in three brackets. The 540p control stays within A/A. Buffered reconstruction
+  remains the parallel path because early parse publication sustains frame overlap.
+  The final two-worker fractal fallback changes elapsed time by +0.85% against 3.33%
+  A/A drift. Four final fixtures preserve 192 FFmpeg-exact pictures at each worker count.
+  The 57 focused native Release tests pass, including reordered slices and missing rows.
 - Evidence: a one-worker replay of the compact residuals with compiler
   `00c6722625` and library `fc9696fb86` matches FFmpeg on the 84 pictures
   from the six-slice camera and fractal clips. Medians across seven pairs

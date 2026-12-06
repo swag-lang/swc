@@ -981,16 +981,18 @@ impl Slice
         }
     }
 
-    // Decodes every macroblock of the slice.
-    mtd decodeData() fail
+    // Decodes every macroblock of the slice. An ordered slice with a known successor
+    // is bounded by the first macroblock of that successor.
+    mtd decodeData(endMb: u32 = 0) fail
     {
-        let dec     = unwrap .dec
-        let sps     = unwrap dec.sps
-        let mbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let dec            = unwrap .dec
+        let sps            = unwrap dec.sps
+        let pictureMbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let mbLimit        = endMb != 0 ? endMb : pictureMbCount
         .mbAddr = .header.firstMb
         .mbX    = cast(s32, (.mbAddr % cast(u32, sps.mbWidth)))
         .mbY    = cast(s32, (.mbAddr / cast(u32, sps.mbWidth)))
-        if .mbAddr >= mbCount
+        if .mbAddr >= mbLimit
         {
             fail InvalidFormatError{"H.264 slice starts past the end of the picture"}
         }
@@ -1011,7 +1013,7 @@ impl Slice
         let inter = .header.type != SliceTypeI
         while true
         {
-            if .mbAddr >= mbCount
+            if .mbAddr >= mbLimit
             {
                 fail InvalidFormatError{"H.264 slice data runs past the end of the picture"}
             }
@@ -1021,7 +1023,7 @@ impl Slice
                 var skipRun = .bits.ue()
                 while skipRun > 0
                 {
-                    if .mbAddr >= mbCount
+                    if .mbAddr >= mbLimit
                     {
                         fail InvalidFormatError{"H.264 skip run passes the end of the picture"}
                     }
@@ -1037,7 +1039,7 @@ impl Slice
                     break
                 }
 
-                if .mbAddr >= mbCount
+                if .mbAddr >= mbLimit
                 {
                     fail InvalidFormatError{"H.264 slice data runs past the end of the picture"}
                 }
@@ -1105,7 +1107,7 @@ impl Slice
             fail InvalidFormatError{"H.264 slice data is truncated"}
         }
 
-        if dec.inlineRecon and .mbAddr >= mbCount
+        if dec.inlineRecon and .mbAddr >= pictureMbCount
         {
             dec.completeInlinePicture()
         }

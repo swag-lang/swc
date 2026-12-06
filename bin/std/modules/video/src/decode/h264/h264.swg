@@ -396,9 +396,50 @@ impl Decoder
             return true
         }
 
+        .inlineRecon = .inlineRecon or .canReconstructOrderedSlices()
+
         try .applyMarking(.current)
         .holdPictureReferences()
         .preparedData = true
+        return true
+    }
+
+    // Ordered slices that start on macroblock rows can share the single-slice reconstruction
+    // pipeline. The actual entropy slice ends are checked while decoding their data.
+    private mtd canReconstructOrderedSlices()->bool
+    {
+        if .pictureSlices.count < 2 or
+           .pictureSlices[0].header.firstMb != 0 or
+           .pictureSlices[0].pps != .pps
+        {
+            return false
+        }
+
+        // Large pictures benefit from reusing coefficients while they are still in cache.
+        // The smallest measured win used a 2560x1440 picture with 14,400 macroblocks.
+        const MinOrderedMacroblockCount = 14_400_u32
+        let mbWidth = cast(u32, .sps!.mbWidth)
+        let mbCount = mbWidth * cast(u32, .sps.mbHeight)
+
+        // Buffered reconstruction lets frame workers publish entropy metadata ahead of pixel work.
+        if mbCount < MinOrderedMacroblockCount or Swag.workerCount() != 1
+        {
+            return false
+        }
+
+        var firstMb = 0_u32
+        for index in 1_u64 until .pictureSlices.count
+        {
+            let slice = &.pictureSlices[index]
+            let start = slice.header.firstMb
+            if slice.pps != .pps or start <= firstMb or start >= mbCount or start % mbWidth != 0
+            {
+                return false
+            }
+
+            firstMb = start
+        }
+
         return true
     }
 
@@ -412,7 +453,7 @@ impl Decoder
                 return try .decodeSeparatePlanes()
             }
 
-            if .inlineRecon
+            if .inlineRecon and .pictureSlices.count == 1
             {
                 let slice = &.pictureSlices[0]
                 if slice.header.type == SliceTypeB
@@ -432,11 +473,24 @@ impl Decoder
 
                 let activeSps = .sps
                 let activePps = .pps
-                for &slice in .pictureSlices
+                let ordered   = .inlineRecon
+                for &slice, index in .pictureSlices
                 {
                     .pps = slice.pps
                     .sps = &.spsSet[.pps!.spsId]
-                    try slice.decodeData()
+
+                    var endMb = 0_u32
+                    if ordered
+                    {
+                        let next = index + 1
+                        endMb = next < .pictureSlices.count ? .pictureSlices[next].header.firstMb : cast(u32, (.sps.mbWidth * .sps.mbHeight))
+                    }
+
+                    try slice.decodeData(endMb)
+                    if ordered and slice.mbAddr != endMb
+                    {
+                        fail InvalidFormatError{"H.264 access unit does not cover the whole picture"}
+                    }
                 }
 
                 .sps = activeSps

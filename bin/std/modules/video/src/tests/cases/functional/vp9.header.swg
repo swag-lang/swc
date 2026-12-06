@@ -951,11 +951,11 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
             Swag.require(displayed < Width.count and result)
             let picture = result
             Swag.require(picture.info.decodeIndex == Identity[displayed])
-            Swag.require(picture.frame.isValid() and
-                         picture.frame.width == Width[displayed] and
-                         picture.frame.height == Height[displayed])
+            Swag.require(picture.frame().isValid() and
+                         picture.frame().width == Width[displayed] and
+                         picture.frame().height == Height[displayed])
             Swag.require(picture.info.renderWidth == cast(u32, Width[displayed]) and picture.info.renderHeight == cast(u32, Height[displayed]))
-            let packed = packedVp9Frame(&picture.frame)
+            let packed = packedVp9Frame(picture.frame())
             Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[displayed])
             displayed += 1
         }
@@ -998,7 +998,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     {
         let show    = [0x88_u8 | slot]
         let picture = unwrap (expect decoder.decodeFrame(show))
-        Swag.require(picture.info.decodeIndex == cast(u64, slot) + 1 and picture.frame.width == 32)
+        Swag.require(picture.info.decodeIndex == cast(u64, slot) + 1 and picture.frame().width == 32)
     }
 
     decoder.reset()
@@ -1029,12 +1029,12 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(outcome.value() is InvalidFormatError)
 
     let first = unwrap (expect decoder.decodeFrame([0x8A_u8]))
-    Swag.require(first.info.decodeIndex == 1 and first.frame.width == 32)
-    let firstStorage = first.frame.luma.storage()
+    Swag.require(first.info.decodeIndex == 1 and first.frame().width == 32)
+    let firstStorage = first.frame().luma.storage()
     let other        = unwrap (expect decoder.decodeFrame([0x8D_u8]))
-    Swag.require(other.info.decodeIndex == 1 and other.frame.luma.storage() == firstStorage)
+    Swag.require(other.info.decodeIndex == 1 and other.frame().luma.storage() == firstStorage)
     let old = unwrap (expect decoder.decodeFrame([0x88_u8]))
-    Swag.require(old.info.decodeIndex == 0 and old.frame.width == 96)
+    Swag.require(old.info.decodeIndex == 0 and old.frame().width == 96)
 }
 
 // Filter only the decoded 4x4 and 8x8 transform edges, including at a cropped chroma edge.
@@ -1054,4 +1054,80 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(packed.count == Counts[i])
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i])
     }
+}
+
+// Native libvpx inter packets and a mixed stationary-mode packet replay one owned surface.
+#test
+{
+    const Fixtures = [{name: "vp9-profile0-stationary.ivf", width: 128_s32, height: 96_s32,
+                       md5: "F9DB7BBAF792B693D4C88D3039A68D75", identities: [0_u64, 1, 2, 3]},
+                      {name: "vp9-profile0-stationary-modes.ivf", width: 16_s32, height: 8_s32,
+                       md5: "13522CC92F793CDD3C273CA78B4C88BD", identities: [0_u64, 1, 1, 1]}]
+    for fixture in Fixtures
+    {
+        let source = expect File.readAllBytes(videoFixturePath(fixture.name))
+        var decoder: Vp9.Decoder
+        let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+        let luma   = key.frame().luma.storage()
+        let cb     = key.frame().chromaB.storage()
+        let cr     = key.frame().chromaR.storage()
+        for packetIndex in 1_u64 until 4
+        {
+            let packet  = expect ivfPacket(source.toSlice(), packetIndex)
+            let picture = unwrap (expect decoder.decodeFrame(packet))
+            Swag.require(picture.info.decodeIndex == fixture.identities[packetIndex])
+            Swag.require(picture.frame().width == fixture.width and picture.frame().height == fixture.height)
+            let packed = packedVp9Frame(picture.frame())
+            Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == fixture.md5)
+            Swag.require(picture.frame().luma.storage() == luma and
+                         picture.frame().chromaB.storage() == cb and
+                         picture.frame().chromaR.storage() == cr)
+        }
+
+        let stillRetained = unwrap (expect decoder.decodeFrame([0x89_u8]))
+        Swag.require(stillRetained.info.decodeIndex == 0 and stillRetained.frame().luma.storage() == luma)
+    }
+}
+
+// A damaged or unsupported inter picture cannot replace its selected reference slots.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary.ivf"))
+    let key    = expect ivfPacket(source.toSlice(), 0)
+    let inter  = expect ivfPacket(source.toSlice(), 1)
+    var decoder: Vp9.Decoder
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(inter) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let original = unwrap (expect decoder.decodeFrame(key))
+    let luma     = original.frame().luma.storage()
+    let cb       = original.frame().chromaB.storage()
+    let cr       = original.frame().chromaR.storage()
+
+    discard catch decoder.decodeFrame(inter[until 16]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    var rejected: Array!{u8}
+    rejected.add(inter)
+    rejected[1] = 0xFF
+    rejected[4] |= 8     // Nonzero loop filter level.
+    discard catch decoder.decodeFrame(rejected.toSlice()) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    const ExplicitMotion = [0x87_u8, 0x24, 0x02, 0x48, 0x40, 0x00, 0x00, 0x00,
+                            0x00, 0xE0, 0x3F, 0x01, 0xFC, 0x00, 0x00, 0x00,
+                            0x00, 0x7F, 0x5C, 0xBC, 0x1E, 0x00, 0x00, 0x00]
+    let mixed = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-modes.ivf"))
+    var mixedDecoder: Vp9.Decoder
+    discard expect mixedDecoder.decodeFrame(expect ivfPacket(mixed.toSlice(), 0))
+    discard catch mixedDecoder.decodeFrame(ExplicitMotion) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    let stillKey = unwrap (expect mixedDecoder.decodeFrame([0x8A_u8]))
+    Swag.require(stillKey.info.decodeIndex == 0 and stillKey.frame().width == 16)
+
+    let picture = unwrap (expect decoder.decodeFrame(inter))
+    Swag.require(picture.info.decodeIndex == 1 and picture.frame().luma.storage() == luma)
+    Swag.require(picture.frame().chromaB.storage() == cb and picture.frame().chromaR.storage() == cr)
+    let saved = unwrap (expect decoder.decodeFrame([0x89_u8]))
+    Swag.require(saved.info.decodeIndex == 0 and saved.frame().luma.storage() == luma)
+    let shown = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(shown.info.decodeIndex == 1 and shown.frame().luma.storage() == luma)
 }

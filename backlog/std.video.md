@@ -818,6 +818,12 @@ ms with a maximum per-sample difference of one level.
   8 by 8 transforms. In the 97 by 65 fixture, filtering changes 177 visible
   samples and all 9,539 match FFmpeg 9.1 and libvpx 1.15.0. A 32 by 24 control
   changes six samples with the same exactness. All 41 focused native tests pass.
+- Landed: the internal decoder validates stationary inter pictures that use
+  skipped blocks, zero motion and a single unscaled LAST reference. Refreshes
+  reuse the decoded surface while keeping each coded picture's identity. Two
+  fixtures match all 74,496 visible samples against FFmpeg 9.1 and libvpx 1.15.0.
+  The 43 native tests include unsupported motion, truncated tiles, and reference
+  rollback on failure.
 - Next: add 32 by 32 transforms, filtering at larger transform sizes and segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

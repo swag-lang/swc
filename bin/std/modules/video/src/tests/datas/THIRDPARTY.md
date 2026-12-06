@@ -1061,6 +1061,28 @@ coded frame and verifies that slots 2 and 5 share one luma surface. A separate
 superframe test truncates the second coded frame and checks that the first
 frame's successful refresh remains visible.
 
+`vp9-profile0-stationary.ivf` repeats the first frame from FFmpeg's
+`testsrc2=size=128x96:rate=1` four times as `yuv420p`. FFmpeg 7.1.5 with libvpx-vp9
+encodes the repeated raw frames with `-lossless 1 -threads 1 -deadline good
+-error-resilient default -cpu-used 2 -g 60 -lag-in-frames 0 -tile-columns 0
+-tile-rows 0`. Its three inter packets have only skipped single LAST blocks, with
+zero motion predicted from the available neighbors. FFmpeg 9.1 strict and
+libvpx 1.15.0 agree on all 73,728 samples, each picture with raw YUV MD5
+`f9db7bbaf792b693d4c88d3039a68d75`. The 3,652-byte IVF has SHA-256
+`f78a1083573d401021d46f09b1d70d10c09c2f637a106b112f1089193d9c4b80`.
+
+`vp9-profile0-stationary-modes.ivf` starts with the 16×8 profile-zero key packet
+used by the transform-size neighbor test. An independently coded stationary
+inter packet refreshes slots 2 and 5, followed by one show-existing packet for
+each slot. The first 8×8 leaf uses four 4×4 prediction modes in raster order
+ZEROMV, NEARMV, NEARESTMV and ZEROMV. That last mode selects the next block's
+motion probability context. The compressed header updates skip context zero
+from 192 to 196 and the second 8×8 partition probability for context zero from
+122 to 118. FFmpeg 9.1 strict and libvpx 1.15.0 agree on all 768 visible samples,
+with all four pictures giving raw YUV MD5 `13522cc92f793cdd3c273ca78b4c88bd`.
+The 130-byte IVF has SHA-256
+`b01af1dd36cbab06550562a4dd74a7586c279f798f20df69d06417e91ecb387f`.
+
 `vp9-profile0-four-tiles.ivf` is a synthetic 512×192 Profile 0 key picture from FFmpeg
 7.1.5-0+deb13u1 with libvpx-vp9 and `testsrc2=size=512x192:rate=1`. The encode uses
 `-pix_fmt yuv420p -threads 1 -deadline good -cpu-used 2 -g 1 -crf 34 -b:v 0 -aq-mode 1

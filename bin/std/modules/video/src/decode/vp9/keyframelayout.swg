@@ -184,6 +184,24 @@ func parseKeyFrameLayout(bytes: const [..] u8)->KeyFrameLayout fail
 func readIntraFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader)->KeyFrameLayout fail
 {
     Swag.assert(header.kind == .Key or header.kind == .IntraOnly)
+    return try readFrameTileLayout(bits, header, header.width)
+}
+
+func readInterFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader, width: u32)->{tiles: KeyFrameLayout, highPrecisionMotion: bool} fail
+{
+    Swag.assert(header.kind == .Inter)
+    let highPrecisionMotion = try bits.read(1) != 0
+    if try bits.read(1)
+    {
+        fail UnsupportedFormatError{"VP9 stationary inter decoding needs a fixed interpolation filter"}
+    }
+
+    discard try bits.read(2)
+    return {tiles: (try readFrameTileLayout(bits, header, width)), highPrecisionMotion: highPrecisionMotion}
+}
+
+private func readFrameTileLayout(bits: *BitReader, header: const *ParsedFrameHeader, width: u32)->KeyFrameLayout fail
+{
     var layout: KeyFrameLayout
     layout.header = header[]
     if not layout.header.errorResilient
@@ -202,7 +220,7 @@ func readIntraFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader)->K
     layout.segmentation      = try readSegmentation(bits)
 
     // VP9 tiles are at most 64 superblocks wide and, except at the right edge, at least four.
-    let superblockColumns = (layout.header.width + 63) / 64
+    let superblockColumns = (width + 63) / 64
     var columns = 1_u32
     while superblockColumns > columns * 64
     {

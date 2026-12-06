@@ -14,7 +14,7 @@ struct KeyProbabilityUpdates
     skip:          [3] u8
 }
 
-private func readProbabilityUpdate(reader: *RangeReader)->u8 fail
+func readProbabilityUpdate(reader: *RangeReader)->u8 fail
 {
     // Zero retains the current probability. A present update stores the coded delta plus one.
     if not (try reader.read(252))
@@ -71,6 +71,11 @@ func applyProbabilityUpdate(probability, update: u8)->u8
 func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)->KeyProbabilityUpdates fail
 {
     var reader = try startRangeReader(compressedHeader)
+    return try readInitialProbabilityUpdates(&reader, lossless)
+}
+
+func readInitialProbabilityUpdates(reader: *RangeReader, lossless: bool)->KeyProbabilityUpdates fail
+{
     var updates: KeyProbabilityUpdates
     if not lossless
     {
@@ -89,7 +94,7 @@ func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)-
             {
                 for node in size + 1
                 {
-                    updates.transform[size, context, node] = try readProbabilityUpdate(&reader)
+                    updates.transform[size, context, node] = try readProbabilityUpdate(reader)
                 }
             }
         }
@@ -112,7 +117,7 @@ func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)-
                     {
                         for node in 3_u64
                         {
-                            updates.coefficient[size, plane, reference, band, context, node] = try readProbabilityUpdate(&reader)
+                            updates.coefficient[size, plane, reference, band, context, node] = try readProbabilityUpdate(reader)
                         }
                     }
                 }
@@ -122,7 +127,7 @@ func readKeyProbabilityUpdates(compressedHeader: const [..] u8, lossless: bool)-
 
     for context in updates.skip.count
     {
-        updates.skip[context] = try readProbabilityUpdate(&reader)
+        updates.skip[context] = try readProbabilityUpdate(reader)
     }
 
     return updates

@@ -62,28 +62,34 @@ func readKeyPartition(reader: *RangeReader, log2Size: u32, aboveSplit, leftSplit
     let level   = log2Size - 3
     let context = cast(u32, aboveSplit) + 2 * cast(u32, leftSplit)
 
-    // At 8x8 the partition is coded once and selects the four possible luma mode layouts.
-    if level and not hasBottom
+    let probabilities = cast(const [*] u8, KeyPartitionProbs.buffer) + (level * 4 + context) * 3
+    return try readBlockPartition(reader, probabilities, not level or hasRight, not level or hasBottom)
+}
+
+#[Swag.Inline]
+func readBlockPartition(reader: *RangeReader, probabilities: const [*] u8, hasRight, hasBottom: bool)->Partition fail
+{
+    if not hasBottom
     {
-        return hasRight and not (try reader.read(KeyPartitionProbs[level, context, 1])) ? .Horizontal : .Split
+        return hasRight and not (try reader.read(probabilities[1])) ? .Horizontal : .Split
     }
 
-    if level and not hasRight
+    if not hasRight
     {
-        return try reader.read(KeyPartitionProbs[level, context, 2]) ? .Split : .Vertical
+        return try reader.read(probabilities[2]) ? .Split : .Vertical
     }
 
-    if not (try reader.read(KeyPartitionProbs[level, context, 0]))
+    if not (try reader.read(probabilities[0]))
     {
         return .None
     }
 
-    if not (try reader.read(KeyPartitionProbs[level, context, 1]))
+    if not (try reader.read(probabilities[1]))
     {
         return .Horizontal
     }
 
-    return try reader.read(KeyPartitionProbs[level, context, 2]) ? .Split : .Vertical
+    return try reader.read(probabilities[2]) ? .Split : .Vertical
 }
 
 private func readKeySegment(reader: *RangeReader, segmentation: const *Segmentation)->u8 fail

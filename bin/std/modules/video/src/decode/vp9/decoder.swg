@@ -1,24 +1,32 @@
-//! Format: VP9 Profile 0 intra and show-existing frames.
+//! Format: VP9 Profile 0 intra, show-existing and stationary inter frames.
 //! Role: Owns decoded surfaces and refreshes the reference map in coded order.
 //
 #global namespace Vp9
 #global internal
 
-using Core.Errors
+using Core.Errors, Pixel
 
 struct DecodedPicture
 {
-    info:  ReferencePicture
-    frame: PlanarFrame
+    info:    ReferencePicture
+    surface: const *PlanarFrame?
+}
+
+impl DecodedPicture
+{
+    mtd const frame()->const *PlanarFrame => unwrap .surface
 }
 
 struct Decoder
 {
     private
     {
-        references: ReferenceSlots
-        frames:     [9] DecodedPicture     // Eight references plus one slot for publication.
-        nextIndex:  u64
+        references:   ReferenceSlots
+        frames:       [9] PlanarFrame     // Eight references plus one slot for publication.
+        presentation: DecodedPicture
+        nextIndex:    u64
+        matrix:       YuvMatrix = .Bt601
+        studioRange:  bool      = true
     }
 }
 
@@ -28,9 +36,9 @@ impl Decoder
     mtd reset()
     {
         .references = ReferenceSlots{}
-        for &picture in .frames
+        for &frame in .frames
         {
-            picture[] = DecodedPicture{}
+            frame[] = PlanarFrame{}
         }
 
         .nextIndex = 0
@@ -42,7 +50,8 @@ impl Decoder
     // publishes its refresh after decoding succeeds, including within a superframe. A failed
     // submission leaves all previously published references available.
     //
-    // The returned picture borrows decoder storage until the next submission or reset.
+    // The picture borrows decoder storage until the next submission or reset. Keep the
+    // decoder in place while using the presentation.
     mtd decodeFrame(bytes: const [..] u8)->const *DecodedPicture? fail
     {
         var bits   = BitReader{bytes: bytes}
@@ -52,32 +61,65 @@ impl Decoder
             fail UnsupportedFormatError{"VP9 picture decoder only supports profile 0"}
         }
 
+        if header.kind == .Inter and
+           (not header.errorResilient or
+            header.lastSignBias or
+            header.goldenSignBias or
+            header.altSignBias)
+        {
+            fail UnsupportedFormatError{"VP9 stationary inter decoding needs error resilience and zero reference sign biases"}
+        }
+
+        var info = try .references.resolve(&header, .nextIndex)
         if header.kind == .ShowExisting
         {
-            let info = try .references.resolve(&header, .nextIndex)
-            for &picture in .frames where picture.info.width and picture.info.decodeIndex == info.decodeIndex
-            {
-                return picture
-            }
-
-            unreachable
+            return .present(&info)
         }
 
         if header.kind == .Inter
         {
-            fail UnsupportedFormatError{"VP9 picture decoder does not support inter-coded pictures"}
+            let reference = .references.pictures[header.lastReference]
+            let frame     = &.frames[reference.surface]
+            if info.width != reference.width or info.height != reference.height
+            {
+                fail UnsupportedFormatError{"VP9 stationary inter decoding needs an unscaled reference"}
+            }
+
+            if frame.matrix != .matrix or frame.studioRange != .studioRange
+            {
+                fail UnsupportedFormatError{"VP9 stationary inter decoding needs unchanged color settings"}
+            }
+
+            try readStationaryPicture(&bits, &header, &info)
+            info.surface = reference.surface
+        }
+        else
+        {
+            let layout = try readIntraFrameLayout(&bits, &header)
+            let frame  = #move try decodeIntraPicture(bytes, &layout)
+            .matrix      = frame.matrix
+            .studioRange = frame.studioRange
+            info.surface = .freeSurface()
+            .frames[info.surface] = #move frame
         }
 
-        let info   = try .references.resolve(&header, .nextIndex)
-        let layout = try readIntraFrameLayout(&bits, &header)
-        let frame  = #move try decodeIntraPicture(bytes, &layout)
-        for &picture in .frames where not picture.info.width or not .references.retains(picture.info.decodeIndex)
+        .references.refresh(header.refreshFrameFlags, &info)
+        .nextIndex += 1
+        return header.showFrame ? .present(&info) : null
+    }
+
+    private mtd present(info: const *ReferencePicture)->const *DecodedPicture
+    {
+        .presentation.info    = info[]
+        .presentation.surface = &.frames[info.surface]
+        return &.presentation
+    }
+
+    private mtd const freeSurface()->u8
+    {
+        for index in .frames.count where not .references.retainsSurface(cast(u8, index))
         {
-            picture.info  = info
-            picture.frame = #move frame
-            .references.refresh(header.refreshFrameFlags, &info)
-            .nextIndex += 1
-            return header.showFrame ? picture : null
+            return cast(u8, index)
         }
 
         unreachable

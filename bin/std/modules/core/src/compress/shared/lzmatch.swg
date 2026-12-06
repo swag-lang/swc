@@ -5,7 +5,6 @@ alias LzMatchFinder      = LzBlockMatchFinder!{32, true}
 alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
 // The multiplicative hash wraps by design.
-#[Swag.Safety(.Overflow, false)]
 func hasRepeatedWordSample(buffer: [..] const u8)->bool
 {
     const SampleCount = 512

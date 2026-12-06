@@ -258,16 +258,16 @@ func readGradientContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
         {
             let top      = y ? previous[x] : left
             let raw      = y ? left + top - diagonal : left
-            let position = cast(u32, raw - Low)
             var context: u32
-            if position < Size
+            if raw >= Low and raw < Low + cast(s32, Size)
             {
+                let position = cast(u32, raw - Low)
                 context = contexts[position]
             }
             else
             {
                 (deref properties)[9] = raw
-                context         = predictionFor(plan, properties).context
+                context = predictionFor(plan, properties).context
             }
 
             let delta  = unzigzag(try readValue(input, ref plan.coding, ref run.state, context))
@@ -315,10 +315,10 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
             let above    = useAbove and y > 1 ? (previous - width)[x] : top
             let nearby   = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
             let guess    = try state.predict(weights, nearby, x, width, ref error)
-            let position = cast(u32, error - Low)
             var context: u32
-            if position < Size
+            if error >= Low and error < Low + cast(s32, Size)
             {
+                let position = cast(u32, error - Low)
                 context = contexts[position]
             }
             else

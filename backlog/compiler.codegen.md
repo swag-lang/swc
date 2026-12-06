@@ -313,6 +313,43 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
   disproves the compiler bug and this entry is removed.
 
+### compiler.codegen.026 — Call C functions from Swag code on Linux without saving xmm registers
+
+- Evidence: the Swag convention keeps xmm6 to xmm15, rsi and rdi nonvolatile on every target
+  (`setupX64RegisterFile` in `CallConv.cpp`, for Windows unwinding), while System V clobbers
+  them. A Swag-convention function on Linux that calls a C function therefore saves and restores
+  ten xmm registers and pushes rsi and rdi, whether it uses them or not: `__tlsGetPtr` does so
+  around `pthread_getspecific` (20 xmm moves, 3 pushes and 3 pops around an 18-instruction libc
+  call), and so does every runtime or std wrapper around a libc call.
+- Evidence: `try`, `catch` and `Swag.getContext()` no longer reach that path once a module has
+  looked up its context: native Linux code reads the glibc slot through `fs` at the distance
+  `__hostTlsThreadOffset` learns (`canReadContextThreadSlot`), and calls the runtime only on a
+  thread without a context or under a C library laid out otherwise.
+- Refused: a per-module "an error was ever raised" flag, because each module has its own data
+  segment while the context is shared, so a test in one module would miss a failure raised in
+  another.
+- Next: decide whether the Linux Swag convention treats xmm6 to xmm15 as volatile, then measure
+  the new spills across calls in float code (bench `nbody`, bench2 `particles`) against the saves
+  it removes from Swag wrappers around C calls.
+- Done when: a Swag function on Linux that calls a C function saves no register it does not use
+  itself, with bench, bench2 and bench3 flat.
+- Related: platform.portability.095.
+
+### compiler.codegen.028 — Preserve dynamic fields when forwarding fresh aggregates
+
+- Evidence: forwarding `SqueezePlane{width, height}` directly to `Array.add` left its `samples`
+  array in an invalid state while decoding `libjxl-squeeze-rgb23.jxl`. `SqueezePlane` owns a
+  dynamic `Array!{s32}` field. Naming the value before `Array.add` selects the copy path and
+  restores the decoder test. Existing `fwd_temporary_move.swg` covers nested lifecycle methods and
+  fixed arrays, but no aggregate with dynamic storage. Both the temporary-to-call handoff and the
+  reserved/growing `Array.add` slot paths remain possible fault sites.
+- Next: add native regressions that first observe a fresh aggregate with dynamic fields through a
+  `#fwd` parameter, then insert the same aggregate into a reserved and a growing `Array`; inspect
+  ownership transfer and dynamic identity at each boundary.
+- Done when: fresh literals and by-value call results preserve scalar fields and nested dynamic
+  storage through `#fwd` and `Array.add`, while named copy and explicit move controls retain their
+  documented behavior.
+
 ### compiler.codegen.030 — Decide a compact layout for reflection descriptors
 
 - Evidence: in a Release Swag Capture, `TypeValue` (64 bytes) arrays hold 1.10 MB and

@@ -182,6 +182,31 @@ ships; history lives in Git, not here.
   2.9% lower for texture/AA alternation and 6.6% lower for alternating textures and font draws.
   A single texture draw showed no reliable gain; each eligible draw adds two program transitions
   and 20 uniform writes. The 35 OpenGL integrations pass.
+- Evidence: full-coverage solid rectangles under Copy now also use `shaderSimple` when clipping,
+  overlap and alpha replay are inactive. A 8,192-rectangle 8 × 8 grid repeats its 256 × 256
+  surface eight times with varying RGBA values, including zero alpha. Two interleaved Mesa Release
+  series measured baseline/simple medians of 5,145/3,540 µs and 5,815.5/4,328.5 µs, with 10 of
+  12 blocks faster. CPU and OpenGL readbacks were byte-exact at hash `3060326535016842021`; the
+  gain is established for this Copy-heavy workload.
+- Evidence: `Painter.fillRectRaw` now reserves the six vertices of an aligned rectangle once and
+  updates one batch's bounds from its four corners, preserving the previous vertex bytes and
+  coverage flags. Five interleaved Release pairs of 20,000 solid 7 × 9 rectangles reduced recording
+  time by a median 20.9% (four pairs improved 21.9–24.7%, the fifth 7.5%). All ten runs produced
+  the same packed vertex hash and exact CPU pixels; the offscreen OpenGL readback matched CPU at
+  zero channel delta.
+- Evidence: `Painter.setState` now emits a clip rectangle only when clip activation or the active
+  surface-space rectangle changes. A Release workload with 4,096 same-clip state restores drops
+  `SetClippingRect` commands from 4,097 to 1 and total commands from 12,296 to 8,200; seven
+  interleaved B-C-C-B blocks measured an 11.0% median recording-time reduction. CPU and OpenGL
+  transition scenes (including an active parent clip across a retained layer), the existing CPU
+  clipping cases, and mask/layer OpenGL cases preserve exact pixels across baseline and candidate.
+- Evidence: `Painter` now omits repeated blend-mode commands within a submission and invalidates
+  that memo when shader parameters, clipping-mask passes, overlap handling, or render-target
+  transitions can mutate blend state. Five interleaved Release pairs of 5,000 push/restore draws
+  reduced the recording median from 1,713 µs to 1,183 µs (30.9%) and removed 10,000 redundant
+  commands; target-heavy control streams retained the same command count. CPU byte hashes and
+  OpenGL layer, mask, and overlap scenes matched their references. Four layer-recording goldens
+  now omit only the redundant Alpha commands.
 - Next: profile the remaining triangle-routed textured and complex-shading batches against the
   direct copy and blend paths. Establish exact equivalence for the safe blend and clip-mask
   combinations, then select the cheapest correct program centrally. Include extra program
@@ -206,21 +231,6 @@ ships; history lives in Git, not here.
 - Done when: OpenGL releases uploaded staging pixels without changing bitmap/MSDF output,
   fallback fonts, mipmap padding, or context/resource lifetime; CPU rendering remains unchanged
   and the measured host-memory saving justifies the additional ownership machinery.
-
-### std.pixel.045 — Every MSDF glyph update rebuilds the full atlas mip chain
-
-- Evidence: `RenderOgl` limits MSDF atlas sampling to mip level 3 but calls
-  `glGenerateMipmap` for the whole page after each dirty upload. On Mesa llvmpipe, a GLX probe
-  with a 256 × 256 RGBA texture and 400 calls per sample measured 921 µs per full mip rebuild,
-  versus 1.35 µs per 8 × 8 `glTexSubImage2D` update. The 128 × 128 and 512 × 512 pages measured
-  857 µs and 1.71 ms per rebuild. This software-renderer result needs confirmation on hardware.
-- Next: measure cold-font warm-up on a physical GPU, then compare full regeneration with rebuilding
-  only spread-aligned dirty cells at mip levels 1 through 3. Preserve the zero padding and texel
-  values sampled at each level, atlas insertion-order independence, and full reconstruction after
-  context loss; keep the existing path if per-cell work costs more.
-- Done when: a retained partial-update path reduces measured MSDF warm-up cost on a hardware GPU
-  and preserves every rendered texel across atlas orders and device recovery, or measurements show
-  full regeneration is cheaper.
 
 ### std.pixel.028 — Fallback selection does not yet preserve shaping clusters
 

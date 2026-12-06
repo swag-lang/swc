@@ -380,6 +380,30 @@ SWC_TEST_BEGIN(MicroEmit_ShortLoopFitsOneFetchLine)
 }
 SWC_TEST_END()
 
+// LoadAddrAmcRegMem has seven operands; scale legalization only reads slots zero through six.
+SWC_TEST_BEGIN(MicroEmit_LegalizesSevenOperandScaledAddress)
+{
+    MicroBuilder builder(ctx);
+    builder.emitLoadAddressAmcRegMem(MicroReg::intReg(0), MicroOpBits::B64, MicroReg::intReg(3), MicroReg::intReg(1), 3, 0, MicroOpBits::B64);
+    auto& instruction = *builder.instructions().ptr(builder.instructions().view().begin().current);
+    instruction.numOperands = 7;
+
+    MicroRegisterAllocationPass regAllocPass;
+    MicroLegalizePass           legalizePass;
+    MicroEmitPass               emitPass;
+    MicroPassManager            passes;
+    passes.addStartPass(regAllocPass);
+    passes.addStartPass(legalizePass);
+    passes.addStartPass(regAllocPass);
+    passes.addStartPass(emitPass);
+
+    X64Encoder       encoder(ctx);
+    MicroPassContext passContext;
+    SWC_RESULT(builder.runPasses(passes, &encoder, passContext));
+    return encoder.size() ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 // The padding that moves a nested loop goes before the outer header, so neither
 // loop executes it on a repeated path: the outer body still starts with its own bytes.
 SWC_TEST_BEGIN(MicroEmit_ShortLoopShiftPadsOutsideOuterLoop)

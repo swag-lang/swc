@@ -430,6 +430,20 @@ namespace
 
     void emitAggregateElementStore(CodeGen& codeGen, MicroReg dstElementReg, const CodeGenNodePayload& elementPayload, TypeRef sourceTypeRef, TypeRef targetTypeRef, uint32_t elementSize)
     {
+        const TypeInfo& targetType = codeGen.typeMgr().get(targetTypeRef).unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+        if (targetType.isSimd())
+        {
+            MicroReg valueReg = elementPayload.reg;
+            if (elementPayload.isAddress())
+            {
+                valueReg = codeGen.nextVirtualFloatRegister();
+                codeGen.builder().emitLoadVecRegMem(valueReg, elementPayload.reg, 0, microOpBitsFromChunkSize(elementSize));
+            }
+
+            codeGen.builder().emitStoreVecMemReg(dstElementReg, 0, valueReg, microOpBitsFromChunkSize(elementSize));
+            return;
+        }
+
         const MicroOpBits scalarStoreBits = CodeGenTypeHelpers::scalarStoreBits(codeGen.typeMgr().get(targetTypeRef), codeGen.ctx());
         if (scalarStoreBits != MicroOpBits::Zero)
         {

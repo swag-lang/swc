@@ -752,6 +752,7 @@ namespace
         clonedPayload.valueBorrowSafetyOverride = sourcePayload->valueBorrowSafetyOverride;
         clonedPayload.notNullUnwrap |= sourcePayload->notNullUnwrap;
         clonedPayload.ufcsReceiverAddress |= sourcePayload->ufcsReceiverAddress;
+        clonedPayload.lateReadGuardHoisted = false;
         clonedPayload.dynamicCast |= sourcePayload->dynamicCast;
         clonedPayload.assumedDynamicCast |= sourcePayload->assumedDynamicCast;
         clonedPayload.fallibleDynamicCast |= sourcePayload->fallibleDynamicCast;
@@ -889,6 +890,8 @@ namespace
                     auto* clonedPayload = sema.compiler().allocate<LoopSemaPayload>();
                     *clonedPayload      = *sourcePayload;
                     clonedPayload->localSymbols.clear();
+                    clonedPayload->lateGuardSymbol  = nullptr;
+                    clonedPayload->lateGuardReadRef = AstNodeRef::invalid();
                     sema.setSemaPayload(clonedRef, clonedPayload);
                 }
                 break;

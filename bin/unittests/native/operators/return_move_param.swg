@@ -30,6 +30,12 @@ struct Narrow
     id: s32
 }
 
+struct Holder
+{
+    value: Wide
+    peer:  Narrow
+}
+
 impl Narrow
 {
     mtd opDrop()
@@ -86,6 +92,22 @@ func forwardFallible(ok: bool)->Wide fail
         Swag.require(source.id == 0)
     }
     Swag.require(g_drops == 1)
+}
+
+#test
+{
+    g_drops = 0
+    scope
+    {
+        var source: Holder
+        source.value.id = 4
+        source.peer.id  = 5
+        let result = passWide(#move source.value)
+        Swag.require(result.id == 4)
+        Swag.require(source.value.id == 0)
+        Swag.require(source.peer.id == 5)
+    }
+    Swag.require(g_drops == 2)
 }
 
 #test

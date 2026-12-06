@@ -14,6 +14,8 @@ struct LoopSemaPayload
 
     SymbolFunction* countFn = nullptr;
     SymbolFunction* visitFn = nullptr;
+    const SymbolVariable* lateGuardSymbol = nullptr;
+    AstNodeRef            lateGuardReadRef = AstNodeRef::invalid();
 
     SmallVector<ResolvedCallArgument> countResolvedArgs;
 

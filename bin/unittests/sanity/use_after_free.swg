@@ -92,6 +92,49 @@ func uafForwardFreeAndReturn(ptr: *void, size: u64)->UafIndirectResult
     myFree(p, 4)     // swc-expected-error {{sanity_err_double_free}}
 }
 
+#[Swag.Sanity(.Lifecycle, true)]
+#[Swag.NoInline]
+func rejectBranchLocalUseAfterFree(shouldFree: bool)
+{
+    let p = cast(*s32, myAlloc(4))
+    deref p = 1
+    if shouldFree
+    {
+        myFree(p, 4)                              // swc-expected-note {{sanity_note_pointer_released_here}}
+        let value = deref p                       // swc-expected-error {{sanity_err_use_after_free}}
+        discard value
+    }
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+func readOnlyInUnfreedArm(p: *s32, shouldFree: bool)
+{
+    if shouldFree
+    {
+        myFree(cast(*void, p), #sizeof(s32))
+    }
+    else
+    {
+        let value = deref p
+        discard value
+    }
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    rejectBranchLocalUseAfterFree(false)
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let p = cast(*s32, myAlloc(4))
+    deref p = 7
+    readOnlyInUnfreedArm(p, false)
+    myFree(p, 4)
+}
+
 // Stack storage is borrowed, never allocator-owned. Passing it to free is a
 // certain fault and should explain that ownership distinction at the call site.
 #[Swag.Sanity(.Lifecycle, true)]

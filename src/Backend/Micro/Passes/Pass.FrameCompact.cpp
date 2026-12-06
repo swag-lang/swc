@@ -460,6 +460,11 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
                     const uint64_t target = tracked->offset + ops[memForm ? info.memOffsetOperandIndex : amcDisp].valueU64;
                     if (target >= localRegion || regionAt(target) != regionAt(tracked->offset))
                         return Result::Continue;
+                    // This pass has no range facts for a dynamic index. It may
+                    // reach another frame region even when the first two elements
+                    // happen to share one.
+                    if (amc && ops[amcLayout.indexIdx].reg.isValid() && ops[amcLayout.mulIdx].valueU64)
+                        return Result::Continue;
                 }
 
                 continue;
@@ -481,7 +486,11 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
             }
             else if (amc && i == amcBase)
             {
-                if (!markReference(ref, amcDisp, false, base + ops[amcDisp].valueU64, 0, inst.op == MicroInstrOpcode::LoadAddrAmcRegMem))
+                const uint64_t target = base + ops[amcDisp].valueU64;
+                if (ops[amcLayout.indexIdx].reg.isValid() && ops[amcLayout.mulIdx].valueU64)
+                    return Result::Continue;
+
+                if (!markReference(ref, amcDisp, false, target, 0, inst.op == MicroInstrOpcode::LoadAddrAmcRegMem))
                     return Result::Continue;
             }
             else if (!markReference(ref, K_NO_OPERAND, false, base, 0, true))

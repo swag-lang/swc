@@ -357,7 +357,11 @@ private impl GenericLexer
             let syntax = close == .BlockComment ? block : alternate
             while seek < line.length()
             {
-                if matches(line, seek, syntax.close)
+                let closes = matches(line, seek, syntax.close) and
+                             (.language != .Matlab or
+                              (seek == skipSpaces(line, 0) and
+                               skipSpaces(line, seek + syntax.close.count) == line.length()))
+                if closes
                 {
                     seek        += syntax.close.count
                     state.count -= 1

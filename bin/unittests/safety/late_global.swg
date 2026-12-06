@@ -90,13 +90,14 @@ func lateSafetyAfterBranch(flag: bool)->s32
     discard x
 }
 
+// Even when this loop is empty, the read after it still requires initialization.
 #[Swag.Safety(.Null, true)]
 func lateSafetyAfterEmptyLoop(count: u32)->s32
 {
     var total = 0
     for count
     {
-        total += g_lateSafetyUnset.value
+        total += g_lateSafetyUnset.value     // swc-expected-error {{safety_err_runtime}}
     }
     return total + g_lateSafetyUnset.value     // swc-expected-error {{safety_err_runtime}}
 }
@@ -105,6 +106,179 @@ func lateSafetyAfterEmptyLoop(count: u32)->s32
 {
     let x = #run lateSafetyAfterEmptyLoop(0)
     discard x
+}
+
+#test
+{
+    let x = #run lateSafetyAfterEmptyLoop(1)
+    discard x
+}
+
+late var g_lateSafetyLoopUnset: *LateGlobalSafetyItem
+
+// With no read after the loop, zero iterations must not run the guarded body.
+#[Swag.Safety(.Null, true)]
+func lateSafetyReadUnsetLoop(count: u32)->s32
+{
+    var total = 0
+    for count
+    {
+        let item = g_lateSafetyLoopUnset          // swc-expected-error {{safety_err_runtime}}
+        total += item.value
+    }
+    return total
+}
+
+#[Swag.NoInline]
+func lateSafetyOpaqueCount(count: u32)->u32 => count
+
+#test
+{
+    let total = #run lateSafetyReadUnsetLoop(0)
+    Swag.require(total == 0)
+}
+
+#test
+{
+    let total = lateSafetyReadUnsetLoop(lateSafetyOpaqueCount(0))
+    Swag.require(total == 0)
+}
+
+#test
+{
+    let total = lateSafetyReadUnsetLoop(lateSafetyOpaqueCount(1))
+    discard total
+}
+
+late var g_lateSafetyMemberUnset: *LateGlobalSafetyItem
+
+#[Swag.Safety(.Null, true)]
+func lateSafetyReadMemberUnsetLoop(count: u32)->s32
+{
+    var total = 0
+    for count
+    {
+        let value = g_lateSafetyMemberUnset.value     // swc-expected-error {{safety_err_runtime}}
+        total += value
+    }
+    return total
+}
+
+#test
+{
+    let total = lateSafetyReadMemberUnsetLoop(lateSafetyOpaqueCount(0))
+    Swag.require(total == 0)
+}
+
+#test
+{
+    let total = lateSafetyReadMemberUnsetLoop(lateSafetyOpaqueCount(1))
+    discard total
+}
+
+late var g_lateSafetyAssignUnset: *LateGlobalSafetyItem
+
+#[Swag.Safety(.Null, true)]
+func lateSafetyAssignUnsetLoop(count: u32)->s32
+{
+    var item: *LateGlobalSafetyItem = ref g_lateSafetyStorage
+    var total = 0
+    for count
+    {
+        item = g_lateSafetyAssignUnset     // swc-expected-error {{safety_err_runtime}}
+        total += item.value
+    }
+    return total
+}
+
+#test
+{
+    let total = lateSafetyAssignUnsetLoop(lateSafetyOpaqueCount(0))
+    Swag.require(total == 0)
+}
+
+#test
+{
+    let total = lateSafetyAssignUnsetLoop(lateSafetyOpaqueCount(1))
+    discard total
+}
+
+late var g_lateSafetyFilteredUnset: *LateGlobalSafetyItem
+
+#[Swag.Safety(.Null, true)]
+func lateSafetyFilteredUnsetLoop(count: u32)->s32
+{
+    var total = 0
+    for index in count where index < 0
+    {
+        let item = g_lateSafetyFilteredUnset
+        total += item.value
+    }
+    return total
+}
+
+#test
+{
+    let total = #run lateSafetyFilteredUnsetLoop(4)
+    Swag.require(total == 0)
+}
+
+late var g_lateSafetyConditionalUnset: *LateGlobalSafetyItem
+
+#[Swag.Safety(.Null, true)]
+func lateSafetyConditionalUnsetLoop(count: u32, shouldRead: bool)->s32
+{
+    var total = 0
+    for count
+    {
+        if shouldRead
+        {
+            let item = g_lateSafetyConditionalUnset    // swc-expected-error {{safety_err_runtime}}
+            total += item.value
+        }
+    }
+    return total
+}
+
+#test
+{
+    let total = #run lateSafetyConditionalUnsetLoop(0, true)
+    Swag.require(total == 0)
+}
+
+#test
+{
+    let total = #run lateSafetyConditionalUnsetLoop(2, false)
+    Swag.require(total == 0)
+}
+
+#test
+{
+    let total = #run lateSafetyConditionalUnsetLoop(2, true)
+    discard total
+}
+
+var g_lateSafetyLoopStorage: LateGlobalSafetyItem
+late var g_lateSafetyLoop: *LateGlobalSafetyItem
+
+#[Swag.Safety(.Null, true)]
+#[Swag.Inline]
+func lateSafetyReadLoop(count: u32)->s32
+{
+    var total = 0
+    for count
+    {
+        let value = g_lateSafetyLoop.value
+        total += value
+    }
+    return total
+}
+
+#test
+{
+    g_lateSafetyLoopStorage.value = 6
+    g_lateSafetyLoop               = ref g_lateSafetyLoopStorage
+    Swag.require(lateSafetyReadLoop(4) == 24)
 }
 
 #[Swag.Safety(.Null, true), Swag.Safety(.Assert, false)]

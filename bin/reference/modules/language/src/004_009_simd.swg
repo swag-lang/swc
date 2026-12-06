@@ -582,6 +582,24 @@ counts go through a nibble table, and the byte reversal is one dynamic permute.
     Swag.require(magnitude[0] == 1.5 and magnitude[3] == 8.25)
 }
 
+#test
+{
+    alias V = #simd [4] s32
+    let state: V = [-1, -2, -3, -4]
+    let value = Swag.abs(state)
+    let direct = [Swag.abs(state), Swag.abs(state)]
+    let backed = [value, value]
+    for op in 2
+    {
+        for lane in 4
+        {
+            let expected = cast(s32, lane + 1)
+            Swag.require(direct[op][lane] == expected)
+            Swag.require(backed[op][lane] == expected)
+        }
+    }
+}
+
 /**
 # AES Rounds
 

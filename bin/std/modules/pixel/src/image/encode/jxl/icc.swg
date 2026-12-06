@@ -122,7 +122,7 @@ func appendByteInteger(output: *Array!{u8}, value: u32)
     var remaining = value
     while remaining >= 128
     {
-        output.add(cast(u8, remaining) | 128)
+        output.add(cast(u8, remaining & 0x7F) | 128)
         remaining >>= 7
     }
 

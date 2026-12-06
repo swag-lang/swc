@@ -590,7 +590,7 @@ namespace
     {
         SWC_ASSERT(ops);
         SWC_ASSERT(inst.op == MicroInstrOpcode::LoadAddrAmcRegMem);
-        SWC_ASSERT(inst.numOperands >= 8);
+        SWC_ASSERT(inst.numOperands >= 7);
 
         const MicroReg dstReg   = ops[0].reg;
         const MicroReg baseReg  = ops[1].reg;

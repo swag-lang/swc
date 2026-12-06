@@ -185,6 +185,14 @@ namespace
         SWC_UNREACHABLE();
     }
 
+    uint64_t maxUnsignedValue(const uint32_t bits)
+    {
+        if (bits >= 64)
+            return std::numeric_limits<uint64_t>::max();
+
+        return (1ull << bits) - 1;
+    }
+
     bool isProvenArrayLoopIndex(CodeGen& codeGen, AstNodeRef indexRef, const TypeInfo& indexedType)
     {
         if (!indexedType.isArray() || indexedType.payloadArrayDims().empty())
@@ -204,21 +212,60 @@ namespace
         if (!loopIndex || !index || loopIndex != index)
             return false;
 
+        const uint64_t       extent = indexedType.payloadArrayDims()[0];
         const ConstantValue* bound = nullptr;
         if (loop->isRangeLoop)
         {
             if (loop->lowerBoundRef.isValid())
             {
                 const SemaNodeView lower = codeGen.viewConstant(loop->lowerBoundRef);
-                if (!lower.cst() || !lower.cst()->isInt())
-                    return false;
+                if (lower.cst() && lower.cst()->isInt())
+                {
+                    const ApsInt& value = lower.cst()->getInt();
+                    if (!value.fits64() || (!value.isUnsigned() && value.isNegative()))
+                        return false;
+                }
+                else
+                {
+                    const AstNodeRef lowerRef = codeGen.sema().resolvedNodeRef(loop->lowerBoundRef);
+                    if (lowerRef.isInvalid() || codeGen.node(lowerRef).isNot(AstNodeId::Identifier))
+                        return false;
 
-                const ApsInt& value = lower.cst()->getInt();
-                if (!value.fits64() || (!value.isUnsigned() && value.isNegative()))
-                    return false;
+                    const Symbol* lowerSymbol = codeGen.viewSymbol(lowerRef).sym();
+                    if (!lowerSymbol || !lowerSymbol->isVariable())
+                        return false;
+
+                    const SymbolVariable& lowerVariable = lowerSymbol->cast<SymbolVariable>();
+                    const TypeInfo&      lowerType     = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), lowerVariable.typeRef());
+                    if (!lowerType.isIntUnsigned())
+                        return false;
+                }
             }
 
             bound = codeGen.viewConstant(loop->upperBoundRef).cst();
+            if (!bound || !bound->isInt())
+            {
+                // An exclusive unsigned endpoint cannot exceed its own type's maximum. If
+                // that maximum fits the array extent, every index reached by the loop fits.
+                if (loop->inclusive)
+                    return false;
+
+                const AstNodeRef upperRef = codeGen.sema().resolvedNodeRef(loop->upperBoundRef);
+                if (upperRef.isInvalid() || codeGen.node(upperRef).isNot(AstNodeId::Identifier))
+                    return false;
+
+                const Symbol* upperSymbol = codeGen.viewSymbol(upperRef).sym();
+                if (!upperSymbol || !upperSymbol->isVariable())
+                    return false;
+
+                const SymbolVariable& upperVariable = upperSymbol->cast<SymbolVariable>();
+                const TypeInfo&      upperType     = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), upperVariable.typeRef());
+                if (!upperType.isIntUnsigned())
+                    return false;
+
+                const uint64_t maxUpperValue = maxUnsignedValue(upperType.payloadIntBitsOr(64));
+                return loop->inclusive ? maxUpperValue < extent : maxUpperValue <= extent;
+            }
         }
         else if (loop->countCstRef.isValid())
             bound = &codeGen.cstMgr().get(loop->countCstRef);
@@ -232,7 +279,6 @@ namespace
 
         // An inclusive endpoint is itself an index; compare it directly instead of adding one
         // and potentially overflowing the widest unsigned range.
-        const uint64_t extent = indexedType.payloadArrayDims()[0];
         return loop->inclusive ? upper.as64() < extent : upper.as64() <= extent;
     }
 
@@ -264,14 +310,6 @@ namespace
         SWC_ASSERT(bits > 0 && bits <= 64);
         const uint64_t value = bits == 64 ? (1ull << 63) : (1ull << (bits - 1));
         return ApInt(value, 64);
-    }
-
-    uint64_t maxUnsignedValue(const uint32_t bits)
-    {
-        if (bits >= 64)
-            return std::numeric_limits<uint64_t>::max();
-
-        return (1ull << bits) - 1;
     }
 
     uint64_t maxSignedValue(const uint32_t bits)
@@ -1115,10 +1153,13 @@ Result CodeGenSafety::emitNullExtractCheck(CodeGen& codeGen, const AstNode& node
 
 // Late fields/globals expose a non-null type but stay null until assigned.
 // Read their storage and panic if initialization has not occurred.
-Result CodeGenSafety::emitLateReadCheck(CodeGen& codeGen, const AstNode& node, MicroReg addrReg, TypeRef lateTypeRef)
+Result CodeGenSafety::emitLateReadCheck(CodeGen& codeGen, const AstNode& node, MicroReg addrReg, TypeRef lateTypeRef, AstNodeRef ownerRef, bool force)
 {
-    const auto* nodePayload = codeGen.loweringPayload(codeGen.curNodeRef());
-    if (!nodePayload || !nodePayload->hasRuntimeSafety(Runtime::SafetyWhat::Null))
+    if (ownerRef.isInvalid())
+        ownerRef = codeGen.curNodeRef();
+
+    const auto* nodePayload = codeGen.loweringPayload(ownerRef);
+    if (!nodePayload || !nodePayload->hasRuntimeSafety(Runtime::SafetyWhat::Null) || (!force && nodePayload->lateReadGuardHoisted))
         return Result::Continue;
 
     const TypeInfo& typeInfo = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), lateTypeRef);

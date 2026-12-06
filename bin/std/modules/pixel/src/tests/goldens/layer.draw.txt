@@ -11,14 +11,12 @@ SetBlendingMode Alpha
 ColorMask rgba
 Clear 00000000
 ColorMask rgb-
-SetBlendingMode Alpha
 DrawTriangles n=6 bbox=(0,0)-(64,32) colors=[FFFF0000] cov=solid
 UnbindRenderTarget
 Transform 1 0 0 1 0 0
 SetBlendingMode Alpha
 SetDefaultShader Default axis=0 radius=0 factor=0
 ColorMask rgb-
-SetBlendingMode Alpha
 BindTexture0 Texture uv=FillSubRect interp=Linear tex#0 bound=(10,10)-(74,42) src=(0.007813,0.015625)-(0.992188,0.984375)
 DrawTriangles n=6 bbox=(10,10)-(74,42) colors=[FFFFFFFF] cov=solid
 SetBlendingMode Max

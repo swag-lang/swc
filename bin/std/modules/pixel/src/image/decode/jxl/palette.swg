@@ -30,7 +30,7 @@ const ImplicitDeltas: [72][3] s16 = [
 #[Swag.Inline]
 func paletteValue(colors: [*] const s32, index: s32, size, component, depth: u32)->s32
 {
-    if cast(u32, index) < size
+    if index >= 0 and cast(u32, index) < size
     {
         return colors[index]
     }

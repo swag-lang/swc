@@ -176,7 +176,7 @@ SWC_TEST_BEGIN(SinkToUse_OperandTreesSettleWithoutRotating)
     MicroBuilder       builder(ctx);
 
     builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
-    builder.emitLoadAddressAmcRegMem(shift, MicroOpBits::B64, MicroReg::invalid(), index, 8, 0, MicroOpBits::B64);
+    builder.emitLoadAddressAmcRegMem(shift, MicroOpBits::B64, MicroReg::noBase(), index, 8, 0, MicroOpBits::B64);
     builder.emitLoadRegReg(value, MicroReg::intReg(2), MicroOpBits::B32);
     builder.emitLoadRegReg(copied, value, MicroOpBits::B64);
     builder.emitOpBinaryRegRegReg(shifted, copied, shift, MicroOp::ShiftRight, MicroOpBits::B32);

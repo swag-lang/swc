@@ -136,14 +136,31 @@ is the current scorecard.
 - A full `aoc2024` comparison found that removing `.BoundCheck` alone did not
   reduce the measured wall time. Its large whole-preset gap is mainly
   `.ValueBorrow` (compiler.safety.030).
-- A first guarded `late` read inside a loop still leaves the check at the body read site on
-  every trip: `SemaInitFlow::walkLoopBody` analyzes the body once and does not carry that
-  fact across a loop that may execute zero times. A safe hoist must run only after the first
-  iteration is known to enter, then let the back-edge skip the check. Cover initialized and
-  unset values with nonzero counts, plus an unset value with a zero count that must not panic.
-- Next: implement that entry check for a narrow unconditional read with no writes, calls, or
-  escaping aliases that could change it, then measure the affected loops with guards enabled
-  and disabled.
+- `SemaInitFlow::walkLoopBody` analyzes a body once and cannot carry a guarded read across a
+  loop that may execute zero times. A first version now hoists the check for one narrow shape: an
+  unfiltered `for` whose first statement copies a late global into a local, either through a
+  declaration or a simple local assignment. The source may be the global itself or a direct
+  member access rooted in it. Codegen places the check after the empty-loop branch and before the
+  loop label; the back-edge skips it. Filters, conditional first reads, other loop forms and
+  late-field reads retain their existing checks.
+- `bin/unittests/safety/late_global.swg` covers unset global and direct-member reads, local
+  declaration and assignment forms, dynamic zero and positive counts, an initialized loop, and
+  filtered/conditional counterexamples. The focused DevMode `safety` suite passes, including JIT
+  execution of the zero-trip and panic paths.
+- `--print-micro lateSafetyReadUnsetLoop:pre-emit` shows the count-zero branch before the null
+  comparison, and the back-edge targets the body after the one-time comparison. The previous
+  compiler places the comparison in the body and sends the back-edge through it again.
+- Fixed-array index proofs also accept a dynamic unsigned lower bound with a constant in-range
+  upper bound, and dynamic unsigned upper bounds when their type maximum fits the range form:
+  exclusive maximum at most the array extent, inclusive maximum below it. `PrintMicro` covers
+  `u8` over `[255]` through exclusive upper 255 and over `[256]` with an inclusive upper; checks
+  remain for `[254]` and for inclusive `u8` over `[255]`.
+- A noinline loop workload runs 10 calls of 4 million iterations in DevMode. Twelve interleaved
+  process samples measured median 16.3 ms with the hoisted check and 23.3 ms before it; this
+  focused workload shows a 30% reduction in total runtime.
+- Next: extend the late-read proof to additional unconditional first-read shapes and filtered
+  loops that can identify their first accepted iteration, then investigate remaining loop-bounded
+  indices and measure guard costs.
 - Done when: loop-bounded indices and invariant `late` values need no repeated guard, and
   the residual cost of runtime guards is measured on the affected loops with behavior
   preserved.
@@ -213,7 +230,11 @@ is the current scorecard.
   length is zero. `Swag.memcpy`, `Swag.memmove` and `Swag.memset` check byte counts when their
   direct fixed-array operands use constant or dynamic element indices, including signed negative
   indices. Raw-pointer operations and pointer-derived offsets still have no compiler-visible
-  extent.
+  extent. `makeSlice`, `makeString`, memory-copy and set checks also recover the extent through a
+  frame-local immutable `let` alias chain of up to eight bindings ending at `&array[index]`. A
+  dynamic index is reusable only when it names another frame-local immutable `let`; mutable
+  pointer/index aliases, complex dynamic index expressions and longer chains remain outside that
+  proof.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
   lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 82 current
   foreign attribute sites, their 1,161 attributed signatures, and tagged native integrations,

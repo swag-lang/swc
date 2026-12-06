@@ -918,6 +918,11 @@ ms with a maximum per-sample difference of one level.
   against FFmpeg 9.1 and libvpx 1.15.0. Filtering changes 8,055 samples, including
   pixels along both tile seams. All 55 focused native tests pass. A missing last
   tile preserves the previously decoded reference surface.
+- Landed: stationary inter pictures can use multiple tiles and retain the decoded
+  LAST surface. The 513 by 193 libvpx clip uses four tiles and forward entropy
+  refresh, with all 595,468 visible samples exact against FFmpeg 9.1 and libvpx
+  1.15.0. All 57 native Release tests pass. Empty and missing final tiles preserve
+  the previous surface and permit the same packet to be retried.
 - Next: add segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

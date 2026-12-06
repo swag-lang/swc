@@ -107,19 +107,21 @@ private const SpanMask   = 7_u8
 
 private struct StationaryTile
 {
-    reader:  RangeReader
-    probs:   StationaryProbabilities
-    above:   [MaxCells] u8     // Logarithmic block span and whether its final mode was ZEROMV.
-    left:    [MaxCells] u8
-    columns: u32
-    rows:    u32
+    reader:      RangeReader
+    probs:       StationaryProbabilities
+    above:       [MaxCells] u8     // Logarithmic block span and whether its final mode was ZEROMV.
+    left:        [MaxCells] u8
+    firstColumn: u32
+    columns:     u32
+    rows:        u32
 }
 
 impl StationaryTile
 {
     private mtd readBlock(column, row, log2Width, log2Height: u32) fail
     {
-        let neighborCount = cast(u32, column != 0) + cast(u32, row != 0)
+        let hasLeft       = column != .firstColumn
+        let neighborCount = cast(u32, hasLeft) + cast(u32, row != 0)
         if not (try .reader.read(.probs.skip[neighborCount])) or not (try .reader.read(.probs.intra))
         {
             fail UnsupportedFormatError{"VP9 stationary inter decoding needs skipped inter blocks"}
@@ -133,7 +135,7 @@ impl StationaryTile
         // The two mode neighbors sit at the edge centers for 32x32 and 64x64 squares.
         let offset    = log2Width == log2Height and log2Width >= 5 ? (1_u32 << (log2Width - 4)) - 1 : 0_u32
         let aboveZero = row != 0 and column + offset < .columns and (.above[column + offset] & ZeroMotion) != 0
-        let leftZero  = column != 0 and row + offset < .rows and (.left[row + offset] & ZeroMotion) != 0
+        let leftZero  = hasLeft and row + offset < .rows and (.left[row + offset] & ZeroMotion) != 0
         let context   = 2 - cast(u32, aboveZero) - cast(u32, leftZero)
         let subblocks = 1_u32 << (cast(u32, log2Width == 2) + cast(u32, log2Height == 2))
         var zero: u8
@@ -163,7 +165,21 @@ impl StationaryTile
         }
     }
 
-    mtd readPartition(column, row, log2Size: u32) fail
+    mtd readTile(firstColumn, endColumn, firstRow, endRow: u32) fail
+    {
+        .firstColumn = firstColumn * 8
+
+        // Every left context is ignored on the first column. Above state continues between tile rows.
+        for row in firstRow until endRow
+        {
+            for column in firstColumn until endColumn
+            {
+                try .readPartition(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            }
+        }
+    }
+
+    private mtd readPartition(column, row, log2Size: u32) fail
     {
         if column >= .columns or row >= .rows
         {
@@ -175,7 +191,7 @@ impl StationaryTile
         let right         = column + half < .columns
         let lower         = row + half < .rows
         let above         = row != 0 and (.above[column] & SpanMask) < log2Size
-        let left          = column != 0 and (.left[row] & SpanMask) < log2Size
+        let left          = column != .firstColumn and (.left[row] & SpanMask) < log2Size
         let context       = cast(u32, above) + 2 * cast(u32, left)
         let probabilities = cast(const [*] u8, &.probs.partition[level, context, 0])
         let partition     = try readBlockPartition(&.reader, probabilities, right, lower)
@@ -211,12 +227,9 @@ func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, 
         fail UnsupportedFormatError{"VP9 stationary inter picture exceeds 4096 samples per dimension"}
     }
 
-    if layout.loopFilter.level or
-       layout.segmentation.enabled or
-       layout.tileColumns != 1 or
-       layout.tileRows != 1
+    if layout.loopFilter.level or layout.segmentation.enabled
     {
-        fail UnsupportedFormatError{"VP9 stationary inter decoding needs one tile without loop filtering or segmentation"}
+        fail UnsupportedFormatError{"VP9 stationary inter decoding needs loop filtering and segmentation disabled"}
     }
 
     if layout.refreshFrameContext and not layout.frameParallel
@@ -224,14 +237,28 @@ func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, 
         fail UnsupportedFormatError{"VP9 stationary inter decoding does not support backward entropy updates"}
     }
 
-    let end   = layout.compressedOffset + layout.compressedSize
-    let probs = try readStationaryProbabilities(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous)
-    var tile  = StationaryTile{reader: (try startRangeReader(bytes[end until bytes.count])), probs: probs, columns: columns, rows: rows}
-    for row in (rows + 7) / 8
+    let end               = layout.compressedOffset + layout.compressedSize
+    let probs             = try readStationaryProbabilities(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous)
+    var tile              = StationaryTile{reader: RangeReader{bytes: []}, probs: probs, columns: columns, rows: rows}
+    let superblockRows    = (rows + 7) / 8
+    let superblockColumns = (columns + 7) / 8
+    if layout.tileColumns == 1 and layout.tileRows == 1
     {
-        for column in (columns + 7) / 8
+        tile.reader = try startRangeReader(bytes[end until bytes.count])
+        try tile.readTile(0, superblockColumns, 0, superblockRows)
+        return probs
+    }
+
+    var cursor = layout.tileCursor()
+    for tileRow in layout.tileRows
+    {
+        let rowRange = tileSuperblockRange(cast(u32, tileRow), layout.tileRows, superblockRows)
+        for tileColumn in layout.tileColumns
         {
-            try tile.readPartition(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            let columnRange = tileSuperblockRange(cast(u32, tileColumn), layout.tileColumns, superblockColumns)
+            let span        = try cursor.next(bytes)
+            tile.reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
+            try tile.readTile(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
         }
     }
 

@@ -325,12 +325,10 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
     let superblockColumns = (tile.columns + 7) / 8
     for tileRow in layout.tileRows
     {
-        let startRow = cast(u32, tileRow) * superblockRows / layout.tileRows
-        let endRow   = cast(u32, tileRow + 1) * superblockRows / layout.tileRows
+        let rowRange = tileSuperblockRange(cast(u32, tileRow), layout.tileRows, superblockRows)
         for tileColumn in layout.tileColumns
         {
-            let startColumn = cast(u32, tileColumn) * superblockColumns / layout.tileColumns
-            let endColumn   = cast(u32, tileColumn + 1) * superblockColumns / layout.tileColumns
+            let columnRange = tileSuperblockRange(cast(u32, tileColumn), layout.tileColumns, superblockColumns)
             if tileRow or tileColumn
             {
                 span        = try cursor.next(bytes)
@@ -339,11 +337,11 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
 
             if layout.quantization.lossless
             {
-                try tile.readTile!{true}(startColumn, endColumn, startRow, endRow)
+                try tile.readTile!{true}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
             }
             else
             {
-                try tile.readTile!{false}(startColumn, endColumn, startRow, endRow)
+                try tile.readTile!{false}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
             }
         }
     }

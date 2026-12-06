@@ -1456,3 +1456,107 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
     }
 }
+
+// An ordinary four-tile clip continues to use one decoded surface across rounded picture edges.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-multitile.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 1)
+    var bits   = Vp9.BitReader{bytes: packet}
+    let header = expect Vp9.readFrameHeader(&bits)
+    let inter  = expect Vp9.readInterFrameLayout(&bits, &header, 513)
+    Swag.require(header.kind == .Inter and
+                 header.showFrame and
+                 not header.errorResilient and
+                 not header.hasColorConfig)
+    Swag.require(header.refreshFrameFlags == 1 and inter.tiles.refreshFrameContext and inter.tiles.frameParallel)
+    Swag.require(inter.tiles.tileColumns == 2 and inter.tiles.tileRows == 2)
+
+    var cursor     = inter.tiles.tileCursor()
+    let first      = expect cursor.next(packet)
+    let sizeOffset = first.offset + first.size
+    discard expect cursor.next(packet)
+    discard expect cursor.next(packet)
+    let last = expect cursor.next(packet)
+
+    var decoder: Vp9.Decoder
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    let cb     = key.frame().chromaB.storage()
+    let cr     = key.frame().chromaR.storage()
+    let matrix = key.frame().matrix
+    let studio = key.frame().studioRange
+    var visible: Array!{u8}
+    visible.add(packedVp9Frame(key.frame()).toSlice())
+
+    var rejected: Array!{u8}
+    rejected.add(packet)
+    rejected[1] |= 0x3F     // Refresh every reference if this coded frame succeeds.
+    rejected[2] |= 0xC0
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(rejected.toSlice()[until last.offset]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    for byte in sizeOffset until sizeOffset + 4
+    {
+        rejected[byte] = 0     // Declare a zero-length second tile.
+    }
+
+    discard catch decoder.decodeFrame(rejected.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(retained.info.decodeIndex == 0 and retained.frame().luma.storage() == luma)
+    let other = unwrap (expect decoder.decodeFrame([0x89_u8]))
+    Swag.require(other.info.decodeIndex == 0 and other.frame().luma.storage() == luma)
+
+    // The full first P picture publishes three updates used again by the compact later frames.
+    for index in 1_u64 until 4
+    {
+        let picture = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), index)))
+        Swag.require(picture.info.decodeIndex == index)
+        Swag.require(picture.frame().width == 513 and picture.frame().height == 193)
+        Swag.require(picture.frame().matrix == matrix and picture.frame().studioRange == studio)
+        Swag.require(picture.frame().luma.storage() == luma and
+                     picture.frame().chromaB.storage() == cb and
+                     picture.frame().chromaR.storage() == cr)
+        visible.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    let shown = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(shown.info.decodeIndex == 3 and shown.frame().luma.storage() == luma)
+    let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+    Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
+    Swag.require(visible.count == 595468)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "05E4CABBEF03F4FC4C6E9538D3E7FFFF")
+}
+
+// A colorless inter picture cannot reuse a LAST surface with a stale color range.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-multitile.ivf"))
+    var fullRange: Array!{u8}
+    fullRange.add(expect ivfPacket(source.toSlice(), 0))
+    fullRange[4] |= 0x10     // Profile 0 key color_range bit.
+    let header = expect Vp9.parseFrameHeader(fullRange.toSlice())
+    Swag.require(header.fullRange)
+
+    var decoder: Vp9.Decoder
+    let key  = unwrap (expect decoder.decodeFrame(fullRange.toSlice()))
+    let luma = key.frame().luma.storage()
+    Swag.require(not key.frame().studioRange)
+
+    let intraSource = expect File.readAllBytes(videoFixturePath("vp9-profile0-intra-only.ivf"))
+    let packet      = expect ivfPacket(intraSource.toSlice(), 1)
+    let split       = expect Vp9.indexPacket(packet)
+    Swag.require(not (expect decoder.decodeFrame(packet[until split.frameSizes[0]])))
+    let hidden = unwrap (expect decoder.decodeFrame([0x8A_u8]))
+    Swag.require(hidden.info.decodeIndex == 1 and hidden.frame().studioRange)
+
+    var outcome: Swag.Error
+    let inter = expect ivfPacket(source.toSlice(), 1)
+    discard catch decoder.decodeFrame(inter) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(retained.info.decodeIndex == 0 and not retained.frame().studioRange)
+    Swag.require(retained.frame().luma.storage() == luma)
+}

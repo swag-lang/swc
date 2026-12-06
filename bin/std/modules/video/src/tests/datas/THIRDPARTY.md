@@ -1104,6 +1104,23 @@ strict and libvpx 1.15.0, raw MD5 `b8a24b9e33b5b90ed627a72133cb9d74`.
 The 289-byte IVF has SHA-256
 `07214f486304bc7692cdf1820e43c02470fa2589024d1a9ef8e3f65deb04f9bc`.
 
+`vp9-profile0-stationary-multitile.ivf` repeats a 513×193 crop of FFmpeg's
+`testsrc2=size=514x194:rate=1` four times. FFmpeg 7.1.5 with libvpx-vp9
+uses `-lossless 1 -threads 1 -deadline good -error-resilient 0
+-frame-parallel 1 -cpu-used 2 -g 60 -lag-in-frames 0 -tile-columns 1
+-tile-rows 1`. Every picture contains four tiles with clipped right and
+bottom superblocks. Each P picture has 37 skipped NEARESTMV blocks
+using LAST. The first P picture updates three probabilities, including
+skip context one from 128 to 7, and the next two P pictures use two-byte
+compressed headers. FFmpeg 9.1 strict and libvpx 1.15.0 agree on all
+595,468 visible samples, raw YUV MD5 `05e4cabbef03f4fc4c6e9538d3e7ffff`.
+The 11,962-byte IVF has SHA-256
+`0ea5a8dca73045e8fbbf5b573616a588c3e401b599dae160a4c87877eb59a18c`.
+Tests omit the last tile or declare an empty earlier tile and check that
+the decoder still presents the previously retained surface. A separate
+test changes active color range with a hidden intra picture and checks
+that stationary replay rejects the stale LAST surface.
+
 `vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
 tile columns and two tile rows. Its source is FFmpeg's
 `testsrc2=size=512x194:rate=1` cropped by one luma row. FFmpeg 7.1.5 with

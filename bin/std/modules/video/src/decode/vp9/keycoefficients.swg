@@ -8,7 +8,7 @@ using Core.Math
 
 struct KeyCoefficientProbs
 {
-    values: [4, 2, 6, 6, 3] u8
+    values: [4] CoefficientProbabilities
 }
 
 func keyCoefficientProbs(updates: *const KeyProbabilityUpdates)->KeyCoefficientProbs
@@ -26,7 +26,7 @@ func keyCoefficientProbs(updates: *const KeyProbabilityUpdates)->KeyCoefficientP
                     for node in 3_u64
                     {
                         let probability = Defaults[size, plane, band, context, node]
-                        result.values[size, plane, band, context, node] = applyProbabilityUpdate(probability,
+                        result.values[size][plane, band, context, node] = applyProbabilityUpdate(probability,
                                                                                                  updates.coefficient[size, plane, 0, band, context, node])
                     }
                 }
@@ -280,7 +280,7 @@ private const KeyLargeCoefficientBands = #run
     return result
 }
 
-func readKeyCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const KeyCoefficientProbs, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
+func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const CoefficientProbabilities, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
 {
     const Band4 = [0_u32, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5]
 
@@ -349,10 +349,9 @@ func readKeyCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const
          [47, 39, 39], [62, 54, 54], [55, 47, 47], [63, 55, 55]]]
     const Count     = Size * Size
     const EntrySize = Size == 32 ? 8_u32 : 3_u32
-    const SizeIndex = Size == 4 ? 0_u32 : (Size == 8 ? 1_u32 : (Size == 16 ? 2_u32 : 3_u32))
     let positions = Size == 4 ? cast([*] const u8, Scan4.buffer) :
                     (Size == 8 ? cast([*] const u8, Scan8.buffer) :
-                    (Size == 16 ? cast([*] const u8, KeyScan16.buffer) : cast([*] const u8, KeyScan32.buffer)))
+                     (Size == 16 ? cast([*] const u8, KeyScan16.buffer) : cast([*] const u8, KeyScan32.buffer)))
     let scanTable = positions + scan * Count * EntrySize
     let bands     = Size == 4 ? Band4.buffer : KeyLargeCoefficientBands.buffer
     Swag.assert(initialContext <= 2)
@@ -366,9 +365,9 @@ func readKeyCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const
         #static if Size == 32
         {
             let entry = cast([*] const u16, bytes)
-            position  = entry[0]
-            above     = entry[1]
-            left      = entry[2]
+            position = entry[0]
+            above    = entry[1]
+            left     = entry[2]
         }
         else
         {
@@ -378,13 +377,13 @@ func readKeyCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const
         }
 
         let context = index ? (1 + cast(u32, energy[above]) + energy[left]) / 2 : initialContext
-        let band     = bands[index]
-        if afterNonzero and not (try reader.read(probabilities.values[SizeIndex, plane, band, context, 0]))
+        let band    = bands[index]
+        if afterNonzero and not (try reader.read((deref probabilities)[plane, band, context, 0]))
         {
             return cast(u32, index)
         }
 
-        if not (try reader.read(probabilities.values[SizeIndex, plane, band, context, 1]))
+        if not (try reader.read((deref probabilities)[plane, band, context, 1]))
         {
             // VP9 omits EOB decisions between consecutive ZERO tokens.
             afterNonzero = false
@@ -394,7 +393,7 @@ func readKeyCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const
         afterNonzero     = true
         energy[position] = 1
         var magnitude = 1_s32
-        let pivot     = probabilities.values[SizeIndex, plane, band, context, 2]
+        let pivot     = (deref probabilities)[plane, band, context, 2]
         if try reader.read(pivot)
         {
             magnitude = try readCoefficientMagnitude(reader, pivot, ref energy[position])

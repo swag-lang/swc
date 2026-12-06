@@ -4,7 +4,7 @@
 #global namespace Vp9
 #global internal
 
-using Core.Errors, Pixel
+using Core, Core.Errors, Pixel
 
 struct DecodedPicture
 {
@@ -21,13 +21,16 @@ struct Decoder
 {
     private
     {
-        references:   ReferenceSlots
-        contexts:     [4] StationaryProbabilities
-        frames:       [9] PlanarFrame     // Eight references plus one slot for publication.
-        presentation: DecodedPicture
-        nextIndex:    u64
-        matrix:       YuvMatrix = .Bt601
-        studioRange:  bool      = true
+        references:          ReferenceSlots
+        contexts:            [4] StationaryProbabilities
+        coefficientContexts: InterCoefficientSlots4
+        workingCoefficients: CoefficientProbabilities
+        coefficientMask:     u8
+        frames:              [9] PlanarFrame     // Eight references plus one slot for publication.
+        presentation:        DecodedPicture
+        nextIndex:           u64
+        matrix:              YuvMatrix = .Bt601
+        studioRange:         bool      = true
     }
 }
 
@@ -88,44 +91,51 @@ impl Decoder
                 fail UnsupportedFormatError{"VP9 stationary inter decoding needs unchanged color settings"}
             }
 
-            let layout = try readInterFrameLayout(ref bits, ref header, info.width)
-            info.surface = reference.surface
-            if header.errorResilient and layout.tiles.quantization.lossless
-            {
-                let reconstructed = #move try decodeLosslessInterPicture(bytes,
-                                                                         ref info,
-                                                                         ref layout.tiles,
-                                                                         layout.highPrecisionMotion,
-                                                                         layout.switchableInterpolation,
-                                                                         frame)
-                if reconstructed.width
-                {
-                    info.surface = .freeSurface()
-                    .frames[info.surface] = #move reconstructed
-                }
+            let layout   = try readInterFrameLayout(ref bits, ref header, info.width)
+            let tiles    = ref layout.tiles
+            let index    = tiles.frameContextIndex
+            let defaults = StationaryProbabilities{}
+            let previous = header.errorResilient ? ref defaults : ref .contexts[index]
+            let residual = tiles.quantization.lossless and (tiles.frameParallel or not tiles.refreshFrameContext)
 
+            var reconstruction = LosslessInterResidual{source: residual ? frame : null,
+                                                       coefficients: .coefficientModel(index, header.errorResilient)}
+            defer
+            {
+                if reconstruction.blocks
+                {
+                    Memory.delete!{LosslessInterBlocks}(reconstruction.blocks)
+                }
+            }
+
+            let probs = layout.switchableInterpolation ?
+                        (try readStationaryPicture!{true}(bytes, ref info, tiles, layout.highPrecisionMotion, previous, ref reconstruction)) :
+                        (try readStationaryPicture!{false}(bytes, ref info, tiles, layout.highPrecisionMotion, previous, ref reconstruction))
+            info.surface = reference.surface
+            let blocks = reconstruction.blocks
+            if blocks and blocks.frame.width
+            {
+                info.surface = .freeSurface()
+                .frames[info.surface] = #move blocks.frame
+            }
+
+            if header.errorResilient
+            {
                 .resetFrameContexts()
             }
-            else
+            else if tiles.refreshFrameContext
             {
-                let defaults = StationaryProbabilities{}
-                let previous = header.errorResilient ? ref defaults : ref .contexts[layout.tiles.frameContextIndex]
-                let probs    = layout.switchableInterpolation ?
-                               (try readStationaryPicture!{true}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous)) :
-                               (try readStationaryPicture!{false}(bytes, ref info, ref layout.tiles, layout.highPrecisionMotion, previous))
-                if header.errorResilient
+                .contexts[index] = probs
+                if reconstruction.coefficients.changed
                 {
-                    .resetFrameContexts()
-                }
-                else if layout.tiles.refreshFrameContext
-                {
-                    .contexts[layout.tiles.frameContextIndex] = probs
+                    .publishCoefficients(index)
                 }
             }
         }
         else
         {
             let layout = try readIntraFrameLayout(ref bits, ref header)
+            // Intra decoding uses context zero. Require a reset that initializes that context.
             if header.kind == .IntraOnly and
                not header.errorResilient and
                header.resetFrameContext != 3 and
@@ -135,14 +145,22 @@ impl Decoder
             }
 
             var skipUpdates: [3] u8
-            let frame = #move try decodeIntraPicture(bytes, ref layout, ref skipUpdates)
+            var coefficients = .coefficientModel(0, true)
+            let forward      = layout.frameParallel and layout.refreshFrameContext
+            let frame        = #move try decodeIntraPicture(bytes, ref layout, ref skipUpdates, forward ? ref coefficients : null)
             if header.kind == .Key or header.errorResilient or header.resetFrameContext == 3
             {
                 .resetFrameContexts()
             }
             else
             {
-                .contexts[0] = StationaryProbabilities{}
+                .contexts[0]     = StationaryProbabilities{}
+                .coefficientMask &= ~1_u8
+            }
+
+            if forward and coefficients.changed
+            {
+                .publishCoefficients(0)
             }
 
             // Intra pictures adapt only coefficient probabilities after decoding.
@@ -165,8 +183,24 @@ impl Decoder
         return header.showFrame ? .present(ref info) : null
     }
 
+    #[Swag.Inline]
+    private mtd coefficientModel(index: u8, reset: bool)->InterCoefficientModel4
+    {
+        return InterCoefficientModel4{saved: reset ? null : ref .coefficientContexts,
+                                      working: ref .workingCoefficients,
+                                      slot: index,
+                                      mask: .coefficientMask}
+    }
+
+    private mtd publishCoefficients(index: u8)
+    {
+        .coefficientContexts[index] = .workingCoefficients
+        .coefficientMask |= 1_u8 << index
+    }
+
     private mtd resetFrameContexts()
     {
+        .coefficientMask = 0
         for ref context in .contexts
         {
             deref context = StationaryProbabilities{}

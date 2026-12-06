@@ -1,5 +1,5 @@
-//! Format: VP9 stationary single-reference inter pictures.
-//! Role: Verifies the complete coded picture before the decoder reuses its last reference.
+//! Format: VP9 zero-motion single-reference inter pictures.
+//! Role: Reuses the last reference or reconstructs a lossless residual on a private surface.
 //
 #global namespace Vp9
 #global internal
@@ -20,7 +20,7 @@ struct StationaryProbabilities
         [[222, 34, 30], [72, 16, 44], [58, 32, 12], [10, 7, 6]]]
 }
 
-private func readStationaryProbabilities!{Switchable: bool, Residual: bool}(bytes: [..] const u8, lossless, highPrecisionMotion: bool, previous: *const StationaryProbabilities, residual: maybe *LosslessInterResidual)->StationaryProbabilities fail
+private func readStationaryProbabilities!{Switchable: bool}(bytes: [..] const u8, lossless, highPrecisionMotion: bool, previous: *const StationaryProbabilities, coefficients: maybe *InterCoefficientModel4)->StationaryProbabilities fail
 {
     // Two zero bytes cover every lossless update flag, including switchable interpolation.
     if lossless and bytes.count == 2 and not (bytes[0] | bytes[1])
@@ -31,10 +31,9 @@ private func readStationaryProbabilities!{Switchable: bool, Residual: bool}(byte
     var reader  = try startRangeReader(bytes)
     let updates = try readInitialProbabilityUpdates(ref reader, lossless)
     var result  = deref previous
-    #static if Residual
+    if coefficients
     {
-        let reconstruction = unwrap residual
-        reconstruction.setUpdates(ref updates)
+        coefficients.applyUpdates(ref updates)
     }
 
     for context in 3_u32
@@ -121,7 +120,7 @@ private func readStationaryProbabilities!{Switchable: bool, Residual: bool}(byte
 
 private const MaxCells           = 512_u32     // 4096 samples at eight samples per cell.
 private const ZeroMotion         = 0x80_u8
-private const SkipBlock          = 8_u8
+private const NonSkipBlock       = 8_u8
 private const SpanMask           = 7_u8
 private const InterpolationShift = 4_u32
 
@@ -198,68 +197,42 @@ private func adaptStationaryProbabilities!{Switchable: bool}(previous: *const St
     return probs
 }
 
-private struct LosslessInterResidual
+struct LosslessInterBlocks
 {
-    source:        maybe *const PlanarFrame
     frame:         PlanarFrame
-    probabilities: KeyCoefficientProbs
-    deltas:        [2, 6, 6, 3] u8
+    probabilities: maybe *const CoefficientProbabilities
     above:         [3] Array!{bool}
     left:          [3] Array!{bool}
 }
 
+struct LosslessInterResidual
+{
+    source:       maybe *const PlanarFrame
+    coefficients: InterCoefficientModel4
+    blocks:       maybe *LosslessInterBlocks
+}
+
 impl LosslessInterResidual
 {
-    mtd setUpdates(updates: *const KeyProbabilityUpdates)
+    private mtd prepare(columns, rows: u32)->*LosslessInterBlocks
     {
-        for plane in 2_u32
-        {
-            for band in 6_u32
-            {
-                for context in band ? 6_u32 : 3_u32
-                {
-                    for node in 3_u32
-                    {
-                        .deltas[plane, band, context, node] = updates.coefficient[0, plane, 1, band, context, node]
-                    }
-                }
-            }
-        }
-    }
-
-    private mtd prepare(columns, rows: u32)
-    {
+        let blocks = Memory.new!{LosslessInterBlocks}()
+        blocks.probabilities = .coefficients.active()
         for plane in 3_u32
         {
             let scale = plane ? 1_u32 : 2_u32
-            .above[plane].resize(columns * scale)
-            .left[plane].resize(rows * scale)
+            blocks.above[plane].resize(columns * scale)
+            blocks.left[plane].resize(rows * scale)
         }
 
-        for plane in 2_u32
-        {
-            for band in 6_u32
-            {
-                for context in band ? 6_u32 : 3_u32
-                {
-                    for node in 3_u32
-                    {
-                        let previous = InterCoefficientDefaults4[plane, band, context, node]
-                        .probabilities.values[0, plane, band, context, node] =
-                            applyProbabilityUpdate(previous, .deltas[plane, band, context, node])
-                    }
-                }
-            }
-        }
+        .blocks = blocks
+        return blocks
     }
 
     mtd readBlock(reader: *RangeReader, column, row, width, height, columns, rows, firstColumn: u32, skip: bool)->bool fail
     {
-        if not .above[0].count
-        {
-            .prepare(columns, rows)
-        }
-
+        let blocks        = .blocks orelse .prepare(columns, rows)
+        let probabilities = unwrap blocks.probabilities
         var hasResidual: bool
         for plane in 3_u32
         {
@@ -270,8 +243,8 @@ impl LosslessInterResidual
             let endX   = x + width * scale
             let endY   = y + height * scale
             let start  = firstColumn * scale
-            let above  = .above[plane].storage()
-            let left   = .left[plane].storage()
+            let above  = blocks.above[plane].storage()
+            let left   = blocks.left[plane].storage()
             if skip
             {
                 Memory.clear(above + x, endX - x)
@@ -285,7 +258,7 @@ impl LosslessInterResidual
                 {
                     let context    = cast(u32, above[tx]) + cast(u32, tx != start and left[ty])
                     var coefficients: [16] s32
-                    let endOfBlock = try readKeyCoefficients!{4}(reader, ref .probabilities, chroma, 0, context, coefficients.buffer)
+                    let endOfBlock = try readTransformCoefficients!{4}(reader, probabilities, chroma, 0, context, coefficients.buffer)
                     above[tx] = endOfBlock != 0
                     left[ty]  = endOfBlock != 0
                     if not endOfBlock
@@ -294,14 +267,14 @@ impl LosslessInterResidual
                     }
 
                     // A copied PlanarFrame owns its own padded planes.
-                    if not .frame.width
+                    if not blocks.frame.width
                     {
-                        .frame = deref (unwrap .source)
+                        blocks.frame = deref (unwrap .source)
                     }
 
-                    let pixels = plane == 0 ? .frame.luma.storage() :
-                                 (plane == 1 ? .frame.chromaB.storage() : .frame.chromaR.storage())
-                    let stride = chroma ? .frame.strideChroma : .frame.strideLuma
+                    let pixels = plane == 0 ? blocks.frame.luma.storage() :
+                                 (plane == 1 ? blocks.frame.chromaB.storage() : blocks.frame.chromaR.storage())
+                    let stride = chroma ? blocks.frame.strideChroma : blocks.frame.strideLuma
                     let dst    = pixels + cast(u64, ty * 4) * stride + tx * 4
                     addLosslessResidual4(dst, stride, coefficients.buffer, endOfBlock)
                     hasResidual = true
@@ -317,13 +290,14 @@ private struct StationaryTile
 {
     reader:      RangeReader
     counts:      maybe *StationaryCounts
-    residual:    maybe *LosslessInterResidual
+    residual:    *LosslessInterResidual
     probs:       StationaryProbabilities
-    above:       [MaxCells] u8     // Block span, interpolation filter and final ZEROMV flag.
+    above:       [MaxCells] u8     // Span, effective non-skip, interpolation and final ZEROMV.
     left:        [MaxCells] u8
     firstColumn: u32
     columns:     u32
     rows:        u32
+    tracksResidualContexts: bool
 }
 
 impl StationaryTile
@@ -348,26 +322,9 @@ impl StationaryTile
         return filter << InterpolationShift
     }
 
-    private mtd readBlock!{Switchable: bool, Adapt: bool, Residual: bool}(column, row, log2Width, log2Height: u32) fail
+    #[Swag.Inline]
+    private mtd readInterPrediction!{Switchable: bool, Adapt: bool}(column, row, log2Width, log2Height, neighborCount: u32, hasLeft: bool)->u8 fail
     {
-        let hasLeft       = column != .firstColumn
-        let neighborCount = cast(u32, hasLeft) + cast(u32, row != 0)
-        var skipContext   = neighborCount
-        #static if Residual
-        {
-            skipContext = cast(u32, hasLeft and (.left[row] & SkipBlock) != 0) +
-                          cast(u32, row != 0 and (.above[column] & SkipBlock) != 0)
-        }
-
-        let skip = try .reader.read(.probs.skip[skipContext])
-        #static if not Residual
-        {
-            if not skip
-            {
-                fail UnsupportedFormatError{"VP9 stationary inter decoding needs skipped inter blocks"}
-            }
-        }
-
         if not (try .reader.read(.probs.intra))
         {
             fail UnsupportedFormatError{"VP9 stationary inter decoding needs inter blocks"}
@@ -429,34 +386,76 @@ impl StationaryTile
             }
         }
 
-        // All three filters reproduce the source sample at zero motion on an unscaled reference.
-        let columns = min(.columns - column, 1_u32 << max(0, cast(s32, log2Width) - 3))
-        let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
-        var skipBit: u8
-        #static if Residual
-        {
-            let reconstruction = unwrap .residual
-            var hasResidual: bool
-            if not skip or reconstruction.above[0].count != 0
-            {
-                hasResidual = try reconstruction.readBlock(ref .reader, column, row, columns, rows, .columns, .rows, .firstColumn, skip)
-            }
+        return interpolation | zero
+    }
 
-            if skip or not hasResidual and subblocks == 1
-            {
-                skipBit = SkipBlock
-            }
-        }
-
+    #[Swag.Inline]
+    private mtd recordBlock(column, row, log2Width, log2Height, columns, rows: u32, flags: u8)
+    {
         for x in column until column + columns
         {
-            .above[x] = cast(u8, log2Width) | interpolation | zero | skipBit
+            .above[x] = cast(u8, log2Width) | flags
         }
 
         for y in row until row + rows
         {
-            .left[y] = cast(u8, log2Height) | interpolation | zero | skipBit
+            .left[y] = cast(u8, log2Height) | flags
         }
+    }
+
+    #[Swag.NoInline]
+    private mtd readResidualBlock!{Switchable: bool}(column, row, log2Width, log2Height, neighborCount: u32, hasLeft, skip: bool) fail
+    {
+        let prediction  = try .readInterPrediction!{Switchable, false}(column, row, log2Width, log2Height, neighborCount, hasLeft)
+        let columns     = min(.columns - column, 1_u32 << max(0, cast(s32, log2Width) - 3))
+        let rows        = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
+        let hasResidual = try .residual.readBlock(ref .reader, column, row, columns, rows, .columns, .rows, .firstColumn, skip)
+        .tracksResidualContexts = true
+
+        // Blocks at least 8×8 become effectively skipped when every transform has zero EOB.
+        let nonSkip = not skip and (hasResidual or log2Width == 2 or log2Height == 2) ? NonSkipBlock : 0_u8
+        .recordBlock(column, row, log2Width, log2Height, columns, rows, prediction | nonSkip)
+    }
+
+    private mtd readBlock!{Switchable: bool, Adapt: bool, Residual: bool}(column, row, log2Width, log2Height: u32) fail
+    {
+        let hasLeft       = column != .firstColumn
+        let neighborCount = cast(u32, hasLeft) + cast(u32, row != 0)
+        var skipContext   = neighborCount
+        let tracks        = .tracksResidualContexts
+        #static if Residual
+        {
+            if tracks
+            {
+                skipContext -= cast(u32, hasLeft and (.left[row] & NonSkipBlock) != 0) +
+                               cast(u32, row != 0 and (.above[column] & NonSkipBlock) != 0)
+            }
+        }
+
+        let skip = try .reader.read(.probs.skip[skipContext])
+        #static if Residual
+        {
+            if not skip or tracks
+            {
+                try .readResidualBlock!{Switchable}(column, row, log2Width, log2Height, neighborCount, hasLeft, skip)
+                return
+            }
+        }
+
+        #static if not Residual
+        {
+            if not skip
+            {
+                fail UnsupportedFormatError{"VP9 stationary inter decoding needs skipped inter blocks"}
+            }
+        }
+
+        let prediction = try .readInterPrediction!{Switchable, Adapt}(column, row, log2Width, log2Height, neighborCount, hasLeft)
+
+        // All three filters reproduce the source sample at zero motion on an unscaled reference.
+        let columns = min(.columns - column, 1_u32 << max(0, cast(s32, log2Width) - 3))
+        let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
+        .recordBlock(column, row, log2Width, log2Height, columns, rows, prediction)
     }
 
     mtd readTile!{Switchable: bool, Adapt: bool, Residual: bool}(firstColumn, endColumn, firstRow, endRow: u32) fail
@@ -519,7 +518,7 @@ impl StationaryTile
     }
 }
 
-private func readStationaryTiles!{Switchable: bool, Adapt: bool, Residual: bool}(bytes: [..] const u8, info: *const ReferencePicture, layout: *const KeyFrameLayout, highPrecisionMotion: bool, previous: *const StationaryProbabilities, counts: maybe *StationaryCounts, residual: maybe *LosslessInterResidual)->StationaryProbabilities fail
+private func readStationaryTiles!{Switchable: bool, Adapt: bool, Residual: bool}(bytes: [..] const u8, info: *const ReferencePicture, layout: *const KeyFrameLayout, highPrecisionMotion: bool, previous: *const StationaryProbabilities, counts: maybe *StationaryCounts, residual: *LosslessInterResidual)->StationaryProbabilities fail
 {
     let columns = (info.width + 7) / 8
     let rows    = (info.height + 7) / 8
@@ -533,8 +532,18 @@ private func readStationaryTiles!{Switchable: bool, Adapt: bool, Residual: bool}
         fail UnsupportedFormatError{"VP9 stationary inter decoding needs loop filtering and segmentation disabled"}
     }
 
+    // Backward adaptation retains the saved coefficient bank when every block is skipped.
+    var coefficients: maybe *InterCoefficientModel4
+    #static if not Adapt
+    {
+        if Residual or layout.refreshFrameContext
+        {
+            coefficients = ref residual.coefficients
+        }
+    }
+
     let end               = layout.compressedOffset + layout.compressedSize
-    let probs             = try readStationaryProbabilities!{Switchable, Residual}(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous, residual)
+    let probs             = try readStationaryProbabilities!{Switchable}(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous, coefficients)
     var tile              = StationaryTile{reader: RangeReader{bytes: []}, counts: counts, residual: residual, probs: probs, columns: columns, rows: rows}
     let superblockRows    = (rows + 7) / 8
     let superblockColumns = (columns + 7) / 8
@@ -561,34 +570,21 @@ private func readStationaryTiles!{Switchable: bool, Adapt: bool, Residual: bool}
     return probs
 }
 
-func readStationaryPicture!{Switchable: bool}(bytes: [..] const u8, info: *const ReferencePicture, layout: *const KeyFrameLayout, highPrecisionMotion: bool, previous: *const StationaryProbabilities)->StationaryProbabilities fail
+func readStationaryPicture!{Switchable: bool}(bytes: [..] const u8, info: *const ReferencePicture, layout: *const KeyFrameLayout, highPrecisionMotion: bool, previous: *const StationaryProbabilities, residual: *LosslessInterResidual)->StationaryProbabilities fail
 {
     if layout.refreshFrameContext and not layout.frameParallel
     {
         var counts: StationaryCounts
-        discard try readStationaryTiles!{Switchable, true, false}(bytes, info, layout, highPrecisionMotion, previous, ref counts, null)
+        discard try readStationaryTiles!{Switchable, true, false}(bytes, info, layout, highPrecisionMotion, previous, ref counts, residual)
 
         // Backward adaptation starts from the saved context, even when a forward update was used above.
         return adaptStationaryProbabilities!{Switchable}(previous, ref counts)
     }
 
-    return try readStationaryTiles!{Switchable, false, false}(bytes, info, layout, highPrecisionMotion, previous, null, null)
-}
-
-func decodeLosslessInterPicture(bytes: [..] const u8, info: *const ReferencePicture, layout: *const KeyFrameLayout, highPrecisionMotion, switchable: bool, source: *const PlanarFrame)->PlanarFrame fail
-{
-    Swag.assert(layout.header.errorResilient and layout.quantization.lossless)
-    let defaults = StationaryProbabilities{}
-    var residual: LosslessInterResidual
-    residual.source = source
-    if switchable
+    if residual.source
     {
-        discard try readStationaryTiles!{true, false, true}(bytes, info, layout, highPrecisionMotion, ref defaults, null, ref residual)
-    }
-    else
-    {
-        discard try readStationaryTiles!{false, false, true}(bytes, info, layout, highPrecisionMotion, ref defaults, null, ref residual)
+        return try readStationaryTiles!{Switchable, false, true}(bytes, info, layout, highPrecisionMotion, previous, null, residual)
     }
 
-    return #move residual.frame
+    return try readStationaryTiles!{Switchable, false, false}(bytes, info, layout, highPrecisionMotion, previous, null, residual)
 }

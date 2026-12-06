@@ -59,14 +59,15 @@ impl KeyTile
 
     private mtd readPlane!{Lossless: bool, Units: u32}(data: [*] u8, stride, plane, x, y, columns, rows, width: u32, block: *const KeyBlockModes) fail
     {
-        const Scan = [0_u32, 1, 2, 0]
-        const Size = 4 * Units
+        const Scan      = [0_u32, 1, 2, 0]
+        const Size      = 4 * Units
+        const SizeIndex = Units == 1 ? 0_u32 : (Units == 2 ? 1_u32 : (Units == 4 ? 2_u32 : 3_u32))
         let chroma    = plane != 0
         let first     = .firstColumn << cast(u32, not chroma)
         let quantizer = .picture.quantizers[block.segment, cast(u32, chroma)]
         var above     = .aboveHasResidual[plane].storage() + x
         var left      = .leftHasResidual[plane].storage() + y
-        let probs     = ref .picture.coefficientProbs
+        let probs     = ref .picture.coefficientProbs.values[SizeIndex]
         let start     = data + cast(u64, y * 4) * stride + x * 4
         for yBlock in (rows + Units - 1) / Units
         {
@@ -102,7 +103,7 @@ impl KeyTile
                     let context   = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
                     let transform = (Lossless or Units == 8) ? IntraTransform.DctDct : keyTransformType(mode, chroma)
                     let scan      = Scan[cast(u32, transform)]
-                    endOfBlock = try readKeyCoefficients!{Size}(ref .reader, probs, chroma, scan, context, coefficients.buffer)
+                    endOfBlock = try readTransformCoefficients!{Size}(ref .reader, probs, chroma, scan, context, coefficients.buffer)
                     if endOfBlock
                     {
                         if Lossless
@@ -373,7 +374,7 @@ func decodeKeyPicture(bytes: [..] const u8)->PlanarFrame fail
     return try decodeIntraPicture(bytes, ref layout)
 }
 
-func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, skipUpdates: maybe *[3] u8 = null)->PlanarFrame fail
+func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, skipUpdates: maybe *[3] u8 = null, interCoefficients: maybe *InterCoefficientModel4 = null)->PlanarFrame fail
 {
     let header = layout.header
     if header.profile != 0
@@ -499,6 +500,11 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
     if skipUpdates
     {
         deref skipUpdates = updates.skip
+    }
+
+    if interCoefficients
+    {
+        interCoefficients.applyUpdates(ref updates)
     }
 
     picture.frame.width  = cast(s32, header.width)

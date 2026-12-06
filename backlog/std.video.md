@@ -1063,7 +1063,17 @@ ms with a maximum per-sample difference of one level.
   per picture. Process CPU changes by +5.85% and −4.58% respectively. The
   dense four-column, filter-disabled and one-worker controls stay within
   their repeat-run drift. Padded planes and all reference fixtures stay exact.
-- Next: retain segmentation across inter pictures, then
+- Evidence: ordinary lossless Profile 0 inter pictures can add 4 by 4
+  residuals to zero-motion predictions from one unscaled LAST reference
+  when frame-parallel mode is enabled or the saved entropy context stays
+  unchanged. A libvpx clip and a directed context-refresh sequence match
+  102,528 visible samples against FFmpeg 9.1 and libvpx 1.15.0. Late rejection
+  preserves the saved probabilities and reference surfaces and permits an
+  exact retry. In seven paired one-worker brackets, the compact resilient
+  control uses 7.25% less CPU against 1.48% repeat-run drift. The ordinary
+  compact and dense key controls stay within drift.
+- Next: adapt coefficients in nonparallel refreshing lossless inter pictures,
+  retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

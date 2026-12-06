@@ -1,4 +1,4 @@
-//! Format: VP9 compressed key picture header.
+//! Format: VP9 compressed picture header.
 //! Role: Reads transform selection and entropy probability changes before tile decoding.
 //
 #global namespace Vp9
@@ -8,10 +8,83 @@ using Core.Math
 
 struct KeyProbabilityUpdates
 {
-    transformMode: u32     // 0 through 3 bound transform size, 4 selects a size in each block.
-    transform:     [3, 2, 3] u8     // Transform size minus one, context, tree node.
-    coefficient:   [4, 2, 2, 6, 6, 3] u8     // Size, plane, reference, band, context, tree node.
-    skip:          [3] u8
+    transformMode:   u32     // 0 through 3 bound transform size, 4 selects a size in each block.
+    transform:       [3, 2, 3] u8     // Transform size minus one, context, tree node.
+    coefficient:     [4, 2, 2, 6, 6, 3] u8     // Size, plane, reference, band, context, tree node.
+    skip:            [3] u8
+    coded4x4Updates: bool
+}
+
+alias InterCoefficientSlots4 = [4] CoefficientProbabilities
+
+struct InterCoefficientModel4
+{
+    saved:   maybe *const InterCoefficientSlots4
+    working: *CoefficientProbabilities
+    slot:    u8
+    mask:    u8
+    changed: bool
+}
+
+impl InterCoefficientModel4
+{
+    mtd const active()->*const CoefficientProbabilities
+    {
+        if .changed
+        {
+            return .working
+        }
+
+        return .prior()
+    }
+
+    private mtd const prior()->*const CoefficientProbabilities
+    {
+        let saved = .saved
+        if saved and (.mask & (1_u8 << .slot)) != 0
+        {
+            return ref (deref saved)[.slot]
+        }
+
+        return cast(*const CoefficientProbabilities, InterCoefficientDefaults4.buffer)
+    }
+
+    mtd applyUpdates(updates: *const KeyProbabilityUpdates)
+    {
+        if not updates.coded4x4Updates
+        {
+            return
+        }
+
+        let before = .prior()
+        for plane in 2_u32
+        {
+            for band in 6_u32
+            {
+                for context in band ? 6_u32 : 3_u32
+                {
+                    for node in 3_u32
+                    {
+                        let update = updates.coefficient[0, plane, 1, band, context, node]
+                        if not update
+                        {
+                            continue
+                        }
+
+                        // Copy the saved probabilities only when a delta actually changes this bank.
+                        if not .changed
+                        {
+                            deref .working = deref before
+                            .changed       = true
+                        }
+
+                        let prior = (deref before)[plane, band, context, node]
+                        (deref .working)[plane, band, context, node] = applyProbabilityUpdate(prior, update)
+                    }
+                }
+            }
+        }
+    }
 }
 
 func readProbabilityUpdate(reader: *RangeReader)->u8 fail
@@ -105,6 +178,11 @@ func readInitialProbabilityUpdates(reader: *RangeReader, lossless: bool)->KeyPro
         if not (try reader.read(128))
         {
             continue
+        }
+
+        if not size
+        {
+            updates.coded4x4Updates = true
         }
 
         for plane in 2_u64

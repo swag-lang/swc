@@ -1231,6 +1231,27 @@ zero EOB. Both reference decoders agree on all 4,320 visible samples,
 raw YUV MD5 `019eb2488a118327e511f2d29d0d954a`. The 849-byte IVF has
 SHA-256 `3d2a368d7a66082a5f088a422f4939a9df94e7b113740b866160ebd8ddcf0bb0`.
 
+`vp9-profile0-lossless-inter-ordinary.ivf` encodes the same 128×96
+edited and repeated pictures as the resilient separate-plane fixture. The
+encoder uses `-error-resilient 0 -frame-parallel 1` with the other settings
+above. All four P pictures use ordinary frame-parallel context refresh
+with a two-zero-byte compressed header. Each edited picture has four
+nonempty 4×4 transforms across the three planes. FFmpeg 9.1 strict and
+libvpx 1.15.0 software agree on the 92,160 source samples with raw YUV MD5
+`1b8cef3fa93ff357a56c630101e605e5`. The 3,722-byte IVF has SHA-256
+`492cfdf1511c0e5ef819472a6b2ad541c9cd069eadc4152880b048569a4213f3`.
+
+`vp9-profile0-lossless-inter-contexts.ivf` updates the inter coefficient
+probabilities in the 24×24 libvpx key from the switchable fixture, keeping
+the original key tile. Its independently authored inter pictures exercise
+parallel refresh, local forward updates, backward adaptation of an all-skip
+picture, lossy all-skip forward updates for the 4×4 model, and resilient
+reset. Two included negative test packets derive from the same syntax.
+FFmpeg 9.1 strict and libvpx 1.15.0 software agree on 10,368 visible
+samples, raw YUV MD5 `e2a45aa15833eea6802644481a423ca4`. The 1,115-byte
+IVF has SHA-256
+`88ae0e67ac262da024b5e022680a5b60443069624e97d3f7a7957812171f6d2c`.
+
 `vp9-profile0-lossless-inter-crop.ivf` uses the same stock encoder
 settings on a 129×97 crop of `testsrc2=size=130x98:rate=1`. Its first P
 uses a clipped intra block at the edited corner. The two references

@@ -942,6 +942,12 @@ ms with a maximum per-sample difference of one level.
   less elapsed time, with Swag/FFmpeg 9.1 taking 552.24/339.45 microseconds per
   picture. The wide 32 by 32 and filter-disabled controls stay within drift.
   All samples agree and the current compiler passes 61 focused native tests.
+- Landed: stationary inter pictures decode switchable interpolation with
+  per-context forward updates. All three filters preserve the unscaled LAST
+  surface at zero motion. A libvpx key and eight directed P pictures match
+  7,776 visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 62 focused
+  native Release tests pass on the current compiler, including rollback, both
+  sub-block syntax orders and compact lossless headers.
 - Next: extend segmentation to per-segment filtering, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

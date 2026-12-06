@@ -187,17 +187,17 @@ func readIntraFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader)->K
     return try readFrameTileLayout(bits, header, header.width)
 }
 
-func readInterFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader, width: u32)->{tiles: KeyFrameLayout, highPrecisionMotion: bool} fail
+func readInterFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader, width: u32)->{tiles: KeyFrameLayout, highPrecisionMotion: bool, switchableInterpolation: bool} fail
 {
     Swag.assert(header.kind == .Inter)
-    let highPrecisionMotion = try bits.read(1) != 0
-    if try bits.read(1)
+    let highPrecisionMotion     = try bits.read(1) != 0
+    let switchableInterpolation = try bits.read(1) != 0
+    if not switchableInterpolation
     {
-        fail UnsupportedFormatError{"VP9 stationary inter decoding needs a fixed interpolation filter"}
+        discard try bits.read(2)
     }
 
-    discard try bits.read(2)
-    return {tiles: (try readFrameTileLayout(bits, header, width)), highPrecisionMotion: highPrecisionMotion}
+    return {tiles: (try readFrameTileLayout(bits, header, width)), highPrecisionMotion: highPrecisionMotion, switchableInterpolation: switchableInterpolation}
 }
 
 private func readFrameTileLayout(bits: *BitReader, header: const *ParsedFrameHeader, width: u32)->KeyFrameLayout fail

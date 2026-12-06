@@ -1631,3 +1631,70 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     discard catch Vp9.decodeKeyPicture(expect ivfPacket(filtered.toSlice(), 0)) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
+
+// Switchable filters affect the syntax and saved context of stationary pictures.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-switchable.ivf"))
+    var decoder: Vp9.Decoder
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    let cb     = key.frame().chromaB.storage()
+    let cr     = key.frame().chromaR.storage()
+    var visible: Array!{u8}
+    visible.add(packedVp9Frame(key.frame()).toSlice())
+
+    for index in 1_u64 until 9
+    {
+        if index == 3
+        {
+            // A failed refresh must retain the filter probabilities and the reference slots.
+            const Rejected = [0x86_u8, 0x3F, 0xC0, 0x92, 0x78, 0x00, 0x00, 0x00, 0x00, 0xA8,
+                              0x29, 0xFD, 0xBF, 0xFF, 0x1B, 0xFF, 0x4B, 0xFF, 0xAB, 0xFF,
+                              0xC8, 0x7F, 0xF7, 0xBF, 0xF5, 0x7F, 0xFB, 0xB0, 0x00, 0x00,
+                              0x00, 0x7F]
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(Rejected) as outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+            let current = unwrap (expect decoder.decodeFrame([0x88_u8]))
+            Swag.require(current.info.decodeIndex == 2 and current.frame().luma.storage() == luma)
+            let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+            Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
+        }
+
+        let packet = expect ivfPacket(source.toSlice(), index)
+        var bits   = Vp9.BitReader{bytes: packet}
+        let header = expect Vp9.readFrameHeader(&bits)
+        let layout = expect Vp9.readInterFrameLayout(&bits, &header, 24)
+        Swag.require(layout.switchableInterpolation == (index != 2) and header.errorResilient == (index == 7))
+        Swag.require(layout.tiles.quantization.lossless == (index != 5))
+        if index == 4
+        {
+            Swag.require(layout.highPrecisionMotion and layout.tiles.compressedSize == 2)
+        }
+
+        if index == 5
+        {
+            // The lossless shortcut must not accept a truncated lossy header.
+            let prefix = layout.tiles.compressedOffset
+            var truncated: Array!{u8}
+            truncated.add(packet[until prefix + 2])
+            truncated.add(packet[prefix + layout.tiles.compressedSize until packet.count])
+            truncated[prefix - 1] = 2 << 3
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(truncated.toSlice()) as outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+        }
+
+        let picture = unwrap (expect decoder.decodeFrame(packet))
+        Swag.require(picture.info.decodeIndex == index)
+        Swag.require(picture.frame().width == 24 and picture.frame().height == 24)
+        Swag.require(picture.frame().luma.storage() == luma and
+                     picture.frame().chromaB.storage() == cb and
+                     picture.frame().chromaR.storage() == cr)
+        visible.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    Swag.require(visible.count == 7776)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "F9160D5FFD0E43D84B19D5135FA5D866")
+}

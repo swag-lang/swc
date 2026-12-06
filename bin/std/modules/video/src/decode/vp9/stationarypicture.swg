@@ -8,20 +8,21 @@ using Core.Errors, Core.Math
 
 struct StationaryProbabilities
 {
-    skip:      [3] u8       = [192, 128, 64]
-    intra:     u8           = 9
-    last:      [2] u8       = [142, 238]
-    motion:    [3, 3] u8    = [[2, 173, 34], [7, 145, 85], [7, 166, 63]]
-    partition: [4, 4, 3] u8 = [
+    skip:          [3] u8       = [192, 128, 64]
+    intra:         u8           = 9
+    last:          [2] u8       = [142, 238]
+    motion:        [3, 3] u8    = [[2, 173, 34], [7, 145, 85], [7, 166, 63]]
+    interpolation: [4, 2] u8    = [[235, 162], [36, 255], [34, 3], [149, 144]]
+    partition:     [4, 4, 3] u8 = [
         [[199, 122, 141], [147, 63, 159], [148, 133, 118], [121, 104, 114]],
         [[174, 73, 87], [92, 41, 83], [82, 99, 50], [53, 39, 39]],
         [[177, 58, 59], [68, 26, 63], [52, 79, 25], [17, 14, 12]],
         [[222, 34, 30], [72, 16, 44], [58, 32, 12], [10, 7, 6]]]
 }
 
-private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
+private func(Switchable: bool) readStationaryProbabilities(bytes: const [..] u8, lossless, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
 {
-    // With no transform-mode field, two zero bytes cover all absent update flags.
+    // Two zero bytes cover every lossless update flag, including switchable interpolation.
     if lossless and bytes.count == 2 and not (bytes[0] | bytes[1])
     {
         return previous[]
@@ -43,6 +44,17 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
             if context < 3
             {
                 result.motion[context, node] = applyProbabilityUpdate(result.motion[context, node], update)
+            }
+        }
+    }
+
+    #static if Switchable
+    {
+        for context in 4_u32
+        {
+            for node in 2_u32
+            {
+                result.interpolation[context, node] = applyProbabilityUpdate(result.interpolation[context, node], try readProbabilityUpdate(&reader))
             }
         }
     }
@@ -101,15 +113,16 @@ private func readStationaryProbabilities(bytes: const [..] u8, lossless, highPre
     return result
 }
 
-private const MaxCells   = 512_u32     // 4096 samples at eight samples per cell.
-private const ZeroMotion = 0x80_u8
-private const SpanMask   = 7_u8
+private const MaxCells           = 512_u32     // 4096 samples at eight samples per cell.
+private const ZeroMotion         = 0x80_u8
+private const SpanMask           = 7_u8
+private const InterpolationShift = 4_u32
 
 private struct StationaryTile
 {
     reader:      RangeReader
     probs:       StationaryProbabilities
-    above:       [MaxCells] u8     // Logarithmic block span and whether its final mode was ZEROMV.
+    above:       [MaxCells] u8     // Block span, interpolation filter and final ZEROMV flag.
     left:        [MaxCells] u8
     firstColumn: u32
     columns:     u32
@@ -118,7 +131,24 @@ private struct StationaryTile
 
 impl StationaryTile
 {
-    private mtd readBlock(column, row, log2Width, log2Height: u32) fail
+    private mtd readInterpolation(column, row: u32, hasLeft: bool)->u8 fail
+    {
+        var context = hasLeft ? (.left[row] >> InterpolationShift) & 3 : 3_u8
+        if row
+        {
+            let above = (.above[column] >> InterpolationShift) & 3
+            context = not hasLeft or above == context ? above : 3_u8
+        }
+
+        if not (try .reader.read(.probs.interpolation[context, 0]))
+        {
+            return 0
+        }
+
+        return (1_u8 + cast(u8, try .reader.read(.probs.interpolation[context, 1]))) << InterpolationShift
+    }
+
+    private mtd(Switchable: bool) readBlock(column, row, log2Width, log2Height: u32) fail
     {
         let hasLeft       = column != .firstColumn
         let neighborCount = cast(u32, hasLeft) + cast(u32, row != 0)
@@ -138,7 +168,16 @@ impl StationaryTile
         let leftZero  = hasLeft and row + offset < .rows and (.left[row + offset] & ZeroMotion) != 0
         let context   = 2 - cast(u32, aboveZero) - cast(u32, leftZero)
         let subblocks = 1_u32 << (cast(u32, log2Width == 2) + cast(u32, log2Height == 2))
-        var zero: u8
+        var interpolation, zero: u8
+        #static if Switchable
+        {
+            // A sub-8x8 block signals one filter before its multiple motion modes.
+            if subblocks > 1
+            {
+                interpolation = try .readInterpolation(column, row, hasLeft)
+            }
+        }
+
         for subblocks
         {
             // NEARESTMV and NEARMV can only draw candidates from validated spatial or temporal
@@ -152,20 +191,29 @@ impl StationaryTile
             }
         }
 
+        #static if Switchable
+        {
+            if subblocks == 1
+            {
+                interpolation = try .readInterpolation(column, row, hasLeft)
+            }
+        }
+
+        // All three filters reproduce the source sample at zero motion on an unscaled reference.
         let columns = min(.columns - column, 1_u32 << max(0, cast(s32, log2Width) - 3))
         let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
         for x in column until column + columns
         {
-            .above[x] = cast(u8, log2Width) | zero
+            .above[x] = cast(u8, log2Width) | interpolation | zero
         }
 
         for y in row until row + rows
         {
-            .left[y] = cast(u8, log2Height) | zero
+            .left[y] = cast(u8, log2Height) | interpolation | zero
         }
     }
 
-    mtd readTile(firstColumn, endColumn, firstRow, endRow: u32) fail
+    mtd(Switchable: bool) readTile(firstColumn, endColumn, firstRow, endRow: u32) fail
     {
         .firstColumn = firstColumn * 8
 
@@ -174,12 +222,12 @@ impl StationaryTile
         {
             for column in firstColumn until endColumn
             {
-                try .readPartition(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+                try .readPartition!{Switchable}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
             }
         }
     }
 
-    private mtd readPartition(column, row, log2Size: u32) fail
+    private mtd(Switchable: bool) readPartition(column, row, log2Size: u32) fail
     {
         if column >= .columns or row >= .rows
         {
@@ -197,28 +245,28 @@ impl StationaryTile
         let partition     = try readBlockPartition(&.reader, probabilities, right, lower)
         if partition == .Split and half
         {
-            try .readPartition(column, row, log2Size - 1)
-            try .readPartition(column + half, row, log2Size - 1)
-            try .readPartition(column, row + half, log2Size - 1)
-            try .readPartition(column + half, row + half, log2Size - 1)
+            try .readPartition!{Switchable}(column, row, log2Size - 1)
+            try .readPartition!{Switchable}(column + half, row, log2Size - 1)
+            try .readPartition!{Switchable}(column, row + half, log2Size - 1)
+            try .readPartition!{Switchable}(column + half, row + half, log2Size - 1)
             return
         }
 
         let width  = log2Size - cast(u32, partition == .Vertical or partition == .Split)
         let height = log2Size - cast(u32, partition == .Horizontal or partition == .Split)
-        try .readBlock(column, row, width, height)
+        try .readBlock!{Switchable}(column, row, width, height)
         if half and partition == .Horizontal and lower
         {
-            try .readBlock(column, row + half, width, height)
+            try .readBlock!{Switchable}(column, row + half, width, height)
         }
         else if half and partition == .Vertical and right
         {
-            try .readBlock(column + half, row, width, height)
+            try .readBlock!{Switchable}(column + half, row, width, height)
         }
     }
 }
 
-func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, layout: const *KeyFrameLayout, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
+func(Switchable: bool) readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, layout: const *KeyFrameLayout, highPrecisionMotion: bool, previous: const *StationaryProbabilities)->StationaryProbabilities fail
 {
     let columns = (info.width + 7) / 8
     let rows    = (info.height + 7) / 8
@@ -238,14 +286,14 @@ func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, 
     }
 
     let end               = layout.compressedOffset + layout.compressedSize
-    let probs             = try readStationaryProbabilities(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous)
+    let probs             = try readStationaryProbabilities!{Switchable}(bytes[layout.compressedOffset until end], layout.quantization.lossless, highPrecisionMotion, previous)
     var tile              = StationaryTile{reader: RangeReader{bytes: []}, probs: probs, columns: columns, rows: rows}
     let superblockRows    = (rows + 7) / 8
     let superblockColumns = (columns + 7) / 8
     if layout.tileColumns == 1 and layout.tileRows == 1
     {
         tile.reader = try startRangeReader(bytes[end until bytes.count])
-        try tile.readTile(0, superblockColumns, 0, superblockRows)
+        try tile.readTile!{Switchable}(0, superblockColumns, 0, superblockRows)
         return probs
     }
 
@@ -258,7 +306,7 @@ func readStationaryPicture(bytes: const [..] u8, info: const *ReferencePicture, 
             let columnRange = tileSuperblockRange(cast(u32, tileColumn), layout.tileColumns, superblockColumns)
             let span        = try cursor.next(bytes)
             tile.reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
-            try tile.readTile(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
+            try tile.readTile!{Switchable}(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
         }
     }
 

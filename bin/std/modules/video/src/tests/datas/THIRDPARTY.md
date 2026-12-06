@@ -1104,6 +1104,20 @@ strict and libvpx 1.15.0, raw MD5 `b8a24b9e33b5b90ed627a72133cb9d74`.
 The 289-byte IVF has SHA-256
 `07214f486304bc7692cdf1820e43c02470fa2589024d1a9ef8e3f65deb04f9bc`.
 
+`vp9-profile0-stationary-switchable.ivf` starts with a conventional
+24×24 lossless libvpx key encoded from FFmpeg's `testsrc2=size=24x24:rate=1`.
+Eight independently range-coded stationary P packets follow. Their
+filters exercise all four contexts and all three choices, before motion
+on 4×4 subblocks and after motion on 8×8 blocks. The sequence publishes
+filter changes in context two, reuses them after a fixed-filter frame,
+applies a local update without refreshing, selects context three, and
+resets every context on an error-resilient frame. One P frame is lossy
+with no residual and another uses high-precision motion syntax with a
+two-byte lossless header. FFmpeg 9.1 strict and libvpx 1.15.0 software
+agree on all 7,776 visible samples, raw YUV MD5
+`f9160d5ffd0e43d84b19d5135fa5d866`. The 1,024-byte IVF has SHA-256
+`254f1de94250ee02ed8bd3549b9a400f706b48a005ad6605b8f5e3b935a36845`.
+
 `vp9-profile0-stationary-multitile.ivf` repeats a 513×193 crop of FFmpeg's
 `testsrc2=size=514x194:rate=1` four times. FFmpeg 7.1.5 with libvpx-vp9
 uses `-lossless 1 -threads 1 -deadline good -error-resilient 0

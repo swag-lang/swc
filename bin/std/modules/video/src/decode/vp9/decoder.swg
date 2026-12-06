@@ -91,7 +91,9 @@ impl Decoder
             let layout   = try readInterFrameLayout(&bits, &header, info.width)
             let defaults = StationaryProbabilities{}
             let previous = header.errorResilient ? &defaults : &.contexts[layout.tiles.frameContextIndex]
-            let probs    = try readStationaryPicture(bytes, &info, &layout.tiles, layout.highPrecisionMotion, previous)
+            let probs    = layout.switchableInterpolation ?
+                           (try readStationaryPicture!{true}(bytes, &info, &layout.tiles, layout.highPrecisionMotion, previous)) :
+                           (try readStationaryPicture!{false}(bytes, &info, &layout.tiles, layout.highPrecisionMotion, previous))
             if header.errorResilient
             {
                 .resetFrameContexts()

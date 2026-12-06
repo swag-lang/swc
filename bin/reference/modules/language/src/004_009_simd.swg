@@ -246,6 +246,23 @@ up the four partial products of their halves.
 }
 
 /**
+# Rounded Q15 Products
+
+'Swag.vecMulRoundQ15' multiplies signed 16-bit lanes representing Q15 fixed-point
+values. It adds 16384 to each full product, shifts it right arithmetically by
+15 bits, and returns the low 16 bits. Ties round toward positive infinity.
+The product of two minimum lanes wraps to the minimum lane value. The intrinsic
+accepts both eight and sixteen lanes.
+*/
+#test
+{
+    let samples = cast(#simd [8] s16, [-32768, 32767, -24, -8, 8, 24, 0, 9])
+    let scale   = cast(#simd [8] s16, [-32768, 8192, 2048, 2048, 2048, 2048, 2048, 2048])
+    let rounded = cast([8] s16, Swag.vecMulRoundQ15(samples, scale))
+    Swag.require(rounded == [-32768, 8192, -1, 0, 1, 2, 0, 1])
+}
+
+/**
 # Carry-less Products Across Lanes
 
 The two- and four-lane unsigned multiply-add instructions multiply the low 52 bits of each

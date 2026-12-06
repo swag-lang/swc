@@ -3036,6 +3036,10 @@ namespace
             case TokenId::IntrinsicVecSad:
                 op = MicroOp::VecSadU8;
                 break;
+            case TokenId::IntrinsicVecMulRoundQ15:
+                SWC_ASSERT(signedLanes && laneBits == 16);
+                op = MicroOp::VecMulRoundQ15;
+                break;
             case TokenId::IntrinsicVecMadd:
                 op = MicroOp::VecMaddS16;
                 break;

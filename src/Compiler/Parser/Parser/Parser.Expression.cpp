@@ -931,6 +931,7 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::IntrinsicVecMaddUBS:
         case TokenId::IntrinsicVecSad:
         case TokenId::IntrinsicVecMulHi:
+        case TokenId::IntrinsicVecMulRoundQ15:
         case TokenId::IntrinsicVecGather:
         case TokenId::IntrinsicVecPerm:
         case TokenId::IntrinsicVecRotateRight:

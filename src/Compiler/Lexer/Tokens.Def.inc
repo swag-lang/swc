@@ -439,3 +439,5 @@ SWC_TOKEN_DEF(TypeBool, "bool", TokenIdKindE::Type)
 SWC_TOKEN_DEF(TypeString, "string", TokenIdKindE::Type)
 SWC_TOKEN_DEF(TypeCString, "cstring", TokenIdKindE::Type)
 SWC_TOKEN_DEF(TypeTypeInfo, "typeinfo", TokenIdKindE::Type)
+
+SWC_TOKEN_DEF(IntrinsicVecMulRoundQ15, "Swag.vecMulRoundQ15", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)

@@ -289,6 +289,8 @@ namespace
                 return "vec.avgu8";
             case MicroOp::VecAvgU16:
                 return "vec.avgu16";
+            case MicroOp::VecMulRoundQ15:
+                return "vec.mulroundq15";
             case MicroOp::VecMaddS16:
                 return "vec.madds16";
             case MicroOp::VecMaddUBS16:

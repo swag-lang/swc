@@ -330,6 +330,11 @@ outcomes owned by `core` together.
 - After syncing to `72f3e441` and rebuilding Release, five TagBin-only CPU-pinned runs measured
   93/154 µs typed static, 370/1,059 µs generic static, and 1,303/2,555 µs generic rich encode/decode.
   These are standalone current-code medians and are not paired with the native-library comparison.
+- Five alternating native pairs on that Release build measured 95/157 µs typed static and
+  1,311/2,550 µs generic rich encode/decode. Typed encoding is about 1.8 times slower than the
+  native builders; generic rich encoding and owned-tree decode are about 4.4 and 2.5 times slower
+  than the Protobuf integration path, while a FlexBuffers borrowed-view decoder is about 12.9 times
+  faster. The comparison profiles materialize different output models.
 - Reserving the known map sort-array counts and the mixed-key buffer minimum improved the median
   paired encode time by 3 µs for text maps and 6 µs for mixed maps under the synchronized compiler;
   the candidate was faster in 17/20 and 18/20 CPU-pinned pairs. The microprofile ranges overlap, so

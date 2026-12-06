@@ -20,7 +20,7 @@ var g_C: [N] u32
             g_C[i] = ((g_A[i] * 3 + g_B[i]) ^ (g_A[i] >> 3)) - g_B[i]
         }
 
-        s += cast(u64, g_C[7]) + cast(u64, g_C[N - 1])
+        s      += cast(u64, g_C[7]) + cast(u64, g_C[N - 1])
         g_A[0] = g_C[1]
     }
 

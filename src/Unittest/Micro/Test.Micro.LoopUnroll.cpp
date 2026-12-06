@@ -417,6 +417,72 @@ SWC_TEST_BEGIN(LoopUnroll_FloatElementwiseVectorizesSeveralStores)
 }
 SWC_TEST_END()
 
+// An integer register that takes `acc op= element` through a temporary becomes packed partial
+// results folded back into the register before the scalar remainder. The loop stays scalar when
+// the running value is stored each iteration, or the temporary escapes.
+SWC_TEST_BEGIN(LoopUnroll_IntegerReductionKeepsRunningValuesScalar)
+{
+    constexpr MicroReg base      = MicroReg::virtualIntReg(1);
+    constexpr MicroReg count     = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index     = MicroReg::virtualIntReg(3);
+    constexpr MicroReg acc       = MicroReg::virtualIntReg(4);
+    constexpr MicroReg temporary = MicroReg::virtualIntReg(5);
+    constexpr MicroReg out       = MicroReg::virtualIntReg(6);
+
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        const uint64_t elementSize = bits == MicroOpBits::B64 ? 8 : 4;
+        for (uint32_t control = 0; control < 3; ++control)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.vectorize = true;
+            builder.setBackendBuildCfg(config);
+
+            const auto& conv   = CallConv::get(CallConvKind::Swag);
+            const auto  header = builder.createLabel();
+            const auto  exit   = builder.createLabel();
+            builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+            builder.emitLoadRegReg(out, conv.intArgRegs[2], MicroOpBits::B64);
+            builder.emitLoadRegImm(acc, ApInt(0, 64), bits);
+            builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+            builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+            builder.placeLabel(header);
+            builder.emitLoadRegReg(temporary, acc, bits);
+            builder.emitOpBinaryRegAmcMem(temporary, base, index, elementSize, 0, MicroOp::Add, bits);
+            builder.emitLoadRegReg(acc, temporary, bits);
+            // Control 1 stores the running value; control 2 reads the temporary after the loop.
+            if (control == 1)
+                builder.emitLoadAmcMemReg(out, index, elementSize, 0, MicroOpBits::B64, acc, bits);
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+            builder.placeLabel(exit);
+            builder.emitLoadRegReg(conv.intReturn, control == 2 ? temporary : acc, bits);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+            uint32_t packedOps = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256)
+                    ++packedOps;
+            }
+
+            // 64-bit sums are already claimed by the dedicated sum vectorizer, which emits other forms.
+            if (control == 0 ? (bits == MicroOpBits::B32 && packedOps < 2) : packedOps != 0)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(LoopUnroll_NewlineScanVectorizesExactShapeAndKeepsScalarFallback)
 {
     const auto build = [](MicroBuilder& builder, const MicroCond boundCond, const MicroCond byteCond,

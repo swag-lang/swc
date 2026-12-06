@@ -67,8 +67,8 @@ func twoStoresOne(a, b: [*] f32, x: const [*] f32, i: u64)
 }
 
 // A global destination pair and a constant trip count with a remainder.
-var g_Re: [N] f32
-var g_Im: [N] f32
+var g_Re:  [N] f32
+var g_Im:  [N] f32
 var g_Mag: [N] f32
 
 #[Swag.NoInline]

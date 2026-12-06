@@ -2,8 +2,8 @@ const N = 16384
 
 var g_Re0: [N] f32
 var g_Im0: [N] f32
-var g_Re: [N] f32
-var g_Im: [N] f32
+var g_Re:  [N] f32
+var g_Im:  [N] f32
 
 #main
 {

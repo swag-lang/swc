@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.Safety(.Overflow, false)]
 using Swag
 
 // Elementwise loops over 32 and 64-bit integers may run in vector groups: add, subtract, bitwise
@@ -279,5 +280,181 @@ func fill(values: [*] u64, count: u64, seed: s64)
     for i in N
     {
         Swag.require(g_C[i] == expected[i])
+    }
+}
+
+// Reductions: an accumulator that takes `acc op= element` is summed in vector lanes and folded
+// into the register before the scalar remainder. Wrapping sums, bitwise folds, two updates per
+// iteration, a store next to the reduction, and a running value that is stored each iteration
+// (which must stay scalar) give the scalar results.
+#[Swag.NoInline]
+func sumS32(a: const [*] s32, n: u64)->s32
+{
+    var s = 0_s32
+    for i in n
+    {
+        s += a[i]
+    }
+
+    return s
+}
+
+#[Swag.NoInline]
+func sumS64(a: const [*] s64, n: u64, start: s64)->s64
+{
+    var s = start
+    for i in n
+    {
+        s += a[i]
+    }
+
+    return s
+}
+
+#[Swag.NoInline]
+func andOrXor(a: const [*] u32, n: u64)->u32
+{
+    var x = 0xFFFF_FFFF_u32
+    var o = 0_u32
+    var e = 7_u32
+    for i in n
+    {
+        x &= a[i]
+        o |= a[i]
+        e ^= a[i]
+    }
+
+    return x + o * 3 + e * 5
+}
+
+#[Swag.NoInline]
+func sumTwice(a, b: const [*] s32, n: u64)->s32
+{
+    var s = 100_s32
+    for i in n
+    {
+        s += a[i]
+        s += b[i] * 3
+    }
+
+    return s
+}
+
+#[Swag.NoInline]
+func copyAndSum(c: [*] s32, a: const [*] s32, n: u64)->s32
+{
+    var s = 0_s32
+    for i in n
+    {
+        c[i] = a[i] * 2
+        s    += a[i]
+    }
+
+    return s
+}
+
+#[Swag.NoInline]
+func runningSum(c: [*] s32, a: const [*] s32, n: u64)->s32
+{
+    var s = 0_s32
+    for i in n
+    {
+        s    += a[i]
+        c[i] = s
+    }
+
+    return s
+}
+
+#test
+{
+    for n in 90_u64
+    {
+        for offset in 0_u64 until 5
+        {
+            var a: [100] s32
+            fill(a.buffer, 100, cast(s64, n) + 2)
+            var expected = 0_s32
+            for i in n
+            {
+                expected += a[offset + i]
+            }
+
+            Swag.require(sumS32(a.buffer + offset, n) == expected)
+
+            var wideValues: [100] s64
+            var wideExpected = 77_s64
+            for i in 100
+            {
+                wideValues[i] = cast(s64, a[i]) * 40_000_000_001 + cast(s64, i)
+            }
+
+            for i in n
+            {
+                wideExpected += wideValues[offset + i]
+            }
+
+            Swag.require(sumS64(wideValues.buffer + offset, n, 77) == wideExpected)
+        }
+    }
+}
+
+#test
+{
+    for n in 90_u64
+    {
+        var a: [100] u32
+        fill(a.buffer, 100, cast(s64, n))
+        var x = 0xFFFF_FFFF_u32
+        var o = 0_u32
+        var e = 7_u32
+        for i in n
+        {
+            x &= a[i]
+            o |= a[i]
+            e ^= a[i]
+        }
+
+        Swag.require(andOrXor(a.buffer, n) == x + o * 3 + e * 5)
+    }
+}
+
+#test
+{
+    for n in 90_u64
+    {
+        var a, b, c, e: [100] s32
+        fill(a.buffer, 100, cast(s64, n))
+        fill(b.buffer, 100, cast(s64, n) + 4)
+        var twice = 100_s32
+        var plain = 0_s32
+        for i in n
+        {
+            twice += a[i]
+            twice += b[i] * 3
+            e[i]  = a[i] * 2
+            plain += a[i]
+        }
+
+        Swag.require(sumTwice(a.buffer, b.buffer, n) == twice)
+        Swag.require(copyAndSum(c.buffer, a.buffer, n) == plain)
+        for i in 100
+        {
+            Swag.require(c[i] == e[i])
+        }
+
+        var running, runningExpected: [100] s32
+        var s = 0_s32
+        for i in n
+        {
+            s += a[i]
+            runningExpected[i] = s
+        }
+
+        Swag.require(runningSum(running.buffer, a.buffer, n) == s)
+        for i in 100
+        {
+            Swag.require(running[i] == runningExpected[i])
+        }
     }
 }

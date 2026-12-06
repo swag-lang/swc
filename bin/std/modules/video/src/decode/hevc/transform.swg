@@ -43,14 +43,22 @@ private func coefficientPair(first, second: s16)->Simd.S16x8
     return cast #bit(Simd.S16x8, Simd.splat(packed))
 }
 
+// Predictions and final samples are at most 4095. A residual outside signed
+// 16 bits already clips to an endpoint after adding any valid prediction.
+#[Swag.Inline]
+private func addPackedResidual(prediction: Simd.U16x8, residual, zeros, maxima: Simd.S16x8)->Simd.U16x8
+{
+    let values = Simd.addSaturating(cast #bit(Simd.S16x8, prediction), residual)
+    return cast #bit(Simd.U16x8, Math.max(Math.min(values, maxima), zeros))
+}
+
 // Four predicted samples and their signed residuals fit in one clipped vector.
 #[Swag.Inline]
-private func addResidual4(prediction: const [*] u16, residual: const [*] s32, destination: [*] u16, zeros, maxima: Simd.S32x4)
+private func addResidual4(prediction: const [*] u16, residual: const [*] s32, destination: [*] u16, zeros, maxima: Simd.S16x8)
 {
-    let pixels  = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, prediction)[0]))
-    let values  = cast #bit(Simd.S32x4, Simd.widenLow(pixels)) + Simd.load(residual)
-    let clipped = Math.max(Math.min(values, maxima), zeros)
-    let packed  = Simd.packUnsigned(clipped, clipped)
+    let pixels = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, prediction)[0]))
+    let values = Simd.load(residual)
+    let packed = addPackedResidual(pixels, Simd.packSigned(values, values), zeros, maxima)
     cast([*] u64, destination)[0] = cast #bit(Simd.U64x2, packed)[0]
 }
 
@@ -184,8 +192,8 @@ impl Decoder
             stride      = frame.strideChroma
         }
 
-        let zeros  = Simd.splat(0_s32)
-        let maxima = Simd.splat(maximum)
+        let zeros  = Simd.splat(0_s16)
+        let maxima = Simd.splat(cast(s16, maximum))
 
         if size == 4
         {
@@ -206,9 +214,9 @@ impl Decoder
             while column + 8 <= size
             {
                 let pixels = Simd.load(out + column)
-                let low    = cast #bit(Simd.S32x4, Simd.widenLow(pixels)) + Simd.load(&.residual[base + column])
-                let high   = cast #bit(Simd.S32x4, Simd.widenHigh(pixels)) + Simd.load(&.residual[base + column + 4])
-                Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
+                let low    = Simd.load(&.residual[base + column])
+                let high   = Simd.load(&.residual[base + column + 4])
+                Simd.store(out + column, addPackedResidual(pixels, Simd.packSigned(low, high), zeros, maxima))
                 column += 8
             }
 
@@ -688,8 +696,8 @@ impl Decoder
             return
         }
 
-        let zeros  = Simd.splat(0_s32)
-        let maxima = Simd.splat(maximum)
+        let zeros  = Simd.splat(0_s16)
+        let maxima = Simd.splat(cast(s16, maximum))
         if size == 4
         {
             for row in 4_u32
@@ -709,9 +717,9 @@ impl Decoder
             while column + 8 <= size
             {
                 let prediction = Simd.load(&.predSamples[base + column])
-                let low        = cast #bit(Simd.S32x4, Simd.widenLow(prediction)) + Simd.load(&.residual[base + column])
-                let high       = cast #bit(Simd.S32x4, Simd.widenHigh(prediction)) + Simd.load(&.residual[base + column + 4])
-                Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
+                let low    = Simd.load(&.residual[base + column])
+                let high   = Simd.load(&.residual[base + column + 4])
+                Simd.store(out + column, addPackedResidual(prediction, Simd.packSigned(low, high), zeros, maxima))
                 column += 8
             }
 

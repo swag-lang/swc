@@ -333,6 +333,13 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 9.1 and 153 focused native tests pass. Whole-decode CPU changes on
   monochrome Main10, all-intra Main12, and Main10 camera 4K are −0.34%, −2.11%,
   and +2.33%, within their respective A/A controls.
+- Landed: reconstruction packs residual samples to signed 16-bit lanes,
+  adds them with saturation, and clamps to the picture depth. The 8 by 8,
+  16 by 16, and 32 by 32 reconstruction probes use 11.17%, 17.44%, and 27.27%
+  less CPU with 5.73%, 7.01%, and 1.37% A/A drift. The combined build with
+  packed DCT intermediates passes 153 native tests and matches 312 FFmpeg
+  pictures exactly. Whole-decode CPU changes on camera Main10, all-intra
+  Main12, and synthetic Main10 are +0.91%, −4.09%, and −1.15%, within A/A.
 - Experiment: fixed reduction shifts, unsigned indexing and a four-output, two-load
   luma interpolation preserve all 264 tested pictures against FFmpeg 9.1, including
   Main 8, Main 10, Main 12 and a monochrome control. Neither fixture establishes

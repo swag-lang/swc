@@ -113,6 +113,12 @@ using Swag, Core
 // Separate workers can retain a common source and render independently.
 #test
 {
+    // JIT executors run submitted work inline, so a two-worker barrier cannot complete there.
+    if Swag.jit()
+    {
+        return
+    }
+
     let bytes  = buildFontCollection(["arial.ttf", "arialbd.ttf"])
     let source = FontSource.copy(bytes.toSlice())
     var ready:   u32

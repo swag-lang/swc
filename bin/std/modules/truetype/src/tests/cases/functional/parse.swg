@@ -872,6 +872,12 @@ private func lookupCffName(thread: const *Threading.Thread)
 // Separate workers share the first CFF parse and the last face releases it.
 #test
 {
+    // JIT executors run submitted work inline, so a two-worker barrier cannot complete there.
+    if Swag.jit()
+    {
+        return
+    }
+
     let bytes = buildCffExpertEncoding()
     var allocator: Swag.Allocator
     allocator.setup()

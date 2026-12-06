@@ -458,6 +458,9 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound recursive incoming-edge proofs before rotating a loop; exhaustion declines rotation.
         inline constexpr uint32_t K_MAX_EDGE_PROOF_VISITS = 512;
+
+        // [convergence-guard] Bound the rotation rounds one invocation repeats; each round edits one site, and exhaustion leaves the rest to the next sweep.
+        inline constexpr uint32_t K_MAX_LOCAL_ROUNDS = 64;
     }
 
     namespace PostRAPeephole
@@ -470,6 +473,9 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound incoming-path proofs before forwarding a stack slot into a register.
         inline constexpr uint32_t K_MAX_STACK_VALUE_VISITS = 256;
+
+        // [convergence-guard] Bound the graph-rewrite rounds one invocation repeats; each round edits the sites it proves, and exhaustion leaves the rest to the next sweep.
+        inline constexpr uint32_t K_MAX_LOCAL_ROUNDS = 32;
     }
 
     namespace PostRAPeepholeCommon

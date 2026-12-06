@@ -181,55 +181,81 @@ namespace InstructionCombine
             return Forward::None;
         }
 
-        // A 64-bit copy of a slot that two 32-bit stores just built:
+        // A wide copy of a slot that narrower stores just built:
         //
         //     LoadMemReg  [b + o],     a, B32
         //     LoadMemReg  [b + o + 4], c, B32
         //     LoadRegMem  v, [b + o], B64            the load waits for both stores:
         //     LoadMemReg  [d + p], v, B64            no store forwards half of its bytes
         //
-        // becomes two 32-bit stores of the registers the slot was built from. A
-        // struct of small fields returned or assigned by value is copied this way,
-        // and the 64-bit read of two narrower stores stalls until both retire. The
-        // copy reads no memory afterwards, so the load goes dead when nothing else
-        // reads it. Nothing between the load and the store may write memory, so the
-        // registers still hold what the slot holds; a base redefined in between
+        // becomes one narrow store of each register the slot was built from. A struct
+        // of small fields returned or assigned by value is copied this way, and a wide
+        // read of narrower stores stalls until all of them retire. The copy reads no
+        // memory afterwards, so the load goes dead when nothing else reads it. The
+        // slot is read as two 32-bit or 64-bit lanes (64 bits), or as two to four of
+        // them (128 bits). Nothing between the load and the store may write memory, so
+        // the registers still hold what the slot holds; a base redefined in between
         // would already have dropped the entries.
         bool trySplitWideCopyOfNarrowStores(Context& ctx, const Cache& cache, MicroInstrRef storeRef, const MicroInstr& storeInst)
         {
             if (ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef) || !ctx.ssa)
                 return false;
             const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
-            if (!storeOps || storeOps[2].opBits != MicroOpBits::B64)
+            if (!storeOps)
+                return false;
+            const MicroOpBits wideBits = storeOps[2].opBits;
+            if (wideBits != MicroOpBits::B64 && wideBits != MicroOpBits::B128)
                 return false;
             const MicroReg dstBase = storeOps[0].reg;
             const MicroReg value   = storeOps[1].reg;
-            if (!dstBase.isVirtualInt() || !value.isVirtualInt() || dstBase == value)
+            if (!dstBase.isVirtualInt() || !value.isVirtual() || dstBase == value)
                 return false;
 
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(value, storeRef);
             if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegMem || ctx.isRelocated(def.instRef) || ctx.isClaimed(def.instRef))
                 return false;
             const MicroInstrOperand* loadOps = def.inst->ops(*ctx.operands);
-            if (!loadOps || loadOps[0].reg != value || loadOps[2].opBits != MicroOpBits::B64 || loadOps[1].reg.isInstructionPointer())
+            if (!loadOps || loadOps[0].reg != value || loadOps[2].opBits != wideBits || loadOps[1].reg.isInstructionPointer())
                 return false;
             if (ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                 return false;
 
             const MicroReg srcBase = loadOps[1].reg;
             const uint64_t srcOff  = loadOps[3].valueU64;
-            const CacheEntry* lo   = nullptr;
-            const CacheEntry* hi   = nullptr;
-            for (const CacheEntry& e : cache)
+
+            // The lane width is the one whose stores tile the slot exactly.
+            constexpr uint32_t K_MAX_LANES = 4;
+            const CacheEntry*  lanes[K_MAX_LANES]{};
+            uint32_t           laneCount = 0;
+            MicroOpBits        laneBits  = MicroOpBits::Zero;
+            for (const MicroOpBits candidate : {MicroOpBits::B32, MicroOpBits::B64})
             {
-                if (e.base != srcBase || e.index.isValid() || e.relocation || e.bits != MicroOpBits::B32 || !e.src.isValid() || e.src.isInstructionPointer())
+                const uint32_t bytes = getNumBytes(candidate);
+                const uint32_t count = getNumBytes(wideBits) / bytes;
+                if (count < 2 || count > K_MAX_LANES)
                     continue;
-                if (e.off == srcOff)
-                    lo = &e;
-                else if (e.off == srcOff + 4)
-                    hi = &e;
+                const CacheEntry* found[K_MAX_LANES]{};
+                bool              complete = true;
+                for (uint32_t lane = 0; lane < count && complete; ++lane)
+                {
+                    for (const CacheEntry& e : cache)
+                    {
+                        if (e.base != srcBase || e.index.isValid() || e.relocation || e.bits != candidate || !e.src.isValid() || e.src.isInstructionPointer())
+                            continue;
+                        if (e.off == srcOff + static_cast<uint64_t>(lane) * bytes)
+                            found[lane] = &e;
+                    }
+                    complete = found[lane] != nullptr && found[lane]->src.isAnyFloat() == found[0]->src.isAnyFloat();
+                }
+                if (!complete)
+                    continue;
+                laneBits  = candidate;
+                laneCount = count;
+                for (uint32_t lane = 0; lane < count; ++lane)
+                    lanes[lane] = found[lane];
+                break;
             }
-            if (!lo || !hi || lo->src.isAnyFloat() != hi->src.isAnyFloat())
+            if (!laneCount)
                 return false;
 
             using MicroOptimizationLimits::InstructionCombineStoreToLoad::K_MAX_WINDOW;
@@ -246,18 +272,19 @@ namespace InstructionCombine
             if (!ctx.claimAll({storeRef}))
                 return false;
             const uint64_t dstOff = storeOps[3].valueU64;
-            MicroInstrOperand highOps[4];
-            highOps[0].reg      = dstBase;
-            highOps[1].reg      = hi->src;
-            highOps[2].opBits   = MicroOpBits::B32;
-            highOps[3].valueU64 = dstOff + 4;
-            MicroInstrOperand lowOps[4];
-            lowOps[0].reg      = dstBase;
-            lowOps[1].reg      = lo->src;
-            lowOps[2].opBits   = MicroOpBits::B32;
-            lowOps[3].valueU64 = dstOff;
-            ctx.emitInsertBefore(storeRef, MicroInstrOpcode::LoadMemReg, highOps);
-            ctx.emitRewrite(storeRef, MicroInstrOpcode::LoadMemReg, lowOps);
+            const uint32_t bytes  = getNumBytes(laneBits);
+            for (uint32_t lane = laneCount; lane-- > 0;)
+            {
+                MicroInstrOperand laneOps[4];
+                laneOps[0].reg      = dstBase;
+                laneOps[1].reg      = lanes[lane]->src;
+                laneOps[2].opBits   = laneBits;
+                laneOps[3].valueU64 = dstOff + static_cast<uint64_t>(lane) * bytes;
+                if (lane)
+                    ctx.emitInsertBefore(storeRef, MicroInstrOpcode::LoadMemReg, laneOps);
+                else
+                    ctx.emitRewrite(storeRef, MicroInstrOpcode::LoadMemReg, laneOps);
+            }
             return true;
         }
 

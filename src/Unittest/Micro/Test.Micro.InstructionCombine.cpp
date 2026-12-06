@@ -505,6 +505,50 @@ SWC_TEST_BEGIN(InstCombine_SplitsWideCopyOfNarrowStores)
 }
 SWC_TEST_END()
 
+// The same holds for a 128-bit copy of a slot four 32-bit stores built.
+SWC_TEST_BEGIN(InstCombine_SplitsVectorCopyOfFourNarrowStores)
+{
+    constexpr MicroReg slot = MicroReg::virtualIntReg(1);
+    constexpr MicroReg dst  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg wide = MicroReg::virtualFloatReg(9);
+    for (const bool complete : {true, false})
+    {
+        MicroBuilder builder(ctx);
+        for (uint32_t lane = 0; lane < 4; ++lane)
+        {
+            if (complete || lane != 3)
+                builder.emitLoadMemReg(slot, lane * 4, MicroReg::virtualFloatReg(lane + 1), MicroOpBits::B32);
+        }
+        builder.emitLoadRegMem(wide, slot, 0, MicroOpBits::B128);
+        builder.emitLoadMemReg(dst, 16, wide, MicroOpBits::B128);
+        const MicroInstrRef store = builder.instructions().lastInstructionRef();
+        builder.emitRet();
+
+        MicroSsaState ssa;
+        ssa.build(builder, builder.instructions(), builder.operands(), nullptr);
+        InstructionCombine::Context context;
+        context.builder  = &builder;
+        context.storage  = &builder.instructions();
+        context.operands = &builder.operands();
+        context.ssa      = &ssa;
+        InstructionCombine::runStoreToLoadForwarding(context);
+
+        uint32_t laneMask = 0;
+        for (const auto& action : context.actions)
+        {
+            if (action.ref != store || action.newOp != MicroInstrOpcode::LoadMemReg || action.ops[2].opBits != MicroOpBits::B32)
+                continue;
+            const uint64_t lane = (action.ops[3].valueU64 - 16) / 4;
+            if (action.ops[0].reg == dst && lane < 4 && action.ops[1].reg == MicroReg::virtualFloatReg(static_cast<uint32_t>(lane) + 1))
+                laneMask |= 1u << lane;
+        }
+        if (laneMask != (complete ? 0xFu : 0u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(InstCombine_ForwardingCacheKeepsClaimedLoadsOut)
 {
     constexpr MicroReg base = MicroReg::intReg(8);

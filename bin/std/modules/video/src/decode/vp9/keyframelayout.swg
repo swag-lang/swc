@@ -1,4 +1,4 @@
-//! Format: VP9 key picture uncompressed decode header and tile layout.
+//! Format: VP9 intra picture uncompressed decode header and tile layout.
 //! Role: Separates the compressed header and tile partitions and reads the key-picture coding state.
 //
 #global namespace Vp9
@@ -171,14 +171,21 @@ private func readSegmentation(bits: *BitReader)->Segmentation fail
 
 func parseKeyFrameLayout(bytes: const [..] u8)->KeyFrameLayout fail
 {
-    var bits = BitReader{bytes: bytes}
-    var layout: KeyFrameLayout
-    layout.header = try readFrameHeader(&bits)
-    if layout.header.kind != .Key
+    var bits   = BitReader{bytes: bytes}
+    let header = try readFrameHeader(&bits)
+    if header.kind != .Key
     {
         fail UnsupportedFormatError{"VP9 key picture layout needs a key picture"}
     }
 
+    return try readIntraFrameLayout(&bits, &header)
+}
+
+func readIntraFrameLayout(bits: *BitReader, header: const *ParsedFrameHeader)->KeyFrameLayout fail
+{
+    Swag.assert(header.kind == .Key or header.kind == .IntraOnly)
+    var layout: KeyFrameLayout
+    layout.header = header[]
     if not layout.header.errorResilient
     {
         layout.refreshFrameContext = try bits.read(1) != 0
@@ -190,9 +197,9 @@ func parseKeyFrameLayout(bytes: const [..] u8)->KeyFrameLayout fail
     }
 
     layout.frameContextIndex = cast(u8, try bits.read(2))
-    layout.loopFilter        = try readLoopFilter(&bits)
-    layout.quantization      = try readQuantization(&bits)
-    layout.segmentation      = try readSegmentation(&bits)
+    layout.loopFilter        = try readLoopFilter(bits)
+    layout.quantization      = try readQuantization(bits)
+    layout.segmentation      = try readSegmentation(bits)
 
     // VP9 tiles are at most 64 superblocks wide and, except at the right edge, at least four.
     let superblockColumns = (layout.header.width + 63) / 64
@@ -222,7 +229,7 @@ func parseKeyFrameLayout(bytes: const [..] u8)->KeyFrameLayout fail
     }
 
     layout.compressedOffset = bits.position / 8
-    if not layout.compressedSize or layout.compressedSize >= bytes.count - layout.compressedOffset
+    if not layout.compressedSize or layout.compressedSize >= bits.bytes.count - layout.compressedOffset
     {
         fail InvalidFormatError{"VP9 key picture needs a compressed header followed by tile data"}
     }

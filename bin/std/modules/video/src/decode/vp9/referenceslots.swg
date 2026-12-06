@@ -60,6 +60,16 @@ impl ReferenceSlots
         return picture
     }
 
+    mtd const retains(decodeIndex: u64)->bool
+    {
+        for &picture in .pictures where picture.width and picture.decodeIndex == decodeIndex
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Applies the refresh mask only after the caller has decoded the coded picture successfully.
     mtd refresh(flags: u8, picture: const *ReferencePicture)
     {

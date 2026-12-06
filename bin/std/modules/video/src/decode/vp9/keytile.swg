@@ -233,6 +233,11 @@ impl KeyTile
 func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
 {
     let layout = try parseKeyFrameLayout(bytes)
+    return try decodeIntraPicture(bytes, &layout)
+}
+
+func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout)->PlanarFrame fail
+{
     let header = layout.header
     if header.profile != 0 or
        layout.segmentation.enabled or
@@ -255,7 +260,7 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
     let compressedEnd = layout.compressedOffset + layout.compressedSize
     let updates       = try readKeyProbabilityUpdates(bytes[layout.compressedOffset until compressedEnd], layout.quantization.lossless)
     var tile          = KeyTile{reader: (try startRangeReader(bytes[compressedEnd until bytes.count])),
-                                layout: layout, updates: updates, coefficientProbs: keyCoefficientProbs(&updates)}
+                                layout: layout[], updates: updates, coefficientProbs: keyCoefficientProbs(&updates)}
     if not layout.quantization.lossless
     {
         tile.quantizers[0] = keyQuantizer(&layout.quantization, false)

@@ -890,3 +890,149 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[index])
     }
 }
+
+// A profile-zero intra-only header implies BT.601 limited-range 4:2:0 and carries its own refresh mask.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-intra-only.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 1)
+    let index  = expect Vp9.indexPacket(packet)
+    Swag.require(index.frameCount == 2 and index.frameSizes[0] == 908 and index.frameSizes[1] == 1)
+    let hidden = packet[until index.frameSizes[0]]
+    let header = expect Vp9.parseFrameHeader(hidden)
+    Swag.require(header.kind == .IntraOnly and not header.showFrame and not header.errorResilient)
+    Swag.require(header.refreshFrameFlags == 0x24 and header.resetFrameContext == 3)
+    Swag.require(header.width == 32 and
+                 header.height == 24 and
+                 header.renderWidth == 32 and
+                 header.renderHeight == 24)
+    Swag.require(header.profile == 0 and
+                 header.bitDepth == 8 and
+                 header.colorSpace == 1 and
+                 header.hasColorConfig)
+    Swag.require(header.subsamplingX and header.subsamplingY and not header.fullRange)
+
+    var corrupt: Array!{u8}
+    corrupt.add(hidden)
+    corrupt[1] ^= 0x10
+    var outcome: Swag.Error
+    discard catch Vp9.parseFrameHeader(corrupt.toSlice()) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+// The hidden picture refreshes slots 2 and 5 before the next subframe replays slot 2.
+#test
+{
+    const Width    = [96_s32, 32, 96, 32, 8, 8]
+    const Height   = [64_s32, 24, 64, 24, 8, 8]
+    const Identity = [0_u64, 1, 0, 1, 2, 2]
+    const Md5      = ["C6ED0146CBD6E0B0DBC525AF6B76E407", "61CCC2C47E34630E11851986A15402DE",
+                      "C6ED0146CBD6E0B0DBC525AF6B76E407", "61CCC2C47E34630E11851986A15402DE",
+                      "20D8BEF1967A3B622CACC08908975996", "20D8BEF1967A3B622CACC08908975996"]
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-intra-only.ivf"))
+    var decoder:   Vp9.Decoder
+    var displayed: u64
+    for packetIndex in 6_u64
+    {
+        let packet = expect ivfPacket(source.toSlice(), packetIndex)
+        let index  = expect Vp9.indexPacket(packet)
+        var offset: u64
+        for subframe in index.frameCount
+        {
+            let end    = offset + index.frameSizes[subframe]
+            let result = expect decoder.decodeFrame(packet[offset until end])
+            offset = end
+            if packetIndex == 1 and subframe == 0
+            {
+                Swag.require(not result)
+                continue
+            }
+
+            Swag.require(displayed < Width.count and result)
+            let picture = result
+            Swag.require(picture.info.decodeIndex == Identity[displayed])
+            Swag.require(picture.frame.isValid() and
+                         picture.frame.width == Width[displayed] and
+                         picture.frame.height == Height[displayed])
+            Swag.require(picture.info.renderWidth == cast(u32, Width[displayed]) and picture.info.renderHeight == cast(u32, Height[displayed]))
+            let packed = packedVp9Frame(&picture.frame)
+            Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[displayed])
+            displayed += 1
+        }
+    }
+
+    Swag.require(displayed == Width.count)
+}
+
+// All eight slots can retain distinct surfaces while a failed decode leaves them intact.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-intra-only.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 1)
+    let index  = expect Vp9.indexPacket(packet)
+    var hidden: Array!{u8}
+    hidden.add(packet[until index.frameSizes[0]])
+    var decoder: Vp9.Decoder
+    discard expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0))
+    for slot in 8_u32
+    {
+        let flags = 1_u8 << slot
+        hidden[4] = (hidden[4] & 0xE0) | (flags >> 3)
+        hidden[5] = (hidden[5] & 0x1F) | (flags << 5)
+        Swag.require(not (expect decoder.decodeFrame(hidden.toSlice())))
+    }
+
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(hidden.toSlice()[until 22]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let interSource = expect File.readAllBytes(videoFixturePath("vp9-profile0-altref.ivf"))
+    let interPacket = expect ivfPacket(interSource.toSlice(), 1)
+    let interIndex  = expect Vp9.indexPacket(interPacket)
+    discard catch decoder.decodeFrame(interPacket[until interIndex.frameSizes[0]]) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+
+    hidden[4] &= 0xE0
+    hidden[5] &= 0x1F
+    Swag.require(not (expect decoder.decodeFrame(hidden.toSlice())))
+    for slot in 8_u8
+    {
+        let show    = [0x88_u8 | slot]
+        let picture = unwrap (expect decoder.decodeFrame(show))
+        Swag.require(picture.info.decodeIndex == cast(u64, slot) + 1 and picture.frame.width == 32)
+    }
+
+    decoder.reset()
+    discard catch decoder.decodeFrame([0x88_u8]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+// A corrupt second frame leaves the successful first refresh in the same superframe available.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-intra-only.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 1)
+    let index  = expect Vp9.indexPacket(packet)
+    let hidden = packet[until index.frameSizes[0]]
+    var superframe: Array!{u8}
+    superframe.add(hidden)
+    superframe.add(hidden[until 22])
+    superframe.add([0xC9_u8, 0x8C, 0x03, 22, 0, 0xC9])
+    let spans = expect Vp9.indexPacket(superframe.toSlice())
+    Swag.require(spans.frameCount == 2 and spans.frameSizes[0] == 908 and spans.frameSizes[1] == 22)
+    let split = spans.frameSizes[0]
+
+    var decoder: Vp9.Decoder
+    discard expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0))
+    Swag.require(not (expect decoder.decodeFrame(superframe.toSlice()[until split])))
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(superframe.toSlice()[split until split + spans.frameSizes[1]]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    let first = unwrap (expect decoder.decodeFrame([0x8A_u8]))
+    Swag.require(first.info.decodeIndex == 1 and first.frame.width == 32)
+    let firstStorage = first.frame.luma.storage()
+    let other        = unwrap (expect decoder.decodeFrame([0x8D_u8]))
+    Swag.require(other.info.decodeIndex == 1 and other.frame.luma.storage() == firstStorage)
+    let old = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(old.info.decodeIndex == 0 and old.frame.width == 96)
+}

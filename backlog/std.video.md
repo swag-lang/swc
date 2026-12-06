@@ -802,6 +802,11 @@ ms with a maximum per-sample difference of one level.
   less elapsed time with 3.06% and 2.51% A/A drift. Swag/FFmpeg 9.1 medians are
   810.29/615.01 and 442.80/347.00 microseconds per picture. The eight-fixture mix
   uses 13.84% less process CPU with 2.58% A/A drift, and all samples agree.
+- Landed: the internal decoder reconstructs hidden Profile 0 intra-only pictures,
+  refreshes the selected slots, and returns show-existing pictures from shared
+  surfaces. Six displayed pictures, including a superframe with selective refresh,
+  match all 20,928 visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 40
+  native tests pass. A malformed coded frame preserves earlier valid refreshes.
 - Next: add 32 by 32 transforms, filtering across mixed transform sizes and segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

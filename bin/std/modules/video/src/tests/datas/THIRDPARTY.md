@@ -1043,6 +1043,24 @@ then adds a one-byte Profile 0 `show_existing_frame` header (`0x88`, slot 0) as 
 frame twice, each with MD5 `d59b3d3dd408a399353dcc4886ddbdaa`. The IVF is 1,920 bytes, SHA-256
 `ff724a4bf352138d095d312ca3058e74e303a61081c9a4b7699419c07ac47dec`.
 
+`vp9-profile0-intra-only.ivf` combines three generated Profile 0 fixtures. Its first
+packet is the key picture from `vp9-profile0.ivf`. The next packet is a two-frame
+superframe. Its hidden intra-only frame uses the compressed header and tile of
+`vp9-profile0-lossy-tx8-texture.ivf` with the Profile 0 intra-only uncompressed
+header, context reset 3 and refresh mask `0x24`. The second frame replays slot 2.
+The following packets replay slots 0 and 5, replace the reference map using the
+key picture from `vp9-profile0-lossy-tx4.ivf`, and replay slot 2 again. FFmpeg 9.1
+with strict error handling and libvpx 1.15.0 agree on all 20,928 visible YUV
+samples across six presentations at 96×64, 32×24, 96×64, 32×24, 8×8 and 8×8.
+Their concatenated visible-plane MD5 is `c0f27f77d31e6066fdcd9fc585ef8e11`.
+The 3,646-byte IVF has SHA-256
+`3d2099b02d27d1e9f21b452db6dada40c3d9c2a06a6c028ad6633345e338dafd`.
+
+The sequence test consumes each borrowed presentation before submitting the next
+coded frame and verifies that slots 2 and 5 share one luma surface. A separate
+superframe test truncates the second coded frame and checks that the first
+frame's successful refresh remains visible.
+
 `vp9-profile0-four-tiles.ivf` is a synthetic 512×192 Profile 0 key picture from FFmpeg
 7.1.5-0+deb13u1 with libvpx-vp9 and `testsrc2=size=512x192:rate=1`. The encode uses
 `-pix_fmt yuv420p -threads 1 -deadline good -cpu-used 2 -g 1 -crf 34 -b:v 0 -aq-mode 1

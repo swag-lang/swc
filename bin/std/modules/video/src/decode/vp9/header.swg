@@ -1,6 +1,5 @@
 //! Format: VP9 uncompressed frame header parser.
-//! Supported: Key picture headers, inter headers through references and coded/render sizes, and show-existing headers.
-//! Not supported: VP9 picture decoding, intra-only inter headers, and compressed header syntax.
+//! Supported: Intra picture headers, inter headers through references and coded/render sizes, and show-existing headers.
 //! Role: This file parses the bounded uncompressed VP9 frame header prefix before picture reconstruction.
 //
 #global namespace Vp9
@@ -13,6 +12,7 @@ enum FrameKind
     Key
     Inter
     ShowExisting
+    IntraOnly
 }
 
 struct FrameHeader
@@ -142,75 +142,47 @@ func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
             fail InvalidFormatError{"invalid VP9 key picture sync code"}
         }
 
-        header.bitDepth = 8
-        if profile >= 2
-        {
-            header.bitDepth = try bits.read(1) == 0 ? 10_u8 : 12_u8
-        }
-
-        header.colorSpace     = cast(u8, try bits.read(3))
-        header.hasColorConfig = true
-
-        if header.colorSpace == 7
-        {
-            if profile != 1 and profile != 3
-            {
-                fail InvalidFormatError{"VP9 RGB color is invalid for this profile"}
-            }
-
-            header.fullRange = true
-            if try bits.read(1) != 0
-            {
-                fail InvalidFormatError{"invalid VP9 RGB color marker"}
-            }
-        }
-        else
-        {
-            header.fullRange = try bits.read(1) != 0
-            if profile == 1 or profile == 3
-            {
-                header.subsamplingX = try bits.read(1) != 0
-                header.subsamplingY = try bits.read(1) != 0
-                if try bits.read(1) != 0
-                {
-                    fail InvalidFormatError{"invalid VP9 color configuration marker"}
-                }
-            }
-            else
-            {
-                header.subsamplingX = true
-                header.subsamplingY = true
-            }
-        }
-
-        header.width  = try bits.read(16) + 1
-        header.height = try bits.read(16) + 1
-        if try bits.read(1) != 0
-        {
-            header.renderSizeExplicit = true
-            header.renderWidth        = try bits.read(16) + 1
-            header.renderHeight       = try bits.read(16) + 1
-        }
-        else
-        {
-            header.renderWidth  = header.width
-            header.renderHeight = header.height
-        }
-
+        try readColorConfig(bits, &header)
+        try readFrameSize(bits, &header)
+        try readRenderSize(bits, &header)
         return header
     }
 
-    header.kind = .Inter
-    if not header.showFrame and try bits.read(1) != 0
-    {
-        fail UnsupportedFormatError{"VP9 intra-only pictures are not supported"}
-    }
-
+    let intraOnly = not header.showFrame and try bits.read(1) != 0
     if not header.errorResilient
     {
         header.resetFrameContext = cast(u8, try bits.read(2))
     }
 
+    if intraOnly
+    {
+        header.kind = .IntraOnly
+        if try bits.read(24) != 0x498342
+        {
+            fail InvalidFormatError{"VP9 intra-only picture has an invalid sync code"}
+        }
+
+        if profile == 0
+        {
+            // Profile zero omits the color fields and implies limited-range BT.601 4:2:0.
+            header.hasColorConfig = true
+            header.bitDepth       = 8
+            header.colorSpace     = 1
+            header.subsamplingX   = true
+            header.subsamplingY   = true
+        }
+        else
+        {
+            try readColorConfig(bits, &header)
+        }
+
+        header.refreshFrameFlags = cast(u8, try bits.read(8))
+        try readFrameSize(bits, &header)
+        try readRenderSize(bits, &header)
+        return header
+    }
+
+    header.kind              = .Inter
     header.refreshFrameFlags = cast(u8, try bits.read(8))
     header.lastReference     = cast(u8, try bits.read(3))
     header.lastSignBias      = try bits.read(1) != 0
@@ -232,10 +204,68 @@ func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
 
     if not header.sizeFromReference
     {
-        header.width  = try bits.read(16) + 1
-        header.height = try bits.read(16) + 1
+        try readFrameSize(bits, &header)
     }
 
+    try readRenderSize(bits, &header)
+    return header
+}
+
+#[Swag.Inline]
+private func readColorConfig(bits: *BitReader, header: *ParsedFrameHeader) fail
+{
+    header.bitDepth = 8
+    if header.profile >= 2
+    {
+        header.bitDepth = try bits.read(1) == 0 ? 10_u8 : 12_u8
+    }
+
+    header.colorSpace     = cast(u8, try bits.read(3))
+    header.hasColorConfig = true
+
+    if header.colorSpace == 7
+    {
+        if header.profile != 1 and header.profile != 3
+        {
+            fail InvalidFormatError{"VP9 RGB color is invalid for this profile"}
+        }
+
+        header.fullRange = true
+        if try bits.read(1) != 0
+        {
+            fail InvalidFormatError{"invalid VP9 RGB color marker"}
+        }
+    }
+    else
+    {
+        header.fullRange = try bits.read(1) != 0
+        if header.profile == 1 or header.profile == 3
+        {
+            header.subsamplingX = try bits.read(1) != 0
+            header.subsamplingY = try bits.read(1) != 0
+            if try bits.read(1) != 0
+            {
+                fail InvalidFormatError{"invalid VP9 color configuration marker"}
+            }
+        }
+        else
+        {
+            header.subsamplingX = true
+            header.subsamplingY = true
+        }
+    }
+}
+
+#[Swag.Inline]
+private func readFrameSize(bits: *BitReader, header: *ParsedFrameHeader) fail
+{
+    header.width  = try bits.read(16) + 1
+    header.height = try bits.read(16) + 1
+}
+
+#[Swag.Inline]
+private func readRenderSize(bits: *BitReader, header: *ParsedFrameHeader) fail
+{
     if try bits.read(1) != 0
     {
         header.renderSizeExplicit = true
@@ -247,8 +277,6 @@ func readFrameHeader(bits: *BitReader)->ParsedFrameHeader fail
         header.renderWidth  = header.width
         header.renderHeight = header.height
     }
-
-    return header
 }
 
 func parseKeyFrameHeader(bytes: const [..] u8)->FrameHeader fail

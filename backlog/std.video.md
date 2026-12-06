@@ -500,6 +500,18 @@ ms with a maximum per-sample difference of one level.
   WPP fixtures change by −5.29% and −3.25% whole-picture CPU, within A/A.
   The zero-SAO camera guard also stays within drift. All 335 packed reference
   pictures agree with FFmpeg 9.1, and 63 focused native Release tests pass on the current compiler.
+- Landed: HEVC sample-adaptive offset splits sufficiently large pictures at a
+  coding-tree row boundary. The owner and one task write disjoint rows and
+  share the immutable deblocked samples. Seven WPP brackets reduce elapsed
+  time by 7.19% with two workers and 8.96% with four, against 2.62% and 2.67%
+  A/A drift. The two-worker candidate and FFmpeg 9.1 take 2.98 and 1.49 ms per
+  picture. At four workers they take 2.85 and 1.34 ms. CPU changes stay within
+  their controls. Four-worker synthetic Main10 4K changes elapsed time by
+  −5.87% against 5.70% A/A, and the one-worker WPP control stays within drift.
+  The 144 packed WPP, 4K and scaled Main12 pictures agree with FFmpeg 9.1. On
+  a directed 720p test, edge offsets at the split read the original sample
+  from the other half, and a plane without offsets keeps its storage. The
+  integration passes 143 Video native Release tests.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

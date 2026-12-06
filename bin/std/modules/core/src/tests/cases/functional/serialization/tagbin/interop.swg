@@ -71,8 +71,8 @@ struct TagBinCustomSerialize
 
 impl Serialization.ISerialize for TagBinCustomSerialize
 {
-    mtd impl read(_: Serialization.IDecoder)->bool fail                                        => false
-    mtd impl write(_: Serialization.IEncoder)->bool fail                                       => false
+    mtd impl read(_: Serialization.IDecoder)->bool fail                                             => false
+    mtd impl write(_: Serialization.IEncoder)->bool fail                                            => false
     mtd impl readElement(_: TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool fail        => false
     mtd impl writeElement(_: TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
     mtd impl postRead(_: maybe *void, _: Serialization.IDecoder) fail {}
@@ -231,7 +231,7 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
         unsignedOneByteHigh: 127, unsignedTwoByteLow: 128,
         unsignedTwoByteHigh: 0x3FFF, unsignedThreeByteLow: 0x4000}
     let bytes = expect Serialization.TagBin.encodeTyped(ref source,
-                                                         #typeof(TagBinScalarVarintBounds))
+                                                        #typeof(TagBinScalarVarintBounds))
     var decoded: TagBinScalarVarintBounds
     expect Serialization.TagBin.decodeTyped(bytes.toSlice(), ref decoded, #typeof(TagBinScalarVarintBounds))
     Swag.require(decoded.signedOneByteLow == source.signedOneByteLow and
@@ -256,7 +256,7 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
         valueLengthTwoBytes: twoBytePayload}
 
     let bytes = expect Serialization.TagBin.encodeTyped(ref source,
-                                                         #typeof(TagBinVarintFramingBounds))
+                                                        #typeof(TagBinVarintFramingBounds))
     let bodyStart = Serialization.TagBin.HeaderSize
     Swag.require(bytes[bodyStart] == 2, "varint framing fixture must contain two fields")
 
@@ -291,7 +291,7 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
         valueLengthOneByte: oneBytePayload,
         valueLengthTwoBytes: twoBytePayload}
     let bytes = expect Serialization.TagBin.encodeTyped(ref source,
-                                                         #typeof(TagBinVarintFramingBounds))
+                                                        #typeof(TagBinVarintFramingBounds))
     let secondField = Serialization.TagBin.HeaderSize + 1 + 1 + 1 + 127
 
     var noncanonical = bytes
@@ -462,6 +462,105 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
     let directValue = expect directDecoded.readAll!{TagBinPythonGolden}(Expected)
     defer Memory.delete(directValue)
     Swag.require(directValue.count == 300 and directValue.text == "hi")
+}
+
+#test
+{
+    // Shared Python golden: every Value kind can be a map key and canonical wire ordering agrees.
+    const Expected = [
+        0x53_u8, 0x57, 0x41, 0x47, 0x54, 0x42, 0x32, 0x00, 0x02, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x01, 0x00, 0x00, 0x00,
+        0xBE, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAA, 0x1D, 0x0A, 0x13,
+        0x01, 0x01, 0xBA, 0x01, 0x0A, 0xB7, 0x01, 0x0E, 0x00, 0x00, 0x03, 0x01,
+        0x00, 0x01, 0x00, 0x03, 0x01, 0x02, 0x02, 0x00, 0x03, 0x01, 0x04, 0x03,
+        0x01, 0x11, 0x03, 0x01, 0x06, 0x04, 0x01, 0x09, 0x03, 0x01, 0x08, 0x05,
+        0x04, 0x00, 0x00, 0xA0, 0x3F, 0x03, 0x01, 0x0A, 0x06, 0x08, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x04, 0xC0, 0x03, 0x01, 0x0C, 0x07, 0x08, 0x74,
+        0x65, 0x78, 0x74, 0x20, 0x6B, 0x65, 0x79, 0x03, 0x01, 0x0E, 0x08, 0x02,
+        0x00, 0xFE, 0x03, 0x01, 0x10, 0x09, 0x0F, 0x02, 0x03, 0x01, 0x02, 0x07,
+        0x09, 0x61, 0x72, 0x72, 0x61, 0x79, 0x20, 0x6B, 0x65, 0x79, 0x03, 0x01,
+        0x12, 0x0A, 0x01, 0x00, 0x03, 0x01, 0x14, 0x0B, 0x20, 0x10, 0x21, 0x32,
+        0x43, 0x54, 0x65, 0x76, 0x87, 0x98, 0xA9, 0xBA, 0xCB, 0xDC, 0xED, 0xFE,
+        0x0F, 0x02, 0x01, 0x01, 0x0C, 0x07, 0x0A, 0x72, 0x65, 0x63, 0x6F, 0x72,
+        0x64, 0x20, 0x6B, 0x65, 0x79, 0x03, 0x01, 0x16, 0x0C, 0x1E, 0xFF, 0xEE,
+        0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22,
+        0x11, 0x00, 0x03, 0x65, 0x78, 0x74, 0x65, 0x6E, 0x73, 0x69, 0x6F, 0x6E,
+        0x20, 0x6B, 0x65, 0x79, 0x03, 0x01, 0x18, 0xC8, 0x0A, 0x6F, 0x70, 0x61,
+        0x71, 0x75, 0x65, 0x20, 0x6B, 0x65, 0x79, 0x03, 0x01, 0x1A]
+
+    let rootTypeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    let keyTypeId  = expect Guid128.parse("10213243-5465-7687-98a9-bacbdcedfe0f")
+    let extTypeId  = expect Guid128.parse("ffeeddcc-bbaa-9988-7766-554433221100")
+    var arrayKey   = Serialization.Value.array()
+    expect arrayKey.append(Serialization.Value.fromS64(1))
+    expect arrayKey.append(expect Serialization.Value.fromText("array key"))
+    var recordKey = expect Serialization.Value.record(keyTypeId, 2)
+    expect recordKey.addField(1, expect Serialization.Value.fromText("record key"))
+
+    var map = Serialization.Value.map()
+    expect map.addEntry(Serialization.Value.nullValue(), Serialization.Value.fromS64(0))
+    expect map.addEntry(Serialization.Value.fromBool(false), Serialization.Value.fromS64(1))
+    expect map.addEntry(Serialization.Value.fromBool(true), Serialization.Value.fromS64(2))
+    expect map.addEntry(Serialization.Value.fromS64(-9), Serialization.Value.fromS64(3))
+    expect map.addEntry(Serialization.Value.fromU64(9), Serialization.Value.fromS64(4))
+    expect map.addEntry(Serialization.Value.fromF32(1.25), Serialization.Value.fromS64(5))
+    expect map.addEntry(Serialization.Value.fromF64(-2.5), Serialization.Value.fromS64(6))
+    expect map.addEntry(expect Serialization.Value.fromText("text key"), Serialization.Value.fromS64(7))
+    expect map.addEntry(Serialization.Value.fromBytes([0_u8, 0xFE]), Serialization.Value.fromS64(8))
+    expect map.addEntry(arrayKey, Serialization.Value.fromS64(9))
+    expect map.addEntry(Serialization.Value.map(), Serialization.Value.fromS64(10))
+    expect map.addEntry(recordKey, Serialization.Value.fromS64(11))
+    expect map.addEntry(expect Serialization.Value.extension(extTypeId, 3, "extension key"),
+                        Serialization.Value.fromS64(12))
+    expect map.addEntry(expect Serialization.Value.opaque(200, "opaque key"), Serialization.Value.fromS64(13))
+
+    var root = expect Serialization.Value.record(rootTypeId, 1)
+    expect root.addField(1, map)
+    let encoded = expect Serialization.TagBin.encode(ref root)
+    Swag.require(Slice.equals(encoded.toSlice(), Expected))
+
+    let decoded = expect Serialization.TagBin.decode(Expected)
+    let relayed = expect Serialization.TagBin.encode(ref decoded)
+    Swag.require(Slice.equals(relayed.toSlice(), Expected))
+}
+
+#test
+{
+    // Shared Python golden: float map keys preserve signed zero and NaN payload bits.
+    const Expected = [
+        0x53_u8, 0x57, 0x41, 0x47, 0x54, 0x42, 0x32, 0x00, 0x02, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x01, 0x00, 0x00, 0x00,
+        0x5E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1B, 0x75, 0x82, 0xB5,
+        0x01, 0x01, 0x5B, 0x0A, 0x59, 0x08, 0x05, 0x04, 0x00, 0x00, 0x00, 0x00,
+        0x03, 0x01, 0x00, 0x05, 0x04, 0x00, 0x00, 0x00, 0x80, 0x03, 0x01, 0x02,
+        0x05, 0x04, 0xEF, 0xBE, 0xC0, 0x7F, 0x03, 0x01, 0x04, 0x05, 0x04, 0xFE,
+        0xCA, 0xC0, 0x7F, 0x03, 0x01, 0x06, 0x06, 0x08, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x03, 0x01, 0x08, 0x06, 0x08, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x80, 0x03, 0x01, 0x0A, 0x06, 0x08, 0xEF, 0xBE,
+        0x00, 0x00, 0x00, 0x00, 0xF8, 0x7F, 0x03, 0x01, 0x0C, 0x06, 0x08, 0xFE,
+        0xCA, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x7F, 0x03, 0x01, 0x0E]
+
+    let rootTypeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var map        = Serialization.Value.map()
+    expect map.addEntry(Serialization.Value.fromF32(cast #bit (f32, 0x00000000_u32)), Serialization.Value.fromS64(0))
+    expect map.addEntry(Serialization.Value.fromF32(cast #bit (f32, 0x80000000_u32)), Serialization.Value.fromS64(1))
+    expect map.addEntry(Serialization.Value.fromF32(cast #bit (f32, 0x7FC0BEEF_u32)), Serialization.Value.fromS64(2))
+    expect map.addEntry(Serialization.Value.fromF32(cast #bit (f32, 0x7FC0CAFE_u32)), Serialization.Value.fromS64(3))
+    expect map.addEntry(Serialization.Value.fromF64(cast #bit (f64, 0x0000000000000000_u64)), Serialization.Value.fromS64(4))
+    expect map.addEntry(Serialization.Value.fromF64(cast #bit (f64, 0x8000000000000000_u64)), Serialization.Value.fromS64(5))
+    expect map.addEntry(Serialization.Value.fromF64(cast #bit (f64, 0x7FF800000000BEEF_u64)), Serialization.Value.fromS64(6))
+    expect map.addEntry(Serialization.Value.fromF64(cast #bit (f64, 0x7FF800000000CAFE_u64)), Serialization.Value.fromS64(7))
+
+    var root = expect Serialization.Value.record(rootTypeId, 1)
+    expect root.addField(1, map)
+    let encoded = expect Serialization.TagBin.encode(ref root)
+    Swag.require(Slice.equals(encoded.toSlice(), Expected))
+
+    let decoded = expect Serialization.TagBin.decode(Expected)
+    let relayed = expect Serialization.TagBin.encode(ref decoded)
+    Swag.require(Slice.equals(relayed.toSlice(), Expected))
 }
 
 #test

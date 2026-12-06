@@ -5,14 +5,17 @@ using Swag, Core.Errors
 
 #test
 {
-    let nullValue = Serialization.Value.nullValue()
-    let boolValue = Serialization.Value.fromBool(true)
-    let signed    = Serialization.Value.fromS64(-9223372036854775808)
-    let unsigned  = Serialization.Value.fromU64(0xFFFF_FFFF_FFFF_FFFF_u64)
-    let single    = Serialization.Value.fromF32(1.5)
-    let double    = Serialization.Value.fromF64(-2.25)
-    let text      = expect Serialization.Value.fromText("TagBin value")
-    let bytes     = Serialization.Value.fromBytes([0_u8, 1, 0xFE, 0xFF])
+    let nullValue    = Serialization.Value.nullValue()
+    let boolValue    = Serialization.Value.fromBool(true)
+    let signed       = Serialization.Value.fromS64(-9223372036854775808)
+    let unsigned     = Serialization.Value.fromU64(0xFFFF_FFFF_FFFF_FFFF_u64)
+    let single       = Serialization.Value.fromF32(1.5)
+    let double       = Serialization.Value.fromF64(-2.25)
+    let singleNan    = Serialization.Value.fromF32(cast #bit (f32, 0x7FC0BEEF_u32))
+    let doubleNan    = Serialization.Value.fromF64(cast #bit (f64, 0x7FF800000000BEEF_u64))
+    let negativeZero = Serialization.Value.fromF64(cast #bit (f64, 0x8000000000000000_u64))
+    let text         = expect Serialization.Value.fromText("TagBin value")
+    let bytes        = Serialization.Value.fromBytes([0_u8, 1, 0xFE, 0xFF])
 
     Swag.require(nullValue.valueKind() == .Null)
     Swag.require(boolValue.valueKind() == .Boolean and expect boolValue.asBool())
@@ -20,6 +23,9 @@ using Swag, Core.Errors
     Swag.require(expect unsigned.asU64() == 0xFFFF_FFFF_FFFF_FFFF_u64)
     Swag.require(expect single.asF32() == 1.5)
     Swag.require(expect double.asF64() == -2.25)
+    Swag.require(cast #bit (u32, expect singleNan.asF32()) == 0x7FC0BEEF_u32)
+    Swag.require(cast #bit (u64, expect doubleNan.asF64()) == 0x7FF800000000BEEF_u64)
+    Swag.require(cast #bit (u64, expect negativeZero.asF64()) == 0x8000000000000000_u64)
     Swag.require(expect text.asText() == "TagBin value")
     Swag.require(Slice.equals(expect bytes.asBytes().toSlice(), [0_u8, 1, 0xFE, 0xFF]))
 

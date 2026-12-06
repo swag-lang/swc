@@ -153,6 +153,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
         InvalidPayload{[1_u8, 1, 6, 14, 4, 5, 1, 1, 0xFF], "TagBin packed text is invalid UTF-8"},
         InvalidPayload{[1_u8, 1, 4, 9, 2, 0, 0], "TagBin array payload has trailing bytes"},
         InvalidPayload{[1_u8, 1, 4, 0x0A, 2, 0, 0], "TagBin map payload has trailing bytes"},
+        InvalidPayload{[1_u8, 1, 12, 0x0A, 10, 2, 4, 1, 1, 0, 0, 0, 0, 0, 0], "TagBin map keys are duplicate or unsorted"},
         InvalidPayload{[1_u8, 1, 0x0B, 0x0A, 9, 2, 0, 0, 0, 0, 0, 0, 0, 0], "TagBin map keys are duplicate or unsorted"},
         InvalidPayload{[1_u8, 1, 2, 0x0B, 0], "TagBin nested record header is truncated"},
         InvalidPayload{[1_u8, 1, 2, 0x0C, 0], "TagBin extension header is truncated"},
@@ -361,12 +362,8 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     Swag.require(bytes.count > 48)
     var decoded = expect Serialization.TagBin.decode(bytes.toSlice())
     Swag.require(decoded.count() == 10)
-    let originalFloat = unwrap decoded.findField(15)
-    var originalFloatWire: Array!{u8}
-    originalFloatWire.add(originalFloat.preservedWireBytes())
-    let originalNan = unwrap decoded.findField(19)
-    var originalNanWire: Array!{u8}
-    originalNanWire.add(originalNan.preservedWireBytes())
+    let relayed = expect Serialization.TagBin.encode(ref decoded)
+    Swag.require(Slice.equals(relayed.toSlice(), bytes.toSlice()))
     expect decoded.setField(12, Serialization.Value.fromF32(-0.0))
     let edited       = expect Serialization.TagBin.encode(ref decoded)
     let decodedAgain = expect Serialization.TagBin.decode(edited.toSlice())
@@ -385,8 +382,6 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     let rowAgain = expect rowsAgain.item(0)
     Swag.require(rowAgain.valueKind() == .Record and rowAgain.count() == 3)
     Swag.require(Slice.equals(expect (unwrap rowAgain.findField(9)).asBytes().toSlice(), [0_u8, 0x7F, 0x80, 0xFF]))
-    Swag.require(Slice.equals((unwrap decodedAgain.findField(15)).preservedWireBytes(), originalFloatWire.toSlice()))
-    Swag.require(Slice.equals((unwrap decodedAgain.findField(19)).preservedWireBytes(), originalNanWire.toSlice()))
     let opaque = unwrap decodedAgain.findField(99)
     Swag.require(expect opaque.getOpaqueKind() == 0xD0)
     Swag.require(Slice.equals(expect opaque.opaquePayload().toSlice(), "future"))
@@ -475,13 +470,52 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
 #test
 {
     let futureNode = tagBinNode(Serialization.TagBin.PackedArrayKind,
-                                 [0x9A_u8, 1, 0xDE, 0xAD, 0xBE, 0xEF])
+                                [0x9A_u8, 1, 0xDE, 0xAD, 0xBE, 0xEF])
     let document = tagBinSingleFieldDocument(futureNode.toSlice())
     let decoded  = expect Serialization.TagBin.decode(document.toSlice())
     let future   = unwrap decoded.findField(1)
     Swag.require(future.valueKind() == .Opaque)
     Swag.require(expect future.getOpaqueKind() == Serialization.TagBin.PackedArrayKind)
     Swag.require(Slice.equals(expect Serialization.TagBin.encode(ref decoded).toSlice(), document.toSlice()))
+}
+
+#test
+{
+    // Every unassigned wire kind remains opaque and byte-exact through decode and re-encode.
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var root   = expect Serialization.Value.record(typeId, 1)
+    var kind   = 13_u32
+    while kind <= 255
+    {
+        if kind != Serialization.TagBin.PackedArrayKind
+        {
+            let wireKind = cast(u8, kind)
+            let payload  = [wireKind, 0_u8, 0xFF_u8]
+            expect root.addField(kind, expect Serialization.Value.opaque(wireKind, payload))
+        }
+
+        kind += 1
+    }
+
+    let encoded = expect Serialization.TagBin.encode(ref root)
+    let decoded = expect Serialization.TagBin.decode(encoded.toSlice())
+    Swag.require(decoded.count() == 242)
+    kind = 13
+    while kind <= 255
+    {
+        if kind != Serialization.TagBin.PackedArrayKind
+        {
+            let wireKind = cast(u8, kind)
+            let opaque   = unwrap decoded.findField(kind)
+            Swag.require(expect opaque.getOpaqueKind() == wireKind)
+            Swag.require(Slice.equals(expect opaque.opaquePayload().toSlice(), [wireKind, 0_u8, 0xFF_u8]))
+        }
+
+        kind += 1
+    }
+
+    let relayed = expect Serialization.TagBin.encode(ref decoded)
+    Swag.require(Slice.equals(relayed.toSlice(), encoded.toSlice()))
 }
 
 #test
@@ -560,6 +594,21 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     var error: Swag.Error
     discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
     Swag.require(error.value() is Errors.SerializationError)
+}
+
+#test
+{
+    let duplicateKey = tagBinNode(5, [0xEF_u8, 0xBE, 0xC0, 0x7F])
+    var mapPayload: Array!{u8}
+    var stream       = ByteStream.openWrite(ref mapPayload)
+    stream.writeVarint(2)
+    mapPayload.add(duplicateKey.toSlice())
+    mapPayload.add([0_u8, 0])
+    mapPayload.add(duplicateKey.toSlice())
+    mapPayload.add([0_u8, 0])
+    let mapNode  = tagBinNode(10, mapPayload.toSlice())
+    let document = tagBinSingleFieldDocument(mapNode.toSlice())
+    rejectTagBin(document.toSlice(), "TagBin map keys are duplicate or unsorted")
 }
 
 #test
@@ -682,6 +731,21 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     let decoded = expect Serialization.TagBin.decode(Expected)
     let stable  = expect Serialization.TagBin.encode(ref decoded)
     Swag.require(Slice.equals(stable.toSlice(), Expected))
+
+    var cacheProbe = Serialization.Value.array()
+    expect cacheProbe.append(Serialization.Value.fromU64(1))
+    expect cacheProbe.append(Serialization.Value.fromU64(2))
+    Swag.require(Serialization.TagBin.encodeValueBytes(ref cacheProbe)[0] == Serialization.TagBin.PackedArrayKind)
+
+    expect cacheProbe.append(Serialization.Value.fromBool(true))
+    Swag.require(Serialization.TagBin.encodeValueBytes(ref cacheProbe)[0] == 9)
+    discard expect cacheProbe.removeItem(2)
+
+    expect cacheProbe.setItem(0, Serialization.Value.fromBool(true))
+    Swag.require(Serialization.TagBin.encodeValueBytes(ref cacheProbe)[0] == 9)
+
+    discard expect cacheProbe.removeItem(0)
+    Swag.require(Serialization.TagBin.encodeValueBytes(ref cacheProbe)[0] == Serialization.TagBin.PackedArrayKind)
 }
 
 // Text-only map keys are ordered by their canonical encoded nodes, independent of
@@ -748,6 +812,116 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     expect root.addField(1, map)
     var outcome: Swag.Error
     discard catch Serialization.TagBin.encode(ref root) into outcome
+    let error = outcome.value()
+    Swag.require(error is SerializationError and Errors.message(error) == "TagBin map contains duplicate encoded keys")
+}
+
+// Generic maps accept heterogeneous Value keys and sort their canonical wire nodes.
+#test
+{
+    let typeId    = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    let keyTypeId = expect Guid128.parse("10111213-1415-1617-1819-1a1b1c1d1e1f")
+    var arrayKey  = Serialization.Value.array()
+    expect arrayKey.append(Serialization.Value.fromS64(-3))
+    var recordKey = expect Serialization.Value.record(keyTypeId, 2)
+    expect recordKey.addField(1, Serialization.Value.fromText("record key"))
+
+    var keys: Array!{Serialization.Value}
+    keys.add(Serialization.Value.nullValue())
+    keys.add(Serialization.Value.fromBool(true))
+    keys.add(Serialization.Value.fromS64(-9))
+    keys.add(Serialization.Value.fromU64(9))
+    keys.add(Serialization.Value.fromF32(cast #bit (f32, 0x7FC0BEEF_u32)))
+    keys.add(Serialization.Value.fromF64(-2.5))
+    keys.add(expect Serialization.Value.fromText("text key"))
+    keys.add(Serialization.Value.fromBytes([0_u8, 0xFE, 0xFF]))
+    keys.add(arrayKey)
+    keys.add(recordKey)
+    keys.add(expect Serialization.Value.extension(keyTypeId, 3, [0xAA_u8, 0xBB]))
+    keys.add(expect Serialization.Value.opaque(200, [0xCC_u8, 0xDD]))
+    keys.add(Serialization.Value.map())
+
+    var firstMap  = Serialization.Value.map()
+    var secondMap = Serialization.Value.map()
+    for index in keys.count
+    {
+        expect firstMap.addEntry(keys[index], Serialization.Value.fromU64(index))
+        let reverseIndex = keys.count - index - 1
+        expect secondMap.addEntry(keys[reverseIndex], Serialization.Value.fromU64(reverseIndex))
+    }
+
+    var firstRoot  = expect Serialization.Value.record(typeId, 1)
+    var secondRoot = expect Serialization.Value.record(typeId, 1)
+    expect firstRoot.addField(1, firstMap)
+    expect secondRoot.addField(1, secondMap)
+    let firstBytes  = expect Serialization.TagBin.encode(ref firstRoot)
+    let secondBytes = expect Serialization.TagBin.encode(ref secondRoot)
+    Swag.require(Slice.equals(firstBytes.toSlice(), secondBytes.toSlice()))
+
+    let decoded = expect Serialization.TagBin.decode(firstBytes.toSlice())
+    let map     = unwrap decoded.findField(1)
+    Swag.require(map.count() == keys.count)
+    let relayed = expect Serialization.TagBin.encode(ref decoded)
+    Swag.require(Slice.equals(relayed.toSlice(), firstBytes.toSlice()))
+}
+
+// Duplicate non-text keys fail after canonical key encoding.
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var map    = Serialization.Value.map()
+    expect map.addEntry(Serialization.Value.fromU64(42), Serialization.Value.nullValue())
+    expect map.addEntry(Serialization.Value.fromU64(42), Serialization.Value.fromBool(true))
+    var root = expect Serialization.Value.record(typeId, 1)
+    expect root.addField(1, map)
+    var outcome: Swag.Error
+    discard catch Serialization.TagBin.encode(ref root) into outcome
+    let error = outcome.value()
+    Swag.require(error is SerializationError and Errors.message(error) == "TagBin map contains duplicate encoded keys")
+}
+
+// Float map keys use their exact IEEE-754 wire bits, including signed zero and NaN payloads.
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var keys: Array!{Serialization.Value}
+    keys.add(Serialization.Value.fromF32(cast #bit (f32, 0x00000000_u32)))
+    keys.add(Serialization.Value.fromF32(cast #bit (f32, 0x80000000_u32)))
+    keys.add(Serialization.Value.fromF32(cast #bit (f32, 0x7FC0BEEF_u32)))
+    keys.add(Serialization.Value.fromF32(cast #bit (f32, 0x7FC0CAFE_u32)))
+    keys.add(Serialization.Value.fromF64(cast #bit (f64, 0x0000000000000000_u64)))
+    keys.add(Serialization.Value.fromF64(cast #bit (f64, 0x8000000000000000_u64)))
+    keys.add(Serialization.Value.fromF64(cast #bit (f64, 0x7FF800000000BEEF_u64)))
+    keys.add(Serialization.Value.fromF64(cast #bit (f64, 0x7FF800000000CAFE_u64)))
+
+    var forward = Serialization.Value.map()
+    var reverse = Serialization.Value.map()
+    for index in keys.count
+    {
+        expect forward.addEntry(keys[index], Serialization.Value.fromU64(index))
+        let reverseIndex = keys.count - index - 1
+        expect reverse.addEntry(keys[reverseIndex], Serialization.Value.fromU64(reverseIndex))
+    }
+
+    var firstRoot  = expect Serialization.Value.record(typeId, 1)
+    var secondRoot = expect Serialization.Value.record(typeId, 1)
+    expect firstRoot.addField(1, forward)
+    expect secondRoot.addField(1, reverse)
+    let encoded = expect Serialization.TagBin.encode(ref firstRoot)
+    Swag.require(Slice.equals(encoded.toSlice(), (expect Serialization.TagBin.encode(ref secondRoot)).toSlice()))
+    let decoded = expect Serialization.TagBin.decode(encoded.toSlice())
+    Swag.require(Slice.equals(encoded.toSlice(), (expect Serialization.TagBin.encode(ref decoded)).toSlice()))
+    let decodedMap = unwrap decoded.findField(1)
+    Swag.require(decodedMap.count() == keys.count)
+
+    var duplicate = Serialization.Value.map()
+    let nanKey    = Serialization.Value.fromF32(cast #bit (f32, 0x7FC0BEEF_u32))
+    expect duplicate.addEntry(nanKey, Serialization.Value.nullValue())
+    expect duplicate.addEntry(nanKey, Serialization.Value.fromBool(true))
+    var duplicateRoot = expect Serialization.Value.record(typeId, 1)
+    expect duplicateRoot.addField(1, duplicate)
+    var outcome: Swag.Error
+    discard catch Serialization.TagBin.encode(ref duplicateRoot) into outcome
     let error = outcome.value()
     Swag.require(error is SerializationError and Errors.message(error) == "TagBin map contains duplicate encoded keys")
 }

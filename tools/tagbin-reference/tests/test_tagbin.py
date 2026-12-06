@@ -80,6 +80,92 @@ class TagBinReferenceTests(unittest.TestCase):
         encoded = t.encode_value(value)
         self.assertEqual(t.encode_value(t.decode_value(encoded)), encoded)
 
+    def test_map_accepts_every_value_kind_as_a_canonical_key(self):
+        nested_type = bytes.fromhex("102132435465768798a9bacbdcedfe0f")
+        extension_type = bytes.fromhex("ffeeddccbbaa99887766554433221100")
+        keys = [
+            None,
+            False,
+            True,
+            -9,
+            t.UInt(9),
+            t.Float32(1.25, 0x3FA00000),
+            t.Float64(-2.5),
+            "text key",
+            b"\x00\xfe",
+            [1, "array key"],
+            t.MapValue.from_items([]),
+            t.Record(nested_type, 2, [t.RecordField(1, "record key")]),
+            t.Extension(extension_type, 3, b"extension key"),
+            t.OpaqueValue(200, b"opaque key"),
+        ]
+        items = [(key, index) for index, key in enumerate(keys)]
+        forward = t.MapValue.from_items(items)
+        reverse = t.MapValue.from_items(reversed(items))
+
+        encoded = t.encode_value(forward)
+        self.assertEqual(t.encode_value(reverse), encoded)
+        decoded = t.decode_value(encoded)
+        self.assertEqual(t.encode_value(decoded), encoded)
+        self.assertEqual(
+            [t.encode_value(key) for key, _ in decoded.entries],
+            sorted(t.encode_value(key) for key in keys),
+        )
+
+        vector = next(
+            item
+            for item in json.loads((ROOT / "golden_vectors.json").read_text())
+            if item["name"] == "mixed-map-keys-all-value-kinds"
+        )
+        document = t.Document(
+            bytes.fromhex(vector["root_type_id_hex"]),
+            vector["root_schema_version"],
+            [t.RecordField(1, forward)],
+        )
+        self.assertEqual(t.encode_document(document), bytes.fromhex(vector["document_hex"]))
+
+        duplicate = t.MapValue.from_items([(t.UInt(42), None), (t.UInt(42), True)])
+        with self.assertRaisesRegex(ValueError, "duplicate canonical keys"):
+            t.encode_value(duplicate)
+
+    def test_map_float_keys_preserve_ieee_wire_identity(self):
+        keys = [
+            t.Float32(0.0, 0x00000000),
+            t.Float32(-0.0, 0x80000000),
+            t.Float32(float("nan"), 0x7FC0BEEF),
+            t.Float32(float("nan"), 0x7FC0CAFE),
+            t.Float64(0.0, 0x0000000000000000),
+            t.Float64(-0.0, 0x8000000000000000),
+            t.Float64(float("nan"), 0x7FF800000000BEEF),
+            t.Float64(float("nan"), 0x7FF800000000CAFE),
+        ]
+        items = [(key, index) for index, key in enumerate(keys)]
+        encoded = t.encode_value(t.MapValue.from_items(items))
+        reversed_items = t.MapValue.from_items(reversed(items))
+        self.assertEqual(t.encode_value(reversed_items), encoded)
+
+        decoded = t.decode_value(encoded)
+        self.assertEqual(t.encode_value(decoded), encoded)
+        decoded_keys = [t.encode_value(key) for key, _ in decoded.entries]
+        self.assertEqual(decoded_keys, sorted(t.encode_value(key) for key in keys))
+
+        vector = next(
+            item
+            for item in json.loads((ROOT / "golden_vectors.json").read_text())
+            if item["name"] == "mixed-map-float-keys-ieee-bits"
+        )
+        document = t.Document(
+            bytes.fromhex(vector["root_type_id_hex"]),
+            vector["root_schema_version"],
+            [t.RecordField(1, t.MapValue.from_items((key, index) for index, key in enumerate(keys)))],
+        )
+        self.assertEqual(t.encode_document(document), bytes.fromhex(vector["document_hex"]))
+
+        duplicate_nan = t.Float32(float("nan"), 0x7FC0BEEF)
+        duplicate = t.MapValue.from_items([(duplicate_nan, None), (duplicate_nan, True)])
+        with self.assertRaisesRegex(ValueError, "duplicate canonical keys"):
+            t.encode_value(duplicate)
+
     def test_packed_array_subtypes_and_fallback(self):
         golden = [
             ([True, False, True], "0e03000305"),
@@ -290,6 +376,27 @@ class TagBinReferenceTests(unittest.TestCase):
         payload = t.encode_varuint(2) + t.encode_value("z") + t.encode_value(1) + t.encode_value("a") + t.encode_value(2)
         with self.assertRaises(t.FormatError):
             t.decode_value(t._node(t.MAP, payload))
+
+        mixed_payload = (
+            t.encode_varuint(2)
+            + t.encode_value(t.UInt(1))
+            + t.encode_value(None)
+            + t.encode_value(None)
+            + t.encode_value(None)
+        )
+        with self.assertRaises(t.FormatError):
+            t.decode_value(t._node(t.MAP, mixed_payload))
+
+        duplicate_nan = t.encode_value(t.Float32(float("nan"), 0x7FC0BEEF))
+        duplicate_float_payload = (
+            t.encode_varuint(2)
+            + duplicate_nan
+            + t.encode_value(None)
+            + duplicate_nan
+            + t.encode_value(None)
+        )
+        with self.assertRaises(t.FormatError):
+            t.decode_value(t._node(t.MAP, duplicate_float_payload))
 
 
 def _field(field_id: int, wire: bytes) -> bytes:

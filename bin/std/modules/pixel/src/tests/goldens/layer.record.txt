@@ -10,7 +10,6 @@ SetBlendingMode Alpha
 ColorMask rgba
 Clear 00000000
 ColorMask rgb-
-SetBlendingMode Alpha
 DrawTriangles n=6 bbox=(0,0)-(64,32) colors=[FFFF0000] cov=solid
 UnbindRenderTarget
 Transform 1 0 0 1 0 0

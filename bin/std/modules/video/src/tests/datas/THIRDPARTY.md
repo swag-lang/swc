@@ -2341,6 +2341,48 @@ the same terms as the repository.
 - `hm-hevc-main444-12-transform-skip8.mp4`, 3,263 bytes, SHA-256 `a20d8772ec77628e5d4b6f54f469bab2778f5e1caa7b5c2844d7862b0ae2a9ba`.
 - `hm-hevc-main444-12-transform-skip8.yuv`, 49,152 bytes, SHA-256 `665fff9e6574cd3ca3d177011268461b9486ce6c758c5e0173ca2807c8dcc1b2`.
 
+### HEVC 4:4:4 inter residual DPCM
+
+Two synthetic clips have five 128×128 pictures at 24 fps. Each native
+sample starts from `100 + 16 * component + texture`, where `texture` is
+`((37*x + 23*y + 11*x*y + 17*component) % 35) - 17`. The five picture
+strengths are `0, 20, -17, 26, -21`.
+
+For the 8-bit clip, use `coordinate = y` on the left half and `x` on the
+right. Add the picture strength when `(coordinate // 2 + component) % 2`
+is one and subtract it otherwise. For the 12-bit clip, split `(x, y)` into
+8×8 block coordinates `(bx, by)` and local coordinates `(sx, sy)`. Swap
+`sx` and `sy` on odd `bx + by + component`. Set the step position to
+`1 + ((3*bx + 5*by + 7*sy + 2*component) % 7)` and the step level to
+`((7*bx + 3*by + 5*sy + component) % 9) - 4`. Add the floor of
+`level * strength / 4` before the step and its negative after it. Shift the
+final sample left by four bits.
+
+[HM 16.8](https://github.com/listenlink/HM/tree/382e0a040c7f0189670c4aad9716d45db977b319)
+encodes them with its high-bit-depth build, `encoder_lowdelay_P_main.cfg`,
+Main tier level 3.1, maximum partition depth 3, 8×8 transform blocks and
+explicit residual DPCM. Implicit residual DPCM, SAO and deblocking are
+disabled, and the VUI signals full-range BT.709. The `main_444_12` clip uses
+base QP 8, `TransformSkip=1`, `TransformSkipFast=0`,
+`TransformSkipLog2MaxSize=3`, PPS sign hiding and WPP. The `main_444` clip
+uses lossless cost mode at QP 0 with forced transquant bypass.
+
+The HM decoder reads 1,129 horizontal and 1,125 vertical RDPCM blocks
+in the first clip. It reads 1,109 on the second WPP row and consumes all
+coefficient signs in 8,702 RDPCM groups despite the PPS sign-hiding flag.
+The bypass clip has 1,536 blocks in each direction and reconstructs its
+source exactly. FFmpeg 7.1.5 remuxes each Annex B stream to an `hvc1` MP4.
+FFmpeg 9.1 native planar decode agrees with HM and gives identical samples
+from both containers. The files are licensed under the same terms as the
+repository.
+
+- `hm-hevc-main444-12-rdpcm-skip.hevc`, 93,910 bytes, SHA-256 `7ddc194fa2feaa524737bde9030151a801a2b2089fa4a815d643f8ad3e54d46a`.
+- `hm-hevc-main444-12-rdpcm-skip.mp4`, 94,873 bytes, SHA-256 `51c0e9de7b509a2a9ff91bcb015ed86f33528ba575465ec3f7450653587a56b3`.
+- `hm-hevc-main444-12-rdpcm-skip.yuv`, 491,520 bytes, SHA-256 `6e6eac7863a2f21700446df2e75d5ec90b16a5ea38c6737e48a92a06ee9541a7`.
+- `hm-hevc-main444-8-rdpcm-bypass.hevc`, 61,838 bytes, SHA-256 `cf649c1c428783d6375b82ecbedc9f4e2101d07eeaf1c61c2fcf6aeaaa4bd058`.
+- `hm-hevc-main444-8-rdpcm-bypass.mp4`, 62,799 bytes, SHA-256 `4a04c4de8b4fecde2a427b51d6b4afb1fd2ed47d6dbd387b754cd03de6c6a3f6`.
+- `hm-hevc-main444-8-rdpcm-bypass.yuv`, 245,760 bytes, SHA-256 `62fac4df457d4cd0c7ae05b6d2ed8ab0322f38f2b2bbe0be6bd1e4a7b9a5223b`.
+
 ## HEVC Main12 stills in HEIF
 
 The primary, thumbnail and grid use the first access unit of the

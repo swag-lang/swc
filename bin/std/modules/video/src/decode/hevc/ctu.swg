@@ -805,6 +805,7 @@ impl Decoder
         {
             let read = try .residualCoding(x0, y0, log2TrafoSize, 0, lumaMode, isIntra, bypass)
             block.transformSkip = read.transformSkip
+            block.rdpcmMode     = read.rdpcmMode
             block.lastX         = read.lastX
             block.lastY         = read.lastY
             .reconstructResidual(ref block)
@@ -870,6 +871,7 @@ impl Decoder
                 {
                     let read = try .residualCoding(xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
                     chroma.transformSkip = read.transformSkip
+                    chroma.rdpcmMode     = read.rdpcmMode
                     chroma.lastX         = read.lastX
                     chroma.lastY         = read.lastY
                     .reconstructResidual(ref chroma)

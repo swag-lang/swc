@@ -461,27 +461,28 @@ standalone medians are not paired with the native rows above:
 | Generic `Value`, rich corpus | 154,226 | 1,303 µs (1,251–1,395) | 2,555 µs (2,466–2,624) |
 | Direct `Encoder`/`Decoder`, static corpus | 76,759 | 99 µs (97–100) | 154 µs (152–159) |
 
-Five additional alternating process pairs ran the current TagBin Release compiler against the
-native Protobuf and FlatBuffers runners on CPU 2. Both used seven rounds of 80 operations. These
-medians cover the current compiler at `72f3e441`; the native decode rows retain their work labels:
+Five additional alternating process pairs ran the TagBin Release compiler against the native
+Protobuf and FlatBuffers runners on CPU 2. Both used seven rounds of 80 operations. The compiler
+binary is from `72f3e441` and its runtime sources were refreshed from the final pushed `master`.
+The native decode rows retain their work labels:
 
 | Format and decode path | Bytes | Encode median (range) | Decode median (range) |
 | --- | ---: | ---: | ---: |
-| TagBin typed API, static corpus | 76,759 | 95 µs (93–97) | 157 µs (154–161) |
-| Protobuf static generated message, parse only | 60,554 | 52.885 µs (51.343–52.962) | 158.982 µs (153.026–162.220) |
-| FlatBuffers static builder, verified `UnPack` only | 102,072 | 52.833 µs (51.866–54.518) | 84.352 µs (83.797–86.975) |
-| TagBin generic `Value`, rich corpus | 154,226 | 1,311 µs (1,269–1,331) | 2,550 µs (2,491–2,625) |
-| Protobuf rows + `Struct`, parse only | 148,516 | 297.350 µs (288.325–303.137) | 1,019.100 µs (1,002.340–1,028.860) |
-| FlexBuffers generic direct view | 188,622 | 2,051.862 µs (2,018.598–2,064.120) | 197.977 µs (197.204–202.621) |
-| FlatBuffers recursive union, verified `UnPack` only | 472,048 | 1,081.953 µs (1,065.244–1,129.418) | 1,437.820 µs (1,425.370–1,497.200) |
-| FlatBuffers recursive union, verified direct view | 472,048 | same FlatBuffers object packer | 627.731 µs (623.595–661.736) |
+| TagBin typed API, static corpus | 76,759 | 94 µs (93–104) | 162 µs (155–170) |
+| Protobuf static generated message, parse only | 60,554 | 51.830 µs (51.555–53.227) | 156.557 µs (154.844–159.738) |
+| FlatBuffers static builder, verified `UnPack` only | 102,072 | 51.925 µs (51.608–52.066) | 85.666 µs (83.789–93.455) |
+| TagBin generic `Value`, rich corpus | 154,226 | 1,291 µs (1,270–1,324) | 2,562 µs (2,498–2,631) |
+| Protobuf rows + `Struct`, parse only | 148,516 | 293.184 µs (286.338–296.970) | 994.877 µs (988.737–1,016.330) |
+| FlexBuffers generic direct view | 188,622 | 2,038.780 µs (2,017.726–2,125.757) | 197.656 µs (196.475–200.657) |
+| FlatBuffers recursive union, verified `UnPack` only | 472,048 | 1,105.755 µs (1,065.546–1,126.127) | 1,441.960 µs (1,421.990–1,499.650) |
+| FlatBuffers recursive union, verified direct view | 472,048 | same FlatBuffers object packer | 628.685 µs (621.362–653.402) |
 
 On the current static profile, TagBin typed encoding is about 1.8 times slower than both native
-builders; its decode is about 1% faster than Protobuf parse-only and about 1.9 times slower than
-verified FlatBuffers `UnPack`. On the rich profile, generic TagBin is about 4.4 times slower to
-encode than Protobuf's integration path and about 1.2 times slower than FlatBuffers union packing.
-Its owned-tree decode is about 2.5 times slower than Protobuf parse-only and 1.8 times slower than
-FlatBuffers `UnPack`; the borrowed direct view is about 4.1 times faster. The direct view does not
+builders; its decode is within 4% of Protobuf parse-only and about 1.9 times slower than verified
+FlatBuffers `UnPack`. On the rich profile, generic TagBin is about 4.4 times slower to encode than
+Protobuf's integration path and about 1.2 times slower than FlatBuffers union packing. Its owned-tree
+decode is about 2.6 times slower than Protobuf parse-only and 1.8 times slower than FlatBuffers
+`UnPack`; the borrowed direct view is about 4.1 times faster. The direct view does not
 materialize an owned graph, and FlatBuffers' declared recursive union is not schema-free.
 
 ## Reproduce the compiled native runs

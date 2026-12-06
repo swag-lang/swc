@@ -543,56 +543,99 @@ func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.K
     }
 }
 
+private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
+{
+    let width  = cast(u64, frame.width)
+    let height = cast(u64, frame.height)
+    var packed: Array!{u8}
+    for row in height
+    {
+        let at = row * frame.strideLuma
+        packed.add(frame.luma.toSlice()[at until at + width])
+    }
+
+    for plane in [frame.chromaB.toSlice(), frame.chromaR.toSlice()]
+    {
+        for row in (height + 1) / 2
+        {
+            let at = row * frame.strideChroma
+            packed.add(plane[at until at + (width + 1) / 2])
+        }
+    }
+
+    return #move packed
+}
+
 // Read every block across multiple superblocks and crop the stored 4:2:0 planes to odd dimensions.
 #test
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    let frame  = expect Vp9.decodeDcKeyPicture(packet)
+    let frame  = expect Vp9.decodeLosslessKeyPicture(packet)
     Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
     Swag.require(frame.strideLuma == 144 and frame.strideChroma == 72)
 
-    var packed: Array!{u8}
-    for row in 73_u64
-    {
-        let at = row * frame.strideLuma
-        packed.add(frame.luma.toSlice()[at until at + 137])
-    }
-
-    for plane in [frame.chromaB.toSlice(), frame.chromaR.toSlice()]
-    {
-        for row in 37_u64
-        {
-            let at = row * frame.strideChroma
-            packed.add(plane[at until at + 69])
-        }
-    }
-
+    let packed = packedVp9Frame(&frame)
     Swag.require(packed.count == 15107)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "B2A90A0A8965D89388F8BFB527926082")
 }
 
-// The current reconstruction boundary rejects coded residuals, non-DC modes and missing tile data.
+// A textured picture exercises signed coefficients, inverse transforms and intra prediction.
 #test
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    var outcome: Swag.Error
-    discard catch Vp9.decodeDcKeyPicture(packet) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    discard catch Vp9.decodeDcKeyPicture(packet[until 130]) as outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    let frame  = expect Vp9.decodeLosslessKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 9216)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "C6ED0146CBD6E0B0DBC525AF6B76E407")
+}
 
+// Independent luma and chroma patterns cross superblock edges and crop all three planes.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-odd.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeLosslessKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 15107)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "DC1CB4B959F404A2FEF1446CE2410345")
+}
+
+// A skipped block using luma TrueMotion and chroma DC uses different defaults for the top-left block.
+#test
+{
     let neutral       = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-8x8.ivf"))
     let neutralPacket = expect ivfPacket(neutral.toSlice(), 0)
-    var nonDc: Array!{u8}
-    nonDc.add(neutralPacket[until 20])
-    nonDc.add([0x45_u8, 0xC0, 0])     // A skipped block using luma TrueMotion and chroma DC.
-    discard catch Vp9.decodeDcKeyPicture(nonDc.toSlice()) as outcome
+    var trueMotion: Array!{u8}
+    trueMotion.add(neutralPacket[until 20])
+    trueMotion.add([0x45_u8, 0xC0, 0])
+    let frame  = expect Vp9.decodeLosslessKeyPicture(trueMotion.toSlice())
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 96)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "5B3795C320E8CCC8503161BB5ED3C33D")
+}
+
+// Reject unsupported picture layouts and truncated tile data.
+#test
+{
+    let fourTiles      = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
+    let fourTilePacket = expect ivfPacket(fourTiles.toSlice(), 0)
+    var outcome: Swag.Error
+    discard catch Vp9.decodeLosslessKeyPicture(fourTilePacket) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
+
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    discard catch Vp9.decodeLosslessKeyPicture(packet[until 130]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    discard catch Vp9.decodeLosslessKeyPicture(packet[until packet.count / 2]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
 
     let cropped    = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
     let cropPacket = expect ivfPacket(cropped.toSlice(), 0)
-    discard catch Vp9.decodeDcKeyPicture(cropPacket[until 21]) as outcome
+    discard catch Vp9.decodeLosslessKeyPicture(cropPacket[until 21]) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

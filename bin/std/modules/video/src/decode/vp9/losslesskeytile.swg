@@ -1,0 +1,183 @@
+//! Format: VP9 lossless 8-bit 4:2:0 key pictures in one tile.
+//! Role: Walks the tile partition tree and reconstructs intra predictions and residuals.
+//
+#global namespace Vp9
+#global internal
+
+using Core, Core.Errors, Core.Math
+
+private struct KeyTileNeighbor
+{
+    span: u32
+    skip: bool
+    mode: [2] IntraMode
+}
+
+private struct LosslessKeyTile
+{
+    reader:           RangeReader
+    frame:            PlanarFrame
+    layout:           KeyFrameLayout
+    updates:          KeyProbabilityUpdates
+    coefficientProbs: KeyCoefficientProbs4
+    above:            Array!{KeyTileNeighbor}
+    left:             Array!{KeyTileNeighbor}
+    aboveHasResidual: [3] Array!{bool}
+    leftHasResidual:  [3] Array!{bool}
+    columns:          u32
+    rows:             u32
+}
+
+impl LosslessKeyTile
+{
+    private mtd readPlane(data: [*] u8, stride, plane, x, y, columns, rows, width: u32, block: const *KeyBlockModes) fail
+    {
+        var above = .aboveHasResidual[plane].storage() + x
+        var left  = .leftHasResidual[plane].storage() + y
+        let start = data + cast(u64, y * 4) * stride + x * 4
+        for row in rows
+        {
+            for column in columns
+            {
+                let dst  = start + cast(u64, row * 4) * stride + column * 4
+                let mode = plane ? block.uvMode : block.yModes[row & 1, column & 1]
+                predictIntra4(dst, stride, mode, y + row != 0, x + column != 0, column + 1 < min(width, columns))
+                var endOfBlock: u32
+                if not block.skip
+                {
+                    var coefficients: [16] s32
+                    let context = cast(u32, above[column]) + cast(u32, left[row])
+                    endOfBlock = try readKeyCoefficients4(&.reader, &.coefficientProbs, plane != 0, context, coefficients.buffer)
+                    if endOfBlock
+                    {
+                        addLosslessResidual4(dst, stride, coefficients.buffer, endOfBlock)
+                    }
+                }
+
+                above[column] = endOfBlock != 0
+                left[row]     = endOfBlock != 0
+            }
+        }
+    }
+
+    private mtd readBlock(column, row, log2Width, log2Height: u32) fail
+    {
+        let above     = .above[column]
+        let left      = .left[row]
+        let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != 0, aboveSkip: above.skip,
+                                          leftSkip: left.skip, aboveY: above.mode, leftY: left.mode}
+        let block   = try readKeyBlockModes(&.reader, log2Width, log2Height, &.layout, &.updates, &neighbors)
+        let width   = 1_u32 << max(0, cast(s32, log2Width) - 3)
+        let columns = min(.columns - column, width)
+        let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
+
+        // For lossless pictures the transform grid is always 4x4, including sub-8x8 modes.
+        try .readPlane(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, &block)
+        try .readPlane(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, &block)
+        try .readPlane(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, &block)
+
+        for x in column until column + columns
+        {
+            .above[x] = KeyTileNeighbor{span: log2Width, skip: block.skip, mode: [block.yModes[1, 0], block.yModes[1, 1]]}
+        }
+
+        for y in row until row + rows
+        {
+            .left[y] = KeyTileNeighbor{span: log2Height, skip: block.skip, mode: [block.yModes[0, 1], block.yModes[1, 1]]}
+        }
+    }
+
+    mtd readPartition(column, row, log2Size: u32) fail
+    {
+        if column >= .columns or row >= .rows
+        {
+            return
+        }
+
+        let half      = (1_u32 << (log2Size - 3)) / 2
+        let hasRight  = column + half < .columns
+        let hasBottom = row + half < .rows
+        let partition = try readKeyPartition(&.reader,
+                                             log2Size,
+                                             aboveSplit: row != 0 and .above[column].span < log2Size,
+                                             leftSplit: column != 0 and .left[row].span < log2Size,
+                                             hasRight: hasRight,
+                                             hasBottom: hasBottom)
+        if partition == .Split and half
+        {
+            try .readPartition(column, row, log2Size - 1)
+            try .readPartition(column + half, row, log2Size - 1)
+            try .readPartition(column, row + half, log2Size - 1)
+            try .readPartition(column + half, row + half, log2Size - 1)
+            return
+        }
+
+        let width  = log2Size - cast(u32, partition == .Vertical or partition == .Split)
+        let height = log2Size - cast(u32, partition == .Horizontal or partition == .Split)
+        try .readBlock(column, row, width, height)
+        if half and partition == .Horizontal and hasBottom
+        {
+            try .readBlock(column, row + half, width, height)
+        }
+        else if half and partition == .Vertical and hasRight
+        {
+            try .readBlock(column + half, row, width, height)
+        }
+    }
+}
+
+func decodeLosslessKeyPicture(bytes: const [..] u8)->PlanarFrame fail
+{
+    let layout = try parseKeyFrameLayout(bytes)
+    let header = layout.header
+    if header.profile != 0 or
+       not layout.quantization.lossless or
+       layout.loopFilter.level or
+       layout.segmentation.enabled or
+       layout.tileColumns != 1 or
+       layout.tileRows != 1
+    {
+        fail UnsupportedFormatError{"VP9 lossless key picture reconstruction needs one lossless 8-bit 4:2:0 tile without filtering or segmentation"}
+    }
+
+    if header.width > 4096 or header.height > 4096
+    {
+        fail UnsupportedFormatError{"VP9 lossless key picture exceeds 4096 samples per dimension"}
+    }
+
+    if header.colorSpace == 4 or header.colorSpace == 6
+    {
+        fail UnsupportedFormatError{"VP9 lossless key picture reconstruction does not support this color space"}
+    }
+
+    let compressedEnd = layout.compressedOffset + layout.compressedSize
+    let updates       = try readKeyProbabilityUpdates(bytes[layout.compressedOffset until compressedEnd], lossless: true)
+    var tile          = LosslessKeyTile{reader: (try startRangeReader(bytes[compressedEnd until bytes.count])),
+                                        layout: layout, updates: updates, coefficientProbs: keyCoefficientProbs4(&updates)}
+    tile.columns = (header.width + 7) / 8
+    tile.rows    = (header.height + 7) / 8
+    tile.above.resize(tile.columns)
+    tile.left.resize(tile.rows)
+    for plane in 3_u32
+    {
+        let scale = plane ? 1_u32 : 2_u32
+        tile.aboveHasResidual[plane].resize(tile.columns * scale)
+        tile.leftHasResidual[plane].resize(tile.rows * scale)
+    }
+
+    tile.frame.resize(cast(s32, tile.columns * 8), cast(s32, tile.rows * 8))
+    tile.frame.studioRange = not header.fullRange
+    tile.frame.matrix      = header.colorSpace == 2 ? .Bt709 : (header.colorSpace == 5 ? .Bt2020 : .Bt601)
+
+    for row in (tile.rows + 7) / 8
+    {
+        for column in (tile.columns + 7) / 8
+        {
+            try tile.readPartition(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+        }
+    }
+
+    tile.frame.width  = cast(s32, header.width)
+    tile.frame.height = cast(s32, header.height)
+    return #move tile.frame
+}

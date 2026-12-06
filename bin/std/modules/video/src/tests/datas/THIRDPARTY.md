@@ -988,9 +988,10 @@ milliseconds. The 38,082 packed YUV420p bytes have SHA-256
 from FFmpeg 7.1.5 `testsrc2=size=96x64:rate=1` with libvpx-vp9, one frame,
 one worker, no lookahead, and alternate references disabled. Its 2,549 bytes
 have SHA-256 `d9b6f6f2ec5719843ed76592ad740000e09604c45063fb35f28d453facbc2185`.
-FFmpeg identifies VP9 Profile 0, 8-bit `yuv420p`, at 96×64. This fixture is
-used to check only the uncompressed keyframe header; it does not represent
-decoder coverage. The generated source and file use the repository's licence.
+FFmpeg identifies VP9 Profile 0, 8-bit `yuv420p`, at 96×64. A strict FFmpeg decode
+produces 9,216 visible Y, Cb and Cr samples with MD5
+`c6ed0146cbd6e0b0dbc525af6b76e407`. The generated source and file use the repository's
+licence.
 
 The following lossless one-frame 96×64 VP9 IVF files use the same test pattern
 and FFmpeg 7.1.5/libvpx-vp9 settings as the Profile 0 fixture, selecting the
@@ -1061,6 +1062,14 @@ odd 137×73 dimensions. The picture spans three by two superblocks. The decoder 
 all 15,107 visible luma and chroma samples to FFmpeg YUV MD5
 `b2a90a0a8965d89388f8bfb527926082`. The IVF is 72 bytes, SHA-256
 `8bb71f7b56c3347016e89dad06b913cfb56e70eb2cde93f9281f322afe27977d`.
+
+`vp9-profile0-lossless-odd.ivf` uses the same lossless command as the neutral fixtures
+on odd 137×73 `yuv420p` input. The source values, reduced modulo 256, are
+`11*x + 7*y + 3*(x xor y) + x*y` for Y, `19 + 11*x + 31*y + (x*y mod 97)` for Cb,
+and `211 + 13*x - 17*y + (x*y mod 67)` for Cr. A strict FFmpeg 7.1.5 decode reproduces
+all 15,107 source samples with MD5 `dc1cb4b959f404a2fef1446ce2410345`.
+The IVF is 15,979 bytes, SHA-256
+`d0abc618c703bb25c663a5f58dea16c0289cf63cb6f90e104ee8ca1e1ccb0d71`.
 
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet

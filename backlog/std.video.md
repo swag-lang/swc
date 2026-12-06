@@ -683,8 +683,12 @@ ms with a maximum per-sample difference of one level.
   0 key picture across six superblocks. All 15,107 visible YUV samples, including odd chroma
   dimensions, match FFmpeg. The 19 focused native Release tests pass with unsupported modes
   and residuals rejected, as well as truncation before and inside the tile.
-- Next: apply residuals and extend intra prediction, then complete inter-picture syntax and
-  use the reference slots through the existing picture/plane and seek contract. Keep unsupported
+- Evidence: the lossless key-picture path now reads coefficient tokens, applies the inverse
+  Walsh-Hadamard transform, and predicts all ten intra modes at 4 by 4. Two textured fixtures
+  preserve all 9,216 and 15,107 visible samples against FFmpeg, with 22 focused native
+  Release tests passing. The decoder exercises an odd crop and neighboring transform contexts.
+- Next: apply quantization and lossy transforms, then complete inter-picture syntax and use
+  the reference slots through the existing picture/plane and seek contract. Keep unsupported
   intra-only paths rejected until their parsing and reference behavior are covered.
   Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,

@@ -762,8 +762,15 @@ ms with a maximum per-sample difference of one level.
   A 16 by 8 regression packet selects 8 by 8 transforms in two adjacent blocks and matches
   all 192 visible samples against FFmpeg 9.1 and libvpx 1.15.0. The earlier decoder fails
   the new assertion. All 27 focused native tests pass with pre-ABI Release 1186.
-- Next: add larger transforms, loop filtering and segmentation, then complete inter-picture
-  syntax and use the reference slots through the existing picture/plane and seek contract.
+- Landed: loop filtering for single-tile key pictures whose transforms are all 4 by 4.
+  The level 24 and 32 variants change 157 and 335 of 9,216 samples respectively, with
+  every output sample matching FFmpeg 9.1. The native tests also check wide edges,
+  sharpness, and rejection of filter levels on larger transforms. A separate 65 by 24
+  fixture exercises clipped 8 by 8 chroma reconstruction and matches all 2,352 visible
+  samples. All 31 focused native tests pass with pre-ABI Release 1186.
+- Next: add larger transforms, filtering across mixed transform sizes and segmentation, then
+  complete inter-picture syntax and use the reference slots through the existing picture/plane
+  and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.
   Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,

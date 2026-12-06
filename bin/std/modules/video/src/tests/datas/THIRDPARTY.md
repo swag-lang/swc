@@ -1121,6 +1121,22 @@ exercise clipped prediction and chroma edges.
   `66b96a757843de727014c6ebb7bdf7542f1d69b081aed36681626395a349ae50`.
   The 9,539 visible samples have MD5 `a1589748a7a4e8ba2057177b77905aac`.
 
+The loop-filter tests reuse `vp9-profile0-lossy-tx4-texture.ivf` and set only the
+six uncompressed loop filter level bits to 24 and 32. Strict FFmpeg 9.1 decodes
+change 157 and 335 visible samples from the original unfiltered picture and
+produce raw YUV MD5 `14069ea97677eaa528995e2e397b70f0` and
+`f774ab4f102f7374e2c9169695f3495d`, respectively.
+
+`vp9-profile0-lossy-tx8-chroma-clip.ivf` is a synthetic 65×24 Profile 0 key
+picture with two skipped DC prediction blocks. It retains the compressed header
+from `vp9-profile0-lossy-tx8.ivf`, changes the dimensions and replaces the tile
+with the four bytes `0d9b0000`. The 64×32 left block crosses the bottom edge.
+The 16×32 right block crosses both the right and bottom edges, and its 8×8
+chroma transforms span a clipped 1×3 grid of four-sample cells. Strict FFmpeg
+9.1 decodes all 2,352 visible samples to 128, raw YUV MD5
+`f3857106089bf142600fca58ab114eee`. The IVF is 68 bytes, SHA-256
+`cbf5d48121bc69aa3755a55de2280a0bf2ddb712c7aec8bd106caa98eab0aa44`.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

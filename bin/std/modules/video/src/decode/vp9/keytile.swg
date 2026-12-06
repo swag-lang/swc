@@ -8,10 +8,10 @@ using Core, Core.Errors, Core.Math
 
 private struct KeyTileNeighbor
 {
-    span:          u32
-    skip:          bool
+    span: u32
+    skip: bool
     transformSize: u8
-    mode:          [2] IntraMode
+    mode: [2] IntraMode
 }
 
 private struct KeyTile
@@ -115,6 +115,11 @@ impl KeyTile
             fail UnsupportedFormatError{"VP9 key picture reconstruction supports 4x4 and 8x8 transforms"}
         }
 
+        if not Lossless and block.transformSize and .layout.loopFilter.level
+        {
+            fail UnsupportedFormatError{"VP9 loop filtering supports only 4x4 transforms"}
+        }
+
         if Lossless or block.transformSize == 0
         {
             try .readPlane!{Lossless, 1}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, &block)
@@ -193,12 +198,11 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
     let layout = try parseKeyFrameLayout(bytes)
     let header = layout.header
     if header.profile != 0 or
-       layout.loopFilter.level or
        layout.segmentation.enabled or
        layout.tileColumns != 1 or
        layout.tileRows != 1
     {
-        fail UnsupportedFormatError{"VP9 key picture reconstruction needs one 8-bit 4:2:0 tile without filtering or segmentation"}
+        fail UnsupportedFormatError{"VP9 key picture reconstruction needs one 8-bit 4:2:0 tile without segmentation"}
     }
 
     if header.width > 4096 or header.height > 4096
@@ -253,6 +257,11 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
                 try tile.readPartition!{false}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
             }
         }
+    }
+
+    if layout.loopFilter.level
+    {
+        filterKeyPicture4(&tile.frame, tile.columns, tile.rows, &layout.loopFilter)
     }
 
     tile.frame.width  = cast(s32, header.width)

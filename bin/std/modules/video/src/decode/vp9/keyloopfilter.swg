@@ -1,0 +1,120 @@
+//! Format: 8-bit VP9 intra pictures using 4x4 transforms in one tile.
+//! Role: Applies the in-loop edge filter after all intra prediction has completed.
+//
+#global namespace Vp9
+#global internal
+
+using Core.Math
+
+private struct LoopThresholds
+{
+    inside: s32
+    edge:   s32
+    high:   s32
+}
+
+private func filterKeyEdge(pixel: [*] u8, across: s32, wide: bool, limits: const *LoopThresholds)
+{
+    let p3         = cast(s32, pixel[-4 * across])
+    let p2         = cast(s32, pixel[-3 * across])
+    let p1         = cast(s32, pixel[-2 * across])
+    let p0         = cast(s32, pixel[-across])
+    let q0         = cast(s32, pixel[0])
+    let q1         = cast(s32, pixel[across])
+    let q2         = cast(s32, pixel[2 * across])
+    let q3         = cast(s32, pixel[3 * across])
+    let pVariation = abs(p1 - p0)
+    let qVariation = abs(q1 - q0)
+    if max(pVariation, qVariation) > limits.inside or
+       max(abs(p3 - p2), abs(p2 - p1)) > limits.inside or
+       max(abs(q3 - q2), abs(q2 - q1)) > limits.inside or
+       2 * abs(p0 - q0) + abs(p1 - q1) / 2 > limits.edge
+    {
+        return
+    }
+
+    if wide and
+       max(pVariation, qVariation) <= 1 and
+       max(abs(p3 - p0), abs(p2 - p0)) <= 1 and
+       max(abs(q3 - q0), abs(q2 - q0)) <= 1
+    {
+        pixel[-3 * across] = cast(u8, (3 * p3 + 2 * p2 + p1 + p0 + q0 + 4) >> 3)
+        pixel[-2 * across] = cast(u8, (2 * p3 + p2 + 2 * p1 + p0 + q0 + q1 + 4) >> 3)
+        pixel[-across]     = cast(u8, (p3 + p2 + p1 + 2 * p0 + q0 + q1 + q2 + 4) >> 3)
+        pixel[0]           = cast(u8, (p2 + p1 + p0 + 2 * q0 + q1 + q2 + q3 + 4) >> 3)
+        pixel[across]      = cast(u8, (p1 + p0 + q0 + 2 * q1 + q2 + 2 * q3 + 4) >> 3)
+        pixel[2 * across]  = cast(u8, (p0 + q0 + q1 + 2 * q2 + 3 * q3 + 4) >> 3)
+        return
+    }
+
+    let high       = max(pVariation, qVariation) > limits.high
+    let outer      = high ? clamp(p1 - q1, -128, 127) : 0_s32
+    let adjustment = clamp(outer + 3 * (q0 - p0), -128, 127)
+    let right      = clamp(adjustment + 4, -128, 127) >> 3
+    let left       = clamp(adjustment + 3, -128, 127) >> 3
+    pixel[-across] = cast(u8, clamp(p0 + left, 0, 255))
+    pixel[0]       = cast(u8, clamp(q0 - right, 0, 255))
+    if not high
+    {
+        let side = (right + 1) >> 1
+        pixel[-2 * across] = cast(u8, clamp(p1 + side, 0, 255))
+        pixel[across]      = cast(u8, clamp(q1 - side, 0, 255))
+    }
+}
+
+private func filterKeyPlane4(data: [*] u8, stride, width, height, superblock: u32, limits: const *LoopThresholds)
+{
+    for blockY in (height + superblock - 1) / superblock
+    {
+        let startY = cast(u32, blockY) * superblock
+        let rows   = min(height - startY, superblock)
+        for blockX in (width + superblock - 1) / superblock
+        {
+            let startX  = cast(u32, blockX) * superblock
+            let columns = min(width - startX, superblock)
+            let start   = data + cast(u64, startY) * stride + startX
+
+            // Work through each superblock's vertical edges before its horizontal edges.
+            for edge in (startX ? 0_u32 : 1_u32) until columns / 4
+            {
+                let column = cast(u32, edge) * 4
+                let pixels = start + column
+                let wide   = (startX + column) % 32 == 0
+                for row in rows
+                {
+                    filterKeyEdge(pixels + cast(u64, row) * stride, 1, wide, limits)
+                }
+            }
+
+            for edge in (startY ? 0_u32 : 1_u32) until rows / 4
+            {
+                let row    = cast(u32, edge) * 4
+                let pixels = start + cast(u64, row) * stride
+                let wide   = (startY + row) % 32 == 0
+                for column in columns
+                {
+                    filterKeyEdge(pixels + column, cast(s32, stride), wide, limits)
+                }
+            }
+        }
+    }
+}
+
+func filterKeyPicture4(frame: *PlanarFrame, columns, rows: u32, filter: const *LoopFilter)
+{
+    let base  = cast(s32, filter.level)
+    let delta = filter.deltaEnabled ? cast(s32, filter.refDeltas[0]) * (1 << (base >> 5)) : 0_s32
+    let level = clamp(base + delta, 0, 63)
+    if not level
+    {
+        return
+    }
+
+    let sharpness = cast(s32, filter.sharpness)
+    let reduced   = level >> (cast(s32, sharpness > 0) + cast(s32, sharpness > 4))
+    let inside    = max(1, sharpness ? min(reduced, 9 - sharpness) : reduced)
+    let limits    = LoopThresholds{inside: inside, edge: 2 * (level + 2) + inside, high: level >> 4}
+    filterKeyPlane4(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, &limits)
+    filterKeyPlane4(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, &limits)
+    filterKeyPlane4(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, &limits)
+}

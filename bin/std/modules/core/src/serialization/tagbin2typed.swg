@@ -748,12 +748,9 @@ internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: 
 
                 var owner = try fieldValue.asText()
 
-                // Force heap backing so the borrowed view stays valid if the sidecar array moves;
-                // the entry is moved in, because adding a temporary copies it, and a copy shrinks
-                // the owner back to inline storage that moves with the array.
+                // Force heap backing so the borrowed view stays valid if the sidecar array moves.
                 owner.reserve(Math.max(owner.count + 1, 17))
-                var entry = UnknownField{id: fieldId, value: Value.nullValue(), ownsStringView: true, stringOwner: #move owner}
-                sidecar.add(#move entry)
+                sidecar.add(UnknownField{id: fieldId, value: Value.nullValue(), ownsStringView: true, stringOwner: #move owner})
                 if fieldType.flags & .Nullable
                 {
                     cast(*(string?), destination + field.offset)[] = sidecar.backPtr().stringOwner.toString()

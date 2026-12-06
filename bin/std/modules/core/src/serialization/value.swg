@@ -473,8 +473,7 @@ public impl Value
             fail SerializationError{"serialization value is not a map"}
         }
 
-        var entry = ValueMapEntry{key: #move key, value: #move value}
-        .entries.add(#move entry)
+        .entries.add(ValueMapEntry{key: #move key, value: #move value})
         .preservedWire.clear()
     }
 
@@ -579,8 +578,7 @@ public impl Value
             fail SerializationError{"serialization record already contains this field ID"}
         }
 
-        var field = ValueField{id: id, value: #move value}
-        .fields.add(#move field)
+        .fields.add(ValueField{id: id, value: #move value})
         .preservedWire.clear()
     }
 
@@ -598,8 +596,7 @@ public impl Value
             fail SerializationError{"serialization record field IDs must be nonzero and increasing"}
         }
 
-        var field = ValueField{id: id, value: #move value}
-        .fields.add(#move field)
+        .fields.add(ValueField{id: id, value: #move value})
         .preservedWire.clear()
     }
 

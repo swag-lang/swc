@@ -807,14 +807,11 @@ impl FastReader
         try .charge(count)
         var owner = String.from(cast(string, bytes))
 
-        // Force heap backing so the view stays valid when the sidecar array moves. The entry is
-        // moved in: adding a temporary copies it, and the copy shrinks the owner back to inline
-        // storage that moves with the array.
+        // Force heap backing so the view stays valid when the sidecar array moves.
         owner.reserve(Math.max(owner.count + 1, 17))
         try .charge(#typeof(Serialization.UnknownField).sizeof)
-        var entry = Serialization.UnknownField{id: field.id, value: Serialization.Value.nullValue(),
-                                               ownsStringView: true, stringOwner: #move owner}
-        sidecar.add(#move entry)
+        sidecar.add(Serialization.UnknownField{id: field.id, value: Serialization.Value.nullValue(),
+                                               ownsStringView: true, stringOwner: #move owner})
         cast(*string, destination)[] = sidecar.backPtr().stringOwner.toString()
         .dropOwners(sidecar, field.id, sidecar.count - 1)
         pos[] = end
@@ -952,8 +949,7 @@ impl FastReader
         if sidecar
         {
             try .charge(#typeof(Serialization.UnknownField).sizeof)
-            var entry = Serialization.UnknownField{id: id, value: #move value}
-            sidecar.add(#move entry)
+            sidecar.add(Serialization.UnknownField{id: id, value: #move value})
         }
     }
 

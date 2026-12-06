@@ -7480,6 +7480,10 @@ namespace
             return false;
         DiamondScan& scan = *scanPtr;
 
+        // Computed on the first pair of cells that could share an indexed load.
+        FlatKeySet frameDerived;
+        bool       frameDerivedReady = false;
+
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
             const MicroInstr& jumpInst = *it;
@@ -7614,7 +7618,19 @@ namespace
             const MicroReg    resultReg = firstOps[0].reg;
             const MicroReg    baseReg   = firstOps[1].reg;
             const MicroOpBits loadBits  = firstOps[2].opBits;
-            const uint32_t    cellBits  = getNumBits(firstOps[2].opBits);
+
+            // Two cells of the frame at adjacent offsets are not one object: stack promotion
+            // takes each local on its own, and an indexed read reaching the neighbour of the
+            // cell it names would read a slot whose store it has already removed.
+            if (!frameDerivedReady)
+            {
+                MicroPassHelpers::collectFrameDerivedRegs(frameDerived, storage, operands, CallConv::get(context.callConvKind).stackPointer);
+                frameDerivedReady = true;
+            }
+            if (frameDerived.contains(baseReg.packed))
+                continue;
+
+            const uint32_t cellBits = getNumBits(firstOps[2].opBits);
             const uint64_t    cellBytes = cellBits / 8;
             if (!cellBytes || cellBytes > 8 || cellBits % 8)
                 continue;

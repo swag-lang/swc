@@ -927,29 +927,29 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.149 — Keep the vec3 accumulator out of integer registers without losing time
 
-- Evidence: the bench3 `vec3` loop (`benchVec3`) still sends the `z` lane of `c`, of
+- Evidence: the bench3 `vec3` loop (`benchVec3`) sent the `z` lane of `c`, of
   `scale(c, 0.001)` and of `acc` through `vmovq %xmm, %rsi; vmovq %rsi, %xmm` round trips.
   `emitMemCopyChunk` in [CodeGenMemoryHelpers.cpp](../src/Compiler/CodeGen/Core/CodeGenMemoryHelpers.cpp)
   copies a 24-byte `Vec3` as a 16-byte XMM chunk plus an 8-byte chunk through an integer
   temporary, and mem-to-reg promotes each slot with one cross-class move
   (`%274 = %f139; %f366 = %274`), which copy elimination does not forward
   (`isForwardableVirtualCopy` in [Pass.CopyElimination.cpp](../src/Backend/Micro/Passes/Pass.CopyElimination.cpp)).
-- Evidence (failed attempt): rewriting `%g = %i` into `%g = %f` in copy elimination, when
-  `%i = %f` is a 64-bit float-to-integer copy and no reader of `%g`, followed through phis and
-  through the left operand of scalar three-operand forms, reads its upper lanes, removes all six
-  moves (the loop goes from 41 to 36 instructions on top of the web-rename fix, cachegrind 1052 M to
-  952 M instructions) but runs 90-92 ms against 84-86 on the Granite Rapids host (min of 9,
-  interleaved, `chrt -f 50`, several rounds). Patching the shipped binary shows why: replacing
-  only the `acc.z` round trip by NOPs costs the same 5%, while replacing it by two dependent
-  `vorpd xmm2, xmm2, xmm2` recovers most of it; the other two round trips are free to remove.
-  The `acc.z` recurrence is not on the `acc.x` chain that bounds the loop
-  (`vaddsd` then three FMAs through `dot`), so the effect is a scheduling one that a plain
-  latency model does not predict.
-- Next: find what makes the early `acc.z` value slow on this host (port binding of the `dot`
-  FMAs, or a bypass delay between the fast adder and the FMA units) with a standalone assembly
-  loop, then land the copy-elimination rewrite together with whatever ordering keeps the
-  `acc.x` chain at its latency; or check the rewrite on another microarchitecture before
-  deciding.
+- Evidence: InstructionCombine now stores a lane from the vector register it was moved from
+  (`tryStoreLaneFromVectorRegister`) and moves it back between vector registers behind a clear
+  (`tryReturnLaneWithoutGeneralRegister`), whenever the vector register still holds the value.
+  Codegen-benchmark `particles` goes from 52 to 35 ms (min of 15, interleaved, one pinned core, a
+  shared 4-vCPU host; gcc -O2 12 to 16, clang 25 to 27) and an f64 `Vec3` accumulate-and-dot loop
+  of the `benchVec3` shape (`pts[i] + pts[i + 1]`, `acc += scale(c, 0.001)`, `d += dot(acc, c)`)
+  from 45 to 29 ms (gcc 27, clang 24). The earlier attempt in copy elimination, which rewrote
+  `%g = %i` into `%g = %f` for the same moves, ran `benchVec3` at 90-92 ms against 84-86 and
+  replacing only the `acc.z` round trip by NOPs cost the same 5%, while two dependent
+  `vorpd xmm2, xmm2, xmm2` recovered most of it, so that loop is sensitive to something other than
+  latency. The harnesses bench, bench2 and bench3 are not in this checkout: `benchVec3` itself is
+  not re-measured with the new rules.
+- Next: run bench3 `vec3` on the current compiler. If it still loses to the earlier compiler,
+  find what makes the early `acc.z` value slow on this host (port binding of the `dot` FMAs, or a
+  bypass delay between the fast adder and the FMA units) with a standalone assembly loop; if it
+  does not, delete this entry.
 - Done when: `--print-micro benchVec3` shows no integer register holding a `Vec3` lane and
   bench3 `vec3` runs no slower than gcc -O2, with nbody, bench2 and the other bench3 cases flat.
 - Related: compiler.optimization.107, compiler.optimization.144, compiler.optimization.150.
@@ -1006,14 +1006,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Next: recount the instructions against gcc on the current revision; if the gap remains,
   attribute it to those two sources before changing a rule.
 - Done when: the remaining gap is attributed, or the step has one copy at most with a micro test.
-
-### compiler.optimization.166 — Keep the third lane of a three-float struct in an xmm register
-
-- Evidence: kernel `particles` (20000 x 1000 updates of a `Vec3` of three f32, passed and returned by value) runs in 66 ms against 12 ms (gcc -O2), 27-28 ms (clang), 43-56 ms (rustc) and 53-68 ms (Go), after the store-forward split removed the stack temporaries (860 ms before; min of 7, one pinned core, a shared 4-vCPU host). Host: gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels particles`), checksums compared. The checksum's last digits differ from before because the products now contract into FMA, which `release` allows.
-- Evidence: the loop still copies the 4-byte `z` lane of each `Vec3` through an integer register (`rdi = xmm4`, then `xmm5 = rdi`, then the store): the 12-byte copy is an 8-byte chunk plus a 4-byte chunk through an integer temporary, and mem-to-reg promotes the 4-byte slot with one cross-class move that copy elimination does not forward. Entry 149 records that removing the same round trips in `benchVec3` ran slower there.
-- Next: forward `%g = %i` into `%g = %f` for the 4-byte lane (see entry 149), measure `particles` and `benchVec3` together, and keep the rewrite only where both gain.
-- Done when: `particles` is within 2x of clang -O2, with a micro test that the inlined loop moves no f32 lane through an integer register.
-- Related: compiler.optimization.144, compiler.optimization.149, compiler.optimization.150.
 
 ### compiler.optimization.169 — Reduce the cost of a recursive call
 

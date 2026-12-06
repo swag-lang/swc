@@ -1,11 +1,11 @@
 #global private
 
-func(T, U) freeAccepts(first: T, second: U)->bool
+func freeAccepts!{T, U}(first: T, second: U)->bool
 {
     return #typeof(first) == T and #typeof(second) == U and first == true and second == 2.5_f32
 }
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
@@ -14,7 +14,7 @@ alias GenericFreeAlias = freeAccepts
 alias GenericBoxAlias  = Box
 alias GenericBoxAlias2 = GenericBoxAlias
 
-func(U) functionLocalAliasBox(value: U)->U
+func functionLocalAliasBox!{U}(value: U)->U
 {
     struct Local
     {
@@ -26,12 +26,12 @@ func(U) functionLocalAliasBox(value: U)->U
     return data.item.value
 }
 
-struct(U) WrapperAliasBox
+struct WrapperAliasBox!{U}
 {
     item: GenericBoxAlias2
 }
 
-struct(T) Vector3
+struct Vector3!{T}
 {
     x: T
     y: T
@@ -54,7 +54,7 @@ func choose(_: bool, _: f32)->s32
     return 1
 }
 
-func(T, U) choose(value: T, other: U)->bool
+func choose!{T, U}(value: T, other: U)->bool
 {
     return #typeof(value) == T and #typeof(other) == U and value == true and other == 0.0_f32
 }
@@ -80,7 +80,7 @@ func(T, U) choose(value: T, other: U)->bool
 {
     var a: VectorAlias2!{s32} = {x: 1, y: 2, z: 3}
     var b: VectorAlias2!{s32} = {x: 4, y: 5, z: 6}
-    let d                     = VectorAlias2!{s32}.dot(&a, &b)
+    let d                     = VectorAlias2!{s32}.dot(ref a, ref b)
     let picked                = choose!{bool}(true, 0.0_f32)
 
     #assert(#typeof(d) == s32)

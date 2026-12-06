@@ -39,13 +39,13 @@ using Core
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
     var error: Swag.Error
-    discard catch TcpListener.listen(endpoint) as error
+    discard catch TcpListener.listen(endpoint) into error
     Swag.require(error.value() is NetworkError)
 
     for backlog in [0, -1]
     {
         var invalid: Swag.Error
-        discard catch TcpListener.listen(endpoint, backlog) as invalid
+        discard catch TcpListener.listen(endpoint, backlog) into invalid
         Swag.require(invalid.value() is Errors.BadParameterError)
     }
 
@@ -68,27 +68,27 @@ using Core
 
     // Block SIGPIPE on this thread to observe generation without risking process termination.
     var mask, previous, pending: Linux.sigset_t
-    Swag.require(Linux.sigemptyset(&mask) == 0)
-    Swag.require(Linux.sigaddset(&mask, Linux.SIGPIPE) == 0)
-    Swag.require(Linux.pthread_sigmask(Linux.SIG_BLOCK, &mask, &previous) == 0)
+    Swag.require(Linux.sigemptyset(ref mask) == 0)
+    Swag.require(Linux.sigaddset(ref mask, Linux.SIGPIPE) == 0)
+    Swag.require(Linux.pthread_sigmask(Linux.SIG_BLOCK, ref mask, ref previous) == 0)
     defer
     {
         var immediate: Linux.timespec
-        discard Linux.sigtimedwait(&mask, null, &immediate)
-        discard Linux.pthread_sigmask(Linux.SIG_SETMASK, &previous, null)
+        discard Linux.sigtimedwait(ref mask, null, ref immediate)
+        discard Linux.pthread_sigmask(Linux.SIG_SETMASK, ref previous, null)
     }
 
-    Swag.require(Linux.sigpending(&pending) == 0 and Linux.sigismember(&pending, Linux.SIGPIPE) == 0)
+    Swag.require(Linux.sigpending(ref pending) == 0 and Linux.sigismember(ref pending, Linux.SIGPIPE) == 0)
     expect client.shutdownWrite()
     var error: Swag.Error
-    discard catch client.write(cast(const [..] u8, "closed")) as error
+    discard catch client.write(cast([..] const u8, "closed")) into error
     Swag.require(error.value() is NetworkError)
     if error.value() is NetworkError as networkError
     {
         Swag.require(networkError.code == Linux.EPIPE)
     }
 
-    Swag.require(Linux.sigpending(&pending) == 0 and Linux.sigismember(&pending, Linux.SIGPIPE) == 0)
+    Swag.require(Linux.sigpending(ref pending) == 0 and Linux.sigismember(ref pending, Linux.SIGPIPE) == 0)
 }
 
 #[Swag.TestTag("integration.network")]
@@ -112,7 +112,7 @@ using Core
             }
 
             var buffer: [256] u8
-            let count = Linux.readlinkat(descriptor, &entry.d_name[0], &buffer[0], buffer.count)
+            let count = Linux.readlinkat(descriptor, ref entry.d_name[0], ref buffer[0], buffer.count)
             if count < 8
             {
                 continue
@@ -121,7 +121,7 @@ using Core
             let target = cast(string, buffer[until cast(u64, count)])
             if target[until 8] == "socket:["
             {
-                result.add(Format.toString("%:%", cast(string, cast(cstring, &entry.d_name[0])), target))
+                result.add(Format.toString("%:%", cast(string, cast(cstring, ref entry.d_name[0])), target))
             }
         }
 
@@ -138,8 +138,8 @@ using Core
     func failAcquisition(occupied, refused: Endpoint)
     {
         var bindError, connectError: Swag.Error
-        discard catch TcpListener.listen(occupied) as bindError
-        discard catch TcpStream.connect(refused) as connectError
+        discard catch TcpListener.listen(occupied) into bindError
+        discard catch TcpStream.connect(refused) into connectError
         Swag.require(bindError.value() is NetworkError and connectError.value() is NetworkError)
         if bindError.value() is NetworkError as error
         {
@@ -195,11 +195,11 @@ using Core
     }
 
     var replacementPeer = expect listener.accept()
-    let reply = cast(const [..] u8, "x")
+    let reply = cast([..] const u8, "x")
     Swag.require(expect replacementPeer.write(reply) == reply.count)
     var received: [1] u8
     var error:    Swag.Error
-    discard catch closed.read(received) as error
+    discard catch closed.read(received) into error
     Swag.require(error.value() is Errors.BadParameterError)
     Swag.require(expect replacement.read(received) == 1 and received[0] == 'x')
 }

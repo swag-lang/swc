@@ -8,17 +8,17 @@ using Core, Core.Errors, Pixel
 {
     let rate   = expect FrameRate.create(25, 1)
     var bytes: ConcatBuffer
-    var writer = expect Writer.createMemory("empty.y4m", &bytes, 2, 2, rate)
+    var writer = expect Writer.createMemory("empty.y4m", ref bytes, 2, 2, rate)
 
     var emptyOutcome: Swag.Error
-    discard catch writer.end() as emptyOutcome
+    discard catch writer.end() into emptyOutcome
     Swag.require((emptyOutcome.value() is BadParameterError))
 }
 
 func y4mAspectBytes(aspect: string)->Array!{u8}
 {
     var result: #returntype
-    result.add(cast(const [..] u8, Format.toString("YUV4MPEG2 W8 H4 F1:1 Ip A% C444\nFRAME\n", aspect).toString()))
+    result.add(cast([..] const u8, Format.toString("YUV4MPEG2 W8 H4 F1:1 Ip A% C444\nFRAME\n", aspect).toString()))
     result.resize(result.count + 96)
     return result
 }
@@ -65,7 +65,7 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
     {
         let text = Format.toString("YUV4MPEG2 W8 H4 F1:1 Ip % C444\n", aspect)
         var error: Swag.Error
-        discard catch Reader.openMemory("invalid.y4m", text.toSlice()) as error
+        discard catch Reader.openMemory("invalid.y4m", text.toSlice()) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }
@@ -83,7 +83,7 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
         var frame: Image
         for index in 3_u64
         {
-            expect reader.decodeFrameInto(&frame, index)
+            expect reader.decodeFrameInto(ref frame, index)
             videoAssertFixtureFrame(frame, index, tolerance: 4)
         }
     }
@@ -112,7 +112,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     hash.reset()
     for index in [2_u64, 0, 1]
     {
-        expect reader.decodeFramePlanesInto(&picture, index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
         Swag.require(picture.isValid() and picture.width == 32 and picture.height == 24)
         Swag.require(picture.chromaShift == chromaShift and picture.fullHeightChroma == fullHeight)
         Swag.require(picture.matrix == .Bt601 and picture.studioRange == not mono)
@@ -161,7 +161,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "YUV4MPEG2 W3 H3 F1:1 Ip A2:1 C422 XCOLORRANGE=FULL\nFRAME\n"))
+    bytes.add(cast([..] const u8, "YUV4MPEG2 W3 H3 F1:1 Ip A2:1 C422 XCOLORRANGE=FULL\nFRAME\n"))
     const Y:  [9] u8 = [0, 16, 32, 48, 64, 96, 128, 192, 255]
     const Cb: [6] u8 = [0, 8, 16, 24, 32, 40]
     const Cr: [6] u8 = [255, 247, 239, 231, 223, 215]
@@ -171,14 +171,14 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 
     var reader = expect Reader.openMemory("odd-422.y4m", bytes.toSlice())
     var picture: PlanarFrame
-    expect reader.decodeFramePlanesInto(&picture, 0)
+    expect reader.decodeFramePlanesInto(ref picture, 0)
     Swag.require(reader.displayWidth() == 6 and reader.displayHeight() == 3)
     Swag.require(picture.isValid() and picture.width == 3 and picture.height == 3)
     Swag.require(picture.strideLuma == 3 and picture.strideChroma == 2 and picture.chromaHeight() == 3)
     Swag.require(picture.matrix == .Bt601 and not picture.studioRange)
-    Swag.require(Memory.compare(picture.luma.storage(), &Y[0], Y.count) == 0)
-    Swag.require(Memory.compare(picture.chromaB.storage(), &Cb[0], Cb.count) == 0)
-    Swag.require(Memory.compare(picture.chromaR.storage(), &Cr[0], Cr.count) == 0)
+    Swag.require(Memory.compare(picture.luma.storage(), ref Y[0], Y.count) == 0)
+    Swag.require(Memory.compare(picture.chromaB.storage(), ref Cb[0], Cb.count) == 0)
+    Swag.require(Memory.compare(picture.chromaR.storage(), ref Cr[0], Cr.count) == 0)
 }
 
 // Two sequences of the standard research corpus, which are what this format is used for.
@@ -194,9 +194,9 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     Swag.require(claire.frameRate() == expect FrameRate.create(6_000, 1_001))
 
     var frame: Image
-    expect claire.decodeFrameInto(&frame, 0)
+    expect claire.decodeFrameInto(ref frame, 0)
     videoAssertColor(frame.pixelColor(44, 36), 101, 140, 166, tolerance: 4)
-    expect claire.decodeFrameInto(&frame, 29)
+    expect claire.decodeFrameInto(ref frame, 29)
     videoAssertColor(frame.pixelColor(88, 72), 195, 146, 81, tolerance: 4)
     videoAssertColor(frame.pixelColor(132, 108), 0, 4, 109, tolerance: 4)
 
@@ -208,9 +208,9 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 
     // Reading the last frame first, then the first, proves the computed offsets rather than a
     // decoder that only ever walks forward.
-    expect bus.decodeFrameInto(&frame, 74)
+    expect bus.decodeFrameInto(ref frame, 74)
     videoAssertColor(frame.pixelColor(88, 72), 108, 103, 100, tolerance: 4)
-    expect bus.decodeFrameInto(&frame, 0)
+    expect bus.decodeFrameInto(ref frame, 0)
     videoAssertColor(frame.pixelColor(44, 36), 23, 25, 20, tolerance: 4)
 }
 
@@ -222,11 +222,11 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     for mode in Modes
     {
         var bytes: Array!{u8}
-        bytes.add(cast(const [..] u8, Format.toString("YUV4MPEG2 W2 H2 F1:1 Ip%\nFRAME\n", mode).toString()))
+        bytes.add(cast([..] const u8, Format.toString("YUV4MPEG2 W2 H2 F1:1 Ip%\nFRAME\n", mode).toString()))
         bytes.add([81_u8, 81, 81, 81, 90, 240])
         var reader = expect Reader.openMemory("subsampled.y4m", bytes.toSlice())
         var picture: PlanarFrame
-        expect reader.decodeFramePlanesInto(&picture, 0)
+        expect reader.decodeFramePlanesInto(ref picture, 0)
         Swag.require(picture.chromaShift == 1 and picture.chromaHeight() == 1)
         Swag.require(picture.luma[3] == 81 and picture.chromaB[0] == 90 and picture.chromaR[0] == 240)
         let frame = expect reader.decodeFrame(0)
@@ -242,10 +242,10 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     Swag.require(rate.framesPerSecond() > 29.97 and rate.framesPerSecond() < 29.971)
 
     var zeroNumeratorOutcome: Swag.Error
-    discard catch FrameRate.create(0, 1) as zeroNumeratorOutcome
+    discard catch FrameRate.create(0, 1) into zeroNumeratorOutcome
     let zeroNumerator = zeroNumeratorOutcome.value()
     var zeroDenominatorOutcome: Swag.Error
-    discard catch FrameRate.create(1, 0) as zeroDenominatorOutcome
+    discard catch FrameRate.create(1, 0) into zeroDenominatorOutcome
     let zeroDenominator = zeroDenominatorOutcome.value()
     Swag.require((zeroNumerator is BadParameterError))
     Swag.require((zeroDenominator is BadParameterError))
@@ -255,7 +255,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 {
     const FullRangeRed = "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C444 XYSCSS=444 XCOLORRANGE=FULL\nFRAME\n"
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, FullRangeRed))
+    bytes.add(cast([..] const u8, FullRangeRed))
     bytes.add([76_u8, 85, 255])
     var reader = expect Reader.openMemory("full-range.y4m", bytes.toSlice())
     let frame  = expect reader.decodeFrame(0)
@@ -266,13 +266,13 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "YUV4MPEG2 W8 H1 F1:1 Ip C411\nFRAME\n"))
+    bytes.add(cast([..] const u8, "YUV4MPEG2 W8 H1 F1:1 Ip C411\nFRAME\n"))
     bytes.add([81_u8, 81, 81, 81, 41, 41, 41, 41, 90, 240, 240, 110])
     var reader = expect Reader.openMemory("4:1:1.y4m", bytes.toSlice())
     Swag.require(not reader.hasPlanarFrames())
     var picture:     PlanarFrame
     var unsupported: Swag.Error
-    discard catch reader.decodeFramePlanesInto(&picture, 0) as unsupported
+    discard catch reader.decodeFramePlanesInto(ref picture, 0) into unsupported
     Swag.require(unsupported.value() is UnsupportedFormatError)
     let frame = expect reader.decodeFrame(0)
     videoAssertColor(frame.pixelColor(1, 0), 255, 0, 0, tolerance: 0)
@@ -283,7 +283,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "YUV4MPEG2 W9 H3 F1:1 Ip C420jpeg\nFRAME\n"))
+    bytes.add(cast([..] const u8, "YUV4MPEG2 W9 H3 F1:1 Ip C420jpeg\nFRAME\n"))
     for 27
     {
         bytes.add(128)
@@ -316,10 +316,10 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "YUV4MPEG2 W1 H1 F1:1 Ip C444\n"))
-    bytes.add(cast(const [..] u8, "FRAME Xsomething\n"))
+    bytes.add(cast([..] const u8, "YUV4MPEG2 W1 H1 F1:1 Ip C444\n"))
+    bytes.add(cast([..] const u8, "FRAME Xsomething\n"))
     bytes.add([81_u8, 90, 240])
-    bytes.add(cast(const [..] u8, "FRAME\n"))
+    bytes.add(cast([..] const u8, "FRAME\n"))
     bytes.add([145_u8, 54, 34])
 
     var reader = expect Reader.openMemory("parameters.y4m", bytes.toSlice())
@@ -334,7 +334,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 
     // Reading a stream with an unknown length ends by failing, not by returning a frame.
     var endOfStreamOutcome: Swag.Error
-    discard catch reader.decodeFrame(2) as endOfStreamOutcome
+    discard catch reader.decodeFrame(2) into endOfStreamOutcome
     let endOfStream = endOfStreamOutcome.value()
     Swag.require(endOfStream != null)
 
@@ -348,15 +348,15 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "YUV4MPEG2 W1 H1 F1:1 Ip C444\n"))
+    bytes.add(cast([..] const u8, "YUV4MPEG2 W1 H1 F1:1 Ip C444\n"))
 
-    bytes.add(cast(const [..] u8, "FRAME \n"))
+    bytes.add(cast([..] const u8, "FRAME \n"))
     bytes.add([81_u8, 90, 240])
-    bytes.add(cast(const [..] u8, "FRAME X\n"))
+    bytes.add(cast([..] const u8, "FRAME X\n"))
     bytes.add([145_u8, 54, 34])
-    bytes.add(cast(const [..] u8, "FRAME\n"))
+    bytes.add(cast([..] const u8, "FRAME\n"))
     bytes.add([41_u8, 255, 107])
-    bytes.add(cast(const [..] u8, "FRAME \n"))
+    bytes.add(cast([..] const u8, "FRAME \n"))
     bytes.add([210_u8, 16, 146])
 
     var reader = expect Reader.openMemory("compensating-markers.y4m", bytes.toSlice())
@@ -381,10 +381,10 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 #test
 {
     var bytes: Array!{u8}
-    bytes.add(cast(const [..] u8, "YUV4MPEG2 W1 H1 F1:1 Ip C444\n"))
-    bytes.add(cast(const [..] u8, "FRAME\n"))
+    bytes.add(cast([..] const u8, "YUV4MPEG2 W1 H1 F1:1 Ip C444\n"))
+    bytes.add(cast([..] const u8, "FRAME\n"))
     bytes.add([81_u8, 90, 240])
-    bytes.add(cast(const [..] u8, "FRAME\n"))
+    bytes.add(cast([..] const u8, "FRAME\n"))
     bytes.add([145_u8, 54])
 
     // The truncated tail is not a frame, and the stream no longer tiles, so it is walked.
@@ -395,21 +395,21 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     videoAssertColor(red.pixelColor(0, 0), 255, 0, 0)
 
     var truncatedOutcome: Swag.Error
-    discard catch reader.decodeFrame(1) as truncatedOutcome
+    discard catch reader.decodeFrame(1) into truncatedOutcome
     let truncated = truncatedOutcome.value()
     var truncatedAgainOutcome: Swag.Error
-    discard catch reader.decodeFrame(1) as truncatedAgainOutcome
+    discard catch reader.decodeFrame(1) into truncatedAgainOutcome
     let truncatedAgain = truncatedAgainOutcome.value()
     Swag.require((truncated is InvalidFormatError))
     Swag.require((truncatedAgain is InvalidFormatError))
 
     var picture: PlanarFrame
-    expect reader.decodeFramePlanesInto(&picture, 0)
+    expect reader.decodeFramePlanesInto(ref picture, 0)
     Swag.require(picture.luma[0] == 81 and picture.chromaB[0] == 90 and picture.chromaR[0] == 240)
 
     // The planar read also resets the cursor after failure, so an RGB seek may follow it.
     var truncatedPlanes: Swag.Error
-    discard catch reader.decodeFramePlanesInto(&picture, 1) as truncatedPlanes
+    discard catch reader.decodeFramePlanesInto(ref picture, 1) into truncatedPlanes
     Swag.require(truncatedPlanes.value() is InvalidFormatError)
     let again = expect reader.decodeFrame(0)
     videoAssertColor(again.pixelColor(0, 0), 255, 0, 0)
@@ -537,7 +537,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     var oddWidth = expect Clip.create(1, 2, rate)
     expect oddWidth.addFrame(videoTestImage(1, 2, [0_u8, 0, 0, 255, 255, 255]))
     var invalidOutcome: Swag.Error
-    discard catch oddWidth.encodeToBytes("invalid.y4m", options422) as invalidOutcome
+    discard catch oddWidth.encodeToBytes("invalid.y4m", options422) into invalidOutcome
     Swag.require((invalidOutcome.value() is BadParameterError))
 
     var invalid411Width = expect Clip.create(6, 1, rate)
@@ -545,7 +545,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
                                                           0, 0, 0, 255, 255, 255,
                                                           0, 0, 0, 255, 255, 255]))
     var invalid411Outcome: Swag.Error
-    discard catch invalid411Width.encodeToBytes("invalid-411.y4m", options411) as invalid411Outcome
+    discard catch invalid411Width.encodeToBytes("invalid-411.y4m", options411) into invalid411Outcome
     Swag.require((invalid411Outcome.value() is BadParameterError))
 }
 
@@ -665,25 +665,25 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 #test
 {
     var missingHeaderOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.y4m", "not video") as missingHeaderOutcome
+    discard catch Reader.openMemory("bad.y4m", "not video") into missingHeaderOutcome
     let missingHeader = missingHeaderOutcome.value()
     var malformedHeader: Array!{u8}
-    malformedHeader.add(cast(const [..] u8, "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C444 W\nFRAME\n"))
+    malformedHeader.add(cast([..] const u8, "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C444 W\nFRAME\n"))
     malformedHeader.add([81_u8, 90, 240])
     var missingWidthValueOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.y4m", malformedHeader.toSlice()) as missingWidthValueOutcome
+    discard catch Reader.openMemory("bad.y4m", malformedHeader.toSlice()) into missingWidthValueOutcome
     let missingWidthValue = missingWidthValueOutcome.value()
     var chromaOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.y4m", "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C420p10\nFRAME\nabc") as chromaOutcome
+    discard catch Reader.openMemory("bad.y4m", "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C420p10\nFRAME\nabc") into chromaOutcome
     let chroma = chromaOutcome.value()
     var truncatedOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.y4m", "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C444\nFRAME\nab") as truncatedOutcome
+    discard catch Reader.openMemory("bad.y4m", "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C444\nFRAME\nab") into truncatedOutcome
     let truncated = truncatedOutcome.value()
     var noFrameOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.y4m", "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C444\n") as noFrameOutcome
+    discard catch Reader.openMemory("bad.y4m", "YUV4MPEG2 W1 H1 F1:1 Ip A0:0 C444\n") into noFrameOutcome
     let noFrame = noFrameOutcome.value()
     var mp4HeaderOutcome: Swag.Error
-    discard catch Reader.openMemory("bad.mp4", "") as mp4HeaderOutcome
+    discard catch Reader.openMemory("bad.mp4", "") into mp4HeaderOutcome
     let mp4Header = mp4HeaderOutcome.value()
     Swag.require((missingHeader is InvalidFormatError))
     Swag.require((missingWidthValue is InvalidFormatError))
@@ -695,13 +695,13 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     let rate = expect FrameRate.create(30, 1)
     var clip = expect Clip.create(2, 2, rate)
     var dimensionsOutcome: Swag.Error
-    discard catch clip.addFrame(videoTestImage(1, 1, [0_u8, 0, 0])) as dimensionsOutcome
+    discard catch clip.addFrame(videoTestImage(1, 1, [0_u8, 0, 0])) into dimensionsOutcome
     let dimensions = dimensionsOutcome.value()
     var emptyOutcome: Swag.Error
-    discard catch clip.encode("empty.y4m") as emptyOutcome
+    discard catch clip.encode("empty.y4m") into emptyOutcome
     let empty = emptyOutcome.value()
     var emptyMp4Outcome: Swag.Error
-    discard catch clip.encode("empty.mp4") as emptyMp4Outcome
+    discard catch clip.encode("empty.mp4") into emptyMp4Outcome
     let emptyMp4 = emptyMp4Outcome.value()
     Swag.require((dimensions is BadParameterError))
     Swag.require((empty is InvalidFormatError))

@@ -10,7 +10,7 @@ func sourcePattern(index: u64)->u8
     return cast(u8, ((index * 7 + window * 31 + 3) & 0xFF))
 }
 
-func sourceMatches(bytes: const [..] u8, start: u64)->bool
+func sourceMatches(bytes: [..] const u8, start: u64)->bool
 {
     for value, index in bytes where value != sourcePattern(start + index)
     {
@@ -67,20 +67,20 @@ func writeSourceFixture(name: string, count: u64)->String
     discard expect source.peek(0)
 
     var pastEndOutcome: Swag.Error
-    discard catch source.readByte() as pastEndOutcome
+    discard catch source.readByte() into pastEndOutcome
     let pastEnd = pastEndOutcome.value()
     Swag.require(pastEnd is InvalidFormatError)
     var pastSeekOutcome: Swag.Error
-    discard catch source.seek(9) as pastSeekOutcome
+    discard catch source.seek(9) into pastSeekOutcome
     let pastSeek = pastSeekOutcome.value()
     Swag.require(pastSeek is InvalidFormatError)
     var pastPeekOutcome: Swag.Error
-    catch checkPeek(&source, 1) as pastPeekOutcome
+    catch checkPeek(ref source, 1) into pastPeekOutcome
     let pastPeek = pastPeekOutcome.value()
     Swag.require(pastPeek is InvalidFormatError)
     expect source.seek(6)
     var pastSkipOutcome: Swag.Error
-    discard catch source.skip(3) as pastSkipOutcome
+    discard catch source.skip(3) into pastSkipOutcome
     let pastSkip = pastSkipOutcome.value()
     Swag.require(pastSkip is InvalidFormatError)
 
@@ -134,7 +134,7 @@ func writeSourceFixture(name: string, count: u64)->String
         let before = source.position()
         Swag.require(before == split + 7 and source.remaining() == 2)
         var outcome: Swag.Error
-        discard catch source.readNative!{u32}() as outcome
+        discard catch source.readNative!{u32}() into outcome
         Swag.require(outcome.value() is InvalidFormatError)
         Swag.require(source.position() == before)
         Swag.require(expect source.readLittleEndian!{u16}() == 0xA18F)
@@ -155,8 +155,8 @@ func writeSourceFixture(name: string, count: u64)->String
     discard expect File.writeAllBytes(path, bytes.toSlice())
     var file   = expect ByteSource.openFile(path)
     var memory = ByteSource.openMemory(bytes.toSlice())
-    checkTypedValues(&file, Split)
-    checkTypedValues(&memory, Split)
+    checkTypedValues(ref file, Split)
+    checkTypedValues(ref memory, Split)
 }
 
 // Native reads must reject owned headers before initializing from raw bytes or advancing.
@@ -166,7 +166,7 @@ func writeSourceFixture(name: string, count: u64)->String
     var source = ByteSource.openMemory(bytes)
 
     var errorOutcome: Swag.Error
-    discard catch source.readNative!{String}() as errorOutcome
+    discard catch source.readNative!{String}() into errorOutcome
     Swag.require(errorOutcome.value() is BadParameterError)
     Swag.require(source.position() == 0 and source.remaining() == bytes.count)
 }
@@ -189,18 +189,18 @@ func writeSourceFixture(name: string, count: u64)->String
 #test
 {
     let text   = "first\r\nsecond\nunterminated"
-    var source = ByteSource.openMemory(cast(const [..] u8, text))
+    var source = ByteSource.openMemory(cast([..] const u8, text))
     Swag.require(expect source.readLine(6) == "first")
     Swag.require(expect source.readLine(6) == "second")
     Swag.require(source.position() == 14)
 
     var tooLongOutcome: Swag.Error
-    discard catch source.readLine(4) as tooLongOutcome
+    discard catch source.readLine(4) into tooLongOutcome
     let tooLong = tooLongOutcome.value()
     Swag.require(tooLong is InvalidFormatError)
     expect source.seek(14)
     var noTerminatorOutcome: Swag.Error
-    discard catch source.readLine(64) as noTerminatorOutcome
+    discard catch source.readLine(64) into noTerminatorOutcome
     let noTerminator = noTerminatorOutcome.value()
     Swag.require(noTerminator is InvalidFormatError)
 }
@@ -318,7 +318,7 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(tail.count == 3)
     Swag.require(sourceMatches(tail, Count - 3))
     var pastEndOutcome: Swag.Error
-    catch checkPeek(&source, 4) as pastEndOutcome
+    catch checkPeek(ref source, 4) into pastEndOutcome
     let pastEnd = pastEndOutcome.value()
     Swag.require(pastEnd is InvalidFormatError)
 
@@ -350,7 +350,7 @@ func writeSourceFixture(name: string, count: u64)->String
     expect source.seek(PeekOffset)
     Swag.require(source.remaining() >= PeekSize)
     var outcome: Swag.Error
-    catch checkPeek(&source, PeekSize) as outcome
+    catch checkPeek(ref source, PeekSize) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     Swag.require(source.position() == PeekOffset)
 
@@ -375,7 +375,7 @@ func writeSourceFixture(name: string, count: u64)->String
     var editor = expect File.open(path, .Open, .Write, .ReadWrite)
     expect editor.resize(ByteSource.WindowSize)
     var outcome: Swag.Error
-    discard catch source.readLittleEndian!{u32}() as outcome
+    discard catch source.readLittleEndian!{u32}() into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     Swag.require(source.position() == Offset)
 
@@ -414,7 +414,7 @@ func writeSourceFixture(name: string, count: u64)->String
 {
     let fileName = CoreTests.makeFilesystemTestPath("bytesource_lines.txt")
     defer discard catch File.delete(fileName)
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, "HEADER 1\r\nFRAME\n\x01\x02\x03\x04"))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, "HEADER 1\r\nFRAME\n\x01\x02\x03\x04"))
 
     var source = expect ByteSource.openFile(fileName.toString())
     Swag.require(expect source.readLine(32) == "HEADER 1")
@@ -428,7 +428,7 @@ func writeSourceFixture(name: string, count: u64)->String
 {
     let fileName = CoreTests.makeFilesystemTestPath("bytesource_missing.bin")
     var errOutcome: Swag.Error
-    discard catch ByteSource.openFile(fileName.toString()) as errOutcome
+    discard catch ByteSource.openFile(fileName.toString()) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }

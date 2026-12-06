@@ -12,11 +12,11 @@ const MultiStopGradientHeight = 96
     func renderScene(renderer: IRenderer)->Image
     {
         var target = renderer.createRenderTarget(MultiStopGradientWidth, MultiStopGradientHeight)
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
 
         var painter = Painter.create(renderer)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.setBlendingMode(.Copy)
         painter.clear(Color.fromArgb(255_u8, 24, 28, 36))
@@ -87,24 +87,24 @@ const MultiStopGradientHeight = 96
 
         painter.unbindRenderTarget()
         painter.end()
-        expect renderer.draw(&painter)
-        return renderer.readRenderTarget(&target, 0, 0, MultiStopGradientWidth, MultiStopGradientHeight)
+        expect renderer.draw(ref painter)
+        return renderer.readRenderTarget(ref target, 0, 0, MultiStopGradientWidth, MultiStopGradientHeight)
     }
 
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
     let expected = renderScene(reference)
 
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, MultiStopGradientWidth, MultiStopGradientHeight)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     let actual = renderScene(gpu)
     gpu.end()
-    Testing.assertImagesNear(&expected, &actual, "gradient.multistop.ogl", {maxChannelDelta: 3})
+    Testing.assertImagesNear(ref expected, ref actual, "gradient.multistop.ogl", {maxChannelDelta: 3})
 }

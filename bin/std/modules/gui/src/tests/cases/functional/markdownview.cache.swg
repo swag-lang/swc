@@ -15,7 +15,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(720, 900, 1.5)
 
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(720, 900)
     view.applyLayout()
     let inline = unwrap view.blocks[0].inline
@@ -50,7 +50,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(720, 360)
 
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(720, 360)
     view.applyLayout()
     discard host.render(view)
@@ -82,7 +82,7 @@ using Swag, Core, Pixel
             "> [!WARNING]\n> Keep this warning visible."]
         for source in sources
         {
-            let view = Markdown.View.createText(&host.root, source)
+            let view = Markdown.View.createText(ref host.root, source)
             view.resize(640, 480)
             view.applyLayout()
             Swag.require(view.blocks.count == 1)
@@ -134,7 +134,7 @@ using Swag, Core, Pixel
         source += Format.toString("## Entry %\n\n- Evidence for this entry.\n- Next action for this entry.\n\n", index)
     }
 
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 320)
     view.applyLayout()
     discard host.render(view)

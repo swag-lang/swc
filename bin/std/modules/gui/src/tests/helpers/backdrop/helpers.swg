@@ -35,8 +35,8 @@ func backdropLens(host: *Testing.HeadlessHost, light: bool, scale: f32 = 1, comp
 
     host.notify(.ThemeChanged)
     host.root.backgroundStyle = .Window
-    host.root.hookOnEvent     = &paintBackdropDocument
-    let lens = Lens.View.create(&host.root)
+    host.root.hookOnEvent     = ref paintBackdropDocument
+    let lens = Lens.View.create(ref host.root)
     lens.addRestSource(func(results)
     {
         let section = results.addSection("Document")

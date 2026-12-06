@@ -27,6 +27,6 @@ func absolute(path: string)->String fail
 
     buffer.count = length
     var result = Utf8.fromUtf16(buffer.toSlice())
-    normalize(&result)
+    normalize(ref result)
     return result
 }

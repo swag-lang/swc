@@ -17,22 +17,22 @@ using Core, Pixel, Gui, Viewers
     host.setup(900, 560)
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    var session = openTestViewer(Table.viewerPlugin(), &host.root, file, commandParent: &host.root)
+    var session = openTestViewer(Table.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
     Swag.require(session.view != null and session.collectMatches != null and session.revealMatch != null)
     let view = assume cast(*Table.Panel, session.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.dockStyle = .Center
     host.root.applyLayout()
-    discard host.render(&host.root)
+    discard host.render(ref host.root)
     Swag.require(view.list.lineCount() == 6 and view.list.position.height > 100)
     view.sortBy(1)
     Swag.require(view.numeric[1] and view.order[0] == 1 and view.order[5] == 4)
 
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(session.collectMatches, "Target", &matches)
+    collectViewerMatches(session.collectMatches, "Target", ref matches)
     Swag.require(matches.count == 1 and session.revealMatch(matches[0], "Target"))
     Swag.require(view.searchRow == 3 and view.list.focusIndex == view.lineOfRow(3))
     view.list.selectLine(view.lineOfRow(3))
-    var image = host.renderSettled(&host.root)
-    assertScopeImageGolden(&image, "viewer.table.sorted-search.paper")
+    var image = host.renderSettled(ref host.root)
+    assertScopeImageGolden(ref image, "viewer.table.sorted-search.paper")
 }

@@ -5,9 +5,9 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-func(SampleBytes: u64) decodeUncompressedGrayAlpha(input: const [..] u8, raster: const *Layout, tiling: const *UncompressedYuvTiles)->Image fail
+func decodeUncompressedGrayAlpha!{SampleBytes: u64}(input: [..] const u8, raster: *const Layout, tiling: *const UncompressedYuvTiles)->Image fail
 {
-    let layout      = &raster.uncompressed
+    let layout      = ref raster.uncompressed
     var image       = Image.create(raster.width, raster.height, layout.pixelFormat())
     let source      = input.buffer
     let stride      = cast(u64, image.rowStride)
@@ -44,7 +44,7 @@ func(SampleBytes: u64) decodeUncompressedGrayAlpha(input: const [..] u8, raster:
     return #move image
 }
 
-private func expandGrayAlpha8(output: [*] u8, input: const [*] u8, width, grayOffset, alphaOffset: u64, planar: bool)
+private func expandGrayAlpha8(output: [*] u8, input: [*] const u8, width, grayOffset, alphaOffset: u64, planar: bool)
 {
     using Math.Simd
     let grayFirst = (grayOffset == 0) != Core.BIG_ENDIAN
@@ -61,7 +61,7 @@ private func expandGrayAlpha8(output: [*] u8, input: const [*] u8, width, grayOf
         }
         else
         {
-            let pairs = cast(const [*] u16, input + 2 * x)
+            let pairs = cast([*] const u16, input + 2 * x)
             let low   = load(pairs)
             let high  = load(pairs + 8)
             let a     = packUnsigned(cast #bit(S16x8, low & mask), cast #bit(S16x8, high & mask))
@@ -93,7 +93,7 @@ private func expandGrayAlpha8(output: [*] u8, input: const [*] u8, width, grayOf
     }
 }
 
-private func expandGrayAlpha16(output: [*] u8, input: const [*] u8, width, grayOffset, alphaOffset: u64, planar, swap: bool)
+private func expandGrayAlpha16(output: [*] u8, input: [*] const u8, width, grayOffset, alphaOffset: u64, planar, swap: bool)
 {
     using Math.Simd
     let grayFirst = (grayOffset == 0) != Core.BIG_ENDIAN
@@ -105,12 +105,12 @@ private func expandGrayAlpha16(output: [*] u8, input: const [*] u8, width, grayO
         var gray, alpha: U16x8
         if planar
         {
-            gray  = load(cast(const [*] u16, input + 2 * x + grayOffset))
-            alpha = load(cast(const [*] u16, input + 2 * x + alphaOffset))
+            gray  = load(cast([*] const u16, input + 2 * x + grayOffset))
+            alpha = load(cast([*] const u16, input + 2 * x + alphaOffset))
         }
         else
         {
-            let pairs = cast(const [*] u32, input + 4 * x)
+            let pairs = cast([*] const u32, input + 4 * x)
             let low   = load(pairs)
             let high  = load(pairs + 4)
             let a     = packUnsigned(cast #bit(S32x4, low & mask), cast #bit(S32x4, high & mask))
@@ -141,8 +141,8 @@ private func expandGrayAlpha16(output: [*] u8, input: const [*] u8, width, grayO
     while x < width
     {
         let sample = input + x * step
-        let gray   = cast(const [*] u16, sample + grayOffset)[0]
-        let alpha  = cast(const [*] u16, sample + alphaOffset)[0]
+        let gray   = cast([*] const u16, sample + grayOffset)[0]
+        let alpha  = cast([*] const u16, sample + alphaOffset)[0]
         let y      = swap ? Math.byteSwap(gray) : gray
         target[4 * x]     = y
         target[4 * x + 1] = y

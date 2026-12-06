@@ -247,7 +247,7 @@ private func convertPcmVector(samples: Simd.S32x4)->Simd.F32x4
 }
 
 #[Swag.Inline]
-private func rateMagnitude(absolute: u32, thresholds: const [*] u32)->s32
+private func rateMagnitude(absolute: u32, thresholds: [*] const u32)->s32
 {
     var magnitude = 8 * cast(s32, absolute >= thresholds[8])
     magnitude += 4 * cast(s32, absolute >= thresholds[magnitude + 4])
@@ -263,13 +263,13 @@ internal struct EncoderSectionCode
 }
 
 // Plans AAC long-window section codewords, including the 31-band escape.
-internal func planEncoderSections(active: const [..] bool,
+internal func planEncoderSections(active: [..] const bool,
                                   codes: [..] EncoderSectionCode)->u32
 {
     return planSections(active, codes, 5)
 }
 
-private func planSections(active: const [..] bool, codes: [..] EncoderSectionCode, lengthBits: u32)->u32
+private func planSections(active: [..] const bool, codes: [..] EncoderSectionCode, lengthBits: u32)->u32
 {
     Swag.assert(codes.count >= active.count * 2)
     let escape = (1_u32 << lengthBits) - 1
@@ -358,7 +358,7 @@ impl Encoder
         result.lineCount  = bandwidth == .Voice ? VoiceLines : FullLines
         result.bandCount  = bandwidth == .Voice ? VoiceBands : FullBands
         result.silent     = silence
-        Memory.copy(&result.config[0], silence.decoderConfig().buffer, 2)
+        Memory.copy(ref result.config[0], silence.decoderConfig().buffer, 2)
         result.transform = Mdct.create(2 * cast(u32, EncoderFrames))
         for sample in 2 * EncoderFrames
         {
@@ -369,7 +369,7 @@ impl Encoder
     }
 
     // Returns the two-byte AAC-LC AudioSpecificConfig.
-    mtd const decoderConfig()->const [..] u8 => Swag.makeSlice(&.config[0], 2)
+    mtd const decoderConfig()->[..] const u8 => Swag.makeSlice(ref .config[0], 2)
 
     // Returns the input and output frame count of each packet.
     mtd const packetFrames()->u32 => 1_024
@@ -387,12 +387,12 @@ impl Encoder
     //
     // An invalid input count leaves the encoder state unchanged. `packet` may be reused by the
     // caller and is cleared before encoding. Do not alias it with internal encoder storage.
-    mtd encode(samples: const [..] s16, packet: *Array!{u8}) fail
+    mtd encode(samples: [..] const s16, packet: *Array!{u8}) fail
     {
         try .encodeWindowed!{false, false}(samples, packet, .Long)
     }
 
-    internal mtd encodeLimited(samples: const [..] s16, packet: *Array!{u8}, maximumBytes: u64) fail
+    internal mtd encodeLimited(samples: [..] const s16, packet: *Array!{u8}, maximumBytes: u64) fail
     {
         if samples.count != EncoderFrames * .channels
         {
@@ -403,24 +403,24 @@ impl Encoder
         let offsets = swbLong(.sampleRate == 48_000 ? 3_u32 : 4_u32)
         for channel in .channels
         {
-            let spectrum = &spectra[channel]
-            .transformChannel!{false}(samples, channel, .Long, &spectrum.coefficients[0])
-            spectrum.peak = collectEncoderBandPeaks(&spectrum.coefficients[0], offsets, .bandCount, &spectrum.peaks[0])
+            let spectrum = ref spectra[channel]
+            .transformChannel!{false}(samples, channel, .Long, ref spectrum.coefficients[0])
+            spectrum.peak = collectEncoderBandPeaks(ref spectrum.coefficients[0], offsets, .bandCount, ref spectrum.peaks[0])
         }
 
-        try .encodeWindowed!{false, true}(samples, packet, .Long, &spectra, trialLimit: maximumBytes)
+        try .encodeWindowed!{false, true}(samples, packet, .Long, ref spectra, trialLimit: maximumBytes)
         if not packet.count or packet.count > maximumBytes
         {
             var choices:     RateChoices
             var initialGain: [2] s32
-            let reference = .prepareRateChoices(&spectra, &choices, &initialGain)
+            let reference = .prepareRateChoices(ref spectra, ref choices, ref initialGain)
             var selected:    RateGains
             var lower     = 0_s32
             var upper     = 512_s32
             while upper - lower > 1
             {
                 let middle = (upper + lower) / 2
-                if .chooseRateGains(&choices, &initialGain, reference, middle, &selected) <= maximumBytes
+                if .chooseRateGains(ref choices, ref initialGain, reference, middle, ref selected) <= maximumBytes
                 {
                     lower = middle
                 }
@@ -430,8 +430,8 @@ impl Encoder
                 }
             }
 
-            let expected = .chooseRateGains(&choices, &initialGain, reference, lower, &selected)
-            try .encodeWindowed!{false, true}(samples, packet, .Long, &spectra, &selected)
+            let expected = .chooseRateGains(ref choices, ref initialGain, reference, lower, ref selected)
+            try .encodeWindowed!{false, true}(samples, packet, .Long, ref spectra, ref selected)
             Swag.require(packet.count == expected and packet.count <= maximumBytes)
         }
 
@@ -449,12 +449,12 @@ impl Encoder
         .shortTransform = Mdct.create(2 * cast(u32, ShortLines))
     }
 
-    internal mtd(Adaptive: bool, Limited: bool) encodeWindowed(samples: const [..] s16,
-                                                               packet: *Array!{u8},
-                                                               sequence: EncodeWindow,
-                                                               spectra: const *[2] RateSpectrum? = null,
-                                                               choices: const *RateGains? = null,
-                                                               trialLimit: u64 = MaximumPacketBytes) fail
+    internal mtd encodeWindowed!{Adaptive: bool, Limited: bool}(samples: [..] const s16,
+                                                                packet: *Array!{u8},
+                                                                sequence: EncodeWindow,
+                                                                spectra: maybe *const ([2] RateSpectrum) = null,
+                                                                choices: maybe *const RateGains = null,
+                                                                trialLimit: u64 = MaximumPacketBytes) fail
     {
         if samples.count != EncoderFrames * .channels
         {
@@ -526,24 +526,24 @@ impl Encoder
         {
             var storage:     [FullLines] f32
             var bandPeaks:   [MaximumShortBands] f32
-            var transformed: const [*] f32
-            var peaks:       const [*] f32
+            var transformed: [*] const f32
+            var peaks:       [*] const f32
             var maximum:     f32
             #static if Limited
             {
-                let spectrum = &spectra![][channel]
-                transformed = &spectrum.coefficients[0]
-                peaks       = &spectrum.peaks[0]
+                let spectrum = ref (deref unwrap spectra)[channel]
+                transformed = ref spectrum.coefficients[0]
+                peaks       = ref spectrum.peaks[0]
                 maximum     = spectrum.peak
             }
             else
             {
-                .transformChannel!{Adaptive}(samples, channel, sequence, &storage[0])
-                transformed = &storage[0]
-                peaks       = &bandPeaks[0]
+                .transformChannel!{Adaptive}(samples, channel, sequence, ref storage[0])
+                transformed = ref storage[0]
+                peaks       = ref bandPeaks[0]
                 for group in windowCount
                 {
-                    let peak = collectEncoderBandPeaks(transformed + group * lineStride, offsets, bandCount, &bandPeaks[group * bandCount])
+                    let peak = collectEncoderBandPeaks(transformed + group * lineStride, offsets, bandCount, ref bandPeaks[group * bandCount])
                     maximum = Math.max(maximum, peak)
                 }
             }
@@ -580,7 +580,7 @@ impl Encoder
                     {
                         if choices
                         {
-                            selected = choices![][channel, band]
+                            selected = (deref unwrap choices)[channel, band]
                             if selected < 0
                             {
                                 continue
@@ -589,7 +589,7 @@ impl Encoder
                     }
 
                     // Positive IEEE binary32 bit patterns have the same ordering as their values.
-                    let thresholds = cast(const [*] u32, &g_FirstMagnitude[selected, 0])
+                    let thresholds = cast([*] const u32, ref g_FirstMagnitude[selected, 0])
 
                     // A band below the first magnitude uses the AAC zero codebook.
                     if cast #bit(u32, peaks[band]) < thresholds[1]
@@ -630,8 +630,8 @@ impl Encoder
             var sectionCodes: [2 * FullBands] EncoderSectionCode
             for group in windowCount
             {
-                let sectionCount = planSections(Swag.makeSlice(&active[group * bandCount], bandCount),
-                                                Swag.makeSlice(&sectionCodes[0], sectionCodes.count),
+                let sectionCount = planSections(Swag.makeSlice(ref active[group * bandCount], bandCount),
+                                                Swag.makeSlice(ref sectionCodes[0], sectionCodes.count),
                                                 isShort ? 3 : 5)
                 for index in sectionCount
                 {
@@ -685,7 +685,7 @@ impl Encoder
         }
 
         .writeBits(7, 3)     // End element.
-        let output = Swag.makeSlice(cast([*] u8, &.output[0]), MaximumPacketBytes)
+        let output = Swag.makeSlice(cast([*] u8, ref .output[0]), MaximumPacketBytes)
         var size   = .wordCount * #sizeof(u32)
         while .pendingBits >= 8
         {
@@ -705,7 +705,7 @@ impl Encoder
 }
 
 #[Swag.Inline]
-private func collectEncoderBandPeaks(spectrum: const [*] f32, offsets: const [..] u16, bandCount: u64, peaks: [*] f32)->f32
+private func collectEncoderBandPeaks(spectrum: [*] const f32, offsets: [..] const u16, bandCount: u64, peaks: [*] f32)->f32
 {
     var bandMaximum = 0_f32
     for band in bandCount
@@ -729,17 +729,17 @@ private func collectEncoderBandPeaks(spectrum: const [*] f32, offsets: const [..
 
 private impl Encoder
 {
-    mtd const prepareRateChoices(spectra: const *[2] RateSpectrum, choices: *RateChoices, initialGain: *[2] s32)->f64
+    mtd const prepareRateChoices(spectra: *const ([2] RateSpectrum), choices: *RateChoices, initialGain: *[2] s32)->f64
     {
         let offsets   = swbLong(.sampleRate == 48_000 ? 3_u32 : 4_u32)
         var strongest = 0_f64
         for channel in .channels
         {
-            let cached     = &spectra[][channel]
-            let spectrum   = cast(const [*] f32, &cached.coefficients[0])
+            let cached     = ref (deref spectra)[channel]
+            let spectrum   = cast([*] const f32, ref cached.coefficients[0])
             let largest    = 2.0 * cast(f64, cached.peak)
             let globalGain = gainForPeak(cached.peak)
-            initialGain[][channel] = globalGain
+            (deref initialGain)[channel] = globalGain
             let minimumGain = Math.max(0_s32, globalGain - MaximumBandBoost)
 
             // The total 60-step range keeps every scalefactor difference representable.
@@ -770,24 +770,24 @@ private impl Encoder
                     let gain = Math.clamp(selected + RateGainSteps[step], minimumGain, maximumGain)
                     if gain == previousGain
                     {
-                        choices[][channel, band, step] = choices[][channel, band, step - 1]
+                        (deref choices)[channel, band, step] = (deref choices)[channel, band, step - 1]
                         continue
                     }
 
                     previousGain = gain
-                    let thresholds = cast(const [*] u32, &g_FirstMagnitude[gain, 0])
+                    let thresholds = cast([*] const u32, ref g_FirstMagnitude[gain, 0])
                     let peakBits   = cast #bit(u32, peak)
                     if peakBits < thresholds[1]
                     {
                         for rest in step until RateGainSteps.count
                         {
-                            choices[][channel, band, rest] = mute
+                            (deref choices)[channel, band, rest] = mute
                         }
 
                         break
                     }
 
-                    let reconstructed = cast(const [*] f32, &g_ReconstructedMagnitudes[gain, 0])
+                    let reconstructed = cast([*] const f32, ref g_ReconstructedMagnitudes[gain, 0])
                     var distortion    = 0_f64
                     var codedBits     = 0_u32
                     for pair in first / 2 until end / 2
@@ -813,18 +813,18 @@ private impl Encoder
                         codedBits  += RateSpectralWidths[qa, qb]
                     }
 
-                    choices[][channel, band, step] = {gain, codedBits, distortion}
+                    (deref choices)[channel, band, step] = {gain, codedBits, distortion}
                 }
 
-                choices[][channel, band, RateGainSteps.count] = mute
+                (deref choices)[channel, band, RateGainSteps.count] = mute
             }
         }
 
         return strongest
     }
 
-    mtd const chooseRateGains(choices: const *RateChoices,
-                              initialGain: const *[2] s32,
+    mtd const chooseRateGains(choices: *const RateChoices,
+                              initialGain: *const ([2] s32),
                               reference: f64,
                               level: s32,
                               selected: *RateGains)->u64
@@ -836,17 +836,17 @@ private impl Encoder
         for channel in .channels
         {
             bitCount += 22     // Global gain, window information and tool flags.
-            var previousGain  = initialGain[][channel]
+            var previousGain  = (deref initialGain)[channel]
             var sectionStart  = 0_u64
             var sectionActive = false
             for band in .bandCount
             {
-                var best     = choices[][channel, band, RateGainSteps.count].distortion
+                var best     = (deref choices)[channel, band, RateGainSteps.count].distortion
                 var gain     = -1_s32
                 var spectral = 0_u32
                 for step in RateGainSteps.count
                 {
-                    let option = &choices[][channel, band, step]
+                    let option = ref (deref choices)[channel, band, step]
                     if option.gain >= 0
                     {
                         let cost = option.distortion + price * cast(f64, option.bits + 8)
@@ -859,7 +859,7 @@ private impl Encoder
                     }
                 }
 
-                selected[][channel, band] = gain
+                (deref selected)[channel, band] = gain
                 let active = gain >= 0
                 if active
                 {
@@ -885,7 +885,7 @@ private impl Encoder
         return (bitCount + 3 + 7) / 8     // End element and byte padding.
     }
 
-    mtd(Adaptive: bool) transformChannel(samples: const [..] s16, channel: u64, sequence: EncodeWindow, transformed: [*] f32)
+    mtd transformChannel!{Adaptive: bool}(samples: [..] const s16, channel: u64, sequence: EncodeWindow, transformed: [*] f32)
     {
         if Adaptive and sequence == .Short
         {
@@ -901,7 +901,7 @@ private impl Encoder
                     windowed[sample] = value * ShortWindow[sample]
                 }
 
-                .shortTransform.forward(&windowed[0], transformed + window * ShortLines)
+                .shortTransform.forward(ref windowed[0], transformed + window * ShortLines)
             }
 
             return
@@ -913,7 +913,7 @@ private impl Encoder
             var sample = 0_u64
             while sample < EncoderFrames
             {
-                let previous  = Simd.load(&.previous[channel, sample])
+                let previous  = Simd.load(ref .previous[channel, sample])
                 let input0    = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample))
                 let input1    = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample + 8))
                 let current   = channel == 0 ? Simd.deinterleaveEven(input0, input1) : Simd.deinterleaveOdd(input0, input1)
@@ -923,10 +923,10 @@ private impl Encoder
                 let firstHi   = convertPcmVector(Simd.widenHigh(first))
                 let secondLow = convertPcmVector(Simd.widenLow(second))
                 let secondHi  = convertPcmVector(Simd.widenHigh(second))
-                Simd.store(&windowed[sample], firstLow * Simd.load(&.window[sample]))
-                Simd.store(&windowed[sample + 4], firstHi * Simd.load(&.window[sample + 4]))
-                Simd.store(&windowed[EncoderFrames + sample], secondLow * Simd.load(&.window[EncoderFrames + sample]))
-                Simd.store(&windowed[EncoderFrames + sample + 4], secondHi * Simd.load(&.window[EncoderFrames + sample + 4]))
+                Simd.store(ref windowed[sample], firstLow * Simd.load(ref .window[sample]))
+                Simd.store(ref windowed[sample + 4], firstHi * Simd.load(ref .window[sample + 4]))
+                Simd.store(ref windowed[EncoderFrames + sample], secondLow * Simd.load(ref .window[EncoderFrames + sample]))
+                Simd.store(ref windowed[EncoderFrames + sample + 4], secondHi * Simd.load(ref .window[EncoderFrames + sample + 4]))
                 sample += 8
             }
         }
@@ -976,7 +976,7 @@ private impl Encoder
             }
         }
 
-        .transform.forward(&windowed[0], transformed)
+        .transform.forward(ref windowed[0], transformed)
     }
 
     mtd writeBits(value: u32, count: u32)

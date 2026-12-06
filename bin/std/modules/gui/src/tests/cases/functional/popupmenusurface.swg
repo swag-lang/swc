@@ -11,7 +11,7 @@ using Swag, Core
     host.setup(600, 400)
     defer host.shutdown()
 
-    let surface   = unwrap PopupMenuSurface.create(&host.app, {100, 100})
+    let surface   = unwrap PopupMenuSurface.create(ref host.app, {100, 100})
     with let root = Wnd.create!{Wnd}(surface.wnd)
     {
         .backgroundStyle = .Window
@@ -22,7 +22,7 @@ using Swag, Core
     let menu = Wnd.create!{MenuCtrl}(root)
     menu.addItem("First", "popup.first")
     menu.addItem("Second", "popup.second")
-    menu.owner     = &host.root
+    menu.owner     = ref host.root
     menu.dockStyle = .Center
     menu.padding   = 10
     menu.setFramePainting(true)
@@ -39,7 +39,7 @@ using Swag, Core
     }
 
     var wasActive, armed: bool
-    Swag.require(not PopupMenuSurface.shouldDismiss(root, menu, &wasActive, &armed))
+    Swag.require(not PopupMenuSurface.shouldDismiss(root, menu, ref wasActive, ref armed))
     Swag.require(armed and menu.mouseCapture() == menu)
 
     if work.width > 0 and work.height > 0

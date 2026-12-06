@@ -6,7 +6,7 @@ using Swag, Core, Core.Errors
 const RafTestHeaderBytes         = 148
 const RafTestThumbnailTiffOffset = 68
 
-func makeRafTestFile(jpeg, thumbnail: const [..] u8, thumbnailOrientation = 0_u16)->Array!{u8}
+func makeRafTestFile(jpeg, thumbnail: [..] const u8, thumbnailOrientation = 0_u16)->Array!{u8}
 {
     const Signature:            [16] u8 = ['F', 'U', 'J', 'I', 'F', 'I', 'L', 'M', 'C', 'C', 'D', '-', 'R', 'A', 'W', ' ']
     const Identifier:           [6] u8  = ['E', 'x', 'i', 'f', 0, 0]
@@ -18,7 +18,7 @@ func makeRafTestFile(jpeg, thumbnail: const [..] u8, thumbnailOrientation = 0_u1
     let exifLength = Identifier.count + RafTestThumbnailTiffOffset + thumbnail.count
     var result: #returntype
     result.resize(RafTestHeaderBytes)
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.writeBytes(Signature)
     writer.setPosition(84)
     writer.writeBigEndian(RafTestHeaderBytes)
@@ -83,7 +83,7 @@ func makeRafTestFile(jpeg, thumbnail: const [..] u8, thumbnailOrientation = 0_u1
     Swag.require(initial.jpeg.width == 660 and initial.jpeg.height == 441)
 
     // The small JPEG's last byte lies outside the APP1 segment, inside the main JPEG.
-    var writer = ByteStream.openWrite(&file)
+    var writer = ByteStream.openWrite(ref file)
     writer.setPosition(RafTestHeaderBytes + 12 + RafTestThumbnailTiffOffset - 8)
     writer.writeBigEndian(cast(u32, small.count + 1))
     let selected = expect Raw.findRafPreview(file.toSlice(), 1)
@@ -98,10 +98,10 @@ func makeRafTestFile(jpeg, thumbnail: const [..] u8, thumbnailOrientation = 0_u1
     writer.setPosition(84)
     writer.writeBigEndian(Swag.U32.Max)
     var boundsError: Swag.Error
-    discard catch Image.decode("bad-offset.raf", file.toSlice()) as boundsError
+    discard catch Image.decode("bad-offset.raf", file.toSlice()) into boundsError
     Swag.require(boundsError.value() is InvalidFormatError)
 
     var headerError: Swag.Error
-    discard catch Image.decode("short.raf", file.toSlice()[0 until 84]) as headerError
+    discard catch Image.decode("short.raf", file.toSlice()[0 until 84]) into headerError
     Swag.require(headerError.value() is InvalidFormatError)
 }

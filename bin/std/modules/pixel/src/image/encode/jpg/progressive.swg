@@ -53,7 +53,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    private mtd(Luma: bool, Optimize: bool) writeProgressiveDc(dc: s16, scan: *ProgressiveScan)
+    private mtd writeProgressiveDc!{Luma: bool, Optimize: bool}(dc: s16, scan: *ProgressiveScan)
     {
         #static if Optimize
         {
@@ -64,7 +64,7 @@ impl Encoder
         }
         else
         {
-            .writeDc(dc, &scan.predictor, Luma ? LumaDcCodes : ChromaDcCodes)
+            .writeDc(dc, ref scan.predictor, Luma ? LumaDcCodes : ChromaDcCodes)
         }
     }
 
@@ -77,7 +77,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    private func(Luma: bool, Optimize: bool) writeProgressiveEnd(scan: *ProgressiveScan)
+    private func writeProgressiveEnd!{Luma: bool, Optimize: bool}(scan: *ProgressiveScan)
     {
         #static if Optimize
         {
@@ -95,7 +95,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    private func(Luma: bool, Optimize: bool) writeProgressiveAc(scan: *ProgressiveScan, coefficients: const [*] s16, occupied: u64)
+    private func writeProgressiveAc!{Luma: bool, Optimize: bool}(scan: *ProgressiveScan, coefficients: [*] const s16, occupied: u64)
     {
         #static if Optimize
         {
@@ -135,14 +135,14 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    private mtd(Luma: bool, Optimize: bool) writeProgressiveBlock(samples: [*] s16, scale: [*] f32, scan: *ProgressiveScan)
+    private mtd writeProgressiveBlock!{Luma: bool, Optimize: bool}(samples: [*] s16, scale: [*] f32, scan: *ProgressiveScan)
     {
         let occupied = quantization(samples, scale, .du)
         .writeProgressiveDc!{Luma, Optimize}(.du[0], scan)
         writeProgressiveAc!{Luma, Optimize}(scan, .du, occupied)
     }
 
-    private mtd loadFromGray(source: const [*] u8, columns, rows: u32)
+    private mtd loadFromGray(source: [*] const u8, columns, rows: u32)
     {
         for y in 8
         {
@@ -154,7 +154,7 @@ impl Encoder
         }
     }
 
-    mtd(Progressive: bool, Optimize: bool = false) encodeGrayscale(scan: *ProgressiveScan? = null)
+    mtd encodeGrayscale!{Progressive: bool, Optimize: bool = false}(scan: maybe *ProgressiveScan = null)
     {
         var predictor: s16
         let pixels = unwrap .pixels
@@ -173,13 +173,13 @@ impl Encoder
                 }
                 else
                 {
-                    .processDU!{true}(.duY, .fdtblY, &predictor)
+                    .processDU!{true}(.duY, .fdtblY, ref predictor)
                 }
             }
         }
     }
 
-    private mtd(Optimize: bool) encodeProgressiveFullChroma(scans: [*] ProgressiveScan)
+    private mtd encodeProgressiveFullChroma!{Optimize: bool}(scans: [*] ProgressiveScan)
     {
         let pixels = unwrap .pixels
         let width  = cast(u32, .imageX)
@@ -209,7 +209,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    private mtd(HalfHeight: bool) isProgressiveFlatMcu(source: const [*] u8)->bool
+    private mtd isProgressiveFlatMcu!{HalfHeight: bool}(source: [*] const u8)->bool
     {
         let right = source + 8 * .pixelSize
         let color = rgbWord(source)
@@ -247,7 +247,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    private mtd flatProgressiveMcuSamples(source: const [*] u8)->{y, cb, cr: s32}
+    private mtd flatProgressiveMcuSamples(source: [*] const u8)->{y, cb, cr: s32}
     {
         let red   = cast(s32, source[.redOffset])
         let green = cast(s32, source[1])
@@ -266,7 +266,7 @@ impl Encoder
         return cast(s16, (cast(s16, (scaled + 16384.5)) - 16384))
     }
 
-    private mtd(HalfHeight: bool, Optimize: bool) writeFlatProgressiveMcu(source: const [*] u8, lumaBlock: u32, scans: [*] ProgressiveScan, lowerLuma: [*] ProgressiveBlock?)
+    private mtd writeFlatProgressiveMcu!{HalfHeight: bool, Optimize: bool}(source: [*] const u8, lumaBlock: u32, scans: [*] ProgressiveScan, lowerLuma: maybe [*] ProgressiveBlock)
     {
         let samples = .flatProgressiveMcuSamples(source)
         let y       = progressiveFlatDc(samples.y, .fdtblY[0])
@@ -291,7 +291,7 @@ impl Encoder
         }
     }
 
-    private mtd(HalfHeight: bool, Complete: bool, Optimize: bool) writeProgressiveMcu(source: const [*] u8, columns, rows, lumaBlock: u32, scans: [*] ProgressiveScan, lowerLuma: [*] ProgressiveBlock?)
+    private mtd writeProgressiveMcu!{HalfHeight: bool, Complete: bool, Optimize: bool}(source: [*] const u8, columns, rows, lumaBlock: u32, scans: [*] ProgressiveScan, lowerLuma: maybe [*] ProgressiveBlock)
     {
         const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
         const ChromaRows     = 8 / LumaBlocksHigh
@@ -344,7 +344,7 @@ impl Encoder
         .writeProgressiveBlock!{false, Optimize}(cr, .fdtblCb, scans + 2)
     }
 
-    private mtd(HalfHeight: bool, Optimize: bool, Flat: bool = false) encodeProgressiveSubsampled(scans: [*] ProgressiveScan)
+    private mtd encodeProgressiveSubsampled!{HalfHeight: bool, Optimize: bool, Flat: bool = false}(scans: [*] ProgressiveScan)
     {
         #static if not Flat
         {
@@ -417,15 +417,15 @@ impl Encoder
         }
 
         var lumaDc, lumaAc, chromaDc, chromaAc: ProgressiveHuffmanTable
-        buildProgressiveHuffman!{false}(&lumaDc, scans[0].dc.counts)
-        buildProgressiveHuffman!{true}(&lumaAc, scans[0].ac.counts)
+        buildProgressiveHuffman!{false}(ref lumaDc, scans[0].dc.counts)
+        buildProgressiveHuffman!{true}(ref lumaAc, scans[0].ac.counts)
         if not grayscale
         {
-            buildProgressiveHuffman!{false}(&chromaDc, scans[1].dc.counts, scans[2].dc.counts)
-            buildProgressiveHuffman!{true}(&chromaAc, scans[1].ac.counts, scans[2].ac.counts)
+            buildProgressiveHuffman!{false}(ref chromaDc, scans[1].dc.counts, scans[2].dc.counts)
+            buildProgressiveHuffman!{true}(ref chromaAc, scans[1].ac.counts, scans[2].ac.counts)
         }
 
-        .writeOptimizedHuffmanTables(&lumaDc, &lumaAc, &chromaDc, &chromaAc, grayscale)
+        .writeOptimizedHuffmanTables(ref lumaDc, ref lumaAc, ref chromaDc, ref chromaAc, grayscale)
         .writeProgressiveDcHeader(grayscale)
         let luma = scans[0].dc.values.storage()
         if grayscale
@@ -459,7 +459,7 @@ impl Encoder
         {
             let selector = component == 0 ? 0_u8 : 1_u8
             .writeSingleScanHeader(cast(u8, (component + 1)), selector, 1, 63)
-            let table  = component == 0 ? &lumaAc : &chromaAc
+            let table  = component == 0 ? ref lumaAc : ref chromaAc
             let tokens = scans[component].ac.values.storage()
             for i in scans[component].ac.values.count
             {
@@ -470,7 +470,7 @@ impl Encoder
         }
     }
 
-    private mtd(Optimize: bool) encodeProgressiveScans(chroma: EncodeChromaMode, grayscale: bool, lumaBlocks: u32)
+    private mtd encodeProgressiveScans!{Optimize: bool}(chroma: EncodeChromaMode, grayscale: bool, lumaBlocks: u32)
     {
         var scans: [3] ProgressiveScan
         let components = grayscale ? 1 : 3
@@ -488,15 +488,15 @@ impl Encoder
             .writeProgressiveDcHeader(grayscale)
             for component in components
             {
-                let scan = &scans[component]
+                let scan = ref scans[component]
                 scan.data.allocator = .stream!.allocator
-                scan.writer.startProgressiveAcScan(&scan.data, cast(u8, (component + 1)))
+                scan.writer.startProgressiveAcScan(ref scan.data, cast(u8, (component + 1)))
             }
         }
 
         if grayscale
         {
-            .encodeGrayscale!{true, Optimize}(&scans[0])
+            .encodeGrayscale!{true, Optimize}(ref scans[0])
         }
         else
         {
@@ -517,7 +517,7 @@ impl Encoder
             .finishScan()
             for component in components
             {
-                .appendProgressiveScan(&scans[component])
+                .appendProgressiveScan(ref scans[component])
             }
         }
     }

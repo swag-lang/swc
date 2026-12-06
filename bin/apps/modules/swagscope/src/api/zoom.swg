@@ -57,7 +57,7 @@ func configureZoomButton(button: *IconButton, toolTip: string, percent = 100_u32
 
 // Reports whether `key` is a zoom shortcut: Ctrl with plus or minus steps the zoom, Ctrl with 0
 // resets it.
-func isZoomKey(key: const *KeyEvent)->bool
+func isZoomKey(key: *const KeyEvent)->bool
 {
     if key.kind != .Pressed or key.modifiers != .Control
     {
@@ -73,11 +73,11 @@ func isZoomKey(key: const *KeyEvent)->bool
 
 // Reports whether `mouse` is a zoom gesture: the wheel turned with Ctrl alone, the chord the zoom
 // keys take. Any other modifier leaves the wheel to the view, which scrolls across under Shift.
-func isZoomWheel(mouse: const *MouseEvent)->bool => mouse.kind == .Wheel and mouse.modifiers == .Control
+func isZoomWheel(mouse: *const MouseEvent)->bool => mouse.kind == .Wheel and mouse.modifiers == .Control
 
 // Returns the zoom the wheel gesture `mouse` asks for from `percent`: one notch in when the wheel
 // turns away from the reader, one notch out when it turns towards them.
-func zoomAfterWheel(mouse: const *MouseEvent, percent: u32)->u32
+func zoomAfterWheel(mouse: *const MouseEvent, percent: u32)->u32
 {
     if mouse.delta.y > 0
     {
@@ -93,7 +93,7 @@ func zoomAfterWheel(mouse: const *MouseEvent, percent: u32)->u32
 }
 
 // Returns the zoom the shortcut `key` asks for from `percent`.
-func zoomAfterKey(key: const *KeyEvent, percent: u32)->u32
+func zoomAfterKey(key: *const KeyEvent, percent: u32)->u32
 {
     switch key.key
     {
@@ -157,7 +157,7 @@ private func createZoomMenu(owner: *Wnd, current: u32)->*MenuCtrl
     return menu
 }
 
-private func zoomChoice(chosen: WndId?)->u32
+private func zoomChoice(chosen: maybe WndId)->u32
 {
     for preset in ZoomPresets where preset.id == chosen
     {

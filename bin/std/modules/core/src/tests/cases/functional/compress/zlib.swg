@@ -34,7 +34,7 @@ using Swag
     {
         var reader: Compress.ZLib
         var error:  Swag.Error
-        discard catch reader.decompress(compressed[until compressed.count - missing]) as error
+        discard catch reader.decompress(compressed[until compressed.count - missing]) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -42,7 +42,7 @@ using Swag
 // A caller can cap inflation exactly and reject output before reserving an oversized hint.
 #test
 {
-    let input      = cast(const [..] u8, "bounded output")
+    let input      = cast([..] const u8, "bounded output")
     var writer: Compress.ZLib
     let compressed = expect writer.compress(input)
 
@@ -56,7 +56,7 @@ using Swag
     catch
     {
         limitedResult = try limitedReader.decompress(compressed.toSlice(), maxOutputSize: input.count - 1)
-    } as limitedError
+    } into limitedError
     Swag.require(limitedResult.isEmpty())
     Swag.require(limitedError.value() is Errors.UnsupportedFormatError)
 
@@ -66,7 +66,7 @@ using Swag
     catch
     {
         hintResult = try hintReader.decompress(compressed.toSlice(), input.count, input.count - 1)
-    } as hintError
+    } into hintError
     Swag.require(hintResult.isEmpty())
     Swag.require(hintError.value() is Errors.UnsupportedFormatError)
 }
@@ -80,7 +80,7 @@ func fillCompressPattern(buffer: [..] u8)
     }
 }
 
-func assertZLibRoundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel)
+func assertZLibRoundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
 {
     var zlib: Compress.ZLib
     let compressed = expect zlib.compress(input, level)
@@ -93,18 +93,18 @@ func assertZLibRoundTrip(input: const [..] u8, level: Compress.Deflate.Compressi
     Swag.require(Slice.equals(decoded.toSlice(), input))
 }
 
-func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.CompressionLevel, strategy: Compress.Deflate.CompressionStrategy)
+func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel, strategy: Compress.Deflate.CompressionStrategy)
 {
     var deflater: Compress.Deflate
     deflater.init(level, strategy)
 
     var compressed: Array!{u8}
-    expect deflater.compress(&compressed, input)
+    expect deflater.compress(ref compressed, input)
     Swag.require(not compressed.isEmpty())
 
     var inflater: Compress.Inflate
     var decoded:  Array!{u8}
-    expect inflater.decompress(&decoded, compressed.toSlice())
+    expect inflater.decompress(ref decoded, compressed.toSlice())
     Swag.require(Slice.equals(decoded.toSlice(), input))
 }
 
@@ -164,13 +164,13 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var encoder: Compress.Deflate
     var packed:  Array!{u8}
     encoder.init(.Default, .HuffmanOnly)
-    expect encoder.compress(&packed, input)
+    expect encoder.compress(ref packed, input)
 
     // Every encoded literal occupies at least one bit.
     Swag.require(packed.count >= input.count / 8)
     var decoder: Compress.Inflate
     var plain:   Array!{u8}
-    expect decoder.decompress(&plain, packed.toSlice())
+    expect decoder.decompress(ref plain, packed.toSlice())
     Swag.require(Slice.equals(plain.toSlice(), input))
 }
 
@@ -188,13 +188,13 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
         for end, index in Ends
         {
             deflater.init(level, flags: .Zero)
-            expect deflater.compressFragment(&packed, input[start until end], continued: index + 1 < Ends.count)
+            expect deflater.compressFragment(ref packed, input[start until end], continued: index + 1 < Ends.count)
             start = end
         }
 
         var inflater: Compress.Inflate
         var decoded:  Array!{u8}
-        expect inflater.decompress(&decoded, packed.toSlice())
+        expect inflater.decompress(ref decoded, packed.toSlice())
         Swag.require(Slice.equals(decoded.toSlice(), input))
     }
 }
@@ -247,7 +247,7 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var reader:         Compress.ZLib
     var errAOutcome:    Swag.Error
     var tooSmallResult: #decltype(expect reader.decompress(tooSmall))
-    catch { tooSmallResult = try reader.decompress(tooSmall) } as errAOutcome
+    catch { tooSmallResult = try reader.decompress(tooSmall) } into errAOutcome
     let errA = errAOutcome.value()
     Swag.require(tooSmallResult.isEmpty())
     Swag.require((errA is Errors.InvalidFormatError))
@@ -256,7 +256,7 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var badMethodReader: Compress.ZLib
     var errBOutcome:     Swag.Error
     var badMethodResult: #decltype(expect badMethodReader.decompress(badMethod))
-    catch { badMethodResult = try badMethodReader.decompress(badMethod) } as errBOutcome
+    catch { badMethodResult = try badMethodReader.decompress(badMethod) } into errBOutcome
     let errB = errBOutcome.value()
     Swag.require(badMethodResult.isEmpty())
     Swag.require((errB is Errors.InvalidFormatError))
@@ -265,7 +265,7 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var badHeaderReader:  Compress.ZLib
     var errHeaderOutcome: Swag.Error
     var badHeaderResult:  #decltype(expect badHeaderReader.decompress(badHeader))
-    catch { badHeaderResult = try badHeaderReader.decompress(badHeader) } as errHeaderOutcome
+    catch { badHeaderResult = try badHeaderReader.decompress(badHeader) } into errHeaderOutcome
     let errHeader = errHeaderOutcome.value()
     Swag.require(badHeaderResult.isEmpty())
     Swag.require(errHeader is Errors.InvalidFormatError)
@@ -274,7 +274,7 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var dictionaryReader: Compress.ZLib
     var errCOutcome:      Swag.Error
     var dictionaryResult: #decltype(expect dictionaryReader.decompress(dictionary))
-    catch { dictionaryResult = try dictionaryReader.decompress(dictionary) } as errCOutcome
+    catch { dictionaryResult = try dictionaryReader.decompress(dictionary) } into errCOutcome
     let errC = errCOutcome.value()
     Swag.require(dictionaryResult.isEmpty())
     Swag.require((errC is Errors.UnsupportedFormatError))
@@ -284,7 +284,7 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var largeWindowReader:  Compress.ZLib
     var largeWindowResult:  #decltype(expect largeWindowReader.decompress(largeWindow))
     var largeWindowOutcome: Swag.Error
-    catch { largeWindowResult = try largeWindowReader.decompress(largeWindow) } as largeWindowOutcome
+    catch { largeWindowResult = try largeWindowReader.decompress(largeWindow) } into largeWindowOutcome
     Swag.require(largeWindowResult.isEmpty())
     Swag.require(largeWindowOutcome.value() is Errors.UnsupportedFormatError)
 }
@@ -303,7 +303,7 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var reader:      Compress.ZLib
     var err6Outcome: Swag.Error
     var decoded:     #decltype(expect reader.decompress(compressed.toSlice()))
-    catch { decoded = try reader.decompress(compressed.toSlice()) } as err6Outcome
+    catch { decoded = try reader.decompress(compressed.toSlice()) } into err6Outcome
     let err6 = err6Outcome.value()
     Swag.require(decoded.isEmpty())
     Swag.require((err6 is Errors.InvalidFormatError))
@@ -342,16 +342,16 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     var second = expect zlib.compress(Second)
 
     var output: Array!{u8}
-    output.add(cast(const [..] u8, Prefix))
-    expect zlib.decompress(&output, first.toSlice(), maxOutputSize: First.count)
-    Swag.require(Slice.equals(output.toSlice(), cast(const [..] u8, "prefixfirst first first")))
-    expect zlib.decompress(&output, second.toSlice(), maxOutputSize: Second.count)
-    let expected = cast(const [..] u8, "prefixfirst first firstsecond second second")
+    output.add(cast([..] const u8, Prefix))
+    expect zlib.decompress(ref output, first.toSlice(), maxOutputSize: First.count)
+    Swag.require(Slice.equals(output.toSlice(), cast([..] const u8, "prefixfirst first first")))
+    expect zlib.decompress(ref output, second.toSlice(), maxOutputSize: Second.count)
+    let expected = cast([..] const u8, "prefixfirst first firstsecond second second")
     Swag.require(Slice.equals(output.toSlice(), expected))
 
     second[second.count - 1] ^= 1
     var outcome: Swag.Error
-    catch zlib.decompress(&output, second.toSlice()) as outcome
+    catch zlib.decompress(ref output, second.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
     Swag.require(Slice.equals(output.toSlice(), expected))
 }
@@ -360,7 +360,7 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
 #test
 {
     var input: [4097] u8
-    Memory.set(&input[0], 0x5A, input.count)
+    Memory.set(ref input[0], 0x5A, input.count)
     var codec: Compress.ZLib
     let packed = expect codec.compress(input)
 
@@ -373,11 +373,11 @@ func assertDeflateRoundTrip(input: const [..] u8, level: Compress.Deflate.Compre
     Swag.require(target[0] == 0xA5 and target[target.count - 1] == 0xC3)
 
     var rejected: Swag.Error
-    discard catch codec.decompressInto(target[1 until target.count - 2], packed.toSlice()) as rejected
+    discard catch codec.decompressInto(target[1 until target.count - 2], packed.toSlice()) into rejected
     Swag.require(rejected.value() is Errors.UnsupportedFormatError)
     Swag.require(target[0] == 0xA5 and target[target.count - 2] == 0x5A and target[target.count - 1] == 0xC3)
 
     rejected = {}
-    discard catch codec.decompressInto(packed[1 to], packed.toSlice()) as rejected
+    discard catch codec.decompressInto(packed[1 to], packed.toSlice()) into rejected
     Swag.require(rejected.value() is Errors.BadParameterError)
 }

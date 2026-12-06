@@ -11,7 +11,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     var host: Testing.HeadlessHost
     host.setup(640, 360)
     let fileName = scopeTestDataPath("viewer.synthetic-field.mp4")
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName)
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
     let view     = assume cast(*Film.Panel, result.view)
     view.autoPlayPending = false
     waitForVideoFrame(view)
@@ -21,13 +21,13 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(Math.isEqualEpsilon(view.video.frameRate().framesPerSecond(), 25, 0.01))
     Swag.require(Math.isEqualEpsilon(view.video.durationInSeconds(), 6, 0.01))
     Swag.require(view.frameIndex == 0 and not view.hasFailure)
-    let opening = host.render(&host.root)
+    let opening = host.render(ref host.root)
     Swag.require(opening.isValid())
 
     view.seekFrame(75)
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 75 and not view.hasFailure)
-    let middle = host.render(&host.root)
+    let middle = host.render(ref host.root)
     Swag.require(middle.isValid() and not Slice.equals(opening.pixels.toSlice(), middle.pixels.toSlice()))
 }
 
@@ -48,7 +48,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     let thumbnail = expect Film.loadThumbnail(path)
     let color     = thumbnail.pixelColor(32, 24)
     Swag.require(color.g > 160 and color.b > 200)
-    let information = MediaInfoData.fromVideoThumbnail(&thumbnail)
+    let information = MediaInfoData.fromVideoThumbnail(ref thumbnail)
     Swag.require(information.rows.count == 8)
     Swag.require(information.rows[1].field == .Codec and information.rows[1].value == "Uncompressed YUV")
     Swag.require(information.rows[2].field == .Dimensions and information.rows[2].value == "64 × 48 px")
@@ -78,7 +78,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), false)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), false)
     let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     waitForVideoFrame(view)
     waitForVideoAudio(view, 2)
@@ -117,7 +117,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Film.viewerPlugin(), &host.root, fileName)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
 
@@ -126,7 +126,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     waitForVideoFrame(view)
     Swag.require(view.video.frameCount() == 0 and Math.isEqualEpsilon(view.video.frameRate().framesPerSecond(), 25, 0.01))
     Swag.require(Utf8.contains(view.details, " · 25.00 fps"), view.details)
-    let information = videoInformationText(view, &host.root)
+    let information = videoInformationText(view, ref host.root)
     Swag.require(Utf8.contains(information, "Frame rate\n25") and not Utf8.contains(information, "1000"), information)
 }
 
@@ -186,12 +186,12 @@ using Core, Pixel, Gui, Video, Audio, Viewers
         }
     }
 
-    Film.trimLetterbox(&boxed)
+    Film.trimLetterbox(ref boxed)
     Swag.require(boxed.width == 56 and boxed.height == 36)
 
     var night = Image.create(64, 48, .RGB8)
     Memory.set(night.pixels.storage(), 8, night.pixels.count)
-    Film.trimLetterbox(&night)
+    Film.trimLetterbox(ref night)
     Swag.require(night.width == 64 and night.height == 48)
 }
 
@@ -199,12 +199,12 @@ using Core, Pixel, Gui, Video, Audio, Viewers
 #test
 {
     var image = Image.create(4, 4, .RGB8)
-    Swag.require(thumbnailDuration(&image) == 0)
+    Swag.require(thumbnailDuration(ref image) == 0)
     var record: ImageMetadata
     record.tag   = Viewer.ThumbnailDurationTag
     record.value = "7083"
     image.metadata.add(#move record)
-    Swag.require(thumbnailDuration(&image) == 7083)
+    Swag.require(thumbnailDuration(ref image) == 7083)
     Swag.require(formatDuration(7083) == "1:58:03" and
                  formatDuration(65) == "1:05" and
                  formatDuration(9) == "0:09")
@@ -229,14 +229,14 @@ using Core, Pixel, Gui, Video, Audio, Viewers
 func countVideoLoadingChange(wnd: *Wnd)
 {
     let count = cast(*u32, unwrap wnd.userData)
-    count[] += 1
+    deref count += 1
 }
 
 // Answers a movie that has been played through with the continuation stored on the view.
 func answerVideoEnd(wnd: *Wnd)->Viewer.Continuation
 {
     let answer = cast(*Viewer.Continuation, unwrap wnd.userData)
-    return answer[]
+    return deref answer
 }
 
 // Runs the movie on screen to its end and lets the transport act on the host's answer.
@@ -264,7 +264,7 @@ internal func waitForVideoFrame(view: *Film.Panel)
         attempts += 1
     }
 
-    Swag.require(view.openFinished and not view.awaitingFrame, Format.toString("open % · state % · waiting % · playing % · frame % · failure %", view.openFinished, Atomic.get(&view.openState), view.awaitingFrame, view.playing, view.hasFrame, view.openFailure))
+    Swag.require(view.openFinished and not view.awaitingFrame, Format.toString("open % · state % · waiting % · playing % · frame % · failure %", view.openFinished, Atomic.get(ref view.openState), view.awaitingFrame, view.playing, view.hasFrame, view.openFailure))
 }
 
 // Withholds every free slot and drains any in-flight decode, so a test can observe a loading state.
@@ -276,7 +276,7 @@ func holdVideoProducer(view: *Film.Panel)
     {
         scope
         {
-            Sync.scopedLock(&view.queueLock)
+            Sync.scopedLock(ref view.queueLock)
             view.ready.clear()
             view.freeSlots.clear()
             if not view.inFlight
@@ -296,7 +296,7 @@ func releaseVideoProducer(view: *Film.Panel)
 {
     scope
     {
-        Sync.scopedLock(&view.queueLock)
+        Sync.scopedLock(ref view.queueLock)
         Swag.require(not view.inFlight and view.ready.isEmpty() and view.freeSlots.isEmpty())
         for index in view.slotCount
         {
@@ -388,9 +388,9 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     host.setup(720, 420)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     var services: Viewer.HostServices
-    services.reportInformationChanged = &countVideoInformationChange
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 480, 36})
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands, services: services)
+    services.reportInformationChanged = ref countVideoInformationChange
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 480, 36})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands, services: services)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -404,7 +404,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
     // The sheet lists the subtitle files beside the film after its own tracks, and follows a file
     // the reader attaches, then replaces.
-    var information = videoInformationText(view, &host.root)
+    var information = videoInformationText(view, ref host.root)
     let listed      = Format.toString("Subtitle tracks · 1\n1 %.fr\nSubRip · External File", stem)
     Swag.require(Utf8.contains(information, listed.toString()), information)
     expect File.writeAllBytes(attached, "1\n00:00:00,000 --> 00:00:00,400\nAttached caption\n")
@@ -418,7 +418,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
         Swag.require(g_VideoInformationChanges > changes)
     }
 
-    information = videoInformationText(view, &host.root)
+    information = videoInformationText(view, ref host.root)
     Swag.require(Utf8.contains(information, "Subtitle tracks · 2\n"), information)
     let replacement = Format.toString("\n2 %\nWebVTT · External File", unwrap Path.fileNameWithoutExtension(replaced))
     Swag.require(Utf8.contains(information, replacement.toString()), information)
@@ -427,7 +427,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     let beforeLanguage = g_VideoInformationChanges
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
-    information = videoInformationText(view, &host.root)
+    information = videoInformationText(view, ref host.root)
     Swag.require(g_VideoInformationChanges > beforeLanguage)
     Swag.require(Utf8.contains(information, "WebVTT · Fichier externe"), information)
     expect host.app.setLanguage(ReferenceLanguage)
@@ -482,10 +482,10 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     host.setup(640, 360)
 
     var index    = createViewerPluginRegistry()
-    let window   = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, #move index)
     let fileName = videoAvcFixturePath()
     window.openFile(fileName, remember: false)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(window.currentView != null)
     var previous = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(previous)
@@ -506,7 +506,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
         Swag.require(previous.retireRequested)
         previous.decode.wait()
         previous.frameExport.wait()
-        completeViewerWindowClassification(&host, window)
+        completeViewerWindowClassification(ref host, window)
 
         Swag.require(window.outgoingView == previous and window.currentView == previous)
         Swag.require(previous.retired and not previous.video.isOpen())
@@ -533,8 +533,8 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -550,7 +550,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     {
         scope
         {
-            Sync.scopedLock(&view.queueLock)
+            Sync.scopedLock(ref view.queueLock)
             queued = view.ready.count
         }
 
@@ -571,8 +571,8 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
     // A short audio lead can recover by presenting the oldest ready picture. A longer
     // offset still catches up to the sound.
-    view.audio = &sound
-    view.voice = expect Voice.create(&sound)
+    view.audio = ref sound
+    view.voice = expect Voice.create(ref sound)
     view.audioClockLast = sound.timelineStartSeconds() + view.voice.playbackPositionSeconds()
     view.clock.reset()
     view.elapsed = view.frameSeconds(3)
@@ -602,14 +602,14 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     host.setup(640, 360)
     host.setReducedMotion(true)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
     Swag.require(view.video.frameCount() == 4)
     Swag.require(result.sidePanelButton == null and result.sidePanelHost == null)
-    var information = InfoSheet.create(&host.root)
+    var information = InfoSheet.create(ref host.root)
     view.information.describe(information)
     Swag.require(Utf8.contains(information.text(), "160 × 90 px"))
     Swag.require(Utf8.contains(information.text(), "Frames\n4"))
@@ -619,20 +619,20 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     Swag.require(not view.playing)
 
     var nextFrame = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Control}
-    view.sendEvent(&nextFrame)
+    view.sendEvent(ref nextFrame)
     waitForVideoFrame(view)
     Swag.require(nextFrame.accepted and view.frameIndex == 1 and not view.playing)
     var previousFrame = KeyEvent{kind: .Pressed, key: .Left, modifiers: .Control}
-    view.sendEvent(&previousFrame)
+    view.sendEvent(ref previousFrame)
     waitForVideoFrame(view)
     Swag.require(previousFrame.accepted and view.frameIndex == 0 and not view.playing)
     var previousAtStart = KeyEvent{kind: .Pressed, key: .Left, modifiers: .Control}
-    view.sendEvent(&previousAtStart)
+    view.sendEvent(ref previousAtStart)
     Swag.require(previousAtStart.accepted and view.frameIndex == 0)
     view.togglePlayback()
     let frameBeforePausedStep = view.frameIndex
     var nextWhilePlaying      = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Control}
-    view.sendEvent(&nextWhilePlaying)
+    view.sendEvent(ref nextWhilePlaying)
     waitForVideoFrame(view)
     Swag.require(nextWhilePlaying.accepted and not view.playing and view.frameIndex == frameBeforePausedStep + 1)
 
@@ -645,11 +645,11 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 2)
     var reading: ViewerReadingState
-    reading.capture(&result, "video", "")
+    reading.capture(ref result, "video", "")
     view.seekFrame(0)
     waitForVideoFrame(view)
-    reading.applySettings(&result)
-    discard reading.restore(&result)
+    reading.applySettings(ref result)
+    discard reading.restore(ref result)
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 2 and not view.playing)
     view.seekRelative(-10)
@@ -684,7 +684,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     let fileName = expect videoPreviewFileAt(Testing.tempFilePath("scope-windowed-video-transport-", ".avi"))
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     defer host.shutdown()
     let film = assume cast(*Film.Panel, window.currentView)
     pinVideoFrame(film, 0)
@@ -693,7 +693,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     Swag.require(not window.viewerBar.isVisible())
 
     var point = picture.center()
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.moveMouse(point)
     Swag.require(window.viewerBar.isVisible() and film.imageView.surfaceRect() == picture)
     Swag.require(film.surfaceRect().contains(window.viewerBar.surfaceRect().center()))
@@ -701,7 +701,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     Swag.require(film.subtitleOverlay.bottomObstruction > 0)
 
     var timeline = film.timeline.surfaceRect().center()
-    host.surface.surfaceToScreen(&timeline)
+    host.surface.surfaceToScreen(ref timeline)
     host.mouseDown(timeline)
     Swag.require(film.timeline.dragging)
     host.fireTimer(window.viewerBarTimer)
@@ -733,7 +733,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
     var host: Testing.HeadlessHost
     host.setup(1280, 720)
-    var result = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -819,13 +819,13 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     // At rest the lens offers what the film is watched with, and nothing it cannot do: this film
     // has neither subtitles nor a second sound track.
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Video", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Video", host.theme)
+    view.describeLens(ref entries)
     Swag.require(results.sections.count == 1 and results.sections[0]!.entries.count == 6)
     Swag.require(results.sections[0]!.entries[0].title == appStrings().cmd_Play)
     Swag.require(results.sections[0]!.entries[1].title == Film.texts().cmd_Subtitles)
     Swag.require(results.sections[0]!.entries[2].title == Film.texts().cmd_GoToTime)
-    for &entry in results.sections[0]!.entries
+    for ref entry in results.sections[0]!.entries
     {
         Swag.require(entry.glyph.isValid(), entry.title)
     }
@@ -835,7 +835,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
                  view.tracksButton.isEnabled() and
                  not view.volumeSlider.isEnabled())
     var speeds: OptionSheet.Page
-    view.describeSpeeds(&speeds)
+    view.describeSpeeds(ref speeds)
     host.activateOptionRowWhenShown(Film.texts().ui_OptionSpeed)
     host.thenActivateOptionRow("1.5×")
     view.optionsButton.sigPressed.call(view.optionsButton)
@@ -851,7 +851,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
     var host: Testing.HeadlessHost
     host.setup(720, 420)
-    var result = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
     view.dockStyle = .Center
@@ -859,7 +859,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
     // A film without sound offers no sound track among its options, and its sound is off.
     var options: OptionSheet.Page
-    view.describeOptions(&options)
+    view.describeOptions(ref options)
     for row in options.rows
     {
         Swag.require(row.label != Film.texts().ui_OptionAudio)
@@ -890,7 +890,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     var host: Testing.HeadlessHost
     host.setup(640, 360)
     let fileName = scopeTestDataPath("rv40-legacy-clock.mkv")
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -908,7 +908,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 func captureVideoFailure(wnd: *Wnd, reason: string)
 {
     let captured = cast(*String, unwrap wnd.userData)
-    captured[] = reason
+    deref captured = reason
 }
 
 #test
@@ -919,11 +919,11 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: &host.root, services: {reportFailure: &captureVideoFailure})
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, services: {reportFailure: ref captureVideoFailure})
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*Film.Panel, result.view)
     var failure: String
-    view.userData = &failure
+    view.userData = ref failure
     waitForVideoFrame(view)
     Swag.require(not view.openFailure.isEmpty() and not view.video.isOpen())
     Swag.require(failure == view.openFailure)
@@ -937,9 +937,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
     let fileName = videoAudioFixturePath()
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -985,9 +985,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 480, 36})
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 480, 36})
     let fileName = videoAudioFixturePath()
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -997,11 +997,11 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     // Playback options read the current rate after each change.
     view.setPlaybackRate(1.5)
     var options: OptionSheet.Page
-    view.describeOptions(&options)
+    view.describeOptions(ref options)
     Swag.require(options.rows[1].value == "1.5×")
     view.setPlaybackRate(1.25)
     var changedOptions: OptionSheet.Page
-    view.describeOptions(&changedOptions)
+    view.describeOptions(ref changedOptions)
     Swag.require(changedOptions.rows[1].value == "1.25×")
     view.setPlaybackRate(1)
 
@@ -1016,15 +1016,15 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     Swag.require(view.playbackRate == 1 and view.details.indexOf("2×") == Swag.U64.Max)
     Swag.require(Math.isEqualEpsilon(expect view.voice.frequencyRatio(), 1, 0.001))
     var faster = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Shift}
-    view.sendEvent(&faster)
+    view.sendEvent(ref faster)
     Swag.require(faster.accepted and view.playbackRate == 1.25)
     Swag.require(Math.isEqualEpsilon(expect view.voice.frequencyRatio(), 1.25, 0.001))
     var slower = KeyEvent{kind: .Pressed, key: .Left, modifiers: .Shift}
-    view.sendEvent(&slower)
+    view.sendEvent(ref slower)
     Swag.require(slower.accepted and view.playbackRate == 1)
     view.setPlaybackRate(2)
     var fastest = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Shift}
-    view.sendEvent(&fastest)
+    view.sendEvent(ref fastest)
     Swag.require(fastest.accepted and view.playbackRate == 2)
 }
 
@@ -1039,12 +1039,12 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 480, 36})
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands, services: {reportFinished: &answerVideoEnd})
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 480, 36})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands, services: {reportFinished: ref answerVideoEnd})
     Swag.require(result.view != null)
     let view   = assume cast(*Film.Panel, result.view)
     var answer = Viewer.Continuation.Replay
-    view.userData = &answer
+    view.userData = ref answer
     waitForVideoFrame(view)
     Swag.require(view.playing and view.voice == null)
 
@@ -1073,9 +1073,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(Path.combine(folder, "clip1.mp4"), remember: false)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     window.setPlayMode(.Folder)
 
     for expected in ["clip2.mp4", "clip1.mp4"]
@@ -1098,12 +1098,12 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
         window.setPlayMode(.Folder)
 
         var page: OptionSheet.Page
-        view.describeOptions(&page)
+        view.describeOptions(ref page)
         Swag.require(page.rows[0].label == appStrings().ui_PlayMode and page.rows[0].value == appStrings().ui_PlayFolder)
 
         playVideoThrough(view)
         Swag.require(not view.playing and Path.fileName(window.pendingFile) == expected)
-        completeViewerWindowClassification(&host, window)
+        completeViewerWindowClassification(ref host, window)
         Swag.require(Path.fileName(window.currentFile) == expected)
     }
 }
@@ -1120,20 +1120,20 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
     explorer.setMode(.Details)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.shown.count == 2 and explorer.entries[explorer.shown[0]].name == "clip1.mp4")
 
     let cell   = explorer.list.cellTextRect(0, 0)
     var target = explorer.list.listView.localToSurface(cell.center())
-    host.surface.surfaceToScreen(&target)
+    host.surface.surfaceToScreen(ref target)
     host.click(target)
     Swag.require(explorer.list.hasFocus() and not explorer.list.hasVisibleFocus())
     host.doubleClick(target)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     let first = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     waitForVideoFrame(first)
     Swag.require(window.currentView == first and first.playing)
@@ -1147,12 +1147,12 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 
     // The picture can hold keyboard focus from a pointer press outside the transport.
     var picture = first.imageView.surfaceRect().center()
-    host.surface.surfaceToScreen(&picture)
+    host.surface.surfaceToScreen(ref picture)
     host.sendMouseEvent(first.imageView, .Pressed, picture, .Left, .None)
     host.sendMouseEvent(first.imageView, .Released, picture, .Left, .None)
     Swag.require(first.imageView.hasFocus() and not first.imageView.hasVisibleFocus())
     playVideoThrough(first)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     let second = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     waitForVideoFrame(second)
     Swag.require(window.currentView == second and
@@ -1176,7 +1176,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 
     // A keyboard choice belonged to the previous transport and does not carry to its replacement.
     playVideoThrough(second)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     let wrapped = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     waitForVideoFrame(wrapped)
     Swag.require(window.currentView == wrapped and
@@ -1195,9 +1195,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(videoAudioFixturePath(), remember: false)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     let view = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
 
@@ -1244,9 +1244,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(videoAudioFixturePath(), remember: false)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     let view = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     Swag.require(view.playing and (unwrap view.voice).isPlaying())
@@ -1264,7 +1264,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 
     // The binary report finishes before the film is chosen again: a viewer still loading is
     // retired rather than kept, and the host waits for that.
-    let report = &window.instances[binary]
+    let report = ref window.instances[binary]
     for 4_096 where report.isLoading and report.isLoading()
     {
         Threading.Thread.sleep(1_ms)
@@ -1285,9 +1285,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(videoAudioFixturePath(), remember: false)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     let view = assume cast(*Film.Panel, window.currentView)
     Swag.require(not window.loadingOverlay.isLocallyVisible() and window.loadingWantedSince != 0)
     expireViewerLoadingDelay(window)
@@ -1305,25 +1305,25 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     let outside = Viewer.createActionButton(window, .Options)
     outside.setFocus()
     var press = KeyEvent{kind: .Pressed, key: .Space}
-    Swag.require(window.hookOnChildEvent!(outside, &press))
+    Swag.require(window.hookOnChildEvent!(outside, ref press))
     Swag.require(view.playing and view.voice!.isPlaying() and outside.hasFocus())
-    Swag.require(window.hookOnChildEvent(outside, &press))
+    Swag.require(window.hookOnChildEvent(outside, ref press))
     Swag.require(view.playing and view.voice!.isPlaying())
 
     var release = KeyEvent{kind: .Released, key: .Space}
-    Swag.require(window.hookOnChildEvent(outside, &release))
-    Swag.require(window.hookOnChildEvent(outside, &press))
+    Swag.require(window.hookOnChildEvent(outside, ref release))
+    Swag.require(window.hookOnChildEvent(outside, ref press))
     Swag.require(not view.playing and not view.voice!.isPlaying() and outside.hasFocus())
-    Swag.require(window.hookOnChildEvent(outside, &release))
+    Swag.require(window.hookOnChildEvent(outside, ref release))
 
     view.setPlaybackRate(1)
     var faster = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Shift}
-    Swag.require(window.hookOnChildEvent(outside, &faster))
+    Swag.require(window.hookOnChildEvent(outside, ref faster))
     Swag.require(view.playbackRate == 1.25 and outside.hasFocus())
     Swag.require(Math.isEqualEpsilon(expect view.voice!.frequencyRatio(), 1.25, 0.001))
     let frameBeforeStep = view.frameIndex
     var nextFrame       = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Control}
-    Swag.require(window.hookOnChildEvent(outside, &nextFrame))
+    Swag.require(window.hookOnChildEvent(outside, ref nextFrame))
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == frameBeforeStep + 1 and not view.playing and outside.hasFocus())
 }
@@ -1345,7 +1345,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    with let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 0, 52})
+    with let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 0, 52})
     {
         .dockStyle       = .Bottom
         .backgroundStyle = .Window
@@ -1353,7 +1353,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     }
 
     let path   = videoMatroskaFixturePath()
-    var result = openTestViewer(Film.viewerPlugin(), &host.root, path, commandParent: commands)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, path, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     view.autoPlayPending = false
@@ -1362,7 +1362,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     waitForVideoAudio(view, 2)
 
     Swag.require(view.video.audioTrackCount() == 2)
-    var information = InfoSheet.create(&host.root)
+    var information = InfoSheet.create(ref host.root)
     view.information.describe(information)
     Swag.require(Utf8.contains(information.text(), "1 Primary\n"))
     Swag.require(Utf8.contains(information.text(), "2 Alternate\n"))
@@ -1446,13 +1446,13 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     let packets: [1] SoundPacket = [SoundPacket{0, 200, 100}]
     var sounds:  ArrayPtr!{SoundFile}
     let sound = sounds.allocate()
-    sound[] = expect SoundFile.openPcmPacketStream(soundPath, .Pcm16, 100, 1, packets)
+    deref sound = expect SoundFile.openPcmPacketStream(soundPath, .Pcm16, 100, 1, packets)
     sounds.add(sound)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -1476,7 +1476,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     expect File.writeAllBytes(longerPath, pcm.toSlice())
     const LongerPackets: [1] SoundPacket = [SoundPacket{0, 800, 400}]
     let longerSound = sounds.allocate()
-    longerSound[] = expect SoundFile.openPcmPacketStream(longerPath, .Pcm16, 100, 1, LongerPackets)
+    deref longerSound = expect SoundFile.openPcmPacketStream(longerPath, .Pcm16, 100, 1, LongerPackets)
     sounds.add(longerSound)
     view.voice.destroy()
     view.audio = longerSound
@@ -1500,10 +1500,10 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var config: Array!{u8}
     var sound = expect SoundFile.openPacketStream(soundPath, .Ac3, 48_000, 2, 1536, Packets, config.toSlice(), {timelineStartSeconds: 100})
 
-    Swag.require(not Film.soundCovers(&sound, 99.99))
-    Swag.require(Film.soundCovers(&sound, 100.01))
-    Swag.require(Film.soundSample(&sound, 100.01) == 480)
-    Swag.require(not Film.soundCovers(&sound, 101))
+    Swag.require(not Film.soundCovers(ref sound, 99.99))
+    Swag.require(Film.soundCovers(ref sound, 100.01))
+    Swag.require(Film.soundSample(ref sound, 100.01) == 480)
+    Swag.require(not Film.soundCovers(ref sound, 101))
 }
 
 // An output device that never consumes what it was given reports the same position for ever.
@@ -1517,9 +1517,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
     let fileName = videoAudioFixturePath()
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -1551,9 +1551,9 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
     let fileName = videoAvcFixturePath()
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands, services: {reportLoadingChanged: &countVideoLoadingChange})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands, services: {reportLoadingChanged: ref countVideoLoadingChange})
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     var counters: ArrayPtr!{u32}
@@ -1561,7 +1561,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     counters.add(loadingChanges)
     view.userData = loadingChanges
     waitForVideoFrame(view)
-    loadingChanges[] = 0
+    deref loadingChanges = 0
 
     Swag.require(view.planar)
     Swag.require(view.video.width() == 64 and view.video.height() == 48)
@@ -1572,12 +1572,12 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     // can therefore cover a stale frame while this exact seek reconstructs its target.
     view.repositionTo(12)
     Swag.require(result.isLoading())
-    Swag.require(loadingChanges[] == 1)
+    Swag.require(deref loadingChanges == 1)
     view.decodeWake.signal()
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 12 and not view.hasFailure)
     Swag.require(not result.isLoading())
-    Swag.require(loadingChanges[] == 2)
+    Swag.require(deref loadingChanges == 2)
     Swag.require(view.planar)
     view.userData = null
 }
@@ -1597,8 +1597,8 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -1629,7 +1629,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
         Swag.require(view.frameIndex == step)
 
         // Everything still queued follows what is on screen, in order and without a hole.
-        Sync.scopedLock(&view.queueLock)
+        Sync.scopedLock(ref view.queueLock)
         var expected = view.frameIndex
         for slot in view.ready
         {
@@ -1676,8 +1676,8 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let commands = Wnd.create!{Wnd}(&host.root, {0, 0, 350, 36})
-    var result   = openTestViewer(Film.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 350, 36})
+    var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: commands)
     Swag.require(result.view != null and result.isLoading != null and result.needsLoadingOverlay != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
@@ -1696,7 +1696,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     // The test discarded any picture the worker had already reserved.
     scope
     {
-        Sync.scopedLock(&view.queueLock)
+        Sync.scopedLock(ref view.queueLock)
         view.nextDecode = 1
     }
 
@@ -1721,7 +1721,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, videoMatroskaFixturePath(), false)
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), false)
     let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     waitForVideoFrame(view)
     Swag.require(view.playButton.isEnabled())
@@ -1759,15 +1759,15 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, path, false)
+    let window = framedViewerWindow(ref host, path, false)
     let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     pinVideoFrame(view, 3)
 
     var results = Testing.lensResults("copy")
-    var entries = Viewer.LensEntries.create(&results, "Film", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Film", host.theme)
+    view.describeLens(ref entries)
     var found = false
-    for &entry in results.sections[0]!.entries where entry.title == Film.texts().cmd_CopyFrame
+    for ref entry in results.sections[0]!.entries where entry.title == Film.texts().cmd_CopyFrame
     {
         Swag.require(not entry.disabled)
         entry.run!()
@@ -1784,7 +1784,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     Swag.require(Math.abs(cast(s32, color.r) - 120) < 12 and Math.abs(cast(s32, color.b) - 130) < 12, Format.toString("% % %", color.r, color.g, color.b))
 
     var point = view.imageView.surfaceRect().center()
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.clickPopupMenuItemWhenShown(Film.FrameAction.Time)
     host.click(point, .Right)
     Swag.require(host.autoHandled, host.autoFailure)
@@ -1839,7 +1839,7 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, path, false)
+    let window = framedViewerWindow(ref host, path, false)
     let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     waitForVideoFrame(view)
 

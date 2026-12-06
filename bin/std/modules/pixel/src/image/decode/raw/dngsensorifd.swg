@@ -7,7 +7,7 @@ using Core, Core.Errors
 
 internal struct DngSensorField
 {
-    reader: const *Reader
+    reader: *const Reader
     data:   u64
     kind:   u32
     count:  u32
@@ -91,14 +91,14 @@ internal impl DngSensorField
 
 internal struct DngSensorIfd
 {
-    reader: const *Reader
+    reader: *const Reader
     first:  u64
     count:  u32
 }
 
 internal impl DngSensorIfd
 {
-    func open(reader: const *Reader, directory: u32)->DngSensorIfd fail
+    func open(reader: *const Reader, directory: u32)->DngSensorIfd fail
     {
         if directory < reader.headerBytes
         {

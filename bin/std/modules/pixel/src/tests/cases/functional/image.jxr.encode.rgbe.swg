@@ -21,7 +21,7 @@ using Swag, Core
     Swag.require(decoded.width == image.width and
                  decoded.height == image.height and
                  decoded.pixelFormat == .RGBF32)
-    let output = cast(const [*]f32, decoded.pixels.storage())
+    let output = cast([*] const f32, decoded.pixels.storage())
     for i in image.byteCount / 4
     {
         Swag.require(output[i] == Expected[i % Expected.count])

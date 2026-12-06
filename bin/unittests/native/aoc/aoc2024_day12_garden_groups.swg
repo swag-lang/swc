@@ -58,7 +58,7 @@ const MaxDim = 64_u32
 
 struct Grid
 {
-    cells:  [*] u8?
+    cells:  maybe [*] u8
     width:  u32
     height: u32
 }
@@ -73,13 +73,13 @@ impl Grid
 func parseGrid(text: string)->Grid
 {
     var g: Grid
-    g.cells = cast([*] u8?, testAlloc(cast(u64, MaxDim) * MaxDim))
+    g.cells = cast(maybe [*] u8, testAlloc(cast(u64, MaxDim) * MaxDim))
     let cells = unwrap g.cells
     for index in MaxDim * MaxDim
     {
         cells[index] = 0
     }
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var col: u32
 
     for index in bytes.count
@@ -314,8 +314,8 @@ func solveGrid(g: *Grid)->FenceCost
 func solve(text: string)->FenceCost
 {
     var g = parseGrid(text)
-    defer freeGrid(&g)
-    return solveGrid(&g)
+    defer freeGrid(ref g)
+    return solveGrid(ref g)
 }
 
 // ---------------------------------------------------------------------------
@@ -346,7 +346,7 @@ func solve(text: string)->FenceCost
 #test
 {
     var g = parseGrid(SmallInput)
-    defer freeGrid(&g)
+    defer freeGrid(ref g)
     Swag.require(g.width == 4_u32)
     Swag.require(g.height == 4_u32)
     Swag.require(g.cellCount() == 16_u32)
@@ -363,15 +363,15 @@ func solve(text: string)->FenceCost
 #test
 {
     var g = parseGrid(SmallInput)
-    defer freeGrid(&g)
+    defer freeGrid(ref g)
 
     // Top-left A: has A to the east only
-    let nbA = getNeighbors(&g, 0, 0)
+    let nbA = getNeighbors(ref g, 0, 0)
     Swag.require(perimeterOf(nbA) == 3_u32)
     Swag.require(cornersOf(nbA) == 2_u32)
 
     // Interior B at (1,0): B east and B south
-    let nbB = getNeighbors(&g, 1, 0)
+    let nbB = getNeighbors(ref g, 1, 0)
     Swag.require(perimeterOf(nbB) == 2_u32)
 }
 
@@ -416,11 +416,11 @@ func solve(text: string)->FenceCost
 #test
 {
     var g = parseGrid("AAA\nABA\nAAA")
-    defer freeGrid(&g)
+    defer freeGrid(ref g)
     Swag.require(g.width == 3_u32)
     Swag.require(g.height == 3_u32)
     // A region: 8 cells surrounding B; B: 1 cell
-    let r = solveGrid(&g)
+    let r = solveGrid(ref g)
     // A: area=8, perimeter=16 → 128
     // B: area=1, perimeter=4 → 4
     Swag.require(r.part1 == 132_u64)
@@ -438,7 +438,7 @@ func solve(text: string)->FenceCost
 #test
 {
     var g = parseGrid(LargeInput)
-    defer freeGrid(&g)
+    defer freeGrid(ref g)
     Swag.require(g.width == 10_u32)
     Swag.require(g.height == 10_u32)
     Swag.require(g.at(0, 0) == cast(u8, 'R'))
@@ -473,9 +473,9 @@ func solve(text: string)->FenceCost
 #test
 {
     var g = parseGrid(SmallInput)
-    defer freeGrid(&g)
-    let r1 = solveGrid(&g)
-    let r2 = solveGrid(&g)
+    defer freeGrid(ref g)
+    let r1 = solveGrid(ref g)
+    let r2 = solveGrid(ref g)
     Swag.require(r1.part1 == r2.part1)
     Swag.require(r1.part2 == r2.part2)
 }

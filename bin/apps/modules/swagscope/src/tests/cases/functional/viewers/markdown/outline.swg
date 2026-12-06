@@ -23,7 +23,7 @@ func requireMarkdownOutlinePalette(light: bool)
     }
 
     host.notify(.ThemeChanged)
-    var session = openTestViewer(MarkdownText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*Markdown.View, session.view)
     let zoom    = assume cast(*MarkdownText.ZoomButton, session.info!.children[0])
     let outline = unwrap zoom.outline
@@ -83,7 +83,7 @@ struct OutlinedDocument
 func openOutlined(host: *HeadlessHost, fileName: string, open = true)->OutlinedDocument
 {
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
     completeQueuedViewerFile(host, window)
 
@@ -99,7 +99,7 @@ func openOutlined(host: *HeadlessHost, fileName: string, open = true)->OutlinedD
         outline.startMarkdown()
     }
 
-    completeViewerBackgroundLoad(host, &outline.load)
+    completeViewerBackgroundLoad(host, ref outline.load)
     window.applyLayout()
     return {window, zoom, assume cast(*Markdown.View, window.currentView), outline}
 }
@@ -123,21 +123,21 @@ func settle(host: *HeadlessHost, view: *Markdown.View)
     let offsets = writeSections(fileName)
 
     var host: HeadlessHost
-    let document = openOutlined(&host, fileName)
+    let document = openOutlined(ref host, fileName)
     let outline  = document.outline
     Swag.require(outline.rows.count == SectionCount)
 
     var chosen = 0
-    outline.sigSelected += func|&chosen|(_, _) { chosen += 1 }
+    outline.sigSelected += func|ref chosen|(_, _) { chosen += 1 }
 
     // Reading the top of the document marks its first heading.
-    settle(&host, document.view)
+    settle(ref host, document.view)
     outline.markReading(document.view.readingOffset())
     Swag.require(outline.markedTarget() == offsets[0])
 
     // The document moved by itself: the outline follows and emits no choice.
     Swag.require(document.view.revealHeading(offsets[5]))
-    settle(&host, document.view)
+    settle(ref host, document.view)
     Swag.require(outline.markedTarget() == offsets[5])
     Swag.require(chosen == 0)
 
@@ -166,12 +166,12 @@ func settle(host: *HeadlessHost, view: *Markdown.View)
 
     // The last section ends the document within one screen only at the full width.
     var host: HeadlessHost
-    let document = openOutlined(&host, fileName, open: false)
+    let document = openOutlined(ref host, fileName, open: false)
     let outline  = document.outline
     let last     = cast(u32, SectionCount - 1)
 
     outline.list.selectLine(last)
-    settle(&host, document.view)
+    settle(ref host, document.view)
     Swag.require(outline.markedTarget() == offsets[last])
     Swag.require(document.view.readingProgress() >= 1)
 
@@ -190,23 +190,23 @@ func settle(host: *HeadlessHost, view: *Markdown.View)
 
     var host: HeadlessHost
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    let document = openOutlined(&host, fileName)
+    let document = openOutlined(ref host, fileName)
     let zoom     = document.zoom
     let view     = document.view
-    settle(&host, view)
+    settle(ref host, view)
     Swag.require(not zoom.history.canGoBack() and not zoom.history.canGoForward())
 
     Swag.require(view.revealHeading(offsets[3]))
-    settle(&host, view)
+    settle(ref host, view)
     Swag.require(not zoom.history.canGoBack())
 
     document.outline.list.selectLine(12)
-    settle(&host, view)
+    settle(ref host, view)
     Swag.require(view.readingOffset() == offsets[12])
     Swag.require(zoom.history.canGoBack() and zoom.history.backVisits.back() == offsets[3])
 
     zoom.goBack()
-    settle(&host, view)
+    settle(ref host, view)
     Swag.require(view.readingOffset() == offsets[3])
     Swag.require(not zoom.history.canGoBack() and zoom.history.canGoForward())
     Swag.require(document.outline.markedTarget() == offsets[3])
@@ -214,10 +214,10 @@ func settle(host: *HeadlessHost, view: *Markdown.View)
     // Alt and the arrows walk the same history from the document.
     view.setFocus()
     host.keyPress(.Right, .Alt)
-    settle(&host, view)
+    settle(ref host, view)
     Swag.require(view.readingOffset() == offsets[12] and not zoom.history.canGoForward())
     host.keyPress(.Left, .Alt)
-    settle(&host, view)
+    settle(ref host, view)
     Swag.require(view.readingOffset() == offsets[3])
 
     expect host.app.setLanguage("fr")
@@ -234,31 +234,31 @@ func settle(host: *HeadlessHost, view: *Markdown.View)
     let offsets = writeSections(fileName)
 
     var host: HeadlessHost
-    let document = openOutlined(&host, fileName)
+    let document = openOutlined(ref host, fileName)
     let outline  = document.outline
 
     Swag.require(document.view.revealHeading(offsets[5]))
-    settle(&host, document.view)
+    settle(ref host, document.view)
     Swag.require(outline.markedTarget() == offsets[5])
 
     var chosen = 0
-    outline.sigSelected += func|&chosen|(_, _) { chosen += 1 }
+    outline.sigSelected += func|ref chosen|(_, _) { chosen += 1 }
     let list   = outline.list
     let rowTop = func|list|(row: f32)->Math.Point => list.listView.localToSurface(Math.Point{24, list.lineHeight() * (row + 0.5) - list.scrollWnd.scrollPosition().y})
 
     host.click(rowTop(5))
-    settle(&host, document.view)
+    settle(ref host, document.view)
     Swag.require(chosen == 1 and outline.markedTarget() == offsets[5])
     Swag.require(document.zoom.history.canGoBack())
 
     host.click(rowTop(7))
-    settle(&host, document.view)
+    settle(ref host, document.view)
     Swag.require(chosen == 2 and document.view.readingOffset() == offsets[7])
     Swag.require(outline.markedTarget() == offsets[7])
 }
 
 // Returns the section heading at or before `reading`, the one a reader there is in.
-func sectionAt(offsets: const [..] u64, reading: u64)->u64
+func sectionAt(offsets: [..] const u64, reading: u64)->u64
 {
     var result = Swag.U64.Max
     for offset in offsets where offset <= reading
@@ -280,20 +280,20 @@ func sectionAt(offsets: const [..] u64, reading: u64)->u64
 
     var host: HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.applyLayout()
     let view = assume cast(*Markdown.View, window.currentView)
-    settle(&host, view)
+    settle(ref host, view)
     Swag.require(view.revealHeading(offsets[4]))
-    settle(&host, view)
+    settle(ref host, view)
 
     let zoom    = assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])
     let outline = unwrap zoom.outline
     outline.toggle.setChecked(true)
     outline.toggle.sigCheckedChanged.call(outline.toggle)
-    completeViewerBackgroundLoad(&host, &outline.load)
+    completeViewerBackgroundLoad(ref host, ref outline.load)
     Swag.require(outline.rows.count == SectionCount)
     let reading = sectionAt(offsets.toSlice(), view.readingOffset())
     Swag.require(reading >= offsets[3] and outline.markedTarget() == reading)
@@ -303,7 +303,7 @@ func sectionAt(offsets: const [..] u64, reading: u64)->u64
     outline.toggle.sigCheckedChanged.call(outline.toggle)
     outline.list.unselectAll()
     Swag.require(view.revealHeading(offsets[9]))
-    settle(&host, view)
+    settle(ref host, view)
     outline.toggle.setChecked(true)
     outline.toggle.sigCheckedChanged.call(outline.toggle)
     Swag.require(outline.markedTarget() == sectionAt(offsets.toSlice(), view.readingOffset()))
@@ -323,13 +323,13 @@ func sectionAt(offsets: const [..] u64, reading: u64)->u64
 
     var host: HeadlessHost
     host.setup(880, 560)
-    var session = openTestViewer(MarkdownText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*Markdown.View, session.view)
     let zoom    = assume cast(*MarkdownText.ZoomButton, session.info!.children[0])
     Swag.require(zoom.statisticsLoad.isPending())
     Swag.require(zoom.outline!.list.themeColors().listItem_Text == view.themeColors().label_Text)
     Swag.require(view.themeColors().view_Bk != host.app.theme.colors.view_Bk)
-    completeViewerBackgroundLoad(&host, &zoom.statisticsLoad)
+    completeViewerBackgroundLoad(ref host, ref zoom.statisticsLoad)
 }
 
 // The headings are read only once the outline opens: a document read without it is not read
@@ -342,15 +342,15 @@ func sectionAt(offsets: const [..] u64, reading: u64)->u64
 
     var host: HeadlessHost
     host.setup(880, 560)
-    var session = openTestViewer(MarkdownText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName)
     let zoom    = assume cast(*MarkdownText.ZoomButton, session.info!.children[0])
     let outline = unwrap zoom.outline
-    completeViewerBackgroundLoad(&host, &zoom.statisticsLoad)
+    completeViewerBackgroundLoad(ref host, ref zoom.statisticsLoad)
     Swag.require(not outline.load.started and not outline.loaded and outline.headings.isEmpty())
 
     outline.toggle.setChecked(true)
     outline.toggle.sigCheckedChanged.call(outline.toggle)
     Swag.require(outline.load.started)
-    completeViewerBackgroundLoad(&host, &outline.load)
+    completeViewerBackgroundLoad(ref host, ref outline.load)
     Swag.require(outline.loaded and outline.rows.count == SectionCount)
 }

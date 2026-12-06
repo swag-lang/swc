@@ -3,7 +3,7 @@
 
 using Swag, Core, File
 
-func testFindItem(prop: *PropWnd, name: string)->*PropertiesItem?
+func testFindItem(prop: *PropWnd, name: string)->maybe *PropertiesItem
 {
     for item in prop.grid.items
     {
@@ -48,14 +48,14 @@ func testCollectStyleButtons(wnd: *Wnd, tip: string, result: *Array!{*IconButton
 func testHasStyleTip(prop: *PropWnd, tip: string)->bool
 {
     var buttons: Array!{*IconButton}
-    testCollectStyleButtons(prop.topLayout, tip, &buttons)
+    testCollectStyleButtons(prop.topLayout, tip, ref buttons)
     return not buttons.isEmpty()
 }
 
 func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
 {
     var result: #returntype
-    testCollectStyleButtons(prop.topLayout, tip, &result)
+    testCollectStyleButtons(prop.topLayout, tip, ref result)
     return result
 }
 
@@ -65,7 +65,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
     f.main.editMode = .Shape
     prop.selectionHasChanged()
     f.gui.pump()
@@ -94,7 +94,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
 
     var grip = scroll.localToSurface(Math.Point{scroll.clientRect().right() - metrics.scrollBar_EdgeInset - metrics.scrollBar_HitSize + 2,
                                                 scroll.clientRect().height * 0.65})
-    scroll.surface!.surfaceToScreen(&grip)
+    scroll.surface!.surfaceToScreen(ref grip)
     f.gui.moveMouse(grip)
     f.gui.mouseDown(grip)
     Swag.require(f.gui.app.mouseCapture() == scroll and scroll.scrollPosition().y > 0)
@@ -102,7 +102,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     Swag.require(f.gui.app.mouseCapture() == null)
 
     var edge = scroll.localToSurface(Math.Point{scroll.clientRect().right() - 1, scroll.clientRect().height * 0.65})
-    scroll.surface.surfaceToScreen(&edge)
+    scroll.surface.surfaceToScreen(ref edge)
     f.gui.moveMouse(edge)
     f.gui.mouseDown(edge)
     Swag.require(f.gui.app.mouseCapture() != scroll)
@@ -116,7 +116,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
     f.main.editMode = .Text
     prop.selectionHasChanged()
     f.gui.pump()
@@ -135,7 +135,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
     let text = testAddText(f.capture, 20, 20, 120, 80)
     text.text     = "Size"
     text.fontSize = 24
@@ -150,7 +150,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var edited = f.gui.render(f.main)
     f.capture.invalidateAllFormCaches()
     var fresh = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&fresh, &edited, "propwnd.cache.edit", {maxChannelDelta: 2})
+    Pixel.Testing.assertImagesNear(ref fresh, ref edited, "propwnd.cache.edit", {maxChannelDelta: 2})
 
     f.capture.selection.clear()
     f.capture.selection.add(1)
@@ -163,13 +163,13 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var undone = f.gui.render(f.main)
     f.capture.invalidateAllFormCaches()
     fresh = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&fresh, &undone, "propwnd.cache.undo", {maxChannelDelta: 2})
+    Pixel.Testing.assertImagesNear(ref fresh, ref undone, "propwnd.cache.undo", {maxChannelDelta: 2})
     f.capture.redo()
     Swag.require(text.fontSize == 48)
     var redone = f.gui.render(f.main)
     f.capture.invalidateAllFormCaches()
     fresh = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&fresh, &redone, "propwnd.cache.redo", {maxChannelDelta: 2})
+    Pixel.Testing.assertImagesNear(ref fresh, ref redone, "propwnd.cache.redo", {maxChannelDelta: 2})
 
     f.capture.selection.clear()
     prop.selectionHasChanged()
@@ -185,7 +185,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     let oldShape = testAddShape(f.capture, 10, 10, 40, 40)
     oldShape.borderSize = 7
@@ -232,7 +232,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     let line = testAddLine(f.capture, 10, 10, 100, 10)
     f.capture.selection.add(0)
@@ -281,7 +281,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     let arrow = testAddArrow(f.capture, 10, 30, 100, 30)
     arrow.beginCap = .SquareAnchor
@@ -311,7 +311,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     let line = testAddLine(f.capture, 10, 30, 100, 30)
     line.dashStyle = .DashDot
@@ -339,7 +339,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     let tf = testAddText(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
@@ -417,7 +417,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     discard testAddText(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
@@ -457,7 +457,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     let posItemDead = unwrap testFindItem(prop, appStrings().ui_PropPosition)
     var pt = posItemDead.line.surfaceRect().center()
     pt.y = posItemDead.line.surfaceRect().y - 8
-    posItemDead.line.surface!.surfaceToScreen(&pt)
+    posItemDead.line.surface!.surfaceToScreen(ref pt)
     f.gui.click(pt)
     f.gui.pump()
     Swag.require(prop.grid.scrollWnd.scrollPosition().y == sc.y)
@@ -470,7 +470,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     let text = testAddText(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
@@ -504,7 +504,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     discard testAddStep(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
@@ -531,7 +531,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     discard testAddShape(f.capture, 10, 20, 100, 50, subKind: .PixSel)
     f.capture.selection.add(0)
@@ -555,7 +555,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     with let line = testAddLine(f.capture, 10, 20, 100, 50)
     {
@@ -590,7 +590,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     // Whatever this test switches to, the next one starts on the reference wording.
     defer discard catch f.gui.app.setLanguage(Gui.ReferenceLanguage)
@@ -636,7 +636,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
     discard testAddCallout(f.capture, 10, 10, 120, 60)
     discard testAddShape(f.capture, 180, 10, 80, 60)
     f.capture.selection.add(0)
@@ -648,10 +648,10 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     let button = buttons[0]
     let paint  = unwrap button.iconPainter
     var calls: u32
-    button.iconPainter = func|paint = &paint, calls = &calls|(btn, bc, pos, flags)
+    button.iconPainter = func|paint = ref paint, calls = ref calls|(btn, bc, pos, flags)
     {
-        calls[] += 1
-        paint[](btn, bc, pos, flags)
+        deref calls += 1
+        (deref paint)(btn, bc, pos, flags)
     }
 
     f.capture.selection.clear()
@@ -667,7 +667,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var fixture: HeadlessFixture
     fixture.setup()
     defer fixture.shutdown()
-    let prop    = testSetupPropWnd(&fixture)
+    let prop    = testSetupPropWnd(ref fixture)
     let capture = fixture.capture
     capture.media = .Animation
     capture.timeline.duration = 300_000
@@ -675,9 +675,9 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     capture.selection.add(0)
     prop.selectionHasChanged()
 
-    var start: *EditBox?
-    var end:   *EditBox?
-    var whole: *PushButton?
+    var start: maybe *EditBox
+    var end:   maybe *EditBox
+    var whole: maybe *PushButton
     for item in prop.grid.items
     {
         let it = unwrap item
@@ -733,7 +733,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
 
     discard testAddShape(f.capture, 10, 10, 40, 40)
     let text = testAddText(f.capture, 60, 10, 100, 40)
@@ -789,7 +789,7 @@ func testFirstCheckedChoice(wnd: *Wnd, count: u64)->u64
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let prop = testSetupPropWnd(&f)
+    let prop = testSetupPropWnd(ref f)
     f.main.editMode = .Shape
     f.main.mdlFormShape.kind = .Ellipse
     prop.selectionHasChanged()

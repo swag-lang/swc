@@ -20,7 +20,7 @@ const SurrSelf = 0x10000
 //
 // An unpaired surrogate returns `RuneError` with `eat` 1, and an empty `buffer` returns
 // `RuneError` with `eat` 0.
-func decodeRune(buffer: const [..] u16)->{ c: rune, eat: u32 }
+func decodeRune(buffer: [..] const u16)->{ c: rune, eat: u32 }
 {
     var result: #returntype
 
@@ -79,7 +79,7 @@ func encodeRune(dest: [..] u16, src: rune)->u32
 //
 // Size `dest` for the worst case of 2 units per byte. Each byte of an invalid sequence is
 // written as `RuneError`.
-func fromUtf8(dest: [..] u16, src: const [..] u8)->u64
+func fromUtf8(dest: [..] u16, src: [..] const u8)->u64
 {
     var count      = 0_u64
     var srcPtr     = src.buffer
@@ -118,7 +118,7 @@ func fromUtf8(dest: [..] u16, src: const [..] u8)->u64
 }
 
 // Returns the UTF-16 conversion of the UTF-8 bytes of `src`.
-func fromUtf8(src: const [..] u8)->Array!{u16}
+func fromUtf8(src: [..] const u8)->Array!{u16}
 {
     var result: #returntype
     result.reserve(2 * src.count)
@@ -129,7 +129,7 @@ func fromUtf8(src: const [..] u8)->Array!{u16}
 // Encodes the runes of `src` as UTF-16 into `dest` and returns the number of units written.
 //
 // Size `dest` for the worst case of 2 units per rune.
-func fromUnicode(dest: [..] u16, src: const [..] rune)->u64
+func fromUnicode(dest: [..] u16, src: [..] const rune)->u64
 {
     var dataof = dest.buffer
     var remain = dest.count
@@ -146,7 +146,7 @@ func fromUnicode(dest: [..] u16, src: const [..] rune)->u64
 }
 
 // Returns the UTF-16 encoding of the runes of `src`.
-func fromUnicode(src: const [..] rune)->Array!{u16}
+func fromUnicode(src: [..] const rune)->Array!{u16}
 {
     var result: #returntype
     result.reserve(2 * src.count)
@@ -168,7 +168,7 @@ func toZeroTerminated(src: string)->Array!{u16}
 //
 // The result is `buf.count` when the slice contains no terminator. The function never
 // reads outside `buf`; prefer it whenever the storage extent is known.
-func lengthUntilZero(buf: const [..] u16)->u64
+func lengthUntilZero(buf: [..] const u16)->u64
 {
     const VectorCount = #sizeof(Math.Simd.U16x8) / #sizeof(u16)
     let zero   = Math.Simd.splat(0_u16)
@@ -211,7 +211,7 @@ func lengthUntilZero(buf: const [..] u16)->u64
 // `buf` must either be `null` or point to a zero-terminated sequence. Use
 // [[Core.Utf16.lengthUntilZero]] when the storage extent is known so a missing terminator
 // remains bounded.
-func lengthZeroTerminated(buf: const [*] u16?)->u64
+func lengthZeroTerminated(buf: maybe [*] const u16)->u64
 {
     if buf == null
     {
@@ -220,7 +220,7 @@ func lengthZeroTerminated(buf: const [*] u16?)->u64
 
     var ptr   = buf
     var count = 0_u64
-    while ptr[]
+    while deref ptr
     {
         ptr, count += 1
     }

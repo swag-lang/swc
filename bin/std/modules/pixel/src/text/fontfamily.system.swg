@@ -62,7 +62,7 @@ public impl FontFamily
     //     let font = cache.createFont(face, 20)
     // }
     // ```
-    func createTypeFace(fontFamily: string, style: FontFamilyStyle)->*TypeFace? fail
+    func createTypeFace(fontFamily: string, style: FontFamilyStyle)->maybe *TypeFace fail
     {
         if cast(u64, style) >= FontFamilyStyle.count
         {

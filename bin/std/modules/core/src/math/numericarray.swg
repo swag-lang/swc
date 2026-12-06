@@ -4,7 +4,7 @@
 using Swag
 
 // Stores `N` numeric components of type `T`, with arithmetic applied component by component.
-struct(T, N: u32) NumericArray
+struct NumericArray!{T, N: u32}
 {
     public buf: [N] T     // Components in index order
 }
@@ -30,7 +30,7 @@ impl NumericArray
     }
 
     // Returns the component-wise sum, difference, product, or quotient with `other`.
-    mtd(op: Swag.Operator) const opBinary(other: NumericArray)->NumericArray
+    mtd const opBinary!{op: Swag.Operator}(other: NumericArray)->NumericArray
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         var result: #returntype
@@ -49,7 +49,7 @@ impl NumericArray
     }
 
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to every component.
-    mtd(op: Swag.Operator) opAssign(value: T)
+    mtd opAssign!{op: Swag.Operator}(value: T)
         where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         for i in N
@@ -65,7 +65,7 @@ impl NumericArray
     }
 
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `value`.
-    func(op: Swag.Operator) opAssign(me, value: NumericArray)
+    func opAssign!{op: Swag.Operator}(me, value: NumericArray)
         where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         for i in N
@@ -92,7 +92,7 @@ impl NumericArray
 
     // Copies the components from `what`, which must hold exactly `N` values.
     #[Safety(.BoundCheck, false), FullInit]
-    mtd opSet(what: const [..] T)
+    mtd opSet(what: [..] const T)
     {
         Swag.assert(what.count == N)
         for i in N

@@ -850,7 +850,7 @@ private impl MathParser
     mtd parseRadical()->*MathNode fail
     {
         .skipMathSpaces()
-        var index: *MathNode?
+        var index: maybe *MathNode
         if .peek() == '['
         {
             index = try .parseBracketGroup()
@@ -1263,7 +1263,7 @@ private impl MathParser
     mtd parseAtom()->*MathNode fail
     {
         let base       = try .parsePrimary()
-        var sub, sup: *MathNode?
+        var sub, sup: maybe *MathNode
         var limitsMode = MathLimitsMode.Automatic
 
         while true
@@ -1392,7 +1392,7 @@ impl MathExpression
         result.source = source
 
         var parser: MathParser
-        parser.expression = &result
+        parser.expression = ref result
         parser.source     = result.source.toString()
         parser.pos        = 0
         result.root       = try parser.parseRow()

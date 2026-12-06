@@ -859,3 +859,13 @@ ships; history lives in Git, not here.
   transparent artwork, and long-duration captures.
 - Done when: measured rectangle choices account for CPU, file size, alpha,
   and pixel distortion across the frame corpus.
+
+### std.pixel.image.061 — JPEG XL decode test panics in a native Linux build
+
+- Evidence: `src/tests/cases/functional/image.jxl.swg:83` fails with the Linux Release compiler in
+  native execution, `devmode` program configuration: `Image.init` panics with "invalid image
+  dimensions" from `Pixel.Jxl.decodeImage` (`jxl.swg:367`). The other 492 Pixel tests pass.
+- Next: run the same test under JIT and on Windows to tell a decoder defect from a native Linux
+  code generation defect, then reduce the failing packet.
+- Done when: the test passes natively on Linux, or the compiler defect it exposes is recorded and
+  fixed in its own entry.

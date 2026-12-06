@@ -3,9 +3,9 @@
 
 using Swag
 
-func assertUtf16(values: Array!{u16}, expected: const [..] u16)->bool => Slice.equals(values.toSlice(), expected)
+func assertUtf16(values: Array!{u16}, expected: [..] const u16)->bool => Slice.equals(values.toSlice(), expected)
 
-func scalarUtf16FromUtf8(dest: [..] u16, src: const [..] u8)->u64
+func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
 {
     var count      = 0_u64
     var srcPtr     = src.buffer

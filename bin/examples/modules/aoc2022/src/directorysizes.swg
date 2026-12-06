@@ -9,13 +9,13 @@ func readDirectorySizes(dataPath: string)->HashTable!{String, s32}
 
     for i in lines.count
     {
-        let line = &lines[i]
+        let line = ref lines[i]
         if line[0] == '$'
         {
             line.remove(0, 1)
         }
 
-        let command = Tokenize.split(line[], ' '_u8)
+        let command = Tokenize.split(deref line, ' '_u8)
         switch command[0]
         {
         case "cd":

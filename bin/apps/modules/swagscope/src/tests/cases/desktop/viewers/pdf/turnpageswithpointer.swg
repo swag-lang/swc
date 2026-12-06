@@ -27,12 +27,12 @@ using Core, Gui, Pixel, Viewers
     let panel = assume cast(*PdfDocument.Panel, window.currentView)
     Swag.require(panel.pdfView.pageCount() == 2 and panel.pdfView.pageIndex == 0)
 
-    var input = Testing.DesktopInput.create(&journey.app, journey.surface)
-    input.click(&panel.nextButton.wnd)
+    var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
+    input.click(ref panel.nextButton.wnd)
     journey.waitFor("native next-page click", func|panel|()->bool => panel.pdfView.pageIndex == 1 and
                                                                      panel.previousButton.isEnabled() and
                                                                      not panel.nextButton.isEnabled())
-    input.click(&panel.previousButton.wnd)
+    input.click(ref panel.previousButton.wnd)
     journey.waitFor("native previous-page click", func|panel|()->bool => panel.pdfView.pageIndex == 0 and
                                                                          panel.nextButton.isEnabled() and
                                                                          not panel.previousButton.isEnabled())

@@ -29,12 +29,12 @@ impl IGenericPointerCast for GenericPointerCastBox
     mtd impl get()->s32 => .value
 }
 
-func(T) getGenericPointerCastValue()->s32
+func getGenericPointerCastValue!{T}()->s32
 {
     let ptr = cast(*T, unwrap testAlloc(#sizeof(T)))
     ptr.base.value = 7
     ptr.value      = 42
-    ptr.itf        = cast(IGenericPointerCast, ptr[])
+    ptr.itf        = cast(IGenericPointerCast, deref ptr)
     return ptr.itf.get() + ptr.itf.fallback()
 }
 

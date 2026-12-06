@@ -60,7 +60,7 @@ func checkAlpha(name: string, mode: AlphaMode, turned: bool)
     }
 
     data[Auxiliary - 4] = 'a'
-    discard catch Image.decode(path, data.toSlice(), DecodeOptions{maxDecodedBytes: 40 * 32 * 3}) as rejected
+    discard catch Image.decode(path, data.toSlice(), DecodeOptions{maxDecodedBytes: 40 * 32 * 3}) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 
     // Select the auxiliary as primary and change its existing reference to target itself.
@@ -68,7 +68,7 @@ func checkAlpha(name: string, mode: AlphaMode, turned: bool)
     Swag.require(data[Primary] == 1)
     data[Primary]       = 2
     data[Auxiliary + 5] = 2
-    discard catch Image.decode(path, data.toSlice(), geometry) as rejected
+    discard catch Image.decode(path, data.toSlice(), geometry) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     let associated = videoFixturePath(AssociatedPicture)
@@ -76,7 +76,7 @@ func checkAlpha(name: string, mode: AlphaMode, turned: bool)
     const Premultiplication = 0xAD_u64
     Swag.require(prem[Premultiplication + 5] == 2)
     prem[Premultiplication + 5] = 1
-    discard catch Image.decode(associated, prem.toSlice(), geometry) as rejected
+    discard catch Image.decode(associated, prem.toSlice(), geometry) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 

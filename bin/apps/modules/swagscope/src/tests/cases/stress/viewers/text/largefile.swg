@@ -21,7 +21,7 @@ using Core, Pixel, Gui, Viewers
     discard expect File.writeAllBytes(fileName, source)
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, true, 800, 560)
+    let window = framedViewerWindow(ref host, fileName, true, 800, 560)
     window.lens.open(":50000")
     host.finishAnimations()
     let section = unwrap window.lens.results.sections[0]
@@ -30,7 +30,7 @@ using Core, Pixel, Gui, Viewers
     window.lens.close()
 
     let view = assume cast(*PlainText.Panel, window.currentView)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     let position = Format.toString("start %, target %, bytes %, line %",
                                    view.residentStart,
                                    target,
@@ -70,7 +70,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(fileSize > 64 * 1024 * 1024)
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, true, 800, 560)
+    let window = framedViewerWindow(ref host, fileName, true, 800, 560)
     window.lens.open(":500000")
     host.finishAnimations()
     let section        = unwrap window.lens.results.sections[0]
@@ -82,7 +82,7 @@ using Core, Pixel, Gui, Viewers
     window.lens.close()
 
     let view = assume cast(*PlainText.Panel, window.currentView)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.hasEstimatedLine and view.estimatedLine == 500_000)
     Swag.require(Utf8.contains(view.detailsText().toSlice(), Format.toString(PlainText.texts().ui_EstimatedLine, 500_000).toSlice()))
 }
@@ -104,8 +104,8 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 200, 36})
-    var viewerSession = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 200, 36})
+    var viewerSession = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, commandParent: commands)
 
     with let view = assume cast(*PlainText.Panel, viewerSession.view)
     {
@@ -145,17 +145,17 @@ using Core, Pixel, Gui, Viewers
     view.editor.setScrollPosition(Math.Point{0, view.virtualHeight * 0.5})
     Swag.require(view.pendingSeek)
     host.fireTimers()
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.residentStart > firstStart)
     Swag.require(view.bytesRead - view.residentStart <= 256 * 1024 + 16 * 1024)
 
     host.keyPress(Input.Key.End)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     host.paint(view)
     Swag.require(view.residentStart > 0)
     Swag.require(view.editor.scrollPosition().y > 0)
     host.keyPress(Input.Key.Home)
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     host.paint(view)
     Swag.require(view.residentStart == 0 and not view.pendingSeek)
     Swag.require(view.editor.selectionEnd().lineIndex == 0)
@@ -181,8 +181,8 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 200, 36})
-    var viewerSession = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName, commandParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 200, 36})
+    var viewerSession = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName, commandParent: commands)
 
     with let view = assume cast(*PlainText.Panel, viewerSession.view)
     {
@@ -201,7 +201,7 @@ using Core, Pixel, Gui, Viewers
     view.editor.setScrollPosition(Math.Point{0, view.virtualHeight * 0.85})
     view.editor.setScrollPosition(Math.Point{0, view.virtualHeight * 0.2})
     Swag.require(view.pendingSeek and view.isStreaming())
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     let lowOffset = cast(u64, (0.2 * cast(f32, view.fileSize)))
     Swag.require(view.residentStart <= lowOffset and view.bytesRead >= lowOffset)
 
@@ -211,7 +211,7 @@ using Core, Pixel, Gui, Viewers
         let requestedY = view.virtualHeight * ratio
         view.editor.setScrollPosition(Math.Point{0, requestedY})
         Swag.require(view.pendingSeek and view.isStreaming())
-        completeTextReads(&host, view)
+        completeTextReads(ref host, view)
         let offset = cast(u64, (ratio * cast(f32, view.fileSize)))
         Swag.require(view.residentStart <= offset and view.bytesRead >= offset)
         Swag.require(Math.abs(view.editor.scrollPosition().y - requestedY) <= 1)
@@ -250,13 +250,13 @@ using Core, Pixel, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(800, 560)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.searchBox.setText(query)
     window.findNext()
 
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     Swag.require(window.searchMatch == target)
     Swag.require(window.searchMatches.count == 1 and window.searchIndex == 0)
     Swag.require(window.searchCountLabel.text() == "1/1")

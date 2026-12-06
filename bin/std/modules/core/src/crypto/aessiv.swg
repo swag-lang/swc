@@ -5,7 +5,7 @@
 // AES-SIV synthetic IV and authentication tag size in bytes.
 public const AesSivTagSize = 16
 
-private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, associatedData, plaintext: const [..] u8)->[AesSivTagSize] u8 fail
+private func aesSivComputeTag(macKey: [..] const u8, hasAssociatedData: bool, associatedData, plaintext: [..] const u8)->[AesSivTagSize] u8 fail
 {
     var cmac  = try AesCmac.create(macKey)
     var zero: [AesSivTagSize] u8
@@ -13,7 +13,7 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
     defer Crypto.secureClear(value)
     if hasAssociatedData
     {
-        aesDoubleBigEndianBlock(&value)
+        aesDoubleBigEndianBlock(ref value)
         var associatedTag: AesCmacTag
         if associatedData.count <= AesBlockSize
         {
@@ -42,7 +42,7 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
 
         var finalBlock: [AesSivTagSize] u8
         defer Crypto.secureClear(finalBlock)
-        Swag.memcpy(&finalBlock[0], plaintext.buffer + prefixLength, AesSivTagSize)
+        Swag.memcpy(ref finalBlock[0], plaintext.buffer + prefixLength, AesSivTagSize)
         for index in AesSivTagSize
         {
             finalBlock[index] ^= value[index]
@@ -56,11 +56,11 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
     defer Crypto.secureClear(finalBlock)
     if plaintext.count
     {
-        Swag.memcpy(&finalBlock[0], plaintext.buffer, plaintext.count)
+        Swag.memcpy(ref finalBlock[0], plaintext.buffer, plaintext.count)
     }
 
     finalBlock[plaintext.count] = 0x80
-    aesDoubleBigEndianBlock(&value)
+    aesDoubleBigEndianBlock(ref value)
     for index in AesSivTagSize
     {
         finalBlock[index] ^= value[index]
@@ -77,7 +77,7 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
     return result
 }
 
-private func aesSivCrypt(key, associatedData: const [..] u8, hasAssociatedData: bool, input: const [..] u8, output: [..] u8, inputTag: const [..] u8, outputTag: [..] u8, decrypt: bool) fail
+private func aesSivCrypt(key, associatedData: [..] const u8, hasAssociatedData: bool, input: [..] const u8, output: [..] u8, inputTag: [..] const u8, outputTag: [..] u8, decrypt: bool) fail
 {
     if (key.count != 32 and key.count != 48 and key.count != 64) or
        input.count != output.count or
@@ -94,7 +94,7 @@ private func aesSivCrypt(key, associatedData: const [..] u8, hasAssociatedData: 
     defer Crypto.secureClear(counter)
     if decrypt
     {
-        Swag.memcpy(&counter[0], inputTag.buffer, AesSivTagSize)
+        Swag.memcpy(ref counter[0], inputTag.buffer, AesSivTagSize)
         counter[8]  &= 0x7F
         counter[12] &= 0x7F
         var plaintext: Array!{u8}
@@ -119,11 +119,11 @@ private func aesSivCrypt(key, associatedData: const [..] u8, hasAssociatedData: 
 
     var computedTag = try aesSivComputeTag(macKey, hasAssociatedData, associatedData, input)
     defer Crypto.secureClear(computedTag)
-    Swag.memcpy(&counter[0], &computedTag[0], AesSivTagSize)
+    Swag.memcpy(ref counter[0], ref computedTag[0], AesSivTagSize)
     counter[8]  &= 0x7F
     counter[12] &= 0x7F
     try aesCtrCrypt(ctrKey, counter, input, output)
-    Swag.memcpy(outputTag.buffer, &computedTag[0], AesSivTagSize)
+    Swag.memcpy(outputTag.buffer, ref computedTag[0], AesSivTagSize)
 }
 
 // Encrypts data with AES-SIV using two equal AES keys and no associated-data item.
@@ -131,7 +131,7 @@ private func aesSivCrypt(key, associatedData: const [..] u8, hasAssociatedData: 
 // The combined key is 32, 48, or 64 bytes; ciphertext matches plaintext length and `tag` is
 // exactly 16 bytes. Exact in-place encryption and disjoint input/output are supported. The tag
 // must not overlap ciphertext. AES-SIV is nonce-misuse resistant and requires no nonce.
-func aesSivEncrypt(key, plaintext: const [..] u8, ciphertext, tag: [..] u8) fail
+func aesSivEncrypt(key, plaintext: [..] const u8, ciphertext, tag: [..] u8) fail
 {
     var empty: Array!{u8}
     try aesSivCrypt(key, empty.toSlice(), false, plaintext, ciphertext, empty.toSlice(), tag, false)
@@ -141,7 +141,7 @@ func aesSivEncrypt(key, plaintext: const [..] u8, ciphertext, tag: [..] u8) fail
 //
 // Key, output, tag, and overlap requirements match [[aesSivEncrypt]]. An empty associated-data
 // slice is still an authenticated associated-data item; use [[aesSivEncrypt]] for no item.
-func aesSivEncryptWithAssociatedData(key, associatedData, plaintext: const [..] u8, ciphertext, tag: [..] u8) fail
+func aesSivEncryptWithAssociatedData(key, associatedData, plaintext: [..] const u8, ciphertext, tag: [..] u8) fail
 {
     var empty: Array!{u8}
     try aesSivCrypt(key, associatedData, true, plaintext, ciphertext, empty.toSlice(), tag, false)
@@ -151,7 +151,7 @@ func aesSivEncryptWithAssociatedData(key, associatedData, plaintext: const [..] 
 //
 // The 16-byte tag is verified before any plaintext is written. The output length must match the
 // ciphertext length; exact in-place operation and disjoint slices are supported.
-func aesSivDecrypt(key, ciphertext, tag: const [..] u8, plaintext: [..] u8) fail
+func aesSivDecrypt(key, ciphertext, tag: [..] const u8, plaintext: [..] u8) fail
 {
     var empty:    Array!{u8}
     var emptyTag: Array!{u8}
@@ -162,7 +162,7 @@ func aesSivDecrypt(key, ciphertext, tag: const [..] u8, plaintext: [..] u8) fail
 //
 // The associated-data value must match encryption. Tag verification completes before plaintext
 // is written; output length must match ciphertext length.
-func aesSivDecryptWithAssociatedData(key, associatedData, ciphertext, tag: const [..] u8, plaintext: [..] u8) fail
+func aesSivDecryptWithAssociatedData(key, associatedData, ciphertext, tag: [..] const u8, plaintext: [..] u8) fail
 {
     var emptyTag: Array!{u8}
     try aesSivCrypt(key, associatedData, true, ciphertext, plaintext, tag, emptyTag.toSlice(), true)

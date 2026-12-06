@@ -4,7 +4,7 @@ const A: s32  = 1
 const B: bool = cast(bool, A)
 #assert(B == true)
 
-var gCastPtr: *u32?
+var gCastPtr: maybe *u32
 var gCastS32: s32
 var gCastU64: u64
 var gCastF64: f64
@@ -15,7 +15,7 @@ func takes_u64(v: u64) { gCastU64 = v }
 func takes_f64(v: f64) { gCastF64 = v }
 #test
 {
-    var ptr: *u64 = &gCastX64
+    var ptr: *u64 = ref gCastX64
     toto(cast(*u32, ptr))
     Swag.require(gCastPtr == cast(*u32, ptr))
 }
@@ -67,7 +67,7 @@ func takes_f64(v: f64) { gCastF64 = v }
     }
 
     var x: A
-    var r: *A = &x
+    var r: *A = ref x
     var p: *A = r
     #assert(#typeof(p) == *A)
     Swag.require(#typeof(p) == *A)
@@ -81,9 +81,9 @@ func takes_f64(v: f64) { gCastF64 = v }
     }
 
     var x: A
-    var r: const *A = &x
-    var p: const *A = r
-    Swag.require(#typeof(p) == const *A)
+    var r: *const A = ref x
+    var p: *const A = r
+    Swag.require(#typeof(p) == *const A)
 }
 
 #test
@@ -94,8 +94,8 @@ func takes_f64(v: f64) { gCastF64 = v }
     }
 
     var x: A
-    var r: const *A = &x
-    Swag.require(#typeof(r) == const *A)
+    var r: *const A = ref x
+    Swag.require(#typeof(r) == *const A)
 }
 
 #[Swag.Inline]

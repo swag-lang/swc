@@ -47,26 +47,26 @@ using Swag, Core, Core.Errors, Pixel
     Avif.registerImageEncoder()
     var error: Swag.Error
     let rgb16 = Image.create(8, 8, .RGB16)
-    discard catch rgb16.encodeToBytes("rgb16.avif") as error
+    discard catch rgb16.encodeToBytes("rgb16.avif") into error
     Swag.require(error.value() is UnsupportedFormatError)
     let alpha = Image.create(8, 8, .RGBA8)
-    discard catch alpha.encodeToBytes("alpha.avif") as error
+    discard catch alpha.encodeToBytes("alpha.avif") into error
     Swag.require(error.value() is UnsupportedFormatError)
     let oversized = Image.create(4097, 1, .Gray8)
-    discard catch oversized.encodeToBytes("oversized.avif") as error
+    discard catch oversized.encodeToBytes("oversized.avif") into error
     Swag.require(error.value() is UnsupportedFormatError)
 
     var gray = Image.create(8, 8, .Gray8)
-    discard catch gray.encodeToBytes("options.avif", 1_u8) as error
+    discard catch gray.encodeToBytes("options.avif", 1_u8) into error
     Swag.require(error.value() is UnsupportedFormatError)
     gray.metadata.add(ImageMetadata{signature: 1})
-    discard catch gray.encodeToBytes("metadata.avif") as error
+    discard catch gray.encodeToBytes("metadata.avif") into error
     Swag.require(error.value() is UnsupportedFormatError)
 
     let high = Image.create(8, 8, .Gray16)
-    discard catch high.encodeToBytes("depth.avif", Avif.EncodeOptions{grayBitDepth: 11}) as error
+    discard catch high.encodeToBytes("depth.avif", Avif.EncodeOptions{grayBitDepth: 11}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch gray.encodeToBytes("depth.avif", Avif.EncodeOptions{grayBitDepth: 12}) as error
+    discard catch gray.encodeToBytes("depth.avif", Avif.EncodeOptions{grayBitDepth: 12}) into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 

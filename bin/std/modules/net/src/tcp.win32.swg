@@ -6,7 +6,7 @@ using Core, Win32
 internal func startup() fail
 {
     var data: WSADATA
-    let code = WSAStartup(0x0202, &data)
+    let code = WSAStartup(0x0202, ref data)
     if code != 0
     {
         fail NetworkError{code: code}
@@ -50,7 +50,7 @@ impl TcpStream
         }
 
         let value = enabled ? 1_s32 : 0_s32
-        if setsockopt(.handle, IPPROTO_TCP, TCP_NODELAY, cast(const *u8, &value), #sizeof(s32)) == SOCKET_ERROR
+        if setsockopt(.handle, IPPROTO_TCP, TCP_NODELAY, cast(*const u8, ref value), #sizeof(s32)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
@@ -65,7 +65,7 @@ impl TcpStream
         }
 
         let value = enabled ? 1_s32 : 0_s32
-        if setsockopt(.handle, SOL_SOCKET, SO_KEEPALIVE, cast(const *u8, &value), #sizeof(s32)) == SOCKET_ERROR
+        if setsockopt(.handle, SOL_SOCKET, SO_KEEPALIVE, cast(*const u8, ref value), #sizeof(s32)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
@@ -80,7 +80,7 @@ impl TcpStream
         }
 
         var timeout = timeoutMs
-        if setsockopt(.handle, SOL_SOCKET, SO_RCVTIMEO, cast(const *u8, &timeout), #sizeof(u32)) == SOCKET_ERROR
+        if setsockopt(.handle, SOL_SOCKET, SO_RCVTIMEO, cast(*const u8, ref timeout), #sizeof(u32)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
@@ -95,7 +95,7 @@ impl TcpStream
         }
 
         var timeout = timeoutMs
-        if setsockopt(.handle, SOL_SOCKET, SO_SNDTIMEO, cast(const *u8, &timeout), #sizeof(u32)) == SOCKET_ERROR
+        if setsockopt(.handle, SOL_SOCKET, SO_SNDTIMEO, cast(*const u8, ref timeout), #sizeof(u32)) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
@@ -113,7 +113,7 @@ impl TcpStream
         let handle  = try newSocket(family)
         let address = nativeSocketAddress(endpoint)
         let length  = endpoint.address.family == .IPv4 ? #sizeof(SOCKADDR_IN) : #sizeof(SOCKADDR_IN6)
-        if Win32.connect(handle, cast(const *SOCKADDR, cast(const *void, &address)), cast(s32, length)) == SOCKET_ERROR
+        if Win32.connect(handle, cast(*const SOCKADDR, cast(*const void, ref address)), cast(s32, length)) == SOCKET_ERROR
         {
             let code = WSAGetLastError()
             closeNetSocket(handle)
@@ -171,7 +171,7 @@ impl TcpStream
     // Writes up to `buffer.count` bytes and returns the amount accepted by the host.
     //
     // Fails with [[Core.Errors.BadParameterError]] when the stream is not open.
-    mtd write(buffer: const [..] u8)->u64 fail
+    mtd write(buffer: [..] const u8)->u64 fail
     {
         if not .open
         {
@@ -215,7 +215,7 @@ impl TcpListener
         let handle  = try newSocket(family)
         let address = nativeSocketAddress(endpoint)
         let length  = cast(s32, endpoint.address.family == .IPv4 ? #sizeof(SOCKADDR_IN) : #sizeof(SOCKADDR_IN6))
-        if bind(handle, cast(const *SOCKADDR, cast(const *void, &address)), length) == SOCKET_ERROR or
+        if bind(handle, cast(*const SOCKADDR, cast(*const void, ref address)), length) == SOCKET_ERROR or
            Win32.listen(handle, backlog) == SOCKET_ERROR
         {
             let code = WSAGetLastError()
@@ -267,12 +267,12 @@ impl TcpListener
 
         var address: NativeSocketAddress
         var size = cast(s32, #sizeof(NativeSocketAddress))
-        if getsockname(.handle, cast(*SOCKADDR, cast(*void, &address)), &size) == SOCKET_ERROR
+        if getsockname(.handle, cast(*SOCKADDR, cast(*void, ref address)), ref size) == SOCKET_ERROR
         {
             fail NetworkError{code: WSAGetLastError()}
         }
 
-        return try portableSocketEndpoint(cast(const *SOCKADDR, cast(const *void, &address)))
+        return try portableSocketEndpoint(cast(*const SOCKADDR, cast(*const void, ref address)))
     }
 
     // Blocks until a peer connects and returns an independently owned stream.

@@ -16,6 +16,6 @@ impl RequiredCastView for RequiredCastValue
 #test
 {
     var value: RequiredCastValue
-    let view   = cast(RequiredCastView, &value)
+    let view   = cast(RequiredCastView, ref value)
     let result = cast(*RequiredCastValue, view)     // swc-expected-error {{sema_err_fallible_cast_requires_handler}}
 }

@@ -9,7 +9,7 @@ func threadNice(id: u64)->s32
     return result
 }
 
-func priorityErrorCode(error: any?)->u64
+func priorityErrorCode(error: maybe any)->u64
 {
     if error is Swag.SystemError as system
     {
@@ -26,25 +26,25 @@ struct PriorityProbe
     ready:     Swag.AtomicFlag
 }
 
-func observeThreadNice(thread: const *Threading.Thread)
+func observeThreadNice(thread: *const Threading.Thread)
 {
     let probe = cast(*PriorityProbe, unwrap thread.userParam)
     probe.nice = threadNice(0)
 }
 
-func observeInheritedNice(thread: const *Threading.Thread)
+func observeInheritedNice(thread: *const Threading.Thread)
 {
     let probe = cast(*PriorityProbe, unwrap thread.userParam)
     probe.nice = threadNice(0)
     var childProbe: PriorityProbe
     var child:      Threading.Thread
-    expect child.init(&observeThreadNice, &childProbe)
+    expect child.init(ref observeThreadNice, ref childProbe)
     expect child.start()
     child.wait()
     probe.childNice = childProbe.nice
 }
 
-func waitForPriorityChanges(thread: const *Threading.Thread)
+func waitForPriorityChanges(thread: *const Threading.Thread)
 {
     let probe = cast(*PriorityProbe, unwrap thread.userParam)
     probe.ready.raise()
@@ -62,7 +62,7 @@ func waitForPriorityChanges(thread: const *Threading.Thread)
     {
         var probe:  PriorityProbe
         var thread: Threading.Thread
-        expect thread.init(&observeThreadNice, &probe, priority)
+        expect thread.init(ref observeThreadNice, ref probe, priority)
         let suspendedNice = threadNice(thread.id)
         expect thread.start()
         thread.wait()
@@ -81,9 +81,9 @@ func waitForPriorityChanges(thread: const *Threading.Thread)
         var probe:  PriorityProbe
         var thread: Threading.Thread
         var denied = false
-        catch thread.init(&observeThreadNice, &probe, priority)
+        catch thread.init(ref observeThreadNice, ref probe, priority) as e
         {
-            let error = priorityErrorCode(Swag.err)
+            let error = priorityErrorCode(e)
             Swag.require(error == Linux.EACCES or error == Linux.EPERM)
             denied = true
         }
@@ -109,7 +109,7 @@ func waitForPriorityChanges(thread: const *Threading.Thread)
     let normal = threadNice(0)
     var probe:  PriorityProbe
     var thread: Threading.Thread
-    expect thread.init(&observeInheritedNice, &probe, priority: .BelowNormal)
+    expect thread.init(ref observeInheritedNice, ref probe, priority: .BelowNormal)
     expect thread.start()
     thread.wait()
     Swag.require(probe.nice == Math.min(normal + 1, 19) and probe.childNice == probe.nice)
@@ -122,7 +122,7 @@ func waitForPriorityChanges(thread: const *Threading.Thread)
     let normal = threadNice(0)
     var probe:  PriorityProbe
     var thread: Threading.Thread
-    expect thread.init(&waitForPriorityChanges, &probe)
+    expect thread.init(ref waitForPriorityChanges, ref probe)
     expect thread.start()
     defer if thread.isValid()
     {
@@ -143,9 +143,9 @@ func waitForPriorityChanges(thread: const *Threading.Thread)
     let lowered = threadNice(thread.id)
     Swag.require(lowered == Math.min(normal + 2, 19))
     var denied = false
-    catch thread.setPriority(.Normal)
+    catch thread.setPriority(.Normal) as e
     {
-        let error = priorityErrorCode(Swag.err)
+        let error = priorityErrorCode(e)
         Swag.require(error == Linux.EACCES or error == Linux.EPERM)
         denied = true
     }
@@ -161,9 +161,9 @@ func waitForPriorityChanges(thread: const *Threading.Thread)
 
     Swag.require(not Directory.exists(taskPath))
     var finished = false
-    catch thread.setPriority(.Normal)
+    catch thread.setPriority(.Normal) as e
     {
-        Swag.require(priorityErrorCode(Swag.err) == Linux.ESRCH)
+        Swag.require(priorityErrorCode(e) == Linux.ESRCH)
         finished = true
     }
 

@@ -5,12 +5,12 @@ using Core, Gui
 
 // Returns a window holding an explorer on `names`, each file weighing `size` bytes more than the
 // one before, laid out at its settled size.
-func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width = 960)->*ViewerWindow
+func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width = 960)->*ViewerWindow
 {
     host.setup(width, 600)
     shipFrame(host)
-    registerAppStrings(&host.app.resources)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    registerAppStrings(ref host.app.resources)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
@@ -29,7 +29,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = headerExplorer(&host, ["a.txt", "b.txt"])
+    let window   = headerExplorer(ref host, ["a.txt", "b.txt"])
     let explorer = unwrap window.explorer
     let text     = appStrings()
     let modes    = [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
@@ -56,7 +56,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = headerExplorer(&host, ["alpha.txt", "beta.txt", "alpine.md", "gamma.md"])
+    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt", "alpine.md", "gamma.md"])
     let explorer = unwrap window.explorer
     let text     = appStrings()
     Swag.require(explorer.foot.isLocallyVisible() and explorer.foot.surfaceRect().bottom() <= window.documentPanel.surfaceRect().bottom())
@@ -92,7 +92,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = headerExplorer(&host, ["alpha.txt", "beta.txt"], width: 380)
+    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"], width: 380)
     let explorer = unwrap window.explorer
     explorer.setMode(.Large)
     explorer.filter.setText("al")
@@ -122,11 +122,11 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
     defer discard catch Directory.delete(root, recurse: true)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let file = scopeTestDataPath("sample.cpp")
     workspace.openScene([file, scopeTestDataPath("viewer.png")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let left  = unwrap scene.views[0].document
     let right = unwrap scene.views[1].document
@@ -134,31 +134,31 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
     right.openExplorer(Path.combine(root, "right"))
     let first  = unwrap left.explorer
     let second = unwrap right.explorer
-    completeExplorer(&host, first)
-    completeExplorer(&host, second)
+    completeExplorer(ref host, first)
+    completeExplorer(ref host, second)
     Swag.require(not first.backButton.isEnabled() and not second.backButton.isEnabled())
     Swag.require(first.upButton.isEnabled() and second.upButton.isEnabled())
 
     // Entering a folder in one cell enables only that cell's Back.
     first.navigate(Path.combine(root, "left/inner"))
-    completeExplorer(&host, first)
+    completeExplorer(ref host, first)
     Swag.require(first.backButton.isEnabled() and not second.backButton.isEnabled())
     Swag.require(Path.equals(second.listing.path, Path.combine(root, "right")))
 
     // The Back button of the cell takes that cell back and leaves the other where it is.
     host.clickWnd(first.backButton)
-    completeExplorer(&host, first)
+    completeExplorer(ref host, first)
     Swag.require(Path.equals(first.listing.path, Path.combine(root, "left")))
     Swag.require(first.forwardButton.isEnabled() and not second.forwardButton.isEnabled())
     Swag.require(Path.equals(second.listing.path, Path.combine(root, "right")))
 
     host.clickWnd(first.forwardButton)
-    completeExplorer(&host, first)
+    completeExplorer(ref host, first)
     Swag.require(Path.equals(first.listing.path, Path.combine(root, "left/inner")))
 
     // Parent Folder acts on the cell holding the button.
     host.clickWnd(second.upButton)
-    completeExplorer(&host, second)
+    completeExplorer(ref host, second)
     Swag.require(Path.equals(second.listing.path, root))
     Swag.require(Path.equals(first.listing.path, Path.combine(root, "left/inner")))
 }
@@ -175,14 +175,14 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
     }
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     document.openExplorer(root)
     let explorer = unwrap document.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.setMode(.Medium)
     document.applyLayout()
     Swag.require(explorer.shown.count == 3)

@@ -46,25 +46,25 @@ using Swag, Core
 
     let drawing = expect Svg.Drawing.parse(source.toString())
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     cpu.begin(96, 96)
     defer renderer.end()
     var target = renderer.createRenderTarget(96, 96)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target, paintAlpha: false)
+    painter.bindRenderTarget(ref target, paintAlpha: false)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.pushClippingSurfaceRect({0, 0, 96, 96})
-    drawing.paint(&painter, -4060, -4060)
+    drawing.paint(ref painter, -4060, -4060)
     painter.popClippingRect()
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let image = renderer.readRenderTarget(&target, 0, 0, 96, 96)
+    let image = renderer.readRenderTarget(ref target, 0, 0, 96, 96)
     Swag.require((image.pixelColor(66, 45).argb & 0xFFFFFF) == 0xFF0000)
     Swag.require((image.pixelColor(48, 50).argb & 0xFFFFFF) == 0x0000FF)
     Swag.require((image.pixelColor(36, 38).argb & 0xFFFFFF) == 0x00FF00)

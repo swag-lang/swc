@@ -34,7 +34,7 @@ struct TweakFile
 private struct FieldPath
 {
     offset: u64           // Byte offset of the value inside the folder.
-    type:   typeinfo?     // Type the path ends on, or null when the name resolves to nothing.
+    type:   maybe typeinfo     // Type the path ends on, or null when the name resolves to nothing.
 }
 
 impl TweakFile
@@ -86,7 +86,7 @@ impl TweakFile
     // Registers the struct instance `folder` so tweak lines can fill its fields.
     //
     // `folder` is borrowed and must outlive every later parsing call.
-    mtd(T) registerFolder(folder: *T)
+    mtd registerFolder!{T}(folder: *T)
     {
         #static if not Reflection.isStruct(T)
         {
@@ -129,11 +129,11 @@ impl TweakFile
         }
 
         var pendingReferences: Array!{PendingReference}
-        var currentFolder:     *Folder?
+        var currentFolder:     maybe *Folder
 
         for rawLine, lineIndex in lines
         {
-            if not Utf8.isValid(cast(const [..] u8, rawLine))
+            if not Utf8.isValid(cast([..] const u8, rawLine))
             {
                 fail SyntaxError{"tweak file is not valid UTF-8", line: lineIndex + 1}
             }
@@ -159,12 +159,12 @@ impl TweakFile
                 // Each folder line selects afresh: an unknown name must not fall back to the
                 // folder an earlier line selected.
                 currentFolder = null
-                for &folder in .folders
+                for ref folder in .folders
                 {
                     // A folder line names the struct without its namespace, so a tweak
                     // written for 'Gui.ThemeColors' simply says '/ThemeColors'. The full
                     // name keeps working for files that spelled it out.
-                    let structType = assume cast(const *Swag.TypeInfoStruct, folder.type)
+                    let structType = assume cast(*const Swag.TypeInfoStruct, folder.type)
                     if folder.type.name == folderName or structType.structName == folderName
                     {
                         currentFolder = folder

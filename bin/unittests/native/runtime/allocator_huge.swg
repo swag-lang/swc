@@ -14,14 +14,14 @@ func hugeAllocator(allocator: *Allocator)->IAllocator
 {
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    return Swag.makeInterface(allocator, #typeof(allocator[]), IAllocator)
+    return Swag.makeInterface(allocator, #typeof(deref allocator), IAllocator)
 }
 
-func allocTouched(itf: IAllocator, size: u64)->*void?
+func allocTouched(itf: IAllocator, size: u64)->maybe *void
 {
     var request: AllocatorRequest
     request.size = size
-    itf.alloc(&request)
+    itf.alloc(ref request)
     Swag.assert(request.address != null)
     let bytes = cast([*] u8, request.address)
     bytes[0]        = 1
@@ -29,11 +29,11 @@ func allocTouched(itf: IAllocator, size: u64)->*void?
     return request.address
 }
 
-func freeOne(itf: IAllocator, address: *void?)
+func freeOne(itf: IAllocator, address: maybe *void)
 {
     var request: AllocatorRequest
     request.address = address
-    itf.free(&request)
+    itf.free(ref request)
 }
 
 // With nothing else live the budget is its floor: a block above it waits in the empty cache and
@@ -42,7 +42,7 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var allocator: Allocator
-    let itf = hugeAllocator(&allocator)
+    let itf = hugeAllocator(ref allocator)
     defer allocator.releaseAll()
 
     let before = allocator.stats().sizeCommitted
@@ -78,12 +78,12 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var allocator: Allocator
-    let itf = hugeAllocator(&allocator)
+    let itf = hugeAllocator(ref allocator)
     defer allocator.releaseAll()
 
     var request: AllocatorRequest
     request.size = HugeBytes
-    itf.alloc(&request)
+    itf.alloc(ref request)
     let original = unwrap request.address
     let header   = allocator.headerOf(cast(u64, original))
     Swag.require(header.allocSize >= HugeBytes + 1024 * 1024)
@@ -93,17 +93,17 @@ func freeOne(itf: IAllocator, address: *void?)
     let committed = allocator.stats().sizeCommitted
     request.oldSize = HugeBytes
     request.size    = HugeBytes + 1024 * 1024
-    itf.realloc(&request)
+    itf.realloc(ref request)
     Swag.require(request.address == original)
     Swag.require(allocator.stats().sizeCommitted >= committed + 1024 * 1024)
     cast([*] u8, original)[request.size - 1] = 9
 
     request.oldSize = request.size
     request.size    = HugeBytes + 12 * 1024 * 1024
-    itf.realloc(&request)
+    itf.realloc(ref request)
     Swag.require(request.address != null and request.address != original)
     let moved = cast([*] u8, request.address)
     Swag.require(moved[HugeBytes - 1] == 7 and moved[HugeBytes + 1024 * 1024 - 1] == 9)
     Swag.require(allocator.stats().countAlloc == 1)
-    itf.free(&request)
+    itf.free(ref request)
 }

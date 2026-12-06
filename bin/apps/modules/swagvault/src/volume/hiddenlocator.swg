@@ -23,7 +23,7 @@ impl HiddenLocator
     func offset(index: u64)->u64 => (index + 1) * KeySlotSize - HiddenLocatorSize
 
     // Returns whether `password` unwraps one of the outer container's key slots.
-    func opensOuter(stream: *File.FileStream, password: const [..] u8)->bool fail
+    func opensOuter(stream: *File.FileStream, password: [..] const u8)->bool fail
     {
         var area: [KeySlotAreaSize] u8
         if not (try stream.readExactAt(0, area))
@@ -52,7 +52,7 @@ impl HiddenLocator
     //
     // A locator authenticates the complete hidden view before any offset is followed. Fails with
     // [[ErrorKind.PasswordOrDamaged]] when no locator opens under `password`.
-    func find(stream: *File.FileStream, password: const [..] u8)->FreeExtent fail
+    func find(stream: *File.FileStream, password: [..] const u8)->FreeExtent fail
     {
         let hostSize = try stream.size()
         for index in KeySlotCount
@@ -96,13 +96,13 @@ impl HiddenLocator
     // Seals `region` into the locator of the key slot at `index`, under a key `password` derives.
     //
     // Call it only once the hidden key slot and checkpoint are durable.
-    func write(stream: *File.FileStream, index: u64, password: const [..] u8, region: FreeExtent) fail
+    func write(stream: *File.FileStream, index: u64, password: [..] const u8, region: FreeExtent) fail
     {
         var record: [HiddenLocatorSize] u8
         try Core.Crypto.randomBytes(record)
         var plain: Array!{u8}
         defer Core.Crypto.secureClear(plain.toSlice())
-        var writer = ByteStream.openWrite(&plain)
+        var writer = ByteStream.openWrite(ref plain)
         writer.writeLittleEndian(region.first)
         writer.writeLittleEndian(region.count)
         var key = try Crypto.deriveSlotKey(password, record[until Crypto.SaltSize])

@@ -9,7 +9,7 @@ using Core, Gui, Viewers
     let fileName = createPdfFixture()
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     let pdf    = assume cast(*PdfDocument.Panel, window.currentView)
     Swag.require(pdf.pageLabel.text() == Viewer.pageReading(.Page, 0, 2))
     Swag.require(not pdf.previousButton.isEnabled() and pdf.nextButton.isEnabled())
@@ -35,7 +35,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fontFixturePath(), true)
+    let window = framedViewerWindow(ref host, fontFixturePath(), true)
     let font   = assume cast(*Typeface.Panel, window.currentView)
     font.document.setFocus()
     let total = font.document.pageStarts.count
@@ -55,7 +55,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("comprehensive.txt"), true, width: ViewerWindow.MinWidth)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), true, width: ViewerWindow.MinWidth)
 
     window.toggleInformation()
     window.showSearch()
@@ -77,7 +77,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("imageset-pages-raw.tiff"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("imageset-pages-raw.tiff"), false)
     let image  = assume cast(*Picture.Panel, window.currentView)
     image.imageView.setFocus()
     let count = cast(u64, image.imageView.movie.frameCount)
@@ -100,7 +100,7 @@ using Core, Gui, Viewers
     for fileName in ["viewer.comic.cbz", "viewer.epub"]
     {
         var host: Testing.HeadlessHost
-        let window = framedViewerWindow(&host, scopeTestDataPath(fileName), true)
+        let window = framedViewerWindow(ref host, scopeTestDataPath(fileName), true)
         let view   = window.currentView
         if view is Comic.Panel as comic
         {
@@ -120,7 +120,7 @@ using Core, Gui, Viewers
         Swag.require(window.viewerBar.isLocallyVisible() and window.readingLine.isLocallyVisible())
         window.viewerFocusTarget()?.setFocus()
         host.keyPress(.PageDown, .Control)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         if view is Comic.Panel as comic
         {
             Swag.require(comic.activePage == 1 and comic.pageLabel.text() == Viewer.pageReading(.Page, 1, 2), Format.toString("active % · pending % · readout %", comic.activePage, comic.pendingPage, comic.pageLabel.text()))
@@ -140,15 +140,15 @@ using Core, Gui, Viewers
     for file in ["viewer.geometry.pptx", "viewer.odp", "viewer.navigation.xlsx", "viewer.ods", "viewer.epub", "viewer.comic.cbz", "imageset-pages-raw.tiff"]
     {
         var host:  Testing.HeadlessHost
-        let window = framedViewerWindow(&host, scopeTestDataPath(file), false)
-        var steps: *Viewer.PageSteps?
+        let window = framedViewerWindow(ref host, scopeTestDataPath(file), false)
+        var steps: maybe *Viewer.PageSteps
         switch window.currentView
         {
-        case Pptx.Panel as deck:       steps = &deck.steps
-        case Xlsx.Panel as book:       steps = &book.steps
-        case Epub.Panel as book:       steps = &book.steps
-        case Comic.Panel as book:      steps = &book.steps
-        case Picture.Panel as picture: steps = &picture.frameSteps
+        case Pptx.Panel as deck:       steps = ref deck.steps
+        case Xlsx.Panel as book:       steps = ref book.steps
+        case Epub.Panel as book:       steps = ref book.steps
+        case Comic.Panel as book:      steps = ref book.steps
+        case Picture.Panel as picture: steps = ref picture.frameSteps
         }
 
         // A paged document reads its position on the reading line, fitted to its words; a workbook
@@ -174,7 +174,7 @@ using Core, Gui, Viewers
         dialog.setText(Format.toString("%", next + 1))
         Swag.require(dialog.edit.revalidate() == .Valid and validate(dialog, Dialog.BtnOk))
         dialog.surface!.destroy()
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         let expected = steps.reading ? Viewer.pageReading(steps.unit, next, steps.totalSteps) : Viewer.pageText(next, steps.totalSteps)
         Swag.require(steps.ordinal == next and (steps.counter == null or steps.counter.text() == expected), file)
     }

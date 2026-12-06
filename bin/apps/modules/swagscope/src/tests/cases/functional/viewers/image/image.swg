@@ -6,7 +6,7 @@ using Core, Pixel, Gui, Viewers
 func countImageNavigation(wnd: *Wnd, delta: s32)
 {
     let count = cast(*s32, unwrap wnd.userData)
-    count[] += delta
+    deref count += delta
 }
 
 // What an image viewer reported to the host about the end of what it shows.
@@ -37,7 +37,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     var steps = 0_u32
     while window.activeChoiceIndex < window.instances.count and steps < 4_096
     {
-        let instance = &window.instances[window.activeChoiceIndex]
+        let instance = ref window.instances[window.activeChoiceIndex]
         if not instance.view or not instance.isLoading or not instance.isLoading()
         {
             break
@@ -80,10 +80,10 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     var host: Testing.HeadlessHost
     host.setup(640, 420)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(640, 420)
     window.openFile(svgz)
-    completeImageViewerWindow(&host, window)
+    completeImageViewerWindow(ref host, window)
 
     Swag.require(window.activeChoiceIndex < window.instances.count)
     Swag.require(window.choices[window.activeChoiceIndex].key == "image")
@@ -102,7 +102,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     discard expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch Picture.loadViewerDrawing(fileName) as error
+    discard catch Picture.loadViewerDrawing(fileName) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -121,7 +121,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
 }
 
 // A picture a camera stored on its side opens standing up, in the viewer and in its thumbnail.
-func checkImageOrientation(stored: const *Image, extension: string, orientation: u32)
+func checkImageOrientation(stored: *const Image, extension: string, orientation: u32)
 {
     let fileName = Gui.Testing.tempFilePath("scope-image-orientation-", extension)
     defer discard catch File.delete(fileName)
@@ -136,14 +136,14 @@ func checkImageOrientation(stored: const *Image, extension: string, orientation:
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Picture.viewerPlugin(), &host.root, fileName, commandParent: &host.root, actionParent: &host.root, infoParent: &host.root)
+    var result = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, actionParent: ref host.root, infoParent: ref host.root)
     let view   = assume cast(*Picture.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.facts.width == Format.toString("%", image.width) and
                  view.facts.height == Format.toString("%", image.height) and
                  view.facts.frames == 1)
     var recordedOrientation: String
-    for &row in view.information.rows where row.name == "Orientation"
+    for ref row in view.information.rows where row.name == "Orientation"
     {
         recordedOrientation = row.value
     }
@@ -160,7 +160,7 @@ func checkImageOrientation(stored: const *Image, extension: string, orientation:
     Swag.require(view.imageView.rotationQuarterTurns == 0 and not view.imageView.isMirrored)
     let resetPicture = unwrap view.imageView.picture()
     Swag.require(resetPicture.width == image.width and resetPicture.height == image.height)
-    for &row in view.information.rows where row.name == "Orientation"
+    for ref row in view.information.rows where row.name == "Orientation"
     {
         Swag.require(row.value == Format.toString("%", orientation))
     }
@@ -204,12 +204,12 @@ func orientedExifFixture(orientation: u32)->Image
         Swag.require(thumbnail.width == (swapsSides ? 8 : 16) and thumbnail.height == (swapsSides ? 16 : 8))
         if orientation == 6
         {
-            checkImageOrientation(&stored, ".png", orientation)
+            checkImageOrientation(ref stored, ".png", orientation)
         }
     }
 
     var stored = orientedExifFixture(6)
-    checkImageOrientation(&stored, ".jpeg", 6)
+    checkImageOrientation(ref stored, ".jpeg", 6)
 }
 
 // Changing language refreshes image facts and commands without changing the displayed frame.
@@ -222,10 +222,10 @@ func orientedExifFixture(orientation: u32)->Image
         defer discard catch host.app.setLanguage(ReferenceLanguage)
 
         let fileName = scopeTestDataPath(name)
-        var session  = openTestViewer(Picture.viewerPlugin(), &host.root, fileName)
+        var session  = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName)
         Swag.require(session.view != null)
         let view = assume cast(*Picture.Panel, session.view)
-        completeViewerBackgroundLoad(&host, &view.load)
+        completeViewerBackgroundLoad(ref host, ref view.load)
         view.imageView.setPaused(true)
         if view.imageView.movie.frameCount > 1
         {
@@ -266,20 +266,20 @@ func orientedExifFixture(orientation: u32)->Image
     var host: Gui.Testing.HeadlessHost
     host.setup(720, 440)
 
-    let foot   = createTestViewerFoot(&host.root)
-    var result = openTestViewer(Picture.viewerPlugin(), &host.root, fileName, commandParent: foot.commands, actionParent: &host.root, infoParent: foot.readings, services: {navigateFile: &countImageNavigation})
+    let foot   = createTestViewerFoot(ref host.root)
+    var result = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, commandParent: foot.commands, actionParent: ref host.root, infoParent: foot.readings, services: {navigateFile: ref countImageNavigation})
     Swag.require(result.view != null and
                  result.actions == null and
                  result.info != null and
                  result.commands != null)
 
     let view = assume cast(*Picture.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     host.root.applyLayout()
     standTestCommands(foot, view.actions)
     Swag.require(result.info.parent == cast(*Wnd, foot.readings) and result.info.position.width > 0)
     var navigation: s32
-    view.userData = &navigation
+    view.userData = ref navigation
     Swag.require(view.previousButton.isEnabled() and view.nextButton.isEnabled())
     Swag.require(view.previousButton.icon.isValid() and view.nextButton.icon.isValid())
     Swag.require(view.transformButton.arrowPosition == .RightUpward)
@@ -305,37 +305,37 @@ func orientedExifFixture(orientation: u32)->Image
     view.resetTransform()
     Swag.require(view.imageView.rotationQuarterTurns == 0 and not view.imageView.isMirrored)
     var rotate = KeyEvent{kind: .Pressed, key: .R}
-    view.sendEvent(&rotate)
+    view.sendEvent(ref rotate)
     Swag.require(view.imageView.rotationQuarterTurns == 1)
     var mirror = KeyEvent{kind: .Pressed, key: .V}
-    view.sendEvent(&mirror)
+    view.sendEvent(ref mirror)
     Swag.require(view.imageView.isMirrored)
     var reset = KeyEvent{kind: .Pressed, key: .R, modifiers: .Control}
-    view.sendEvent(&reset)
+    view.sendEvent(ref reset)
     Swag.require(view.imageView.rotationQuarterTurns == 0 and not view.imageView.isMirrored)
 
     // The actual size takes Ctrl alone, as the zoom steps and the other viewers do.
     view.imageView.zoomToFit()
     var shiftedActual = KeyEvent{kind: .Pressed, key: .D0, modifiers: .Control | .Shift}
-    view.sendEvent(&shiftedActual)
+    view.sendEvent(ref shiftedActual)
     Swag.require(view.imageView.isFitted)
     var actualKey = KeyEvent{kind: .Pressed, key: .D0, modifiers: .Control}
-    view.sendEvent(&actualKey)
+    view.sendEvent(ref actualKey)
     Swag.require(not view.imageView.isFitted and view.imageView.zoom == 1)
     view.imageView.zoomToFit()
     view.dockStyle = .Center
     host.root.applyLayout()
     standTestCommands(foot, view.actions)
-    host.settleAnimations(&host.root, 4)
-    Testing.assertContentFits(&host.root)
+    host.settleAnimations(ref host.root, 4)
+    Testing.assertContentFits(ref host.root)
     Swag.require(view.playModeButton.position.right() <= view.actions.clientRect().right())
 
     // The lens reads the zoom in force: the fit first, then the actual size chosen from its row.
-    func zoomRow(view: *Picture.Panel, host: *Gui.Testing.HeadlessHost, title: string, results: *Lens.Results)->*Lens.Entry?
+    func zoomRow(view: *Picture.Panel, host: *Gui.Testing.HeadlessHost, title: string, results: *Lens.Results)->maybe *Lens.Entry
     {
         var entries = Viewer.LensEntries.create(results, "Image", host.theme)
-        view.describeLens(&entries)
-        for &entry in results.sections[0]!.entries where entry.title == title
+        view.describeLens(ref entries)
+        for ref entry in results.sections[0]!.entries where entry.title == title
         {
             return entry
         }
@@ -345,25 +345,25 @@ func orientedExifFixture(orientation: u32)->Image
     }
 
     var fitted: Lens.Results
-    Swag.require((unwrap zoomRow(view, &host, Picture.texts().ui_TipFit, &fitted)).checked)
+    Swag.require((unwrap zoomRow(view, ref host, Picture.texts().ui_TipFit, ref fitted)).checked)
     var actualSize: Lens.Results
-    (unwrap zoomRow(view, &host, appStrings().cmd_ZoomReset, &actualSize)).run!()
+    (unwrap zoomRow(view, ref host, appStrings().cmd_ZoomReset, ref actualSize)).run!()
     var actual: Lens.Results
-    Swag.require((unwrap zoomRow(view, &host, appStrings().cmd_ZoomReset, &actual)).checked)
+    Swag.require((unwrap zoomRow(view, ref host, appStrings().cmd_ZoomReset, ref actual)).checked)
     var unfitted: Lens.Results
-    Swag.require(not (unwrap zoomRow(view, &host, Picture.texts().ui_TipFit, &unfitted)).checked)
+    Swag.require(not (unwrap zoomRow(view, ref host, Picture.texts().ui_TipFit, ref unfitted)).checked)
 
     // At the picture view's limits, the step that cannot be taken reads as unavailable.
     var enlargeable: Lens.Results
-    Swag.require(not (unwrap zoomRow(view, &host, appStrings().cmd_ZoomIn, &enlargeable)).disabled)
+    Swag.require(not (unwrap zoomRow(view, ref host, appStrings().cmd_ZoomIn, ref enlargeable)).disabled)
     view.imageView.setZoom(ImageView.MaxZoom)
     var largest: Lens.Results
-    Swag.require((unwrap zoomRow(view, &host, appStrings().cmd_ZoomIn, &largest)).disabled)
+    Swag.require((unwrap zoomRow(view, ref host, appStrings().cmd_ZoomIn, ref largest)).disabled)
     var shrinkable: Lens.Results
-    Swag.require(not (unwrap zoomRow(view, &host, appStrings().cmd_ZoomOut, &shrinkable)).disabled)
+    Swag.require(not (unwrap zoomRow(view, ref host, appStrings().cmd_ZoomOut, ref shrinkable)).disabled)
     view.imageView.setZoom(ImageView.MinZoom)
     var smallest: Lens.Results
-    Swag.require((unwrap zoomRow(view, &host, appStrings().cmd_ZoomOut, &smallest)).disabled)
+    Swag.require((unwrap zoomRow(view, ref host, appStrings().cmd_ZoomOut, ref smallest)).disabled)
 }
 
 // A decoder refusal crosses the viewer boundary as data; the viewer creates no competing error UI.
@@ -376,13 +376,13 @@ func orientedExifFixture(orientation: u32)->Image
     var host: Gui.Testing.HeadlessHost
     host.setup(640, 420)
 
-    var result = openTestViewer(Picture.viewerPlugin(), &host.root, fileName, commandParent: &host.root, actionParent: &host.root, infoParent: &host.root)
+    var result = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, actionParent: ref host.root, infoParent: ref host.root)
     Swag.require(result.view != null and
                  result.actions == null and
                  result.info != null and
                  result.commands != null)
     let view = assume cast(*Picture.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(not view.failureReason.isEmpty())
 }
 
@@ -394,11 +394,11 @@ func orientedExifFixture(orientation: u32)->Image
     host.setup(960, 680)
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
     let fileName = scopeTestDataPath("sample.svg")
     window.openFile(fileName)
-    completeImageViewerWindow(&host, window)
+    completeImageViewerWindow(ref host, window)
 
     Swag.require(window.currentActions == null)
     Swag.require(window.currentInfo != null and window.currentInfo.parent == window.readingLine)
@@ -434,9 +434,9 @@ func orientedExifFixture(orientation: u32)->Image
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("sample.svg"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("sample.svg"), false)
     defer host.shutdown()
-    completeImageViewerWindow(&host, window)
+    completeImageViewerWindow(ref host, window)
 
     let caption = window.cellCaption
     Swag.require(window.workspace == null and caption.isVisible() and caption.close.isVisible())
@@ -458,12 +458,12 @@ func orientedExifFixture(orientation: u32)->Image
     host.setup(720, 440)
 
     let fileName = scopeTestDataPath("sample.svg")
-    var session  = openTestViewer(Picture.viewerPlugin(), &host.root, fileName, services: {reportFinished: &answerImageCycle, reportShown: &countImageShown})
+    var session  = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, services: {reportFinished: ref answerImageCycle, reportShown: ref countImageShown})
     Swag.require(session.view != null)
     let view = assume cast(*Picture.Panel, session.view)
     var reports: ImageReports
-    view.userData = &reports
-    completeViewerBackgroundLoad(&host, &view.load)
+    view.userData = ref reports
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(reports.shown == 1 and reports.finished == 0)
 }
 
@@ -479,12 +479,12 @@ func orientedExifFixture(orientation: u32)->Image
             host.setup(720, 440)
 
             let fileName = scopeTestDataPath(name)
-            var session  = openTestViewer(Picture.viewerPlugin(), &host.root, fileName, services: {reportFinished: &answerImageCycle, reportShown: &countImageShown})
+            var session  = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, services: {reportFinished: ref answerImageCycle, reportShown: ref countImageShown})
             Swag.require(session.view != null)
             let view    = assume cast(*Picture.Panel, session.view)
             var reports = ImageReports{answer: answer}
-            view.userData = &reports
-            completeViewerBackgroundLoad(&host, &view.load)
+            view.userData = ref reports
+            completeViewerBackgroundLoad(ref host, ref view.load)
             let lastFrame = view.imageView.movie.frameCount - 1
             Swag.require(lastFrame > 0 and not view.imageView.movie.isPaused)
             Swag.require(reports.shown == 0 and reports.finished == 0)
@@ -529,7 +529,7 @@ func orientedExifFixture(orientation: u32)->Image
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.png"), false, 400, 600)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.png"), false, 400, 600)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     let center = view.imageView.surfaceRect().center()
     Swag.require(view.imageView.pixelAt(view.imageView.surfaceToLocal(center)).inside)
@@ -557,7 +557,7 @@ var g_ImageDescriptions: u32
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.png"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.png"), true)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     let center = view.imageView.surfaceRect().center()
     let pixel  = view.imageView.pixelAt(view.imageView.surfaceToLocal(center))
@@ -603,11 +603,11 @@ var g_ImageDescriptions: u32
 
     Swag.require(view.probedColorText() == code, view.probedColorText())
     var results = Testing.lensResults("color")
-    var entries = Viewer.LensEntries.create(&results, "Image", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Image", host.theme)
+    view.describeLens(ref entries)
     let title = Format.toString(Picture.texts().ui_CopyColor, code, Format.toString(Picture.texts().ui_ProbePixel, pixel.x, pixel.y))
     var found = false
-    for &entry in results.sections[0]!.entries where entry.title == title
+    for ref entry in results.sections[0]!.entries where entry.title == title
     {
         entry.run!()
         found = true
@@ -643,17 +643,17 @@ var g_ImageDescriptions: u32
     let mixed: [16] u8 = [0, 0, 0, 0, 9, 9, 9, 255, 9, 9, 9, 128, 9, 9, 9, 255]
     let picture        = Image.create(4, 1, .RGBA8, mixed)
     Swag.require(Picture.shareText(128, 255) == "50%" and Picture.shareText(1, 400) == "<1%")
-    Swag.require(Picture.transparencyText(&picture) == "25% transparent · 25% translucent", Picture.transparencyText(&picture))
+    Swag.require(Picture.transparencyText(ref picture) == "25% transparent · 25% translucent", Picture.transparencyText(ref picture))
     let opaque: [8] u8 = [1, 2, 3, 255, 4, 5, 6, 255]
     let solid = Image.create(2, 1, .RGBA8, opaque)
-    Swag.require(Picture.transparencyText(&solid) == Picture.texts().ui_Opaque)
+    Swag.require(Picture.transparencyText(ref solid) == Picture.texts().ui_Opaque)
     let rgb = Image.create(2, 1, .RGB8)
-    Swag.require(Picture.transparencyText(&rgb).isEmpty())
+    Swag.require(Picture.transparencyText(ref rgb).isEmpty())
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("title.png"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), true)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
-    let sheet  = InfoSheet.create(&host.root)
+    let sheet  = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     Swag.require(Utf8.contains(sheet.text(), "Transparency\n"), sheet.text())
 }
@@ -664,7 +664,7 @@ var g_ImageDescriptions: u32
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("title.png"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("title.png"), false)
     let view   = assume cast(*Picture.Panel, window.currentView)
     let zoom   = view.zoomLabel
     Swag.require(zoom.isVisible() and zoom.arrowPosition == .RightUpward)
@@ -679,28 +679,28 @@ var g_ImageDescriptions: u32
     Swag.require(host.wndAt(onWords) == zoom and host.wndAt(onArrow) == zoom)
 
     let y    = cast(s32, rect.vertCenter())
-    let rest = host.renderSettled(&host.surfaceWnd).pixelColor(cast(s32, rect.x + 2), y)
+    let rest = host.renderSettled(ref host.surfaceWnd).pixelColor(cast(s32, rect.x + 2), y)
     host.moveMouse(onWords)
-    let hovered = host.renderSettled(&host.surfaceWnd)
+    let hovered = host.renderSettled(ref host.surfaceWnd)
     let left    = hovered.pixelColor(cast(s32, rect.x + 2), y)
     let right   = hovered.pixelColor(cast(s32, rect.right() - 3), y)
     Swag.require(left != rest and left == right, "one hover ground spans the zoom value and its chevron")
 
     var opened: bool
-    host.app.sigFrame += func|host = &host, opened = &opened|(_)
+    host.app.sigFrame += func|host = ref host, opened = ref opened|(_)
     {
         let menu = host.capturedPopupMenu()
-        if opened[] or not menu
+        if deref opened or not menu
         {
             return
         }
 
-        opened[] = menu.itemAt(0).name.text == "25 %"
+        deref opened = menu.itemAt(0).name.text == "25 %"
         Swag.require(host.dismissPopupMenu())
     }
 
     var point = onWords
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     host.app.sigFrame.clear()
     Swag.require(opened, "a press on the zoom value opens the zoom menu")
@@ -711,10 +711,10 @@ var g_ImageDescriptions: u32
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("viewer.png"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     host.finishAnimations()
     let panel  = assume cast(*Picture.Panel, document.currentView)

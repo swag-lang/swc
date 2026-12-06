@@ -3,7 +3,7 @@
 using Swag
 
 // Stores one key-value pair in an [[OrderedMap]].
-struct(K, V) OrderedMapEntry
+struct OrderedMapEntry!{K, V}
 {
     public
     {
@@ -17,12 +17,12 @@ struct(K, V) OrderedMapEntry
 // Lookup and range boundaries use binary search. Insertion and removal can move entries and
 // therefore invalidate every pointer, slice, and iterator borrowed from the map.
 // Call [[OrderedMap.initialize]] before the first operation to select the ordering explicitly.
-struct(K, V) OrderedMap
+struct OrderedMap!{K, V}
 {
     private
     {
         entries:    Array!{OrderedMapEntry!{K, V}}
-        comparator: *void?
+        comparator: maybe *void
     }
 
     public readonly count: u64     // The number of key-value pairs in the map.
@@ -30,7 +30,7 @@ struct(K, V) OrderedMap
 
 // Iterates a mutable ordered map from its greatest key to its least key, exposing keys only through const access.
 #[Swag.Opaque]
-struct(K, V) ReversedOrderedMap
+struct ReversedOrderedMap!{K, V}
 {
     source: *OrderedMap!{K, V}
 }
@@ -39,7 +39,7 @@ impl ReversedOrderedMap
 {
     // Iterates entries from the greatest key to the least key.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key, value, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, value, index: u64))
     {
         scope(Up)
         for offset in .source.count
@@ -51,8 +51,8 @@ impl ReversedOrderedMap
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
-                            value = cast(*V, &entry.value),
+                            key = cast(*const K, ref entry.key),
+                            value = cast(*V, ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -60,8 +60,8 @@ impl ReversedOrderedMap
                 else if Reflection.isStruct(K) and Reflection.isStruct(V)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
-                            value = cast(const *V, &entry.value),
+                            key = cast(*const K, ref entry.key),
+                            value = cast(*const V, ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -69,7 +69,7 @@ impl ReversedOrderedMap
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
+                            key = cast(*const K, ref entry.key),
                             value = entry.value,
                             index = offset,
                             break = break to Up,
@@ -79,7 +79,7 @@ impl ReversedOrderedMap
                 {
                     #inject(stmt,
                             key = entry.key,
-                            value = cast(const *V, &entry.value),
+                            value = cast(*const V, ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -100,16 +100,16 @@ impl ReversedOrderedMap
 
 // Iterates a const borrowed ordered map from its greatest key to its least key.
 #[Swag.Opaque]
-struct(K, V) ConstReversedOrderedMap
+struct ConstReversedOrderedMap!{K, V}
 {
-    source: const *OrderedMap!{K, V}
+    source: *const OrderedMap!{K, V}
 }
 
 impl ConstReversedOrderedMap
 {
     // Iterates entries from the greatest key to the least key.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key, value, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, value, index: u64))
     {
         scope(Up)
         for offset in .source.count
@@ -121,8 +121,8 @@ impl ConstReversedOrderedMap
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
-                            value = cast(const *V, &entry.value),
+                            key = cast(*const K, ref entry.key),
+                            value = cast(*const V, ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -130,8 +130,8 @@ impl ConstReversedOrderedMap
                 else if Reflection.isStruct(K) and Reflection.isStruct(V)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
-                            value = cast(const *V, &entry.value),
+                            key = cast(*const K, ref entry.key),
+                            value = cast(*const V, ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -139,7 +139,7 @@ impl ConstReversedOrderedMap
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
+                            key = cast(*const K, ref entry.key),
                             value = entry.value,
                             index = offset,
                             break = break to Up,
@@ -149,7 +149,7 @@ impl ConstReversedOrderedMap
                 {
                     #inject(stmt,
                             key = entry.key,
-                            value = cast(const *V, &entry.value),
+                            value = cast(*const V, ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -171,7 +171,7 @@ impl ConstReversedOrderedMap
 impl OrderedMap
 {
     // Creates an empty map that uses `comparator` to order keys.
-    func create(comparator: func(const *K, const *K)->s32)->OrderedMap
+    func create(comparator: func(*const K, *const K)->s32)->OrderedMap
     {
         var result: #returntype
         result.initialize(comparator)
@@ -181,7 +181,7 @@ impl OrderedMap
     // Selects the comparator used by subsequent operations.
     //
     // The map must be empty so that no key was positioned by another ordering.
-    mtd initialize(comparator: func(const *K, const *K)->s32)
+    mtd initialize(comparator: func(*const K, *const K)->s32)
     {
         Swag.assert(comparator != null)
         Swag.assert(.isEmpty(), "ordered map is not empty")
@@ -217,7 +217,7 @@ impl OrderedMap
     {
         if .comparator
         {
-            return cast(func(const *K, const *K)->s32, unwrap .comparator)(&left, &right)
+            return cast(func(*const K, *const K)->s32, unwrap .comparator)(ref left, ref right)
         }
 
         Swag.assert(false, "ordered map has not been initialized with a comparator")
@@ -273,7 +273,7 @@ impl OrderedMap
     // Returns the sorted entries with keys in the half-open interval `[lower, upper)`.
     //
     // The returned slice borrows the map and is invalidated by any insertion or removal.
-    mtd const range(lower, upper: K)->const [..] OrderedMapEntry!{K, V}
+    mtd const range(lower, upper: K)->[..] const OrderedMapEntry!{K, V}
     {
         let first = .lowerBound(lower)
         let last  = .lowerBound(upper)
@@ -291,7 +291,7 @@ impl OrderedMap
     // Returns the entry for `key`, or `null` when the key is absent.
     //
     // The returned pointer is invalidated by insertion or removal.
-    mtd tryFind(key: K)->*OrderedMapEntry?
+    mtd tryFind(key: K)->maybe *OrderedMapEntry
     {
         let index = .lowerBound(key)
         if index == .count or .compareKeys(.entries[index].key, key) != 0
@@ -305,7 +305,7 @@ impl OrderedMap
     // Returns the entry for `key`, or `null` when the key is absent.
     //
     // The returned pointer is invalidated by insertion or removal.
-    mtd const tryFind(key: K)->const *OrderedMapEntry?
+    mtd const tryFind(key: K)->maybe *const OrderedMapEntry
     {
         let index = .lowerBound(key)
         if index == .count or .compareKeys(.entries[index].key, key) != 0
@@ -325,7 +325,7 @@ impl OrderedMap
     }
 
     // Returns the entry for `key` and asserts if the key is absent.
-    mtd const find(key: K)->const *OrderedMapEntry
+    mtd const find(key: K)->*const OrderedMapEntry
     {
         let result = .tryFind(key)
         Swag.assert(result != null, "key not found")
@@ -333,10 +333,10 @@ impl OrderedMap
     }
 
     // Returns the mutable address of the value for `key` and asserts if the key is absent.
-    mtd opIndexPtr(key: K)->*V => &.find(key).value
+    mtd opIndexPtr(key: K)->*V => ref .find(key).value
 
     // Returns the address of the value for `key` and asserts if the key is absent.
-    mtd const opIndexPtr(key: K)->const *V => &.find(key).value
+    mtd const opIndexPtr(key: K)->*const V => ref .find(key).value
 
     // Adds a key-value pair in sorted position, replacing the value of an existing key, and returns the entry.
     //
@@ -397,19 +397,19 @@ impl OrderedMap
     //
     // Visiting by address binds the key through a constant pointer and the value through a mutable pointer.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(key, value, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(key, value, index: u64))
     {
         scope(Up)
         for entryIndex in .count
         {
-            let entry = &.entries[entryIndex]
+            let entry = ref .entries[entryIndex]
             scope(Down)
             {
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
-                            value = cast(*V, &entry.value),
+                            key = cast(*const K, ref entry.key),
+                            value = cast(*V, ref entry.value),
                             index = entryIndex,
                             break = break to Up,
                             continue = break to Down)
@@ -417,8 +417,8 @@ impl OrderedMap
                 else if Reflection.isStruct(K) and Reflection.isStruct(V)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
-                            value = cast(const *V, &entry.value),
+                            key = cast(*const K, ref entry.key),
+                            value = cast(*const V, ref entry.value),
                             index = entryIndex,
                             break = break to Up,
                             continue = break to Down)
@@ -426,7 +426,7 @@ impl OrderedMap
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &entry.key),
+                            key = cast(*const K, ref entry.key),
                             value = entry.value,
                             index = entryIndex,
                             break = break to Up,
@@ -436,7 +436,7 @@ impl OrderedMap
                 {
                     #inject(stmt,
                             key = entry.key,
-                            value = cast(const *V, &entry.value),
+                            value = cast(*const V, ref entry.value),
                             index = entryIndex,
                             break = break to Up,
                             continue = break to Down)

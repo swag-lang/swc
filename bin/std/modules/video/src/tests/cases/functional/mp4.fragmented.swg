@@ -3,7 +3,7 @@
 
 using Swag, Core, Core.Errors, Audio
 
-func fragmentedTagCount(bytes: const [..] u8, tag: string)->u64
+func fragmentedTagCount(bytes: [..] const u8, tag: string)->u64
 {
     if bytes.count < 4 or tag.count != 4
     {
@@ -59,7 +59,7 @@ func fragmentedPacketSource()->ByteSource fail
     var writer = expect Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice())
     Swag.require(writer.videoPacketCount() == 0 and writer.videoEndTime() == 0)
     var badTrack: Swag.Error
-    discard catch writer.audioPacketCount(0) as badTrack
+    discard catch writer.audioPacketCount(0) into badTrack
     Swag.require(badTrack.value() is BadParameterError)
     expect writer.end()
     expect writer.end()
@@ -78,11 +78,11 @@ func fragmentedPacketSource()->ByteSource fail
     Swag.require(not summary.hasIncompleteTail)
     const EmptyTimeRange: [1] Mp4.VideoTimeRange = [{0, 1}]
     var rejected: Swag.Error
-    discard catch Mp4.planVideoTimeRanges(path, Swag.makeSlice(&EmptyTimeRange[0], 1)) as rejected
+    discard catch Mp4.planVideoTimeRanges(path, Swag.makeSlice(ref EmptyTimeRange[0], 1)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.rebuildFragmentedIndex(path) as rejected
+    discard catch Mp4.rebuildFragmentedIndex(path) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
-    discard catch Mp4.FragmentedWriter.resume(path) as rejected
+    discard catch Mp4.FragmentedWriter.resume(path) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require((expect File.info(path)).size == file.count)
 }
@@ -96,7 +96,7 @@ func fragmentedPacketSource()->ByteSource fail
     var config = expect fragmentedConfig()
     config[5] = 0xE0
     var invalidConfig: Swag.Error
-    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice()) as invalidConfig
+    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice()) into invalidConfig
     Swag.require((invalidConfig.value() is InvalidFormatError))
 }
 
@@ -182,7 +182,7 @@ func fragmentedPacketSource()->ByteSource fail
     var cursor = expect Mp4.FragmentedPacketCursor.open(stoppedPath)
     var packet: Mp4.FragmentedCursorPacket
     var completePackets: u64
-    while expect cursor.nextPacket(&packet)
+    while expect cursor.nextPacket(ref packet)
     {
         completePackets += 1
     }
@@ -195,7 +195,7 @@ func fragmentedPacketSource()->ByteSource fail
     Swag.require(stoppedSummary.completeMediaByteCount == lastFragment and stoppedSummary.hasIncompleteTail)
     cursor.close()
     var restartSource  = expect fragmentedPacketSource()
-    let restartPicture = expect fragmentedPacket(&restartSource)
+    let restartPicture = expect fragmentedPacket(ref restartSource)
     var resumed        = expect Mp4.FragmentedWriter.resume(stoppedPath, Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 1, true})
     Swag.require(resumed.writtenByteCount() == lastFragment and resumed.videoEndTime() == 1024)
     Swag.require(resumed.videoPacketCount() == 2)
@@ -219,15 +219,15 @@ func fragmentedPacketSource()->ByteSource fail
     let config = expect fragmentedConfig()
     const AudioConfig: [2] u8 = [0x12, 0x10]
     let tracks: [2] Mp4.FragmentedAudioConfig = [
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)},
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)}]
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)},
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)}]
     const Options = Mp4.FragmentedOptions{2, 4 * 1024 * 1024, 2, true}
-    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(&tracks[0], 2), Options)
+    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(ref tracks[0], 2), Options)
     var video  = expect fragmentedPacketSource()
-    let first  = expect fragmentedPacket(&video)
-    let second = expect fragmentedPacket(&video)
+    let first  = expect fragmentedPacket(ref video)
+    let second = expect fragmentedPacket(ref video)
     var audio  = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
-    let sound  = expect fragmentedPacket(&audio)
+    let sound  = expect fragmentedPacket(ref audio)
     expect writer.addPacket(EncodedPacket{first.toSlice(), 0, 0, 512, true})
     expect writer.addPacket(EncodedPacket{second.toSlice(), 512, 512, 512, false})
     for index in 2
@@ -275,14 +275,14 @@ func fragmentedPacketSource()->ByteSource fail
     defer discard catch File.delete(path)
     let config  = expect fragmentedConfig()
     var source  = expect fragmentedPacketSource()
-    let picture = expect fragmentedPacket(&source)
+    let picture = expect fragmentedPacket(ref source)
     var pacer   = expect FramePacer.create(expect FrameRate.create(60, 1), 1000, 90_000)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 48, 90_000, config.toSlice())
     var slot: FrameSlot
-    Swag.require(expect pacer.tryAccept(10_000, &slot))
+    Swag.require(expect pacer.tryAccept(10_000, ref slot))
     expect writer.addPacket(EncodedPacket{picture.toSlice(), slot.decodeTime, slot.decodeTime,
                                           slot.duration, true})
-    Swag.require(expect pacer.tryAccept(10_034, &slot))
+    Swag.require(expect pacer.tryAccept(10_034, ref slot))
     Swag.require(slot.index == 2 and slot.skippedFrames == 1)
     let repeated = expect pacer.slotAt(1)
     expect writer.addPacket(EncodedPacket{picture.toSlice(), repeated.decodeTime, repeated.decodeTime,
@@ -312,8 +312,8 @@ func fragmentedPacketSource()->ByteSource fail
     const AudioConfig: [2] u8 = [0x12, 0x10]
     var pictureSource = expect fragmentedPacketSource()
     var soundSource   = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
-    let picture       = expect fragmentedPacket(&pictureSource)
-    let sound         = expect fragmentedPacket(&soundSource)
+    let picture       = expect fragmentedPacket(ref pictureSource)
+    let sound         = expect fragmentedPacket(ref soundSource)
     var video         = expect FramePacer.createWithOrigin(expect FrameRate.create(30, 1),
                                                            1_000_000_000,
                                                            90_000,
@@ -325,9 +325,9 @@ func fragmentedPacketSource()->ByteSource fail
                                                              90_000,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)})
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)})
     var slot: FrameSlot
-    Swag.require(expect video.tryAccept(1_100_000_000, &slot))
+    Swag.require(expect video.tryAccept(1_100_000_000, ref slot))
     let placement = expect audio.place(1_120_000_000, 1024)
     Swag.require(slot.decodeTime == 9_000 and placement.startSample == 5_292)
     expect writer.addPacket(EncodedPacket{picture.toSlice(), slot.decodeTime, slot.decodeTime,
@@ -369,18 +369,18 @@ func fragmentedPacketSource()->ByteSource fail
 
     var writer = expect Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice())
     var rejected: Swag.Error
-    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 512, false}) as rejected
+    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 512, false}) into rejected
     Swag.require((rejected.value() is BadParameterError))
-    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 0, true}) as rejected
+    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 0, true}) into rejected
     Swag.require((rejected.value() is BadParameterError))
 
     let malformed: [5] u8 = [0, 0, 0, 3, 0x65]
-    discard catch writer.addPacket(EncodedPacket{Swag.makeSlice(&malformed[0], malformed.count),
-                                                 0, 0, 512, true}) as rejected
+    discard catch writer.addPacket(EncodedPacket{Swag.makeSlice(ref malformed[0], malformed.count),
+                                                 0, 0, 512, true}) into rejected
     Swag.require((rejected.value() is InvalidFormatError))
 
     expect writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 512, true})
-    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 512, true}) as rejected
+    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 512, true}) into rejected
     Swag.require((rejected.value() is BadParameterError))
     expect writer.end()
 
@@ -402,7 +402,7 @@ func fragmentedPacketSource()->ByteSource fail
 
     let config = expect fragmentedConfig()
     var source = expect fragmentedPacketSource()
-    let bytes  = expect fragmentedPacket(&source)
+    let bytes  = expect fragmentedPacket(ref source)
     var writer = expect Mp4.FragmentedWriter.create(path,
                                                     64,
                                                     48,
@@ -413,15 +413,15 @@ func fragmentedPacketSource()->ByteSource fail
     expect writer.closeSinkForTest()
 
     var rejected: Swag.Error
-    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 512, 512, 512, false}) as rejected
+    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 512, 512, 512, false}) into rejected
     Swag.require(rejected.value() is BadParameterError and writer.videoPacketCount() == 1)
 
     var repeated: Swag.Error
-    discard catch writer.flush() as repeated
+    discard catch writer.flush() into repeated
     Swag.require(repeated.value() is BadParameterError)
-    discard catch writer.end() as repeated
+    discard catch writer.end() into repeated
     Swag.require(repeated.value() is BadParameterError)
-    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 512, true}) as repeated
+    discard catch writer.addPacket(EncodedPacket{bytes.toSlice(), 0, 0, 512, true}) into repeated
     Swag.require(repeated.value() is BadParameterError)
 }
 
@@ -433,9 +433,9 @@ func fragmentedPacketSource()->ByteSource fail
 
     let config = expect fragmentedConfig()
     const AudioConfig: [2] u8 = [0x12, 0x10]
-    let audioTrack = Mp4.FragmentedAudioConfig{44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)}
+    let audioTrack = Mp4.FragmentedAudioConfig{44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)}
     var source     = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
-    let bytes      = expect fragmentedPacket(&source)
+    let bytes      = expect fragmentedPacket(ref source)
     var writer     = expect Mp4.FragmentedWriter.createWithAudio(path,
                                                                  64,
                                                                  48,
@@ -447,13 +447,13 @@ func fragmentedPacketSource()->ByteSource fail
     expect writer.closeSinkForTest()
 
     var rejected: Swag.Error
-    discard catch writer.addAudioPacket(EncodedPacket{bytes.toSlice(), 1_024, 1_024, 1_024, true}) as rejected
+    discard catch writer.addAudioPacket(EncodedPacket{bytes.toSlice(), 1_024, 1_024, 1_024, true}) into rejected
     Swag.require(rejected.value() is BadParameterError and expect writer.audioPacketCount(0) == 1)
 
     var repeated: Swag.Error
-    discard catch writer.flush() as repeated
+    discard catch writer.flush() into repeated
     Swag.require(repeated.value() is BadParameterError)
-    discard catch writer.end() as repeated
+    discard catch writer.end() into repeated
     Swag.require(repeated.value() is BadParameterError)
 }
 
@@ -465,7 +465,7 @@ func fragmentedPacketSource()->ByteSource fail
 
     let config = expect fragmentedConfig()
     var source = expect fragmentedPacketSource()
-    let bytes  = expect fragmentedPacket(&source)
+    let bytes  = expect fragmentedPacket(ref source)
     var writer = expect Mp4.FragmentedWriter.create(path,
                                                     64,
                                                     48,
@@ -477,13 +477,13 @@ func fragmentedPacketSource()->ByteSource fail
     writer.requireMissingIndexEntryForTest()
 
     var rejected: Swag.Error
-    discard catch writer.end() as rejected
+    discard catch writer.end() into rejected
     Swag.require(rejected.value() is InvalidFormatError and writer.writtenByteCount() > mediaEnd)
 
     var repeated: Swag.Error
-    discard catch writer.end() as repeated
+    discard catch writer.end() into repeated
     Swag.require(repeated.value() is InvalidFormatError)
-    discard catch writer.flush() as repeated
+    discard catch writer.flush() into repeated
     Swag.require(repeated.value() is InvalidFormatError)
 }
 
@@ -528,8 +528,8 @@ func fragmentedPacketSource()->ByteSource fail
     for index in 3
     {
         let info     = expect packets.packetInfo(index)
-        let packet   = expect packets.readPacket(index, &bytes)
-        let expected = expect fragmentedPacket(&original)
+        let packet   = expect packets.readPacket(index, ref bytes)
+        let expected = expect fragmentedPacket(ref original)
         Swag.require(info.decodeTime == Decode[index] and info.presentationTime == cast(s64, Present[index]))
         Swag.require(info.sourceOffset > 0 and info.byteSize == expected.count)
         Swag.require(packet.decodeTime == Decode[index] and packet.presentationTime == Present[index])
@@ -539,17 +539,17 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     var rejected: Swag.Error
-    discard catch packets.readPacket(3, &bytes) as rejected
+    discard catch packets.readPacket(3, ref bytes) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch packets.audioTrack(0) as rejected
+    discard catch packets.audioTrack(0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch packets.readAudioPacket(0, 0, &bytes) as rejected
+    discard catch packets.readAudioPacket(0, 0, ref bytes) into rejected
     Swag.require(rejected.value() is BadParameterError)
 
     let cutPath = videoTempPath("fragmented-presentation-cut", "mp4")
     defer discard catch File.delete(cutPath)
     const Whole: [1] Mp4.VideoPacketRange = [{0, 3}]
-    expect Mp4.copyVideoRanges(path, cutPath, Swag.makeSlice(&Whole[0], 1))
+    expect Mp4.copyVideoRanges(path, cutPath, Swag.makeSlice(ref Whole[0], 1))
     var copied = expect Mp4.FragmentedPacketReader.open(cutPath)
     for index in 3
     {
@@ -567,9 +567,9 @@ func fragmentedPacketSource()->ByteSource fail
 #test
 {
     var rejected: Swag.Error
-    discard catch Mp4.FragmentedPacketReader.open(videoFixturePath("ffmpeg-mjpeg.mp4")) as rejected
+    discard catch Mp4.FragmentedPacketReader.open(videoFixturePath("ffmpeg-mjpeg.mp4")) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Mp4.FragmentedPacketCursor.open(videoFixturePath("ffmpeg-mjpeg.mp4")) as rejected
+    discard catch Mp4.FragmentedPacketCursor.open(videoFixturePath("ffmpeg-mjpeg.mp4")) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
@@ -583,24 +583,24 @@ func fragmentedPacketSource()->ByteSource fail
     let config = expect fragmentedConfig()
     const AudioConfig: [2] u8 = [0x12, 0x10]
     let tracks: [2] Mp4.FragmentedAudioConfig = [
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)},
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)}]
-    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(sourcePath, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(&tracks[0], 2), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)},
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)}]
+    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(sourcePath, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(ref tracks[0], 2), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
     for group in 3
     {
         var video = expect fragmentedPacketSource()
         for index in 3
         {
-            let picture = expect fragmentedPacket(&video)
+            let picture = expect fragmentedPacket(ref video)
             let time    = cast(u64, group * 3 + index) * 512
             expect writer.addPacket(EncodedPacket{picture.toSlice(), time, time, 512, index == 0})
         }
     }
 
     var audio  = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
-    let first  = expect fragmentedPacket(&audio)
-    let second = expect fragmentedPacket(&audio)
-    let third  = expect fragmentedPacket(&audio)
+    let first  = expect fragmentedPacket(ref audio)
+    let second = expect fragmentedPacket(ref audio)
+    let third  = expect fragmentedPacket(ref audio)
     for index in 20
     {
         let bytes = index % 3 == 0 ? first.toSlice() : (index % 3 == 1 ? second.toSlice() : third.toSlice())
@@ -616,7 +616,7 @@ func fragmentedPacketSource()->ByteSource fail
 
     const Kept:  [2] Mp4.VideoPacketRange = [{0, 3}, {6, 9}]
     const Times: [2] Mp4.VideoTimeRange   = [{100, 1400}, {3100, 4400}]
-    let planned = expect Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(&Times[0], 2))
+    let planned = expect Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(ref Times[0], 2))
     Swag.require(planned.count == 2)
     for index in 2
     {
@@ -625,21 +625,21 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     const Exact: [2] Mp4.VideoTimeRange = [{0, 1536}, {3072, 4608}]
-    let exact = expect Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(&Exact[0], 2))
+    let exact = expect Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(ref Exact[0], 2))
     Swag.require(exact[0].firstPacket == 0 and exact[0].afterLastPacket == 3)
     Swag.require(exact[1].firstPacket == 6 and exact[1].afterLastPacket == 9)
     const Tail: [1] Mp4.VideoTimeRange = [{4600, 4608}]
-    let tail = expect Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(&Tail[0], 1))
+    let tail = expect Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(ref Tail[0], 1))
     Swag.require(tail[0].firstPacket == 6 and tail[0].afterLastPacket == 9)
     const OverlapTimes: [2] Mp4.VideoTimeRange = [{0, 1}, {2, 1024}]
     const OutsideTimes: [1] Mp4.VideoTimeRange = [{0, 4609}]
     const EmptyTimes:   [1] Mp4.VideoTimeRange = [{200, 200}]
     var rejected: Swag.Error
-    discard catch Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(&OverlapTimes[0], 2)) as rejected
+    discard catch Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(ref OverlapTimes[0], 2)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(&OutsideTimes[0], 1)) as rejected
+    discard catch Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(ref OutsideTimes[0], 1)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(&EmptyTimes[0], 1)) as rejected
+    discard catch Mp4.planVideoTimeRanges(sourcePath, Swag.makeSlice(ref EmptyTimes[0], 1)) into rejected
     Swag.require(rejected.value() is BadParameterError)
     expect Mp4.copyRanges(sourcePath, targetPath, planned.toSlice(), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3, true})
     var source = expect Mp4.FragmentedPacketReader.open(sourcePath)
@@ -655,8 +655,8 @@ func fragmentedPacketSource()->ByteSource fail
         for index in count
         {
             let sourceIndex = index < (trackIndex == 0 ? 5 : 4) ? index : index + 5
-            let original    = expect source.readAudioPacket(trackIndex, sourceIndex, &originalBytes)
-            let result      = expect copied.readAudioPacket(trackIndex, index, &copiedBytes)
+            let original    = expect source.readAudioPacket(trackIndex, sourceIndex, ref originalBytes)
+            let result      = expect copied.readAudioPacket(trackIndex, index, ref copiedBytes)
             Swag.require(result.decodeTime == (index + (trackIndex == 0 ? 0 : 1)) * 1024)
             Swag.require(result.bytes.count == original.bytes.count)
             Swag.require(Memory.compare(result.bytes.buffer, original.bytes.buffer, result.bytes.count) == 0)
@@ -682,13 +682,13 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)},
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)},
                                                              Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 2})
     var soundSource = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     var sounds: [3] Array!{u8}
     for index in 3
     {
-        sounds[index] = expect fragmentedPacket(&soundSource)
+        sounds[index] = expect fragmentedPacket(ref soundSource)
     }
 
     for group in 3
@@ -696,7 +696,7 @@ func fragmentedPacketSource()->ByteSource fail
         var video = expect fragmentedPacketSource()
         for index in 3
         {
-            let picture = expect fragmentedPacket(&video)
+            let picture = expect fragmentedPacket(ref video)
             let time    = cast(u64, group * 3 + index) * 512
             expect writer.addPacket(EncodedPacket{picture.toSlice(), time, time, 512, index == 0})
         }
@@ -712,7 +712,7 @@ func fragmentedPacketSource()->ByteSource fail
     expect writer.end()
 
     const Kept: [2] Mp4.VideoPacketRange = [{0, 3}, {6, 9}]
-    expect Mp4.copyRanges(sourcePath, targetPath, Swag.makeSlice(&Kept[0], 2))
+    expect Mp4.copyRanges(sourcePath, targetPath, Swag.makeSlice(ref Kept[0], 2))
     var source = expect Mp4.FragmentedPacketReader.open(sourcePath)
     var copied = expect Mp4.FragmentedPacketReader.open(targetPath)
     Swag.require(copied.packetCount() == 6 and (expect copied.audioTrack(0)).packetCount == 10)
@@ -721,8 +721,8 @@ func fragmentedPacketSource()->ByteSource fail
     for index in 6
     {
         let sourceIndex = index < 3 ? index : index + 3
-        let original    = expect source.readPacket(sourceIndex, &sourceBytes)
-        let result      = expect copied.readPacket(index, &copiedBytes)
+        let original    = expect source.readPacket(sourceIndex, ref sourceBytes)
+        let result      = expect copied.readPacket(index, ref copiedBytes)
         Swag.require(result.decodeTime == index * 512 and result.bytes.count == original.bytes.count)
         Swag.require(Memory.compare(result.bytes.buffer, original.bytes.buffer, result.bytes.count) == 0)
     }
@@ -730,8 +730,8 @@ func fragmentedPacketSource()->ByteSource fail
     for index in 10
     {
         let sourceIndex = index < 5 ? index : index + 5
-        let original    = expect source.readAudioPacket(0, sourceIndex, &sourceBytes)
-        let result      = expect copied.readAudioPacket(0, index, &copiedBytes)
+        let original    = expect source.readAudioPacket(0, sourceIndex, ref sourceBytes)
+        let result      = expect copied.readAudioPacket(0, index, ref copiedBytes)
         Swag.require(result.decodeTime == index * 1024 and result.bytes.count == original.bytes.count)
         Swag.require(Memory.compare(result.bytes.buffer, original.bytes.buffer, result.bytes.count) == 0)
     }
@@ -753,7 +753,7 @@ func fragmentedPacketSource()->ByteSource fail
         var video = expect fragmentedPacketSource()
         for index in 3
         {
-            let picture = expect fragmentedPacket(&video)
+            let picture = expect fragmentedPacket(ref video)
             let time    = cast(u64, group * 3 + index) * 512
             expect writer.addPacket(EncodedPacket{picture.toSlice(), time, time, 512, index == 0})
         }
@@ -762,7 +762,7 @@ func fragmentedPacketSource()->ByteSource fail
     expect writer.end()
 
     const Kept: [2] Mp4.VideoPacketRange = [{0, 3}, {6, 9}]
-    expect Mp4.copyVideoRanges(sourcePath, targetPath, Swag.makeSlice(&Kept[0], 2), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 1, true})
+    expect Mp4.copyVideoRanges(sourcePath, targetPath, Swag.makeSlice(ref Kept[0], 2), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 1, true})
     var source = expect Mp4.FragmentedPacketReader.open(sourcePath)
     var copied = expect Mp4.FragmentedPacketReader.open(targetPath)
     Swag.require(source.packetCount() == 9 and copied.packetCount() == 6)
@@ -771,8 +771,8 @@ func fragmentedPacketSource()->ByteSource fail
     for index in 6
     {
         let sourceIndex = index < 3 ? index : index + 3
-        let original    = expect source.readPacket(sourceIndex, &originalBytes)
-        let result      = expect copied.readPacket(index, &copiedBytes)
+        let original    = expect source.readPacket(sourceIndex, ref originalBytes)
+        let result      = expect copied.readPacket(index, ref copiedBytes)
         Swag.require(result.decodeTime == index * 512 and result.presentationTime == index * 512)
         Swag.require(result.bytes.count == original.bytes.count and result.isKeyFrame == original.isKeyFrame)
         Swag.require(Memory.compare(result.bytes.buffer, original.bytes.buffer, result.bytes.count) == 0)
@@ -787,20 +787,20 @@ func fragmentedPacketSource()->ByteSource fail
     const Overlap: [2] Mp4.VideoPacketRange = [{0, 3}, {2, 6}]
     const Outside: [1] Mp4.VideoPacketRange = [{6, 10}]
     var rejected: Swag.Error
-    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(&NotKey[0], 1)) as rejected
+    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(ref NotKey[0], 1)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(&BadEnd[0], 1)) as rejected
+    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(ref BadEnd[0], 1)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(&Overlap[0], 2)) as rejected
+    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(ref Overlap[0], 2)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(&Outside[0], 1)) as rejected
+    discard catch Mp4.copyVideoRanges(sourcePath, sentinelPath, Swag.makeSlice(ref Outside[0], 1)) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.copyRanges(sourcePath, sentinelPath, Swag.makeSlice(&BadEnd[0], 1)) as rejected
+    discard catch Mp4.copyRanges(sourcePath, sentinelPath, Swag.makeSlice(ref BadEnd[0], 1)) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require((expect File.readAllText(sentinelPath)) == "keep")
 
     source.close()
-    expect Mp4.copyRanges(sourcePath, sourcePath, Swag.makeSlice(&Kept[0], 2))
+    expect Mp4.copyRanges(sourcePath, sourcePath, Swag.makeSlice(ref Kept[0], 2))
     var replaced = expect Mp4.FragmentedPacketReader.open(sourcePath)
     Swag.require(replaced.packetCount() == 6)
 }
@@ -820,14 +820,14 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)},
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)},
                                                              Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 100})
     for group in 12
     {
         var video = expect fragmentedPacketSource()
         for index in 3
         {
-            let picture = expect fragmentedPacket(&video)
+            let picture = expect fragmentedPacket(ref video)
             let time    = cast(u64, group * 3 + index) * 512
             expect writer.addPacket(EncodedPacket{picture.toSlice(), time, time, 512, index == 0})
         }
@@ -837,7 +837,7 @@ func fragmentedPacketSource()->ByteSource fail
     var sounds: [3] Array!{u8}
     for index in 3
     {
-        sounds[index] = expect fragmentedPacket(&audio)
+        sounds[index] = expect fragmentedPacket(ref audio)
     }
 
     for index in 100
@@ -849,7 +849,7 @@ func fragmentedPacketSource()->ByteSource fail
     expect writer.end()
 
     const Kept: [6] Mp4.VideoPacketRange = [{0, 3}, {6, 9}, {12, 15}, {18, 21}, {24, 27}, {30, 33}]
-    expect Mp4.copyRanges(sourcePath, targetPath, Swag.makeSlice(&Kept[0], 6), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 100, true})
+    expect Mp4.copyRanges(sourcePath, targetPath, Swag.makeSlice(ref Kept[0], 6), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 100, true})
     var copied = expect Mp4.FragmentedPacketReader.open(targetPath)
     Swag.require(copied.packetCount() == 18)
     Swag.require((expect copied.audioTrack(0)).packetCount == 31)
@@ -890,7 +890,7 @@ func fragmentedPacketSource()->ByteSource fail
 
     var bytes = expect File.readAllBytes(path)
     var truncated: Swag.Error
-    discard catch Reader.openMemory("truncated.mp4", bytes.toSlice()[0 until bytes.count - 1]) as truncated
+    discard catch Reader.openMemory("truncated.mp4", bytes.toSlice()[0 until bytes.count - 1]) into truncated
     Swag.require((truncated.value() is InvalidFormatError))
 
     var run = bytes.count
@@ -907,7 +907,7 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     var badOffset: Swag.Error
-    discard catch Reader.openMemory("bad-offset.mp4", bytes.toSlice()) as badOffset
+    discard catch Reader.openMemory("bad-offset.mp4", bytes.toSlice()) into badOffset
     Swag.require((badOffset.value() is InvalidFormatError))
 }
 
@@ -923,7 +923,7 @@ func fragmentedPacketSource()->ByteSource fail
     let initializationSize = writer.writtenByteCount()
     for index in 3
     {
-        let packet = expect fragmentedPacket(&source)
+        let packet = expect fragmentedPacket(ref source)
         expect writer.addPacket(EncodedPacket{packet.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
         Swag.require(writer.videoEndTime() == cast(u64, index + 1) * 512)
@@ -961,7 +961,7 @@ func fragmentedPacketSource()->ByteSource fail
     var writer = expect Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 4 * 1024 * 1024})
     for index in 3
     {
-        let packet = expect fragmentedPacket(&source)
+        let packet = expect fragmentedPacket(ref source)
         expect writer.addPacket(EncodedPacket{packet.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
         if index == 0
@@ -1012,7 +1012,7 @@ func fragmentedPacketSource()->ByteSource fail
 
     let config = expect fragmentedConfig()
     var source = expect fragmentedPacketSource()
-    let packet = expect fragmentedPacket(&source)
+    let packet = expect fragmentedPacket(ref source)
     var writer = expect Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice())
     expect writer.addPacket(EncodedPacket{packet.toSlice(), 0, 0, 512, true})
     expect writer.end()
@@ -1021,7 +1021,7 @@ func fragmentedPacketSource()->ByteSource fail
     var partialHeader: [8] u8 = [0, 0, 0, 1, 'm', 'f', 'r', 'a']
     var partialIndex:  Array!{u8}
     partialIndex.add(bytes.toSlice())
-    partialIndex.add(Swag.makeSlice(&partialHeader[0], partialHeader.count))
+    partialIndex.add(Swag.makeSlice(ref partialHeader[0], partialHeader.count))
     var reader = expect Reader.openMemory("partial-extended-index.mp4", partialIndex.toSlice())
     Swag.require(reader.frameCount() == 1)
 
@@ -1029,7 +1029,7 @@ func fragmentedPacketSource()->ByteSource fail
                                     0, 0, 0, 0, 0, 0, 1, 0]
     var oversizedIndex: Array!{u8}
     oversizedIndex.add(bytes.toSlice())
-    oversizedIndex.add(Swag.makeSlice(&oversizedHeader[0], oversizedHeader.count))
+    oversizedIndex.add(Swag.makeSlice(ref oversizedHeader[0], oversizedHeader.count))
     reader = expect Reader.openMemory("oversized-extended-index.mp4", oversizedIndex.toSlice())
     Swag.require(reader.frameCount() == 1)
 }
@@ -1045,7 +1045,7 @@ func fragmentedPacketSource()->ByteSource fail
     var writer = expect Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 1_500})
     for index in 3
     {
-        let packet = expect fragmentedPacket(&source)
+        let packet = expect fragmentedPacket(ref source)
         expect writer.addPacket(EncodedPacket{packet.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
     }
@@ -1064,15 +1064,15 @@ func fragmentedPacketSource()->ByteSource fail
     defer discard catch File.delete(path)
     let config = expect fragmentedConfig()
     var rejected: Swag.Error
-    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{0, 100}) as rejected
+    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{0, 100}) into rejected
     Swag.require((rejected.value() is BadParameterError))
-    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{1_025, 100}) as rejected
+    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{1_025, 100}) into rejected
     Swag.require((rejected.value() is BadParameterError))
-    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 0}) as rejected
+    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 0}) into rejected
     Swag.require((rejected.value() is BadParameterError))
-    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 100, 0}) as rejected
+    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 100, 0}) into rejected
     Swag.require((rejected.value() is BadParameterError))
-    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 100, 1_025}) as rejected
+    discard catch Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 100, 1_025}) into rejected
     Swag.require((rejected.value() is BadParameterError))
 }
 
@@ -1092,14 +1092,14 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)},
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)},
                                                              Mp4.FragmentedOptions{3, 4 * 1024 * 1024})
     for index in 3
     {
-        let picture = expect fragmentedPacket(&video)
+        let picture = expect fragmentedPacket(ref video)
         expect writer.addPacket(EncodedPacket{picture.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
-        let sound = expect fragmentedPacket(&audio)
+        let sound = expect fragmentedPacket(ref audio)
         expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), cast(u64, index) * 1024,
                                                    cast(u64, index) * 1024, 1024, true})
     }
@@ -1120,7 +1120,7 @@ func fragmentedPacketSource()->ByteSource fail
     var expected = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     for index in 3
     {
-        let bytes  = expect fragmentedPacket(&expected)
+        let bytes  = expect fragmentedPacket(ref expected)
         let packet = expect sound.packet(index)
         Swag.require(packet.byteSize == bytes.count and packet.sampleFrameCount == 1024)
         expect source.seek(packet.sourceOffset)
@@ -1164,7 +1164,7 @@ func fragmentedPacketSource()->ByteSource fail
                                                        12_800,
                                                        config.toSlice(),
                                                        Mp4.FragmentedAudioConfig{48_000, 2,
-                                                                                 Swag.makeSlice(&AudioConfig[0], 2)}) as rejected
+                                                                                 Swag.makeSlice(ref AudioConfig[0], 2)}) into rejected
     Swag.require((rejected.value() is BadParameterError))
 
     var writer = expect Mp4.FragmentedWriter.createWithAudio(path,
@@ -1173,13 +1173,13 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)})
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)})
     var source = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
-    let sound  = expect fragmentedPacket(&source)
-    discard catch writer.addAudioPacket(EncodedPacket{sound.toSlice(), 0, 0, 1023, true}) as rejected
+    let sound  = expect fragmentedPacket(ref source)
+    discard catch writer.addAudioPacket(EncodedPacket{sound.toSlice(), 0, 0, 1023, true}) into rejected
     Swag.require((rejected.value() is BadParameterError))
     expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), 0, 0, 1024, true})
-    discard catch writer.addAudioPacket(EncodedPacket{sound.toSlice(), 2048, 2048, 1024, true}) as rejected
+    discard catch writer.addAudioPacket(EncodedPacket{sound.toSlice(), 2048, 2048, 1024, true}) into rejected
     Swag.require((rejected.value() is BadParameterError))
     expect writer.end()
     let file = expect File.readAllBytes(path)
@@ -1199,14 +1199,14 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)})
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)})
     var video   = expect fragmentedPacketSource()
-    let picture = expect fragmentedPacket(&video)
+    let picture = expect fragmentedPacket(ref video)
     expect writer.addPacket(EncodedPacket{picture.toSlice(), 512, 512, 512, true})
     var audio = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     for index in 3
     {
-        let sound = expect fragmentedPacket(&audio)
+        let sound = expect fragmentedPacket(ref audio)
         expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), cast(u64, index) * 1024,
                                                    cast(u64, index) * 1024, 1024, true})
     }
@@ -1228,8 +1228,8 @@ func fragmentedPacketSource()->ByteSource fail
     let config = expect fragmentedConfig()
     const AudioConfig: [2] u8 = [0x12, 0x10]
     let Tracks: [2] Mp4.FragmentedAudioConfig = [
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)},
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)}]
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)},
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)}]
     var tooMany: Array!{Mp4.FragmentedAudioConfig}
     for 5
     {
@@ -1237,17 +1237,17 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     var rejected: Swag.Error
-    discard catch Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), tooMany.toSlice()) as rejected
+    discard catch Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), tooMany.toSlice()) into rejected
     Swag.require((rejected.value() is BadParameterError))
-    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(&Tracks[0], 2))
+    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(ref Tracks[0], 2))
     var video  = expect fragmentedPacketSource()
     var audio  = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     for index in 3
     {
-        let picture = expect fragmentedPacket(&video)
+        let picture = expect fragmentedPacket(ref video)
         expect writer.addPacket(EncodedPacket{picture.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
-        let sound = expect fragmentedPacket(&audio)
+        let sound = expect fragmentedPacket(ref audio)
         expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), cast(u64, index) * 1024,
                                                    cast(u64, index) * 1024, 1024, true},
                                      0)
@@ -1260,7 +1260,7 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     const Empty: [1] u8 = [0]
-    discard catch writer.addAudioPacket(EncodedPacket{Swag.makeSlice(&Empty[0], 1), 0, 0, 1024, true}, 2) as rejected
+    discard catch writer.addAudioPacket(EncodedPacket{Swag.makeSlice(ref Empty[0], 1), 0, 0, 1024, true}, 2) into rejected
     Swag.require((rejected.value() is BadParameterError))
     expect writer.end()
 
@@ -1290,16 +1290,16 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)},
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)},
                                                              Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
     var video = expect fragmentedPacketSource()
     var audio = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     for index in 3
     {
-        let picture = expect fragmentedPacket(&video)
+        let picture = expect fragmentedPacket(ref video)
         expect writer.addPacket(EncodedPacket{picture.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
-        let sound = expect fragmentedPacket(&audio)
+        let sound = expect fragmentedPacket(ref audio)
         expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), cast(u64, index) * 1024,
                                                    cast(u64, index) * 1024, 1024, true})
     }
@@ -1328,16 +1328,16 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)},
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)},
                                                              Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
     var video = expect fragmentedPacketSource()
     var audio = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     for index in 3
     {
-        let picture = expect fragmentedPacket(&video)
+        let picture = expect fragmentedPacket(ref video)
         expect writer.addPacket(EncodedPacket{picture.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
-        let sound = expect fragmentedPacket(&audio)
+        let sound = expect fragmentedPacket(ref audio)
         expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), cast(u64, index) * 1024,
                                                    cast(u64, index) * 1024, 1024, true})
         if index == 0
@@ -1362,17 +1362,17 @@ func fragmentedPacketSource()->ByteSource fail
     let config = expect fragmentedConfig()
     const AudioConfig: [2] u8 = [0x12, 0x10]
     let tracks: [2] Mp4.FragmentedAudioConfig = [
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)},
-        {44_100, 2, Swag.makeSlice(&AudioConfig[0], 2)}]
-    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(&tracks[0], 2), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)},
+        {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)}]
+    var writer = expect Mp4.FragmentedWriter.createWithAudioTracks(path, 64, 48, 12_800, config.toSlice(), Swag.makeSlice(ref tracks[0], 2), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
     var video  = expect fragmentedPacketSource()
     var audio  = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     for index in 3
     {
-        let picture = expect fragmentedPacket(&video)
+        let picture = expect fragmentedPacket(ref video)
         expect writer.addPacket(EncodedPacket{picture.toSlice(), cast(u64, index) * 512,
                                               cast(u64, index) * 512, 512, index == 0})
-        let sound = expect fragmentedPacket(&audio)
+        let sound = expect fragmentedPacket(ref audio)
         expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), cast(u64, index) * 1024,
                                                    cast(u64, index) * 1024, 1024, true},
                                      0)
@@ -1430,7 +1430,7 @@ func fragmentedPacketSource()->ByteSource fail
     var audioIndices:   [2] u64
     var fragmentOffset: u64
     var sampleNumber:   u32
-    while expect cursor.nextPacket(&cursorPacket)
+    while expect cursor.nextPacket(ref cursorPacket)
     {
         if cursorPacket.fragmentOffset != fragmentOffset
         {
@@ -1444,11 +1444,11 @@ func fragmentedPacketSource()->ByteSource fail
         }
 
         Swag.require(cursorPacket.sampleNumber == sampleNumber)
-        expect cursor.readPayload(cursorPacket, &cursorBytes)
+        expect cursor.readPayload(cursorPacket, ref cursorBytes)
         if cursorPacket.isVideo
         {
             let info     = expect packets.packetInfo(videoIndex)
-            let expected = expect packets.readPacket(videoIndex, &expectedBytes)
+            let expected = expect packets.readPacket(videoIndex, ref expectedBytes)
             Swag.require(cursorPacket.trackIndex == 0 and cursorPacket.info.decodeTime == info.decodeTime)
             Swag.require(cursorPacket.info.presentationTime == info.presentationTime)
             Swag.require(cursorPacket.info.sourceOffset == info.sourceOffset)
@@ -1461,7 +1461,7 @@ func fragmentedPacketSource()->ByteSource fail
             Swag.require(audioIndex < 2)
             let packetIndex = audioIndices[audioIndex]
             let info        = expect packets.audioPacketInfo(audioIndex, packetIndex)
-            discard expect packets.readAudioPacket(audioIndex, packetIndex, &expectedBytes)
+            discard expect packets.readAudioPacket(audioIndex, packetIndex, ref expectedBytes)
             Swag.require(cursorPacket.info.decodeTime == info.decodeTime)
             Swag.require(cursorPacket.info.sourceOffset == info.sourceOffset)
             audioIndices[audioIndex] += 1
@@ -1472,7 +1472,7 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     Swag.require(videoIndex == 3 and audioIndices[0] == 3 and audioIndices[1] == 2)
-    Swag.require(not expect cursor.nextPacket(&cursorPacket))
+    Swag.require(not expect cursor.nextPacket(ref cursorPacket))
     Swag.require(cursor.completeMediaByteCount() == file.count)
     let copiedTracks: [2] Mp4.FragmentedAudioConfig = [
         {firstAudio.sampleRate,  firstAudio.channelCount,  firstAudio.decoderConfig},
@@ -1484,16 +1484,16 @@ func fragmentedPacketSource()->ByteSource fail
                                                                   packets.height(),
                                                                   packets.timescale(),
                                                                   packets.avcConfig(),
-                                                                  Swag.makeSlice(&copiedTracks[0], 2),
+                                                                  Swag.makeSlice(ref copiedTracks[0], 2),
                                                                   Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 3})
     var payload: Array!{u8}
     for index in 3
     {
-        let picture = expect packets.readPacket(index, &payload)
+        let picture = expect packets.readPacket(index, ref payload)
         expect remux.addPacket(picture)
         for audioIndex in 2 where index < (audioIndex == 0 ? firstAudio.packetCount : secondAudio.packetCount)
         {
-            let sound = expect packets.readAudioPacket(audioIndex, index, &payload)
+            let sound = expect packets.readAudioPacket(audioIndex, index, ref payload)
             expect remux.addAudioPacket(sound, cast(u32, audioIndex))
         }
     }
@@ -1506,8 +1506,8 @@ func fragmentedPacketSource()->ByteSource fail
     var copiedBytes:   Array!{u8}
     for index in 3
     {
-        let originalPacket = expect packets.readPacket(index, &originalBytes)
-        let copiedPacket   = expect copied.readPacket(index, &copiedBytes)
+        let originalPacket = expect packets.readPacket(index, ref originalBytes)
+        let copiedPacket   = expect copied.readPacket(index, ref copiedBytes)
         Swag.require(originalPacket.decodeTime == copiedPacket.decodeTime and
                      originalPacket.presentationTime == copiedPacket.presentationTime and
                      originalPacket.bytes.count == copiedPacket.bytes.count)
@@ -1521,8 +1521,8 @@ func fragmentedPacketSource()->ByteSource fail
         Swag.require(sourceTrack.packetCount == copiedTrack.packetCount)
         for index in sourceTrack.packetCount
         {
-            let originalPacket = expect packets.readAudioPacket(audioIndex, index, &originalBytes)
-            let copiedPacket   = expect copied.readAudioPacket(audioIndex, index, &copiedBytes)
+            let originalPacket = expect packets.readAudioPacket(audioIndex, index, ref originalBytes)
+            let copiedPacket   = expect copied.readAudioPacket(audioIndex, index, ref copiedBytes)
             Swag.require(originalPacket.decodeTime == copiedPacket.decodeTime and
                          originalPacket.bytes.count == copiedPacket.bytes.count)
             Swag.require(Memory.compare(originalPacket.bytes.buffer, copiedPacket.bytes.buffer, originalPacket.bytes.count) == 0)
@@ -1532,20 +1532,20 @@ func fragmentedPacketSource()->ByteSource fail
     let cutPath = videoTempPath("fragmented-short-aac-cut", "mp4")
     defer discard catch File.delete(cutPath)
     const Whole: [1] Mp4.VideoPacketRange = [{0, 3}]
-    expect Mp4.copyRanges(path, cutPath, Swag.makeSlice(&Whole[0], 1))
+    expect Mp4.copyRanges(path, cutPath, Swag.makeSlice(ref Whole[0], 1))
     var cut = expect Mp4.FragmentedPacketReader.open(cutPath)
     Swag.require(cut.packetCount() == 3)
     Swag.require((expect cut.audioTrack(0)).packetCount == 3)
     Swag.require((expect cut.audioTrack(1)).packetCount == 2)
     let videoOnlyPath = videoTempPath("fragmented-two-aac-video-only", "mp4")
     defer discard catch File.delete(videoOnlyPath)
-    expect Mp4.copyVideoRanges(path, videoOnlyPath, Swag.makeSlice(&Whole[0], 1))
+    expect Mp4.copyVideoRanges(path, videoOnlyPath, Swag.makeSlice(ref Whole[0], 1))
     var videoOnly = expect Mp4.FragmentedPacketReader.open(videoOnlyPath)
     Swag.require(videoOnly.packetCount() == 3 and videoOnly.audioTrackCount() == 0)
     for index in 3
     {
-        let original = expect packets.readPacket(index, &originalBytes)
-        let result   = expect videoOnly.readPacket(index, &copiedBytes)
+        let original = expect packets.readPacket(index, ref originalBytes)
+        let result   = expect videoOnly.readPacket(index, ref copiedBytes)
         Swag.require(result.decodeTime == original.decodeTime and result.bytes.count == original.bytes.count)
         Swag.require(Memory.compare(result.bytes.buffer, original.bytes.buffer, result.bytes.count) == 0)
     }
@@ -1564,15 +1564,15 @@ func fragmentedPacketSource()->ByteSource fail
                                                              12_800,
                                                              config.toSlice(),
                                                              Mp4.FragmentedAudioConfig{44_100, 2,
-                                                                                       Swag.makeSlice(&AudioConfig[0], 2)},
+                                                                                       Swag.makeSlice(ref AudioConfig[0], 2)},
                                                              Mp4.FragmentedOptions{3, 360, 3})
     var video   = expect fragmentedPacketSource()
-    let picture = expect fragmentedPacket(&video)
+    let picture = expect fragmentedPacket(ref video)
     expect writer.addPacket(EncodedPacket{picture.toSlice(), 0, 0, 512, true})
     var audio = expect ByteSource.openFile(videoFixturePath("glint-aac-lc-stereo.packets").toString())
     for index in 3
     {
-        let sound = expect fragmentedPacket(&audio)
+        let sound = expect fragmentedPacket(ref audio)
         expect writer.addAudioPacket(EncodedPacket{sound.toSlice(), cast(u64, index) * 1024,
                                                    cast(u64, index) * 1024, 1024, true})
     }
@@ -1593,9 +1593,9 @@ func fragmentedPacketSource()->ByteSource fail
     let config = expect fragmentedConfig()
     var writer = expect Mp4.FragmentedWriter.create(path, 64, 48, 12_800, config.toSlice(), Mp4.FragmentedOptions{3, 4 * 1024 * 1024, 1, true})
     var video  = expect fragmentedPacketSource()
-    let first  = expect fragmentedPacket(&video)
+    let first  = expect fragmentedPacket(ref video)
     expect writer.addPacket(EncodedPacket{first.toSlice(), 512, 512, 512, true})
-    let second = expect fragmentedPacket(&video)
+    let second = expect fragmentedPacket(ref video)
     expect writer.addPacket(EncodedPacket{second.toSlice(), 1024, 1024, 512, false})
     expect writer.addPacket(EncodedPacket{first.toSlice(), 1536, 1536, 512, true})
     expect writer.end()
@@ -1630,7 +1630,7 @@ func fragmentedPacketSource()->ByteSource fail
 
     Swag.require(moofIndex == 2 and tfraOffset < raw.count and mfraOffset < raw.count)
     const BeforeFirstPacket: [1] Mp4.VideoTimeRange = [{0, 1024}]
-    let planned = expect Mp4.planVideoTimeRanges(path, Swag.makeSlice(&BeforeFirstPacket[0], 1))
+    let planned = expect Mp4.planVideoTimeRanges(path, Swag.makeSlice(ref BeforeFirstPacket[0], 1))
     Swag.require(planned[0].firstPacket == 0 and planned[0].afterLastPacket == 2)
     let summary = expect Mp4.summarizeFragmentedRecording(path)
     Swag.require(summary.video.packetCount == 3 and summary.video.firstDecodeTime == 512)
@@ -1659,44 +1659,44 @@ func fragmentedPacketSource()->ByteSource fail
     var index = expect Mp4.FragmentedIndex.open(path)
     Swag.require(index.entryCount() == 2)
     var rejected: Swag.Error
-    discard catch Mp4.FragmentedIndex.open(path, 0) as rejected
+    discard catch Mp4.FragmentedIndex.open(path, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.FragmentedIndex.open(path, 2) as rejected
+    discard catch Mp4.FragmentedIndex.open(path, 2) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     let firstPoint = expect index.point(0)
     let lastPoint  = expect index.point(1)
     Swag.require(firstPoint.decodeTime == 512 and firstPoint.moofOffset == moofOffsets[0])
     Swag.require(lastPoint.decodeTime == 1536 and lastPoint.moofOffset == moofOffsets[1])
     var cursor = expect Mp4.FragmentedPacketCursor.open(path)
-    discard catch cursor.seekFragment(lastPoint.moofOffset + 1) as rejected
+    discard catch cursor.seekFragment(lastPoint.moofOffset + 1) into rejected
     Swag.require(rejected.value() is BadParameterError)
     expect cursor.seekFragment(lastPoint.moofOffset)
     Swag.require(cursor.completeMediaByteCount() == 0)
     var cursorPacket: Mp4.FragmentedCursorPacket
-    Swag.require(expect cursor.nextPacket(&cursorPacket))
+    Swag.require(expect cursor.nextPacket(ref cursorPacket))
     Swag.require(cursorPacket.isVideo and cursorPacket.info.isKeyFrame)
     Swag.require(cursorPacket.info.decodeTime == 1536 and cursorPacket.fragmentOffset == lastPoint.moofOffset)
     Swag.require(cursorPacket.sampleNumber == 1)
-    Swag.require(not expect cursor.nextPacket(&cursorPacket))
+    Swag.require(not expect cursor.nextPacket(ref cursorPacket))
     var found: Mp4.FragmentedSeekPoint
-    Swag.require(not expect index.tryFindAtOrBefore(511, &found))
-    Swag.require(expect index.tryFindAtOrAfter(511, &found))
+    Swag.require(not expect index.tryFindAtOrBefore(511, ref found))
+    Swag.require(expect index.tryFindAtOrAfter(511, ref found))
     Swag.require(found.decodeTime == 512 and found.moofOffset == moofOffsets[0])
-    Swag.require(expect index.tryFindAtOrAfter(513, &found))
+    Swag.require(expect index.tryFindAtOrAfter(513, ref found))
     Swag.require(found.decodeTime == 1536 and found.moofOffset == moofOffsets[1])
-    Swag.require(not expect index.tryFindAtOrAfter(2048, &found))
-    Swag.require(expect index.tryFindAtOrBefore(1535, &found))
+    Swag.require(not expect index.tryFindAtOrAfter(2048, ref found))
+    Swag.require(expect index.tryFindAtOrBefore(1535, ref found))
     Swag.require(found.decodeTime == 512 and found.sampleNumber == 1)
-    Swag.require(expect index.tryFindAtOrBefore(1536, &found))
-    Swag.require(not expect cursor.trySeekVideoAtOrBefore(&index, 511))
-    Swag.require(expect cursor.trySeekVideoAtOrBefore(&index, 1535))
-    Swag.require(expect cursor.nextPacket(&cursorPacket))
+    Swag.require(expect index.tryFindAtOrBefore(1536, ref found))
+    Swag.require(not expect cursor.trySeekVideoAtOrBefore(ref index, 511))
+    Swag.require(expect cursor.trySeekVideoAtOrBefore(ref index, 1535))
+    Swag.require(expect cursor.nextPacket(ref cursorPacket))
     Swag.require(cursorPacket.info.decodeTime == 512 and cursorPacket.info.isKeyFrame)
-    Swag.require(expect cursor.trySeekVideoAtOrBefore(&index, 1536))
-    Swag.require(expect cursor.nextPacket(&cursorPacket))
+    Swag.require(expect cursor.trySeekVideoAtOrBefore(ref index, 1536))
+    Swag.require(expect cursor.nextPacket(ref cursorPacket))
     Swag.require(cursorPacket.info.decodeTime == 1536 and cursorPacket.info.isKeyFrame)
     Swag.require(found.decodeTime == 1536 and found.moofOffset == moofOffsets[1])
-    Swag.require(expect index.tryFindAtOrBefore(Swag.U64.Max, &found))
+    Swag.require(expect index.tryFindAtOrBefore(Swag.U64.Max, ref found))
     Swag.require(found.decodeTime == 1536)
     index.close()
 
@@ -1729,14 +1729,14 @@ func fragmentedPacketSource()->ByteSource fail
     let cutPath = videoTempPath("fragmented-index-missing", "mp4")
     defer discard catch File.delete(cutPath)
     discard expect File.writeAllBytes(cutPath, raw[0 until mfraOffset])
-    discard catch Mp4.FragmentedIndex.open(cutPath) as rejected
+    discard catch Mp4.FragmentedIndex.open(cutPath) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     var damaged: Array!{u8}
     damaged.add(raw)
     damaged[tfraOffset + 32] = 0xFF
     discard expect File.writeAllBytes(cutPath, damaged.toSlice())
-    discard catch Mp4.FragmentedIndex.open(cutPath) as rejected
+    discard catch Mp4.FragmentedIndex.open(cutPath) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     damaged.clear()
@@ -1747,7 +1747,7 @@ func fragmentedPacketSource()->ByteSource fail
     }
 
     discard expect File.writeAllBytes(cutPath, damaged.toSlice())
-    discard catch Mp4.FragmentedIndex.open(cutPath) as rejected
+    discard catch Mp4.FragmentedIndex.open(cutPath) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     // A `moof` signature without fragment structure inside media payload is not a seek target.
@@ -1776,13 +1776,13 @@ func fragmentedPacketSource()->ByteSource fail
 
     discard expect File.writeAllBytes(cutPath, damaged.toSlice())
     var forgedIndex = expect Mp4.FragmentedIndex.open(cutPath)
-    discard catch forgedIndex.point(0) as rejected
+    discard catch forgedIndex.point(0) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     forgedIndex.close()
 
     // Version zero and four-byte fragment/run/sample numbers are also valid ISO-BMFF indexes.
     var trailer: ConcatBuffer
-    var sink = ByteSink.createMemory(&trailer)
+    var sink = ByteSink.createMemory(ref trailer)
     expect sink.writeBigEndian(88_u32)
     expect sink.writeText("mfra")
     expect sink.writeBigEndian(64_u32)

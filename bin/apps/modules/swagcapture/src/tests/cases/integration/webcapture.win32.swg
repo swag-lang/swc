@@ -18,7 +18,7 @@ impl WebCaptureOutputProbe
     mtd start(queue: *CaptureQueue) fail
     {
         .ready.init(false)
-        let collect = func|probe = me, queue|(thread: const *Threading.Thread)
+        let collect = func|probe = me, queue|(thread: *const Threading.Thread)
         {
             var signaled = false
             defer if not signaled
@@ -30,7 +30,7 @@ impl WebCaptureOutputProbe
             {
                 var index: Win32.DWORD
                 let name = Utf16.toZeroTerminated("Audio")
-                let task = try Win32.AvSetMmThreadCharacteristicsW(name.buffer, &index)
+                let task = try Win32.AvSetMmThreadCharacteristicsW(name.buffer, ref index)
                 defer discard catch Win32.AvRevertMmThreadCharacteristics(task)
                 var source = try CaptureOutputLoopback.openDefault(queue)
                 defer source.close()
@@ -42,11 +42,11 @@ impl WebCaptureOutputProbe
                 }
 
                 discard try source.pump()
-            }
+            } as e
             {
                 probe.mutex.lock()
                 defer probe.mutex.unlock()
-                probe.error.capture(Swag.err)
+                probe.error.capture(e)
             }
         }
 
@@ -85,7 +85,7 @@ struct WebCaptureTone
 
 impl WebCaptureTone
 {
-    mtd add(samples: const [..] s16, channels, rate: u32, offset: u64)
+    mtd add(samples: [..] const s16, channels, rate: u32, offset: u64)
     {
         for frame in samples.count / channels
         {
@@ -152,7 +152,7 @@ private func webCaptureQuality()->VideoQuality
     let browser  = Win32.FindWindowA(null, "Swag Capture Web AV Probe".buffer)
     Swag.require(browser != null, "the owned browser fixture window is missing")
     var bounds: Win32.RECT
-    Swag.require(Win32.GetWindowRect(browser, &bounds))
+    Swag.require(Win32.GetWindowRect(browser, ref bounds))
 
     // Use the native window origin rather than the browser's reported screen position;
     // the fixture supplies its content insets, in physical pixels.
@@ -176,40 +176,40 @@ private func webCaptureQuality()->VideoQuality
     main.captureOptions.hideEditorBefore   = true
     var stage: u32
     var stalled = false
-    app.sigFrame += func|&journey, x, y, width, height, browser, stallMs, maxMissed, stage = &stage, stalled = &stalled|(_)
+    app.sigFrame += func|ref journey, x, y, width, height, browser, stallMs, maxMissed, stage = ref stage, stalled = ref stalled|(_)
     {
         Swag.require(journey.watch.elapsedMilliseconds() < 38_000, "web recording timed out")
-        if stage[] == 0
+        if deref stage == 0
         {
             for surface in journey.app.surfaces
             {
                 if surface.view() is CaptureRectWnd as overlay
                 {
                     var attach = KeyEvent{kind: .Pressed, key: .A, modifiers: .None}
-                    overlay.sendEvent(&attach)
+                    overlay.sendEvent(ref attach)
                     let scale   = overlay.deviceScale()
                     let first   = Math.Point{(x - g_DesktopX) / scale, (y - g_DesktopY) / scale}
                     var pointer = MouseEvent{kind: .Pressed, button: .Left, surfacePos: first}
-                    overlay.sendEvent(&pointer)
+                    overlay.sendEvent(ref pointer)
                     pointer.kind = .Move
 
                     // Keep the last physical pixel through a fractional DPI round trip.
                     pointer.surfacePos = first + Math.Point{(width + 0.25) / scale, (height + 0.25) / scale}
-                    overlay.sendEvent(&pointer)
+                    overlay.sendEvent(ref pointer)
                     pointer.kind = .Released
-                    overlay.sendEvent(&pointer)
+                    overlay.sendEvent(ref pointer)
                     if not g_CaptureAnchored or g_CaptureWindow.nativeWindow != cast(u64, browser)
                     {
                         Swag.require(g_CaptureAnchored and g_CaptureWindow.nativeWindow == cast(u64, browser),
                                      "selected area must be linked to the actual browser window")
                     }
 
-                    stage[] = 1
+                    deref stage = 1
                     return
                 }
             }
         }
-        else if stage[] == 1
+        else if deref stage == 1
         {
             if g_Recorder
             {
@@ -217,19 +217,19 @@ private func webCaptureQuality()->VideoQuality
                 Swag.require(recorder.state == .Preparing and recorder.target.window == cast(u64, browser),
                              "the live preparation must follow the chosen browser window")
                 let hud = unwrap recorder.hud
-                stage[] = 2
+                deref stage = 2
                 hud.recordButton!.sigPressed.call(hud.recordButton)
                 Swag.require(recorder.recordRequested)
                 return
             }
         }
-        else if stage[] == 2 and g_Recorder
+        else if deref stage == 2 and g_Recorder
         {
             let recorder = unwrap g_Recorder
-            if not stalled[] and recorder.elapsed() >= 2_000_000
+            if not deref stalled and recorder.elapsed() >= 2_000_000
             {
                 // A slow picture may stall the UI producer; the sound must remain continuous.
-                stalled[] = true
+                deref stalled = true
                 Threading.Thread.sleep(Time.Duration.fromMilliseconds(stallMs))
             }
 
@@ -259,7 +259,7 @@ private func webCaptureQuality()->VideoQuality
 
                 Swag.require(recorder.video.sourceFailureCount() == 0 and
                              (recorder.video.source.accelerated != null or recorder.video.source.memoryDC != null))
-                stage[] = 3
+                deref stage = 3
                 let hud = unwrap recorder.hud
                 hud.stopButton.sigPressed.call(hud.stopButton)
             }
@@ -289,7 +289,7 @@ private func webCaptureQuality()->VideoQuality
                  "audio and video durations must agree")
 
     var recordedTone: WebCaptureTone
-    expect sound.decodePcm16(func|&recordedTone, sound|(pcm: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref recordedTone, sound|(pcm: [..] const s16)->bool
     {
         recordedTone.add(pcm, sound.numChannels(), sound.sampleRateHz(), recordedTone.frames)
         return true
@@ -302,7 +302,7 @@ private func webCaptureQuality()->VideoQuality
     var previous: u32
     for index in reader.frameCount()
     {
-        expect reader.decodeFrameInto(&picture, index)
+        expect reader.decodeFrameInto(ref picture, index)
         let hash = Hash.hashBytes32(picture.pixels.toSlice())
         if index and hash != previous
         {
@@ -321,7 +321,7 @@ private func webCaptureQuality()->VideoQuality
     // Reopen the saved capture from the real library, rather than playing an in-memory fixture.
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("web video reopened", func|main, &document|()->bool
+    journey.waitFor("web video reopened", func|main, ref document|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and opened and opened.file == document and main.timeline != null
@@ -336,7 +336,7 @@ private func webCaptureQuality()->VideoQuality
     // independent output samples until the next GUI frame drains the probe.
     var queue = expect CaptureQueue.create(48_000, 2, Time.monotonicMicroseconds() * 10, 10_000_000, slots: 256)
     var loopback: WebCaptureOutputProbe
-    expect loopback.start(&queue)
+    expect loopback.start(ref queue)
     defer loopback.close()
     var pcm:   Array!{s16}
     var block: CaptureBlock
@@ -349,7 +349,7 @@ private func webCaptureQuality()->VideoQuality
         Swag.require(Time.monotonicMicroseconds() - quietStart < 4_000_000,
                      "browser audio did not drain after pause and mute")
         expect loopback.check()
-        while queue.pop(&pcm, &block)
+        while queue.pop(ref pcm, ref block)
         {
             lastPacketAt = Time.monotonicMicroseconds()
             quietWindow.add(pcm.toSlice(), 2, 48_000, block.startSample)
@@ -394,7 +394,7 @@ private func webCaptureQuality()->VideoQuality
         Swag.require(journey.watch.elapsedMilliseconds() < 38_000, "web playback timed out")
         Swag.require(timeline.isPlaying(), "editor playback stopped before completing the clip")
         expect loopback.check()
-        while queue.pop(&pcm, &block)
+        while queue.pop(ref pcm, ref block)
         {
             replayTone.add(pcm.toSlice(), 2, 48_000, block.startSample)
         }
@@ -410,7 +410,7 @@ private func webCaptureQuality()->VideoQuality
             if checkpoint
             {
                 app.renderer.setCurrentContext(journey.surface.renderingContext())
-                let screenshot = app.renderer.readRenderTarget(&journey.surface.rt, 0, 0, journey.surface.rt.colorBuffer.width, journey.surface.rt.colorBuffer.height)
+                let screenshot = app.renderer.readRenderTarget(ref journey.surface.rt, 0, 0, journey.surface.rt.colorBuffer.width, journey.surface.rt.colorBuffer.height)
                 expect screenshot.save(Path.combine(evidence, "editor-playing.png"))
             }
         }
@@ -437,7 +437,7 @@ private func webCaptureQuality()->VideoQuality
     let browser = Win32.FindWindowA(null, "Swag Capture Web AV Probe".buffer)
     Swag.require(browser != null, "the owned browser fixture window is missing")
     var browserBounds: Win32.RECT
-    Swag.require(Win32.GetWindowRect(browser, &browserBounds))
+    Swag.require(Win32.GetWindowRect(browser, ref browserBounds))
     let browserX     = browserBounds.left + expect StrConv.toS32(Env.variable("SWAG_CAPTURE_WEB_INSET_X"))
     let browserY     = browserBounds.top + expect StrConv.toS32(Env.variable("SWAG_CAPTURE_WEB_INSET_Y"))
     let monitors     = Env.getMonitors()
@@ -484,7 +484,7 @@ private func webCaptureQuality()->VideoQuality
     main.captureOptions.pictureDestination = .InPlace
     main.captureOptions.hideEditorBefore   = true
     var stage: u32
-    app.sigFrame += func|&journey, desktop, expected, videoWidth, videoHeight, maxMissed, durationSeconds, stage = &stage|(_)
+    app.sigFrame += func|ref journey, desktop, expected, videoWidth, videoHeight, maxMissed, durationSeconds, stage = ref stage|(_)
     {
         Swag.require(journey.watch.elapsedMilliseconds() < cast(u64, durationSeconds + 25) * 1_000,
                      "full-screen recording timed out")
@@ -494,18 +494,18 @@ private func webCaptureQuality()->VideoQuality
         }
 
         let recorder = unwrap g_Recorder
-        if stage[] == 1 and recorder.video.sourceFailureCount() >= 3
+        if deref stage == 1 and recorder.video.sourceFailureCount() >= 3
         {
             Swag.require(false, "native desktop capture is unavailable; check desktop access")
         }
 
-        if stage[] == 0
+        if deref stage == 0
         {
             Swag.require(recorder.state == .Preparing and recorder.target.window == 0)
             let hud        = unwrap recorder.hud
             let hudSurface = unwrap hud.surface
             var affinity: Win32.DWORD
-            Swag.require(GetWindowDisplayAffinity(hudSurface.win32Handle(), &affinity) and
+            Swag.require(GetWindowDisplayAffinity(hudSurface.win32Handle(), ref affinity) and
                          affinity == 0x11_u32,
                          "the recording controls must be excluded from desktop capture")
             if desktop
@@ -525,10 +525,10 @@ private func webCaptureQuality()->VideoQuality
                          recorder.area.y == expected.y and
                          recorder.area.width == videoWidth and
                          recorder.area.height == videoHeight)
-            stage[] = 1
+            deref stage = 1
             hud.recordButton!.sigPressed.call(hud.recordButton)
         }
-        else if stage[] == 1 and recorder.elapsed() >= cast(u64, durationSeconds) * 1_000_000
+        else if deref stage == 1 and recorder.elapsed() >= cast(u64, durationSeconds) * 1_000_000
         {
             Swag.require(recorder.edges.isEmpty(), "the screen selection frame must be gone before encoding")
             recorder.videoProducer.close()
@@ -546,7 +546,7 @@ private func webCaptureQuality()->VideoQuality
                              "full-screen recording exceeded the missed-frame budget")
             }
 
-            stage[] = 2
+            deref stage = 2
             let hud = unwrap recorder.hud
             hud.stopButton.sigPressed.call(hud.stopButton)
         }
@@ -580,10 +580,10 @@ private func webCaptureQuality()->VideoQuality
     Swag.require(reader.durationInSeconds() >= cast(f64, durationSeconds) - 0.1,
                  "full-screen recording ends over 100 ms before the requested duration")
     var image: Image
-    expect reader.decodeFrameInto(&image, 0)
+    expect reader.decodeFrameInto(ref image, 0)
     Swag.require(image.width == outputWidth and image.height == outputHeight)
     let firstHash = Hash.hashBytes32(image.pixels.toSlice())
-    expect reader.decodeFrameInto(&image, reader.frameCount() - 1)
+    expect reader.decodeFrameInto(ref image, reader.frameCount() - 1)
     Swag.require(Hash.hashBytes32(image.pixels.toSlice()) != firstHash,
                  "the full-screen recording must preserve moving pixels")
     expect image.save(Path.combine(evidence, "fullscreen-last.png"))

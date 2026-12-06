@@ -9,7 +9,7 @@ internal impl Properties
             return false
         }
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf and not scan.ntfyItf.isEnumValueVisible(me, item, enumValue)
@@ -31,20 +31,20 @@ internal impl Properties
             switch item.typeValue.pointedType!.sizeof
             {
             case 1:
-                val1 = cast(u64, cast(const *u8, unwrap item.data)[])
-                val2 = cast(u64, cast(const *u8, unwrap item.typeValue.value)[])
+                val1 = cast(u64, deref cast(*const u8, unwrap item.data))
+                val2 = cast(u64, deref cast(*const u8, unwrap item.typeValue.value))
 
             case 2:
-                val1 = cast(u64, cast(const *u16, unwrap item.data)[])
-                val2 = cast(u64, cast(const *u16, unwrap item.typeValue.value)[])
+                val1 = cast(u64, deref cast(*const u16, unwrap item.data))
+                val2 = cast(u64, deref cast(*const u16, unwrap item.typeValue.value))
 
             case 4:
-                val1 = cast(u64, cast(const *u32, unwrap item.data)[])
-                val2 = cast(u64, cast(const *u32, unwrap item.typeValue.value)[])
+                val1 = cast(u64, deref cast(*const u32, unwrap item.data))
+                val2 = cast(u64, deref cast(*const u32, unwrap item.typeValue.value))
 
             case 8:
-                val1 = cast(u64, cast(const *u64, unwrap item.data)[])
-                val2 = cast(u64, cast(const *u64, unwrap item.typeValue.value)[])
+                val1 = cast(u64, deref cast(*const u64, unwrap item.data))
+                val2 = cast(u64, deref cast(*const u64, unwrap item.typeValue.value))
             }
 
             // Multi-selection: a flag whose bit disagrees across instances is indeterminate.
@@ -65,17 +65,17 @@ internal impl Properties
     {
         if item.comboBox != null
         {
-            let typeEnum = assume cast(const *Swag.TypeInfoEnum, item.typeValue.pointedType)
+            let typeEnum = assume cast(*const Swag.TypeInfoEnum, item.typeValue.pointedType)
 
             var val1, val2:   u64
-            var val1s, val2s: string?
+            var val1s, val2s: maybe string
             switch typeEnum.rawType!.sizeof
             {
-            case 1:  val1 = cast(u64, cast(const *u8, unwrap item.data)[])
-            case 2:  val1 = cast(u64, cast(const *u16, unwrap item.data)[])
-            case 4:  val1 = cast(u64, cast(const *u32, unwrap item.data)[])
-            case 8:  val1 = cast(u64, cast(const *u64, unwrap item.data)[])
-            case 16: val1s = cast(const *string, unwrap item.data)[]
+            case 1:  val1 = cast(u64, deref cast(*const u8, unwrap item.data))
+            case 2:  val1 = cast(u64, deref cast(*const u16, unwrap item.data))
+            case 4:  val1 = cast(u64, deref cast(*const u32, unwrap item.data))
+            case 8:  val1 = cast(u64, deref cast(*const u64, unwrap item.data))
+            case 16: val1s = deref cast(*const string, unwrap item.data)
             }
 
             var idxSel = Swag.U64.Max
@@ -83,11 +83,11 @@ internal impl Properties
             {
                 switch typeEnum.rawType!.sizeof
                 {
-                case 1:  val2 = cast(u64, cast(const *u8, unwrap v.value)[])
-                case 2:  val2 = cast(u64, cast(const *u16, unwrap v.value)[])
-                case 4:  val2 = cast(u64, cast(const *u32, unwrap v.value)[])
-                case 8:  val2 = cast(u64, cast(const *u64, unwrap v.value)[])
-                case 16: val2s = cast(const *string, unwrap v.value)[]
+                case 1:  val2 = cast(u64, deref cast(*const u8, unwrap v.value))
+                case 2:  val2 = cast(u64, deref cast(*const u16, unwrap v.value))
+                case 4:  val2 = cast(u64, deref cast(*const u32, unwrap v.value))
+                case 8:  val2 = cast(u64, deref cast(*const u64, unwrap v.value))
+                case 16: val2s = deref cast(*const string, unwrap v.value)
                 }
 
                 if val1 == val2 and val1s == val2s
@@ -140,14 +140,14 @@ internal impl Properties
         if item.comboBox != null
         {
             #[Swag.Mixin]
-            func(T) setEd()
+            func setEd!{T}()
             {
                 let p  = cast(*T, unwrap item.data)
-                let p1 = cast(const *T, unwrap typeEnum.values![idxEnum].value)
-                p[] = p1[]
+                let p1 = cast(*const T, unwrap typeEnum.values![idxEnum].value)
+                deref p = deref p1
             }
 
-            let typeEnum = assume cast(const *Swag.TypeInfoEnum, item.typeValue.pointedType)
+            let typeEnum = assume cast(*const Swag.TypeInfoEnum, item.typeValue.pointedType)
             let sel      = item.comboBox.selectedIndex
 
             // A deselected combo means "mixed" was just shown (multi-selection); there is
@@ -173,7 +173,7 @@ internal impl Properties
         .commitItemChange(item)
     }
 
-    mtd constructEnumFlags(value: Swag.TypeValue, typeEnum: const *Swag.TypeInfoEnum, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructEnumFlags(value: Swag.TypeValue, typeEnum: *const Swag.TypeInfoEnum, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         let item = .addItem(value, data, parentItem)
         item.flags.add(.NoSeparator | .Expanded)
@@ -228,7 +228,7 @@ internal impl Properties
                 }
 
                 .dockStyle = .Left
-                .userData  = cast #unconst (*void?, v.value)
+                .userData  = cast #unconst (maybe *void, v.value)
             }
 
             itemB.assignCheckBox(ed)
@@ -273,7 +273,7 @@ internal impl Properties
         item.numChilds = numChilds
     }
 
-    mtd constructEnum(value: Swag.TypeValue, typeEnum: const *Swag.TypeInfoEnum, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructEnum(value: Swag.TypeValue, typeEnum: *const Swag.TypeInfoEnum, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         if Reflection.hasAttribute(value.pointedType, Swag.EnumFlags)
         {
@@ -336,7 +336,7 @@ internal impl Properties
             }
 
             let dn = Reflection.attributeValue(v, Properties.Name, "name")
-            item.comboBox.addItem(dn == null ? resolveText(v.name orelse "") : attributeText(dn), userData0: cast(*void?, idx))
+            item.comboBox.addItem(dn == null ? resolveText(v.name orelse "") : attributeText(dn), userData0: cast(maybe *void, idx))
         }
 
         .segmentSmallChoice(item.comboBox)

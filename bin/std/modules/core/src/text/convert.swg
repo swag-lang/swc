@@ -22,7 +22,7 @@ internal func writeAsciiDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
     if remaining < 10
     {
         current   -= 1
-        current[] = '0'_u8 + cast(u8, remaining)
+        deref current = '0'_u8 + cast(u8, remaining)
     }
     else
     {
@@ -34,7 +34,7 @@ internal func writeAsciiDecimal(end: [*] u8, value: u64, negative: bool)->[*] u8
     if negative
     {
         current   -= 1
-        current[] = '-'
+        deref current = '-'
     }
 
     return current
@@ -77,7 +77,7 @@ impl ConvertFormatFloat
     //     | G | 'E' for large exponents, 'f' otherwise
     // + 'precision'
     //     Sets the number of digits after the decimal point.
-    mtd setFormat(strFormat: string?)
+    mtd setFormat(strFormat: maybe string)
     {
         let buffer  = strFormat.buffer
         let countof = strFormat.count
@@ -147,7 +147,7 @@ impl ConvertFormatInt
     //     Sets the ASCII padding character, which must come before a width.
     // + 'width'
     //     Sets the minimum width of the output, in characters.
-    mtd setFormat(strFormat: string?)
+    mtd setFormat(strFormat: maybe string)
     {
         let buffer  = strFormat.buffer
         let countof = strFormat.count
@@ -215,7 +215,7 @@ impl ConvertFormatInt
 // Numbers follow their format, a pointer is written in hexadecimal, an enum value by name, a
 // slice or an array as a bracketed list, and a struct through [[Core.StrConv.convertStruct]].
 // A type the conversion does not know is written as '?'.
-func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, strFormat: string?)
+func convertAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
 {
     var valueData = value.buffer
     var type      = Reflection.resolveAliases(Swag.kindOf(value))
@@ -223,8 +223,8 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
     // A reference
     if Reflection.isPointerRef(type)
     {
-        let ptrType = assume cast(const *TypeInfoPointer, type)
-        valueData = cast(const **void, unwrap valueData)[]
+        let ptrType = assume cast(*const TypeInfoPointer, type)
+        valueData = deref cast(*const (*void), unwrap valueData)
         type      = ptrType.pointedType
     }
 
@@ -233,7 +233,7 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
     // This is a type
     if Reflection.isType(type)
     {
-        let ptrType = cast(const *(typeinfo?), unwrap valueData)[]
+        let ptrType = deref cast(*const maybe typeinfo, unwrap valueData)
         if ptrType
         {
             buf.addBytes(ptrType.fullname)
@@ -251,8 +251,8 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
     {
         if type.flags & TypeInfoFlags.CString
         {
-            let ptr = cast(const *[*] u8, unwrap valueData)[]
-            let len = cast(cstring?, ptr).count
+            let ptr = deref cast(*const ([*] u8), unwrap valueData)
+            let len = cast(maybe cstring, ptr).count
             buf.addBytes(Swag.makeSlice(ptr, len))
             return
         }
@@ -262,7 +262,7 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
         fmt.width   = 16
         fmt.padding = '0'_u8
         fmt.setFormat(strFormat)
-        convertInt(buf, cast(const *u64, unwrap valueData)[], fmt)
+        convertInt(buf, deref cast(*const u64, unwrap valueData), fmt)
         return
     }
 
@@ -292,10 +292,10 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
     // A slice
     if Reflection.isSlice(type)
     {
-        let ptrSlice = assume cast(const *TypeInfoSlice, type)
+        let ptrSlice = assume cast(*const TypeInfoSlice, type)
         buf.addBytes("[")
 
-        let sl       = cast(const [..] u8?, valueData)
+        let sl       = cast(maybe [..] const u8, valueData)
         var bufSlice = sl.buffer
         for index in sl.count
         {
@@ -316,8 +316,8 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
     // A static array
     if Reflection.isStaticArray(type)
     {
-        let ptrArr = assume cast(const *TypeInfoArray, type)
-        var bufArr = cast(const [*] u8?, valueData)
+        let ptrArr = assume cast(*const TypeInfoArray, type)
+        var bufArr = cast(maybe [*] const u8, valueData)
 
         buf.addBytes("[")
         for index in ptrArr.count
@@ -351,14 +351,14 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
     // Any
     if Reflection.isAny(type)
     {
-        let ptrAny = cast(const * (any?), unwrap valueData)
+        let ptrAny = cast(* const maybe any, unwrap valueData)
         buf.addBytes("{type = ")
-        let typeAny = Swag.kindOf(ptrAny[])
+        let typeAny = Swag.kindOf(deref ptrAny)
         convertAny(buf, typeAny, convFmt, strFormat)
         buf.addBytes(", value = ")
-        if (ptrAny[]).buffer
+        if (deref ptrAny).buffer
         {
-            convertAny(buf, unwrap ptrAny[], convFmt, strFormat)
+            convertAny(buf, unwrap deref ptrAny, convFmt, strFormat)
         }
         else
         {
@@ -373,19 +373,19 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
     // matching is too strict here. Switch on the native kind instead.
     if Reflection.isNative(type)
     {
-        let typeNative = assume cast(const *TypeInfoNative, type)
+        let typeNative = assume cast(*const TypeInfoNative, type)
         switch typeNative.nativeKind
         {
         case .Bool:
-            convertBool(buf, cast(const *bool, unwrap valueData)[])
+            convertBool(buf, deref cast(*const bool, unwrap valueData))
             return
 
         case .Rune:
-            convertRune(buf, cast(const *rune, unwrap valueData)[])
+            convertRune(buf, deref cast(*const rune, unwrap valueData))
             return
 
         case .String:
-            buf.addBytes(cast(const *string, unwrap valueData)[])
+            buf.addBytes(deref cast(*const string, unwrap valueData))
             return
 
         default:
@@ -400,16 +400,16 @@ func convertAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, s
 //
 // A [[Core.String]] is written as is, a struct that implements [[Core.StrConv.IConvert]] writes
 // itself, and any other struct is written as `{field = value, ...}`.
-func convertStruct(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, strFormat: string?)
+func convertStruct(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
 {
-    let kindof = assume cast(const *Swag.TypeInfoStruct, Swag.kindOf(value))
+    let kindof = assume cast(*const Swag.TypeInfoStruct, Swag.kindOf(value))
     Swag.assert(kindof.kind == TypeInfoKind.Struct, "this is not a structure")
-    let ptr = cast(const [*] u8?, value.buffer)
+    let ptr = cast(maybe [*] const u8, value.buffer)
 
     // Core.String
     if kindof == String
     {
-        let ptrStr = cast(const *String, unwrap ptr)
+        let ptrStr = cast(*const String, unwrap ptr)
         buf.addBytes(ptrStr.toSlice())
         return
     }
@@ -440,9 +440,9 @@ func convertStruct(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat
 }
 
 // Appends the text of the floating-point `value` to `buf`, formatted by `fmt`.
-func convertFloat(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatFloat)
+func convertFloat(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatFloat)
 {
-    let kindof = assume cast(const *Swag.TypeInfoNative, Swag.kindOf(value))
+    let kindof = assume cast(*const Swag.TypeInfoNative, Swag.kindOf(value))
     Swag.assert(kindof.flags & TypeInfoFlags.Float != 0, "value to convert is not a float")
 
     let dataof = value.buffer
@@ -450,8 +450,8 @@ func convertFloat(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatFloat
     var value64: f64
     switch kindof.nativeKind
     {
-    case .F32: value64 = cast(f64, cast(const *f32, unwrap dataof)[])
-    case .F64: value64 = cast(const *f64, unwrap dataof)[]
+    case .F32: value64 = cast(f64, deref cast(*const f32, unwrap dataof))
+    case .F64: value64 = deref cast(*const f64, unwrap dataof)
     default:   break
     }
 
@@ -459,17 +459,17 @@ func convertFloat(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatFloat
 }
 
 // Appends a floating-point value using invariant signs and a decimal point.
-public func convertFloatInvariant(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatFloat)
+public func convertFloatInvariant(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatFloat)
 {
-    let kindof = assume cast(const *Swag.TypeInfoNative, Swag.kindOf(value))
+    let kindof = assume cast(*const Swag.TypeInfoNative, Swag.kindOf(value))
     Swag.assert(kindof.flags & TypeInfoFlags.Float != 0, "value to convert is not a float")
 
     let dataof = value.buffer
     var value64: f64
     switch kindof.nativeKind
     {
-    case .F32: value64 = cast(f64, cast(const *f32, unwrap dataof)[])
-    case .F64: value64 = cast(const *f64, unwrap dataof)[]
+    case .F32: value64 = cast(f64, deref cast(*const f32, unwrap dataof))
+    case .F64: value64 = deref cast(*const f64, unwrap dataof)
     default:   break
     }
 
@@ -477,9 +477,9 @@ public func convertFloatInvariant(buf: *ConcatBuffer, value: const any?, fmt: Co
 }
 
 // Appends the text of the integer `value` to `buf`, formatted by `fmt`.
-func convertInt(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatInt)
+func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatInt)
 {
-    let kindof = assume cast(const *Swag.TypeInfoNative, Swag.kindOf(value))
+    let kindof = assume cast(*const Swag.TypeInfoNative, Swag.kindOf(value))
     Swag.assert(kindof.flags & TypeInfoFlags.Integer != 0, "value to convert is not an integer")
     Swag.assert(0 < fmt.base and fmt.base <= 16, "invalid convert base")
 
@@ -493,19 +493,19 @@ func convertInt(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatInt)
     switch kindof.nativeKind
     {
     case .S8:
-        signedValue = cast(s64, cast(const *s8, unwrap dataof)[])
+        signedValue = cast(s64, deref cast(*const s8, unwrap dataof))
         value64     = cast(u64, Math.abs(signedValue))
 
     case .S16:
-        signedValue = cast(s64, cast(const *s16, unwrap dataof)[])
+        signedValue = cast(s64, deref cast(*const s16, unwrap dataof))
         value64     = cast(u64, Math.abs(signedValue))
 
     case .S32:
-        signedValue = cast(s64, cast(const *s32, unwrap dataof)[])
+        signedValue = cast(s64, deref cast(*const s32, unwrap dataof))
         value64     = cast(u64, Math.abs(signedValue))
 
     case .S64:
-        signedValue = cast(const *s64, unwrap dataof)[]
+        signedValue = deref cast(*const s64, unwrap dataof)
         if signedValue == Swag.S64.Min
         {
             overflowS64 = true
@@ -516,16 +516,16 @@ func convertInt(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatInt)
         }
 
     case .U8:
-        value64 = cast(u64, cast(const *u8, unwrap dataof)[])
+        value64 = cast(u64, deref cast(*const u8, unwrap dataof))
 
     case .U16:
-        value64 = cast(u64, cast(const *u16, unwrap dataof)[])
+        value64 = cast(u64, deref cast(*const u16, unwrap dataof))
 
     case .U32:
-        value64 = cast(u64, cast(const *u32, unwrap dataof)[])
+        value64 = cast(u64, deref cast(*const u32, unwrap dataof))
 
     case .U64:
-        value64 = cast(const *u64, unwrap dataof)[]
+        value64 = deref cast(*const u64, unwrap dataof)
 
     default:
         break
@@ -600,7 +600,7 @@ func convertInt(buf: *ConcatBuffer, value: const any?, fmt: ConvertFormatInt)
 }
 
 // Appends the text of the floating-point `value` to `buf`, formatted by `convFmt` and the user format `strFormat`.
-func convertFloatAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, strFormat: string?)
+func convertFloatAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
 {
     Swag.assert(Swag.kindOf(value).flags & TypeInfoFlags.Float != 0, "value to convert is not a float")
 
@@ -610,7 +610,7 @@ func convertFloatAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertForm
 }
 
 // Appends the text of the integer `value` to `buf`, formatted by `convFmt` and the user format `strFormat`.
-func convertIntAny(buf: *ConcatBuffer, value: const any?, convFmt: ConvertFormat, strFormat: string?)
+func convertIntAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
 {
     Swag.assert(Swag.kindOf(value).flags & TypeInfoFlags.Integer != 0, "value to convert is not an integer")
 
@@ -644,7 +644,7 @@ func convertRune(buf: *ConcatBuffer, value: rune)
 //
 // An integer or a floating-point number uses its default format overridden by `strFormat`, and
 // ignores `convFmt`. Other types go through [[Core.StrConv.convertAny]].
-func(T) convert(buf: *ConcatBuffer, value: T, convFmt: ConvertFormat, strFormat: string?)
+func convert!{T}(buf: *ConcatBuffer, value: T, convFmt: ConvertFormat, strFormat: maybe string)
 {
     #static if Reflection.isInteger(T)
     {

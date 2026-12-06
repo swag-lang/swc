@@ -78,7 +78,7 @@ impl SliderCtrl
 {
     // Creates a labelled numeric slider.
     #[Swag.Discardable]
-    func create(parent: *Wnd, name: string?, position: Math.Rectangle = {}, id: WndId? = null)->*SliderCtrl
+    func create(parent: *Wnd, name: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null)->*SliderCtrl
     {
         Swag.assert(parent != null)
         let metrics = parent.themeMetrics()

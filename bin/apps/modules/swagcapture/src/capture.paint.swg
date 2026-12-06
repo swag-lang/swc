@@ -1,7 +1,7 @@
 impl Capture
 {
     // Finds the retained rendering of `f`, or null when it has none yet.
-    mtd findFormCache(f: IForm)->*FormCache?
+    mtd findFormCache(f: IForm)->maybe *FormCache
     {
         for c in .formCaches
         {
@@ -83,7 +83,7 @@ impl Capture
     // through `dirty`); the cache honors those triggers without an undo.
     func formContentFresh(f: IForm)->bool
     {
-        let fi = catch cast(*FormImage?, f) orelse null
+        let fi = catch cast(maybe *FormImage, f) orelse null
         if not fi
         {
             return true
@@ -408,7 +408,7 @@ impl Capture
 
         if base.paintShadow and shadowDirty
         {
-            entry.shadowScale = bakeFormShadow(&entry.shadow, painter, f, boundRect)
+            entry.shadowScale = bakeFormShadow(ref entry.shadow, painter, f, boundRect)
         }
         else if not base.paintShadow and entry.shadow.contentTarget != null
         {
@@ -420,13 +420,13 @@ impl Capture
         var shadowRect = pos
         if base.isRotated()
         {
-            turnAbout(painter, noClipPos, &paintRect, base.rotate)
+            turnAbout(painter, noClipPos, ref paintRect, base.rotate)
             shadowRect.offset(-noClipPos.horzCenter(), -noClipPos.vertCenter())
         }
 
         if base.paintShadow
         {
-            drawFormShadow(&entry.shadow, shadowRect, zoom, entry.shadowScale, base, colForm, releaseAfterDraw: false, writeAlpha: false)
+            drawFormShadow(ref entry.shadow, shadowRect, zoom, entry.shadowScale, base, colForm, releaseAfterDraw: false, writeAlpha: false)
         }
 
         with var drawInfo: LayerDrawInfo
@@ -534,7 +534,7 @@ impl Capture
         var shadowScale: f32
         if base.paintShadow
         {
-            shadowScale = bakeFormShadow(&shadow, painter, f, boundRect, quickMode)
+            shadowScale = bakeFormShadow(ref shadow, painter, f, boundRect, quickMode)
         }
 
         var colForm: Color
@@ -558,7 +558,7 @@ impl Capture
         var shadowRect = saveNoClipPos
         if not quickMode and base.isRotated()
         {
-            turnAbout(painter, saveNoClipPos, &paintRect, base.rotate)
+            turnAbout(painter, saveNoClipPos, ref paintRect, base.rotate)
             shadowRect.offset(-saveNoClipPos.horzCenter(), -saveNoClipPos.vertCenter())
         }
 
@@ -566,7 +566,7 @@ impl Capture
 
         if base.paintShadow
         {
-            drawFormShadow(&shadow, shadowRect, zoom, shadowScale, base, colForm, releaseAfterDraw: true, writeAlpha: writeAlpha)
+            drawFormShadow(ref shadow, shadowRect, zoom, shadowScale, base, colForm, releaseAfterDraw: true, writeAlpha: writeAlpha)
         }
 
         with var drawInfo: LayerDrawInfo
@@ -600,14 +600,14 @@ impl Capture
                 let planes = .playbackPlanes.view()
                 if not .backTexturePlanar or
                    not .backTexture.isValid() or
-                   not renderer.updateTexture(.backTexture, &planes)
+                   not renderer.updateTexture(.backTexture, ref planes)
                 {
                     if .backTexture.isValid()
                     {
-                        renderer.removeTexture(&.backTexture)
+                        renderer.removeTexture(ref .backTexture)
                     }
 
-                    .backTexture = renderer.addImage(&planes)
+                    .backTexture = renderer.addImage(ref planes)
                 }
 
                 .backTexturePlanar = true
@@ -619,7 +619,7 @@ impl Capture
         {
             if .backTexturePlanar and .backTexture.isValid()
             {
-                renderer.removeTexture(&.backTexture)
+                renderer.removeTexture(ref .backTexture)
             }
 
             .backTexturePlanar = false
@@ -637,10 +637,10 @@ impl Capture
                 let reused  = texture.width == .backImg.width and
                               texture.height == .backImg.height and
                               texture.pixelFormat == .backImg.pixelFormat and
-                              renderer.updateTexture(texture, cast(const *u8, unwrap .backImg.pixels.buffer))
+                              renderer.updateTexture(texture, cast(*const u8, unwrap .backImg.pixels.buffer))
                 if not reused
                 {
-                    renderer.removeTexture(&.backTexture)
+                    renderer.removeTexture(ref .backTexture)
                     .backTexture = renderer.addImage(.backImg)
                 }
 

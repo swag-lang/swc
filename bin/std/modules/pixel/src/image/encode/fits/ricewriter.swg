@@ -50,7 +50,7 @@ internal impl TileBitWriter
 }
 
 #[Swag.Inline]
-func(Bits: u32, NativeWords: bool) sample(input: const [*] u8, index: u64)->u32
+func sample!{Bits: u32, NativeWords: bool}(input: [*] const u8, index: u64)->u32
 {
     #static if Bits == 8
     {
@@ -58,15 +58,15 @@ func(Bits: u32, NativeWords: bool) sample(input: const [*] u8, index: u64)->u32
     }
     else if NativeWords
     {
-        return cast(const [*] u16, input)[index]
+        return cast([*] const u16, input)[index]
     }
     else
     {
-        return Math.bigEndianToNative(cast(const [*] u16, input)[index])
+        return Math.bigEndianToNative(cast([*] const u16, input)[index])
     }
 }
 
-func(Bits: u32, NativeWords: bool) writeRice(output: *Array!{u8}, input: const [..] u8)
+func writeRice!{Bits: u32, NativeWords: bool}(output: *Array!{u8}, input: [..] const u8)
 {
     const Bytes        = Bits / 8
     const Mask         = (1_u32 << Bits) - 1
@@ -146,7 +146,7 @@ func(Bits: u32, NativeWords: bool) writeRice(output: *Array!{u8}, input: const [
     output.count = writer.next - target
 }
 
-internal func encodeRice(output: *Array!{u8}, input: const [..] u8, bits: s32, nativeWords = false)
+internal func encodeRice(output: *Array!{u8}, input: [..] const u8, bits: s32, nativeWords = false)
 {
     if bits == 8
     {

@@ -3,7 +3,7 @@
 
 internal struct BootstrapAllocationHeader
 {
-    base:         *void?
+    base:         maybe *void
     reservedSize: u64
 }
 
@@ -44,7 +44,7 @@ internal func __bootstrapRoundedSize(size: u64, alignment: u32)->u64
     return (total + AllocatorHostCommitGranularity - 1_u64) & ~(AllocatorHostCommitGranularity - 1_u64)
 }
 
-internal func __bootstrapAllocAligned(size: u64, alignment: u32)->[*] void?
+internal func __bootstrapAllocAligned(size: u64, alignment: u32)->maybe [*] void
 {
     if alignment == 0 or (alignment & (alignment - 1)) != 0
     {
@@ -79,9 +79,9 @@ internal func __bootstrapAllocAligned(size: u64, alignment: u32)->[*] void?
     return cast([*] void, userAddress)
 }
 
-internal func __bootstrapAlloc(size: u64)->[*] void? => __bootstrapAllocAligned(size, cast(u32, #alignof(*void)))
+internal func __bootstrapAlloc(size: u64)->maybe [*] void => __bootstrapAllocAligned(size, cast(u32, #alignof(*void)))
 
-internal func __bootstrapFree(ptr: [*] void?)
+internal func __bootstrapFree(ptr: maybe [*] void)
 {
     if not ptr
     {

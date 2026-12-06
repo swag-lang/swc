@@ -56,7 +56,7 @@ func save32(target: [*] u8, value: u32, big: bool)
     cast([*] u32, target)[0] = big ? Math.nativeToBigEndian(value) : Math.nativeToLittleEndian(value)
 }
 
-func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
+func planWrite(source: *const Image, options: EncodeOptions)->WriteLayout fail
 {
     let input = source.pixelFormat
     let depth = options.bitDepth ? options.bitDepth : (input.bitDepth() > 8 ? 16_u8 : 8_u8)
@@ -103,7 +103,7 @@ func planWrite(source: const *Image, options: EncodeOptions)->WriteLayout fail
             HeaderBytes + pitch * height, swapBgr8}
 }
 
-func writeHeader(header: [*] u8, width, height: s32, layout: const *WriteLayout)
+func writeHeader(header: [*] u8, width, height: s32, layout: *const WriteLayout)
 {
     const MagicBig    = 0x5344_5058_u32     // SDPX
     const MagicLittle = 0x5850_4453_u32     // XPDS
@@ -137,7 +137,7 @@ func writeHeader(header: [*] u8, width, height: s32, layout: const *WriteLayout)
 }
 
 #[Swag.Inline]
-func(Bits: u32) quantize(value: u16)->u32
+func quantize!{Bits: u32}(value: u16)->u32
 {
     const Maximum = (1_u32 << Bits) - 1
     let scaled = cast(u32, value) * Maximum + 32767
@@ -145,7 +145,7 @@ func(Bits: u32) quantize(value: u16)->u32
 }
 
 #[Swag.Inline]
-func(Bits: u32) quantizeWords(values: Math.Simd.U16x8)->Math.Simd.U16x8
+func quantizeWords!{Bits: u32}(values: Math.Simd.U16x8)->Math.Simd.U16x8
 {
     using Math.Simd
     const Maximum = cast(u16, ((1_u32 << Bits) - 1))
@@ -158,7 +158,7 @@ func(Bits: u32) quantizeWords(values: Math.Simd.U16x8)->Math.Simd.U16x8
     return high + (addSaturating(low, high) >> 15)
 }
 
-func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, target: [*] u8, count: u64)
+func writeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u16, target: [*] u8, count: u64)
 {
     const FirstShift = Gray ? Pad : Pad + 20
     const LastShift  = Gray ? Pad + 20 : Pad
@@ -182,7 +182,7 @@ func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, targe
     {
         let at    = source + x * 3
         let lo    = quantizeWords!{10}(load(at))
-        let hi    = quantizeWords!{10}(cast #bit(U16x8, splat(cast(const *u64, at + 8)[])))
+        let hi    = quantizeWords!{10}(cast #bit(U16x8, splat(deref cast(*const u64, at + 8))))
         let pairs = cast #bit(S16x8, permute2(lo, hi, Paired))
         let upper = cast #bit(U32x4, mulAddPairs(pairs, Weights))
         let lower = widenLow(permute2(lo, hi, Single))
@@ -217,7 +217,7 @@ func(Big: bool, Pad: u32, Gray: bool) writeFilled10(source: const [*] u16, targe
     }
 }
 
-func(Big: bool, Bits: u32) writePacked(source: const [*] u16, target: [*] u8, count: u64)
+func writePacked!{Big: bool, Bits: u32}(source: [*] const u16, target: [*] u8, count: u64)
 {
     using Math.Simd
     var x:      u64
@@ -305,7 +305,7 @@ func(Big: bool, Bits: u32) writePacked(source: const [*] u16, target: [*] u8, co
     }
 }
 
-func(Big: bool, Shift: u32) writeFilled12(source: const [*] u16, target: [*] u8, count: u64)
+func writeFilled12!{Big: bool, Shift: u32}(source: [*] const u16, target: [*] u8, count: u64)
 {
     using Math.Simd
     const Swap = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
@@ -328,9 +328,9 @@ func(Big: bool, Shift: u32) writeFilled12(source: const [*] u16, target: [*] u8,
     }
 }
 
-func(Big: bool) writeRow(source: const [*] u8, target: [*] u8, layout: const *WriteLayout)
+func writeRow!{Big: bool}(source: [*] const u8, target: [*] u8, layout: *const WriteLayout)
 {
-    let words = cast(const [*] u16, source)
+    let words = cast([*] const u16, source)
     let count = layout.rowSamples
     switch layout.depth
     {
@@ -395,7 +395,7 @@ func(Big: bool) writeRow(source: const [*] u8, target: [*] u8, layout: const *Wr
     }
 }
 
-func(Big: bool) writeRows(image: const *Image, target: [*] u8, layout: const *WriteLayout)
+func writeRows!{Big: bool}(image: *const Image, target: [*] u8, layout: *const WriteLayout)
 {
     let height  = cast(u64, image.height)
     let stride  = cast(u64, image.rowStride)
@@ -417,7 +417,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"DPX - Digital Picture Exchange", ".dpx"}
 
-    mtd impl encode(buf: *ConcatBuffer, img: Image, options: any?) fail
+    mtd impl encode(buf: *ConcatBuffer, img: Image, options: maybe any) fail
     {
         var settings: EncodeOptions
         if options
@@ -427,27 +427,27 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"DPX encoder options must be Dpx.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, options.buffer)[]
+            settings = deref cast(*const EncodeOptions, options.buffer)
         }
 
-        let layout = try planWrite(&img, settings)
+        let layout = try planWrite(ref img, settings)
         var converted: Image
-        var source:    const *Image = &img
+        var source:    *const Image = ref img
         if img.pixelFormat != layout.format and not layout.swapBgr8
         {
             converted = img.convertedTo(layout.format)
-            source    = &converted
+            source    = ref converted
         }
 
         let bytes = buf.reserveInPlace(layout.total)
-        writeHeader(bytes, source.width, source.height, &layout)
+        writeHeader(bytes, source.width, source.height, ref layout)
         if layout.bigEndian
         {
-            writeRows!{true}(source, bytes + HeaderBytes, &layout)
+            writeRows!{true}(source, bytes + HeaderBytes, ref layout)
         }
         else
         {
-            writeRows!{false}(source, bytes + HeaderBytes, &layout)
+            writeRows!{false}(source, bytes + HeaderBytes, ref layout)
         }
     }
 }

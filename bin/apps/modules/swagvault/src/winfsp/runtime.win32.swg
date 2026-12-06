@@ -6,7 +6,7 @@ namespace WinFsp
 {
     // The export `name` of the loaded runtime, given as a literal so it is zero-terminated. A
     // missing export means the bundled runtime is not the one Swag Vault was built against.
-    func winFspExport(name: string)->const *void fail
+    func winFspExport(name: string)->*const void fail
     {
         let address = GetProcAddress(g_WinFsp.module, name.buffer)
         if not address
@@ -126,7 +126,7 @@ namespace WinFsp
 
         #static if #hastag("vault.integration")
         {
-            discard catch File.writeAllBytes(winFspStageLogPath(), Swag.makeSlice(cast(const [*] u8, ("load requested\n").buffer), ("load requested\n").count))
+            discard catch File.writeAllBytes(winFspStageLogPath(), Swag.makeSlice(cast([*] const u8, ("load requested\n").buffer), ("load requested\n").count))
         }
 
         let installedPath = g_WinFsp.guardianProcess ? String{} : installedLibrary()
@@ -165,13 +165,13 @@ namespace WinFsp
         }
 
         traceWinFspStage("resolving WinFsp exports")
-        discard catch resolveWinFspApi()
+        discard catch resolveWinFspApi() as e
         {
             discard FreeLibrary(g_WinFsp.module)
             g_WinFsp.module = null
             discardStagedRuntime()
 
-            fail Swag.err
+            fail e
         }
 
         traceWinFspStage("WinFsp exports resolved")

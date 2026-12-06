@@ -58,7 +58,7 @@ func opaqueS64(v: s64)->s64
 
 #test
 {
-    const cfg      = #run Swag.compiler().getBuildCfg()![]
+    const cfg      = #run deref unwrap Swag.compiler().getBuildCfg()
     const expected = cfg.safetyGuards & Swag.SafetyWhat.Overflow ? true : false
     #assert(#safety(Swag.SafetyWhat.Overflow) == expected)
 }

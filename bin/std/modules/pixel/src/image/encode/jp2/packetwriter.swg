@@ -108,7 +108,7 @@ internal struct WriteTagTree
 
 internal impl WriteTagTree
 {
-    mtd init(values: const [..] u32, columns, rows: u32)
+    mtd init(values: [..] const u32, columns, rows: u32)
     {
         var width  = columns
         var height = rows
@@ -146,7 +146,7 @@ internal impl WriteTagTree
                 for x in width
                 {
                     let value = .nodes[base + y * width + x].value
-                    let node  = &.nodes[parent + (y / 2) * nextWidth + x / 2]
+                    let node  = ref .nodes[parent + (y / 2) * nextWidth + x / 2]
                     node.value = Math.min(node.value, value)
                 }
             }
@@ -166,7 +166,7 @@ internal impl WriteTagTree
         {
             level -= 1
             let index = .offsets[level] + (y >> level) * .widths[level] + (x >> level)
-            let node  = &.nodes[index]
+            let node  = ref .nodes[index]
             low = Math.max(low, node.low)
             while low < limit and not node.sent
             {

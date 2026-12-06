@@ -6,11 +6,11 @@
     let scheduler = Swag.schedulerInstance()
     let started   = scheduler.started.load()
     var total     = 0_u64
-    parallel for |&total| index in 0
+    parallel for |ref total| index in 0
     {
         total += index + 1
     }
-    parallel for |&total| index in 41 until 42
+    parallel for |ref total| index in 41 until 42
     {
         total += index + 1
     }
@@ -73,7 +73,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
         var group: Swag.TaskGroup
         for row in 8
         {
-            group.spawn(func|&grid, row|()
+            group.spawn(func|ref grid, row|()
             {
                 for 64
                 {
@@ -102,7 +102,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
 {
     var seen: [256] Swag.AtomicValue!{u32}
 
-    parallel for |&seen| index in 256
+    parallel for |ref seen| index in 256
     {
         seen[index].add(1)
     }
@@ -117,7 +117,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
 {
     var total: Swag.AtomicValue!{u64}
 
-    parallel for |&total| index in 1000
+    parallel for |ref total| index in 1000
     {
         total.add(index)
     }
@@ -132,7 +132,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
     var highest: Swag.AtomicValue!{u64}
     lowest.store(Swag.U64.Max)
 
-    parallel for |&lowest, &highest| index in 100 until 200
+    parallel for |ref lowest, ref highest| index in 100 until 200
     {
         var seen = lowest.load()
         while index < seen and lowest.compareExchange(seen, index) != seen
@@ -156,9 +156,9 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
 {
     var grid: [64] Swag.AtomicValue!{u32}
 
-    parallel for |&grid| row in 64
+    parallel for |ref grid| row in 64
     {
-        parallel for |&grid, row| 16
+        parallel for |ref grid, row| 16
         {
             grid[row].add(1)
         }
@@ -177,7 +177,7 @@ func fillProfiledRange(values: [..] u64, begin, count, rounds: u64)
 
     for 20
     {
-        parallel for |&total| 50
+        parallel for |ref total| 50
         {
             total.add(1)
         }

@@ -37,7 +37,7 @@ func pickCaptureShortcut(host: *Testing.HeadlessHost, root: *Wnd, key: Input.Key
 {
     var step: CaptureShortcutStep
     var host: Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -50,7 +50,7 @@ func pickCaptureShortcut(host: *Testing.HeadlessHost, root: *Wnd, key: Input.Key
     expect host.app.registerHotKey(.Control, .F9, "test.capture.occupied", main)
     let original = Input.formatKeyShortcut(.None, .PrintScreen)
     Swag.require(main.sendComputeCommandStateEvent(ActionCapture.Area).shortcut == original)
-    host.app.sigFrame += func|host = &host, main, &step|(app)
+    host.app.sigFrame += func|host = ref host, main, ref step|(app)
     {
         let root = app.surfaces.back().view()
         switch step

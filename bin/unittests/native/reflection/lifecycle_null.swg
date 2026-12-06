@@ -4,7 +4,7 @@ namespace Reflection
 {
     // Mirror the public predicates so this file also exercises compiler-side folding.
     #[Swag.ConstExpr]
-    func isPod(type: typeinfo?)->bool
+    func isPod(type: maybe typeinfo)->bool
     {
         if not type
         {
@@ -17,19 +17,19 @@ namespace Reflection
     }
 
     #[Swag.ConstExpr]
-    func canCopy(type: typeinfo?)->bool => type and (type.flags & Swag.TypeInfoFlags.CanCopy) ? true : false
+    func canCopy(type: maybe typeinfo)->bool => type and (type.flags & Swag.TypeInfoFlags.CanCopy) ? true : false
 }
 
 // A missing descriptor is not the descriptor of the null-pointer type.
 #test
 {
-    const Missing: typeinfo? = null
+    const Missing: maybe typeinfo = null
     #assert(not Reflection.isPod(null))
     #assert(not Reflection.isPod(Missing))
-    #assert(not Reflection.isPod(cast(typeinfo?, null)))
+    #assert(not Reflection.isPod(cast(maybe typeinfo, null)))
     #assert(not Reflection.canCopy(null))
     #assert(not Reflection.canCopy(Missing))
-    #assert(not Reflection.canCopy(cast(typeinfo?, null)))
+    #assert(not Reflection.canCopy(cast(maybe typeinfo, null)))
     #assert(Reflection.isPod(#typeof(null)))
     #assert(Reflection.canCopy(u32))
     #assert(Reflection.isPod(u32))

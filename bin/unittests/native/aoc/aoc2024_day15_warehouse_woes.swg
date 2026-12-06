@@ -68,7 +68,7 @@ const MaxDim = 64_u32
 
 struct Warehouse
 {
-    cells:  [*] Tile?
+    cells:  maybe [*] Tile
     w:      u32
     h:      u32
     robotR: u32
@@ -79,7 +79,7 @@ func warehouseInit()->Warehouse
 {
     var wh: Warehouse
     let size = cast(u64, MaxDim) * MaxDim * #sizeof(Tile)
-    wh.cells = cast([*] Tile?, testAlloc(size))
+    wh.cells = cast(maybe [*] Tile, testAlloc(size))
     let cells = unwrap wh.cells
     for index in MaxDim * MaxDim
     {
@@ -111,13 +111,13 @@ func warehouseSet(wh: *Warehouse, r, c: u32, t: Tile)
 struct Parsed
 {
     wh:     Warehouse
-    moves:  [*] u8?
+    moves:  maybe [*] u8
     nMoves: u32
 }
 
 func parsedFree(p: *Parsed)
 {
-    warehouseFree(&p.wh)
+    warehouseFree(ref p.wh)
     if p.moves
     {
         testFree(p.moves)
@@ -129,7 +129,7 @@ func parseInput(text: string)->Parsed
     var result: Parsed
     result.wh = warehouseInit()
 
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     let total = bytes.count
 
     // --- Phase 1: parse grid lines ---
@@ -184,7 +184,7 @@ func parseInput(text: string)->Parsed
             result.wh.robotC = col
         }
 
-        warehouseSet(&result.wh, row, col, tile)
+        warehouseSet(ref result.wh, row, col, tile)
         col += 1
     }
 
@@ -212,7 +212,7 @@ func parseInput(text: string)->Parsed
         }
     }
 
-    result.moves  = cast([*] u8?, testAlloc(cast(u64, moveCount)))
+    result.moves  = cast(maybe [*] u8, testAlloc(cast(u64, moveCount)))
     result.nMoves = moveCount
 
     // Swag.makeSlice: create a slice view over the allocated move buffer
@@ -247,23 +247,23 @@ func parseInput(text: string)->Parsed
 
 func dirDelta(ch: u8, dr: *s32, dc: *s32)
 {
-    dr[] = 0
-    dc[] = 0
+    deref dr = 0
+    deref dc = 0
     if ch == '^'
     {
-        dr[] = -1
+        deref dr = -1
     }
     else if ch == 'v'
     {
-        dr[] = 1
+        deref dr = 1
     }
     else if ch == '<'
     {
-        dc[] = -1
+        deref dc = -1
     }
     else if ch == '>'
     {
-        dc[] = 1
+        deref dc = 1
     }
 }
 
@@ -274,7 +274,7 @@ func simulate(p: *Parsed)
     {
         var dr: s32
         var dc: s32
-        dirDelta(moves[mi], &dr, &dc)
+        dirDelta(moves[mi], ref dr, ref dc)
 
         let nr = cast(s32, p.wh.robotR) + dr
         let nc = cast(s32, p.wh.robotC) + dc
@@ -284,7 +284,7 @@ func simulate(p: *Parsed)
             continue
         }
 
-        let target = warehouseAt(&p.wh, cast(u32, nr), cast(u32, nc))
+        let target = warehouseAt(ref p.wh, cast(u32, nr), cast(u32, nc))
         if target == Tile.Wall
         {
             continue
@@ -293,10 +293,10 @@ func simulate(p: *Parsed)
         if target == Tile.Empty
         {
             // Just move the robot
-            warehouseSet(&p.wh, p.wh.robotR, p.wh.robotC, Tile.Empty)
+            warehouseSet(ref p.wh, p.wh.robotR, p.wh.robotC, Tile.Empty)
             p.wh.robotR = cast(u32, nr)
             p.wh.robotC = cast(u32, nc)
-            warehouseSet(&p.wh, p.wh.robotR, p.wh.robotC, Tile.Robot)
+            warehouseSet(ref p.wh, p.wh.robotR, p.wh.robotC, Tile.Robot)
             continue
         }
 
@@ -311,7 +311,7 @@ func simulate(p: *Parsed)
             {
                 break
             }
-            let t = warehouseAt(&p.wh, cast(u32, endR), cast(u32, endC))
+            let t = warehouseAt(ref p.wh, cast(u32, endR), cast(u32, endC))
             if t != Tile.Box
             {
                 break
@@ -323,17 +323,17 @@ func simulate(p: *Parsed)
         {
             continue
         }
-        if warehouseAt(&p.wh, cast(u32, endR), cast(u32, endC)) != Tile.Empty
+        if warehouseAt(ref p.wh, cast(u32, endR), cast(u32, endC)) != Tile.Empty
         {
             continue
         }
 
         // Push: move the far box, clear old robot, place robot
-        warehouseSet(&p.wh, cast(u32, endR), cast(u32, endC), Tile.Box)
-        warehouseSet(&p.wh, p.wh.robotR, p.wh.robotC, Tile.Empty)
+        warehouseSet(ref p.wh, cast(u32, endR), cast(u32, endC), Tile.Box)
+        warehouseSet(ref p.wh, p.wh.robotR, p.wh.robotC, Tile.Empty)
         p.wh.robotR = cast(u32, nr)
         p.wh.robotC = cast(u32, nc)
-        warehouseSet(&p.wh, p.wh.robotR, p.wh.robotC, Tile.Robot)
+        warehouseSet(ref p.wh, p.wh.robotR, p.wh.robotC, Tile.Robot)
     }
 }
 
@@ -360,9 +360,9 @@ func gpsScore(wh: *Warehouse)->u64
 func solve(text: string)->u64
 {
     var p = parseInput(text)
-    defer parsedFree(&p)
-    simulate(&p)
-    return gpsScore(&p.wh)
+    defer parsedFree(ref p)
+    simulate(ref p)
+    return gpsScore(ref p.wh)
 }
 
 // ---------------------------------------------------------------------------
@@ -418,7 +418,7 @@ func boxRmsBucket(wh: *Warehouse)->s32 => cast(s32, Swag.floor(boxRmsFromCentre(
 #test
 {
     var p = parseInput(SmallInput)
-    defer parsedFree(&p)
+    defer parsedFree(ref p)
 
     Swag.require(p.wh.w == 8_u32)
     Swag.require(p.wh.h == 8_u32)
@@ -426,11 +426,11 @@ func boxRmsBucket(wh: *Warehouse)->s32 => cast(s32, Swag.floor(boxRmsFromCentre(
     Swag.require(p.wh.robotC == 2_u32)
 
     // Top-left is wall
-    Swag.require(warehouseAt(&p.wh, 0, 0) == Tile.Wall)
+    Swag.require(warehouseAt(ref p.wh, 0, 0) == Tile.Wall)
     // Box at (1,3)
-    Swag.require(warehouseAt(&p.wh, 1, 3) == Tile.Box)
+    Swag.require(warehouseAt(ref p.wh, 1, 3) == Tile.Box)
     // Robot at (2,2)
-    Swag.require(warehouseAt(&p.wh, 2, 2) == Tile.Robot)
+    Swag.require(warehouseAt(ref p.wh, 2, 2) == Tile.Robot)
 
     // Move count: "<^^>>>vv<v>>v<<" = 15 moves
     Swag.require(p.nMoves == 15_u32)
@@ -440,7 +440,7 @@ func boxRmsBucket(wh: *Warehouse)->s32 => cast(s32, Swag.floor(boxRmsFromCentre(
 #test
 {
     var p = parseInput(SmallInput)
-    defer parsedFree(&p)
+    defer parsedFree(ref p)
 
     let moves     = unwrap p.moves
     let moveSlice = Swag.makeSlice(moves, cast(u64, p.nMoves))
@@ -455,14 +455,14 @@ func boxRmsBucket(wh: *Warehouse)->s32 => cast(s32, Swag.floor(boxRmsFromCentre(
 #test
 {
     var p = parseInput(SmallInput)
-    defer parsedFree(&p)
+    defer parsedFree(ref p)
 
     // Verify first move
     let moves = unwrap p.moves
     Swag.require(moves[0] == '<')
 
-    simulate(&p)
-    let score = gpsScore(&p.wh)
+    simulate(ref p)
+    let score = gpsScore(ref p.wh)
     Swag.require(score == 2739_u64)
 }
 
@@ -483,23 +483,23 @@ func boxRmsBucket(wh: *Warehouse)->s32 => cast(s32, Swag.floor(boxRmsFromCentre(
 >"""
 
     var p = parseInput(input)
-    defer parsedFree(&p)
+    defer parsedFree(ref p)
     Swag.require(p.nMoves == 1_u32)
-    simulate(&p)
+    simulate(ref p)
     // Robot pushed box right: box at (1,3), robot at (1,2)
-    Swag.require(warehouseAt(&p.wh, 1, 3) == Tile.Box)
-    Swag.require(warehouseAt(&p.wh, 1, 2) == Tile.Robot)
+    Swag.require(warehouseAt(ref p.wh, 1, 3) == Tile.Box)
+    Swag.require(warehouseAt(ref p.wh, 1, 2) == Tile.Robot)
 }
 
 // Math intrinsics: RMS before simulation is positive
 #test
 {
     var p = parseInput(SmallInput)
-    defer parsedFree(&p)
+    defer parsedFree(ref p)
 
-    let rms = boxRmsFromCentre(&p.wh)
+    let rms = boxRmsFromCentre(ref p.wh)
     Swag.require(rms > 0.0)
-    let bucket = boxRmsBucket(&p.wh)
+    let bucket = boxRmsBucket(ref p.wh)
     Swag.require(bucket >= 0)
 
     // Swag.floor always <= Swag.sqrt value
@@ -520,9 +520,9 @@ func boxRmsBucket(wh: *Warehouse)->s32 => cast(s32, Swag.floor(boxRmsFromCentre(
 >"""
 
     var p = parseInput(input)
-    defer parsedFree(&p)
-    simulate(&p)
-    Swag.require(gpsScore(&p.wh) == 0_u64)
+    defer parsedFree(ref p)
+    simulate(ref p)
+    Swag.require(gpsScore(ref p.wh) == 0_u64)
 }
 
 // Compound assignment review: .count on fixed array

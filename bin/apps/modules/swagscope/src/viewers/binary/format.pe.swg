@@ -369,20 +369,20 @@ func reportPeImage(image: *BinaryImage, report: *Report)
     let optional = peOffset + 4 + PeFileHeaderSize
 
     var layout: PeLayout
-    reportPeOptionalHeader(image, report, optional, header.optionalSize, &layout)
-    reportPeSections(image, report, optional + header.optionalSize, header.sectionCount, &layout)
+    reportPeOptionalHeader(image, report, optional, header.optionalSize, ref layout)
+    reportPeSections(image, report, optional + header.optionalSize, header.sectionCount, ref layout)
 
-    reportPeExports(image, report, &layout)
-    reportPeImports(image, report, &layout)
-    reportPeDelayImports(image, report, &layout)
-    reportPeResources(image, report, &layout)
-    reportPeDebug(image, report, &layout)
-    reportPeExceptions(image, report, &layout)
-    reportPeRelocations(image, report, &layout)
-    reportPeTls(image, report, &layout)
-    reportPeLoadConfig(image, report, &layout)
-    reportPeClr(image, report, &layout)
-    reportPeCertificates(image, report, &layout)
+    reportPeExports(image, report, ref layout)
+    reportPeImports(image, report, ref layout)
+    reportPeDelayImports(image, report, ref layout)
+    reportPeResources(image, report, ref layout)
+    reportPeDebug(image, report, ref layout)
+    reportPeExceptions(image, report, ref layout)
+    reportPeRelocations(image, report, ref layout)
+    reportPeTls(image, report, ref layout)
+    reportPeLoadConfig(image, report, ref layout)
+    reportPeClr(image, report, ref layout)
+    reportPeCertificates(image, report, ref layout)
 
     let texts = texts()
     var kind: string
@@ -404,8 +404,8 @@ func reportPeImage(image: *BinaryImage, report: *Report)
     report.summary    = Format.toString("% · % · % · %", report.formatName, kind, peMachineName(header.machine), sections)
 
     // The page names a program by the interface it runs in, and a library by what it is.
-    let signed        = peDirectory(image, &layout, 4).size != 0
-    with let overview = &report.overview
+    let signed        = peDirectory(image, ref layout, 4).size != 0
+    with let overview = ref report.overview
     {
         .identity.add(report.formatName)
         .identity.add(peMachineName(header.machine))
@@ -431,7 +431,7 @@ func reportCoffObject(image: *BinaryImage, report: *Report)
 
     var layout: PeLayout
     layout.is64 = header.machine == 0x8664 or header.machine == 0xAA64 or header.machine == 0xA641
-    reportPeSections(image, report, PeFileHeaderSize + header.optionalSize, header.sectionCount, &layout)
+    reportPeSections(image, report, PeFileHeaderSize + header.optionalSize, header.sectionCount, ref layout)
     reportCoffSymbols(image, report, header.symbolTable, header.symbolCount)
 
     let texts    = texts()
@@ -1002,11 +1002,11 @@ private func reportPeThunks(image: *BinaryImage, report: *Report, layout: *PeLay
     let symbols = countText(count, texts.word_Symbol, texts.word_Symbols)
 
     // The page lists the library with the first names it takes from it.
-    var library: *OverviewLibrary?
+    var library: maybe *OverviewLibrary
     if report.overview.libraries.count < OverviewLibraryLimit
     {
         report.overview.libraries.add({name: moduleName, count: count})
-        library = &report.overview.libraries[report.overview.libraries.count - 1]
+        library = ref report.overview.libraries[report.overview.libraries.count - 1]
     }
 
     report.beginGroup(moduleName, symbols, "", offset: entryAt, length: 20)

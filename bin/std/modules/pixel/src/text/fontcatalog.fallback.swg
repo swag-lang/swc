@@ -5,12 +5,12 @@ internal struct FontCatalogFallbackCache
 {
     catalog:  FontCatalog
     families: Array!{String}
-    faces:    HashTable!{u64, *TypeFace?}
+    faces:    HashTable!{u64, maybe *TypeFace}
 }
 
 impl FontCatalogFallbackCache
 {
-    mtd setCatalog(catalog: FontCatalog, preferred: const [..] string)
+    mtd setCatalog(catalog: FontCatalog, preferred: [..] const string)
     {
         .catalog = catalog
         .families.clear()
@@ -26,7 +26,7 @@ impl FontCatalogFallbackCache
         }
     }
 
-    mtd find(c: rune, style: FontFamilyStyle)->*TypeFace?
+    mtd find(c: rune, style: FontFamilyStyle)->maybe *TypeFace
     {
         if not isFontFallbackRune(c)
         {
@@ -39,7 +39,7 @@ impl FontCatalogFallbackCache
             return found.value
         }
 
-        var result: *TypeFace?
+        var result: maybe *TypeFace
         for family in .families
         {
             result = .findFamily(family.toString(), c, style)
@@ -53,7 +53,7 @@ impl FontCatalogFallbackCache
         return result
     }
 
-    private mtd findFamily(family: string, c: rune, style: FontFamilyStyle)->*TypeFace?
+    private mtd findFamily(family: string, c: rune, style: FontFamilyStyle)->maybe *TypeFace
     {
         let closest = .catalog.findFace(family, style)
         if not closest
@@ -61,7 +61,7 @@ impl FontCatalogFallbackCache
             return null
         }
 
-        var first: *TypeFace?
+        var first: maybe *TypeFace
         catch { first = try closest.load() }
         if first and first.face.hasChar(c)
         {
@@ -69,9 +69,9 @@ impl FontCatalogFallbackCache
         }
 
         // A different style in this family may cover a rune missing from its closest face.
-        var result: *TypeFace?
+        var result: maybe *TypeFace
         var score = 0xFFFFFFFF_u32
-        for &candidate in .catalog.toSlice()
+        for ref candidate in .catalog.toSlice()
         {
             if candidate == closest or
                Utf8.compare(candidate.metadata.typographicFamilyName.toString(),

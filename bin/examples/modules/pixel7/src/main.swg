@@ -137,7 +137,7 @@ func paletteVariant(source: Image, withAlpha: bool)->Image
     return result
 }
 
-func nonNullBytes(bytes: [..] u8?)->const [..] u8
+func nonNullBytes(bytes: maybe [..] u8)->[..] const u8
 {
     Swag.assert(bytes != null)
     return Swag.makeSlice(cast([*] u8, bytes.buffer), bytes.count)
@@ -150,7 +150,7 @@ func setCard(card: *DecoderCard, title, encoding: string, image: Image, encodedS
     card.texture = g_Render.addImage(image)
 }
 
-func encodeCard(card: *DecoderCard, fileName, title, encoding: string, source: Image, options: any? = null) fail
+func encodeCard(card: *DecoderCard, fileName, title, encoding: string, source: Image, options: maybe any = null) fail
 {
     var encoded = try source.encode(fileName, options)
     encoded.makeLinear()
@@ -213,7 +213,7 @@ func drawWrappedText(painter: *Pixel.Painter, rect: Math.Rectangle, text: string
     format.palette[0]   = color
     format.lineGap      = 0
     format.flags        = .WordWrap | .Clip
-    painter.drawRichString(rect, &richText, format)
+    painter.drawRichString(rect, ref richText, format)
 }
 
 func computeSceneLayout(width, height: s32)->SceneLayout
@@ -330,7 +330,7 @@ func display() fail
     g_Painter.pushTransform()
     g_Painter.scaleTransform(layout.scale)
     g_Painter.translateTransform(layout.rect.x, layout.rect.y)
-    drawScene(&g_Painter)
+    drawScene(ref g_Painter)
     g_Painter.popTransform()
     g_Painter.popClippingRect()
     g_Painter.end()
@@ -400,10 +400,10 @@ func updateShortcuts()
                                      flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = &g_Renderer
+    g_Render  = ref g_Renderer
     g_Painter = Pixel.Painter.create(g_Render)
     g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(&g_RC)
+    defer g_Render.deleteContext(ref g_RC)
     g_Render.setCurrentContext(g_RC)
     g_Render.init()
 
@@ -411,9 +411,9 @@ func updateShortcuts()
     try loadFonts()
     try buildPages()
 
-    g_Window.callbacks.onResize  = &onResize
-    g_Window.callbacks.onPointer = &onPointer
-    g_Window.callbacks.onPaint   = &onPaint
+    g_Window.callbacks.onResize  = ref onResize
+    g_Window.callbacks.onPointer = ref onPointer
+    g_Window.callbacks.onPaint   = ref onPaint
     try g_Window.show()
 
     let smoke = Env.isSmokeRun()

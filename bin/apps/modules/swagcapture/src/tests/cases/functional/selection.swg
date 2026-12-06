@@ -398,7 +398,7 @@ using Swag, Core
     f.capture.selection.add(0)
 
     var evt = Gui.Testing.commandState(ActionSelection.Freeze)
-    Swag.require(Gui.Testing.actionUpdate!{ActionSelection}(f.main, ActionSelection.Freeze, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionSelection}(f.main, ActionSelection.Freeze, ref evt))
     Swag.require(not evt.disabled)
 
     f.main.sendCommandEvent(ActionSelection.Freeze)
@@ -415,7 +415,7 @@ using Swag, Core
 
     // Without a capture the command is disabled and freezing does nothing.
     evt = Gui.Testing.commandState(ActionSelection.Freeze)
-    Swag.require(Gui.Testing.actionUpdate!{ActionSelection}(f.main, ActionSelection.Freeze, &evt))
+    Swag.require(Gui.Testing.actionUpdate!{ActionSelection}(f.main, ActionSelection.Freeze, ref evt))
     Swag.require(evt.disabled)
 
     f.main.freezeSelection(true)
@@ -435,7 +435,7 @@ using Swag, Core
 
     var nx = -42
     var ny = -42
-    f.capture.snap(&nx, &ny, false, false, editForm: moving)
+    f.capture.snap(ref nx, ref ny, false, false, editForm: moving)
     Swag.require(nx == -40)
     Swag.require(ny == -40)
     Swag.require(f.capture.snapX == 60)
@@ -443,7 +443,7 @@ using Swag, Core
 
     nx = 280
     ny = 180
-    f.capture.snap(&nx, &ny, true, true, editForm: moving)
+    f.capture.snap(ref nx, ref ny, true, true, editForm: moving)
     Swag.require(nx == 280)
     Swag.require(ny == 180)
     Swag.require(f.capture.snapX == 400)
@@ -452,7 +452,7 @@ using Swag, Core
     f.main.snap = false
     nx = -42
     ny = -42
-    f.capture.snap(&nx, &ny, false, false, editForm: moving)
+    f.capture.snap(ref nx, ref ny, false, false, editForm: moving)
     Swag.require(nx == -42)
     Swag.require(ny == -42)
 }

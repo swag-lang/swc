@@ -32,7 +32,7 @@ enum DumpLevel
 // 'painter' must have completed a `begin()` / `end()` pass; the painter is only read, never
 // modified. A lower 'level' keeps snapshots of composite drawings (widgets, whole windows)
 // readable while still catching command level regressions.
-func dumpPainter(painter: const *Painter, level = DumpLevel.Full)->String
+func dumpPainter(painter: *const Painter, level = DumpLevel.Full)->String
 {
     var dump: CommandDump
     dump.level = level
@@ -105,10 +105,10 @@ private
 
     func fmtColor(color: Color)->String => Format.toString("%{X08}", color.argb)
 
-    func(T) fmtEnum(value: T)->String
+    func fmtEnum!{T}(value: T)->String
     {
         var v = value
-        return Reflection.enumName(T, &v, fullyQualified: false)
+        return Reflection.enumName(T, ref v, fullyQualified: false)
     }
 
     #[Swag.NoCopy]
@@ -121,9 +121,9 @@ private
         // Remap tables. The index of an entry is the number printed in the snapshot, so the
         // first object of each kind that a drawing touches is always '#0'.
         textures: Array!{TextureHandle}
-        fonts:    Array!{const *Font?}
-        targets:  Array!{const *RenderTarget?}
-        shaders:  Array!{const *ShaderBase?}
+        fonts:    Array!{maybe *const Font}
+        targets:  Array!{maybe *const RenderTarget}
+        shaders:  Array!{maybe *const ShaderBase}
         params:   Array!{ShaderParamHandle}
     }
 
@@ -142,7 +142,7 @@ private
             return Format.toString("tex#%", idx)
         }
 
-        mtd fontRef(font: const *Font)->String
+        mtd fontRef(font: *const Font)->String
         {
             for it, idx in .fonts where it == font
             {
@@ -159,7 +159,7 @@ private
             return Format.toString("font#%", idx)
         }
 
-        mtd targetRef(target: const *RenderTarget?)->String
+        mtd targetRef(target: maybe *const RenderTarget)->String
         {
             if not target
             {
@@ -177,7 +177,7 @@ private
             return Format.toString("rt#%", idx)
         }
 
-        mtd shaderRef(shader: const *ShaderBase?)->String
+        mtd shaderRef(shader: maybe *const ShaderBase)->String
         {
             if not shader
             {
@@ -206,15 +206,15 @@ private
             return Format.toString("p#%", .params.count - 1)
         }
 
-        mtd run(painter: const *Painter)
+        mtd run(painter: *const Painter)
         {
-            for &cmd in painter.commandBuffer
+            for ref cmd in painter.commandBuffer
             {
                 .dumpCommand(painter, cmd)
             }
         }
 
-        mtd dumpCommand(painter: const *Painter, cmd: const *Command)
+        mtd dumpCommand(painter: *const Painter, cmd: *const Command)
         {
             .body += fmtEnum(Swag.kindOf(cmd.op))
 
@@ -238,14 +238,14 @@ private
                 .body.appendFormat(" paths=%", cmd.scanClip.end - cmd.scanClip.first)
 
             case .DrawScanFill:
-                let fill = &cmd.scanFill
+                let fill = ref cmd.scanFill
                 .body.appendFormat(" contours=% color=% rule=%", fill.end - fill.first, fmtColor(fill.color), fmtEnum(fill.rule))
 
             case .DrawTriangles:
                 .dumpTriangles(painter, cmd.drawTriangles.start, cmd.drawTriangles.count)
 
             case .BindTexture0:
-                .dumpTexture0(painter, &cmd.texture0)
+                .dumpTexture0(painter, ref cmd.texture0)
 
             case .SetClippingRect:
                 let r = cmd.clippingRect.rect
@@ -287,7 +287,7 @@ private
                 }
 
             case .SetFontEffect:
-                .dumpFontEffect(&cmd.fontEffect)
+                .dumpFontEffect(ref cmd.fontEffect)
 
             case .CaptureBackdrop:
                 .body.appendFormat(" % rect=%", .targetRef(cmd.backdropCapture.tgt), cmd.backdropCapture.rect)
@@ -310,7 +310,7 @@ private
             .body += "\n"
         }
 
-        mtd dumpTexture0(painter: const *Painter, p: const *BrushBinding)
+        mtd dumpTexture0(painter: *const Painter, p: *const BrushBinding)
         {
             .body.appendFormat(" % uv=% interp=%", fmtEnum(p.type), fmtEnum(p.uvMode), fmtEnum(p.interpolationMode))
 
@@ -359,7 +359,7 @@ private
             }
         }
 
-        mtd dumpFontEffect(e: const *FontEffectParams)
+        mtd dumpFontEffect(e: *const FontEffectParams)
         {
             if not e.enabled
             {
@@ -387,7 +387,7 @@ private
         // Vertices are summarized, never dumped one by one: a single glyph run is dozens of
         // vertices whose exact coordinates carry no reviewable information, while the batch size,
         // the bounding box and the color set do.
-        mtd dumpTriangles(painter: const *Painter, start, count: u32)
+        mtd dumpTriangles(painter: *const Painter, start, count: u32)
         {
             .body.appendFormat(" n=%", count)
             if .level == .Commands or not count

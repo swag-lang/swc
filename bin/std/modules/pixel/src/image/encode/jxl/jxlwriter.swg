@@ -69,9 +69,9 @@ impl BitOutput
         .pending     = 0
     }
 
-    internal mtd tier(value: u32, tiers: const [..] Tier) fail
+    internal mtd tier(value: u32, tiers: [..] const Tier) fail
     {
-        for &option, selector in tiers where value >= option.offset and value - option.offset < 1_u32 << option.width
+        for ref option, selector in tiers where value >= option.offset and value - option.offset < 1_u32 << option.width
         {
             .put(2, selector)
             .put(option.width, value - option.offset)
@@ -105,7 +105,7 @@ func writeDepth(output: *BitOutput, wide: bool)
     }
 }
 
-func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orientation: u32, alpha, wide, associated: bool, profile: const [..] u8) fail
+func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orientation: u32, alpha, wide, associated: bool, profile: [..] const u8) fail
 {
     output.put(16, 0x0AFF)
     output.put(1, 0)     // Full-range dimensions.
@@ -230,7 +230,7 @@ func writeTreeInteger(output: *BitOutput, value: u32)
     }
 }
 
-func writeLengths(output: *BitOutput, model: const *EncodeModel)
+func writeLengths(output: *BitOutput, model: *const EncodeModel)
 {
     output.put(2, 0)     // Full code-length alphabet.
     // The sixteen code-length symbols have equal-length canonical codes.
@@ -246,7 +246,7 @@ func writeLengths(output: *BitOutput, model: const *EncodeModel)
     }
 }
 
-func writeTree(output: *BitOutput, models: const *EncodeModels)
+func writeTree(output: *BitOutput, models: *const EncodeModels)
 {
     output.put(1, 1)       // Default DC quantization.
     output.put(1, 1)       // Shared meta-adaptive tree.
@@ -341,7 +341,7 @@ func writeTree(output: *BitOutput, models: const *EncodeModels)
 
     for i in models.count
     {
-        writeLengths(output, &models.tables[i])
+        writeLengths(output, ref models.tables[i])
     }
 
     if models.runs
@@ -361,7 +361,7 @@ struct OutputRun
 
 impl OutputRun
 {
-    internal mtd finish(output: *BitOutput, model: const *EncodeModel)
+    internal mtd finish(output: *BitOutput, model: *const EncodeModel)
     {
         let width = cast(u32, .literal & 63)
         if .count >= 4
@@ -387,7 +387,7 @@ impl OutputRun
     }
 
     #[Swag.Inline]
-    mtd(Runs: bool) write(output: *BitOutput, model: const *EncodeModel, literal: u64)
+    mtd write!{Runs: bool}(output: *BitOutput, model: *const EncodeModel, literal: u64)
     {
         if Runs
         {
@@ -429,7 +429,7 @@ func writeGroupHeader(output: *BitOutput, transformColor: bool)
     }
 }
 
-func(T, Sample, Runs: bool, Top: bool) writeRow(output: *BitOutput, model: const *EncodeModel, run: *OutputRun, row, preceding: const [*] T, width, stride: u32)
+func writeRow!{T, Sample, Runs: bool, Top: bool}(output: *BitOutput, model: *const EncodeModel, run: *OutputRun, row, preceding: [*] const T, width, stride: u32)
 {
     var diagonal = Top ? 0_s32 : cast(s32, preceding[0])
     var left     = cast(s32, row[0])
@@ -480,11 +480,11 @@ func(T, Sample, Runs: bool, Top: bool) writeRow(output: *BitOutput, model: const
     }
 }
 
-func(T, Runs: bool) writeGroupSamples(output: *BitOutput, models: const *EncodeModels, image: const *Image, left, top, width, height, channels: u32, swapped: bool)
+func writeGroupSamples!{T, Runs: bool}(output: *BitOutput, models: *const EncodeModels, image: *const Image, left, top, width, height, channels: u32, swapped: bool)
 {
     let color  = channels >= 3
     var run: OutputRun
-    let pixels = cast(const [*] T, image.pixels.storage())
+    let pixels = cast([*] const T, image.pixels.storage())
     let stride = cast(u64, image.rowStride) / #sizeof(T)
     let first  = pixels + cast(u64, cast(u32, image.height) - 1 - top) * stride + cast(u64, left) * channels
     if color
@@ -514,12 +514,12 @@ func(T, Runs: bool) writeGroupSamples(output: *BitOutput, models: const *EncodeM
 
         for plane, channel in [luma, orange, green]
         {
-            let model = &models.tables[models.count == 1 ? 0 : channel]
-            writeRow!{s32, T, Runs, true}(output, model, &run, plane, plane, width, 1)
+            let model = ref models.tables[models.count == 1 ? 0 : channel]
+            writeRow!{s32, T, Runs, true}(output, model, ref run, plane, plane, width, 1)
             for y in 1 until height
             {
                 let row = plane + y * width
-                writeRow!{s32, T, Runs, false}(output, model, &run, row, row - width, width, 1)
+                writeRow!{s32, T, Runs, false}(output, model, ref run, row, row - width, width, 1)
             }
 
             if Runs and models.count > 1
@@ -533,12 +533,12 @@ func(T, Runs: bool) writeGroupSamples(output: *BitOutput, models: const *EncodeM
     for channel in (color ? 3_u32 : 0_u32) until channels
     {
         let plane = first + channel
-        let model = &models.tables[models.count == 1 ? 0 : channel]
-        writeRow!{T, T, Runs, true}(output, model, &run, plane, plane, width, channels)
+        let model = ref models.tables[models.count == 1 ? 0 : channel]
+        writeRow!{T, T, Runs, true}(output, model, ref run, plane, plane, width, channels)
         for y in 1 until height
         {
             let row = plane - y * stride
-            writeRow!{T, T, Runs, false}(output, model, &run, row, row + stride, width, channels)
+            writeRow!{T, T, Runs, false}(output, model, ref run, row, row + stride, width, channels)
         }
 
         if Runs and models.count > 1
@@ -550,11 +550,11 @@ func(T, Runs: bool) writeGroupSamples(output: *BitOutput, models: const *EncodeM
 
     if Runs and models.count == 1
     {
-        run.finish(output, &models.tables[0])
+        run.finish(output, ref models.tables[0])
     }
 }
 
-func(T) writeGroup(output: *BitOutput, models: const *EncodeModels, image: const *Image, left, top, width, height, channels: u32, swapped, globalGroup: bool)
+func writeGroup!{T}(output: *BitOutput, models: *const EncodeModels, image: *const Image, left, top, width, height, channels: u32, swapped, globalGroup: bool)
 {
     writeGroupHeader(output, globalGroup and channels >= 3)
     if models.runs
@@ -571,14 +571,14 @@ func(T) writeGroup(output: *BitOutput, models: const *EncodeModels, image: const
 
 struct GroupWriteWork
 {
-    image:   const *Image
-    models:  const *EncodeModels
+    image:   *const Image
+    models:  *const EncodeModels
     groups:  [..] Array!{u8}
     width, height, columns, channels: u32
     swapped: bool
 }
 
-func(T) writeGroupLane(work: const *GroupWriteWork, lane, lanes: u32)
+func writeGroupLane!{T}(work: *const GroupWriteWork, lane, lanes: u32)
 {
     var index = lane
     while index < work.groups.count
@@ -586,14 +586,14 @@ func(T) writeGroupLane(work: const *GroupWriteWork, lane, lanes: u32)
         let x = (index % work.columns) * GroupSide
         let y = (index / work.columns) * GroupSide
         var group: BitOutput
-        writeGroup!{T}(&group, work.models, work.image, x, y, Math.min(work.width - x, GroupSide),
+        writeGroup!{T}(ref group, work.models, work.image, x, y, Math.min(work.width - x, GroupSide),
                        Math.min(work.height - y, GroupSide), work.channels, work.swapped, false)
         work.groups[index] = #move group.bytes
         index += lanes
     }
 }
 
-func(T) writeGroups(work: const *GroupWriteWork)
+func writeGroups!{T}(work: *const GroupWriteWork)
 {
     let lanes = groupLanes(cast(u64, work.width) * work.height, work.groups.count)
     var jobs: Swag.TaskGroup
@@ -608,16 +608,16 @@ func(T) writeGroups(work: const *GroupWriteWork)
     writeGroupLane!{T}(work, 0, lanes)
 }
 
-func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *Image, palette: const *PaletteImage, channels: u32, swapped: bool, width, height, columns: u32, groupCount, dcCount: u64) fail
+func writePayload!{T}(output: *ConcatBuffer, header: *BitOutput, source: *const Image, palette: *const PaletteImage, channels: u32, swapped: bool, width, height, columns: u32, groupCount, dcCount: u64) fail
 {
     let indexed        = palette.count != 0
     let sampleChannels = indexed ? 1_u32 : channels
     var globalGroup: BitOutput
     let models         = makeModels!{T}(source, sampleChannels)
-    writeTree(&globalGroup, &models)
+    writeTree(ref globalGroup, ref models)
     if indexed
     {
-        try writePalette!{T}(&globalGroup, &models.tables[0], palette, channels)
+        try writePalette!{T}(ref globalGroup, ref models.tables[0], palette, channels)
     }
 
     if groupCount == 1
@@ -626,18 +626,18 @@ func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *I
         {
             if models.runs
             {
-                writeGroupSamples!{T, true}(&globalGroup, &models, source, 0, 0, width, height, 1, false)
+                writeGroupSamples!{T, true}(ref globalGroup, ref models, source, 0, 0, width, height, 1, false)
             }
             else
             {
-                writeGroupSamples!{T, false}(&globalGroup, &models, source, 0, 0, width, height, 1, false)
+                writeGroupSamples!{T, false}(ref globalGroup, ref models, source, 0, 0, width, height, 1, false)
             }
 
             globalGroup.align()
         }
         else
         {
-            writeGroup!{T}(&globalGroup, &models, source, 0, 0, width, height, channels, swapped, true)
+            writeGroup!{T}(ref globalGroup, ref models, source, 0, 0, width, height, channels, swapped, true)
         }
 
         try header.tier(cast(u32, globalGroup.bytes.count), LengthTiers)
@@ -649,7 +649,7 @@ func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *I
 
     if not indexed
     {
-        writeGroupHeader(&globalGroup, channels >= 3)
+        writeGroupHeader(ref globalGroup, channels >= 3)
     }
 
     globalGroup.align()
@@ -661,9 +661,9 @@ func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *I
 
     var groups: Array!{Array!{u8}}
     groups.resize(groupCount)
-    let work = GroupWriteWork{source, &models, groups.toSlice(), width, height, columns, sampleChannels, swapped}
-    writeGroups!{T}(&work)
-    for &group in groups
+    let work = GroupWriteWork{source, ref models, groups.toSlice(), width, height, columns, sampleChannels, swapped}
+    writeGroups!{T}(ref work)
+    for ref group in groups
     {
         try header.tier(cast(u32, group.count), LengthTiers)
     }
@@ -671,14 +671,14 @@ func(T) writePayload(output: *ConcatBuffer, header: *BitOutput, source: const *I
     header.align()
     output.addBytes(header.bytes.toSlice())
     output.addBytes(globalGroup.bytes.toSlice())
-    for &group in groups
+    for ref group in groups
     {
         output.addBytes(group.toSlice())
         group.free()
     }
 }
 
-func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma, orientation: u32, profile: const [..] u8) fail
+func writeImage!{T}(output: *ConcatBuffer, image: *const Image, gamma, orientation: u32, profile: [..] const u8) fail
 {
     let width    = cast(u32, image.width)
     let height   = cast(u32, image.height)
@@ -702,22 +702,22 @@ func(T) writeImage(output: *ConcatBuffer, image: const *Image, gamma, orientatio
     }
 
     var header: BitOutput
-    try writeImageHeader(&header, width, height, channels, gamma, orientation, alpha, T == u16, image.alphaMode == .Premultiplied, profile)
-    writeFrameHeader(&header, alpha)
+    try writeImageHeader(ref header, width, height, channels, gamma, orientation, alpha, T == u16, image.alphaMode == .Premultiplied, profile)
+    writeFrameHeader(ref header, alpha)
     if indexed and palette.count > 256
     {
-        try writePayload!{u16}(output, &header, &palette.indices, &palette, channels, false,
+        try writePayload!{u16}(output, ref header, ref palette.indices, ref palette, channels, false,
                                width, height, columns, groupCount, dcCount)
     }
     else
     {
-        let source = indexed ? &palette.indices : image
-        try writePayload!{T}(output, &header, source, &palette, channels, swapped,
+        let source = indexed ? ref palette.indices : image
+        try writePayload!{T}(output, ref header, source, ref palette, channels, swapped,
                              width, height, columns, groupCount, dcCount)
     }
 }
 
-func writeCodestream(output: *ConcatBuffer, image: const *Image, gamma, orientation: u32, profile: const [..] u8) fail
+func writeCodestream(output: *ConcatBuffer, image: *const Image, gamma, orientation: u32, profile: [..] const u8) fail
 {
     switch image.pixelFormat
     {
@@ -733,17 +733,17 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => Format
 
-    mtd impl encode(buffer: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         if options != null
         {
             fail BadParameterError{"JPEG XL modular encoding does not take options"}
         }
 
-        var exif:    const [..] u8 = []
-        var profile: const [..] u8 = []
+        var exif:    [..] const u8 = []
+        var profile: [..] const u8 = []
         var gamma:   u32
-        for &record in image.metadata
+        for ref record in image.metadata
         {
             if (record.isTag("EXIF") or record.isTag("Exif")) and record.value.count
             {
@@ -766,12 +766,12 @@ internal impl IImageEncoder for Encoder
         let orientation = Exif.orientationOf(image.metadata.toSlice())
         if not exif.count
         {
-            try writeCodestream(buffer, &image, gamma, orientation, profile)
+            try writeCodestream(buffer, ref image, gamma, orientation, profile)
             return
         }
 
         var codestream: ConcatBuffer
-        try writeCodestream(&codestream, &image, gamma, orientation, profile)
-        writeContainer(buffer, exif, &codestream)
+        try writeCodestream(ref codestream, ref image, gamma, orientation, profile)
+        writeContainer(buffer, exif, ref codestream)
     }
 }

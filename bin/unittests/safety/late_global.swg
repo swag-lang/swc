@@ -36,7 +36,7 @@ func lateSafetyReadSet()->s32
 #test
 {
     g_lateSafetyStorage.value = 5
-    g_lateSafetySet = &g_lateSafetyStorage
+    g_lateSafetySet = ref g_lateSafetyStorage
     Swag.require(lateSafetyReadSet() == 5)
 }
 
@@ -128,7 +128,7 @@ late var g_lateSafetyMany: *LateGlobalSafetyItem
 func lateSafetyReadMany(count: u32)->s32
 {
     g_lateSafetyOther.value = 3
-    g_lateSafetyMany        = &g_lateSafetyOther
+    g_lateSafetyMany        = ref g_lateSafetyOther
     var total = g_lateSafetyMany.value
     for count
     {

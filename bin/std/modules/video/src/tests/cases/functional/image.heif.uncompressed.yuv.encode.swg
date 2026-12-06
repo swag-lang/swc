@@ -25,11 +25,11 @@ using Swag, Core, Pixel
                                    lumaStride: 16, chromaStride: layout.shift ? 8 : 16,
                                    fullHeightChroma: layout.fullHeight, matrix: layout.matrix, studioRange: layout.studio}
         var expected: Image
-        planes.convertToRgb(&expected)
+        planes.convertToRgb(ref expected)
         const Modes = [Heif.UncompressedCompressionMode.None, .Deflate, .Zlib]
         for mode in Modes
         {
-            let encoded = expect Heif.encodeUncompressedYuv(&planes, {compression: mode})
+            let encoded = expect Heif.encodeUncompressedYuv(ref planes, {compression: mode})
             let data    = encoded.toArray()
             let decoded = expect Image.decode("encoded.heif", data.toSlice())
             Swag.require(decoded.width == 14 and decoded.height == 10 and decoded.pixelFormat == .RGB8)

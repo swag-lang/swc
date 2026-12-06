@@ -91,7 +91,7 @@ func defaultInitLoweringProbe(seed: u64)->u64
 
 func fillDefaultValue(p: *s32)
 {
-    p[] = 42
+    deref p = 42
 }
 
 func defaultPair()->{ x: s32, y: s32 }
@@ -138,7 +138,7 @@ func defaultPair()->{ x: s32, y: s32 }
 #test
 {
     var x: s32
-    fillDefaultValue(&x)
+    fillDefaultValue(ref x)
     Swag.require(x == 42)
 }
 

@@ -8,7 +8,7 @@ using Swag, Gui, Viewers
 {
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
     Swag.require(window.focusedWindow() == null)
     Swag.require(window.outlineCaptionButton.focusPolicy == .None)
@@ -28,7 +28,7 @@ using Swag, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let window = workspace.primary
     Swag.require(window.home.isLocallyVisible() and window.focusedWindow() == null)

@@ -18,9 +18,9 @@ using Core, Pdf
     let alpha = expect zlib.compress(coverage)
     const Mask = "/Type /XObject /Subtype /Image /Width 11 /Height 13 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"
     var objects: Array!{u8}
-    addStreamObject(&objects, 10, Mask, alpha.toSlice())
+    addStreamObject(ref objects, 10, Mask, alpha.toSlice())
     let matte = Format.toString("% /Matte [0 0 0 0]", Mask)
-    addStreamObject(&objects, 11, matte.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 11, matte.toString(), alpha.toSlice())
 
     var resources, content: String
     resources += "/XObject <<"
@@ -30,13 +30,13 @@ using Core, Pdf
         var properties = String.from(Properties)
         properties += variant == 1 ? " /Decode [1 0 0 1 1 0 1 0]" : " /Decode [0 1 0 1 0 1 0 1]"
         properties += variant == 2 ? " /SMask 11 0 R" : " /SMask 10 0 R"
-        addStreamObject(&objects, 5 + cast(u32, i), properties.toString(), jpeg.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, i), properties.toString(), jpeg.toSlice())
         resources.appendFormat(" /Im% % 0 R", i, 5 + i)
         content.appendFormat("q % 0 0 % % 0 cm /Im% Do Q ", Width, Height, Width * i, i)
     }
 
     resources += " >>"
-    let bytes  = singlePagePdf(resources.toString(), cast(const [..] u8, content.toString()), objects.toSlice())
+    let bytes  = singlePagePdf(resources.toString(), cast([..] const u8, content.toString()), objects.toSlice())
     let source = expect Document.decode(bytes.toSlice())
     Swag.require(not source.pages[0].items[4].image.encoded().bytes.count)
     let saved    = expect source.encode()

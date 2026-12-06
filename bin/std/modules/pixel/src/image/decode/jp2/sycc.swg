@@ -11,7 +11,7 @@ internal struct SyccPlane
     x0, y0, width, height, dx, dy: u32
 }
 
-private func checkSyccPlane(plane: const *SyccPlane, imageX0, imageY0, width, height: u32) fail
+private func checkSyccPlane(plane: *const SyccPlane, imageX0, imageY0, width, height: u32) fail
 {
     let x0 = (cast(u64, imageX0) + plane.dx - 1) / plane.dx
     let y0 = (cast(u64, imageY0) + plane.dy - 1) / plane.dy
@@ -33,7 +33,7 @@ private func checkSyccPlane(plane: const *SyccPlane, imageX0, imageY0, width, he
 }
 
 #[Swag.Inline]
-private func syccSample(plane: const *OutputPlane, at: u64, scale: OutputScale)->s32 fail
+private func syccSample(plane: *const OutputPlane, at: u64, scale: OutputScale)->s32 fail
 {
     if let ints = plane.samples53
     {
@@ -53,7 +53,7 @@ private func syccOffsets(cb, cr: s32)->[3] s32
 }
 
 #[Swag.Inline]
-private func(T) storeSyccColor(target: [*] T, intensity: s32, offsets: [3] s32, scale: OutputScale)
+private func storeSyccColor!{T}(target: [*] T, intensity: s32, offsets: [3] s32, scale: OutputScale)
 {
     target[0] = cast(T, scale.packed(intensity + offsets[0]))
     target[1] = cast(T, scale.packed(intensity + offsets[1]))
@@ -61,7 +61,7 @@ private func(T) storeSyccColor(target: [*] T, intensity: s32, offsets: [3] s32, 
 }
 
 #[Swag.Inline]
-private func(Sample) syccRgb8Samples(source: const [*] Sample)->Math.Simd.S32x4 fail
+private func syccRgb8Samples!{Sample}(source: [*] const Sample)->Math.Simd.S32x4 fail
 {
     using Math.Simd
     #static if Sample == s32
@@ -99,7 +99,7 @@ private func syccChromaOffsets8(cb, cr: Math.Simd.S32x4)->[3] Math.Simd.S32x4
             truncateToS32(uf * splat(1.772_f32))]
 }
 
-private func(Sample, ChromaShift: u32) writeSyccRow8(target: [*] u8, width: u32, luma, cb, cr: const [*] Sample, alpha: const [*] Sample?)->u32 fail
+private func writeSyccRow8!{Sample, ChromaShift: u32}(target: [*] u8, width: u32, luma, cb, cr: [*] const Sample, alpha: maybe [*] const Sample)->u32 fail
 {
     using Math.Simd
 
@@ -162,7 +162,7 @@ private func(Sample, ChromaShift: u32) writeSyccRow8(target: [*] u8, width: u32,
 }
 
 #[Swag.Inline]
-private func(Sample) writeSyccRow8Prefix(target: [*] u8, width, dx: u32, luma, cb, cr: const [*] Sample, alpha: const [*] Sample?)->u32 fail
+private func writeSyccRow8Prefix!{Sample}(target: [*] u8, width, dx: u32, luma, cb, cr: [*] const Sample, alpha: maybe [*] const Sample)->u32 fail
 {
     if dx == 1
     {
@@ -172,14 +172,14 @@ private func(Sample) writeSyccRow8Prefix(target: [*] u8, width, dx: u32, luma, c
     return try writeSyccRow8!{Sample, 1}(target, width, luma, cb, cr, alpha)
 }
 
-private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
+private func writeSyccRows!{T}(image: *Image, planes: [..] const SyccPlane, imageX0, imageY0: u32) fail
 {
     const TargetMax = (1_u32 << (#sizeof(T) * 8)) - 1
     let width  = cast(u32, image.width)
     let height = cast(u32, image.height)
-    let luma   = &planes[0].plane
-    let cb     = &planes[1]
-    let cr     = &planes[2].plane
+    let luma   = ref planes[0].plane
+    let cb     = ref planes[1]
+    let cr     = ref planes[2].plane
     let scale  = OutputScale{1_s64 << (luma.precision - 1), (1_u32 << luma.precision) - 1, TargetMax}
     let dx     = cb.dx
     let dy     = cb.dy
@@ -191,11 +191,11 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
     let zero    = -cast(s32, scale.midpoint)
     let missing = syccOffsets(zero, zero)
     var alphaScale: OutputScale
-    var alpha53:    const [*] s32?
-    var alpha97:    const [*] f32?
+    var alpha53:    maybe [*] const s32
+    var alpha97:    maybe [*] const f32
     if planes.count == 4
     {
-        let alpha = &planes[3].plane
+        let alpha = ref planes[3].plane
         alphaScale = {1_s64 << (alpha.precision - 1), (1_u32 << alpha.precision) - 1, TargetMax}
         #static if T == u8
         {
@@ -263,7 +263,7 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
                     pixel += cast(u64, prefix) * stride
                     if stride == 4 and prefix
                     {
-                        try writePlaneRow!{T}(target + 3, rowStart, lead, stride, &planes[3].plane, alphaScale)
+                        try writePlaneRow!{T}(target + 3, rowStart, lead, stride, ref planes[3].plane, alphaScale)
                         alphaStart = lead + prefix
                     }
                 }
@@ -272,7 +272,7 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
             var x = lead + prefix
             for c in prefix / dx until cb.width
             {
-                let u       = try syccSample(&cb.plane, chromaStart + c, scale)
+                let u       = try syccSample(ref cb.plane, chromaStart + c, scale)
                 let v       = try syccSample(cr, chromaStart + c, scale)
                 let offsets = syccOffsets(u, v)
                 let end     = Math.min(x + dx, width)
@@ -289,7 +289,7 @@ private func(T) writeSyccRows(image: *Image, planes: const [..] SyccPlane, image
         if stride == 4 and alphaStart < width
         {
             try writePlaneRow!{T}(target + cast(u64, alphaStart) * stride + 3, rowStart + alphaStart,
-                                  width - alphaStart, stride, &planes[3].plane, alphaScale)
+                                  width - alphaStart, stride, ref planes[3].plane, alphaScale)
         }
     }
 }
@@ -308,12 +308,12 @@ private func mixedSyccOffsets(cb, cr: f64)->[3] f64
     return [ToRed * v, -CbToGreen * u - CrToGreen * v, ToBlue * u]
 }
 
-private func(T) writeMixedSyccRows(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
+private func writeMixedSyccRows!{T}(image: *Image, planes: [..] const SyccPlane, imageX0, imageY0: u32) fail
 {
     const TargetMax = (1_u32 << (#sizeof(T) * 8)) - 1
     let width  = cast(u32, image.width)
     let height = cast(u32, image.height)
-    let cb     = &planes[1]
+    let cb     = ref planes[1]
     let dx     = cb.dx
     let dy     = cb.dy
     let padX   = imageX0 % dx
@@ -321,7 +321,7 @@ private func(T) writeMixedSyccRows(image: *Image, planes: const [..] SyccPlane, 
     let stride = planes.count
     var scales:  [4] OutputScale
     var inverse: [3] f64
-    for &plane, c in planes
+    for ref plane, c in planes
     {
         let precision = plane.plane.precision
         scales[c] = {1_s64 << (precision - 1), (1_u32 << precision) - 1, TargetMax}
@@ -346,12 +346,12 @@ private func(T) writeMixedSyccRows(image: *Image, planes: const [..] SyccPlane, 
             if x >= pad and not ((x - pad) & (dx - 1))
             {
                 let c = chroma + (x - pad) / dx
-                let u = (try syccSample(&cb.plane, c, scales[1])) + scales[1].midpoint
-                let v = (try syccSample(&planes[2].plane, c, scales[2])) + scales[2].midpoint
+                let u = (try syccSample(ref cb.plane, c, scales[1])) + scales[1].midpoint
+                let v = (try syccSample(ref planes[2].plane, c, scales[2])) + scales[2].midpoint
                 color = mixedSyccOffsets(cast(f64, u) * inverse[1], cast(f64, v) * inverse[2])
             }
 
-            let level = (try syccSample(&planes[0].plane, row + x, scales[0])) + scales[0].midpoint
+            let level = (try syccSample(ref planes[0].plane, row + x, scales[0])) + scales[0].midpoint
             let luma  = cast(f64, level) * inverse[0]
             for c in 3
             {
@@ -364,22 +364,22 @@ private func(T) writeMixedSyccRows(image: *Image, planes: const [..] SyccPlane, 
 
         if stride == 4
         {
-            try writePlaneRow!{T}(target + 3, row, width, stride, &planes[3].plane, scales[3])
+            try writePlaneRow!{T}(target + 3, row, width, stride, ref planes[3].plane, scales[3])
         }
     }
 }
 
 // The caller orders the components Y, Cb, Cr and, if present, full-resolution alpha.
 // Output plane geometry is in component units, while image origin is on the reference grid.
-internal func writeSyccImage(image: *Image, planes: const [..] SyccPlane, imageX0, imageY0: u32) fail
+internal func writeSyccImage(image: *Image, planes: [..] const SyccPlane, imageX0, imageY0: u32) fail
 {
     if planes.count < 3 or planes.count > 4
     {
         fail UnsupportedFormatError{"JPEG 2000 sYCC requires three color planes and optional alpha"}
     }
 
-    let cb = &planes[1]
-    let cr = &planes[2]
+    let cb = ref planes[1]
+    let cr = ref planes[2]
     if (cb.dx != 1 and cb.dx != 2) or
        (cb.dy != 1 and cb.dy != 2) or
        (cb.dx == 1 and cb.dy != 1) or
@@ -390,7 +390,7 @@ internal func writeSyccImage(image: *Image, planes: const [..] SyccPlane, imageX
     }
 
     var formats: [4] OutputPlane
-    for &plane, channel in planes
+    for ref plane, channel in planes
     {
         formats[channel].precision = plane.plane.precision
         if (channel == 0 or channel == 3) and (plane.dx != 1 or plane.dy != 1)
@@ -405,7 +405,7 @@ internal func writeSyccImage(image: *Image, planes: const [..] SyccPlane, imageX
         fail InvalidFormatError{"JPEG 2000 sYCC output has invalid pixel storage"}
     }
 
-    for &plane in planes
+    for ref plane in planes
     {
         try checkSyccPlane(plane, imageX0, imageY0, cast(u32, image.width), cast(u32, image.height))
     }

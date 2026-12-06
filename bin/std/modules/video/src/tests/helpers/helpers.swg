@@ -5,7 +5,7 @@ using Core, Pixel
 
 // Samples centered chroma with integer area weights, independently of the renderer's floats.
 // Clamping repeats the plane's edge samples.
-func videoReferenceChroma(plane: const [*] u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8
+func videoReferenceChroma(plane: [*] const u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8
 {
     let dx = cast(s64, width) * 2
     let dy = cast(s64, height) * 2
@@ -40,7 +40,7 @@ func videoTempPath(name, extension: string)->String
     return Path.combine(directory.toString(), Format.toString("video-%-%.%", name, Guid64.random(), extension).toString())
 }
 
-func videoTestImage(width, height: s32, pixels: const [..] u8)->Image => Image.create(width, height, .RGB8, pixels)
+func videoTestImage(width, height: s32, pixels: [..] const u8)->Image => Image.create(width, height, .RGB8, pixels)
 
 // Returns an image whose every channel holds `value`, which encodes to a neutral frame.
 func videoGrayImage(width, height: s32, value: u8)->Image
@@ -154,7 +154,7 @@ func videoAssertFixtureLumaFrame(frame: Image, index: u64, tolerance = 3)
 //
 // `chromaShift` is how far a pixel coordinate shifts right to reach the chroma planes: one for a
 // 4:2:0 dump, none for a 4:4:4 one. A 4:2:2 dump shifts only X.
-func videoReferenceFrame(bytes: const [..] u8, index: u64, width, height: s32, chromaShift = 1_s32, chromaFullHeight = false)->Image
+func videoReferenceFrame(bytes: [..] const u8, index: u64, width, height: s32, chromaShift = 1_s32, chromaFullHeight = false)->Image
 {
     let round        = cast(u64, ((1_s32 << chromaShift) - 1))
     let lumaSize     = cast(u64, width) * cast(u64, height)
@@ -188,7 +188,7 @@ func videoReferenceFrame(bytes: const [..] u8, index: u64, width, height: s32, c
 }
 
 // Compares a decoded frame against the reference, reporting the first difference.
-func videoAssertReferenceFrame(frame: Image, reference: const [..] u8, index: u64, width, height: s32, chromaShift = 1_s32)
+func videoAssertReferenceFrame(frame: Image, reference: [..] const u8, index: u64, width, height: s32, chromaShift = 1_s32)
 {
     Swag.require(frame.width == width and frame.height == height and frame.pixelFormat == .RGB8)
     let expected   = videoReferenceFrame(reference, index, width, height, chromaShift)
@@ -221,7 +221,7 @@ func videoAssertReferenceStream(name: string, width, height: s32, frameCount: u6
     var frame: Image
     for index in frameCount
     {
-        expect reader.decodeFrameInto(&frame, index)
+        expect reader.decodeFrameInto(ref frame, index)
         videoAssertReferenceFrame(frame, reference.toSlice(), index, width, height, chromaShift)
     }
 

@@ -3,14 +3,14 @@
 
 using Core, Pixel
 
-private var g_FontFamilies: HashTable!{String, [FontFamilyStyle.count] (*TypeFace?)}
+private var g_FontFamilies: HashTable!{String, [FontFamilyStyle.count] maybe *TypeFace}
 private var g_FontLock:     Swag.Mutex
 
 // Returns the type faces of the first installed system family among `names`, one per style.
 //
 // Each family list is resolved once. Missing system fonts keep the viewer's embedded fallback;
 // no document theme installs, downloads or ships font files.
-func systemFaces(names: const [..] string)->[FontFamilyStyle.count] (*TypeFace?)
+func systemFaces(names: [..] const string)->[FontFamilyStyle.count] maybe *TypeFace
 {
     var key: String
     for name in names
@@ -19,7 +19,7 @@ func systemFaces(names: const [..] string)->[FontFamilyStyle.count] (*TypeFace?)
         key += ";"
     }
 
-    Sync.scopedLock(&g_FontLock)
+    Sync.scopedLock(ref g_FontLock)
     if let found = g_FontFamilies.tryFind(key)
     {
         return found.value

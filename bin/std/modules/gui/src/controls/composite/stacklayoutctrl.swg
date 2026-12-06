@@ -415,8 +415,8 @@ private impl StackLayoutCtrl
             }
 
             var rect: Math.Rectangle
-            .setRectMain(&rect, Math.round(mainPos), Math.round(mainSize))
-            .setRectCross(&rect, Math.round(crossPos), Math.round(crossSize))
+            .setRectMain(ref rect, Math.round(mainPos), Math.round(mainSize))
+            .setRectCross(ref rect, Math.round(crossPos), Math.round(crossSize))
             c.arrange(rect)
             c.applyLayout(oldSizes[idx])
             let actualMainSize = .mainFromRect(c.position)

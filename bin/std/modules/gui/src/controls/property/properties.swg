@@ -26,7 +26,7 @@ interface IPropertyNotify
     //
     // `item` is null when the change is no longer tied to a live row: an undo or redo restore
     // recorded against a previous grid content, whose values are already back in the instances.
-    mtd itemHasChanged(list: *Properties, item: *PropertiesItem?) {}
+    mtd itemHasChanged(list: *Properties, item: maybe *PropertiesItem) {}
 
     // Returns whether `item` is shown; any false answer hides it.
     mtd isItemVisible(list: *Properties, item: *PropertiesItem)->bool => true
@@ -155,7 +155,7 @@ struct Properties
 
     public
     {
-        sigValueChanged: SigArray!{func||(*Wnd, *PropertiesItem?)}     // Emitted after an edited value changes; item is null for detached undo/redo.
+        sigValueChanged: SigArray!{func||(*Wnd, maybe *PropertiesItem)}     // Emitted after an edited value changes; item is null for detached undo/redo.
 
         // What the grid currently shows. Rows are produced by 'addStruct' and friends and the
         // selection moves with the keyboard and the mouse; a host reads both to follow the grid.
@@ -163,7 +163,7 @@ struct Properties
         readonly
         {
             items:   ArrayPtr!{PropertiesItem}     // Rows of the grid, in display order.
-            selItem: *PropertiesItem?     // Selected row, or 'null'.
+            selItem: maybe *PropertiesItem     // Selected row, or 'null'.
         }
 
         late readonly scrollWnd: *ScrollWnd     // Borrowed scrolling viewport, available after the grid is created.
@@ -174,22 +174,22 @@ struct Properties
 
     // Grid state rebuilt from the rows: section index, hover and selection, and the transient
     // state of one gesture. The grid maintains all of it.
-    sections:     Array!{{ item: *PropertiesItem?, lvl: s32 }}     // Section rows and their depth.
-    lastCategory: *PropertiesItem?     // The top-level category opened last, which a category of the same name goes on.
+    sections:     Array!{{ item: maybe *PropertiesItem, lvl: s32 }}     // Section rows and their depth.
+    lastCategory: maybe *PropertiesItem     // The top-level category opened last, which a category of the same name goes on.
     sectionRules: bool = true          // Whether a section label of a panel is followed by a hairline.
     rowGrounds:   bool = true          // Whether the focused and the hovered rows stand on a ground.
 
     // Per data-column depth: does any row at that depth show a disclosure triangle? Drives the
     // reclaimed triangle gutter for all-leaf depths (see computeLevelMarks / itemLabelGutter).
     gridLevelHasMark:    Array!{bool}           // Whether any row at that depth shows a triangle.
-    hotItem:             *PropertiesItem?       // Row under the mouse.
+    hotItem:             maybe *PropertiesItem       // Row under the mouse.
     currentSectionIndex: u32 = Swag.U32.Max     // Section the viewport is scrolled to.
     stringFilter:        String                 // Active row filter.
     stringFilterMatcher: Text.NameMatcher       // Prepared matcher reused while filtering and painting.
     cursorSet:           bool                   // Whether the grid set the cursor this frame.
     resizingColumn:      bool                   // Whether a column-resize drag is in progress.
     aniBar:              BlendColor             // Animation of the live column-resize rule.
-    editPopup:           *Wnd?                  // Popup owned by the row being edited.
+    editPopup:           maybe *Wnd                  // Popup owned by the row being edited.
 
     // "Reset to default" feature (defaultstate.swg). defaultRoots owns one default-constructed
     // instance per added struct, freed on destroy; every row's defaultData points into it.
@@ -198,7 +198,7 @@ struct Properties
     // Row the context menu currently operates on. Read by the ActionProperties commands (and
     // any keyboard/toolbar trigger of the same commands); kept set across the async command
     // dispatch that follows doModal.
-    menuItem: *PropertiesItem?
+    menuItem: maybe *PropertiesItem
 
     // Undo/redo (propertiesundo.swg). Every field edit committed through commitItemChange records
     // command into undoMgr (unless undoEnabled is off). applyingUndo guards against re-recording
@@ -206,7 +206,7 @@ struct Properties
     // instead, so the grid shares the host's undo timeline. dragItem/dragCmd coalesce the moves
     // of one slider drag into a single command. generation stamps the grid content: it bumps on
     // clear so commands recorded against dropped rows skip their row refresh.
-    externUndoMgr: *UndoManager?     // Undo timeline of the host, when it shares one.
+    externUndoMgr: maybe *UndoManager     // Undo timeline of the host, when it shares one.
 
     undoEnabled: bool = true     // Whether edits record undo commands.
 
@@ -214,14 +214,14 @@ struct Properties
     undoMgr:      UndoManager           // Commands recorded by this grid.
     applyingUndo: bool                  // Whether a command is restoring a value right now.
     generation:   u64                   // Content stamp, bumped by 'clear'.
-    dragItem:     *PropertiesItem?      // Row of the slider drag being coalesced.
-    dragCmd:      *PropUndoCommand?     // Command the drag accumulates into.
+    dragItem:     maybe *PropertiesItem      // Row of the slider drag being coalesced.
+    dragCmd:      maybe *PropUndoCommand     // Command the drag accumulates into.
 
     // Host-level notify interface (setNotify): consulted for every row, in addition to the
     // per-struct IPropertyNotify implementations bound at build time. This is how a host that
     // does not own the displayed structs (an editor panel showing a document's objects) plugs
     // dynamic visibility, validation and change reactions.
-    hostNtfy: IPropertyNotify?
+    hostNtfy: maybe IPropertyNotify
 
     // Build-time state of the opt-in mode (addStructMulti 'onlyNamed'): only fields carrying an
     // explicit Properties.Name attribute get a row.
@@ -235,7 +235,7 @@ struct Properties
 // One structure a [[Gui.Properties]] shows, as it was added.
 internal struct PropAddedStruct
 {
-    typeof:     typeinfo?
+    typeof:     maybe typeinfo
     bases:      Array!{*u8}
     section:    String
     hasSection: bool
@@ -297,7 +297,7 @@ impl IWnd for Properties
             return
         }
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf and scan.ntfyItf.onPopupCommand(me, item, evt.id)
@@ -379,7 +379,7 @@ internal impl Properties
             }
         }
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf
@@ -447,12 +447,12 @@ internal impl Properties
             }
             else if Reflection.isString(pointed) and (item.editBox != null)
             {
-                item.editBox.setText(cast(const *string, unwrap item.data)[])
+                item.editBox.setText(deref cast(*const string, unwrap item.data))
                 .setEditMixed(item, item.editBox)
             }
             else if pointed == Core.String and (item.editBox != null)
             {
-                item.editBox.setText(cast(const *String, unwrap item.data)[])
+                item.editBox.setText(deref cast(*const String, unwrap item.data))
                 .setEditMixed(item, item.editBox)
             }
             else if pointed == Core.String and (item.comboBox != null)
@@ -474,7 +474,7 @@ impl Properties
 {
     // Creates an empty property grid with the `kind` presentation.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, id: WndId? = null)->*Properties
+    func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, id: maybe WndId = null)->*Properties
     {
         with let ed = Wnd.create!{Properties}(parent, "", position, id)
         {
@@ -540,7 +540,7 @@ impl Properties
     //
     // It lets a host that does not own the displayed structures plug in dynamic visibility and
     // enabling, read-only state, and change reactions. Null removes it.
-    mtd setNotify(itf: IPropertyNotify?)
+    mtd setNotify(itf: maybe IPropertyNotify)
     {
         .hostNtfy = itf
     }
@@ -607,7 +607,7 @@ impl Properties
     // A structure files its settings under categories of its own and of the structure it uses,
     // walked one after the other: this is how a host reads them as one column in the order it
     // wants, such as STROKE before the ENDS a line adds to it.
-    mtd orderCategories(names: const [..] string)
+    mtd orderCategories(names: [..] const string)
     {
         // The rows in blocks: those before any category, then one block per top-level category.
         var head:   Array!{*PropertiesItem}
@@ -787,7 +787,7 @@ impl Properties
     // Appends a row for each field of the structure `val` holds, under an optional `section` heading.
     //
     // The grid edits the structure in place, so it must outlive the rows.
-    mtd addStruct(val: any, section: string? = null)
+    mtd addStruct(val: any, section: maybe string = null)
     {
         let typeof = Swag.kindOf(val)
         Swag.assert(typeof.kind == .Struct)
@@ -804,7 +804,7 @@ impl Properties
     // mixed. With a single base this behaves like [[Gui.Properties.addStruct]]. With `onlyNamed`,
     // only the fields carrying an explicit `Properties.Name` attribute get a row, which suits a
     // structure whose fields are mostly internal state.
-    mtd addStructMulti(typeof: typeinfo, bases: const [..] *u8, section: string? = null, onlyNamed = false)
+    mtd addStructMulti(typeof: typeinfo, bases: [..] const (*u8), section: maybe string = null, onlyNamed = false)
     {
         Swag.assert(typeof.kind == .Struct)
         Swag.assert(bases.count >= 1)
@@ -829,7 +829,7 @@ impl Properties
         }
 
         let firstItemIdx   = .items.count
-        var item: *PropertiesItem?
+        var item: maybe *PropertiesItem
         let numItemsBefore = .items.count
 
         // Section
@@ -838,7 +838,7 @@ impl Properties
             let v = Swag.TypeValue{name: section}
             item = .addItem(v, null, null)
             item.flags.add(.Section | .NoSeparator | .Expanded | .NoFocus)
-            item.label.style.setFont(&.fontSection)
+            item.label.style.setFont(ref .fontSection)
             item.section = cast(u32, .sections.count)
             .sections.add({item, lvl: 0})
         }
@@ -856,7 +856,7 @@ impl Properties
             item.line.margin.y, item.line.margin.w = 0
         }
 
-        let typeStruct = assume cast(const *Swag.TypeInfoStruct, typeof)
+        let typeStruct = assume cast(*const Swag.TypeInfoStruct, typeof)
         .addStructInternal(typeStruct, cast([*] u8, bases[0]), item)
 
         item.numChilds = cast(u32, (.items.count - numItemsBefore))
@@ -880,7 +880,7 @@ impl Properties
     // Each field sits at a fixed offset from its struct base, so its address in instance
     // k is `base[k] + (item.data - base[0])`. Items under a dynamic array keep a single
     // address (their element storage is not at a fixed struct offset).
-    internal mtd assignInstances(fromIdx: u64, bases: const [..] *u8)
+    internal mtd assignInstances(fromIdx: u64, bases: [..] const (*u8))
     {
         if bases.count <= 1
         {
@@ -903,7 +903,7 @@ impl Properties
                 continue
             }
 
-            let off = cast([*] u8?, it.data) - base0
+            let off = cast(maybe [*] u8, it.data) - base0
             for b in bases
             {
                 it.dataInstances.add(cast(*u8, (cast([*] u8, b) + off)))
@@ -978,7 +978,7 @@ impl Properties
         // Notify the host, then all the hierarchy
         .hostNtfy?.itemHasChanged(me, item)
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             scan.ntfyItf?.itemHasChanged(me, item)
@@ -1172,7 +1172,7 @@ impl Properties
         }
 
         // Static strings are inherently read-only (shown with a read-only editor).
-        if item.type == string?
+        if item.type == maybe string
         {
             return true
         }
@@ -1187,7 +1187,7 @@ impl Properties
             return true
         }
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf and scan.ntfyItf.isItemReadOnly(me, item)
@@ -1214,7 +1214,7 @@ impl Properties
             return false
         }
 
-        var scan = cast(*PropertiesItem?, item)
+        var scan = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.line != null and scan.line.isDisabled()
@@ -1287,14 +1287,14 @@ impl Properties
                 continue
             }
 
-            if item.editBox != null and c == cast(*Wnd?, item.editBox)
+            if item.editBox != null and c == cast(maybe *Wnd, item.editBox)
             {
                 continue
             }
 
             // The revert arrow manages its own enabled state (enabled only while modified), so it
             // must not be swept along with the row's read-only state here.
-            if item.revertButton != null and c == cast(*Wnd?, item.revertButton)
+            if item.revertButton != null and c == cast(maybe *Wnd, item.revertButton)
             {
                 continue
             }

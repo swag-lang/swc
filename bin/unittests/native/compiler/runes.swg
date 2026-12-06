@@ -2,19 +2,19 @@
 
 const Token = #runes("A😀B")
 
-func runeCount(text: const [..] rune)->u64
+func runeCount(text: [..] const rune)->u64
 {
     return text.count
 }
 
-func secondRune(text: const [..] rune)->rune
+func secondRune(text: [..] const rune)->rune
 {
     return text[1]
 }
 
 #test
 {
-    #assert(#typeof(Token) == const [..] rune)
+    #assert(#typeof(Token) == [..] const rune)
     Swag.require(Token.count == 3)
     Swag.require(Token[0] == 'A'_rune)
     Swag.require(Token[1] == '😀'_rune)

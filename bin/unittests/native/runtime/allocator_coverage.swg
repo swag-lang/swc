@@ -6,33 +6,33 @@ func makeAllocator(alloc: *Allocator, electricMode: bool = false, detectLeaks: b
 {
     alloc.setup()
     alloc.configure(electricMode, detectLeaks, captureStack, trackAllocations, fillMemory)
-    return Swag.makeInterface(alloc, #typeof(alloc[]), IAllocator)
+    return Swag.makeInterface(alloc, #typeof(deref alloc), IAllocator)
 }
 
-func allocOne(itf: IAllocator, size: u64, alignment: u32 = 0)->*void?
+func allocOne(itf: IAllocator, size: u64, alignment: u32 = 0)->maybe *void
 {
     var req: AllocatorRequest
     req.size      = size
     req.alignment = alignment
-    itf.alloc(&req)
+    itf.alloc(ref req)
     return req.address
 }
 
-func freeOne(itf: IAllocator, address: *void?)
+func freeOne(itf: IAllocator, address: maybe *void)
 {
     var req: AllocatorRequest
     req.address = address
-    itf.free(&req)
+    itf.free(ref req)
 }
 
 // A joined job can leave live blocks, but must return its cache before the allocator can go away.
 #test
 {
     var allocator: Allocator
-    let backing = makeAllocator(&allocator)
-    var block:     *void?
+    let backing = makeAllocator(ref allocator)
+    var block:     maybe *void
     var task:      Task
-    task.submit(func|backing, &block|()
+    task.submit(func|backing, ref block|()
     {
         block = allocOne(backing, 32)
     })
@@ -98,10 +98,10 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     const Count = 40_000
-    var addresses: [Count] (*void?)
+    var addresses: [Count] maybe *void
     for i in Count
     {
         addresses[i] = allocOne(itf, 32)
@@ -151,7 +151,7 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     for i in AllocatorClassCount
     {
@@ -188,7 +188,7 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     let big     = AllocatorMaxClassSize + 4096
     let address = allocOne(itf, big)
@@ -229,7 +229,7 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     let address = unwrap allocOne(itf, 64)
     let page    = unwrap allocatorPageOf(cast(u64, address))
@@ -252,7 +252,7 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     let live = unwrap allocOne(itf, 96)
     let gone = unwrap allocOne(itf, 96)
@@ -287,7 +287,7 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     let first  = unwrap allocOne(itf, 64)
     let second = unwrap allocOne(itf, 64)
@@ -299,7 +299,7 @@ func freeOne(itf: IAllocator, address: *void?)
 
     // 'second' is now the head and its stored link must decode to 'first'.
     Swag.require(page.freeList == cast(u64, second))
-    let storedLink = cast(const *u64, second)[]
+    let storedLink = deref cast(*const u64, second)
     Swag.require((storedLink != cast(u64, first)) == #hastag("Swag.AllocatorSafety"))
     Swag.require(page.decode(storedLink) == cast(u64, first))
 
@@ -313,11 +313,11 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     let committedBefore = alloc.stats().sizeCommitted
     const Count = 8192
-    var addresses: [Count] (*void?)
+    var addresses: [Count] maybe *void
     for i in Count
     {
         addresses[i] = allocOne(itf, 64)
@@ -352,11 +352,11 @@ func freeOne(itf: IAllocator, address: *void?)
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, trackAllocations: true)
+        let itf = makeAllocator(ref alloc, trackAllocations: true)
         alloc.maxQuarantineBytes = 32 * 1024
 
         const Count = 64
-        var addresses: [Count] (*void?)
+        var addresses: [Count] maybe *void
         for i in Count
         {
             addresses[i] = allocOne(itf, 128)
@@ -383,7 +383,7 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     let first = allocOne(itf, 100)
     Swag.require(first != null)
@@ -404,12 +404,12 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.address = null
     req.size    = 64
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address != null)
 
     let p = cast([*] u8, req.address)
@@ -421,12 +421,12 @@ func freeOne(itf: IAllocator, address: *void?)
     // 64 and 80 share no class, but 60 and 64 do, so only the second call moves.
     let stable = req.address
     req.size = 60
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address == stable)
 
     req.size      = 64
     req.alignment = 128
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address != null)
     Swag.require(cast(u64, req.address) % 128 == 0)
 
@@ -436,7 +436,7 @@ func freeOne(itf: IAllocator, address: *void?)
         Swag.require(moved[i] == cast(u8, (i + 1)))
     }
 
-    itf.free(&req)
+    itf.free(ref req)
     alloc.releaseAll()
 }
 
@@ -446,11 +446,11 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
     var req: AllocatorRequest
     req.size = 24
-    itf.alloc(&req)
+    itf.alloc(ref req)
     Swag.require(req.address != null)
 
     let seed = cast([*] u8, req.address)
@@ -464,7 +464,7 @@ func freeOne(itf: IAllocator, address: *void?)
     {
         size     *= 3
         req.size = size
-        itf.realloc(&req)
+        itf.realloc(ref req)
         Swag.require(req.address != null)
 
         let grown = cast([*] u8, req.address)
@@ -474,7 +474,7 @@ func freeOne(itf: IAllocator, address: *void?)
         }
     }
 
-    itf.free(&req)
+    itf.free(ref req)
     alloc.releaseAll()
 }
 
@@ -486,11 +486,11 @@ func freeOne(itf: IAllocator, address: *void?)
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, trackAllocations: true)
+        let itf = makeAllocator(ref alloc, trackAllocations: true)
 
         var req: AllocatorRequest
         req.address = null
-        itf.assertAllocated(&req)
+        itf.assertAllocated(ref req)
 
         alloc.releaseAll()
     }
@@ -502,9 +502,9 @@ func freeOne(itf: IAllocator, address: *void?)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc)
+    let itf = makeAllocator(ref alloc)
 
-    var addresses: [16] (*void?)
+    var addresses: [16] maybe *void
     for i in 16
     {
         addresses[i] = allocOne(itf, 48)
@@ -520,7 +520,7 @@ func freeOne(itf: IAllocator, address: *void?)
     Swag.require(cached.sizeCached > 0)
 
     var freeAll: AllocatorRequest
-    itf.freeAll(&freeAll)
+    itf.freeAll(ref freeAll)
 
     let after = alloc.stats()
     Swag.require(after.countAlloc == 0)
@@ -544,7 +544,7 @@ func freeOne(itf: IAllocator, address: *void?)
 
         #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
         {
-            func CreateThread(lpThreadAttributes: *void?, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
+            func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
             func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
             func CloseHandle(handle: HANDLE)
         }
@@ -553,7 +553,7 @@ func freeOne(itf: IAllocator, address: *void?)
     struct AllocRetirePayload
     {
         allocator: IAllocator
-        out:       *(*void?)
+        out:       *maybe *void
         size:      u64
         done:      *s32
     }
@@ -563,7 +563,7 @@ func freeOne(itf: IAllocator, address: *void?)
     struct FullPageRetirePayload
     {
         allocator: IAllocator
-        out:       *[FullPageRetireCount] (*void?)
+        out:       *[FullPageRetireCount] maybe *void
     }
 
     // Allocates a block, then gives this thread's heap back while the block is still live, so the
@@ -575,8 +575,8 @@ func freeOne(itf: IAllocator, address: *void?)
 
         var req: AllocatorRequest
         req.size = p.size
-        p.allocator.alloc(&req)
-        p.out[] = req.address
+        p.allocator.alloc(ref req)
+        deref p.out = req.address
 
         releaseAllocatorThreadCache()
         Swag.atomicAdd(p.done, 1)
@@ -591,7 +591,7 @@ func freeOne(itf: IAllocator, address: *void?)
         let p = cast(*FullPageRetirePayload, param)
         for i in FullPageRetireCount
         {
-            p.out[][i] = allocOne(p.allocator, AllocatorMaxClassSize)
+            (deref p.out)[i] = allocOne(p.allocator, AllocatorMaxClassSize)
         }
 
         releaseAllocatorThreadCache()
@@ -604,23 +604,23 @@ func freeOne(itf: IAllocator, address: *void?)
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc)
+        let itf = makeAllocator(ref alloc)
 
-        var blockAddr: *void? = null
+        var blockAddr: maybe *void = null
         var done:      s32    = 0
         var payload:   AllocRetirePayload
         payload.allocator = itf
-        payload.out       = &blockAddr
+        payload.out       = ref blockAddr
         payload.size      = 64
-        payload.done      = &done
+        payload.done      = ref done
 
         var tid: Th.DWORD
-        let h = Th.CreateThread(null, 0, &allocAndRetireThread, &payload, 0, &tid)
+        let h = Th.CreateThread(null, 0, ref allocAndRetireThread, ref payload, 0, ref tid)
         Swag.require(h != null)
         discard Th.WaitForSingleObject(h, Th.INFINITE)
         Th.CloseHandle(h)
 
-        Swag.require(Swag.atomicCompareExchange(&done, 0, 0) == 1)
+        Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
         Swag.require(blockAddr != null)
         Swag.require(alloc.stats().countAlloc == 1)
         Swag.require(alloc.firstAbandoned != null)
@@ -645,18 +645,18 @@ func freeOne(itf: IAllocator, address: *void?)
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc)
+        let itf = makeAllocator(ref alloc)
 
-        var blockAddr: *void? = null
+        var blockAddr: maybe *void = null
         var done:      s32    = 0
         var payload:   AllocRetirePayload
         payload.allocator = itf
-        payload.out       = &blockAddr
+        payload.out       = ref blockAddr
         payload.size      = 64
-        payload.done      = &done
+        payload.done      = ref done
 
         var tid: Th.DWORD
-        let h = Th.CreateThread(null, 0, &allocAndRetireThread, &payload, 0, &tid)
+        let h = Th.CreateThread(null, 0, ref allocAndRetireThread, ref payload, 0, ref tid)
         discard Th.WaitForSingleObject(h, Th.INFINITE)
         Th.CloseHandle(h)
         Swag.require(blockAddr != null)
@@ -678,15 +678,15 @@ func freeOne(itf: IAllocator, address: *void?)
     #test
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc)
+        let itf = makeAllocator(ref alloc)
 
-        var addresses: [FullPageRetireCount] (*void?)
+        var addresses: [FullPageRetireCount] maybe *void
         var payload:   FullPageRetirePayload
         payload.allocator = itf
-        payload.out       = &addresses
+        payload.out       = ref addresses
 
         var tid: Th.DWORD
-        let h = Th.CreateThread(null, 0, &fillPagesAndRetireThread, &payload, 0, &tid)
+        let h = Th.CreateThread(null, 0, ref fillPagesAndRetireThread, ref payload, 0, ref tid)
         Swag.require(h != null)
         discard Th.WaitForSingleObject(h, Th.INFINITE)
         Th.CloseHandle(h)
@@ -715,7 +715,7 @@ func freeOne(itf: IAllocator, address: *void?)
 
     struct PageThreadShared
     {
-        itf:   IAllocator?
+        itf:   maybe IAllocator
         ready: s32
         start: s32
     }
@@ -725,10 +725,10 @@ func freeOne(itf: IAllocator, address: *void?)
     {
         let shared = cast(*PageThreadShared, param)
         let itf    = unwrap shared.itf
-        var addresses: [PageThreadAllocCount] (*void?)
+        var addresses: [PageThreadAllocCount] maybe *void
 
-        Swag.atomicAdd(&shared.ready, 1)
-        while Swag.atomicCompareExchange(&shared.start, 0, 0) == 0 {}
+        Swag.atomicAdd(ref shared.ready, 1)
+        while Swag.atomicCompareExchange(ref shared.start, 0, 0) == 0 {}
 
         for i in PageThreadAllocCount
         {
@@ -752,19 +752,19 @@ func freeOne(itf: IAllocator, address: *void?)
     {
         var alloc:  Allocator
         var shared: PageThreadShared
-        let itf = makeAllocator(&alloc)
+        let itf = makeAllocator(ref alloc)
         shared.itf = itf
 
-        var handles: [PageThreadCount] (Th.HANDLE?) = cast(Th.HANDLE?, null)
+        var handles: [PageThreadCount] maybe Th.HANDLE = cast(maybe Th.HANDLE, null)
         for i in PageThreadCount
         {
             var tid: Th.DWORD
-            handles[i] = Th.CreateThread(null, 0, &pageThread, &shared, 0, &tid)
+            handles[i] = Th.CreateThread(null, 0, ref pageThread, ref shared, 0, ref tid)
             Swag.require(handles[i] != null)
         }
 
-        while Swag.atomicCompareExchange(&shared.ready, 0, 0) != PageThreadCount {}
-        discard Swag.atomicExchange(&shared.start, 1)
+        while Swag.atomicCompareExchange(ref shared.ready, 0, 0) != PageThreadCount {}
+        discard Swag.atomicExchange(ref shared.start, 1)
 
         for i in PageThreadCount
         {
@@ -786,9 +786,9 @@ func freeOne(itf: IAllocator, address: *void?)
 
     struct StressShared
     {
-        itf:       IAllocator?
-        alloc:     *Allocator?
-        slots:     [StressCount] (*void?)
+        itf:       maybe IAllocator
+        alloc:     maybe *Allocator
+        slots:     [StressCount] maybe *void
         index:     s32
         freerDone: s32
     }
@@ -797,7 +797,7 @@ func freeOne(itf: IAllocator, address: *void?)
     func stressAllocRetireThread(param: *void)->Th.DWORD
     {
         let s    = cast(*StressShared, param)
-        let slot = Swag.atomicAdd(&s.index, 1)
+        let slot = Swag.atomicAdd(ref s.index, 1)
 
         s.slots[slot] = allocOne(unwrap s.itf, 64)
 
@@ -813,7 +813,7 @@ func freeOne(itf: IAllocator, address: *void?)
         {
             freeOne(unwrap s.itf, s.slots[i])
         }
-        Swag.atomicAdd(&s.freerDone, 1)
+        Swag.atomicAdd(ref s.freerDone, 1)
         return 0
     }
 
@@ -821,7 +821,7 @@ func freeOne(itf: IAllocator, address: *void?)
     func stressTrimThread(param: *void)->Th.DWORD
     {
         let s = cast(*StressShared, param)
-        while Swag.atomicCompareExchange(&s.freerDone, 0, 0) == 0
+        while Swag.atomicCompareExchange(ref s.freerDone, 0, 0) == 0
         {
             s.alloc!.trim()
         }
@@ -839,17 +839,17 @@ func freeOne(itf: IAllocator, address: *void?)
         }
 
         var alloc: Allocator
-        let itf = makeAllocator(&alloc)
+        let itf = makeAllocator(ref alloc)
 
         var shared: StressShared
         shared.itf   = itf
-        shared.alloc = &alloc
+        shared.alloc = ref alloc
 
-        var handles: [StressCount] (Th.HANDLE?) = cast(Th.HANDLE?, null)
+        var handles: [StressCount] maybe Th.HANDLE = cast(maybe Th.HANDLE, null)
         for i in StressCount
         {
             var tid: Th.DWORD
-            handles[i] = Th.CreateThread(null, 0, &stressAllocRetireThread, &shared, 0, &tid)
+            handles[i] = Th.CreateThread(null, 0, ref stressAllocRetireThread, ref shared, 0, ref tid)
             Swag.require(handles[i] != null)
         }
         for i in StressCount
@@ -861,8 +861,8 @@ func freeOne(itf: IAllocator, address: *void?)
 
         var freerTid: Th.DWORD
         var trimTid:  Th.DWORD
-        let freer = Th.CreateThread(null, 0, &stressFreerThread, &shared, 0, &freerTid)
-        let trim  = Th.CreateThread(null, 0, &stressTrimThread, &shared, 0, &trimTid)
+        let freer = Th.CreateThread(null, 0, ref stressFreerThread, ref shared, 0, ref freerTid)
+        let trim  = Th.CreateThread(null, 0, ref stressTrimThread, ref shared, 0, ref trimTid)
         Swag.require(freer != null)
         Swag.require(trim != null)
 
@@ -899,7 +899,7 @@ func freeAddress(itf: IAllocator, address: u64)
     #static if #hastag("Swag.AllocatorSafety")
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, fillMemory: false)
+        let itf = makeAllocator(ref alloc, fillMemory: false)
 
         let first  = allocOne(itf, 64)
         let second = allocOne(itf, 64)
@@ -938,7 +938,7 @@ func freeAddress(itf: IAllocator, address: u64)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc, fillMemory: false)
+    let itf = makeAllocator(ref alloc, fillMemory: false)
 
     for alignment in [0_u32, 1, 2, 4, 8, 16, 32]
     {
@@ -965,11 +965,11 @@ func freeAddress(itf: IAllocator, address: u64)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc, fillMemory: false)
+    let itf = makeAllocator(ref alloc, fillMemory: false)
 
     var req: AllocatorRequest
     req.size = 66000
-    itf.alloc(&req)
+    itf.alloc(ref req)
     let address = req.address
     Swag.require(address != null)
     cast([*] u8, address)[65999] = 7
@@ -980,13 +980,13 @@ func freeAddress(itf: IAllocator, address: u64)
     let committed = alloc.stats().sizeCommitted
     req.oldSize = req.size
     req.size    = 72000
-    itf.realloc(&req)
+    itf.realloc(ref req)
     Swag.require(req.address == address)
     Swag.require(alloc.stats().sizeCommitted > committed)
     Swag.require(cast([*] u8, address)[65999] == 7)
     cast([*] u8, address)[71999] = 9
 
-    itf.free(&req)
+    itf.free(ref req)
     Swag.require(alloc.stats().countAlloc == 0)
     alloc.releaseAll()
 }
@@ -1000,7 +1000,7 @@ func freeAddress(itf: IAllocator, address: u64)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc, fillMemory: false)
+    let itf = makeAllocator(ref alloc, fillMemory: false)
 
     let anchor = allocOne(itf, 48 * 1024 * 1024)
     Swag.require(anchor != null)
@@ -1037,7 +1037,7 @@ func freeAddress(itf: IAllocator, address: u64)
 // after free is the point of the test.
 func writeAt(address: u64, value: u64)
 {
-    cast(*u64, address)[] = value
+    deref cast(*u64, address) = value
 }
 
 #test
@@ -1047,7 +1047,7 @@ func writeAt(address: u64, value: u64)
     #static if #hastag("Swag.AllocatorSafety")
     {
         var alloc: Allocator
-        let itf = makeAllocator(&alloc, fillMemory: false)
+        let itf = makeAllocator(ref alloc, fillMemory: false)
 
         let block = allocOne(itf, 48)
         freeOne(itf, block)
@@ -1061,7 +1061,7 @@ func writeAt(address: u64, value: u64)
 
         // A block written only while it is live is handed out again without a report.
         var clean: Allocator
-        let cleanItf = makeAllocator(&clean, fillMemory: false)
+        let cleanItf = makeAllocator(ref clean, fillMemory: false)
         let live     = allocOne(cleanItf, 48)
         cast([*] u8, unwrap live)[47] = 1
         freeOne(cleanItf, live)
@@ -1079,7 +1079,7 @@ func writeAt(address: u64, value: u64)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc, fillMemory: false)
+    let itf = makeAllocator(ref alloc, fillMemory: false)
 
     for alignment in [32_u32, 64]
     {
@@ -1112,7 +1112,7 @@ func writeAt(address: u64, value: u64)
 #test
 {
     var alloc: Allocator
-    let itf = makeAllocator(&alloc, fillMemory: false)
+    let itf = makeAllocator(ref alloc, fillMemory: false)
 
     freeOne(itf, allocOne(itf, 300_000))
     Swag.require(alloc.cachedBlockCount == 1)

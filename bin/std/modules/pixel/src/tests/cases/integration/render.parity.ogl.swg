@@ -9,15 +9,15 @@ func assertPortableParity(scene: RenderParityScene, name: string)
     var window = expect Env.createWindow({identifier: name, title: "Pixel renderer parity", width: 360, height: 168})
     expect window.showOffScreen()
     var ogl: RenderOgl
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(window.nativeRenderHandle(), 360, 168)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
     gpu.begin(context)
 
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
 
     // These scenes have opaque backgrounds; overlap-safe strokes use target alpha as scratch.
@@ -28,7 +28,7 @@ func assertPortableParity(scene: RenderParityScene, name: string)
 
     // CPU byte blending truncates while GPU framebuffer blending rounds. Multiple passes
     // may accumulate those channel steps; no pixels may exceed this four-level bound.
-    Testing.assertImagesNear(&expected, &actual, name, {maxChannelDelta: 4})
+    Testing.assertImagesNear(ref expected, ref actual, name, {maxChannelDelta: 4})
 }
 
 #[Swag.TestTag("integration.renderer.opengl")]
@@ -37,11 +37,11 @@ func assertPortableParity(scene: RenderParityScene, name: string)
     // Avoid exact pixel-center ties: OpenGL leaves their ownership rule to the implementation.
     // Fractional positioning still exercises narrow strokes, every cap/join, curves and dashes.
     func scene(renderer: IRenderer)->Image => renderStrokeParityScene(renderer, 0.25)
-    assertPortableParity(&scene, "render.parity.stroke.cpu-ogl")
+    assertPortableParity(ref scene, "render.parity.stroke.cpu-ogl")
 }
 
 #[Swag.TestTag("integration.renderer.opengl")]
-#test { assertPortableParity(&renderTextParityScene, "render.parity.text.cpu-ogl") }
+#test { assertPortableParity(ref renderTextParityScene, "render.parity.text.cpu-ogl") }
 
 #[Swag.TestTag("integration.renderer.opengl")]
-#test { assertPortableParity(&renderLayerParityScene, "render.parity.layer.cpu-ogl") }
+#test { assertPortableParity(ref renderLayerParityScene, "render.parity.layer.cpu-ogl") }

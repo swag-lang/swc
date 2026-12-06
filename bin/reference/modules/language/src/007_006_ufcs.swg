@@ -18,7 +18,7 @@ This enables calling standalone functions as if they were instance methods, impr
 # Static Functions as Methods
 All functions in Swag are static, but UFCS enables them to be invoked with instance-style syntax.
 When the first parameter is a pointer to the value's type, the UFCS call takes the value's
-address automatically: 'pt.set(10)' below passes '&pt'. This improves clarity when working
+address automatically: 'pt.set(10)' below passes 'ref pt'. This improves clarity when working
 with structs or objects.
 */
 #test
@@ -40,7 +40,7 @@ with structs or objects.
     Swag.require(pt.x == 10 and pt.y == 10)
 
     // Normal static function call
-    set(&pt, 20)
+    set(ref pt, 20)
     Swag.require(pt.x == 20 and pt.y == 20)
 }
 
@@ -68,7 +68,7 @@ UFCS works with multi-parameter functions as long as the first parameter type ma
     Swag.require(v.x == 1.0 and v.y == 2.0)
 
     // Standard function call
-    add(&v, 3.0, 4.0)
+    add(ref v, 3.0, 4.0)
     Swag.require(v.x == 4.0 and v.y == 6.0)
 }
 
@@ -106,6 +106,6 @@ UFCS supports overloaded functions, selecting the correct overload based on argu
     Swag.require(c1.real == 4.0 and c1.imag == 6.0)
 
     // UFCS: multiply by another complex number
-    c1.multiply(&c2)
+    c1.multiply(ref c2)
     Swag.require(c1.real == -14.0 and c1.imag == 44.0)
 }

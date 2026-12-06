@@ -104,7 +104,7 @@ using Swag, Core
     Swag.require(theme.colors.arc == theme.colors.focusRing)
 
     var errOutcome: Swag.Error
-    catch theme.applySheet("/ThemePalette\nalternate.mark $critical") as errOutcome
+    catch theme.applySheet("/ThemePalette\nalternate.mark $critical") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -153,12 +153,12 @@ using Swag, Core
     theme.setDark()
 
     var errOutcome: Swag.Error
-    catch theme.applySheet("/ThemePalette\nsignature.mark 0xFF000000\nnotAToken 3") as errOutcome
+    catch theme.applySheet("/ThemePalette\nsignature.mark 0xFF000000\nnotAToken 3") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 
     var pathErrOutcome: Swag.Error
-    catch theme.applySheet("/ThemePalette\nsignature.notAPart 0xFF000000") as pathErrOutcome
+    catch theme.applySheet("/ThemePalette\nsignature.notAPart 0xFF000000") into pathErrOutcome
     let pathErr = pathErrOutcome.value()
     Swag.require(pathErr != null)
 }

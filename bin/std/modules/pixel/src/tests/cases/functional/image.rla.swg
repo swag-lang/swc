@@ -13,7 +13,7 @@ func setRlaOffset(data: [*] u8, value: u32)
     cast([*] u32, data)[0] = Math.nativeToBigEndian(value)
 }
 
-func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, matteDepth: u16)->Array!{u8}
+func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, matteDepth: u16)->Array!{u8}
 {
     const HeaderSize = 740
     var buffer: Array!{u8}
@@ -51,7 +51,7 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
     setRlaOffset(data.storage() + 744, 740 + 8)
 
     var error: Swag.Error
-    discard catch Image.decode("window.RLA", data.toSlice()) as error
+    discard catch Image.decode("window.RLA", data.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 
     data.resize(data.count - 3)
@@ -78,7 +78,7 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
     let image = expect Image.decode("mixed.rla", data.toSlice())
     Swag.require(image.width == 3 and image.height == 1 and image.pixelFormat == .GrayAlpha16)
     const Expected: [6] u16 = [577, 0, 32800, 32896, 65535, 65535]
-    let samples = cast(const [*] u16, image.pixels.storage())
+    let samples = cast([*] const u16, image.pixels.storage())
     for i in Expected.count
     {
         Swag.require(samples[i] == Expected[i])
@@ -95,7 +95,7 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
     let data  = makeRla(Raster, 3, 1, 3, 0, 32, 0)
     let image = expect Image.decode("float.rla", data.toSlice())
     Swag.require(image.pixelFormat == .RGBF32)
-    let samples = cast(const [*] f32, image.pixels.storage())
+    let samples = cast([*] const f32, image.pixels.storage())
     const Expected: [9] f32 = [1, 0.5, 2, -2, 1, 0, 4, -1, 1.5]
     for i in Expected.count
     {
@@ -107,18 +107,18 @@ func makeRla(raster: const [..] u8, width, height: u16, colors, matte, depth, ma
 {
     var data = makeRla([0_u8, 2, 2, 42], 3, 1, 1, 0, 8, 0)
     var error: Swag.Error
-    discard catch Image.decode("limited.rla", data.toSlice(), {maxPixels: 2}) as error
+    discard catch Image.decode("limited.rla", data.toSlice(), {maxPixels: 2}) into error
     Swag.require(error.value() is UnsupportedFormatError)
 
     data[746] = 3
-    discard catch Image.decode("long-run.rla", data.toSlice()) as error
+    discard catch Image.decode("long-run.rla", data.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 
     setRlaOffset(data.storage() + 740, 743)
-    discard catch Image.decode("offset.rla", data.toSlice()) as error
+    discard catch Image.decode("offset.rla", data.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 
     setRlaWord(data.storage() + 612, 1)
-    discard catch Image.decode("field.rla", data.toSlice()) as error
+    discard catch Image.decode("field.rla", data.toSlice()) into error
     Swag.require(error.value() is UnsupportedFormatError)
 }

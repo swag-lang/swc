@@ -390,49 +390,49 @@ func safeMediaText(value: string)->String
 
 impl MovieSummary
 {
-    func fromImage(image: const *Image)->MovieSummary
+    func fromImage(image: *const Image)->MovieSummary
     {
         var result: #returntype
-        for &record in image.metadata
+        for ref record in image.metadata
         {
             let value = cast(string, record.toSlice())
-            if record.isTag(cast(const [..] u8, MovieTitleTag))
+            if record.isTag(cast([..] const u8, MovieTitleTag))
             {
                 result.title = value
             }
-            else if record.isTag(cast(const [..] u8, MovieImdbRatingTag))
+            else if record.isTag(cast([..] const u8, MovieImdbRatingTag))
             {
                 result.imdbRating = value
             }
-            else if record.isTag(cast(const [..] u8, MovieRatingSourceTag))
+            else if record.isTag(cast([..] const u8, MovieRatingSourceTag))
             {
                 result.ratingSource = value
             }
-            else if record.isTag(cast(const [..] u8, MovieDirectorTag))
+            else if record.isTag(cast([..] const u8, MovieDirectorTag))
             {
                 result.director = value
             }
-            else if record.isTag(cast(const [..] u8, MovieCastTag))
+            else if record.isTag(cast([..] const u8, MovieCastTag))
             {
                 result.actors = value
             }
-            else if record.isTag(cast(const [..] u8, MovieGenreTag))
+            else if record.isTag(cast([..] const u8, MovieGenreTag))
             {
                 result.genre = value
             }
-            else if record.isTag(cast(const [..] u8, MovieDateTag))
+            else if record.isTag(cast([..] const u8, MovieDateTag))
             {
                 result.date = value
             }
-            else if record.isTag(cast(const [..] u8, MovieOverviewTag))
+            else if record.isTag(cast([..] const u8, MovieOverviewTag))
             {
                 result.overview = value
             }
-            else if record.isTag(cast(const [..] u8, MovieSourceTag))
+            else if record.isTag(cast([..] const u8, MovieSourceTag))
             {
                 result.source = value
             }
-            else if record.isTag(cast(const [..] u8, MovieSourcesTag))
+            else if record.isTag(cast([..] const u8, MovieSourcesTag))
             {
                 result.sources = value
             }
@@ -644,7 +644,7 @@ impl MovieQuery
 
     // Matches a catalogue title by its letters and digits, of its year when the name says one,
     // and all of one year; a title several films share without a year says which is ambiguous.
-    mtd const chooseApple(search: const *AppleSearch)->u64
+    mtd const chooseApple(search: *const AppleSearch)->u64
     {
         let wanted        = normalizedMovieTitle(.title)
         let wantedText    = wanted.toString()
@@ -652,7 +652,7 @@ impl MovieQuery
         var chosen        = Swag.U64.Max
         var bestDistance  = Swag.U64.Max
         var ambiguous     = false
-        for &film, index in search.results
+        for ref film, index in search.results
         {
             let candidate = normalizedMovieTitle(film.trackName.toString())
             let distance  = movieTitleDistance(wantedText, candidate.toString())
@@ -690,7 +690,7 @@ impl MovieQuery
     }
 
     // Do not borrow a popular result when the filename identifies another edition or year.
-    mtd const chooseTMDB(search: const *TmdbSearch)->u64
+    mtd const chooseTMDB(search: *const TmdbSearch)->u64
     {
         let wanted        = normalizedMovieTitle(.title)
         let wantedText    = wanted.toString()
@@ -698,7 +698,7 @@ impl MovieQuery
         var chosen        = Swag.U64.Max
         var bestDistance  = Swag.U64.Max
         var ambiguous     = false
-        for &film, index in search.results
+        for ref film, index in search.results
         {
             let title    = normalizedMovieTitle(film.title.toString())
             let original = normalizedMovieTitle(film.originalTitle.toString())
@@ -735,12 +735,12 @@ impl MovieQuery
     }
 
     // Require one exact article title, optionally followed by a film disambiguator.
-    mtd const choose(search: const *MovieSearch)->u64
+    mtd const choose(search: *const MovieSearch)->u64
     {
         let wanted = .title.toLower(.Unicode)
         let prefix = Format.toString("% (", wanted)
         var chosen = Swag.U64.Max
-        for &page, index in search.query.pages
+        for ref page, index in search.query.pages
         {
             if not validWikiId(page.pageprops.id)
             {
@@ -843,7 +843,7 @@ impl OnlineMovie
 
         var article: OnlineMovie
         var articleErrorOutcome: Swag.Error
-        catch { article = try lookupArticle(query, source, language) } as articleErrorOutcome
+        catch { article = try lookupArticle(query, source, language) } into articleErrorOutcome
         if Swag.isCancelled()
         {
             return {}
@@ -854,7 +854,7 @@ impl OnlineMovie
             var alternate: OnlineMovie
             let alternateLanguage = Utf8.startsWith(language, "fr") ? "en" : "fr"
             var alternateArticleErrorOutcome: Swag.Error
-            catch { alternate = try lookupArticle(query, source, alternateLanguage) } as alternateArticleErrorOutcome
+            catch { alternate = try lookupArticle(query, source, alternateLanguage) } into alternateArticleErrorOutcome
             if not alternate.posterUrl.isEmpty() or (article.id.isEmpty() and not alternate.id.isEmpty())
             {
                 article = #move alternate
@@ -946,21 +946,21 @@ impl OnlineMovie
         let french = Utf8.startsWith(language, "fr")
         var movie: OnlineMovie
         var movieErrorOutcome: Swag.Error
-        catch { movie = try .lookupTMDBAtLocale(query, source, french ? "fr-FR" : "en-US", token, key) } as movieErrorOutcome
+        catch { movie = try .lookupTMDBAtLocale(query, source, french ? "fr-FR" : "en-US", token, key) } into movieErrorOutcome
 
         // Another locale or provider may have the artwork even when the first match does not.
         if movie.posterUrl.isEmpty()
         {
             var alternate: OnlineMovie
             var alternateMovieErrorOutcome: Swag.Error
-            catch { alternate = try .lookupTMDBAtLocale(query, source, french ? "en-US" : "fr-FR", token, key) } as alternateMovieErrorOutcome
+            catch { alternate = try .lookupTMDBAtLocale(query, source, french ? "en-US" : "fr-FR", token, key) } into alternateMovieErrorOutcome
             if not alternate.posterUrl.isEmpty() or (not movie.found() and alternate.found())
             {
                 movie = #move alternate
             }
         }
 
-        me[] = #move movie
+        deref me = #move movie
     }
 
     private mtd lookupTMDBAtLocale(query: MovieQuery, source: MovieSource, locale, token, key: string)->OnlineMovie fail
@@ -970,7 +970,7 @@ impl OnlineMovie
             return {}
         }
 
-        var path = Format.toString("/3/search/movie?query=%&language=%&include_adult=false", Url.encodeComponent(cast(const [..] u8, query.title.toString())), locale)
+        var path = Format.toString("/3/search/movie?query=%&language=%&include_adult=false", Url.encodeComponent(cast([..] const u8, query.title.toString())), locale)
         if not query.year.isEmpty()
         {
             path += Format.toString("&year=%", query.year)
@@ -987,7 +987,7 @@ impl OnlineMovie
         }
         else
         {
-            path += Format.toString("&api_key=%", Url.encodeComponent(cast(const [..] u8, key)))
+            path += Format.toString("&api_key=%", Url.encodeComponent(cast([..] const u8, key)))
         }
 
         let response = try Http.get(source.tmdbHost, source.port, path.toString(), source.secure, options)
@@ -1006,7 +1006,7 @@ impl OnlineMovie
         }
 
         var movie: OnlineMovie
-        let film = &search.results[index]
+        let film = ref search.results[index]
         movie.id       = Format.toString("tmdb:%", film.id)
         movie.title    = film.title
         movie.overview = film.overview
@@ -1064,7 +1064,7 @@ impl OnlineMovie
         }
         else
         {
-            path += Format.toString("&api_key=%", Url.encodeComponent(cast(const [..] u8, key)))
+            path += Format.toString("&api_key=%", Url.encodeComponent(cast([..] const u8, key)))
         }
 
         let response = try Http.get(source.tmdbHost, source.port, path.toString(), source.secure, options)
@@ -1076,7 +1076,7 @@ impl OnlineMovie
         var decoder: Serialization.Decoder!{Serialization.Read.Json}
         let details = try decoder.readAll!{TmdbMovieDetails}(response.body.toSlice())
         defer Memory.delete(details)
-        for &genre in details.genres where not genre.name.isEmpty() and
+        for ref genre in details.genres where not genre.name.isEmpty() and
                                            not Utf8.contains(.genre.toString(), genre.name.toString())
         {
             if not .genre.isEmpty()
@@ -1087,7 +1087,7 @@ impl OnlineMovie
             .genre += genre.name
         }
 
-        for &member in details.credits.crew where member.job == "Director" and not member.name.isEmpty()
+        for ref member in details.credits.crew where member.job == "Director" and not member.name.isEmpty()
         {
             if .director.isEmpty()
             {
@@ -1095,7 +1095,7 @@ impl OnlineMovie
             }
         }
 
-        for &member, index in details.credits.castMembers where index < 3 and not member.name.isEmpty()
+        for ref member, index in details.credits.castMembers where index < 3 and not member.name.isEmpty()
         {
             if not .actors.isEmpty()
             {
@@ -1117,7 +1117,7 @@ impl OnlineMovie
 
         if source.appleHost == AppleCatalogueHost
         {
-            if not lockMediaLookup(&g_MovieLookupLock)
+            if not lockMediaLookup(ref g_MovieLookupLock)
             {
                 return
             }
@@ -1153,7 +1153,7 @@ impl OnlineMovie
         }
 
         let country = Utf8.startsWith(language, "fr") ? "FR" : "US"
-        let path    = Format.toString("/search?term=%&entity=movie&limit=10&country=%", Url.encodeComponent(cast(const [..] u8, query.title.toString())), country)
+        let path    = Format.toString("/search?term=%&entity=movie&limit=10&country=%", Url.encodeComponent(cast([..] const u8, query.title.toString())), country)
         var options: Http.GetOptions
         options.userAgent = "SwagScope/1.0 (https://github.com/swag-lang/swc)"
         options.timeoutMs = 5_000
@@ -1172,7 +1172,7 @@ impl OnlineMovie
             return
         }
 
-        let film = &search.results[index]
+        let film = ref search.results[index]
         .id = "apple"
         if .title.isEmpty()
         {
@@ -1219,7 +1219,7 @@ impl OnlineMovie
         let french     = Utf8.startsWith(language, "fr")
         let wikiHost   = source.wikiHost.count ? source.wikiHost : (french ? "fr.wikipedia.org" : "en.wikipedia.org")
         let term       = Format.toString("% film", query.title)
-        let searchPath = Format.toString("/w/api.php?action=query&generator=search&gsrsearch=%&gsrlimit=10&prop=pageimages%%7Cdescription%%7Cextracts%%7Cpageprops&piprop=thumbnail&pithumbsize=350&pilicense=any&exintro=1&explaintext=1&exchars=400&format=json&formatversion=2", Url.encodeComponent(cast(const [..] u8, term.toString())))
+        let searchPath = Format.toString("/w/api.php?action=query&generator=search&gsrsearch=%&gsrlimit=10&prop=pageimages%%7Cdescription%%7Cextracts%%7Cpageprops&piprop=thumbnail&pithumbsize=350&pilicense=any&exintro=1&explaintext=1&exchars=400&format=json&formatversion=2", Url.encodeComponent(cast([..] const u8, term.toString())))
         var options: Http.GetOptions
         options.userAgent = "SwagScope/1.0 (https://github.com/swag-lang/swc)"
         options.timeoutMs = 5_000
@@ -1238,14 +1238,14 @@ impl OnlineMovie
             return {}
         }
 
-        let page = &search.query.pages[index]
+        let page = ref search.query.pages[index]
         var movie: OnlineMovie
         movie.id          = page.pageprops.id
         movie.title       = query.title
         movie.releaseDate = query.year
         movie.overview    = page.extract
         movie.posterUrl   = page.thumbnail.source
-        movie.articleUrl  = Format.toString("https://%/wiki/%", wikiHost, Url.encodeComponent(cast(const [..] u8, page.title.toString())))
+        movie.articleUrl  = Format.toString("https://%/wiki/%", wikiHost, Url.encodeComponent(cast([..] const u8, page.title.toString())))
 
         // Missing structured data must not discard an otherwise useful article or illustration.
         catch movie.loadDetails(source, options, language)
@@ -1282,7 +1282,7 @@ impl OnlineMovie
             return
         }
 
-        let page = &search.query.pages[index]
+        let page = ref search.query.pages[index]
         if page.pageprops.id == .id and page.thumbnail.height > page.thumbnail.width
         {
             .posterUrl = page.thumbnail.source
@@ -1298,7 +1298,7 @@ impl OnlineMovie
 
         let lang     = Utf8.startsWith(language, "fr") ? "fr,en" : "en"
         let sparql   = Format.toString("""SELECT ?directorLabel ?castLabel ?genreLabel ?score ?scoreDate WHERE { OPTIONAL { wd:% wdt:P57 ?director } OPTIONAL { wd:% wdt:P161 ?cast } OPTIONAL { wd:% wdt:P136 ?genre } OPTIONAL { wd:% p:P444 ?s . ?s ps:P444 ?score; pq:P447 wd:Q37312 . OPTIONAL { ?s pq:P585 ?scoreDate } } SERVICE wikibase:label { bd:serviceParam wikibase:language "%" . } } LIMIT 20""", .id, .id, .id, .id, lang)
-        let request  = Format.toString("/sparql?query=%&format=json", Url.encodeComponent(cast(const [..] u8, sparql.toString())))
+        let request  = Format.toString("/sparql?query=%&format=json", Url.encodeComponent(cast([..] const u8, sparql.toString())))
         let response = try Http.get(source.dataHost, source.port, request.toString(), source.secure, options)
         if response.status != 200
         {
@@ -1308,7 +1308,7 @@ impl OnlineMovie
         var decoder: Serialization.Decoder!{Serialization.Read.Json}
         let details = try decoder.readAll!{WikiDetails}(response.body.toSlice())
         defer Memory.delete(details)
-        for &row in details.results.bindings
+        for ref row in details.results.bindings
         {
             if .director.isEmpty()
             {

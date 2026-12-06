@@ -1489,7 +1489,7 @@ namespace
                 return Result::Error;
             }
 
-            // '&' already names the source variable as the storage the closure writes, and that
+            // 'ref' already names the source variable as the storage the closure writes, and that
             // source is a 'var' by the rule above. 'var' only marks the closure's own copy.
             if (captureByRef && captureIsVar)
             {

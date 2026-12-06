@@ -2,7 +2,7 @@
 #global namespace Time
 
 // Opaque ownership of the common timer worker.
-internal alias TimerHandle = const *void?
+internal alias TimerHandle = maybe *const void
 
 // Owns a timer that invokes a callback on a dedicated worker thread.
 //
@@ -17,13 +17,13 @@ struct Timer
 {
     internal
     {
-        callback: (func(*Timer))?
+        callback: maybe func(*Timer)
         handle:   TimerHandle
         context:  Swag.Context
     }
 }
 
-private func timerEntry(param: *void?)
+private func timerEntry(param: maybe *void)
 {
     let timer = cast(*Timer, unwrap param)
 
@@ -77,7 +77,7 @@ impl Timer
         }
 
         .callback = callback
-        .context  = Swag.getContext()[]
+        .context  = deref Swag.getContext()
 
         // Keep the inherited policy, but give callbacks independent mutable storage.
         with .context

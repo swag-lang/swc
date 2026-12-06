@@ -83,9 +83,6 @@ private:
     // can own a '{' that follows it, as its trailing code block.
     AstNodeRef lastStatementRef_ = AstNodeRef::invalid();
 
-    // First 'Swag.err' read since the innermost 'catch' handler or replacement began.
-    TokenRef catchErrTokRef_ = TokenRef::invalid();
-
     // Depths of the control-statement header being parsed. At those depths, a '{' opens
     // the statement body, never a 'catch' handler.
     uint32_t blockHeaderDepthParen_   = 0xFFFFFFFFu;
@@ -106,9 +103,15 @@ private:
     FwdParseMode fwdPassMode_ = FwdParseMode::Copy; // Variant emitted by this statement pass.
     FwdParseMode fwdCurMode_  = FwdParseMode::Copy; // Mode of the innermost function declaring #fwd.
 
-    bool fwdDeclActive_  = false; // Inside a function declaring #fwd.
-    bool fwdSeenParam_   = false; // The current parameter list contains #fwd.
-    bool fwdStmtTrigger_ = false; // This statement needs a second parse for its #fwd function.
+    // Type-grammar bookkeeping used to describe the exact edit that migrates an old spelling.
+    TokenRef typeOperandStartRef_ = TokenRef::invalid(); // First token of the operand parsed last by a type constructor.
+    TokenRef typeOperandEndRef_   = TokenRef::invalid(); // Last token of that operand.
+    TokenRef parenTypeInnerRef_   = TokenRef::invalid(); // First token inside the parentheses of the type being parsed.
+
+    bool fwdDeclActive_         = false; // Inside a function declaring #fwd.
+    bool fwdSeenParam_          = false; // The current parameter list contains #fwd.
+    bool legacyGenericParams_   = false; // Reading a generic list written before the declared name.
+    bool fwdStmtTrigger_        = false; // This statement needs a second parse for its #fwd function.
 
     uint32_t fwdReparseDepth_ = 0; // Move replay depth; suppresses duplicate diagnostics.
 
@@ -123,6 +126,7 @@ private:
     bool         isClosureCaptureEndPipe() const;
     bool         isBlockHeaderBodyStart() const;
     bool         isSwagErrAhead(AstNodeRef leftRef) const;
+    bool         isCatchIntoAhead() const;
 
     bool isRecoveryClosingDelimiter() const
     {
@@ -263,7 +267,8 @@ private:
     AstNodeRef parseEnumValue();
 
     AstNodeRef parseErrorManagementExpr();
-    void       parseCatchHandlerOrFallback(AstNodeRef& outHandlerRef, TokenRef& outErrTokRef, bool statement);
+    void       parseCatchBinding(TokenRef& outErrNameTokRef, AstNodeRef& outCaptureRef);
+    void       parseCatchHandlerOrFallback(AstNodeRef& outHandlerRef, bool statement);
     AstNodeRef parseBlockHeaderExpression();
     AstNodeRef parseErrorManagementStmt();
     AstNodeRef parseExpression();
@@ -289,6 +294,11 @@ private:
     AstNodeRef parseFunctionParamList();
 
     AstNodeRef parseGenericParam();
+    bool       isGenericParamListStart() const;
+    SpanRef    parseGenericParamsAfterName();
+    SpanRef    parseLegacyGenericParams(TokenRef& outOpenRef, TokenRef& outCloseRef);
+    void       reportLegacyGenericParams(TokenRef keywordRef, TokenRef openRef, TokenRef closeRef, TokenRef nameRef, std::string_view modifiers, bool isFunction);
+    Utf8       sourceTokensText(TokenRef firstRef, TokenRef endRef, bool dropMarkers) const;
     AstNodeRef parseAccessModifier();
     AstNodeRef parseIdentifierWithGenericArguments();
     AstNodeRef parseIdentifierType();
@@ -346,6 +356,13 @@ private:
     AstNodeRef parseSubType();
     AstNodeRef parseSubType(bool allowNullableSuffix);
     AstNodeRef parseSubTypeNoQualifiers();
+    AstNodeRef parseTypeOperand(TokenRef& outConstRef);
+    AstNodeRef wrapConstType(AstNodeRef typeRef, TokenRef constRef);
+    bool       isMaybeType(bool inExpression) const;
+    bool       isTypeConstructorStart() const;
+    TokenRef   lastConsumedRef() const;
+    void       reportNullableSuffix(TokenRef startRef, TokenRef questionRef);
+    void       reportConstBeforeConstructor(TokenRef constRef);
 
     AstNodeRef parseSwitch();
     AstNodeRef parseSwitchCaseDefault();

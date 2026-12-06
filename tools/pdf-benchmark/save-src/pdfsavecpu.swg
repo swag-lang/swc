@@ -14,24 +14,24 @@ private func processTicks()->u64
 {
     const ProcessCpuClock = 2
     var value: ProcessTimespec
-    Swag.require(clock_gettime(ProcessCpuClock, &value) == 0)
+    Swag.require(clock_gettime(ProcessCpuClock, ref value) == 0)
     return cast(u64, value.seconds * 1_000_000_000 + value.nanoseconds)
 }
 
 private func measureSave(inputPath, outputPath: string, samples: u32, stage: *string) fail
 {
-    stage[] = "open"
+    deref stage = "open"
     let begin = processTicks()
     let input = try File.readAllBytes(inputPath)
 
-    stage[] = "decode"
+    deref stage = "decode"
     let document   = #move try Document.decode(input.toSlice())
     let prepareTime = processTicks() - begin
     var output: Array!{u8}
     var times: Array!{u64}
     for iteration in samples + 1
     {
-        stage[] = "encode"
+        deref stage = "encode"
         let started = processTicks()
         output = #move try document.encode()
         let finished = processTicks()
@@ -41,7 +41,7 @@ private func measureSave(inputPath, outputPath: string, samples: u32, stage: *st
         }
     }
 
-    stage[] = "validate"
+    deref stage = "validate"
     let reopened = #move try Document.decode(output.toSlice())
     Swag.require(reopened.pages.count == document.pages.count)
     discard try File.writeAllBytes(outputPath, output.toSlice())
@@ -62,7 +62,7 @@ private func measureSave(inputPath, outputPath: string, samples: u32, stage: *st
 
     var stage = "open"
     var outcome: Swag.Error
-    catch { try measureSave(args[1], args[2], samples, &stage) } as outcome
+    catch { try measureSave(args[1], args[2], samples, ref stage) } into outcome
     if not outcome.isEmpty()
     {
         Console.println("error ", stage, " ", Errors.message(outcome.value()))

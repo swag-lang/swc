@@ -13,7 +13,7 @@ using Swag, Core
 
     for alignment, index in [StringHorzAlignment.Left, .Center, .Right]
     {
-        let combo = ComboBox.create(&host.root, Math.Rectangle{10 + cast(f32, index) * 145, 14, 130, 32})
+        let combo = ComboBox.create(ref host.root, Math.Rectangle{10 + cast(f32, index) * 145, 14, 130, 32})
         Swag.require(combo.textHorizontalAlignment == .Left)
         combo.addItem("MiB")
         combo.setSelectedIndex(0, notify: false)
@@ -21,5 +21,5 @@ using Swag, Core
     }
 
     var image = host.renderSettled()
-    Pixel.Testing.assertImageGolden(&image, "combobox.alignment")
+    Pixel.Testing.assertImageGolden(ref image, "combobox.alignment")
 }

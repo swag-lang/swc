@@ -40,7 +40,7 @@ struct GizmoPoints
     firstMoving: bool
     movingRect:  Math.Rectangle
     movingStart: Math.Point
-    sigChanged:  (func||(Math.Point, u32, bool))?
+    sigChanged:  maybe func||(Math.Point, u32, bool)
 
     minSizeX: f32 = 2
     minSizeY: f32 = 2
@@ -135,7 +135,7 @@ impl GizmoPoints
         return false
     }
 
-    mtd paint(_: *Application?, painter: *Painter, hot: bool, col: Color)
+    mtd paint(_: maybe *Application, painter: *Painter, hot: bool, col: Color)
     {
         for c in .anchors
         {
@@ -159,7 +159,7 @@ impl GizmoPoints
 
         undo.newPosX = cast(s32, diff.x / zoom)
         undo.newPosY = cast(s32, diff.y / zoom)
-        capture.snap(&undo.newPosX, &undo.newPosY, pt > 0, pt > 0, pt)
+        capture.snap(ref undo.newPosX, ref undo.newPosY, pt > 0, pt > 0, pt)
 
         undo.pointIdx = pt
         undo.baseForm = iform

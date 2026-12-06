@@ -17,14 +17,14 @@ using Swag, Core
     var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
     for index in Frames / BlockFrames
     {
-        expect writer.addFrames(Swag.makeSlice(&zeros[0], zeros.count))
+        expect writer.addFrames(Swag.makeSlice(ref zeros[0], zeros.count))
         if (index + 1) % 512 == 0
         {
             expect writer.flush()
         }
     }
 
-    expect writer.addFrames(Swag.makeSlice(&zeros[0], (Frames % BlockFrames) * 2))
+    expect writer.addFrames(Swag.makeSlice(ref zeros[0], (Frames % BlockFrames) * 2))
     expect writer.end()
     Swag.require(writer.sampleFrameCount() == Frames)
     Swag.require(writer.writtenByteCount() < 1_000_000)

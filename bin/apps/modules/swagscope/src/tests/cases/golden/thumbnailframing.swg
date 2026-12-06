@@ -27,8 +27,8 @@ func attentionBoard(host: *Testing.HeadlessHost, posters: bool)->*ViewerWindow
         }
 
         explorer.entries.add({name: name, path: name, attempted: true,
-                              texture: host.app.renderer.addImage(&image),
-                              framing: ThumbnailFraming.analyze(&image)})
+                              texture: host.app.renderer.addImage(ref image),
+                              framing: ThumbnailFraming.analyze(ref image)})
     }
 
     explorer.forceBoard(true, posters ? .Posters : .Grid)
@@ -40,22 +40,22 @@ func attentionBoard(host: *Testing.HeadlessHost, posters: bool)->*ViewerWindow
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = attentionBoard(&host, false)
+    let window   = attentionBoard(ref host, false)
     let explorer = unwrap window.explorer
     let grid     = explorer.grid
     let picture  = grid.tileRect(1)
     let centre   = grid.localToSurface(picture.center())
-    let image    = host.renderSettled(&host.surfaceWnd)
+    let image    = host.renderSettled(ref host.surfaceWnd)
     let subject  = image.pixelColor(cast(s32, centre.x), cast(s32, centre.y))
     Swag.require(subject.r > 180 and subject.g > 100)
-    Pixel.Testing.assertImageGolden(&image, "framing.grid.paper")
+    Pixel.Testing.assertImageGolden(ref image, "framing.grid.paper")
 }
 
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window = attentionBoard(&host, true)
+    let window = attentionBoard(ref host, true)
     let image  = host.renderSettled(window)
-    Pixel.Testing.assertImageGolden(&image, "framing.posters.encre")
+    Pixel.Testing.assertImageGolden(ref image, "framing.posters.encre")
 }

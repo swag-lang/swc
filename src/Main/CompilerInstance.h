@@ -572,7 +572,7 @@ private:
     void              appendResolvedFiles(std::vector<fs::path>& paths, FileFlags flags, std::string_view apiModuleName = {});
     void              collectFolderFiles(const fs::path& folder, FileFlags flags, bool canFilter);
     Result            collectImportedApiFolderFiles(TaskContext& ctx, const fs::path& folder, std::string_view moduleName);
-    void              appendImportedApiSnapshot(std::span<const ModuleApi::SourceSnapshot> files, std::string_view moduleName);
+    void              appendImportedApiSnapshot(std::span<const ModuleApi::SourceSnapshot> files, std::string_view moduleName, const fs::path& snapshotDir, const fs::path& publishedDir);
     static Utf8       apiModuleNameFromPath(const fs::path& file);
     Result            collectImportedApiFiles(TaskContext& ctx);
     Result            resolveModuleInputPaths(TaskContext& ctx);

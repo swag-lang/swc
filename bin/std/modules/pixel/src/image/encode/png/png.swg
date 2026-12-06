@@ -124,7 +124,7 @@ private
 }
 
 // PNG tEXt keywords use the Latin-1 keyword alphabet and have at most 79 bytes.
-private func isValidTextKeyword(keyword: const [..] u8)->bool
+private func isValidTextKeyword(keyword: [..] const u8)->bool
 {
     if keyword.count == 0 or keyword.count > 79
     {
@@ -170,22 +170,22 @@ internal struct Encoder
 
     private
     {
-        stream:           *ConcatBuffer?     // Output buffer chunks are appended to.
+        stream:           maybe *ConcatBuffer     // Output buffer chunks are appended to.
         stored:           ChunkBitfield      // Chunks already written, to keep their order legal.
         ihdr:             Ihdr               // Image header being written.
         currentChunk:     Chunk              // Chunk currently open.
         tmpBuf:           [256] u8           // Scratch for small chunk payloads.
-        writePtr:         [*] u8?            // Write cursor inside 'tmpBuf'.
+        writePtr:         maybe [*] u8            // Write cursor inside 'tmpBuf'.
         crc:              Hash.Crc32         // Running CRC of the chunk being written.
         subimage:         [7] SubImage       // Geometry of the seven Adam7 passes.
         widestPass:       s32                // Widest pass, sizing the scanline buffers.
         lastPass:         s32                // Index of the last pass to write.
         bytesPerPixel:    u32                // Bytes per pixel of the output format.
-        scanlineBuf:      [*] u8?            // Storage for the current scanline.
-        prevScanlineBuf:  [*] u8?            // Storage for the previous scanline.
-        row_buf:          [*] u8?            // Source row converted to the output format.
-        scanline:         [*] u8?            // Current scanline, borrowed from the image or held in scratch.
-        prevScanline:     [*] u8?            // Previous scanline, for the filter predictors.
+        scanlineBuf:      maybe [*] u8            // Storage for the current scanline.
+        prevScanlineBuf:  maybe [*] u8            // Storage for the previous scanline.
+        row_buf:          maybe [*] u8            // Source row converted to the output format.
+        scanline:         maybe [*] u8            // Current scanline, borrowed from the image or held in scratch.
+        prevScanline:     maybe [*] u8            // Previous scanline, for the filter predictors.
         encodeFlags:      EncodeFlags        // Flags derived from the requested options.
         rowInfo:          RowInfo            // Geometry of the row being filtered.
         pixelSize:        u32                // Size of one source pixel, in bytes.
@@ -200,10 +200,10 @@ impl Encoder
     func writeU32(dst: [*] u8, val: u32)
     {
         let v = Math.nativeToBigEndian(val)
-        cast(*u32, dst)[] = v
+        deref cast(*u32, dst) = v
     }
 
-    mtd writeData(buf: const [*] u8, bytes: u32)
+    mtd writeData(buf: [*] const u8, bytes: u32)
     {
         .stream!.addBytes(Swag.makeSlice(buf, bytes))
     }
@@ -211,10 +211,10 @@ impl Encoder
     mtd writeU32(val: u32)
     {
         var v = Math.nativeToBigEndian(val)
-        .stream!.addBytes(Swag.makeSlice(cast(const [*] u8, &v), 4))
+        .stream!.addBytes(Swag.makeSlice(cast([*] const u8, ref v), 4))
     }
 
-    mtd writeHeader(chunkType: const [4] u8, chunkLength: u64)->[*] u8 fail
+    mtd writeHeader(chunkType: [4] const u8, chunkLength: u64)->[*] u8 fail
     {
         try .validateChunkLength(chunkLength)
 
@@ -225,7 +225,7 @@ impl Encoder
         .currentChunk.length = cast(u32, chunkLength)
         .writeU32(.currentChunk.length)
 
-        Memory.copy(&.currentChunk.type, chunkType, 4)
+        Memory.copy(ref .currentChunk.type, chunkType, 4)
         .writeData(.currentChunk.type, 4)
 
         .crc.reset()
@@ -243,7 +243,7 @@ impl Encoder
         .writeU32(.currentChunk.crc)
     }
 
-    mtd writeChunk(chunkType: const [4] u8, buf: const *u8, length: u64) fail
+    mtd writeChunk(chunkType: [4] const u8, buf: *const u8, length: u64) fail
     {
         .writePtr = try .writeHeader(chunkType, length)
         if length
@@ -258,7 +258,7 @@ impl Encoder
     {
         .writeData(PngSignature, 8)
 
-        let dst = cast([*] u8, &.tmpBuf[0])
+        let dst = cast([*] u8, ref .tmpBuf[0])
         writeHeaderPayload(dst, .ihdr)
         try .writeChunk(TypeIHdr, dst, 13)
     }
@@ -423,7 +423,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"PNG - Portable Network Graphics", ".png"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var defaultOptions: EncodeOptions
         .userOptions = defaultOptions
@@ -434,7 +434,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"PNG encoder options must be Png.EncodeOptions"}
             }
 
-            .userOptions = cast(const *EncodeOptions, unwrap options.buffer)[]
+            .userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         let supported = image.pixelFormat == .Gray8 or

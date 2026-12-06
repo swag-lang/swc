@@ -25,10 +25,10 @@ using Swag, Core
 
     var actualQueue   = expect CaptureQueue.create(48_000, 2, 0, 10_000_000)
     var expectedQueue = expect CaptureQueue.create(48_000, 2, 0, 10_000_000)
-    var actual        = expect CaptureResampledFeeder.create(&actualQueue, 96_000)
-    var expected      = expect CaptureResampledFeeder.create(&expectedQueue, 96_000)
-    expect actual.pushFloat32(Swag.makeSlice(&input[0], input.count), 0, 0)
-    expect expected.pushFloat32(Swag.makeSlice(&sanitized[0], sanitized.count), 0, 0)
+    var actual        = expect CaptureResampledFeeder.create(ref actualQueue, 96_000)
+    var expected      = expect CaptureResampledFeeder.create(ref expectedQueue, 96_000)
+    expect actual.pushFloat32(Swag.makeSlice(ref input[0], input.count), 0, 0)
+    expect expected.pushFloat32(Swag.makeSlice(ref sanitized[0], sanitized.count), 0, 0)
     expect actual.finish()
     expect expected.finish()
 
@@ -36,12 +36,12 @@ using Swag, Core
     var expectedPcm: Array!{s16}
     var block:       Array!{s16}
     var info:        CaptureBlock
-    while actualQueue.pop(&block, &info)
+    while actualQueue.pop(ref block, ref info)
     {
         actualPcm.add(block.toSlice())
     }
 
-    while expectedQueue.pop(&block, &info)
+    while expectedQueue.pop(ref block, ref info)
     {
         expectedPcm.add(block.toSlice())
     }

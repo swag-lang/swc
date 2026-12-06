@@ -84,7 +84,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => DecoderFormat
 
-    mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(bytes: [..] const u8, options: DecodeOptions)->Image fail
     {
         let container = try openContainer(bytes, allowSequence: true)
         if container.primary
@@ -96,14 +96,14 @@ internal impl IImageDecoder for Decoder
     }
 }
 
-private func decodeFirstSequenceImage(bytes: const [..] u8, options: DecodeOptions)->Image fail
+private func decodeFirstSequenceImage(bytes: [..] const u8, options: DecodeOptions)->Image fail
 {
     try checkDecodeCancellation()
     var source  = ByteSource.openMemory(bytes)
     let decoder = Memory.new!{Mp4.Decoder}()
     defer Memory.delete(decoder)
     let reader: IDecoder = decoder
-    let info = try reader.open(&source)
+    let info = try reader.open(ref source)
     if decoder.video.kind != PictureHevc
     {
         fail UnsupportedFormatError{"HEIF image sequence requires an HEVC picture track"}
@@ -115,10 +115,10 @@ private func decodeFirstSequenceImage(bytes: const [..] u8, options: DecodeOptio
         return Image.describe(info.width, info.height, .RGB8)
     }
 
-    try reader.seekFrame(&source, 0)
+    try reader.seekFrame(ref source, 0)
     decoder.video.hevc.limitDecodeToNextPicture()
     var picture: Image
-    try reader.decodeFrame(&source, &picture)
+    try reader.decodeFrame(ref source, ref picture)
     try checkGeometry(picture.width, picture.height, options, .RGB8)
     return #move picture
 }
@@ -189,7 +189,7 @@ impl Container
         fail UnsupportedFormatError{"HEIF contains no supported thumbnail"}
     }
 
-    mtd const decodeItem(id: u32, options: DecodeOptions, traversal: *OverlayTraversal? = null)->Image fail
+    mtd const decodeItem(id: u32, options: DecodeOptions, traversal: maybe *OverlayTraversal = null)->Image fail
     {
         try checkDecodeCancellation()
         let resolved       = try .resolveImage(id)
@@ -209,7 +209,7 @@ impl Container
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
         }
 
-        let source = &resolved.sourceLayout
+        let source = ref resolved.sourceLayout
         var overlay: Overlay
         if isOverlay
         {
@@ -272,7 +272,7 @@ impl Container
                     result.metadata = #move jpeg2000.metadata
                 }
 
-                .writeMetadata(id, layout, &result)
+                .writeMetadata(id, layout, ref result)
             }
 
             return #move result
@@ -286,7 +286,7 @@ impl Container
             format = pixelFormat
         }
 
-        for &step in resolved.transforms
+        for ref step in resolved.transforms
         {
             try step.checkTransformGeometry(options, format)
             try step.checkAlphaGeometry(options, pixelFormat)
@@ -304,7 +304,7 @@ impl Container
         }
         else if isOverlay
         {
-            result = #move try .decodeOverlay(&overlay, resolved.sourceId, item, source.width, source.height, options, traversal)
+            result = #move try .decodeOverlay(ref overlay, resolved.sourceId, item, source.width, source.height, options, traversal)
         }
         else if isJpeg2000
         {
@@ -313,7 +313,7 @@ impl Container
         else if isJpeg
         {
             var storage: Array!{u8}
-            let bytes = try .itemBytes(item, &storage, source.jpegHeader)
+            let bytes = try .itemBytes(item, ref storage, source.jpegHeader)
             result = #move try Image.decode("embedded.jpg", bytes, options)
             if result.width != source.width or result.height != source.height
             {
@@ -321,12 +321,12 @@ impl Container
             }
 
             result.convertTo(.RGB8)
-            Exif.resetOrientation(&result.metadata)
+            Exif.resetOrientation(ref result.metadata)
         }
         else if item.kind == GridId
         {
             var planes: PlanarFrame
-            let components = try .decodeGrid(item, resolved.sourceId, source, options, &planes)
+            let components = try .decodeGrid(item, resolved.sourceId, source, options, ref planes)
             if layout.hasColor
             {
                 planes.studioRange = not layout.fullRange
@@ -335,13 +335,13 @@ impl Container
 
             if components.monochrome
             {
-                convertMonochromeToRgb!{u8}(&result, planes.width, planes.height, planes.luma.storage(),
+                convertMonochromeToRgb!{u8}(ref result, planes.width, planes.height, planes.luma.storage(),
                                             planes.strideLuma, 0, planes.studioRange)
             }
             else
             {
                 let identity = layout.hasColor ? layout.identityMatrix : components.identityMatrix
-                try convertColorToRgb(&planes, &result, identity)
+                try convertColorToRgb(ref planes, ref result, identity)
             }
         }
         else
@@ -363,44 +363,44 @@ impl Container
                     let red   = frame.chromaAtMutable(1, left, top)
                     let green = unwrap frame.lumaAt(left, top)
                     let blue  = frame.chromaAtMutable(0, left, top)
-                    convertIdentityToRgb!{u16}(&result, source.width, source.height, red, green, blue,
+                    convertIdentityToRgb!{u16}(ref result, source.width, source.height, red, green, blue,
                                                frame.strideLuma, frame.bitDepth - 8, color.studioRange)
                 }
                 else
                 {
                     var planes: PlanarFrame
-                    frame.writePlanar(&planes)
+                    frame.writePlanar(ref planes)
                     planes.studioRange = color.studioRange
                     planes.matrix      = color.matrix
-                    planes.view().convertToRgb(&result)
+                    planes.view().convertToRgb(ref result)
                 }
             }
             else
             {
                 let samples = unwrap frame.lumaAt(cast(s32, frame.cropLeft), cast(s32, frame.cropTop))
-                convertMonochromeToRgb!{u16}(&result, source.width, source.height, samples,
+                convertMonochromeToRgb!{u16}(ref result, source.width, source.height, samples,
                                              frame.strideLuma, frame.bitDepth - 8, color.studioRange)
             }
         }
 
-        source.transform(&result)
+        source.transform(ref result)
         if source.alpha.item
         {
-            try .attachAlpha(&result, &alpha, source.alpha.mode, alphaFormat, pixelFormat, options)
+            try .attachAlpha(ref result, ref alpha, source.alpha.mode, alphaFormat, pixelFormat, options)
         }
 
-        for &step in resolved.transforms
+        for ref step in resolved.transforms
         {
-            step.transform(&result)
+            step.transform(ref result)
             if step.alpha.item
             {
-                try .attachAlpha(&result, &alpha, step.alpha.mode, alphaFormat, pixelFormat, options)
+                try .attachAlpha(ref result, ref alpha, step.alpha.mode, alphaFormat, pixelFormat, options)
             }
         }
 
         if options.decodeMetadata
         {
-            .writeMetadata(id, layout, &result)
+            .writeMetadata(id, layout, ref result)
         }
 
         return #move result
@@ -438,11 +438,11 @@ impl Container
         return #move mask
     }
 
-    mtd const attachAlpha(image: *Image, alpha: const *ResolvedImage, mode: AlphaMode, alphaFormat, pixelFormat: PixelFormat, options: DecodeOptions) fail
+    mtd const attachAlpha(image: *Image, alpha: *const ResolvedImage, mode: AlphaMode, alphaFormat, pixelFormat: PixelFormat, options: DecodeOptions) fail
     {
-        let layout = &alpha.sourceLayout
+        let layout = ref alpha.sourceLayout
         try layout.checkTransformGeometry(options, alphaFormat)
-        for &step in alpha.transforms
+        for ref step in alpha.transforms
         {
             try step.checkTransformGeometry(options, alphaFormat)
         }
@@ -459,20 +459,20 @@ impl Container
             mask = Image.create(layout.width, layout.height, .Gray8)
             if alpha.source.kind == GridId
             {
-                discard try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, &mask)
+                discard try .decodeGrid(alpha.source, alpha.sourceId, layout, options, null, ref mask)
             }
             else
             {
                 var decoder: ItemDecoder = {}
                 let frame = try decoder.decode(me, alpha.source, layout, options, opacity: true)
-                frame.writeAlphaRegion(&mask, 0, 0, 0, 0, mask.width, mask.height)
+                frame.writeAlphaRegion(ref mask, 0, 0, 0, 0, mask.width, mask.height)
             }
         }
 
-        layout.transform(&mask)
-        for &step in alpha.transforms
+        layout.transform(ref mask)
+        for ref step in alpha.transforms
         {
-            step.transform(&mask)
+            step.transform(ref mask)
         }
 
         if pixelFormat == .RGBA16
@@ -480,8 +480,8 @@ impl Container
             image.convertTo(.RGB16)
             mask.convertTo(.Gray16)
             var packed  = Image.create(image.width, image.height, .RGBA16, alphaMode: mode)
-            let pixels  = cast(const [*] u16, image.pixels.storage())
-            let samples = cast(const [*] u16, mask.pixels.storage())
+            let pixels  = cast([*] const u16, image.pixels.storage())
+            let samples = cast([*] const u16, mask.pixels.storage())
             let output  = cast([*] u16, packed.pixels.storage())
             for i in mask.pixels.count / 2
             {
@@ -492,7 +492,7 @@ impl Container
             }
 
             packed.metadata = #move image.metadata
-            image[]         = #move packed
+            deref image         = #move packed
             return
         }
 
@@ -541,7 +541,7 @@ impl Container
         }
 
         packed.metadata = #move image.metadata
-        image[]         = #move packed
+        deref image         = #move packed
     }
 
     // An identity has no coded data. Resolve its inputs before looking at any pixels, so the
@@ -633,14 +633,14 @@ private struct Layout
 {
     width:             s32
     height:            s32
-    configuration:     const [..] u8 = ""
-    jpegHeader:        const [..] u8 = ""
-    jpeg2000Header:    const [..] u8?
+    configuration:     [..] const u8 = ""
+    jpegHeader:        [..] const u8 = ""
+    jpeg2000Header:    maybe [..] const u8
     uncompressed:      UncompressedLayout
     rotation:          u8     // Clockwise turns, followed by a horizontal mirror when set.
     mirrored:          bool
     aperture:          Aperture
-    icc:               const [..] u8 = ""
+    icc:               [..] const u8 = ""
     hasColor:          bool
     fullRange:         bool
     matrix:            YuvMatrix     = .Bt601
@@ -651,7 +651,7 @@ private struct Layout
 
 private struct ResolvedImage
 {
-    source:       const *Item
+    source:       *const Item
     sourceId:     u32
     sourceLayout: Layout
     transforms:   Array!{Layout}
@@ -661,9 +661,9 @@ private struct ResolvedImage
 
 impl ResolvedImage
 {
-    mtd const outputLayout()->const *Layout
+    mtd const outputLayout()->*const Layout
     {
-        return .transforms.count ? &.transforms[.transforms.count - 1] : &.sourceLayout
+        return .transforms.count ? ref .transforms[.transforms.count - 1] : ref .sourceLayout
     }
 }
 
@@ -706,7 +706,7 @@ impl Layout
                 image.orient(.aperture.orientation, keepWorkingBuffer: false)
             }
 
-            image[] = #move image.cropped(.aperture.left, .aperture.top, .aperture.width, .aperture.height)
+            deref image = #move image.cropped(.aperture.left, .aperture.top, .aperture.width, .aperture.height)
         }
 
         let orientation = .orientation()
@@ -754,7 +754,7 @@ impl Layout
         if .icc.count
         {
             var record = ImageMetadata{signature: ColorId}
-            record.tag.add(cast(const [..] u8, "ICC"))
+            record.tag.add(cast([..] const u8, "ICC"))
             record.value.add(.icc)
             image.metadata.add(#move record)
         }
@@ -807,7 +807,7 @@ impl Layout
 
 impl Container
 {
-    mtd const writeMetadata(id: u32, layout: const *Layout, image: *Image)
+    mtd const writeMetadata(id: u32, layout: *const Layout, image: *Image)
     {
         layout.writeIccProfile(image)
         var storage: Array!{u8}
@@ -819,7 +819,7 @@ impl Container
                 continue
             }
 
-            let bytes  = catch .itemBytes(item, &storage) { continue }
+            let bytes  = catch .itemBytes(item, ref storage) { continue }
             var stream = ByteStream.openRead(bytes)
             let offset = cast(u64, catch stream.readBigEndian!{u32}() { continue })
             let data   = stream.remainingBytes()
@@ -836,20 +836,20 @@ impl Container
             }
 
             var record = ImageMetadata{signature: 1}
-            record.tag.add(cast(const [..] u8, "Exif"))
+            record.tag.add(cast([..] const u8, "Exif"))
             record.value.add(payload)
             image.metadata.add(#move record)
-            Exif.resetOrientation(&image.metadata)
+            Exif.resetOrientation(ref image.metadata)
             break
         }
     }
 
-    mtd const imageLayout(item: const *Item, inheritedWidth = 0_s32, inheritedHeight = 0_s32)->Layout fail
+    mtd const imageLayout(item: *const Item, inheritedWidth = 0_s32, inheritedHeight = 0_s32)->Layout fail
     {
         var result:           #returntype   = {}
-        var apertureBytes:    const [..] u8 = ""
-        var uncompressed:     const [..] u8 = ""
-        var components:       const [..] u8 = ""
+        var apertureBytes:    [..] const u8 = ""
+        var uncompressed:     [..] const u8 = ""
+        var components:       [..] const u8 = ""
         var compression:      UncompressedCompression
         var compressionIndex: UncompressedIndex
         for association in item.associations
@@ -875,7 +875,7 @@ impl Container
                     fail InvalidFormatError{"HEIF image item repeats its dimensions"}
                 }
 
-                try result.readDimensions(&stream)
+                try result.readDimensions(ref stream)
 
             case ConfigId:
                 result.configuration = stream.remainingBytes()
@@ -923,7 +923,7 @@ impl Container
                     fail InvalidFormatError{"HEIF image item repeats its compression configuration"}
                 }
 
-                compression = try readUncompressedCompression(&stream)
+                compression = try readUncompressedCompression(ref stream)
 
             case CompressedExtentId, LegacyCompressedRangesId:
                 if item.kind != UncompressedId
@@ -936,10 +936,10 @@ impl Container
                     fail InvalidFormatError{"HEIF image item repeats its compressed extent index"}
                 }
 
-                compressionIndex = try readUncompressedIndex(&stream, property.kind == LegacyCompressedRangesId)
+                compressionIndex = try readUncompressedIndex(ref stream, property.kind == LegacyCompressedRangesId)
 
             case ColorId:
-                try result.readColor(&stream)
+                try result.readColor(ref stream)
 
             case RotationId:
                 result.addRotation(try stream.readNative!{u8}())
@@ -964,7 +964,7 @@ impl Container
                 continue
 
             case AuxTypeId:
-                discard try readVersion(&stream, 0)
+                discard try readVersion(ref stream, 0)
 
             case PixelAspectId:
                 let horizontal = try stream.readBigEndian!{u32}()
@@ -1018,7 +1018,7 @@ impl Container
         if apertureBytes.count
         {
             var aperture = ByteStream.openRead(apertureBytes)
-            try result.readAperture(&aperture)
+            try result.readAperture(ref aperture)
         }
 
         return #move result
@@ -1050,7 +1050,7 @@ impl Container
                 }
 
                 var stream = .reader(property)
-                discard try readVersion(&stream, 0)
+                discard try readVersion(ref stream, 0)
                 let name = stream.remainingString()
                 if Utf8.startsWith(name, "urn:mpeg:hevc:2015:auxid:1\0") or
                    Utf8.startsWith(name, "urn:mpeg:avc:2015:auxid:1\0") or
@@ -1079,10 +1079,10 @@ impl Container
         return result
     }
 
-    mtd const decodeGrid(item: const *Item, id: u32, layout: const *Layout, options: DecodeOptions, picture: *PlanarFrame?, mask: *Image? = null)->{monochrome, identityMatrix: bool} fail
+    mtd const decodeGrid(item: *const Item, id: u32, layout: *const Layout, options: DecodeOptions, picture: maybe *PlanarFrame, mask: maybe *Image = null)->{monochrome, identityMatrix: bool} fail
     {
         var storage: Array!{u8}
-        let descriptor = try .itemBytes(item, &storage)
+        let descriptor = try .itemBytes(item, ref storage)
         var reader     = ByteStream.openRead(descriptor)
         if try reader.readNative!{u8}() != 0
         {
@@ -1093,8 +1093,8 @@ impl Container
         let rows    = cast(u32, try reader.readNative!{u8}()) + 1
         let columns = cast(u32, try reader.readNative!{u8}()) + 1
         let size    = (flags & 1) != 0 ? 4_u32 : 2_u32
-        let width   = try readSized(&reader, size)
-        let height  = try readSized(&reader, size)
+        let width   = try readSized(ref reader, size)
+        let height  = try readSized(ref reader, size)
         if item.sources.count != cast(u64, rows) * cast(u64, columns) or
            width != cast(u64, layout.width) or
            height != cast(u64, layout.height)
@@ -1122,7 +1122,7 @@ impl Container
             tiles.add(tile)
         }
 
-        let tile             = &tiles[0]
+        let tile             = ref tiles[0]
         let subsampledWidth  = tile.chromaFormat == 1 or tile.chromaFormat == 2
         let subsampledHeight = tile.chromaFormat == 1
         let tileWidth        = tile.region.width
@@ -1153,7 +1153,7 @@ impl Container
         let budget    = Math.max(1_u64, GridScratchBudget / laneBytes)
         let laneCount = sharesSource ? 1_u64 : Math.min(tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
         var context   = GridDecode{me, tiles.toSlice(), layout, picture, mask, options, columns, tileWidth, tileHeight, laneCount}
-        try parallel for |&context| lane in laneCount
+        try parallel for |ref context| lane in laneCount
         {
             try context.decodeLane(lane)
         }
@@ -1197,8 +1197,8 @@ impl Container
         let configuration = layout.configuration
         let chromaFormat  = configuration.count >= 23 ? configuration[16] & 3 : 1_u8
         var region        = TileRegion{width: layout.width, height: layout.height}
-        try region.applyCrop(&layout)
-        for &step in resolved.transforms
+        try region.applyCrop(ref layout)
+        for ref step in resolved.transforms
         {
             try region.applyCrop(step)
         }
@@ -1229,7 +1229,7 @@ private struct TileRegion
 
 impl TileRegion
 {
-    mtd applyCrop(layout: const *Layout) fail
+    mtd applyCrop(layout: *const Layout) fail
     {
         if layout.orientation() != 1 or (layout.aperture.width and layout.aperture.orientation != 1)
         {
@@ -1248,7 +1248,7 @@ impl TileRegion
 
 private struct GridTile
 {
-    item:         const *Item
+    item:         *const Item
     layout:       Layout
     region:       TileRegion
     chromaFormat: u8
@@ -1256,11 +1256,11 @@ private struct GridTile
 
 private struct GridDecode
 {
-    container:  const *Container
-    tiles:      const [..] GridTile
-    layout:     const *Layout
-    picture:    *PlanarFrame?
-    mask:       *Image?
+    container:  *const Container
+    tiles:      [..] const GridTile
+    layout:     *const Layout
+    picture:    maybe *PlanarFrame
+    mask:       maybe *Image
     options:    DecodeOptions
     columns:    u32
     tileWidth:  s32
@@ -1277,25 +1277,25 @@ impl GridDecode
         var decoder: ItemDecoder = {}
         decoder.decoder.allowWavefrontWorkers = .lanes == 1
         let mask  = .mask
-        var previous: const *Item?
-        var decoded:  *Hevc.Frame?
+        var previous: maybe *const Item
+        var decoded:  maybe *Hevc.Frame
         var index = lane
         while index < .tiles.count
         {
             try checkDecodeCancellation()
-            let tile = &.tiles[index]
+            let tile = ref .tiles[index]
 
             // The decoder keeps the frame alive until another coded item replaces it.
             if tile.item != previous
             {
-                decoded  = try decoder.decode(.container, tile.item, &tile.layout, .options, opacity: mask != null)
+                decoded  = try decoder.decode(.container, tile.item, ref tile.layout, .options, opacity: mask != null)
                 previous = tile.item
             }
 
             let frame  = unwrap decoded
             let left   = cast(s32, index % cast(u64, .columns)) * .tileWidth
             let top    = cast(s32, index / cast(u64, .columns)) * .tileHeight
-            let region = &tile.region
+            let region = ref tile.region
             if mask
             {
                 frame.writeAlphaRegion(mask, left, top, region.left, region.top, region.width, region.height)
@@ -1311,7 +1311,7 @@ impl GridDecode
                     fail InvalidFormatError{"HEIF grid tile chroma does not match the grid layout"}
                 }
 
-                let color = decoder.color(&tile.layout, frame)
+                let color = decoder.color(ref tile.layout, frame)
                 if index == lane
                 {
                     .colors[lane] = color
@@ -1354,7 +1354,7 @@ private struct TileColor
 
 // Tests the hvcC precision and subsampling before a thumbnail is chosen. A HIF file
 // can expose multiple HEVC sampling formats and JPEG alternatives for the same primary image.
-private func hasSupportedHevcConfiguration(configuration: const [..] u8)->bool
+private func hasSupportedHevcConfiguration(configuration: [..] const u8)->bool
 {
     if configuration.count < 23 or configuration[0] != 1
     {
@@ -1421,9 +1421,9 @@ private func checkGeometry(width, height: s32, options: DecodeOptions, format = 
 }
 
 // A monochrome picture has no chroma to interpolate, including at odd widths.
-private func(Sample) convertMonochromeToRgb(image: *Image, width, height: s32, samples: const [*] Sample, stride: u64, shift: u32, studioRange: bool)
+private func convertMonochromeToRgb!{Sample}(image: *Image, width, height: s32, samples: [*] const Sample, stride: u64, shift: u32, studioRange: bool)
 {
-    image[] = Image.create(width, height, .RGB8)
+    deref image = Image.create(width, height, .RGB8)
     parallel for |image, samples, stride, shift, studioRange| row in height
     {
         let input  = samples + row * stride
@@ -1439,7 +1439,7 @@ private func(Sample) convertMonochromeToRgb(image: *Image, width, height: s32, s
     }
 }
 
-private func(Sample, Studio: bool) packMonochromeRow(output: [*] u8, input: const [*] Sample, width: s32, shift: u32)
+private func packMonochromeRow!{Sample, Studio: bool}(output: [*] u8, input: [*] const Sample, width: s32, shift: u32)
 {
     const Rgb0 = cast(Math.Simd.U8x16, [0_u8, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5])
     const Rgb1 = cast(Math.Simd.U8x16, [5_u8, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10])
@@ -1479,7 +1479,7 @@ private func(Sample, Studio: bool) packMonochromeRow(output: [*] u8, input: cons
     }
 }
 
-private func convertColorToRgb(planes: const *PlanarFrame, image: *Image, identityMatrix: bool) fail
+private func convertColorToRgb(planes: *const PlanarFrame, image: *Image, identityMatrix: bool) fail
 {
     if not identityMatrix
     {
@@ -1497,9 +1497,9 @@ private func convertColorToRgb(planes: const *PlanarFrame, image: *Image, identi
                               planes.chromaB.storage(), planes.strideLuma, 0, planes.studioRange)
 }
 
-private func(Sample) convertIdentityToRgb(image: *Image, width, height: s32, red, green, blue: const [*] Sample, stride: u64, shift: u32, studioRange: bool)
+private func convertIdentityToRgb!{Sample}(image: *Image, width, height: s32, red, green, blue: [*] const Sample, stride: u64, shift: u32, studioRange: bool)
 {
-    image[] = Image.create(width, height, .RGB8)
+    deref image = Image.create(width, height, .RGB8)
     parallel for |image, red, green, blue, stride, shift, studioRange| row in height
     {
         let start  = row * stride
@@ -1515,7 +1515,7 @@ private func(Sample) convertIdentityToRgb(image: *Image, width, height: s32, red
     }
 }
 
-func(Sample, Studio: bool) packIdentityRow(output: [*] u8, red, green, blue: const [*] Sample, width: s32, shift: u32)
+func packIdentityRow!{Sample, Studio: bool}(output: [*] u8, red, green, blue: [*] const Sample, width: s32, shift: u32)
 {
     const Rg0 = cast(Math.Simd.U8x16, [0_u8, 1, 128, 2, 3, 128, 4, 5, 128, 6, 7, 128, 8, 9, 128, 10])
     const Rg1 = cast(Math.Simd.U8x16, [1_u8, 128, 2, 3, 128, 4, 5, 128, 6, 7, 128, 8, 9, 128, 10, 11])
@@ -1571,7 +1571,7 @@ func(Sample, Studio: bool) packIdentityRow(output: [*] u8, red, green, blue: con
 }
 
 #[Swag.Inline]
-private func(Sample) reducedSamples(input: const [*] Sample, shift: u32, rounding: u16)->Math.Simd.U8x16
+private func reducedSamples!{Sample}(input: [*] const Sample, shift: u32, rounding: u16)->Math.Simd.U8x16
 {
     #static if Sample == u16
     {
@@ -1586,7 +1586,7 @@ private func(Sample) reducedSamples(input: const [*] Sample, shift: u32, roundin
 }
 
 #[Swag.Inline]
-private func(Sample) reducedSample(input: Sample, shift: u32, rounding: u16)->u8
+private func reducedSample!{Sample}(input: Sample, shift: u32, rounding: u16)->u8
 {
     #static if Sample == u16
     {
@@ -1619,14 +1619,14 @@ private func expandStudioSample(sample: u8)->u8
 private struct ItemDecoder
 {
     decoder:       Hevc.Decoder
-    configuration: const [..] u8 = ""
+    configuration: [..] const u8 = ""
     lengthSize:    u32
     storage:       Array!{u8}
 }
 
 impl ItemDecoder
 {
-    mtd decode(container: const *Container, item: const *Item, layout: const *Layout, options: DecodeOptions, opacity = false)->*Hevc.Frame fail
+    mtd decode(container: *const Container, item: *const Item, layout: *const Layout, options: DecodeOptions, opacity = false)->*Hevc.Frame fail
     {
         if item.kind != Hvc1Id and item.kind != Hev1Id
         {
@@ -1638,25 +1638,25 @@ impl ItemDecoder
             fail InvalidFormatError{"HEIF image item has no HEVC configuration"}
         }
 
-        let bytes = try container.itemBytes(item, &.storage)
+        let bytes = try container.itemBytes(item, ref .storage)
         .decoder.reset()
         .decoder.monochromeStillOnly = true
         .decoder.allowIdentityMatrix = true
         .decoder.lumaOnly = opacity
         if .configuration.buffer != layout.configuration.buffer or item.kind == Hev1Id
         {
-            for &sequence in .decoder.sps
+            for ref sequence in .decoder.sps
             {
                 sequence.valid = false
             }
 
-            for &picture in .decoder.pps
+            for ref picture in .decoder.pps
             {
                 picture.valid = false
             }
 
             .configuration = layout.configuration
-            .lengthSize    = try Hevc.readConfigurationArrays(&.decoder, .configuration, parameterSetsOnly: true)
+            .lengthSize    = try Hevc.readConfigurationArrays(ref .decoder, .configuration, parameterSetsOnly: true)
         }
 
         try .checkSequence(layout, options, opacity)
@@ -1720,7 +1720,7 @@ impl ItemDecoder
         return frame
     }
 
-    mtd const color(layout: const *Layout, frame: const *Hevc.Frame)->TileColor
+    mtd const color(layout: *const Layout, frame: *const Hevc.Frame)->TileColor
     {
         if layout.hasColor
         {
@@ -1733,9 +1733,9 @@ impl ItemDecoder
         return {frame.studioRange, matrix, coefficients == 0}
     }
 
-    private mtd const checkSequence(layout: const *Layout, options: DecodeOptions, opacity: bool) fail
+    private mtd const checkSequence(layout: *const Layout, options: DecodeOptions, opacity: bool) fail
     {
-        for &sequence in .decoder.sps where sequence.valid
+        for ref sequence in .decoder.sps where sequence.valid
         {
             if sequence.visibleWidth() != cast(u32, layout.width) or sequence.visibleHeight() != cast(u32, layout.height)
             {

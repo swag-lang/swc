@@ -92,7 +92,7 @@ func testPopulate(capture: *Capture)
 
     var cold = f.gui.render(f.main)
     var warm = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&cold, &warm, "paintcache.warm")
+    Pixel.Testing.assertImagesNear(ref cold, ref warm, "paintcache.warm")
 
     // Moving a form reuses its layer and translates its quad.
     f.capture.selection.add(0)
@@ -107,7 +107,7 @@ func testPopulate(capture: *Capture)
     var moved = f.gui.render(f.main)
     f.capture.invalidateAllFormCaches()
     var fresh = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&fresh, &moved, "paintcache.moved", CrossBakeTolerance)
+    Pixel.Testing.assertImagesNear(ref fresh, ref moved, "paintcache.moved", CrossBakeTolerance)
 
     // Editing the text must invalidate its layer before the next paint.
     f.capture.selection.clear()
@@ -119,7 +119,7 @@ func testPopulate(capture: *Capture)
     var edited = f.gui.render(f.main)
     f.capture.invalidateAllFormCaches()
     fresh = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&fresh, &edited, "paintcache.edited", CrossBakeTolerance)
+    Pixel.Testing.assertImagesNear(ref fresh, ref edited, "paintcache.edited", CrossBakeTolerance)
 }
 
 // A zoom first draws the retained renderings scaled, then sharpens a few forms per
@@ -154,7 +154,7 @@ func testPopulate(capture: *Capture)
 
     f.capture.invalidateAllFormCaches()
     var fresh = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&fresh, &settled, "paintcache.zoom", CrossBakeTolerance)
+    Pixel.Testing.assertImagesNear(ref fresh, ref settled, "paintcache.zoom", CrossBakeTolerance)
 }
 
 // A form larger than the editor retains the visible part at the current zoom.
@@ -185,7 +185,7 @@ func testPopulate(capture: *Capture)
     Swag.require(cache.layer.contentTarget.colorBuffer.handle == texture)
     f.capture.invalidateAllFormCaches()
     var fresh = f.gui.render(f.main)
-    Pixel.Testing.assertImagesNear(&fresh, &warm, "paintcache.clipped", CrossBakeTolerance)
+    Pixel.Testing.assertImagesNear(ref fresh, ref warm, "paintcache.clipped", CrossBakeTolerance)
 
     let bakedZoom    = cache.zoom
     let bakedTexture = cache.layer.contentTarget.colorBuffer.handle

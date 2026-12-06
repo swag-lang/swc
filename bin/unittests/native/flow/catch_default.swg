@@ -36,7 +36,7 @@ func catchDefaultFloat(succeed: bool)->f64 fail
 }
 
 #[Swag.NoInline]
-func catchDefaultName(succeed: bool)->string? fail
+func catchDefaultName(succeed: bool)->maybe string fail
 {
     if not succeed
     {
@@ -46,7 +46,7 @@ func catchDefaultName(succeed: bool)->string? fail
 }
 
 #[Swag.NoInline]
-func catchDefaultNoName()->string? fail
+func catchDefaultNoName()->maybe string fail
 {
     return null
 }
@@ -146,10 +146,10 @@ func catchDefaultNameReplacement(error: any)->string
     Swag.require((catch catchDefaultCount(true) orelse 0) == 7)
 }
 
-// 'Swag.err' reads the error in the replacement and in the handler.
+// 'as e' names the error in the replacement and in the handler.
 #test
 {
-    let message = catch catchDefaultCount(false) orelse cast(s32, Swag.err != null) * 5
+    let message = catch catchDefaultCount(false) as e orelse cast(s32, e != null) * 5
     Swag.require(message == 5)
 }
 
@@ -157,15 +157,15 @@ func catchDefaultNameReplacement(error: any)->string
 #test
 {
     CatchDefaultReplacements = 0
-    let present = catch catchDefaultName(true) orelse catchDefaultNameReplacement(Swag.err)
-    #assert(#typeof(present) == string?)
+    let present = catch catchDefaultName(true) as e orelse catchDefaultNameReplacement(e)
+    #assert(#typeof(present) == maybe string)
     Swag.require(present == "name")
 
-    let missing = catch catchDefaultNoName() orelse catchDefaultNameReplacement(Swag.err)
+    let missing = catch catchDefaultNoName() as e orelse catchDefaultNameReplacement(e)
     Swag.require(missing == null)
     Swag.require(CatchDefaultReplacements == 0)
 
-    let failed = catch catchDefaultName(false) orelse catchDefaultNameReplacement(Swag.err)
+    let failed = catch catchDefaultName(false) as e orelse catchDefaultNameReplacement(e)
     Swag.require(failed == "error fallback")
     Swag.require(CatchDefaultReplacements == 1)
 
@@ -178,12 +178,12 @@ func catchDefaultNameReplacement(error: any)->string
 #test
 {
     var saved: Swag.Error
-    let value = catch catchDefaultCount(false) as saved orelse 3
+    let value = catch catchDefaultCount(false) into saved orelse 3
     Swag.require(value == 3 and not saved.isEmpty())
-    discard catch catchDefaultCount(true) as saved
+    discard catch catchDefaultCount(true) into saved
     Swag.require(saved.isEmpty())
 
-    discard catch catchDefaultCount(false) as saved
+    discard catch catchDefaultCount(false) into saved
     let error = assume cast(Swag.BaseError, saved.value())
     Swag.require(error.message == "no count")
 }
@@ -194,9 +194,9 @@ func catchDefaultNameReplacement(error: any)->string
     catch catchDefaultDiscardable(false)
 
     var saved: Swag.Error
-    catch catchDefaultDiscardable(false) as saved
+    catch catchDefaultDiscardable(false) into saved
     Swag.require(assume cast(Swag.BaseError, saved.value()).message == "no count")
-    catch catchDefaultDiscardable(true) as saved
+    catch catchDefaultDiscardable(true) into saved
     Swag.require(saved.isEmpty())
 }
 
@@ -218,9 +218,9 @@ func catchDefaultLeave(succeed: bool)->s32
     {
         handled += 10
     }
-    catch catchDefaultCheck(false)
+    catch catchDefaultCheck(false) as e
     {
-        Swag.require(Swag.err != null)
+        Swag.require(e != null)
         handled += 100
     }
 

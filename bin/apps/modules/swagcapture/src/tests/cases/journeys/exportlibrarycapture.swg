@@ -20,7 +20,7 @@ using Core, Gui, Pixel
     expect previous.save(exported)
     main.doSaveAsImage(exported)
     Swag.require(main.exportJob != null)
-    journey.waitFor("library image exported", func|main, &exported|()->bool =>
+    journey.waitFor("library image exported", func|main, ref exported|()->bool =>
                     main.exportJob == null and main.imageWriteJob == null and File.exists(exported))
 
     let image = expect Image.load(exported)
@@ -35,7 +35,7 @@ using Core, Gui, Pixel
 
     var linked = Path.combine(journey.root, "linked.png")
     main.doSaveAsImage(linked, linked: true)
-    journey.waitFor("library image linked", func|main, &linked|()->bool =>
+    journey.waitFor("library image linked", func|main, ref linked|()->bool =>
                     main.exportJob == null and File.exists(linked))
     let capture = expect Capture.load(source)
     defer Memory.delete(capture)

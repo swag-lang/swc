@@ -6,7 +6,7 @@ using Swag
 #test
 {
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.writeNative!{u8}(0xA5)
     writer.writeNative!{u32}(0x1234_5678)
 
@@ -23,7 +23,7 @@ using Swag
     reader.setPosition(1)
 
     var outcome: Swag.Error
-    discard catch reader.readNative!{String}() as outcome
+    discard catch reader.readNative!{String}() into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
     Swag.require(reader.position() == 1 and not reader.isEof())
 }
@@ -64,7 +64,7 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var stream = ByteStream.openWrite(&buffer)
+    var stream = ByteStream.openWrite(ref buffer)
     stream.writeBytes([0xAB, 0xCD, 0xEF])
 
     Swag.require(stream.length() == 3)
@@ -84,7 +84,7 @@ using Swag
     buffer.reserve(4)
     buffer.add([10_u8, 20, 30, 40])
 
-    var stream = ByteStream.openWrite(&buffer)
+    var stream = ByteStream.openWrite(ref buffer)
     stream.setPosition(1)
     stream.writeBytes(buffer[0 until 3])
     Swag.require(Slice.equals(buffer.toSlice(), [10, 10, 20, 30]))
@@ -101,7 +101,7 @@ using Swag
     buffer.add([0x41_u8, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48])
     let value = Swag.makeString(buffer.buffer, buffer.count)
 
-    var stream = ByteStream.openWrite(&buffer)
+    var stream = ByteStream.openWrite(ref buffer)
     stream.writeSizedString(value)
 
     let expected: [12] u8 = [8, 0, 0, 0, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48]
@@ -116,7 +116,7 @@ using Swag
     let storage = buffer.storage()
     let value   = Swag.makeString(storage + 2, 3)
 
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.setPosition(1)
     writer.writeSizedString(value)
 
@@ -130,7 +130,7 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     let values: [7] u64 = [0, 1, 127, 128, 300, 0xFFFFFFFF, Swag.U64.Max]
     for v in values
     {
@@ -148,7 +148,7 @@ using Swag
 
     // The one- and three-byte fixtures have fixed wire bytes.
     var small: Array!{u8}
-    var sw = ByteStream.openWrite(&small)
+    var sw = ByteStream.openWrite(ref small)
     sw.writeVarint(0x45)
     sw.writeVarint(624485)
     Swag.require(Slice.equals(small.toSlice(), [0x45, 0xE5, 0x8E, 0x26]))
@@ -160,7 +160,7 @@ using Swag
     var truncated = ByteStream.openRead(Truncated)
     truncated.setPosition(1)
     var failure: Swag.Error
-    discard catch truncated.readVarint() as failure
+    discard catch truncated.readVarint() into failure
     Swag.require(failure.value() is Errors.OverflowError)
     Swag.require(truncated.position() == Truncated.count)
 }
@@ -169,10 +169,7 @@ using Swag
 #test
 {
     var buffer:  Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
-    var tagBin:  Serialization.Write.TagBin
-    var encoded: ConcatBuffer
-    encoded.setBucketSize(4)
+    var writer = ByteStream.openWrite(ref buffer)
     for widthIndex in 10
     {
         let width   = widthIndex + 1
@@ -183,8 +180,6 @@ using Swag
         let second = writer.position()
         writer.writeVarint(maximum)
         let end = writer.position()
-        tagBin.writeVarintTo(&encoded, minimum)
-        tagBin.writeVarintTo(&encoded, maximum)
         Swag.require(second - first == width and end - second == width)
 
         for index in widthIndex
@@ -205,28 +200,6 @@ using Swag
     }
 
     Swag.require(writer.position() == buffer.count)
-    let tagBinBytes = encoded.toArray()
-    Swag.require(Slice.equals(tagBinBytes.toSlice(), buffer.toSlice()))
-}
-
-// Writing a varint across existing buckets preserves their other bytes and saved positions.
-#test
-{
-    var tagBin: Serialization.Write.TagBin
-    var output: ConcatBuffer
-    output.setBucketSize(4)
-    output.addBytes("ABCDEFGH", contiguous: false)
-    let ending = output.position()
-
-    output.setPosition(ConcatBufferPosition{})
-    output.advance(3)
-    tagBin.writeVarintTo(&output, 624485)
-    Swag.require(ConcatBuffer.offsetOf(output.position()) == 6)
-
-    let bytes = output.toArray()
-    Swag.require(Slice.equals(bytes.toSlice(), [65, 66, 67, 0xE5, 0x8E, 0x26, 71, 72]))
-    output.setPosition(ending)
-    Swag.require(ConcatBuffer.offsetOf(output.position()) == 8)
 }
 
 // An invalid tenth byte must leave the following value unread.
@@ -245,7 +218,7 @@ using Swag
 
         var invalidReader = ByteStream.openRead(invalidEncoding)
         var overflowOutcome: Swag.Error
-        discard catch invalidReader.readVarint() as overflowOutcome
+        discard catch invalidReader.readVarint() into overflowOutcome
         Swag.require(overflowOutcome.value() is Errors.OverflowError)
         Swag.require(invalidReader.position() == 10)
         let following = expect invalidReader.readVarint()
@@ -256,7 +229,7 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.writeLittleEndian(0x1234_u16)
     writer.writeLittleEndian(0xAABBCCDD_u32)
     writer.writeBigEndian(0xAABBCCDD_u32)
@@ -276,7 +249,7 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.writeBigEndian(800_s16)
     writer.writeBigEndian(-800_s16)
     writer.writeBigEndian(-70000_s32)
@@ -301,7 +274,7 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.writeLittleEndian(800_s16)
     writer.writeLittleEndian(-70000_s32)
     writer.writeLittleEndian(-100_s8)
@@ -318,7 +291,7 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.writeSizedString("sample with 16 B")
     writer.writeSizedString("")
 
@@ -341,14 +314,14 @@ using Swag
     for count in StringSmallSize - 1 to StringSmallSize + 1
     {
         var buffer: Array!{u8}
-        var stream = ByteStream.openWrite(&buffer)
+        var stream = ByteStream.openWrite(ref buffer)
         stream.writeNative!{u8}(0xA5)
         stream.writeSizedString(Swag.makeString(input.buffer, count))
         Swag.require(Slice.equals(buffer[1 until 5], [cast(u8, count), 0, 0, 0]))
 
         stream.setPosition(1)
         let decoded = expect stream.readSizedString(count)
-        Swag.require(Slice.equals(cast(const [..] u8, decoded), input[0 until count]))
+        Swag.require(Slice.equals(cast([..] const u8, decoded), input[0 until count]))
         Swag.require(decoded.capacity > decoded.count and decoded.buffer![decoded.count] == 0)
         Swag.require(stream.position() == buffer.count and not stream.isEof())
     }
@@ -359,9 +332,9 @@ using Swag
     let source    = [0_u8]
     let oversized = Swag.makeString(source.buffer, cast(u64, Swag.U32.Max) + 1)
     var buffer: Array!{u8}
-    var writer    = ByteStream.openWrite(&buffer)
+    var writer    = ByteStream.openWrite(ref buffer)
 
-    let rejected = Swag.catchPanic(func|&writer, oversized|() { writer.writeSizedString(oversized) })
+    let rejected = Swag.catchPanic(func|ref writer, oversized|() { writer.writeSizedString(oversized) })
     Swag.require(rejected.raised and rejected.message() == "sized string exceeds the 32-bit byte-count limit")
     Swag.require(buffer.isEmpty())
 }
@@ -376,7 +349,7 @@ using Swag
         reader.setPosition(1)
 
         var outcome: Swag.Error
-        discard catch reader.readSizedString() as outcome
+        discard catch reader.readSizedString() into outcome
         let error = outcome.value()
         Swag.require(error is Errors.OverflowError)
         Swag.require(Errors.message(error) == "byte stream overflow")
@@ -388,12 +361,12 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.writeSizedString("too long")
 
     var reader = ByteStream.openRead(buffer.toSlice())
     var errOutcome: Swag.Error
-    discard catch reader.readSizedString(4) as errOutcome
+    discard catch reader.readSizedString(4) into errOutcome
     let error = errOutcome.value()
     Swag.require(error is Errors.OverflowError)
     Swag.require(Errors.message(error) == "sized string is too long")
@@ -404,13 +377,13 @@ using Swag
 #test
 {
     var buffer: Array!{u8}
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.writeSizedString("sample")
     buffer.resize(buffer.count - 2)
 
     var reader = ByteStream.openRead(buffer.toSlice())
     var errOutcome: Swag.Error
-    discard catch reader.readSizedString() as errOutcome
+    discard catch reader.readSizedString() into errOutcome
     let error = errOutcome.value()
     Swag.require(error is Errors.OverflowError)
     Swag.require(Errors.message(error) == "sized string is longer than the remaining input")
@@ -421,9 +394,9 @@ using Swag
 #test
 {
     var bytes: Array!{u8}
-    var stream    = ByteStream.openWrite(&bytes)
+    var stream    = ByteStream.openWrite(ref bytes)
     var byte:  u8 = 0xA5
-    expect stream.readBytes(&byte, 0)
+    expect stream.readBytes(ref byte, 0)
     Swag.require(byte == 0xA5 and stream.position() == 0)
 }
 
@@ -436,7 +409,7 @@ using Swag
 
     var byte: u8 = 0xA5
     var oversizedReadOutcome: Swag.Error
-    discard catch stream.readBytes(&byte, Swag.U64.Max) as oversizedReadOutcome
+    discard catch stream.readBytes(ref byte, Swag.U64.Max) into oversizedReadOutcome
     let error = oversizedReadOutcome.value()
     Swag.require(error is Errors.OverflowError)
     Swag.require(byte == 0xA5 and stream.position() == 1)
@@ -445,19 +418,19 @@ using Swag
     Swag.require(next == 0x20 and stream.position() == 2)
 
     var nativeReadOutcome: Swag.Error
-    discard catch stream.readNative!{u32}() as nativeReadOutcome
+    discard catch stream.readNative!{u32}() into nativeReadOutcome
     let nativeError = nativeReadOutcome.value()
     Swag.require(nativeError is Errors.OverflowError)
     Swag.require(stream.position() == 2)
 
     var tail: [2] u8
-    expect stream.readBytes(&tail[0], tail.count)
+    expect stream.readBytes(ref tail[0], tail.count)
     Swag.require(Slice.equals(tail, [0x30, 0x40]))
     Swag.require(stream.position() == input.count)
 
-    expect stream.readBytes(&byte, 0)
+    expect stream.readBytes(ref byte, 0)
     var endReadOutcome: Swag.Error
-    discard catch stream.readBytes(&byte, 1) as endReadOutcome
+    discard catch stream.readBytes(ref byte, 1) into endReadOutcome
     let endError = endReadOutcome.value()
     Swag.require(endError is Errors.OverflowError)
     Swag.require(byte == 0xA5 and stream.position() == input.count)
@@ -468,7 +441,7 @@ using Swag
 {
     var input: [6] u8 = [0x10, 0x20, 0x30, 0x40, 0x50, 0x60]
     var reader        = ByteStream.openRead(input)
-    expect reader.readBytes(&input[1], 4)
+    expect reader.readBytes(ref input[1], 4)
     Swag.require(Slice.equals(input, [0x10, 0x10, 0x20, 0x30, 0x40, 0x60]))
     Swag.require(reader.position() == 4 and not reader.isEof())
 }
@@ -479,7 +452,7 @@ using Swag
 {
     var bytes: Array!{u8}
     bytes.add([1_u8, 2, 3, 4, 5])
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(2)
     writer.writeLittleEndian(0xBBAA_u16)
     Swag.require(Slice.equals(bytes.toSlice(), [1, 2, 0xAA, 0xBB, 5]))

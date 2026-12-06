@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-private func referenceHalfSize(source: const *Image)->Image
+private func referenceHalfSize(source: *const Image)->Image
 {
     var result: #returntype = Image.create(source.width / 2, source.height / 2, source.pixelFormat, alphaMode: source.alphaMode)
     let sourceRow0 = source.pixels.storage()
@@ -63,7 +63,7 @@ private func referenceHalfSize(source: const *Image)->Image
             samples[index] = cast(f32, ((index * 37 + cast(u64, width) * 11 + cast(u64, height) * 13) % 251)) / 250.0
         }
 
-        let expected = referenceHalfSize(&source)
+        let expected = referenceHalfSize(ref source)
         let actual   = source.halved()
         Swag.require(actual.alphaMode == .Premultiplied)
         Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)

@@ -1,10 +1,10 @@
 #global private
 
 // ============================================================================
-// Generic struct(T) with bitwise ops
+// Generic struct with bitwise ops
 // ============================================================================
 
-struct(T) GenBitwisePair
+struct GenBitwisePair!{T}
 {
     x: T
     y: T
@@ -12,7 +12,7 @@ struct(T) GenBitwisePair
 
 impl GenBitwisePair
 {
-    func(op: Swag.Operator) opBinary(const me, other: GenBitwisePair!{T})->GenBitwisePair!{T}
+    func opBinary!{op: Swag.Operator}(const me, other: GenBitwisePair!{T})->GenBitwisePair!{T}
         where op == .BitAnd or op == .BitOr or op == .BitXor or op == .Shl or op == .Shr
     {
         #static switch op

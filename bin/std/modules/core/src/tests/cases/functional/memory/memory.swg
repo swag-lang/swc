@@ -44,7 +44,7 @@ impl MemoryArrayDropProbe
     Memory.clear(dst.buffer, #sizeof(dst))
     let zeroed: [4] u8 = [0, 0, 0, 0]
     Swag.require(Slice.equals(dst, zeroed))
-    Swag.require(Memory.bytesEqual(&dst, &zeroed))
+    Swag.require(Memory.bytesEqual(ref dst, ref zeroed))
 }
 
 #test
@@ -188,7 +188,7 @@ impl MemoryArrayDropProbe
                     expected[targetOffset + i] = source[sourceOffset + i]
                 }
 
-                Memory.copy(&target[targetOffset], &source[sourceOffset], cast(u64, size))
+                Memory.copy(ref target[targetOffset], ref source[sourceOffset], cast(u64, size))
                 Swag.require(target == expected)
             }
         }
@@ -216,7 +216,7 @@ impl MemoryArrayDropProbe
                 expected[targetStart + i] = bytes[SourceStart + i]
             }
 
-            Memory.copyOverlapping(&bytes[targetStart], &bytes[SourceStart], cast(u64, size))
+            Memory.copyOverlapping(ref bytes[targetStart], ref bytes[SourceStart], cast(u64, size))
             Swag.require(bytes == expected)
         }
     }
@@ -247,11 +247,11 @@ impl MemoryArrayDropProbe
 
                 if value == 0
                 {
-                    Memory.clear(&bytes[offset], cast(u64, size))
+                    Memory.clear(ref bytes[offset], cast(u64, size))
                 }
                 else
                 {
-                    Memory.set(&bytes[offset], value, cast(u64, size))
+                    Memory.set(ref bytes[offset], value, cast(u64, size))
                 }
 
                 Swag.require(bytes == expected)

@@ -2,41 +2,41 @@
 #global #[Swag.Safety(.Overflow, false)]
 
 #[Swag.NoInline]
-func add(p: *u64, a: u64)->u64 => p[] * a + p[]
+func add(p: *u64, a: u64)->u64 => deref p * a + deref p
 #[Swag.NoInline]
-func subtract(p: *u64, a: u64)->u64 => p[] * a - p[]
+func subtract(p: *u64, a: u64)->u64 => deref p * a - deref p
 #[Swag.NoInline]
-func reversed(p: *u64, a: u64)->u64 => p[] + p[] * a
+func reversed(p: *u64, a: u64)->u64 => deref p + deref p * a
 #[Swag.NoInline]
-func sharedFactor(p: *u64, a: u64)->u64 => (p[] * a + p[]) ^ a
+func sharedFactor(p: *u64, a: u64)->u64 => (deref p * a + deref p) ^ a
 #[Swag.NoInline]
 func offset(p: [*]u64, a: u64)->u64 => p[17] * a + p[17]
 #[Swag.NoInline]
-func distinct(p, q: *u64, a: u64)->u64 => p[] * a + q[]
+func distinct(p, q: *u64, a: u64)->u64 => deref p * a + deref q
 #[Swag.NoInline]
 func sharedProduct(p: *u64, a: u64)->u64
 {
-    let product = p[] * a
-    return (product + p[]) ^ product
+    let product = deref p * a
+    return (product + deref p) ^ product
 }
 #[Swag.NoInline]
 func overwrite(p, q: *u64, a: u64)->u64
 {
-    let product = p[] * a
-    q[] = 17
-    return product + p[]
+    let product = deref p * a
+    deref q = 17
+    return product + deref p
 }
 #[Swag.NoInline]
-func update(p: *u64) { p[] += 7 }
+func update(p: *u64) { deref p += 7 }
 #[Swag.NoInline]
 func callBetween(p: *u64, a: u64)->u64
 {
-    let product = p[] * a
+    let product = deref p * a
     update(p)
-    return product + p[]
+    return product + deref p
 }
 #[Swag.NoInline, Swag.Safety(.Overflow, true)]
-func checked(p: *u64, a: u64)->u64 => p[] * a + p[]
+func checked(p: *u64, a: u64)->u64 => deref p * a + deref p
 
 #test
 {
@@ -49,26 +49,26 @@ func checked(p: *u64, a: u64)->u64 => p[] * a + p[]
             var cell = value
             cells[17] = value
             let product = value * factor
-            Swag.require(add(&cell, factor) == product + value)
-            Swag.require(subtract(&cell, factor) == product - value)
-            Swag.require(reversed(&cell, factor) == product + value)
-            Swag.require(sharedFactor(&cell, factor) == ((product + value) ^ factor))
-            Swag.require(offset(&cells[0], factor) == product + value)
-            Swag.require(sharedProduct(&cell, factor) == ((product + value) ^ product))
+            Swag.require(add(ref cell, factor) == product + value)
+            Swag.require(subtract(ref cell, factor) == product - value)
+            Swag.require(reversed(ref cell, factor) == product + value)
+            Swag.require(sharedFactor(ref cell, factor) == ((product + value) ^ factor))
+            Swag.require(offset(ref cells[0], factor) == product + value)
+            Swag.require(sharedProduct(ref cell, factor) == ((product + value) ^ product))
             var other = 29_u64
-            Swag.require(distinct(&cell, &other, factor) == product + 29)
-            Swag.require(distinct(&cell, &cell, factor) == product + value)
-            Swag.require(overwrite(&cell, &other, factor) == product + value)
+            Swag.require(distinct(ref cell, ref other, factor) == product + 29)
+            Swag.require(distinct(ref cell, ref cell, factor) == product + value)
+            Swag.require(overwrite(ref cell, ref other, factor) == product + value)
             Swag.require(other == 17 and cell == value)
-            Swag.require(overwrite(&cell, &cell, factor) == product + 17)
+            Swag.require(overwrite(ref cell, ref cell, factor) == product + 17)
             Swag.require(cell == 17)
             cell = value
-            Swag.require(callBetween(&cell, factor) == product + (value + 7))
+            Swag.require(callBetween(ref cell, factor) == product + (value + 7))
             Swag.require(cell == value + 7)
         }
     }
     var safe = 7_u64
-    Swag.require(checked(&safe, 9) == 70)
+    Swag.require(checked(ref safe, 9) == 70)
     safe = 0xFFFFFFFFFFFFFFFF
-    Swag.require(checked(&safe, 0) == safe)
+    Swag.require(checked(ref safe, 0) == safe)
 }

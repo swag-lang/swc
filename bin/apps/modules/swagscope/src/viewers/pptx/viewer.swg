@@ -11,10 +11,10 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "pptx"
         .staticName   = "Presentation"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Pptx)
-        .create       = &createViewer
+        .create       = ref createViewer
         .smokeFixture = "viewer.pptx"
         .addSelectors(".pptx;.ppsx;.pptm;.ppt;.pps;.pot;.potx;.potm")
     }
@@ -30,7 +30,7 @@ struct Panel
     presentation:     Presentation
     load:             Viewer.BackgroundLoad!{Presentation}
     services:         Viewer.HostServices
-    view:             *HtmlView?
+    view:             maybe *HtmlView
     slide:            u64 = Swag.U64.Max
     textMode:         bool
     notesMode:        bool
@@ -66,7 +66,7 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(&.presentation)
+        let failure = .load.finish(ref .presentation)
         if not failure.isEmpty()
         {
             .services.failed(me, failure)
@@ -230,18 +230,18 @@ private impl Panel
     {
         .view?.hide()
         .view?.destroy()
-        let page  = &.presentation.slides[.slide]
+        let page  = ref .presentation.slides[.slide]
         var source: String
         var style = HtmlStyle.theme()
         if .notesMode
         {
             source = "<html><body><h1>"
-            Package.appendHtmlEscaped(&source, page.title.isEmpty() ? Format.toString(texts().ui_Slide, .slide + 1) : page.title)
+            Package.appendHtmlEscaped(ref source, page.title.isEmpty() ? Format.toString(texts().ui_Slide, .slide + 1) : page.title)
             source += "</h1>"
             if page.notesHtml.isEmpty()
             {
                 source += "<p>"
-                Package.appendHtmlEscaped(&source, texts().ui_NoNotes)
+                Package.appendHtmlEscaped(ref source, texts().ui_NoNotes)
                 source += "</p>"
             }
             else
@@ -307,7 +307,7 @@ private impl Panel
     // Returns the slide as shown, in surface coordinates: the margins beside it turn the slides.
     internal mtd pageBounds()->Math.Rectangle => .view ? .view.surfaceRect() : {}
 
-    mtd handleKey(key: const *KeyEvent)->bool
+    mtd handleKey(key: *const KeyEvent)->bool
     {
         if key.kind != .Pressed
         {
@@ -363,9 +363,9 @@ private impl Panel
         result.slideLabel = result.steps.createReading(controls, readings, "scope.pptx.page", .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
 
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-        result.status.setLocalizedText(&texts().ui_Preparing)
+        result.status.setLocalizedText(ref texts().ui_Preparing)
 
-        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
+        result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)
         {
             if result.edges.claim(evt)
@@ -389,7 +389,7 @@ private impl Panel
 
 func createViewer(host: Viewer.Host)
 {
-    createPresentationViewer(host, &loadPresentationFile)
+    createPresentationViewer(host, ref loadPresentationFile)
 }
 
 // Reject package families that share PowerPoint's brand and filename patterns but use structures
@@ -417,7 +417,7 @@ impl Panel
     internal mtd describeInformation(sheet: *InfoSheet)
     {
         var data: MediaInfoData
-        .presentation.properties.describe(&data)
+        .presentation.properties.describe(ref data)
         data.describe(sheet)
     }
 }

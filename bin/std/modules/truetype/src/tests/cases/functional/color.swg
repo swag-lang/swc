@@ -27,37 +27,37 @@ func colorTableRecord(bytes: *Array!{u8}, tag: u32)->u64
 func buildColorFont()->Array!{u8}
 {
     var source       = loadFontBytes("arial.ttf")
-    let tableCount   = readBigU16(&source, 4)
+    let tableCount   = readBigU16(ref source, 4)
     let directoryEnd = 12_u64 + cast(u64, tableCount) * 16
 
     var result: #returntype
     result.add(Swag.makeSlice(source.buffer, directoryEnd))
     result.resize(directoryEnd + 32)
     result.add(Swag.makeSlice(source.buffer + directoryEnd, source.count - directoryEnd))
-    writeColorU16(&result, 4, tableCount + 2)
+    writeColorU16(ref result, 4, tableCount + 2)
 
     for index in tableCount
     {
         let record = 12_u64 + cast(u64, index) * 16
-        writeBigU32(&result, record + 8, readBigU32(&result, record + 8) + 32)
+        writeBigU32(ref result, record + 8, readBigU32(ref result, record + 8) + 32)
     }
 
     var colr: Array!{u8}
     colr.resize(32)
-    writeColorU16(&colr, 0, 0)       // version
-    writeColorU16(&colr, 2, 1)       // base glyph records
-    writeBigU32(&colr, 4, 14)        // base glyph records offset
-    writeBigU32(&colr, 8, 20)        // layer records offset
-    writeColorU16(&colr, 12, 3)      // layer records
-    writeColorU16(&colr, 14, 36)     // 'A' base glyph
-    writeColorU16(&colr, 16, 0)
-    writeColorU16(&colr, 18, 3)
-    writeColorU16(&colr, 20, 70)
-    writeColorU16(&colr, 22, 0)
-    writeColorU16(&colr, 24, 71)
-    writeColorU16(&colr, 26, 1)
-    writeColorU16(&colr, 28, 72)
-    writeColorU16(&colr, 30, 0xFFFF)     // foreground color
+    writeColorU16(ref colr, 0, 0)       // version
+    writeColorU16(ref colr, 2, 1)       // base glyph records
+    writeBigU32(ref colr, 4, 14)        // base glyph records offset
+    writeBigU32(ref colr, 8, 20)        // layer records offset
+    writeColorU16(ref colr, 12, 3)      // layer records
+    writeColorU16(ref colr, 14, 36)     // 'A' base glyph
+    writeColorU16(ref colr, 16, 0)
+    writeColorU16(ref colr, 18, 3)
+    writeColorU16(ref colr, 20, 70)
+    writeColorU16(ref colr, 22, 0)
+    writeColorU16(ref colr, 24, 71)
+    writeColorU16(ref colr, 26, 1)
+    writeColorU16(ref colr, 28, 72)
+    writeColorU16(ref colr, 30, 0xFFFF)     // foreground color
 
     while (result.count & 3) != 0
     {
@@ -69,13 +69,13 @@ func buildColorFont()->Array!{u8}
 
     var cpal: Array!{u8}
     cpal.resize(32)
-    writeColorU16(&cpal, 0, 0)     // CPAL v0
-    writeColorU16(&cpal, 2, 2)     // entries per palette
-    writeColorU16(&cpal, 4, 2)     // palettes
-    writeColorU16(&cpal, 6, 4)     // color records
-    writeBigU32(&cpal, 8, 16)      // color records offset
-    writeColorU16(&cpal, 12, 0)
-    writeColorU16(&cpal, 14, 2)
+    writeColorU16(ref cpal, 0, 0)     // CPAL v0
+    writeColorU16(ref cpal, 2, 2)     // entries per palette
+    writeColorU16(ref cpal, 4, 2)     // palettes
+    writeColorU16(ref cpal, 6, 4)     // color records
+    writeBigU32(ref cpal, 8, 16)      // color records offset
+    writeColorU16(ref cpal, 12, 0)
+    writeColorU16(ref cpal, 14, 2)
 
     // CPAL records are BGRA; API colors are ARGB.
     cpal[16] = 0x33
@@ -104,23 +104,23 @@ func buildColorFont()->Array!{u8}
     result.add(cpal.toSlice())
 
     let colrRecord = directoryEnd
-    writeBigU32(&result, colrRecord, TAG_COLR)
-    writeBigU32(&result, colrRecord + 4, 0)
-    writeBigU32(&result, colrRecord + 8, colrOffset)
-    writeBigU32(&result, colrRecord + 12, cast(u32, colr.count))
+    writeBigU32(ref result, colrRecord, TAG_COLR)
+    writeBigU32(ref result, colrRecord + 4, 0)
+    writeBigU32(ref result, colrRecord + 8, colrOffset)
+    writeBigU32(ref result, colrRecord + 12, cast(u32, colr.count))
     let cpalRecord = directoryEnd + 16
-    writeBigU32(&result, cpalRecord, TAG_CPAL)
-    writeBigU32(&result, cpalRecord + 4, 0)
-    writeBigU32(&result, cpalRecord + 8, cpalOffset)
-    writeBigU32(&result, cpalRecord + 12, cast(u32, cpal.count))
+    writeBigU32(ref result, cpalRecord, TAG_CPAL)
+    writeBigU32(ref result, cpalRecord + 4, 0)
+    writeBigU32(ref result, cpalRecord + 8, cpalOffset)
+    writeBigU32(ref result, cpalRecord + 12, cast(u32, cpal.count))
     return result
 }
 
 func buildTwoBaseColorFont(firstBase, secondBase: u16)->Array!{u8}
 {
     var source     = buildColorFont()
-    let colrRecord = colorTableRecord(&source, TAG_COLR)
-    let colrOffset = cast(u64, readBigU32(&source, colrRecord + 8))
+    let colrRecord = colorTableRecord(ref source, TAG_COLR)
+    let colrOffset = cast(u64, readBigU32(ref source, colrRecord + 8))
     let insertion  = colrOffset + 32
 
     var result: Array!{u8}
@@ -128,36 +128,36 @@ func buildTwoBaseColorFont(firstBase, secondBase: u16)->Array!{u8}
     result.resize(insertion + 8)
     result.add(Swag.makeSlice(source.buffer + insertion, source.count - insertion))
 
-    let cpalRecord = colorTableRecord(&result, TAG_CPAL)
-    let cpalOffset = readBigU32(&result, cpalRecord + 8)
-    writeBigU32(&result, cpalRecord + 8, cpalOffset + 8)
+    let cpalRecord = colorTableRecord(ref result, TAG_CPAL)
+    let cpalOffset = readBigU32(ref result, cpalRecord + 8)
+    writeBigU32(ref result, cpalRecord + 8, cpalOffset + 8)
 
     var layerRecords: Array!{u8}
     layerRecords.add(Swag.makeSlice(result.buffer + colrOffset + 20, 12))
-    writeColorU16(&result, colrOffset + 2, 2)
-    writeBigU32(&result, colrOffset + 8, 26)
-    writeColorU16(&result, colrOffset + 14, firstBase)
-    writeColorU16(&result, colrOffset + 20, secondBase)
-    writeColorU16(&result, colrOffset + 22, 0)
-    writeColorU16(&result, colrOffset + 24, 3)
+    writeColorU16(ref result, colrOffset + 2, 2)
+    writeBigU32(ref result, colrOffset + 8, 26)
+    writeColorU16(ref result, colrOffset + 14, firstBase)
+    writeColorU16(ref result, colrOffset + 20, secondBase)
+    writeColorU16(ref result, colrOffset + 22, 0)
+    writeColorU16(ref result, colrOffset + 24, 3)
     Memory.copy(cast(*void, result.storage() + colrOffset + 26),
-                cast(const *void, unwrap layerRecords.buffer),
+                cast(*const void, unwrap layerRecords.buffer),
                 12)
-    writeBigU32(&result, colrRecord + 12, 38)
+    writeBigU32(ref result, colrRecord + 12, 38)
     return result
 }
 
 func buildCompositeColorFont(firstGlyph, secondGlyph, thirdGlyph: u16)->Array!{u8}
 {
     var result     = buildColorFont()
-    let colrRecord = colorTableRecord(&result, TAG_COLR)
-    let colrOffset = cast(u64, readBigU32(&result, colrRecord + 8))
-    writeColorU16(&result, colrOffset + 20, firstGlyph)
-    writeColorU16(&result, colrOffset + 24, secondGlyph)
-    writeColorU16(&result, colrOffset + 28, thirdGlyph)
+    let colrRecord = colorTableRecord(ref result, TAG_COLR)
+    let colrOffset = cast(u64, readBigU32(ref result, colrRecord + 8))
+    writeColorU16(ref result, colrOffset + 20, firstGlyph)
+    writeColorU16(ref result, colrOffset + 24, secondGlyph)
+    writeColorU16(ref result, colrOffset + 28, thirdGlyph)
 
-    let cpalRecord = colorTableRecord(&result, TAG_CPAL)
-    let cpalOffset = cast(u64, readBigU32(&result, cpalRecord + 8))
+    let cpalRecord = colorTableRecord(ref result, TAG_CPAL)
+    let cpalOffset = cast(u64, readBigU32(ref result, cpalRecord + 8))
     result[cpalOffset + 23] = 0x80     // Palette 0, entry 1 is half-transparent.
     return result
 }
@@ -215,10 +215,10 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     Swag.require(absent.isEmpty())
 
     var invalidGlyph: Swag.Error
-    discard catch face.getColorLayers(face.glyphCount) as invalidGlyph
+    discard catch face.getColorLayers(face.glyphCount) into invalidGlyph
     Swag.require(invalidGlyph.value() != null)
     var invalidPalette: Swag.Error
-    discard catch face.getColorLayers(base, 2) as invalidPalette
+    discard catch face.getColorLayers(base, 2) into invalidPalette
     Swag.require(invalidPalette.value() != null)
 }
 
@@ -254,12 +254,12 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     Swag.require(noLayers.isEmpty())
 
     var invalidPalette: Swag.Error
-    discard catch face.getColorLayers(base, 3) as invalidPalette
+    discard catch face.getColorLayers(base, 3) into invalidPalette
     Swag.require(invalidPalette.value() != null)
 
     expect face.setPixelSize(0, 48)
     expect face.loadColorGlyph(base, 2)
-    let bitmap = &face.glyph.bitmap
+    let bitmap = ref face.glyph.bitmap
     Swag.require(bitmap.pixelMode == .ColorRgba)
     Swag.require(bitmap.width != 0 and bitmap.rows != 0)
 }
@@ -270,29 +270,29 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     for tag, index in [TAG_COLR, TAG_CPAL]
     {
         var bytes  = loadFontBytes("google-colrv1-test-glyphs.ttf")
-        let record = colorTableRecord(&bytes, tag)
-        writeBigU32(&bytes, record + 12, index == 0 ? 14 : 18)
+        let record = colorTableRecord(ref bytes, tag)
+        writeBigU32(ref bytes, record + 12, index == 0 ? 14 : 18)
         let face = expect Face.load(bytes.toSlice())
         defer face.destroy()
 
         let base = face.glyphIndex(cast(rune, 0xF0E00))
         var malformed: Swag.Error
-        discard catch face.getColorLayers(base) as malformed
+        discard catch face.getColorLayers(base) into malformed
         Swag.require(malformed.value() != null)
     }
 
     var bytes  = loadFontBytes("google-colrv1-test-glyphs.ttf")
-    let record = colorTableRecord(&bytes, TAG_CPAL)
-    let offset = readBigU32(&bytes, record + 8)
-    let length = readBigU32(&bytes, record + 12)
-    let metadataOffsets = cast(u64, offset) + 12 + cast(u64, readBigU16(&bytes, offset + 4)) * 2
-    writeBigU32(&bytes, metadataOffsets, length - 1)
+    let record = colorTableRecord(ref bytes, TAG_CPAL)
+    let offset = readBigU32(ref bytes, record + 8)
+    let length = readBigU32(ref bytes, record + 12)
+    let metadataOffsets = cast(u64, offset) + 12 + cast(u64, readBigU16(ref bytes, offset + 4)) * 2
+    writeBigU32(ref bytes, metadataOffsets, length - 1)
     let face = expect Face.load(bytes.toSlice())
     defer face.destroy()
 
     let base = face.glyphIndex(cast(rune, 0xF0E00))
     var malformed: Swag.Error
-    discard catch face.getColorLayers(base) as malformed
+    discard catch face.getColorLayers(base) into malformed
     Swag.require(malformed.value() != null)
 }
 
@@ -306,59 +306,59 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     Swag.require(layers.isEmpty())
 
     var noColorGlyph: Swag.Error
-    discard catch face.loadColorGlyph(face.glyphIndex('A')) as noColorGlyph
+    discard catch face.loadColorGlyph(face.glyphIndex('A')) into noColorGlyph
     Swag.require(noColorGlyph.value() != null)
 }
 
 #test
 {
     var bytes      = buildColorFont()
-    let colrRecord = colorTableRecord(&bytes, TAG_COLR)
+    let colrRecord = colorTableRecord(ref bytes, TAG_COLR)
 
     // The COLR layer table itself falls beyond the declared table extent.
-    writeBigU32(&bytes, colrRecord + 12, 21)
+    writeBigU32(ref bytes, colrRecord + 12, 21)
 
     let face = expect Face.load(bytes.toSlice())
     defer face.destroy()
     var malformed: Swag.Error
-    discard catch face.getColorLayers(36) as malformed
+    discard catch face.getColorLayers(36) into malformed
     Swag.require(malformed.value() != null)
 
     var offsetBytes  = buildColorFont()
-    let offsetRecord = colorTableRecord(&offsetBytes, TAG_COLR)
-    let offsetTable  = cast(u64, readBigU32(&offsetBytes, offsetRecord + 8))
-    writeBigU32(&offsetBytes, offsetTable + 8, 0xFFFF_FFF0)
+    let offsetRecord = colorTableRecord(ref offsetBytes, TAG_COLR)
+    let offsetTable  = cast(u64, readBigU32(ref offsetBytes, offsetRecord + 8))
+    writeBigU32(ref offsetBytes, offsetTable + 8, 0xFFFF_FFF0)
     let offsetFace = expect Face.load(offsetBytes.toSlice())
     defer offsetFace.destroy()
     var badLayerOffset: Swag.Error
-    discard catch offsetFace.getColorLayers(36) as badLayerOffset
+    discard catch offsetFace.getColorLayers(36) into badLayerOffset
     Swag.require(badLayerOffset.value() != null)
 
     var paletteBytes = buildColorFont()
-    let cpalRecord   = colorTableRecord(&paletteBytes, TAG_CPAL)
-    let cpalOffset   = cast(u64, readBigU32(&paletteBytes, cpalRecord + 8))
-    writeColorU16(&paletteBytes, cpalOffset + 12, 3)
+    let cpalRecord   = colorTableRecord(ref paletteBytes, TAG_CPAL)
+    let cpalOffset   = cast(u64, readBigU32(ref paletteBytes, cpalRecord + 8))
+    writeColorU16(ref paletteBytes, cpalOffset + 12, 3)
     let paletteFace = expect Face.load(paletteBytes.toSlice())
     defer paletteFace.destroy()
     var badPaletteRange: Swag.Error
-    discard catch paletteFace.getColorLayers(36) as badPaletteRange
+    discard catch paletteFace.getColorLayers(36) into badPaletteRange
     Swag.require(badPaletteRange.value() != null)
 
     var emptyPaletteBytes = buildColorFont()
-    let emptyColrRecord   = colorTableRecord(&emptyPaletteBytes, TAG_COLR)
-    let emptyColrOffset   = cast(u64, readBigU32(&emptyPaletteBytes, emptyColrRecord + 8))
+    let emptyColrRecord   = colorTableRecord(ref emptyPaletteBytes, TAG_COLR)
+    let emptyColrOffset   = cast(u64, readBigU32(ref emptyPaletteBytes, emptyColrRecord + 8))
     for index in 3
     {
-        writeColorU16(&emptyPaletteBytes, emptyColrOffset + 22 + cast(u64, index) * 4, 0xFFFF)
+        writeColorU16(ref emptyPaletteBytes, emptyColrOffset + 22 + cast(u64, index) * 4, 0xFFFF)
     }
 
-    let emptyCpalRecord = colorTableRecord(&emptyPaletteBytes, TAG_CPAL)
-    let emptyCpalOffset = cast(u64, readBigU32(&emptyPaletteBytes, emptyCpalRecord + 8))
-    writeColorU16(&emptyPaletteBytes, emptyCpalOffset + 12, 3)
+    let emptyCpalRecord = colorTableRecord(ref emptyPaletteBytes, TAG_CPAL)
+    let emptyCpalOffset = cast(u64, readBigU32(ref emptyPaletteBytes, emptyCpalRecord + 8))
+    writeColorU16(ref emptyPaletteBytes, emptyCpalOffset + 12, 3)
     let emptyPaletteFace = expect Face.load(emptyPaletteBytes.toSlice())
     defer emptyPaletteFace.destroy()
     var invalidEmptyPalette: Swag.Error
-    discard catch emptyPaletteFace.getColorLayers(36) as invalidEmptyPalette
+    discard catch emptyPaletteFace.getColorLayers(36) into invalidEmptyPalette
     Swag.require(invalidEmptyPalette.value() != null)
 }
 
@@ -368,14 +368,14 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     let duplicateFace  = expect Face.load(duplicateBytes.toSlice())
     defer duplicateFace.destroy()
     var duplicate: Swag.Error
-    discard catch duplicateFace.getColorLayers(36) as duplicate
+    discard catch duplicateFace.getColorLayers(36) into duplicate
     Swag.require(duplicate.value() != null)
 
     var unsortedBytes = buildTwoBaseColorFont(37, 36)
     let unsortedFace  = expect Face.load(unsortedBytes.toSlice())
     defer unsortedFace.destroy()
     var unsorted: Swag.Error
-    discard catch unsortedFace.getColorLayers(36) as unsorted
+    discard catch unsortedFace.getColorLayers(36) into unsorted
     Swag.require(unsorted.value() != null)
 }
 
@@ -394,12 +394,12 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     }
 
     // Reference counts and ordered glyph, palette, and ARGB records from FreeType 2.14.3.
-    func hashWords(hash: *Hash.Crc64, words: const [..] u32)
+    func hashWords(hash: *Hash.Crc64, words: [..] const u32)
     {
         for word in words
         {
             let little = Math.nativeToLittleEndian(word)
-            hash.update(Swag.makeSlice(cast(const [*] u8, &little), 4))
+            hash.update(Swag.makeSlice(cast([*] const u8, ref little), 4))
         }
     }
 
@@ -409,11 +409,11 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     {
         let layers = expect face.getColorLayers(glyph)
         layerCount += cast(u32, layers.count)
-        hashWords(&checksum, [glyph, cast(u32, layers.count)])
+        hashWords(ref checksum, [glyph, cast(u32, layers.count)])
         for layer in layers
         {
             let flags = layer.hasColor ? 1_u32 : 0
-            hashWords(&checksum, [cast(u32, layer.glyphIndex), cast(u32, layer.paletteIndex), layer.argb, flags])
+            hashWords(ref checksum, [cast(u32, layer.glyphIndex), cast(u32, layer.paletteIndex), layer.argb, flags])
         }
     }
 
@@ -427,16 +427,16 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     for previous in [3_u64, 8, 286]
     {
         var bytes = loadFontBytes("bungee-color-regular.ttf")
-        let table = readBigU32(&bytes, colorTableRecord(&bytes, TAG_COLR) + 8)
-        let bases = cast(u64, table) + readBigU32(&bytes, table + 4)
-        let glyph = readBigU16(&bytes, bases + previous * 6)
-        writeColorU16(&bytes, bases + (previous + 1) * 6, glyph)
+        let table = readBigU32(ref bytes, colorTableRecord(ref bytes, TAG_COLR) + 8)
+        let bases = cast(u64, table) + readBigU32(ref bytes, table + 4)
+        let glyph = readBigU16(ref bytes, bases + previous * 6)
+        writeColorU16(ref bytes, bases + (previous + 1) * 6, glyph)
         let face = expect Face.load(bytes.toSlice())
         defer face.destroy()
 
-        let first = readBigU16(&bytes, bases)
+        let first = readBigU16(ref bytes, bases)
         var malformed: Swag.Error
-        discard catch face.getColorLayers(first) as malformed
+        discard catch face.getColorLayers(first) into malformed
         Swag.require(malformed.value() != null)
     }
 }

@@ -15,7 +15,7 @@ using Core
     let first     = EditBox.create(primary.view(), "", {20, 20, 130, 28})
     let second    = EditBox.create(secondary.view(), "", {20, 20, 130, 28})
     primary.show()
-    var firstInput = Testing.DesktopInput.create(&app, primary)
+    var firstInput = Testing.DesktopInput.create(ref app, primary)
     second.setFocus()
     Swag.require(app.nativeFocusSurface == primary and not second.hasFocus())
     firstInput.shortcut(.Tab, .None)
@@ -33,7 +33,7 @@ using Core
     {
         if event is CommandEvent as cmd where cmd.id == "test.focus.secondary"
         {
-            commands[] += 1
+            deref commands += 1
             return true
         }
 
@@ -41,14 +41,14 @@ using Core
     }
 
     secondary.show()
-    var secondInput = Testing.DesktopInput.create(&app, secondary)
+    var secondInput = Testing.DesktopInput.create(ref app, secondary)
     Swag.require(second.hasFocus() and not second.hasVisibleFocus() and not first.hasFocus())
     secondary.clearFocus()
     secondInput.shortcut(.Tab, .None)
     Swag.require(second.hasVisibleFocus() and not first.hasFocus())
     secondInput.shortcut(.B, .None)
     secondInput.shortcut(.K, .Control)
-    Swag.require(second.text() == "b" and first.text() == "" and commands[] == 1)
+    Swag.require(second.text() == "b" and first.text() == "" and deref commands == 1)
 
     Swag.require(second.hasVisibleFocus() and not first.hasFocus())
     firstInput.focusNative()
@@ -56,5 +56,5 @@ using Core
     Swag.require(first.hasFocus() and not first.hasVisibleFocus())
     firstInput.shortcut(.A, .None)
     firstInput.shortcut(.K, .Control)
-    Swag.require(first.text() == "a" and second.text() == "b" and commands[] == 1)
+    Swag.require(first.text() == "a" and second.text() == "b" and deref commands == 1)
 }

@@ -10,7 +10,7 @@ func mustReject(action: func||())
     Swag.assert(caught.message() == "write overlaps storage borrowed by a value argument")
 }
 
-struct SelfValue { value, padding: u64; target: *SelfValue? }
+struct SelfValue { value, padding: u64; target: maybe *SelfValue }
 impl SelfValue
 {
     #[Swag.Implicit]
@@ -41,7 +41,7 @@ func readSelection(value: Value, selected: MovedValue)->u64 => value.first + sel
     {
         globalValue.first = 181
         var first, second: MovedValue
-        mustReject(func|selectFirst, &first, &second|() {
+        mustReject(func|selectFirst, ref first, ref second|() {
             discard readSelection(globalValue, selectFirst ? #copy first : #copy second)
         })
         Swag.require(globalValue.first == 181)
@@ -58,17 +58,17 @@ func write(value: Value, target: *Value)->u64
 #test
 {
     var value: Value = Value{first: 191}
-    let encoded      = cast(u64, cast(*void, &write))
+    let encoded      = cast(u64, cast(*void, ref write))
     let callback     = cast(Writer, cast(*void, encoded))
-    mustReject(func|callback, &value|() { discard callback(value, &value) })
+    mustReject(func|callback, ref value|() { discard callback(value, ref value) })
     Swag.require(value.first == 191)
-    let observed = callback(#copy value, &value)
+    let observed = callback(#copy value, ref value)
     Swag.require(observed == 191 and value.first == 0)
 }
 
 var published: u64
 #[Swag.NoInline]
-func publish(address: u64) { discard Swag.atomicExchange(&published, address) }
+func publish(address: u64) { discard Swag.atomicExchange(ref published, address) }
 struct PublishedValue { first, second, third: u64 }
 impl PublishedValue
 {
@@ -85,7 +85,7 @@ func mutatePublished(value: PublishedValue, target: *PublishedValue)->u64
 #test
 {
     var value: PublishedValue = PublishedValue{first: 193}
-    mustReject(func|&value|() {
+    mustReject(func|ref value|() {
         discard mutatePublished(#copy value, cast(*PublishedValue, published))
     })
     Swag.require(value.first == 193)
@@ -95,29 +95,29 @@ func mutatePublished(value: PublishedValue, target: *PublishedValue)->u64
 #[Swag.NoInline]
 func replaceString(value: string, target: *string)->u64
 {
-    target[] = "replacement"
+    deref target = "replacement"
     return value.count
 }
 #[Swag.NoInline]
 func replaceSlice(value: [..] u64, target: *[..] u64, replacement: [..] u64)->u64
 {
-    target[] = replacement
+    deref target = replacement
     return value.count
 }
 #test
 {
     var text = "original"
-    mustReject(func|&text|() { discard replaceString(text, &text) })
+    mustReject(func|ref text|() { discard replaceString(text, ref text) })
     Swag.require(text == "original")
-    let length = replaceString(#copy text, &text)
+    let length = replaceString(#copy text, ref text)
     Swag.require(length == 8 and text == "replacement")
 
     var first          = [1_u64, 2]
     var second         = [3_u64, 4, 5]
     var view: [..] u64 = first
-    mustReject(func|&view, &second|() { discard replaceSlice(view, &view, second) })
+    mustReject(func|ref view, ref second|() { discard replaceSlice(view, ref view, second) })
     Swag.require(view.count == 2)
-    let count = replaceSlice(#copy view, &view, second)
+    let count = replaceSlice(#copy view, ref view, second)
     Swag.require(count == 2 and view.count == 3)
 }
 
@@ -125,7 +125,7 @@ struct BorrowError {}
 #[Swag.NoInline]
 func failWhileBorrowing(value: Value, observed: *u64) fail
 {
-    defer observed[] = value.first
+    defer deref observed = value.first
     fail BorrowError{}
 }
 #[Swag.NoInline]
@@ -138,7 +138,7 @@ func readFailingLater(value: Value)->u64 fail => readLater(value, try failLater(
 {
     var value:    Value = Value{first: 197}
     var observed: u64
-    catch failWhileBorrowing(value, &observed)
+    catch failWhileBorrowing(value, ref observed)
     Swag.require(observed == 197)
     value.first = 199
     discard catch readFailingLater(value)
@@ -155,9 +155,9 @@ func writeInDefer(value: Value, target: *Value)->u64
 #test
 {
     var value: Value = Value{first: 223}
-    mustReject(func|&value|() { discard writeInDefer(value, &value) })
+    mustReject(func|ref value|() { discard writeInDefer(value, ref value) })
     Swag.require(value.first == 223)
-    let observed = writeInDefer(#copy value, &value)
+    let observed = writeInDefer(#copy value, ref value)
     Swag.require(observed == 223 and value.first == 0)
 }
 
@@ -171,15 +171,15 @@ func writeByte(value: Value, target: [*] u8, offset: u64, count: u64)->u64
 {
     var values: [3] Value
     values[1].first = 227
-    let bytes = cast([*] u8, &values)
+    let bytes = cast([*] u8, ref values)
     let width = #sizeof(Value)
     // Empty and adjacent ranges are valid; crossing either boundary by one byte is not.
     let empty  = writeByte(values[1], bytes, width, 0)
     let before = writeByte(values[1], bytes, width - 1, 1)
     let after  = writeByte(values[1], bytes, width * 2, 1)
     Swag.require(empty == 227 and before == 227 and after == 227)
-    mustReject(func|&values, bytes, width|() { discard writeByte(values[1], bytes, width - 1, 2) })
-    mustReject(func|&values, bytes, width|() { discard writeByte(values[1], bytes, width * 2 - 1, 2) })
+    mustReject(func|ref values, bytes, width|() { discard writeByte(values[1], bytes, width - 1, 2) })
+    mustReject(func|ref values, bytes, width|() { discard writeByte(values[1], bytes, width * 2 - 1, 2) })
     Swag.require(values[1].first == 227)
 }
 
@@ -203,17 +203,17 @@ func inlineEarlierArgument(value: Value, other: u64)->u64 => value.first + other
 #test
 {
     var value: Value = Value{first: 229}
-    let ordinary     = sumEarlierArgument(value, probeEarlierArgument(&value, true))
+    let ordinary     = sumEarlierArgument(value, probeEarlierArgument(ref value, true))
     Swag.require(ordinary == 230 and value.first == 229)
-    let copied = sumEarlierArgument(#copy value, probeEarlierArgument(&value, false))
+    let copied = sumEarlierArgument(#copy value, probeEarlierArgument(ref value, false))
     Swag.require(copied == 230 and value.first == 0)
 }
 #test
 {
     var value: Value = Value{first: 233}
-    let inlined      = inlineEarlierArgument(value, probeEarlierArgument(&value, true))
+    let inlined      = inlineEarlierArgument(value, probeEarlierArgument(ref value, true))
     Swag.require(inlined == 234 and value.first == 233)
-    let copied = inlineEarlierArgument(#copy value, probeEarlierArgument(&value, false))
+    let copied = inlineEarlierArgument(#copy value, probeEarlierArgument(ref value, false))
     Swag.require(copied == 234 and value.first == 0)
 }
 
@@ -236,14 +236,14 @@ func floatArgument(value: Value)->f64 => cast(f64, value.first) + 0.5
 #[Swag.Inline]
 func replaceAny(value: any, target: *any)->s32
 {
-    target[] = 0_s32
+    deref target = 0_s32
     return assume cast(s32, value)
 }
 #test
 {
     var value: any = 283_s32
-    mustReject(func|&value|() { discard replaceAny(value, &value) })
-    let observed = replaceAny(#copy value, &value)
+    mustReject(func|ref value|() { discard replaceAny(value, ref value) })
+    let observed = replaceAny(#copy value, ref value)
     Swag.require(observed == 283 and assume cast(s32, value) == 0)
 }
 
@@ -258,7 +258,7 @@ func writePublished()->u64
 #test
 {
     var value: PublishedValue = PublishedValue{first: 293}
-    mustReject(func|&value|() { discard readBesidePublished(#copy value, writePublished()) })
+    mustReject(func|ref value|() { discard readBesidePublished(#copy value, writePublished()) })
     Swag.require(value.first == 293)
     published = 0
 }
@@ -268,7 +268,7 @@ func readAcrossTask(value: Value, target: *Value)->u64
 {
     var caught = false
     var group: Swag.TaskGroup
-    group.spawn(func|target, &caught|() {
+    group.spawn(func|target, ref caught|() {
         let panic = Swag.catchPanic(func|target|() { target.first = 0 })
         caught = panic.raised and panic.message() == "write overlaps storage borrowed by a value argument"
     })
@@ -281,7 +281,7 @@ func readAcrossTask(value: Value, target: *Value)->u64
 #test
 {
     var value: Value = Value{first: 307}
-    let observed     = readAcrossTask(value, &value)
+    let observed     = readAcrossTask(value, ref value)
     Swag.require(observed == 307 and value.first == 307)
     value.first = 311
     Swag.require(value.first == 311)
@@ -316,7 +316,7 @@ func makePublished()->PublishedValue
 {
     var result: #returntype
     result.first = 331
-    publish(cast(u64, &result))
+    publish(cast(u64, ref result))
     return result
 }
 #[Swag.Inline]
@@ -324,7 +324,7 @@ func makeInlinePublished()->PublishedValue
 {
     var result: #returntype
     result.first = 337
-    publish(cast(u64, &result))
+    publish(cast(u64, ref result))
     return result
 }
 

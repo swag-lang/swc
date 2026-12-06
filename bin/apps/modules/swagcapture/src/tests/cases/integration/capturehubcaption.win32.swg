@@ -19,7 +19,7 @@ using Core, Gui, Win32
     Swag.require(handle != null)
 
     var point = surface.wnd.localToSurface(surface.wnd.captionRoomRect().center())
-    surface.surfaceToScreen(&point)
+    surface.surfaceToScreen(ref point)
     let x   = cast(u32, cast(s32, point.x)) & 0xFFFF
     let y   = cast(u32, cast(s32, point.y)) & 0xFFFF
     let hit = Win32.SendMessageW(handle, Win32.WM_NCHITTEST, 0, cast(Win32.LPARAM, x | (y << 16)))
@@ -28,7 +28,7 @@ using Core, Gui, Win32
     Swag.require(not journey.surface.hasTrayIcon() and main.workspace == .Hub)
 
     var close = SysCommandEvent{kind: .Close}
-    hub.sendEvent(&close)
+    hub.sendEvent(ref close)
     Swag.require(close.accepted)
     let frameLimit = cast(u32, app.timing.frameCount) + 15
     app.maxRunFrame = frameLimit

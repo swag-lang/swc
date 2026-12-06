@@ -126,7 +126,7 @@ func barsAssertFrame(frame: Image, index: u64)
     var frame: Image
     for index in reader.frameCount()
     {
-        expect reader.decodeFrameInto(&frame, index)
+        expect reader.decodeFrameInto(ref frame, index)
         videoAssertGray(frame.pixelColor(BarsBlockSize / 2, BarsBlockSize / 2), barsTimecodeGray(index))
     }
 
@@ -146,16 +146,16 @@ func barsAssertFrame(frame: Image, index: u64)
     var frame: Image
     for index in Probes
     {
-        expect reader.decodeFrameInto(&frame, index)
+        expect reader.decodeFrameInto(ref frame, index)
         barsAssertFrame(frame, index)
     }
 
     // Decoding after a seek continues from where the seek landed.
-    expect reader.decodeFrameInto(&frame, 256)
+    expect reader.decodeFrameInto(ref frame, 256)
     barsAssertFrame(frame, 256)
 
     var pastEndOutcome: Swag.Error
-    discard catch reader.decodeFrame(BarsFrameCount) as pastEndOutcome
+    discard catch reader.decodeFrame(BarsFrameCount) into pastEndOutcome
     let pastEnd = pastEndOutcome.value()
     Swag.require((pastEnd is BadParameterError))
 }
@@ -173,7 +173,7 @@ func barsAssertFrame(frame: Image, index: u64)
     const Probes: [3] u64 = [0, 137, BarsFrameCount - 1]
     for index in Probes
     {
-        expect reader.decodeFrameInto(&frame, index)
+        expect reader.decodeFrameInto(ref frame, index)
         barsAssertFrame(frame, index)
     }
 }
@@ -218,7 +218,7 @@ const WrittenFrameCount = 300_u64
     const Probes: [4] u64 = [0, 199, 200, WrittenFrameCount - 1]
     for index in Probes
     {
-        expect reader.decodeFrameInto(&frame, index)
+        expect reader.decodeFrameInto(ref frame, index)
         videoAssertGray(frame.pixelColor(WrittenWidth / 2, WrittenHeight / 2), videoGrayRoundTrip(cast(u8, (16 + index % 200))))
     }
 }
@@ -228,14 +228,14 @@ const WrittenFrameCount = 300_u64
 {
     var buffer: ConcatBuffer
     let rate   = expect FrameRate.create(30, 1)
-    var writer = expect Writer.createMemory("ended.y4m", &buffer, 2, 2, rate)
+    var writer = expect Writer.createMemory("ended.y4m", ref buffer, 2, 2, rate)
     let frame  = videoGrayImage(2, 2, 80)
     expect writer.addFrame(frame)
     expect writer.end()
 
     let before = buffer.toArray()
     var rejected: Swag.Error
-    discard catch writer.addFrame(frame) as rejected
+    discard catch writer.addFrame(frame) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(writer.frameCount() == 1)
     Swag.require(Slice.equals(buffer.toSlice(), before.toSlice()))
@@ -262,17 +262,17 @@ const HoleFrameCount = 600_u64
     Swag.require(payloadSize > ByteSource.WindowSize)
 
     var stream = expect File.openWrite(fileName)
-    expect stream.writeAll(cast(const [..] u8, header))
-    expect stream.writeAll(cast(const [..] u8, "FRAME\n"))
+    expect stream.writeAll(cast([..] const u8, header))
+    expect stream.writeAll(cast([..] const u8, "FRAME\n"))
     expect stream.writeAll(videoFlatPayload(HoleWidth, HoleHeight, 100).toSlice())
     expect stream.resize(header.count + HoleFrameCount * frameSize)
     for index in 1_u64 until HoleFrameCount - 1
     {
-        expect stream.writeAllAt(header.count + index * frameSize, cast(const [..] u8, "FRAME\n"))
+        expect stream.writeAllAt(header.count + index * frameSize, cast([..] const u8, "FRAME\n"))
     }
 
     var lastFrame: Array!{u8}
-    lastFrame.add(cast(const [..] u8, "FRAME\n"))
+    lastFrame.add(cast([..] const u8, "FRAME\n"))
     lastFrame.add(videoFlatPayload(HoleWidth, HoleHeight, 200).toSlice())
     expect stream.writeAllAt(header.count + (HoleFrameCount - 1) * frameSize, lastFrame.toSlice())
     stream.close()
@@ -285,24 +285,24 @@ const HoleFrameCount = 600_u64
     Swag.require(not decoder.payload.count)
 
     var frame: Image
-    expect reader.decodeFrameInto(&frame, 0)
+    expect reader.decodeFrameInto(ref frame, 0)
     videoAssertGray(frame.pixelColor(0, 0), videoLumaToGray(100))
     Swag.require(decoder.payload.count == payloadSize)
     let payloadBuffer = decoder.payload.buffer
 
-    expect reader.decodeFrameInto(&frame, HoleFrameCount - 1)
+    expect reader.decodeFrameInto(ref frame, HoleFrameCount - 1)
     videoAssertGray(frame.pixelColor(HoleWidth - 1, HoleHeight - 1), videoLumaToGray(200))
     Swag.require(decoder.payload.count == payloadSize and decoder.payload.buffer == payloadBuffer)
 
     reader.close()
     stream = expect File.open(fileName, .Open, .Write, .Zero)
-    expect stream.writeAllAt(header.count + HoleFrameCount / 2 * frameSize, cast(const [..] u8, "BROKEN"))
+    expect stream.writeAllAt(header.count + HoleFrameCount / 2 * frameSize, cast([..] const u8, "BROKEN"))
     stream.close()
     reader = expect Reader.open(fileName)
     Swag.require(not reader.frameCount())
 
     var holeErrorOutcome: Swag.Error
-    discard catch reader.decodeFrame(HoleFrameCount / 2) as holeErrorOutcome
+    discard catch reader.decodeFrame(HoleFrameCount / 2) into holeErrorOutcome
     let holeError = holeErrorOutcome.value()
     Swag.require((holeError is InvalidFormatError))
 }

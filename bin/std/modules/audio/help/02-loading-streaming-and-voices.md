@@ -10,7 +10,7 @@ and saturates to the signed 16-bit range. NaN samples produce silence.
 
 ```swag
 let music = try Audio.SoundFile.load("assets/music.wav", preloadData: false)
-let voice = try Audio.Voice.create(&music)
+let voice = try Audio.Voice.create(ref music)
 defer voice.destroy()
 
 try voice.setVolume(0.35)

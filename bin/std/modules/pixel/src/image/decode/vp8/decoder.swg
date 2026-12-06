@@ -32,19 +32,19 @@ impl Decoder
     // Reserved VP8 versions, scaled pictures, and undisplayed pictures fail with
     // [[Core.Errors.UnsupportedFormatError]]. Malformed or out-of-sequence packets fail
     // with [[Core.Errors.InvalidFormatError]]. A decode error requires a fresh key picture.
-    mtd decodeFrame(source: const [..] u8, width, height: s32)->YuvPlanarView fail
+    mtd decodeFrame(source: [..] const u8, width, height: s32)->YuvPlanarView fail
         => try .decodePacket(source, width, height, true)
 
     // Decodes one VP8 packet in order and updates the decoder's references.
     //
     // The packet may be an undisplayed key or predicted picture. `width` and `height` follow
     // [[Pixel.Vp8.Decoder.decodeFrame]]. A decode error requires a fresh key picture.
-    mtd advanceFrame(source: const [..] u8, width, height: s32) fail
+    mtd advanceFrame(source: [..] const u8, width, height: s32) fail
     {
         discard try .decodePacket(source, width, height, false)
     }
 
-    private mtd decodePacket(source: const [..] u8, width, height: s32, displayedOnly: bool)->YuvPlanarView fail
+    private mtd decodePacket(source: [..] const u8, width, height: s32, displayedOnly: bool)->YuvPlanarView fail
     {
         defer #fail .prediction.haveKey = false
 
@@ -72,7 +72,7 @@ impl Decoder
             fail UnsupportedFormatError{"VP8 video needs a displayed picture"}
         }
 
-        let state = &.state
+        let state = ref .state
         defer
         {
             state.source         = null
@@ -122,7 +122,7 @@ impl Decoder
 
         try options.checkImage(width, height, .Yuv420)
         let current = isKey ? 0_u8 : .prediction.freePicture()
-        let planes  = &.prediction.pictures[current]
+        let planes  = ref .prediction.pictures[current]
         state.y  = #move planes.y
         state.cb = #move planes.cb
         state.cr = #move planes.cr

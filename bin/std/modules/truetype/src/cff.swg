@@ -65,8 +65,8 @@ const CffExpertEncoding: [256] u16 = [
 // A CFF INDEX borrows its validated packed offsets and item bytes from the font.
 struct CffIndex
 {
-    late offsets: const [..] u8
-    late data:    const [..] u8
+    late offsets: [..] const u8
+    late data:    [..] const u8
     itemCount:    u32
     offsetSize:   u8
     end:          u64     // First byte after the whole structure.
@@ -77,7 +77,7 @@ impl CffIndex
     mtd const count()->u32 => .itemCount
 
     // Returns one item of the index, or an empty slice for a position it does not hold.
-    mtd const item(index: u32)->const [..] u8
+    mtd const item(index: u32)->[..] const u8
     {
         if index >= .itemCount
         {
@@ -110,12 +110,12 @@ impl CffDict
 {
     // Decodes into the existing buffers so a series of dictionaries can reuse them.
     #[Swag.Inline]
-    mtd decode(data: const [..] u8) fail
+    mtd decode(data: [..] const u8) fail
     {
         try .decodeEntries!{false}(data)
     }
 
-    mtd(cff2: bool) decodeEntries(data: const [..] u8, variations: const *Cff2VariationStore? = null) fail
+    mtd decodeEntries!{cff2: bool}(data: [..] const u8, variations: maybe *const Cff2VariationStore = null) fail
     {
         .ops.clear()
         .operands.clear()
@@ -286,7 +286,7 @@ struct CffPrivate
 // tables needed to address a glyph — by index, by name, by code, or by CID — are expanded.
 struct CffFont
 {
-    late block: const [..] u8     // Borrowed CFF program; the face owns the bytes.
+    late block: [..] const u8     // Borrowed CFF program; the face owns the bytes.
 
     charStrings: CffIndex
     globalSubrs: CffIndex
@@ -296,10 +296,10 @@ struct CffFont
     encoding:      CffEncoding
     codeToGid:     HashTable!{u32, u32}
     cidIsIdentity: bool
-    cidCharset:    const [..] u8?
+    cidCharset:    maybe [..] const u8
     cidFormat:     u8
     largestCid:    u32
-    cidAllocator:  IAllocator?
+    cidAllocator:  maybe IAllocator
     denseCidToGid: Array!{u16}
     cidToGid:      HashTable!{u32, u32}
     cidIndexReady: Swag.AtomicFlag
@@ -310,7 +310,7 @@ struct CffFont
     // per font.
     isCid:          bool
     isCff2:         bool
-    late fdSelect:  const [..] u8
+    late fdSelect:  [..] const u8
     fdPrivate:      Array!{CffPrivate}
     defaultPrivate: CffPrivate
     charstringType: u32 = 2
@@ -334,14 +334,14 @@ struct CffFont
 impl CffFont
 {
     // Returns the local subroutines and width defaults that apply to one glyph.
-    mtd const privateFor(gid: u32)->const *CffPrivate
+    mtd const privateFor(gid: u32)->*const CffPrivate
     {
         if .fdPrivate.isEmpty()
         {
-            return &.defaultPrivate
+            return ref .defaultPrivate
         }
 
-        return &.fdPrivate[.dictionaryIndex(gid)]
+        return ref .fdPrivate[.dictionaryIndex(gid)]
     }
 
     // Format 0 indexes directly. In format 3, find the last range start at or before the glyph.
@@ -422,7 +422,7 @@ impl CffFont
     }
 
     #[Swag.Inline]
-    private mtd(dense: bool) storeCidRun(target: [*] u16, first, count, glyph: u32)
+    private mtd storeCidRun!{dense: bool}(target: [*] u16, first, count, glyph: u32)
     {
         #static if dense
         {
@@ -456,7 +456,7 @@ impl CffFont
         }
     }
 
-    private mtd(dense: bool) buildCidIndex()
+    private mtd buildCidIndex!{dense: bool}()
     {
         let charset = unwrap .cidCharset
         let context = Swag.getContext()
@@ -537,7 +537,7 @@ impl CffFont
 
         if not .cidIndexReady.isRaised()
         {
-            Sync.scopedLock(&.cidIndexLock)
+            Sync.scopedLock(ref .cidIndexLock)
             if not .cidIndexReady.isRaised()
             {
                 // Use a dense index when it needs at most eight bytes per glyph.
@@ -577,7 +577,7 @@ impl CffFont
         }
 
         let custom = .strings.item(customSid)
-        return cast(string?, custom) orelse ""
+        return cast(maybe string, custom) orelse ""
     }
 }
 
@@ -608,12 +608,12 @@ func subrBias(count: u32)->s32
 }
 
 #[Swag.Inline]
-func readCffIndex(block: const [..] u8, offset: u64)->CffIndex fail
+func readCffIndex(block: [..] const u8, offset: u64)->CffIndex fail
 {
     return try readCffIndexWithCount!{2}(block, offset)
 }
 
-func(countSize: u64) readCffIndexWithCount(block: const [..] u8, offset: u64)->CffIndex fail
+func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->CffIndex fail
 {
     var result: #returntype
     var count:  u32
@@ -673,7 +673,7 @@ func(countSize: u64) readCffIndexWithCount(block: const [..] u8, offset: u64)->C
 }
 
 // Decodes the packed decimal form a DICT stores a real number in.
-func readCffReal(data: const [..] u8, offset: u64)->{ value: f64, next: u64 } fail
+func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fail
 {
     var result: #returntype
 
@@ -847,7 +847,7 @@ func readCffReal(data: const [..] u8, offset: u64)->{ value: f64, next: u64 } fa
     return result
 }
 
-func parseCffDict(data: const [..] u8)->CffDict fail
+func parseCffDict(data: [..] const u8)->CffDict fail
 {
     var result: #returntype
     try result.decode(data)
@@ -855,7 +855,7 @@ func parseCffDict(data: const [..] u8)->CffDict fail
 }
 
 // Reads the private DICT one font dictionary points at, and the local subroutines it owns.
-private func readCffPrivate(font: *CffFont, dict: const *CffDict, privateDict: *CffDict)->CffPrivate fail
+private func readCffPrivate(font: *CffFont, dict: *const CffDict, privateDict: *CffDict)->CffPrivate fail
 {
     var result: #returntype
     let size   = cast(u64, dict.value(CFF_OP_PRIVATE, 0, 0))
@@ -1196,7 +1196,7 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
 }
 
 // Keeps the validated FDSelect table in the owned font buffer.
-func readCffFdSelect(font: const *CffFont, offset: u64)->const [..] u8 fail
+func readCffFdSelect(font: *const CffFont, offset: u64)->[..] const u8 fail
 {
     let glyphCount = font.charStrings.count()
     let fdCount    = font.fdPrivate.count
@@ -1265,12 +1265,12 @@ private func readCffFdArray(font: *CffFont, offset: u64, privateDict: *CffDict) 
     for index in fdArray.count()
     {
         try dict.decode(fdArray.item(index))
-        font.fdPrivate.add(try readCffPrivate(font, &dict, privateDict))
+        font.fdPrivate.add(try readCffPrivate(font, ref dict, privateDict))
     }
 }
 
 // Reads a complete CFF program into the form the charstring interpreter addresses.
-func parseCffFont(block: const [..] u8)->CffFont fail
+func parseCffFont(block: [..] const u8)->CffFont fail
 {
     var result: #returntype
     result.block = block
@@ -1319,7 +1319,7 @@ func parseCffFont(block: const [..] u8)->CffFont fail
 
     result.charStrings = try readCffIndex(block, charStrings)
 
-    result.fontName = String.from(cast(string?, names.item(0)))
+    result.fontName = String.from(cast(maybe string, names.item(0)))
     result.xMin     = clampToS16(top.value(CFF_OP_FONT_BBOX, 0, 0))
     result.yMin     = clampToS16(top.value(CFF_OP_FONT_BBOX, 1, 0))
     result.xMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 2, cast(f64, result.unitsPerEm)))
@@ -1328,29 +1328,29 @@ func parseCffFont(block: const [..] u8)->CffFont fail
     result.bold     = isBoldWeightName(try result.stringOf(cast(u32, top.value(CFF_OP_WEIGHT, 0, 0))))
 
     var privateDict: CffDict
-    result.defaultPrivate = try readCffPrivate(&result, &top, &privateDict)
+    result.defaultPrivate = try readCffPrivate(ref result, ref top, ref privateDict)
 
     if result.isCid
     {
         let fdArray = cast(u64, top.value(CFF_OP_FD_ARRAY, 0, 0))
         if fdArray
         {
-            try readCffFdArray(&result, fdArray, &privateDict)
+            try readCffFdArray(ref result, fdArray, ref privateDict)
         }
 
         let fdSelect = cast(u64, top.value(CFF_OP_FD_SELECT, 0, 0))
         if fdSelect
         {
-            result.fdSelect = try readCffFdSelect(&result, fdSelect)
+            result.fdSelect = try readCffFdSelect(ref result, fdSelect)
         }
     }
 
-    try readCffCharset(&result, cast(u64, top.value(CFF_OP_CHARSET, 0, 0)))
-    try readCffEncoding(&result, cast(u64, top.value(CFF_OP_ENCODING, 0, 0)))
+    try readCffCharset(ref result, cast(u64, top.value(CFF_OP_CHARSET, 0, 0)))
+    try readCffEncoding(ref result, cast(u64, top.value(CFF_OP_ENCODING, 0, 0)))
     return result
 }
 
-func parseCffProgram(block: const [..] u8, cff2: bool)->CffFont fail
+func parseCffProgram(block: [..] const u8, cff2: bool)->CffFont fail
 {
     if cff2
     {

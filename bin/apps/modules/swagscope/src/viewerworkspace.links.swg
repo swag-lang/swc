@@ -5,7 +5,7 @@ using Core, Gui
 impl ViewerWorkspace
 {
     // The folder an Explorer setup starts from: the folder of the file a lone view shows.
-    mtd explorerSetupFolder()->string?
+    mtd explorerSetupFolder()->maybe string
     {
         let scene = .scene()
         if not scene or scene.views.count != 1
@@ -182,7 +182,7 @@ impl ViewerWorkspace
         .canLinkExplorer() or (.documentCount() > 1 and (.isMediaScene() or .canLinkFraming() or .canLinkScroll()))
 
     // Prefer an existing content panel after the Explorer in grid order, then a vacant cell.
-    private mtd explorerContentCell(scene: const *ViewerScene, source: u64)->u64
+    private mtd explorerContentCell(scene: *const ViewerScene, source: u64)->u64
     {
         let cells   = scene.cellCount()
         let first   = scene.cellOf(source)
@@ -209,7 +209,7 @@ impl ViewerWorkspace
 
     // The Explorer in the cell right after the source, which follows the folders the source selects.
     // An archive listing keeps its own navigation.
-    private mtd explorerFollowing(scene: const *ViewerScene, source: u64)->u64
+    private mtd explorerFollowing(scene: *const ViewerScene, source: u64)->u64
     {
         let next = scene.cellOf(source) + 1
         if next >= scene.cellCount()
@@ -232,7 +232,7 @@ impl ViewerWorkspace
     }
 
     // The view of a linked Explorer that reports its selection to the scene.
-    private mtd linkedExplorerView(scene: const *ViewerScene, source: *ViewerWindow, singleClick: bool)->u64
+    private mtd linkedExplorerView(scene: *const ViewerScene, source: *ViewerWindow, singleClick: bool)->u64
     {
         if not .isTiled() or
            scene.compared or
@@ -387,7 +387,7 @@ impl ViewerWorkspace
             if document.currentView is Viewers.PdfDocument.Panel as pdf
             {
                 let page = pdf.pdfView.pageIndex
-                for &view in scene.views where view.document != document
+                for ref view in scene.views where view.document != document
                 {
                     if view.document?.currentView is Viewers.PdfDocument.Panel as other where other.pdfView.pageIndex != page
                     {
@@ -424,7 +424,7 @@ impl ViewerWorkspace
     }
 }
 
-private func firstDocumentScroll(wnd: *Wnd?)->*ScrollWnd?
+private func firstDocumentScroll(wnd: maybe *Wnd)->maybe *ScrollWnd
 {
     if not wnd
     {
@@ -438,7 +438,7 @@ private func firstDocumentScroll(wnd: *Wnd?)->*ScrollWnd?
 
     for child in wnd.children
     {
-        if let scroll = firstDocumentScroll(child[])
+        if let scroll = firstDocumentScroll(deref child)
         {
             return scroll
         }
@@ -447,7 +447,7 @@ private func firstDocumentScroll(wnd: *Wnd?)->*ScrollWnd?
     return null
 }
 
-private func sceneTextEditor(document: *ViewerWindow?)->*RichEditCtrl?
+private func sceneTextEditor(document: maybe *ViewerWindow)->maybe *RichEditCtrl
 {
     switch document?.currentView
     {
@@ -457,7 +457,7 @@ private func sceneTextEditor(document: *ViewerWindow?)->*RichEditCtrl?
     }
 }
 
-private func sceneImage(document: *ViewerWindow?)->*ImageView?
+private func sceneImage(document: maybe *ViewerWindow)->maybe *ImageView
 {
     switch document?.currentView
     {

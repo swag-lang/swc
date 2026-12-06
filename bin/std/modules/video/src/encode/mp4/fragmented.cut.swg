@@ -39,7 +39,7 @@ struct VideoTimeRange
 // The returned ranges can be passed to [[Video.Mp4.copyRanges]] or
 // [[Video.Mp4.copyVideoRanges]]. The scan reads fragment headers only and uses memory proportional
 // to the number of requested intervals, independent of recording duration.
-func planVideoTimeRanges(fileName: string, ranges: const [..] VideoTimeRange)->Array!{VideoPacketRange} fail
+func planVideoTimeRanges(fileName: string, ranges: [..] const VideoTimeRange)->Array!{VideoPacketRange} fail
 {
     if not ranges.count
     {
@@ -66,7 +66,7 @@ func planVideoTimeRanges(fileName: string, ranges: const [..] VideoTimeRange)->A
     var startIndex  = 0_u64
     var endIndex    = 0_u64
     var videoEnd    = 0_u64
-    while try cursor.nextPacket(&packet)
+    while try cursor.nextPacket(ref packet)
     {
         if not packet.isVideo
         {
@@ -175,7 +175,7 @@ private struct ProgressiveCopyPlan
 // the previous destination in place. Validation scans fragment headers once; copying scans them
 // again. Memory holds the requested ranges, one fragment, one encoded payload, and the writer's
 // buffering limits, independent of the source recording's duration.
-func copyVideoRanges(sourceFileName, targetFileName: string, ranges: const [..] VideoPacketRange, options: FragmentedOptions = {}) fail
+func copyVideoRanges(sourceFileName, targetFileName: string, ranges: [..] const VideoPacketRange, options: FragmentedOptions = {}) fail
 {
     var source = try FragmentedPacketCursor.open(sourceFileName)
     let plan   = try planProgressiveVideoRanges(sourceFileName, ranges)
@@ -197,7 +197,7 @@ func copyVideoRanges(sourceFileName, targetFileName: string, ranges: const [..] 
         var packet: FragmentedCursorPacket
         var videoIndex = 0_u64
         var rangeIndex = 0_u64
-        while rangeIndex < plan.ranges.count and try source.nextPacket(&packet)
+        while rangeIndex < plan.ranges.count and try source.nextPacket(ref packet)
         {
             if not packet.isVideo
             {
@@ -208,7 +208,7 @@ func copyVideoRanges(sourceFileName, targetFileName: string, ranges: const [..] 
             if videoIndex >= range.firstPacket and videoIndex < range.afterLastPacket
             {
                 let times = try rebasedVideoTime(packet.info, range.sourceStart, range.outputStart)
-                try source.readPayload(packet, &bytes)
+                try source.readPayload(packet, ref bytes)
                 try writer.addPacket(EncodedPacket{bytes.toSlice(), times.decodeTime, times.presentationTime,
                                                    packet.info.duration, packet.info.isKeyFrame})
             }
@@ -228,7 +228,7 @@ func copyVideoRanges(sourceFileName, targetFileName: string, ranges: const [..] 
     ownsTemporary = false
 }
 
-private func planProgressiveVideoRanges(fileName: string, ranges: const [..] VideoPacketRange)->ProgressiveCopyPlan fail
+private func planProgressiveVideoRanges(fileName: string, ranges: [..] const VideoPacketRange)->ProgressiveCopyPlan fail
 {
     if not ranges.count
     {
@@ -258,11 +258,11 @@ private func planProgressiveVideoRanges(fileName: string, ranges: const [..] Vid
     var maxPresentEnd = 0_u64
     var completedEnd  = 0_u64
     var hasCompleted  = false
-    while try source.nextPacket(&packet)
+    while try source.nextPacket(ref packet)
     {
         if not packet.isVideo
         {
-            let track = &result.audio[packet.trackIndex]
+            let track = ref result.audio[packet.trackIndex]
             if not track.packetCount
             {
                 track.firstTime = packet.info.decodeTime
@@ -354,11 +354,11 @@ private func planProgressiveVideoRanges(fileName: string, ranges: const [..] Vid
 // destination is replaced only after the copy completes. Validation scans fragment headers;
 // copying scans them again. Memory holds the requested ranges and tracks, one fragment, one
 // encoded payload, and the writer's buffering limits, independent of recording duration.
-func copyRanges(sourceFileName, targetFileName: string, ranges: const [..] VideoPacketRange, options: FragmentedOptions = {}) fail
+func copyRanges(sourceFileName, targetFileName: string, ranges: [..] const VideoPacketRange, options: FragmentedOptions = {}) fail
 {
     var source = try FragmentedPacketCursor.open(sourceFileName)
     let plan   = try planProgressiveVideoRanges(sourceFileName, ranges)
-    let audio  = try planAudioRanges(&source, plan.ranges.toSlice(), plan.audio.toSlice())
+    let audio  = try planAudioRanges(ref source, plan.ranges.toSlice(), plan.audio.toSlice())
     var configs: Array!{FragmentedAudioConfig}
     for trackIndex in source.audioTrackCount()
     {
@@ -378,7 +378,7 @@ func copyRanges(sourceFileName, targetFileName: string, ranges: const [..] Video
 
     scope
     {
-        var writer     = try createCopyWriter(temporary, &source, configs.toSlice(), options)
+        var writer     = try createCopyWriter(temporary, ref source, configs.toSlice(), options)
         var bytes:        Array!{u8}
         var packet:       FragmentedCursorPacket
         var videoIndex = 0_u64
@@ -387,7 +387,7 @@ func copyRanges(sourceFileName, targetFileName: string, ranges: const [..] Video
         var audioRanges:  Array!{u64}
         audioIndices.resize(source.audioTrackCount())
         audioRanges.resize(source.audioTrackCount())
-        while try source.nextPacket(&packet)
+        while try source.nextPacket(ref packet)
         {
             if packet.isVideo
             {
@@ -397,7 +397,7 @@ func copyRanges(sourceFileName, targetFileName: string, ranges: const [..] Video
                     if videoIndex >= range.firstPacket and videoIndex < range.afterLastPacket
                     {
                         let times = try rebasedVideoTime(packet.info, range.sourceStart, range.outputStart)
-                        try source.readPayload(packet, &bytes)
+                        try source.readPayload(packet, ref bytes)
                         try writer.addPacket(EncodedPacket{bytes.toSlice(), times.decodeTime, times.presentationTime,
                                                            packet.info.duration, packet.info.isKeyFrame})
                     }
@@ -431,7 +431,7 @@ func copyRanges(sourceFileName, targetFileName: string, ranges: const [..] Video
                 if index >= span.firstPacket
                 {
                     let time = span.outputStart + (index - span.firstPacket) * 1024
-                    try source.readPayload(packet, &bytes)
+                    try source.readPayload(packet, ref bytes)
                     try writer.addAudioPacket(EncodedPacket{bytes.toSlice(), time, time, 1024, true}, trackIndex)
                 }
             }
@@ -447,7 +447,7 @@ func copyRanges(sourceFileName, targetFileName: string, ranges: const [..] Video
     ownsTemporary = false
 }
 
-private func createCopyWriter(path: string, source: *FragmentedPacketCursor, audioTracks: const [..] FragmentedAudioConfig, options: FragmentedOptions)->FragmentedWriter fail
+private func createCopyWriter(path: string, source: *FragmentedPacketCursor, audioTracks: [..] const FragmentedAudioConfig, options: FragmentedOptions)->FragmentedWriter fail
 {
     if audioTracks.count
     {
@@ -457,7 +457,7 @@ private func createCopyWriter(path: string, source: *FragmentedPacketCursor, aud
     return try FragmentedWriter.create(path, source.width(), source.height(), source.timescale(), source.avcConfig(), options)
 }
 
-private func planAudioRanges(source: *FragmentedPacketCursor, ranges: const [..] ValidatedVideoRange, summaries: const [..] AudioTrackSummary)->Array!{AudioCopySpan} fail
+private func planAudioRanges(source: *FragmentedPacketCursor, ranges: [..] const ValidatedVideoRange, summaries: [..] const AudioTrackSummary)->Array!{AudioCopySpan} fail
 {
     var result: #returntype
     let trackCount = source.audioTrackCount()

@@ -212,7 +212,7 @@ private func appendResponseHeader(response: *Response, parser: *ResponseHeaderPa
         }
 
         let value  = text[start until end]
-        let header = &response.headers[parser.lastHeaderIndex]
+        let header = ref response.headers[parser.lastHeaderIndex]
         if header.value.count + 1 + value.count > 65536
         {
             parser.overflow = true
@@ -329,7 +329,7 @@ private func parseResponseHeaders(raw: string, response: *Response) fail
                 inHeaders = false
                 parser.lastHeaderIndex = Swag.U64.Max
             }
-            else if inHeaders and not appendResponseHeader(response, &parser, line)
+            else if inHeaders and not appendResponseHeader(response, ref parser, line)
             {
                 if parser.overflow
                 {
@@ -347,7 +347,7 @@ private func parseResponseHeaders(raw: string, response: *Response) fail
 
     if lineStart < raw.count and
        inHeaders and
-       not appendResponseHeader(response, &parser, raw[lineStart to])
+       not appendResponseHeader(response, ref parser, raw[lineStart to])
     {
         if parser.overflow
         {

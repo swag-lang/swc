@@ -14,16 +14,16 @@ impl GuardedNode
 
 func pick()->bool
 {
-    var n: *Node? = null
+    var n: maybe *Node = null
     return pick(n)
 }
 
-func pick(n: *Node?)->bool
+func pick(n: maybe *Node)->bool
 {
     return n != null
 }
 
-func select(n: *Node?)->bool
+func select(n: maybe *Node)->bool
 {
     if not n
     {
@@ -37,7 +37,7 @@ func select(n: *Node)->bool
     return n != null
 }
 
-func guardedMethod(n: *GuardedNode?)->bool
+func guardedMethod(n: maybe *GuardedNode)->bool
 {
     if n
     {
@@ -46,7 +46,7 @@ func guardedMethod(n: *GuardedNode?)->bool
     return false
 }
 
-func guardedNotNull(n: *GuardedNode?)->bool
+func guardedNotNull(n: maybe *GuardedNode)->bool
 {
     if n
     {
@@ -61,7 +61,7 @@ func semaTest001()
     var node:        Node
     var guardedNode: GuardedNode
     Swag.assert(not pick())
-    Swag.assert(select(&node))
-    Swag.assert(guardedMethod(&guardedNode))
-    Swag.assert(guardedNotNull(&guardedNode))
+    Swag.assert(select(ref node))
+    Swag.assert(guardedMethod(ref guardedNode))
+    Swag.assert(guardedNotNull(ref guardedNode))
 }

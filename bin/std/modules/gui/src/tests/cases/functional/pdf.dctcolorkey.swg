@@ -2,7 +2,7 @@
 
 using Core, Pixel, Pdf
 
-private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string, jpeg: const [..] u8, softMask: const [..] u8 = [])->Document
+private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string, jpeg: [..] const u8, softMask: [..] const u8 = [])->Document
 {
     var objects: Array!{u8}
     var dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent 8 /Filter /DCTDecode /Mask [%] %", width, height, colorName, mask, decode)
@@ -10,15 +10,15 @@ private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string,
     {
         dictionary += " /SMask 6 0 R"
         let maskDictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8", width, height)
-        addStreamObject(&objects, 6, maskDictionary.toString(), softMask)
+        addStreamObject(ref objects, 6, maskDictionary.toString(), softMask)
     }
 
-    addStreamObject(&objects, 5, dictionary.toString(), jpeg)
-    let content = cast(const [..] u8, "q 10 0 0 10 0 0 cm /Im0 Do Q")
+    addStreamObject(ref objects, 5, dictionary.toString(), jpeg)
+    let content = cast([..] const u8, "q 10 0 0 10 0 0 cm /Im0 Do Q")
     return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice()).toSlice())
 }
 
-private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask: string)->Document
+private func cmyk16ColorKeyPdf(width, height: s32, samples: [..] const u16, mask: string)->Document
 {
     var raw: Array!{u8}
     raw.reserve(samples.count * 2)
@@ -39,8 +39,8 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask
         dictionary += Format.toString(" /Mask [%]", mask)
     }
 
-    addStreamObject(&objects, 5, dictionary.toString(), compressed.toSlice())
-    let content = cast(const [..] u8, "q 5 0 0 2 0 0 cm /Im0 Do Q")
+    addStreamObject(ref objects, 5, dictionary.toString(), compressed.toSlice())
+    let content = cast([..] const u8, "q 5 0 0 2 0 0 cm /Im0 Do Q")
     return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice(), "[0 0 5 2]").toSlice())
 }
 
@@ -116,9 +116,9 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask
 
     // /SMask takes precedence over a key that would make every sample transparent.
     var coverage: [Width * Height] u8
-    for &sample in coverage
+    for ref sample in coverage
     {
-        sample[] = 137
+        deref sample = 137
     }
 
     let masked      = dctColorKeyPdf(Width, Height, "RGB", "0 255 0 255 0 255", "", jpeg.toSlice(), coverage)

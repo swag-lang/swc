@@ -9,9 +9,9 @@
     mutex.unlock()
     mutex.lock()
     var condition: Swag.Condition
-    Swag.assert(not condition.waitFor(&mutex, 0))
+    Swag.assert(not condition.waitFor(ref mutex, 0))
     Swag.assert(not mutex.tryLock())
-    Swag.assert(not condition.waitFor(&mutex, 2))
+    Swag.assert(not condition.waitFor(ref mutex, 2))
     Swag.assert(not mutex.tryLock())
     mutex.unlock()
 

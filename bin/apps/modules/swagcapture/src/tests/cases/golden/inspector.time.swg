@@ -8,7 +8,7 @@ using Swag, Core, Pixel
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -41,5 +41,5 @@ using Swag, Core, Pixel
 
     var screen = host.render(main)
     var image  = screen.cropped(main.inspector.surfaceRect())
-    Pixel.Testing.assertImageGolden(&image, "inspector.time")
+    Pixel.Testing.assertImageGolden(ref image, "inspector.time")
 }

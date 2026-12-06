@@ -38,7 +38,7 @@ func swagSampleSource()->String
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let view = Code.Panel.create(&host.root, fileName)
+    let view = Code.Panel.create(ref host.root, fileName)
     view.setZoom(150)
     Swag.require(view.zoomPercent == 150)
     view.setZoom(100)
@@ -60,7 +60,7 @@ func swagSampleSource()->String
     Swag.require(colored)
 
     var image = host.renderSettled(view)
-    assertScopeImageGolden(&image, "viewer.code.document")
+    assertScopeImageGolden(ref image, "viewer.code.document")
 }
 
 // The lens as a reader meets it over a code file: opened empty, then typed into, then asked for
@@ -74,13 +74,13 @@ func swagSampleSource()->String
 
     var host: Testing.HeadlessHost
     host.setup(1100, 700)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(1100, 700)
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.applyLayout()
     host.settleAnimations(window, 4)
 
@@ -105,7 +105,7 @@ func swagSampleSource()->String
         }
 
         var image = host.render(window)
-        assertScopeImageGolden(&image, i == 0 ? "showcase.lens.empty" : (i == 1 ? "showcase.lens.query" : "showcase.lens.actions"))
+        assertScopeImageGolden(ref image, i == 0 ? "showcase.lens.empty" : (i == 1 ? "showcase.lens.query" : "showcase.lens.actions"))
         window.lens.close()
         host.finishAnimations()
     }

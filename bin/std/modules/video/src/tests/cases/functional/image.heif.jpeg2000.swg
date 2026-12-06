@@ -28,8 +28,8 @@ using Swag, Core, Core.Errors, Pixel
                  not probe.pixels.count)
     let thumbnail = expect Heif.loadThumbnail(rgbaPath)
     Swag.require(thumbnail.width == 17 and thumbnail.height == 13 and thumbnail.pixelFormat == .RGBA16)
-    let thumbs  = cast(const [*] u16, thumbnail.pixels.storage())
-    let rotated = cast(const [*] u16, primary.pixels.storage())
+    let thumbs  = cast([*] const u16, thumbnail.pixels.storage())
+    let rotated = cast([*] const u16, primary.pixels.storage())
     for y in thumbnail.height
     {
         for x in thumbnail.width
@@ -48,13 +48,13 @@ using Swag, Core, Core.Errors, Pixel
     }
 
     var error: Swag.Error
-    discard catch Image.load(rgbaPath, DecodeOptions{maxDecodedBytes: 1767}) as error
+    discard catch Image.load(rgbaPath, DecodeOptions{maxDecodedBytes: 1767}) into error
     Swag.require(error.value() is UnsupportedFormatError)
     var bytes = expect File.readAllBytes(rgbaPath)
     let ispe  = Slice.findSubslice(bytes.toSlice(), "ispe")
     Swag.require(ispe != U64.Max)
     bytes[ispe + 11] = 18
-    discard catch Image.decode(rgbaPath, bytes.toSlice()) as error
+    discard catch Image.decode(rgbaPath, bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -96,8 +96,8 @@ using Swag, Core, Core.Errors, Pixel
     Swag.require(Hash.Crc32.compute(preview.pixels.toSlice()) == 0x88AFB650)
 
     var error: Swag.Error
-    discard catch Heif.loadReducedPreview(path, 17) as error
+    discard catch Heif.loadReducedPreview(path, 17) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Heif.loadReducedPreview(path, 0) as error
+    discard catch Heif.loadReducedPreview(path, 0) into error
     Swag.require(error.value() is BadParameterError)
 }

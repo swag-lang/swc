@@ -9,7 +9,7 @@ using Swag, Core
     for sourceRate in [96_000_u32, 44_100]
     {
         var queue        = expect CaptureQueue.create(48_000, 2, 0, 10_000_000, blockFrames: 1_024, slots: 64, tolerance: 0)
-        var feeder       = expect CaptureResampledFeeder.create(&queue, sourceRate)
+        var feeder       = expect CaptureResampledFeeder.create(ref queue, sourceRate)
         let packetFrames = sourceRate / 100
         var packet: [960 * 2] f32
         const LeftImpulseTime  = 0.18_f64
@@ -48,7 +48,7 @@ using Swag, Core
                 packet[frame * 2 + 1] = cast(f32, right)
             }
 
-            expect feeder.pushFloat32(Swag.makeSlice(&packet[0], packetFrames * 2),
+            expect feeder.pushFloat32(Swag.makeSlice(ref packet[0], packetFrames * 2),
                                       packetIndex * 100_000,
                                       packetIndex * packetFrames)
         }
@@ -58,7 +58,7 @@ using Swag, Core
         var block: Array!{s16}
         var info:  CaptureBlock
         var nextSample = 0_u64
-        while queue.pop(&block, &info)
+        while queue.pop(ref block, ref info)
         {
             Swag.require(info.startSample == nextSample and info.gapFrames == 0)
             nextSample += info.frameCount
@@ -118,7 +118,7 @@ using Swag, Core
 #test
 {
     var queue = expect CaptureQueue.create(48_000, 2, 0, 10_000_000, blockFrames: 1_024, slots: 64, tolerance: 0)
-    var first = expect CaptureResampledFeeder.create(&queue, 96_000)
+    var first = expect CaptureResampledFeeder.create(ref queue, 96_000)
     var firstPacket: [960 * 2] f32
     for sample in firstPacket.count
     {
@@ -127,7 +127,7 @@ using Swag, Core
 
     for packet in 10
     {
-        expect first.pushFloat32(Swag.makeSlice(&firstPacket[0], firstPacket.count),
+        expect first.pushFloat32(Swag.makeSlice(ref firstPacket[0], firstPacket.count),
                                  packet * 100_000,
                                  packet * 960)
     }
@@ -136,7 +136,7 @@ using Swag, Core
     var samples: Array!{s16}
     var info:    CaptureBlock
     var end = 0_u64
-    while queue.pop(&samples, &info)
+    while queue.pop(ref samples, ref info)
     {
         Swag.require(info.startSample == end and info.gapFrames == 0)
         end += info.frameCount
@@ -146,7 +146,7 @@ using Swag, Core
 
     expect queue.markLost(1_000_000)
     expect queue.markRestored(1_500_000)
-    var second = expect CaptureResampledFeeder.create(&queue, 44_100)
+    var second = expect CaptureResampledFeeder.create(ref queue, 44_100)
     var secondPacket: [441 * 2] f32
     for sample in secondPacket.count
     {
@@ -155,7 +155,7 @@ using Swag, Core
 
     for packet in 10
     {
-        expect second.pushFloat32(Swag.makeSlice(&secondPacket[0], secondPacket.count),
+        expect second.pushFloat32(Swag.makeSlice(ref secondPacket[0], secondPacket.count),
                                   1_500_000 + packet * 100_000,
                                   packet * 441)
     }
@@ -163,7 +163,7 @@ using Swag, Core
     expect second.finish()
     var restored      = false
     var resumeSamples = 0_u64
-    while queue.pop(&samples, &info)
+    while queue.pop(ref samples, ref info)
     {
         if not restored
         {

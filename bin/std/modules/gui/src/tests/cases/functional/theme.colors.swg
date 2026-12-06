@@ -68,10 +68,10 @@ using Swag, Core, Pixel
     Swag.require(papier.searchMatch_Bk.withAlpha(255) == papier.highlight and papier.searchMatch_Border == papier.text)
 
     // No part of Papier is written in Voltage: a yellow mark on paper is a mark nobody sees.
-    let type = assume cast(const *Swag.TypeInfoStruct, #typeof(ThemeColors))
+    let type = assume cast(*const Swag.TypeInfoStruct, #typeof(ThemeColors))
     for field in type.fields
     {
-        let color = cast(const *Color, (cast([*] u8, &papier) + field.offset))[]
+        let color = deref cast(*const Color, (cast([*] u8, ref papier) + field.offset))
         Swag.require(color.argb != Voltage.argb)
     }
 }
@@ -211,8 +211,8 @@ using Swag, Core, Pixel
 #test
 {
     var theme: Theme
-    let metrics = &theme.metrics
-    let rects   = &theme.rects
+    let metrics = ref theme.metrics
+    let rects   = ref theme.rects
 
     Swag.require(metrics.surfaceWnd_CornerRadius == 10)
     Swag.require(metrics.corner_Floating == 12)

@@ -8,7 +8,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(700, 360)
-    let list = ListCtrl.createMultiColumns(&host.root, {0, 0, 600, 300})
+    let list = ListCtrl.createMultiColumns(ref host.root, {0, 0, 600, 300})
     list.addColumn("Name", 220)
     list.addColumn("Modified", 110)
     list.addColumn("Size", 72)
@@ -52,13 +52,13 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 
     root.forceExpandMark = false
     let child = root.lines.allocate()
-    child.parent = &root
+    child.parent = ref root
     child.level  = 1
     root.lines.add(child)
 
     Swag.require(root.canExpand())
     Swag.require(root.isParentOf(child))
-    Swag.require(not child.isParentOf(&root))
+    Swag.require(not child.isParentOf(ref root))
 
     let grandChild = child.lines.allocate()
     grandChild.parent = child
@@ -179,7 +179,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 180)
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 220, 160})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 220, 160})
     list.setVirtualCount(6)
     list.setSelectionMode(.Multi)
 
@@ -216,7 +216,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
     var host: Testing.HeadlessHost
     host.setup(420, 320)
 
-    let list = ListCtrl.createMultiColumns(&host.root, {0, 0, 400, 300})
+    let list = ListCtrl.createMultiColumns(ref host.root, {0, 0, 400, 300})
     list.addColumn("Name", 200)
     list.addColumn("Kind", 180)
     host.root.applyLayout()
@@ -263,7 +263,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
     var host: Testing.HeadlessHost
     host.setup(420, 320)
 
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 400, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 400, 300})
     list.onFillVirtualLine = func(_, line, index)
     {
         if line
@@ -286,7 +286,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let list  = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list  = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
     let root0 = list.createLine("root0")
     list.createLine("childA", parentLine: root0)
     list.createLine("childB", parentLine: root0)
@@ -312,10 +312,10 @@ func listCtrlHeadlessSel(_: *ListCtrl)
     host.setup(220, 320)
     ListCtrlHeadlessSelCount = 0
 
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
     Swag.require(list.iconSize == 16)
     Swag.require(list.lineHeight() >= 24)
-    list.sigSelectionChanged += &listCtrlHeadlessSel
+    list.sigSelectionChanged += ref listCtrlHeadlessSel
     list.createLine("a")
     list.createLine("b")
 
@@ -340,7 +340,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
     list.createLine("a")
     list.createLine("b")
     list.createLine("c")
@@ -357,8 +357,8 @@ func listCtrlHeadlessSel(_: *ListCtrl)
     host.setup(220, 320)
     ListCtrlHeadlessSelCount = 0
 
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
-    list.sigSelectionChanged += &listCtrlHeadlessSel
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
+    list.sigSelectionChanged += ref listCtrlHeadlessSel
     list.createLine("a")
     list.createLine("b")
     list.createLine("c")
@@ -381,7 +381,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
     list.setSelectionMode(.Multi)
     list.createLine("a")
     list.createLine("b")
@@ -403,7 +403,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
     list.createLine("a")
     list.createLine("b")
     list.createLine("c")
@@ -429,7 +429,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
     list.createLine("a")
     list.createLine("b")
     list.createLine("c")
@@ -463,7 +463,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
     list.createLine("a")
     list.createLine("b")
 
@@ -489,7 +489,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 300})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 300})
 
     let vs   = list.listView.surfaceRect()
     let mark = list.dropMarkAt(Math.Point{vs.x + 30, vs.y + 10})
@@ -512,7 +512,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
     host.setup(220, 100)
     host.root.backgroundStyle = .View
 
-    let list = ListCtrl.createSimple(&host.root, {20, 20, 180, 60})
+    let list = ListCtrl.createSimple(ref host.root, {20, 20, 180, 60})
     list.setSelectionMode(.Single)
     discard list.createLine("selected")
     list.selectLine(0)
@@ -535,7 +535,7 @@ func listCtrlHeadlessSel(_: *ListCtrl)
     var host: Testing.HeadlessHost
     host.setup(240, 180)
 
-    let list  = ListCtrl.createSimple(&host.root, {0, 0, 220, 160})
+    let list  = ListCtrl.createSimple(ref host.root, {0, 0, 220, 160})
     let root0 = list.createLine("b-root")
     discard list.createLine("child0", parentLine: root0)
     discard list.createLine("child1", parentLine: root0)
@@ -558,12 +558,12 @@ func listCtrlHeadlessSel(_: *ListCtrl)
     host.setup(220, 180)
     var checkedChanges: u32
 
-    let list = ListCtrl.createSimple(&host.root, {0, 0, 200, 160})
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 200, 160})
     let line = list.createLine("checkable")
     line.canCheck = true
     list.computeLayout()
     list.setFocusedIndex(0)
-    list.sigCheckedChanged += func|&checkedChanges|(_) { checkedChanges += 1 }
+    list.sigCheckedChanged += func|ref checkedChanges|(_) { checkedChanges += 1 }
     host.focus(list.listView)
 
     host.keyPress(Input.Key.Space)

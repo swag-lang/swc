@@ -153,7 +153,7 @@ private impl AnalysisRepeatScanner
         var candidate   = .buckets[bucket]
         while candidate
         {
-            let representative = &.representatives[candidate - 1]
+            let representative = ref .representatives[candidate - 1]
             if representative.fingerprint == fingerprint
             {
                 var equal = true
@@ -301,7 +301,7 @@ impl AnalysisResult
 }
 
 // Writes the big-endian 32-bit words of a digest in lowercase hexadecimal.
-private func wordsText(words: const [..] u32)->String
+private func wordsText(words: [..] const u32)->String
 {
     const Digits = "0123456789abcdef"
     var result: String
@@ -316,7 +316,7 @@ private func wordsText(words: const [..] u32)->String
     return result
 }
 
-private func wordsText(words: const [..] u64)->String
+private func wordsText(words: [..] const u64)->String
 {
     const Digits = "0123456789abcdef"
     var result: String
@@ -331,7 +331,7 @@ private func wordsText(words: const [..] u64)->String
     return result
 }
 
-private func bytesText(bytes: const [..] u8)->String
+private func bytesText(bytes: [..] const u8)->String
 {
     const Digits = "0123456789abcdef"
     var result: String
@@ -455,8 +455,8 @@ private impl AnalysisResult
         ascii.flush(.Ascii, me)
         for index in 2
         {
-            little[][index].flush(.Utf16Little, me)
-            big[][index].flush(.Utf16Big, me)
+            (deref little)[index].flush(.Utf16Little, me)
+            (deref big)[index].flush(.Utf16Big, me)
         }
 
         .strings.sort(func(a, b) => a.offset <=> b.offset)
@@ -476,24 +476,24 @@ private impl AnalysisResult
     // Records the current partial block and clears its bounded byte histogram.
     mtd finishEntropyBlock(histogram: *[256] u64, blockScanned: *u64)
     {
-        if not blockScanned[]
+        if not deref blockScanned
         {
             return
         }
 
         var block: AnalysisEntropyBlock
-        block.range = AnalysisRange{.range.offset + .scanned - blockScanned[], blockScanned[]}
-        for count in histogram[] where count
+        block.range = AnalysisRange{.range.offset + .scanned - deref blockScanned, deref blockScanned}
+        for count in deref histogram where count
         {
-            let share = cast(f64, count) / cast(f64, blockScanned[])
+            let share = cast(f64, count) / cast(f64, deref blockScanned)
             block.entropy -= share * Math.log2(share)
         }
 
         .entropyBlocks.add(#move block)
-        blockScanned[] = 0
+        deref blockScanned = 0
         for index in 256
         {
-            histogram[][index] = 0
+            (deref histogram)[index] = 0
         }
     }
 }
@@ -504,7 +504,7 @@ private impl AnalysisResult
 // ([[Swag.isCancelled]]) ends it early with a partial result. `processed` is an optional atomic
 // owned by an asynchronous caller, which follows the bytes scanned so far. A failure is reported in
 // `failureReason`, never as an error.
-func analyzeRange(fileName: string, range: AnalysisRange, processed: *u64? = null, algorithms: AnalysisAlgorithms = {})->AnalysisResult
+func analyzeRange(fileName: string, range: AnalysisRange, processed: maybe *u64 = null, algorithms: AnalysisAlgorithms = {})->AnalysisResult
 {
     var result: #returntype
     result.range      = range
@@ -520,15 +520,15 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: *u64? = nul
         return result
     }
 
-    var stream = catch File.openReadLive(fileName)
+    var stream = catch File.openReadLive(fileName) as e
     {
-        result.failureReason = Viewer.failureText(Swag.err)
+        result.failureReason = Viewer.failureText(e)
         return result
     }
 
-    catch stream.seek(.Begin, range.offset)
+    catch stream.seek(.Begin, range.offset) as e
     {
-        result.failureReason = Viewer.failureText(Swag.err)
+        result.failureReason = Viewer.failureText(e)
         return result
     }
 
@@ -552,18 +552,18 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: *u64? = nul
     var blake2b: Hash.Blake2b
     if algorithms.blake2s
     {
-        blake2s = catch Hash.Blake2s.create(32)
+        blake2s = catch Hash.Blake2s.create(32) as e
         {
-            result.failureReason = Viewer.failureText(Swag.err)
+            result.failureReason = Viewer.failureText(e)
             return result
         }
     }
 
     if algorithms.blake2b
     {
-        blake2b = catch Hash.Blake2b.create(64)
+        blake2b = catch Hash.Blake2b.create(64) as e
         {
-            result.failureReason = Viewer.failureText(Swag.err)
+            result.failureReason = Viewer.failureText(e)
             return result
         }
     }
@@ -586,9 +586,9 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: *u64? = nul
 
         let wanted = Math.min(remaining, AnalysisChunkSize)
         bytes.resize(wanted)
-        let count = catch stream.read(bytes.toSlice())
+        let count = catch stream.read(bytes.toSlice()) as e
         {
-            result.failureReason = Viewer.failureText(Swag.err)
+            result.failureReason = Viewer.failureText(e)
             break
         }
 
@@ -642,21 +642,21 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: *u64? = nul
         for value in bytes
         {
             let offset = range.offset + result.scanned
-            result.scanByte(&ascii, value, offset)
-            repeatScanner.scan(value, offset, &result)
+            result.scanByte(ref ascii, value, offset)
+            repeatScanner.scan(value, offset, ref result)
             blockHistogram[value] += 1
             blockScanned          += 1
             result.scanned        += 1
             if blockScanned == result.entropyBlockSize
             {
-                result.finishEntropyBlock(&blockHistogram, &blockScanned)
+                result.finishEntropyBlock(ref blockHistogram, ref blockScanned)
             }
 
             if hasPrevious
             {
                 let pairOffset = offset - 1
                 let parity     = cast(u64, pairOffset & 1)
-                result.scanPair(&little[parity], &big[parity], previous, value, pairOffset)
+                result.scanPair(ref little[parity], ref big[parity], previous, value, pairOffset)
             }
 
             previous    = value
@@ -671,8 +671,8 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: *u64? = nul
         remaining -= count
     }
 
-    result.finishScan(&ascii, &little, &big)
-    result.finishEntropyBlock(&blockHistogram, &blockScanned)
+    result.finishScan(ref ascii, ref little, ref big)
+    result.finishEntropyBlock(ref blockHistogram, ref blockScanned)
     if result.scanned == range.length and not result.cancelled and result.failureReason.isEmpty()
     {
         result.hasDigests = true
@@ -708,19 +708,19 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: *u64? = nul
 
         if algorithms.blake2s
         {
-            catch blake2s.finalize(result.blake2s)
+            catch blake2s.finalize(result.blake2s) as e
             {
                 result.hasDigests    = false
-                result.failureReason = Viewer.failureText(Swag.err)
+                result.failureReason = Viewer.failureText(e)
             }
         }
 
         if algorithms.blake2b
         {
-            catch blake2b.finalize(result.blake2b)
+            catch blake2b.finalize(result.blake2b) as e
             {
                 result.hasDigests    = false
-                result.failureReason = Viewer.failureText(Swag.err)
+                result.failureReason = Viewer.failureText(e)
             }
         }
     }
@@ -746,18 +746,18 @@ impl AnalysisOperation
     //
     // The operation must not be started already: the previous result has to be collected with
     // [[AnalysisOperation.finish]] or discarded by [[AnalysisOperation.retire]] first.
-    mtd start(fileName: string, range: AnalysisRange, owner: *Wnd? = null, algorithms: AnalysisAlgorithms = {})
+    mtd start(fileName: string, range: AnalysisRange, owner: maybe *Wnd = null, algorithms: AnalysisAlgorithms = {})
     {
         Swag.assert(not .started)
         .fileName   = fileName
         .range      = range
         .algorithms = algorithms
         .result     = {}
-        Atomic.exchange(&.processed, 0)
+        Atomic.exchange(ref .processed, 0)
 
         .submit(func|operation = me|()
         {
-            operation.result = analyzeRange(operation.fileName, operation.range, &operation.processed, operation.algorithms)
+            operation.result = analyzeRange(operation.fileName, operation.range, ref operation.processed, operation.algorithms)
         },
                 owner)
     }
@@ -771,7 +771,7 @@ impl AnalysisOperation
         }
     }
 
-    mtd progress()->u64 => Atomic.get(&.processed)
+    mtd progress()->u64 => Atomic.get(ref .processed)
 
     // Returns the result of a finished analysis, and makes the operation ready to start again.
     mtd finish()->AnalysisResult

@@ -147,7 +147,7 @@ impl Prefilter
     // The program is read rather than the pattern tree: what a match must contain is a property
     // of the compiled automaton, and reading it there also catches what only appears once the
     // pattern has been compiled.
-    func fromProgram(program: const *Program)->Prefilter
+    func fromProgram(program: *const Program)->Prefilter
     {
         var result: #returntype
 
@@ -155,7 +155,7 @@ impl Prefilter
         // which is worth more than any other scan: a candidate costs a handful of byte tests
         // instead of a walk through the automaton.
         var sequence: Array!{ByteSet}
-        if program.fixedSetSequence(&sequence, PrefilterSequenceDepth)
+        if program.fixedSetSequence(ref sequence, PrefilterSequenceDepth)
         {
             var rarest    = 0_u32
             var bestScore = 0xFFFF_u32
@@ -163,14 +163,14 @@ impl Prefilter
 
             for var i = 0_u64; i < sequence.count; i += 1
             {
-                let score = setScore(&sequence[i])
+                let score = setScore(ref sequence[i])
                 if score < bestScore
                 {
                     bestScore = score
                     rarest    = cast(u32, i)
                 }
 
-                if setCount(&sequence[i]) != 1
+                if setCount(ref sequence[i]) != 1
                 {
                     singles = false
                 }
@@ -188,7 +188,7 @@ impl Prefilter
 
                 // The rarest offset is what the vector loop looks for, and a comparison beats
                 // a shuffle when the set is small enough to compare against directly.
-                if setCount(&sequence[rarest]) <= 3
+                if setCount(ref sequence[rarest]) <= 3
                 {
                     for var b = 0_u32; b < 256; b += 1
                     {
@@ -201,7 +201,7 @@ impl Prefilter
                         result.byteCount += 1
                     }
 
-                    result.addSecondScan(&sequence, rarest, bestScore)
+                    result.addSecondScan(ref sequence, rarest, bestScore)
                 }
 
                 return result
@@ -242,7 +242,7 @@ impl Prefilter
         var sets:   Array!{ByteSet}
         var scores: Array!{u32}
         var counts: Array!{u32}
-        program.collectPositionSets(&sets, &scores, &counts, PrefilterDepth)
+        program.collectPositionSets(ref sets, ref scores, ref counts, PrefilterDepth)
         if sets.isEmpty()
         {
             return result
@@ -352,7 +352,7 @@ impl Prefilter
     // A case-insensitive literal is the reason this exists: every offset of `(?i)sherlock`
     // accepts two bytes, and no single one of them is rare — but two of them together are, and
     // comparing two vectors is barely more work than comparing one.
-    mtd addSecondScan(sequence: const *Array!{ByteSet}, rarest: u32, rarestScore: u32)
+    mtd addSecondScan(sequence: *const Array!{ByteSet}, rarest: u32, rarestScore: u32)
     {
         var second      = 0_u32
         var secondScore = 0xFFFF_u32
@@ -364,12 +364,12 @@ impl Prefilter
                 continue
             }
 
-            if setCount(&sequence[i]) > 3
+            if setCount(ref sequence[i]) > 3
             {
                 continue
             }
 
-            let score = setScore(&sequence[i])
+            let score = setScore(ref sequence[i])
             if score < secondScore
             {
                 secondScore = score
@@ -411,7 +411,7 @@ impl Prefilter
     }
 
     // Builds the scan for one literal string, which is how an inner literal is looked for.
-    func fromLiteral(bytes: const [..] u8)->Prefilter
+    func fromLiteral(bytes: [..] const u8)->Prefilter
     {
         var result: #returntype
         if bytes.count == 0
@@ -446,14 +446,14 @@ impl Prefilter
             return total
 
         case .Set:
-            return setScore(&.sets[0])
+            return setScore(ref .sets[0])
 
         case .PairSet:
-            let paired = (setScore(&.sets[0]) * setScore(&.sets[1])) / 1000
+            let paired = (setScore(ref .sets[0]) * setScore(ref .sets[1])) / 1000
             return paired < 1 ? 1 : paired
 
         case .Sequence:
-            return setScore(&.sequence[.scanAt])
+            return setScore(ref .sequence[.scanAt])
 
         case .Literal:
             let rarest = cast(u32, ByteFrequency[.literal[.rareLow]])
@@ -504,7 +504,7 @@ impl Prefilter
 
     // Returns the first offset at or after 'at' where a match could begin, or the length of the
     // subject when there is none left.
-    mtd const find(hay: const [..] u8, at: u64)->u64
+    mtd const find(hay: [..] const u8, at: u64)->u64
     {
         let count = hay.count
 
@@ -561,7 +561,7 @@ impl Prefilter
     //
     // The rarest offset is looked for sixteen bytes at a time, and a hit is then checked offset
     // by offset. Because the shape is the whole pattern, a check that passes is a match.
-    mtd const findSequence(hay: const [..] u8, at: u64)->u64
+    mtd const findSequence(hay: [..] const u8, at: u64)->u64
     {
         let count  = hay.count
         let data   = hay.buffer
@@ -651,7 +651,7 @@ impl Prefilter
     //
     // The two sets are small enough to compare against directly, which is what keeps this
     // nearly as fast as looking for one byte while stopping a hundred times less often.
-    mtd const findTwoOffsets(hay: const [..] u8, at: u64)->u64
+    mtd const findTwoOffsets(hay: [..] const u8, at: u64)->u64
     {
         let count = hay.count
         let data  = hay.buffer
@@ -692,7 +692,7 @@ impl Prefilter
 
         while pos + far < count
         {
-            if .matchesScanByte(data[pos + first], &.bytes[0], .byteCount) and .matchesScanByte(data[pos + last], &.bytes2[0], .byteCount2)
+            if .matchesScanByte(data[pos + first], ref .bytes[0], .byteCount) and .matchesScanByte(data[pos + last], ref .bytes2[0], .byteCount2)
             {
                 return pos
             }
@@ -704,7 +704,7 @@ impl Prefilter
     }
 
     #[Swag.Inline]
-    mtd const matchesScanByte(value: u8, wanted: const [*] u8, count: u32)->bool
+    mtd const matchesScanByte(value: u8, wanted: [*] const u8, count: u32)->bool
     {
         for var i = 0_u32; i < count; i += 1
         {
@@ -722,15 +722,15 @@ impl Prefilter
     // A byte belongs to the set when the table entry of its low nibble names its high nibble.
     // Two byte shuffles answer that for sixteen bytes at once: one reads the table entry of
     // every low nibble, the other turns every high nibble into the bit that would name it.
-    mtd const findSet(hay: const [..] u8, at: u64, which: u64)->u64
+    mtd const findSet(hay: [..] const u8, at: u64, which: u64)->u64
     {
         let count = hay.count
         let data  = hay.buffer
         var pos   = at
 
-        let wanted    = .kind == PrefilterKind.Sequence ? &.sequence[which] : &.sets[which]
-        let lowTable  = Simd.load(cast(const [*] u8, &wanted.lowHalf[0]))
-        let highTable = Simd.load(cast(const [*] u8, &wanted.highHalf[0]))
+        let wanted    = .kind == PrefilterKind.Sequence ? ref .sequence[which] : ref .sets[which]
+        let lowTable  = Simd.load(cast([*] const u8, ref wanted.lowHalf[0]))
+        let highTable = Simd.load(cast([*] const u8, ref wanted.highHalf[0]))
 
         while pos + 16 <= count
         {
@@ -760,17 +760,17 @@ impl Prefilter
     //
     // Both have to hold, so the scan stops on the product of their rates rather than on either
     // of them: a pattern whose first byte is common is usually rare a few bytes further in.
-    mtd const findPair(hay: const [..] u8, at: u64)->u64
+    mtd const findPair(hay: [..] const u8, at: u64)->u64
     {
         let count = hay.count
         let data  = hay.buffer
         let first = .offsets[0]
         let last  = .offsets[1]
 
-        let lowTable0  = Simd.load(cast(const [*] u8, &.sets[0].lowHalf[0]))
-        let highTable0 = Simd.load(cast(const [*] u8, &.sets[0].highHalf[0]))
-        let lowTable1  = Simd.load(cast(const [*] u8, &.sets[1].lowHalf[0]))
-        let highTable1 = Simd.load(cast(const [*] u8, &.sets[1].highHalf[0]))
+        let lowTable0  = Simd.load(cast([*] const u8, ref .sets[0].lowHalf[0]))
+        let highTable0 = Simd.load(cast([*] const u8, ref .sets[0].highHalf[0]))
+        let lowTable1  = Simd.load(cast([*] const u8, ref .sets[1].lowHalf[0]))
+        let highTable1 = Simd.load(cast([*] const u8, ref .sets[1].highHalf[0]))
 
         var pos = at
         while pos + last + 16 <= count
@@ -804,7 +804,7 @@ impl Prefilter
     // Comparing the rarest bytes rather than the first one is what keeps the scan going: in
     // ordinary text `Sherlock` shares its `e` with a tenth of the subject, and its `k` with one
     // byte in two hundred.
-    mtd const findLiteral(hay: const [..] u8, at: u64)->u64
+    mtd const findLiteral(hay: [..] const u8, at: u64)->u64
     {
         let count  = hay.count
         let data   = hay.buffer
@@ -814,7 +814,7 @@ impl Prefilter
             return count
         }
 
-        let needle = cast(const [*] u8, (.literal).storage())
+        let needle = cast([*] const u8, (.literal).storage())
 
         // One byte is looked for by the plain byte scan; there is no second byte to pair it
         // with, and comparing the same byte twice would only halve the throughput.
@@ -888,11 +888,11 @@ const NoPosition = 0xFFFF_FFFF_u32
 
 // How many bytes one set holds.
 #[Swag.Inline]
-func setCount(set: const *ByteSet)->u32 => set.members
+func setCount(set: *const ByteSet)->u32 => set.members
 
 // How often the bytes of a set appear in a thousand bytes of ordinary text.
 #[Swag.Inline]
-func setScore(set: const *ByteSet)->u32 => set.weight
+func setScore(set: *const ByteSet)->u32 => set.weight
 
 // Marks the bytes of a vector that belong to a set, one bit per byte.
 #[Swag.Inline]
@@ -907,7 +907,7 @@ func setMask(chunk, lowTable, highTable: Simd.U8x16)->u32
 
 // Marks the offsets of a vector where both scanned positions hold one of their bytes.
 #[Swag.Inline]
-func twoOffsetMask(data: const [*] u8, first, last: u32, firstA, firstB, secondA, secondB: Simd.U8x16)->Simd.U8x16
+func twoOffsetMask(data: [*] const u8, first, last: u32, firstA, firstB, secondA, secondB: Simd.U8x16)->Simd.U8x16
 {
     let head = Simd.load(data + first)
     let tail = Simd.load(data + last)
@@ -929,7 +929,7 @@ func combinedMask(m0, m1, m2, m3: Simd.U8x16)->u64
 }
 
 // Returns the first offset at or after 'at' holding that byte, or the length of the subject.
-func findByte(hay: const [..] u8, at: u64, value: u8)->u64
+func findByte(hay: [..] const u8, at: u64, value: u8)->u64
 {
     let count = hay.count
     let data  = hay.buffer
@@ -975,7 +975,7 @@ func findByte(hay: const [..] u8, at: u64, value: u8)->u64
 }
 
 // The same, for either of two bytes.
-func findByte2(hay: const [..] u8, at: u64, first, second: u8)->u64
+func findByte2(hay: [..] const u8, at: u64, first, second: u8)->u64
 {
     let count = hay.count
     let data  = hay.buffer
@@ -1010,7 +1010,7 @@ func findByte2(hay: const [..] u8, at: u64, first, second: u8)->u64
 }
 
 // The same, for any of three bytes.
-func findByte3(hay: const [..] u8, at: u64, first, second, third: u8)->u64
+func findByte3(hay: [..] const u8, at: u64, first, second, third: u8)->u64
 {
     let count = hay.count
     let data  = hay.buffer

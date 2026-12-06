@@ -55,7 +55,7 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.midi.tw
 private var g_Texts: Texts
 
 // Returns the visible strings of the MIDI viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Counts tracks and notes in the active language, singular for one.
 func trackCountText(count: u64)->String  => count == 1 ? String.from(texts().ui_OneTrack) : Format.toString(texts().ui_Tracks, count)
@@ -80,7 +80,7 @@ func keyboardWidthText(index: u32)->string
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.midi")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.midi")
 }
 
 #run

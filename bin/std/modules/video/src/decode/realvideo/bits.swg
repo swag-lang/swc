@@ -10,7 +10,7 @@ using Core, Core.Errors
 // A bounded MSB-first reader. A malformed code poisons the reader until its caller rejects it.
 struct Bits
 {
-    data:     const [*] u8?
+    data:     maybe [*] const u8
     length:   u64
     position: u64
     broken:   bool
@@ -33,7 +33,7 @@ private const CodePrefixes: PrefixLookup = #run buildCodePrefixes()
 private func buildCodePrefixes()->PrefixLookup
 {
     var result: #returntype
-    let groups: [17] const [..] s32 = [IntraCbpPattern, IntraCbp, IntraFirst, IntraSecond, IntraThird, IntraCoeff,
+    let groups: [17] [..] const s32 = [IntraCbpPattern, IntraCbp, IntraFirst, IntraSecond, IntraThird, IntraCoeff,
                                        InterCbpPattern, InterCbp, InterFirst, InterSecond, InterThird, InterCoeff,
                                        AicTop, AicOne, PType, BType, AicTwo]
     var row = 0_u32
@@ -70,7 +70,7 @@ private func buildCodePrefixes()->PrefixLookup
 
 impl Bits
 {
-    func open(data: const [..] u8)->Bits => Bits{data.buffer, data.count}
+    func open(data: [..] const u8)->Bits => Bits{data.buffer, data.count}
 
     #[Swag.Inline]
     mtd read(count: u32)->u32
@@ -104,7 +104,7 @@ impl Bits
         var value: u64
         if .length - byteIndex >= 8
         {
-            value = Math.bigEndianToNative(cast(const [*] u64, first)[0]) >> (64 - skip - count)
+            value = Math.bigEndianToNative(cast([*] const u64, first)[0]) >> (64 - skip - count)
         }
         else
         {
@@ -133,7 +133,7 @@ impl Bits
         if .length - (.position >> 3) >= 2
         {
             let bytes    = unwrap .data + (.position >> 3)
-            let word     = Math.bigEndianToNative(cast(const [*] u16, bytes)[0])
+            let word     = Math.bigEndianToNative(cast([*] const u16, bytes)[0])
             let prefix   = (cast(u32, word) >> (8 - cast(u32, .position & 7))) & 255
             let entry    = CodePrefixes.entries[cast(u32, CodePrefixes.roots[root]) * PrefixCount + prefix]
             let consumed = entry >> 16

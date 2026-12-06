@@ -8,7 +8,7 @@ struct Pair
 
 struct Holder
 {
-    cb: (func||(s32)->s32)?
+    cb: maybe func||(s32)->s32
 }
 
 struct Capture24
@@ -23,12 +23,12 @@ struct PathTarget
 
 struct PathHolder
 {
-    target: *PathTarget?
+    target: maybe *PathTarget
 }
 
 struct PathOwner
 {
-    target: *PathTarget?
+    target: maybe *PathTarget
     bias:   s32
 }
 
@@ -39,7 +39,7 @@ var GlobalSeed = 41
 
 func addOne(value: s32)->s32 => value + 1
 func acceptUnary(cb: ClosureUnary)->ClosureUnary => cb
-func acceptNullary(cb: ClosureNullary? = null)->ClosureNullary? => cb
+func acceptNullary(cb: maybe ClosureNullary = null)->maybe ClosureNullary => cb
 
 impl PathOwner
 {
@@ -51,13 +51,13 @@ impl PathOwner
 
 func semaTest001()
 {
-    var cb: ClosureUnary? = null
+    var cb: maybe ClosureUnary = null
     cb = func(value: s32)->s32 { return value + 1 }
-    cb = &addOne
+    cb = ref addOne
     let offset = 7
     cb = func|offset|(value: s32)->s32 { return offset + value }
 
-    #assert(#typeof(cb) == ClosureUnary?)
+    #assert(#typeof(cb) == maybe ClosureUnary)
 }
 
 func semaTest002()
@@ -68,7 +68,7 @@ func semaTest002()
     let pair: Pair = Pair{base: 4, step: 6}
     holders[1].cb = func|pair|(value: s32)->s32 { return pair.base + pair.step + value }
 
-    #assert(#typeof(holders[0].cb) == ClosureUnary?)
+    #assert(#typeof(holders[0].cb) == maybe ClosureUnary)
     #assert(#typeof(acceptUnary(unwrap holders[1].cb)) == ClosureUnary)
 }
 
@@ -80,14 +80,14 @@ func semaTest003()
 
     #assert(#typeof(globalReader) == ClosureNullary)
     #assert(#typeof(fromLambda) == ClosureUnary)
-    #assert(#typeof(fromNull) == ClosureNullary?)
+    #assert(#typeof(fromNull) == maybe ClosureNullary)
 }
 
 func semaTest004()
 {
     var target: PathTarget
     var holder: PathHolder
-    holder.target = &target
+    holder.target = ref target
 
     let cb: ClosureNullary = func|holder.target|()->s32 { return target!.value }
     #assert(#typeof(cb) == ClosureNullary)
@@ -97,7 +97,7 @@ func semaTest005()
 {
     var target: PathTarget
     var owner:  PathOwner
-    owner.target = &target
+    owner.target = ref target
     owner.bias   = 3
 
     let cb = owner.makeCallback()

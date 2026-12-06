@@ -10,13 +10,13 @@ private const BigBitmapMetricsBytes  = 8_u64
 struct EmbeddedBitmapTables
 {
     disabled:  bool
-    locations: const [..] u8?
-    data:      const [..] u8?
+    locations: maybe [..] const u8
+    data:      maybe [..] const u8
 }
 
 private struct EmbeddedBitmapImage
 {
-    pixels: const [..] u8?
+    pixels: maybe [..] const u8
     width:  u8
     rows:   u8
     left:   s8
@@ -96,10 +96,10 @@ private impl EmbeddedBitmapTables
     }
 }
 
-private func embeddedBitmapImage(metrics, pixels: const [..] u8)->EmbeddedBitmapImage =>
+private func embeddedBitmapImage(metrics, pixels: [..] const u8)->EmbeddedBitmapImage =>
 {pixels, metrics[1], metrics[0], cast #bit(s8, metrics[2]), cast #bit(s8, metrics[3])}
 
-private func readEmbeddedBitmapImage(indices, images: const [..] u8, offset, glyph: u64)->EmbeddedBitmapImage fail
+private func readEmbeddedBitmapImage(indices, images: [..] const u8, offset, glyph: u64)->EmbeddedBitmapImage fail
 {
     let format      = try readU16(indices, offset)
     let imageFormat = try readU16(indices, offset + 2)
@@ -141,7 +141,7 @@ private func readEmbeddedBitmapImage(indices, images: const [..] u8, offset, gly
     return {}
 }
 
-private func findEmbeddedBitmapInStrike(indices, images: const [..] u8, count: u32, glyph: u32)->EmbeddedBitmapImage fail
+private func findEmbeddedBitmapInStrike(indices, images: [..] const u8, count: u32, glyph: u32)->EmbeddedBitmapImage fail
 {
     let records = cast(u64, count) * BitmapIndexRecordBytes
     try assertRange(indices, 0, records)
@@ -188,7 +188,7 @@ func renderEmbeddedBitmap(faceData: *FaceImpl, slot: *GlyphSlot)
 
     // Bitmap tables are optional. On a missing or broken strike, the empty outline
     // still loads and renders as it would without those tables.
-    let tables = &faceData.embeddedBitmapTables
+    let tables = ref faceData.embeddedBitmapTables
     if not tables.locations
     {
         catch tables.locate(faceData)

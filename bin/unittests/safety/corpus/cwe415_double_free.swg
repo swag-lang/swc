@@ -74,7 +74,7 @@ func freeTwiceThroughAlias()
 // shape of it.
 struct Owner
 {
-    pointer: *s32?
+    pointer: maybe *s32
 }
 
 impl Owner
@@ -113,7 +113,7 @@ struct OwnerHolder
 // --- Faults ---
 
 // A plain struct copy retains the field after the callee releases and clears the original.
-struct Handle { pointer: *s32? }
+struct Handle { pointer: maybe *s32 }
 
 #[Swag.Sanity(.Lifecycle, true)]
 func releaseHandle(handle: *Handle)
@@ -129,14 +129,14 @@ func releaseHandle(handle: *Handle)
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     var first: Handle
     first.pointer = cast(*s32, heapAlloc(4))
     var second = first
-    releaseHandle(&first)
-    releaseHandle(&second)
+    releaseHandle(ref first)
+    releaseHandle(ref second)
     Swag.require(first.pointer == null)
     Swag.require(second.pointer == null)
     Swag.require(heap.count == 1)
@@ -171,7 +171,7 @@ func freeReallocateFree()
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     freeTwoBlocks()
@@ -190,8 +190,8 @@ func releaseDistinctHandles()
     var second: Handle
     first.pointer  = cast(*s32, heapAlloc(4))
     second.pointer = cast(*s32, heapAlloc(4))
-    releaseHandle(&first)
-    releaseHandle(&second)
+    releaseHandle(ref first)
+    releaseHandle(ref second)
 }
 
 #test
@@ -204,13 +204,13 @@ func releaseDistinctHandles()
 {
     let context = Swag.getContext()
     var heap    = RetainedHeap{base: unwrap context.allocator}
-    context.allocator = &heap
+    context.allocator = ref heap
     defer context.allocator = heap.base
 
     var handle: Handle
     handle.pointer = cast(*s32, heapAlloc(4))
-    releaseHandle(&handle)
-    releaseHandle(&handle)
+    releaseHandle(ref handle)
+    releaseHandle(ref handle)
     Swag.require(heap.count == 1)
     Swag.require(heap.frees == 1)
     Swag.require(heap.duplicates == 0)

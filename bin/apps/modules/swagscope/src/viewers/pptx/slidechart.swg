@@ -88,7 +88,7 @@ private impl SlideChart
         var categories: Array!{String}
         var series:     Array!{ChartSeries}
 
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -371,7 +371,7 @@ private impl SlideChart
         return SlideChart.render(relationshipId, categories.toSlice(), series.toSlice(), verticalBars)
     }
 
-    func renderLine(relationshipId: string, categories: const [..] String, series: const [..] ChartSeries)->SlideChart fail
+    func renderLine(relationshipId: string, categories: [..] const String, series: [..] const ChartSeries)->SlideChart fail
     {
         var minimum  = 0.0_f64
         var maximum  = 0.0_f64
@@ -469,15 +469,15 @@ private impl SlideChart
         for item in series
         {
             result.html += "<div><b>"
-            Package.appendHtmlEscaped(&result.html, item.title)
+            Package.appendHtmlEscaped(ref result.html, item.title)
             result.html += "</b></div>"
             for category, index in categories
             {
                 let label = item.values[index].toString()
                 result.html += "<div>"
-                Package.appendHtmlEscaped(&result.html, category.toString())
+                Package.appendHtmlEscaped(ref result.html, category.toString())
                 result.html += ": "
-                Package.appendHtmlEscaped(&result.html, label)
+                Package.appendHtmlEscaped(ref result.html, label)
                 result.html      += "</div>"
                 result.plainText += item.title
                 result.plainText += " — "
@@ -492,7 +492,7 @@ private impl SlideChart
         return result
     }
 
-    func renderArea(relationshipId: string, categories: const [..] String, series: const [..] ChartSeries)->SlideChart fail
+    func renderArea(relationshipId: string, categories: [..] const String, series: [..] const ChartSeries)->SlideChart fail
     {
         var minimum = 0.0_f64
         var maximum = 0.0_f64
@@ -576,15 +576,15 @@ private impl SlideChart
         for item in series
         {
             result.html += "<div><b>"
-            Package.appendHtmlEscaped(&result.html, item.title)
+            Package.appendHtmlEscaped(ref result.html, item.title)
             result.html += "</b></div>"
             for category, index in categories
             {
                 let label = item.values[index].toString()
                 result.html += "<div>"
-                Package.appendHtmlEscaped(&result.html, category.toString())
+                Package.appendHtmlEscaped(ref result.html, category.toString())
                 result.html += ": "
-                Package.appendHtmlEscaped(&result.html, label)
+                Package.appendHtmlEscaped(ref result.html, label)
                 result.html      += "</div>"
                 result.plainText += item.title
                 result.plainText += " — "
@@ -599,7 +599,7 @@ private impl SlideChart
         return result
     }
 
-    func renderPie(relationshipId: string, categories: const [..] String, series: const *ChartSeries)->SlideChart fail
+    func renderPie(relationshipId: string, categories: [..] const String, series: *const ChartSeries)->SlideChart fail
     {
         var total = 0.0_f64
         for value in series.values
@@ -675,7 +675,7 @@ private impl SlideChart
                                        PieChartHeight,
                                        categories.count,
                                        Base64.encode(bytes))
-        Package.appendHtmlEscaped(&result.html, series.title.toString())
+        Package.appendHtmlEscaped(ref result.html, series.title.toString())
         result.html += "</b>"
         for category, index in categories
         {
@@ -684,9 +684,9 @@ private impl SlideChart
             let percent = number / total * 100
             let color   = colors[index]
             result.html += Format.toString("<div><span style=\"display:inline-block;width:10px;height:10px;background-color:#%{X02}%{X02}%{X02}\"></span> ", color.r, color.g, color.b)
-            Package.appendHtmlEscaped(&result.html, category.toString())
+            Package.appendHtmlEscaped(ref result.html, category.toString())
             result.html += ": "
-            Package.appendHtmlEscaped(&result.html, label)
+            Package.appendHtmlEscaped(ref result.html, label)
             result.html      += Format.toString(" (%{f1}%%)</div>", percent)
             result.plainText += series.title
             result.plainText += " — "
@@ -700,7 +700,7 @@ private impl SlideChart
         return result
     }
 
-    func render(relationshipId: string, categories: const [..] String, series: const [..] ChartSeries, verticalBars: bool)->SlideChart
+    func render(relationshipId: string, categories: [..] const String, series: [..] const ChartSeries, verticalBars: bool)->SlideChart
     {
         var result  = SlideChart{relationshipId: relationshipId}
         var minimum = 0.0_f64
@@ -729,7 +729,7 @@ private impl SlideChart
         {
             let color = item.color.count == 6 ? item.color.toString() : ChartColors[seriesIndex]
             result.html += "<p><b>"
-            Package.appendHtmlEscaped(&result.html, item.title)
+            Package.appendHtmlEscaped(ref result.html, item.title)
             result.html += "</b></p>"
             if verticalBars
             {
@@ -751,19 +751,19 @@ private impl SlideChart
                 if verticalBars
                 {
                     result.html += "<div role=\"listitem\" style=\"flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px\"><span>"
-                    Package.appendHtmlEscaped(&result.html, label)
+                    Package.appendHtmlEscaped(ref result.html, label)
                     result.html += "</span><span style=\"position:relative;display:block;width:100%;height:6em\"><span style=\"position:absolute;left:0;top:"
                     result.html += Format.toString("%{f2}em;width:100%%;height:1px;background-color:#808080\"></span><span style=\"position:absolute;left:20%%;top:%{f2}em;display:block;width:60%%;height:%{f2}em;background-color:#%\"></span></span><span>", zeroTopEm, barTopEm, barHeightEm, color)
-                    Package.appendHtmlEscaped(&result.html, category.toString())
+                    Package.appendHtmlEscaped(ref result.html, category.toString())
                     result.html += "</span></div>"
                 }
                 else
                 {
                     result.html += "<div role=\"listitem\" style=\"display:flex;align-items:center;gap:8px\"><span>"
-                    Package.appendHtmlEscaped(&result.html, category.toString())
+                    Package.appendHtmlEscaped(ref result.html, category.toString())
                     result.html += "</span><span style=\"position:relative;display:block;flex:1;height:12px;background-color:#E8E8E8\"><span style=\"position:absolute;left:"
                     result.html += Format.toString("%{f2}%%;top:0;width:1px;height:12px;background-color:#808080\"></span><span style=\"position:absolute;left:%{f2}%%;top:0;display:block;height:12px;width:%{f2}%%;background-color:#%\"></span></span><span>", zeroPercent, barLeftPercent, percent, color)
-                    Package.appendHtmlEscaped(&result.html, label)
+                    Package.appendHtmlEscaped(ref result.html, label)
                     result.html += "</span></div>"
                 }
 
@@ -781,14 +781,14 @@ private impl SlideChart
     }
 }
 
-func chartsForSlide(source: string, parts: const *Package.PartReader, path: string)->Array!{SlideChart} fail
+func chartsForSlide(source: string, parts: *const Package.PartReader, path: string)->Array!{SlideChart} fail
 {
     let relationships = try parts.relationships(path)
     var result:   #returntype
     var scan = Package.Scanner.create(source)
     var token:    Package.Token
     var chartIds: Array!{String}
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind != .Start or not token.isElement("chart")
         {
@@ -848,11 +848,11 @@ func chartsForSlide(source: string, parts: const *Package.PartReader, path: stri
     return result
 }
 
-func findSlideChart(charts: const [..] SlideChart, source: string)->const *SlideChart?
+func findSlideChart(charts: [..] const SlideChart, source: string)->maybe *const SlideChart
 {
     var scan = Package.Scanner.create(source)
     var token: Package.Token
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Start and token.isElement("chart")
         {

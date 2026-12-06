@@ -17,7 +17,7 @@ private const CrwJpegThumbnail = 0x2008
 
 private struct CrwReader
 {
-    bytes:            const [..] u8
+    bytes:            [..] const u8
     littleEndian:     bool
     preferredSide:    u32
     remainingEntries: u32 = 4096
@@ -151,7 +151,7 @@ private impl CrwReader
     }
 }
 
-internal func hasCrwSignature(bytes: const [..] u8)->bool
+internal func hasCrwSignature(bytes: [..] const u8)->bool
 {
     if bytes.count < CrwHeaderBytes
     {
@@ -164,7 +164,7 @@ internal func hasCrwSignature(bytes: const [..] u8)->bool
            Memory.compare(bytes.buffer + CrwSignatureOffset, CrwSignature.buffer, CrwSignature.count) == 0
 }
 
-internal func findCrwPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+internal func findCrwPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
     if not hasCrwSignature(bytes)
     {

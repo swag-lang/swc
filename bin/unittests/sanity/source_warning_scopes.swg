@@ -7,7 +7,7 @@ func allocateWarningProbe()->*s32
     var request: AllocatorRequest
     request.size = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     return cast(*s32, unwrap request.address)
 }
 
@@ -18,19 +18,19 @@ func releaseWarningProbe(pointer: *s32)
     request.address = pointer
     request.size    = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.free(&request)
+    allocator.free(ref request)
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline, Swag.Warning("sanity_warn_possible_use_after_free", .Error)]
 func sourceWarningError(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = pointer[]     // swc-expected-error {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-error {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseWarningProbe(pointer)
@@ -42,12 +42,12 @@ func sourceWarningError(release: bool)->s32
 func sourceWarningDisable(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = pointer[]
+    let result = deref pointer
     if not release
     {
         releaseWarningProbe(pointer)
@@ -59,12 +59,12 @@ func sourceWarningDisable(release: bool)->s32
 func sourceWarningDefault(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseWarningProbe(pointer)
@@ -76,7 +76,7 @@ func sourceWarningDefault(release: bool)->s32
 func sourceBlockError(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
@@ -84,7 +84,7 @@ func sourceBlockError(release: bool)->s32
     var result: s32
     #[Swag.Warning("sanity_warn_possible_use_after_free", .Error)]
     {
-        result = pointer[]     // swc-expected-error {{sanity_warn_possible_use_after_free}}
+        result = deref pointer     // swc-expected-error {{sanity_warn_possible_use_after_free}}
     }
     if not release
     {
@@ -97,7 +97,7 @@ func sourceBlockError(release: bool)->s32
 func sourceBlockDisable(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
@@ -105,7 +105,7 @@ func sourceBlockDisable(release: bool)->s32
     var result: s32
     #[Swag.Warning("sanity_warn_possible_use_after_free", .Disable)]
     {
-        result = pointer[]
+        result = deref pointer
     }
     if not release
     {
@@ -118,7 +118,7 @@ func sourceBlockDisable(release: bool)->s32
 func sourceBlockWarning(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
@@ -126,7 +126,7 @@ func sourceBlockWarning(release: bool)->s32
     var result: s32
     #[Swag.Warning("sanity_warn_possible_use_after_free", .Warning)]
     {
-        result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+        result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     }
     if not release
     {
@@ -140,16 +140,16 @@ func sourceBlockWarning(release: bool)->s32
 func sourceBlockRestore(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
     #[Swag.Warning("sanity_warn_possible_use_after_free", .Disable)]
     {
-        discard pointer[]
+        discard deref pointer
     }
-    let result = pointer[]     // swc-expected-error {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-error {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseWarningProbe(pointer)
@@ -162,14 +162,14 @@ func sourceBlockRestore(release: bool)->s32
 func sourceDeferredError(release: bool)
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
     defer
     {
-        Swag.assert(pointer[] == 42)     // swc-expected-error {{sanity_warn_possible_use_after_free}}
+        Swag.assert(deref pointer == 42)     // swc-expected-error {{sanity_warn_possible_use_after_free}}
         if not release
         {
             releaseWarningProbe(pointer)

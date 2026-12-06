@@ -15,10 +15,10 @@ struct Properties
 
 impl Properties
 {
-    mtd overlay(other: const *Properties)
+    mtd overlay(other: *const Properties)
     {
-        .run.overlay(&other.run)
-        .paragraph.overlay(&other.paragraph)
+        .run.overlay(ref other.run)
+        .paragraph.overlay(ref other.paragraph)
         if other.run.size
         {
             .scale = other.scale
@@ -54,7 +54,7 @@ impl Properties
         .limited = .limited or other.limited or .run.limited or .paragraph.limited
     }
 
-    mtd readText(token: const *Package.Token, fonts: const *HashTable!{String, String})
+    mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String})
     {
         if let value = token.attribute("font-weight")
         {
@@ -174,7 +174,7 @@ impl Properties
         }
     }
 
-    mtd readParagraph(token: const *Package.Token)
+    mtd readParagraph(token: *const Package.Token)
     {
         if let value = token.attribute("text-align")
         {
@@ -276,7 +276,7 @@ impl Properties
         }
     }
 
-    mtd readCell(token: const *Package.Token)
+    mtd readCell(token: *const Package.Token)
     {
         let numbers: Globalization.NumberFormatInfo
         if let value = token.attribute("background-color")
@@ -356,7 +356,7 @@ impl Properties
 
     mtd const applyRun(run: *Docx.RunFormat)
     {
-        run.overlay(&.run)
+        run.overlay(ref .run)
         if .scale != 1
         {
             run.size = cast(u32, Math.clamp(Math.round(cast(f64, run.size ? run.size : 24) * .scale), 1, 800))

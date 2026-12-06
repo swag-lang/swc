@@ -87,7 +87,7 @@ public struct LinePath
 // value no contour has carried before — a path cleared and rebuilt identically included.
 private var g_ContourRevision: u64
 
-private func nextContourRevision()->u64 => Swag.atomicAdd(&g_ContourRevision, 1) + 1
+private func nextContourRevision()->u64 => Swag.atomicAdd(ref g_ContourRevision, 1) + 1
 
 // Returns how much two corner radii sharing one side must shrink to fit inside it.
 private func sideScale(side, first, second: f32)->f32
@@ -356,9 +356,9 @@ public impl LinePath
         {
             .startPoint = transform.transformPoint(.startPoint)
             .endPoint   = transform.transformPoint(.endPoint)
-            for &point in .polygon.points
+            for ref point in .polygon.points
             {
-                point[] = transform.transformPoint(point[])
+                deref point = transform.transformPoint(deref point)
             }
 
             .polygon.recompute()
@@ -376,7 +376,7 @@ public impl LinePath
         .rewriteArcsAsBeziers()
         .startPoint = transform.transformPoint(.startPoint)
         .endPoint   = transform.transformPoint(.endPoint)
-        for &elem in .elements
+        for ref elem in .elements
         {
             elem.position = transform.transformPoint(elem.position)
             switch #complete elem.type
@@ -429,26 +429,26 @@ public impl LinePath
         var min = .startPoint
         var max = .startPoint
 
-        for &element in .elements
+        for ref element in .elements
         {
             if element.type == .Arc
             {
                 // An arc stores its centre, its angle interval, and its radii, so the
                 // circle around the centre is the bound that holds for every interval.
                 let radius = Vector2{Math.abs(element.p2.x), Math.abs(element.p2.y)}
-                extend(&min, &max, element.position - radius, element.position + radius)
+                extend(ref min, ref max, element.position - radius, element.position + radius)
                 continue
             }
 
-            extend(&min, &max, element.position, element.position)
+            extend(ref min, ref max, element.position, element.position)
             if element.type == .Bezier1 or element.type == .Bezier2
             {
-                extend(&min, &max, element.p1, element.p1)
+                extend(ref min, ref max, element.p1, element.p1)
             }
 
             if element.type == .Bezier2
             {
-                extend(&min, &max, element.p2, element.p2)
+                extend(ref min, ref max, element.p2, element.p2)
             }
         }
 
@@ -505,11 +505,11 @@ public impl LinePath
     // tessellates, to inset its solid — so a viewer painting a page it already painted resolved
     // a miter per contour point per frame, for geometry that had not moved. On a page of a few
     // thousand marks that was most of what a warm frame spent.
-    internal mtd offsetDirections()->const [..] Vector2
+    internal mtd offsetDirections()->[..] const Vector2
     {
         if .offsetDirsRevision != .revision or .offsetDirs.count != .polygon.points.count
         {
-            .polygon.fillOffsetDirections(&.offsetDirs)
+            .polygon.fillOffsetDirections(ref .offsetDirs)
             .offsetDirsRevision = .revision
         }
 
@@ -530,7 +530,7 @@ public impl LinePath
 
         if not .polygon.points.isEmpty()
         {
-            .startPoint = .polygon.pointAt(0)[]
+            .startPoint = deref .polygon.pointAt(0)
             .endPoint   = .startPoint
         }
     }
@@ -742,7 +742,7 @@ public impl LinePath
     mtd flattenedPolygon(quality = PaintQuality.Normal)->*Polygon
     {
         .flatten(quality)
-        return &.polygon
+        return ref .polygon
     }
 
     // Refreshes bounds and polygon properties after editing the flattened contour.
@@ -924,11 +924,11 @@ impl LinePath
         {
             if elem.type == .Arc
             {
-                appendArcBeziers(&rewritten, current, elem[])
+                appendArcBeziers(ref rewritten, current, deref elem)
             }
             else
             {
-                rewritten.add(elem[])
+                rewritten.add(deref elem)
             }
 
             current = rewritten.back().position

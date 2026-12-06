@@ -49,13 +49,13 @@ alias StrictSwitchF32       = f32
 
 #test
 {
-    func switchPointer(v: const *s32?)->s32
+    func switchPointer(v: maybe *const s32)->s32
     {
         switch v
         {
-        case &SwitchPointerValues[0]:
+        case ref SwitchPointerValues[0]:
             return 11
-        case &SwitchPointerValues[1], &SwitchPointerValues[2]:
+        case ref SwitchPointerValues[1], ref SwitchPointerValues[2]:
             return 23
         case null:
             return 0
@@ -64,9 +64,9 @@ alias StrictSwitchF32       = f32
         }
     }
 
-    Swag.require(switchPointer(&SwitchPointerValues[0]) == 11)
-    Swag.require(switchPointer(&SwitchPointerValues[1]) == 23)
-    Swag.require(switchPointer(&SwitchPointerValues[2]) == 23)
+    Swag.require(switchPointer(ref SwitchPointerValues[0]) == 11)
+    Swag.require(switchPointer(ref SwitchPointerValues[1]) == 23)
+    Swag.require(switchPointer(ref SwitchPointerValues[2]) == 23)
     Swag.require(switchPointer(null) == 0)
 }
 
@@ -458,7 +458,7 @@ func switchStringAtRuntime(buffer: [*] u8, text: string)->string
 
     for text, index in expected
     {
-        let value = switchStringAtRuntime(&buffer[0], text)
+        let value = switchStringAtRuntime(ref buffer[0], text)
         Swag.require(switchStringName(value) == cast(s32, index) + 1)
     }
 
@@ -466,7 +466,7 @@ func switchStringAtRuntime(buffer: [*] u8, text: string)->string
     let others: [6] string = ["c", "abcdefghijklmno", "abcdefghijklmnops", "abcdefg ", " abcdefg", "caf"]
     for text in others
     {
-        let value = switchStringAtRuntime(&buffer[0], text)
+        let value = switchStringAtRuntime(ref buffer[0], text)
         Swag.require(not switchStringName(value))
     }
 }
@@ -487,12 +487,12 @@ func switchStringWhere(value: string, allow: bool)->s32
 #test
 {
     var buffer: [16] u8
-    let kept = switchStringAtRuntime(&buffer[0], "keep")
+    let kept = switchStringAtRuntime(ref buffer[0], "keep")
     Swag.require(switchStringWhere(kept, true) == 1)
     Swag.require(switchStringWhere(kept, false) == 2)
 
     var other: [16] u8
-    let dropped = switchStringAtRuntime(&other[0], "drop")
+    let dropped = switchStringAtRuntime(ref other[0], "drop")
     Swag.require(switchStringWhere(dropped, true) == 3)
 }
 
@@ -639,7 +639,7 @@ func toto()->s32 => 1
         switch x
         {
         case string as str:
-            return str[] == "value"
+            return deref str == "value"
         default:
             return false
         }

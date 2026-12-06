@@ -53,7 +53,7 @@ func divide(numerator, denominator: s32)->s32 fail
 {
     // Independent iterations, and a visible list of what the body touches.
     var squares: [16] u64
-    parallel for |&squares| index in 16
+    parallel for |ref squares| index in 16
     {
         squares[index] = index * index
     }

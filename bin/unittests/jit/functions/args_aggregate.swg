@@ -104,7 +104,7 @@ struct AbiNested
 
 #test
 {
-    func passPointer(value: *void?)->*void? { return value }
+    func passPointer(value: maybe *void)->maybe *void { return value }
     const V = #run passPointer(null)
     #assert(V == null)
     const V1 = #run passPointer(cast(*void, 0x1234_u64))
@@ -115,7 +115,7 @@ struct AbiNested
 
 #test
 {
-    func passMixed(a: s32, _: string, c: AbiPair, d: [2] s32, _: *void?)->s32 { return a + c.a + d[1] }
+    func passMixed(a: s32, _: string, c: AbiPair, d: [2] s32, _: maybe *void)->s32 { return a + c.a + d[1] }
     const V = #run passMixed(3, "mix", {a: 10, b: 11}, [8, 9], null)
     #assert(V == 22)
     const V1 = #run passMixed(30, "mix2", {a: 100, b: 110}, [80, 90], cast(*void, 0x4567_u64))
@@ -171,7 +171,7 @@ struct AbiNested
 
 #test
 {
-    func passSlice(values: const [..] s32, idx: s32)->s32 { return values[idx] }
+    func passSlice(values: [..] const s32, idx: s32)->s32 { return values[idx] }
     const values0: [4] s32 = [11, 22, 33, 44]
     const values1: [4] s32 = [101, 202, 303, 404]
     const values2: [4] s32 = [-1, -2, -3, -4]
@@ -185,7 +185,7 @@ struct AbiNested
 
 #test
 {
-    func passAggregatePositions(a: *void?, b: [2] s32, c: string, d: AbiPair, e: AbiPayload)->u64
+    func passAggregatePositions(a: maybe *void, b: [2] s32, c: string, d: AbiPair, e: AbiPayload)->u64
     {
         return cast(u64, b[1]) + cast(u64, d.a) + e.a3 + cast(u64, c[0]) + cast(u64, (a != null))
     }
@@ -209,12 +209,12 @@ struct AbiNested
 
 #test
 {
-    func passKindof(value: AbiPair, payload: AbiPayload, text: string, p: *void?, values: [2] s32, e: AbiEnum)->bool
+    func passKindof(value: AbiPair, payload: AbiPayload, text: string, p: maybe *void, values: [2] s32, e: AbiEnum)->bool
     {
         return #typeof(value) == AbiPair and
                #typeof(payload) == AbiPayload and
                #typeof(text) == string and
-               #typeof(p) == *void? and
+               #typeof(p) == maybe *void and
                #typeof(values[1]) == s32 and
                #typeof(e) == AbiEnum
     }

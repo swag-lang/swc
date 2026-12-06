@@ -33,7 +33,7 @@ using Swag, Core, Pixel
                                lumaStride: Width, chromaStride: ChromaWidth, width: Width, height: Height,
                                chromaShift: 1, matrix: .Bt601, studioRange: false, fullHeightChroma: true}
     var expected: Image
-    planes.convertToRgb(&expected)
+    planes.convertToRgb(ref expected)
     let path  = videoFixturePath("edited-unci-2vuy.heif")
     let image = expect Image.load(path)
     Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))

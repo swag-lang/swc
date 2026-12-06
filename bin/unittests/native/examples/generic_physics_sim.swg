@@ -8,7 +8,7 @@
 // Layer 1: Vec2(T)
 // ---------------------------------------------------------------------------
 
-struct(T) Vec2
+struct Vec2!{T}
 {
     x: T
     y: T
@@ -16,13 +16,13 @@ struct(T) Vec2
 
 impl Vec2
 {
-    func(op: Swag.Operator) opUnary(const me)->Vec2
+    func opUnary!{op: Swag.Operator}(const me)->Vec2
         where op == .Neg
     {
         return {x: -me.x, y: -me.y}
     }
 
-    func(op: Swag.Operator) opBinary(const me, other: Vec2)->Vec2
+    func opBinary!{op: Swag.Operator}(const me, other: Vec2)->Vec2
         where op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
@@ -39,7 +39,7 @@ impl Vec2
         }
     }
 
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->Vec2
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2
         where op == .Mul or op == .Div
     {
         #static switch op
@@ -91,7 +91,7 @@ impl Vec2
 // Layer 2: AABB(T) -- axis-aligned bounding box
 // ---------------------------------------------------------------------------
 
-struct(T) AABB
+struct AABB!{T}
 {
     lo: Vec2
     hi: Vec2
@@ -133,11 +133,11 @@ impl AABB
 
     func merge(a: AABB, b: AABB)->AABB
     {
-        return {lo: Vec2.min(&a.lo, &b.lo),
-                hi: Vec2.max(&a.hi, &b.hi)}
+        return {lo: Vec2.min(ref a.lo, ref b.lo),
+                hi: Vec2.max(ref a.hi, ref b.hi)}
     }
 
-    func(op: Swag.Operator) opBinary(const me, offset: Vec2)->AABB
+    func opBinary!{op: Swag.Operator}(const me, offset: Vec2)->AABB
         where op == .Add or op == .Sub
     {
         #static switch op
@@ -151,7 +151,7 @@ impl AABB
         }
     }
 
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->AABB
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->AABB
         where op == .Mul
     {
         return {lo: me.lo * scalar, hi: me.hi * scalar}
@@ -162,7 +162,7 @@ impl AABB
 // Layer 3: Particle(T) -- moving body with position, velocity, acceleration
 // ---------------------------------------------------------------------------
 
-struct(T) Particle
+struct Particle!{T}
 {
     pos:  Vec2
     vel:  Vec2
@@ -213,7 +213,7 @@ impl Particle
 // Layer 4: Spring(T) -- connects two particles
 // ---------------------------------------------------------------------------
 
-struct(T) Spring
+struct Spring!{T}
 {
     a:         Particle
     b:         Particle
@@ -247,8 +247,8 @@ impl Spring
         let forceOnA: Vec2 = sep * forceMag
         let forceOnB: Vec2 = -forceOnA
 
-        return {a: me.a.applyForce(&forceOnA),
-                b: me.b.applyForce(&forceOnB),
+        return {a: me.a.applyForce(ref forceOnA),
+                b: me.b.applyForce(ref forceOnB),
                 stiffness: me.stiffness,
                 restLen: me.restLen}
     }
@@ -275,7 +275,7 @@ impl Spring
     {
         let boundsA = me.a.bounds(radius)
         let boundsB = me.b.bounds(radius)
-        return AABB.merge(&boundsA, &boundsB)
+        return AABB.merge(ref boundsA, ref boundsB)
     }
 }
 
@@ -297,7 +297,7 @@ impl Spring
     let scaled = a * 3_s32
     Swag.require(scaled.x == 9 and scaled.y == 12)
 
-    let d = Vec2!{s32}.dot(&a, &b)
+    let d = Vec2!{s32}.dot(ref a, ref b)
     Swag.require(d == -5)     // 3*1 + 4*(-2)
 
     Swag.require(a.lengthSq() == 25)     // 9 + 16
@@ -307,10 +307,10 @@ impl Spring
 {
     var lo: Vec2!{s32} = {x: 1, y: 2}
     var hi: Vec2!{s32} = {x: 10, y: 20}
-    let mid = Vec2!{s32}.lerp(&lo, &hi, 0_s32)
+    let mid = Vec2!{s32}.lerp(ref lo, ref hi, 0_s32)
     Swag.require(mid.x == 1 and mid.y == 2)
 
-    let end = Vec2!{s32}.lerp(&lo, &hi, 1_s32)
+    let end = Vec2!{s32}.lerp(ref lo, ref hi, 1_s32)
     Swag.require(end.x == 10 and end.y == 20)
 }
 
@@ -318,8 +318,8 @@ impl Spring
 {
     var a: Vec2!{s32} = {x: 3, y: 10}
     var b: Vec2!{s32} = {x: 7, y: 2}
-    let mn            = Vec2!{s32}.min(&a, &b)
-    let mx            = Vec2!{s32}.max(&a, &b)
+    let mn            = Vec2!{s32}.min(ref a, ref b)
+    let mx            = Vec2!{s32}.max(ref a, ref b)
     Swag.require(mn.x == 3 and mn.y == 2)
     Swag.require(mx.x == 7 and mx.y == 10)
 }
@@ -329,7 +329,7 @@ impl Spring
     var v:  Vec2!{s32} = {x: 15, y: -5}
     var lo: Vec2!{s32} = {x: 0, y: 0}
     var hi: Vec2!{s32} = {x: 10, y: 10}
-    let c = Vec2!{s32}.clamp(&v, &lo, &hi)
+    let c = Vec2!{s32}.clamp(ref v, ref lo, ref hi)
     Swag.require(c.x == 10 and c.y == 0)
 }
 
@@ -359,8 +359,8 @@ impl Spring
     var inside:  Vec2!{s32} = {x: 5, y: 5}
     var outside: Vec2!{s32} = {x: 11, y: 5}
 
-    Swag.require(box.contains(&inside))
-    Swag.require(not box.contains(&outside))
+    Swag.require(box.contains(ref inside))
+    Swag.require(not box.contains(ref outside))
 }
 
 #test
@@ -369,8 +369,8 @@ impl Spring
     let b: AABB!{s32} = {lo: {x: 5, y: 5}, hi: {x: 15, y: 15}}
     let c: AABB!{s32} = {lo: {x: 20, y: 20}, hi: {x: 30, y: 30}}
 
-    Swag.require(a.overlaps(&b))
-    Swag.require(not a.overlaps(&c))
+    Swag.require(a.overlaps(ref b))
+    Swag.require(not a.overlaps(ref c))
 }
 
 #test
@@ -385,7 +385,7 @@ impl Spring
 {
     let a: AABB!{s32} = {lo: {x: 0, y: 0}, hi: {x: 5, y: 5}}
     let b: AABB!{s32} = {lo: {x: 3, y: 3}, hi: {x: 10, y: 10}}
-    let m = AABB!{s32}.merge(&a, &b)
+    let m = AABB!{s32}.merge(ref a, ref b)
     Swag.require(m.lo.x == 0 and m.lo.y == 0)
     Swag.require(m.hi.x == 10 and m.hi.y == 10)
 }
@@ -436,7 +436,7 @@ impl Spring
 {
     let p:     Particle!{s32} = {pos: {x: 0, y: 0}, vel: {x: 0, y: 0}, acc: {x: 0, y: 0}, mass: 1}
     var force: Vec2!{s32}     = {x: 10, y: 5}
-    let p1 = p.applyForce(&force)
+    let p1 = p.applyForce(ref force)
 
     // acc += force/mass = (10, 5) since mass=1
     Swag.require(p1.acc.x == 10 and p1.acc.y == 5)

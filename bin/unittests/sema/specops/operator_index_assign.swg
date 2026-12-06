@@ -8,7 +8,7 @@ struct IndexAssignBox
 
 impl IndexAssignBox
 {
-    mtd(op: Swag.Operator) opIndexAssign(index: s32, value: s32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
         where op == .AddAssign or op == .MulAssign
     {
         #static switch op
@@ -36,7 +36,7 @@ impl IndexAssignBox
         }
     }
 
-    mtd(op: Swag.Operator) opIndexAssign(index: s32, value: u32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: u32)
         where op == .ShlAssign
     {
         if index == 0
@@ -58,7 +58,7 @@ struct WriteOnlyIndexAssignBox
 
 impl WriteOnlyIndexAssignBox
 {
-    mtd(op: Swag.Operator) opIndexAssign(index: s32, value: s32)
+    mtd opIndexAssign!{op: Swag.Operator}(index: s32, value: s32)
         where op == .AddAssign
     {
         if index == 0

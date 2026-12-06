@@ -24,9 +24,9 @@ enum AnyKind
     func anyToPointer()->bool
     {
         var value: s32 = 77
-        var boxed: any = &value
+        var boxed: any = ref value
         let ptr        = assume cast(*s32, boxed)
-        return ptr == &value and ptr[] == 77
+        return ptr == ref value and deref ptr == 77
     }
 
     const V = #run anyToPointer()

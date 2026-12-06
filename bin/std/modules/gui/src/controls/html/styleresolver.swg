@@ -75,7 +75,7 @@ impl HtmlStyleResolver
             }
 
             var scan     = start + 3
-            let argument = htmlReadBalanced(current.toString(), &scan)
+            let argument = htmlReadBalanced(current.toString(), ref scan)
             let comma    = Utf8.indexOf(argument, ','_rune)
             let name     = Latin1.trim(comma == Swag.U64.Max ? argument : argument[0 until comma])
             let fallback = comma == Swag.U64.Max ? "" : Latin1.trim(argument[comma + 1 to])
@@ -509,18 +509,18 @@ impl HtmlStyleResolver
 
             previous = rule
 
-            let source = &.sheet.rules[rule]
+            let source = ref .sheet.rules[rule]
             if source.parts.backPtr().pseudoElement != pseudo
             {
                 continue
             }
 
-            if not .sheet.matches(source, element, &.match)
+            if not .sheet.matches(source, element, ref .match)
             {
                 continue
             }
 
-            let block = &.sheet.blocks[source.block]
+            let block = ref .sheet.blocks[source.block]
             for index in block.declarations.count
             {
                 var entry: HtmlCascadeEntry
@@ -547,12 +547,12 @@ impl HtmlStyleResolver
     // Applies the sorted declarations, in the three rounds the language requires: the custom
     // properties they may reference, then the font size every relative length depends on, then
     // everything else.
-    private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, inlineBlock: const *HtmlDeclarationBlock?)->u64
+    private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, inlineBlock: maybe *const HtmlDeclarationBlock)->u64
     {
         var pushed = 0_u64
         for entry in .entries
         {
-            let declaration = &.sheet.blocks[entry.block].declarations[entry.declaration]
+            let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
             if declaration.property != .Custom
             {
                 continue
@@ -575,7 +575,7 @@ impl HtmlStyleResolver
 
         for entry in .entries
         {
-            let declaration = &.sheet.blocks[entry.block].declarations[entry.declaration]
+            let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
             if declaration.property == .FontSize
             {
                 .apply(style, context, declaration)
@@ -592,7 +592,7 @@ impl HtmlStyleResolver
 
         for entry in .entries
         {
-            let declaration = &.sheet.blocks[entry.block].declarations[entry.declaration]
+            let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
             if declaration.property != .FontSize and declaration.property != .Custom
             {
                 .apply(style, context, declaration)
@@ -612,7 +612,7 @@ impl HtmlStyleResolver
     }
 
     // Applies one declaration, expanding its custom-property references only when it has any.
-    private mtd apply(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, declaration: const *HtmlDeclaration)
+    private mtd apply(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, declaration: *const HtmlDeclaration)
     {
         let value = declaration.value.toString()
         if not Utf8.contains(value, "var(")
@@ -636,14 +636,14 @@ impl HtmlStyleResolver
         var style = HtmlComputedStyle.inherited(parentStyle)
         style.display = .Inline
 
-        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: &parentStyle}
+        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .defaults.fontSize
         context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
 
-        let pushed = .applyEntries(&style, &context, null)
+        let pushed = .applyEntries(ref style, ref context, null)
         for pushed
         {
             .customNames.removeBack()
@@ -709,14 +709,14 @@ impl HtmlStyleResolver
     {
         var style = HtmlComputedStyle.inherited(parentStyle)
 
-        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: &parentStyle}
+        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .defaults.fontSize
         context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
 
-        .applyUserAgent(&style, element, &context)
+        .applyUserAgent(ref style, element, ref context)
 
         var inlineBlock: HtmlDeclarationBlock
         let inlineText = .document.attribute(element, "style")
@@ -725,9 +725,9 @@ impl HtmlStyleResolver
             inlineBlock = HtmlStyleSheet.parseDeclarations(inlineText)
         }
 
-        .sheet.candidates(.document, element, &.candidates)
+        .sheet.candidates(.document, element, ref .candidates)
         .collect(element, .None)
-        let pushed = .applyEntries(&style, &context, inlineBlock.declarations.isEmpty() ? null : &inlineBlock)
+        let pushed = .applyEntries(ref style, ref context, inlineBlock.declarations.isEmpty() ? null : ref inlineBlock)
 
         // An inline box has no room of its own for vertical margins, so the flow ignores them.
         if style.display == .Inline
@@ -794,7 +794,7 @@ impl HtmlStyleResolver
     }
 
     // Returns the style of a generated box, or null when the document generates none there.
-    mtd const pseudoStyle(element: u32, which: HtmlPseudoElement)->const *HtmlComputedStyle?
+    mtd const pseudoStyle(element: u32, which: HtmlPseudoElement)->maybe *const HtmlComputedStyle
     {
         let found = .pseudoIndex.tryFind(HtmlStyleResolver.pseudoKey(element, which))
         if not found
@@ -802,6 +802,6 @@ impl HtmlStyleResolver
             return null
         }
 
-        return &.pseudos[found.value].style
+        return ref .pseudos[found.value].style
     }
 }

@@ -47,7 +47,7 @@ const StdAcChrominanceValues: [?] u8 = [
 
 internal impl Decoder
 {
-    func(BITS: s32, PACK_AMPLITUDE: bool) compileHuffMap(counts, symbols: const [..] u8)->{ lookup: [1 << BITS] s32, tree: [512] s32 }
+    func compileHuffMap!{BITS: s32, PACK_AMPLITUDE: bool}(counts, symbols: [..] const u8)->{ lookup: [1 << BITS] s32, tree: [512] s32 }
     {
         var result: #returntype
         buildHuffMap(counts.buffer, symbols.buffer, result.lookup, result.tree, BITS, PACK_AMPLITUDE)
@@ -59,13 +59,13 @@ internal impl Decoder
     const AcLuminanceMap   = #run compileHuffMap!{BaselineAcLookupBits, true}(StdAcLuminanceNrCodes, StdAcLuminanceValues)
     const AcChrominanceMap = #run compileHuffMap!{BaselineAcLookupBits, true}(StdAcChrominanceNrCodes, StdAcChrominanceValues)
 
-    func isStandardHuffMap(counts, symbols: const [*] u8, standardCounts, standardSymbols: const [..] u8)->bool
+    func isStandardHuffMap(counts, symbols: [*] const u8, standardCounts, standardSymbols: [..] const u8)->bool
     {
         return Memory.compare(counts, standardCounts.buffer, standardCounts.count) == 0 and
                Memory.compare(symbols, standardSymbols.buffer, standardSymbols.count) == 0
     }
 
-    func standardHuffMap(index: s32, counts, symbols: const [*] u8)->{ lookup: const [..] s32?, tree: const [..] s32? }
+    func standardHuffMap(index: s32, counts, symbols: [*] const u8)->{ lookup: maybe [..] const s32, tree: maybe [..] const s32 }
     {
         switch index
         {
@@ -126,7 +126,7 @@ internal impl Decoder
     }
 
     // Stores one table in the layout the scan reads: counts indexed by code length, then values.
-    private mtd setHuffTable(index: s32, counts, values: const [..] u8)
+    private mtd setHuffTable(index: s32, counts, values: [..] const u8)
     {
         .h[index].ready = false
         .huffNum[index].resize(17)

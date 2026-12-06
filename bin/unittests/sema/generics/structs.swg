@@ -1,27 +1,27 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(T) Wrapper
+struct Wrapper!{T}
 {
     item: Box!{T}
 }
 
-struct(T, N: s32) DoubleBuffer
+struct DoubleBuffer!{T, N: s32}
 {
     first:  Buffer!{T, N}
     second: Buffer!{T, N}
 }
 
-struct(T, N: s32 = 2) DefaultBuffer
+struct DefaultBuffer!{T, N: s32 = 2}
 {
     values: [N] T
 }
@@ -46,7 +46,7 @@ func semaTest002()
 {
     scope
     {
-        struct(T) LocalBox
+        struct LocalBox!{T}
         {
             value: T
         }
@@ -59,7 +59,7 @@ func semaTest002()
     }
     scope
     {
-        struct(T, N: s32) LocalBuffer
+        struct LocalBuffer!{T, N: s32}
         {
             values: [N] T
         }
@@ -69,7 +69,7 @@ func semaTest002()
     }
 }
 
-func(T) clonedLocalUnion(value: T)->T
+func clonedLocalUnion!{T}(value: T)->T
 {
     union LocalUnion
     {
@@ -81,7 +81,7 @@ func(T) clonedLocalUnion(value: T)->T
     return data.value
 }
 
-func(T) clonedAnonymousStruct(value: T)->T
+func clonedAnonymousStruct!{T}(value: T)->T
 {
     var data: struct
     {
@@ -93,7 +93,7 @@ func(T) clonedAnonymousStruct(value: T)->T
     return data.value
 }
 
-func(T) clonedAnonymousUnion(value: T)->T
+func clonedAnonymousUnion!{T}(value: T)->T
 {
     var data: union
     {

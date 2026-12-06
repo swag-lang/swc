@@ -11,7 +11,7 @@ func nativeTarget(a, b, c, d, e, f, g, h: s32, mask, filter: u32)
     Swag.assert(mask == 0x4000 and filter == 0x2600)
 }
 
-var callback: NativeCall? = &nativeTarget
+var callback: maybe NativeCall = ref nativeTarget
 
 #[Swag.NoInline]
 func forwardStack(a, b, c, d, e, f, g, h: s32, mask, filter: u32)

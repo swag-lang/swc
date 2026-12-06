@@ -21,28 +21,28 @@ impl Swag.IAllocator for ArrayPtrGrowthProbeAllocator
     mtd impl alloc(request: *Swag.AllocatorRequest)
     {
         .allocationCount += 1
-        request.address  = &.storage[0]
+        request.address  = ref .storage[0]
     }
 
     mtd impl realloc(request: *Swag.AllocatorRequest) { request.address = null }
     mtd impl free(_: *Swag.AllocatorRequest) {}
 }
 
-func assertIntArrayPtr(values: *ArrayPtr!{s32}, expected: const [..] s32)->bool
+func assertIntArrayPtr(values: *ArrayPtr!{s32}, expected: [..] const s32)->bool
 {
     if values.count != expected.count
     {
         return false
     }
 
-    for value, index in values[]
+    for value, index in deref values
     {
         if value == null
         {
             return false
         }
 
-        if value[] != expected[index]
+        if deref value != expected[index]
         {
             return false
         }
@@ -59,33 +59,33 @@ func assertIntArrayPtr(values: *ArrayPtr!{s32}, expected: const [..] s32)->bool
 #test
 {
     var values: ArrayPtr!{s32}
-    values.addNew()[] = 1
-    values.addNew()[] = 2
-    values.addNew()[] = 3
+    deref values.addNew() = 1
+    deref values.addNew() = 2
+    deref values.addNew() = 3
 
     var copy = values
-    Swag.require(assertIntArrayPtr(&copy, [1, 2, 3]))
+    Swag.require(assertIntArrayPtr(ref copy, [1, 2, 3]))
 
     for value, index in values
     {
         let src = unwrap value
         let dup = unwrap copy[index]
         Swag.require(dup != src)
-        Swag.require(dup[] == src[])
+        Swag.require(deref dup == deref src)
     }
 
     let slot1 = unwrap copy[1]
-    slot1[] = 42
-    Swag.require(values[1]![] == 2)
-    Swag.require(copy[1]![] == 42)
+    deref slot1 = 42
+    Swag.require(deref unwrap values[1] == 2)
+    Swag.require(deref unwrap copy[1] == 42)
 }
 
 #test
 {
     var values: ArrayPtr!{s32}
-    values.addNew()[] = 7
-    values.add(cast(*s32?, null))
-    values.addNew()[] = 9
+    deref values.addNew() = 7
+    values.add(cast(maybe *s32, null))
+    deref values.addNew() = 9
 
     var copy = values
 
@@ -95,27 +95,27 @@ func assertIntArrayPtr(values: *ArrayPtr!{s32}, expected: const [..] s32)->bool
     Swag.require(copy[2] != null)
     Swag.require(copy[0] != values[0])
     Swag.require(copy[2] != values[2])
-    Swag.require(copy[0]![] == 7)
-    Swag.require(copy[2]![] == 9)
+    Swag.require(deref unwrap copy[0] == 7)
+    Swag.require(deref unwrap copy[2] == 9)
 }
 
 #test
 {
     var allocator:    ArrayPtrGrowthProbeAllocator
-    let allocatorItf: IAllocator = &allocator
+    let allocatorItf: IAllocator = ref allocator
     let context = Swag.getContext()
     let originalAllocator        = context.allocator
     context.allocator = allocatorItf
     defer context.allocator = originalAllocator
 
     var values: ArrayPtr!{s32}
-    let failed = Swag.catchPanic(func|&values|() { discard values.addNew() })
+    let failed = Swag.catchPanic(func|ref values|() { discard values.addNew() })
     Swag.require(failed.raised)
     Swag.require(allocator.allocationCount == 0 and values.isEmpty())
 
     #static if #safety(Swag.SafetyWhat.BoundCheck)
     {
-        let invalidIndex = Swag.catchPanic(func|&values|() { discard values.insertNew(1) })
+        let invalidIndex = Swag.catchPanic(func|ref values|() { discard values.insertNew(1) })
         Swag.require(invalidIndex.raised and allocator.allocationCount == 0 and values.isEmpty())
     }
 }
@@ -159,8 +159,8 @@ impl ApTracked
     let third = arr[2]
     Swag.require(arr.indexOf(third) == 2)
     Swag.require(arr.contains(third))
-    Swag.require(arr.indexOf(cast(*ApTracked?, null)) == Swag.U64.Max)
-    Swag.require(not arr.contains(cast(*ApTracked?, null)))
+    Swag.require(arr.indexOf(cast(maybe *ApTracked, null)) == Swag.U64.Max)
+    Swag.require(not arr.contains(cast(maybe *ApTracked, null)))
 
     // deleteAt keeps order and drops the object: [0,1,2,3,4] -> remove id 1 -> [0,2,3,4].
     arr.deleteAt(1)
@@ -266,7 +266,7 @@ impl ApTracked
 
     #static if #safety(Swag.SafetyWhat.BoundCheck)
     {
-        let failed = Swag.catchPanic(func|&values|() { values.deleteAt(2, 2) })
+        let failed = Swag.catchPanic(func|ref values|() { values.deleteAt(2, 2) })
         Swag.require(failed.raised)
         Swag.require(values.count == 3 and g_ApDropCount == 2)
         Swag.require(values[0]!.id == 0 and values[1]!.id == 3 and values[2]!.id == 4)

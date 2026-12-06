@@ -4,10 +4,10 @@
 // EGL 1.4 and EXT_platform_base/XCB entry points follow the Khronos EGL registry.
 //
 // Native calls retain their EGLBoolean/error-code contract; Core/Ogl own their resources.
-alias EGLDisplay = *void?
-alias EGLConfig  = *void?
-alias EGLContext = *void?
-alias EGLSurface = *void?
+alias EGLDisplay = maybe *void
+alias EGLConfig  = maybe *void
+alias EGLContext = maybe *void
+alias EGLSurface = maybe *void
 alias EGLBoolean = u32
 alias EGLenum    = u32
 alias EGLint     = s32
@@ -40,23 +40,23 @@ const EGL_PLATFORM_XCB_EXT                = 0x31DC_u32
 const EGL_PLATFORM_XCB_SCREEN_EXT         = 0x31DE_s32
 
 #[Swag.CallingConvention(.C)]
-alias eglGetPlatformDisplayEXT_fn = func(EGLenum, *void?, const *EGLint?)->EGLDisplay
+alias eglGetPlatformDisplayEXT_fn = func(EGLenum, maybe *void, maybe *const EGLint)->EGLDisplay
 #[Swag.CallingConvention(.C)]
-alias eglCreatePlatformWindowSurfaceEXT_fn = func(EGLDisplay, EGLConfig, *void?, const *EGLint?)->EGLSurface
+alias eglCreatePlatformWindowSurfaceEXT_fn = func(EGLDisplay, EGLConfig, maybe *void, maybe *const EGLint)->EGLSurface
 
 #[Swag.Foreign(module: "libEGL.so.1", link: "libEGL.so.1", callconv: .C)]
 {
     func eglGetError()->EGLint
-    func eglQueryString(display: EGLDisplay, name: EGLint)->const [*]u8?
-    func eglGetProcAddress(name: const [*]u8)->const *void?
-    func eglInitialize(display: EGLDisplay, major: *EGLint?, minor: *EGLint?)->EGLBoolean
+    func eglQueryString(display: EGLDisplay, name: EGLint)->maybe [*] const u8
+    func eglGetProcAddress(name: [*] const u8)->maybe *const void
+    func eglInitialize(display: EGLDisplay, major: maybe *EGLint, minor: maybe *EGLint)->EGLBoolean
     func eglTerminate(display: EGLDisplay)->EGLBoolean
     func eglBindAPI(api: EGLenum)->EGLBoolean
     func eglQueryAPI()->EGLenum
-    func eglChooseConfig(display: EGLDisplay, attributes: const *EGLint?, configs: *EGLConfig?, size: EGLint, count: *EGLint)->EGLBoolean
+    func eglChooseConfig(display: EGLDisplay, attributes: maybe *const EGLint, configs: maybe *EGLConfig, size: EGLint, count: *EGLint)->EGLBoolean
     func eglGetConfigAttrib(display: EGLDisplay, config: EGLConfig, attribute: EGLint, value: *EGLint)->EGLBoolean
-    func eglCreatePbufferSurface(display: EGLDisplay, config: EGLConfig, attributes: const *EGLint?)->EGLSurface
-    func eglCreateContext(display: EGLDisplay, config: EGLConfig, shared: EGLContext, attributes: const *EGLint?)->EGLContext
+    func eglCreatePbufferSurface(display: EGLDisplay, config: EGLConfig, attributes: maybe *const EGLint)->EGLSurface
+    func eglCreateContext(display: EGLDisplay, config: EGLConfig, shared: EGLContext, attributes: maybe *const EGLint)->EGLContext
     func eglDestroyContext(display: EGLDisplay, context: EGLContext)->EGLBoolean
     func eglDestroySurface(display: EGLDisplay, surface: EGLSurface)->EGLBoolean
     func eglMakeCurrent(display: EGLDisplay, draw: EGLSurface, read: EGLSurface, context: EGLContext)->EGLBoolean

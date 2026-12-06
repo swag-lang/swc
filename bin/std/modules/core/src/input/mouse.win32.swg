@@ -8,7 +8,7 @@ using Win32, Math
 func mousePosition()->Point
 {
     var pt: POINT
-    GetCursorPos(&pt)
+    GetCursorPos(ref pt)
     return Point{cast(f32, pt.x), cast(f32, pt.y)}
 }
 

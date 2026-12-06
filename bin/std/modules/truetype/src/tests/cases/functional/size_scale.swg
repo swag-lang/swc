@@ -23,16 +23,16 @@ using Swag, Core
     defer face.destroy()
 
     var outcome: Swag.Error
-    discard catch face.size.scaleHorizontal(1000) as outcome
+    discard catch face.size.scaleHorizontal(1000) into outcome
     Swag.require(outcome.value() != null)
 
     expect face.setPixelSize(65535, 65535)
     outcome = {}
-    discard catch face.size.scaleHorizontal(Swag.S32.Max) as outcome
+    discard catch face.size.scaleHorizontal(Swag.S32.Max) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
-    discard catch face.size.scaleVertical(Swag.S32.Min) as outcome
+    discard catch face.size.scaleVertical(Swag.S32.Min) into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -51,8 +51,8 @@ using Swag, Core
             {
                 var direct, fixed: s32
                 var directError, fixedError: Swag.Error
-                catch { direct = try scale26_6(coordinate, size, units) } as directError
-                catch { fixed = try scale.apply(coordinate) } as fixedError
+                catch { direct = try scale26_6(coordinate, size, units) } into directError
+                catch { fixed = try scale.apply(coordinate) } into fixedError
                 Swag.require(directError.isEmpty() == fixedError.isEmpty())
                 if directError.isEmpty()
                 {
@@ -75,7 +75,7 @@ using Swag, Core
         faceData.outlinePoints.clear()
         faceData.outlineTags.clear()
         faceData.outlineContours.clear()
-        expect appendSimpleGlyph(&faceData, SinglePoint, width, height)
+        expect appendSimpleGlyph(ref faceData, SinglePoint, width, height)
         Swag.require(faceData.outlinePoints.count == 1)
         Swag.require(faceData.outlinePoints[0].x == cast(s32, width) * 5)
         Swag.require(faceData.outlinePoints[0].y == cast(s32, height) * 7)
@@ -99,6 +99,6 @@ using Swag, Core
 
     let largeScale = expect PointScale.create(16, Swag.U16.Max)
     var rejected: Swag.Error
-    discard catch largeScale.applyFour(cast(Math.Simd.S32x4, [0_s32, 0, -8193, 0])) as rejected
+    discard catch largeScale.applyFour(cast(Math.Simd.S32x4, [0_s32, 0, -8193, 0])) into rejected
     Swag.require(rejected.value() != null)
 }

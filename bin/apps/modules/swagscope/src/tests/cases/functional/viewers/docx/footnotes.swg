@@ -61,21 +61,21 @@ using Core, Viewers
 #test
 {
     var rootError: Swag.Error
-    discard catch Docx.FootnoteCatalog.parse("<document/>") as rootError
+    discard catch Docx.FootnoteCatalog.parse("<document/>") into rootError
     Swag.require(rootError.value() is Errors.InvalidFormatError)
 
     var duplicateError: Swag.Error
     discard catch Docx.FootnoteCatalog.parse("""<footnotes>
         <footnote id="1"><p>first</p></footnote><footnote id="1"><p>duplicate</p></footnote>
-    </footnotes>""") as duplicateError
+    </footnotes>""") into duplicateError
     Swag.require(duplicateError.value() is Errors.InvalidFormatError)
 
     var negativeError: Swag.Error
-    discard catch Docx.FootnoteCatalog.parse("<footnotes><footnote id=\"-4\"><p>unknown</p></footnote></footnotes>") as negativeError
+    discard catch Docx.FootnoteCatalog.parse("<footnotes><footnote id=\"-4\"><p>unknown</p></footnote></footnotes>") into negativeError
     Swag.require(negativeError.value() is Errors.InvalidFormatError)
 
     var specialError: Swag.Error
-    discard catch Docx.FootnoteCatalog.parse("<footnotes><footnote type=\"separator\" id=\"-4\"/></footnotes>") as specialError
+    discard catch Docx.FootnoteCatalog.parse("<footnotes><footnote type=\"separator\" id=\"-4\"/></footnotes>") into specialError
     Swag.require(specialError.value() is Errors.InvalidFormatError)
 }
 
@@ -84,7 +84,7 @@ using Core, Viewers
 {
     let fileName  = scopeTestDataPath("viewer.footnotes.docx")
     let archive   = expect Archive.Zip.load(fileName)
-    let parts     = Package.PartReader{fileName, &archive, Docx.texts().err_Invalid, Docx.texts().err_TooLarge}
+    let parts     = Package.PartReader{fileName, ref archive, Docx.texts().err_Invalid, Docx.texts().err_TooLarge}
     let docSource = expect parts.text("word/document.xml")
     Swag.require(docSource.count > 0)
     let relations = expect parts.relationships("word/document.xml")
@@ -92,7 +92,7 @@ using Core, Viewers
     let numbering = expect parts.text("word/numbering.xml", required: false, limit: 4 * 1024 * 1024)
     Swag.require(styles.isEmpty() and numbering.isEmpty())
     var theme            = Package.OfficeTheme.defaults()
-    let styleCatalog     = expect Docx.StyleCatalog.parse(styles, &theme)
+    let styleCatalog     = expect Docx.StyleCatalog.parse(styles, ref theme)
     let numberingCatalog = expect Docx.NumberingCatalog.parse(numbering)
     Swag.require(not styleCatalog.loaded and not numberingCatalog.limited)
     let path = Package.relationshipPath(relations.toSlice(), "/footnotes")

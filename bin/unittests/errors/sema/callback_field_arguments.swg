@@ -6,12 +6,12 @@ struct CallbackField
     owned:    func(*CallbackField)
 }
 
-func nullableArgument(field: *CallbackField, value: *u8?)
+func nullableArgument(field: *CallbackField, value: maybe *u8)
 {
     field.callback(value)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
-func deferredArgument(field: *CallbackField, value: *u8?)
+func deferredArgument(field: *CallbackField, value: maybe *u8)
 {
     Swag.assert(value != null)
     defer field.callback(value)     // swc-expected-error {{sema_err_cannot_cast}}

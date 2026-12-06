@@ -3,7 +3,7 @@
 
 using Core
 
-func accessTestPassword()->const [..] u8 => "panel password"
+func accessTestPassword()->[..] const u8 => "panel password"
 func accessTestPath(tag: string)->String => Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("vault_access_%_%.bin", tag, Guid64.random()))
 
 // Password-only access uses the password bytes directly.
@@ -127,7 +127,7 @@ func accessTestPath(tag: string)->String => Path.combine(Env.getSpecialDirectory
     volume.close()
 
     var rawAfterAddErrorOutcome: Swag.Error
-    discard catch Volume.open(vault, rawCredential.toSlice()) as rawAfterAddErrorOutcome
+    discard catch Volume.open(vault, rawCredential.toSlice()) into rawAfterAddErrorOutcome
     let rawAfterAddError = rawAfterAddErrorOutcome.value()
     Swag.require(rawAfterAddError != null)
     volume = expect Volume.open(vault, oldCredential.toSlice())
@@ -138,7 +138,7 @@ func accessTestPath(tag: string)->String => Path.combine(Env.getSpecialDirectory
     volume.close()
 
     var oldErrorOutcome: Swag.Error
-    discard catch Volume.open(vault, oldCredential.toSlice()) as oldErrorOutcome
+    discard catch Volume.open(vault, oldCredential.toSlice()) into oldErrorOutcome
     let oldError = oldErrorOutcome.value()
     Swag.require(oldError != null)
     volume = expect Volume.open(vault, newCredential.toSlice())
@@ -149,7 +149,7 @@ func accessTestPath(tag: string)->String => Path.combine(Env.getSpecialDirectory
     volume.close()
 
     var newAfterRemoveErrorOutcome: Swag.Error
-    discard catch Volume.open(vault, newCredential.toSlice()) as newAfterRemoveErrorOutcome
+    discard catch Volume.open(vault, newCredential.toSlice()) into newAfterRemoveErrorOutcome
     let newAfterRemoveError = newAfterRemoveErrorOutcome.value()
     Swag.require(newAfterRemoveError != null)
     var reopened = expect Volume.open(vault, rawCredential.toSlice())

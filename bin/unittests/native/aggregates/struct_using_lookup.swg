@@ -6,7 +6,7 @@ struct Inner
 }
 
 #[Swag.Strict]
-alias StructUsingStrictInnerPtr = *Inner?
+alias StructUsingStrictInnerPtr = maybe *Inner
 
 struct OuterValue
 {
@@ -15,7 +15,7 @@ struct OuterValue
 
 struct OuterPtr
 {
-    using p: *Inner?
+    using p: maybe *Inner
 }
 
 struct OuterStrictPtr
@@ -55,7 +55,7 @@ struct OuterAnonymousUnion
     var inner: Inner
     inner.x = 6
     var a: OuterPtr
-    a.p = &inner
+    a.p = ref inner
     let x = a.x
     #assert(#typeof(x) == s32)
     Swag.require(x == 6)
@@ -66,7 +66,7 @@ struct OuterAnonymousUnion
     var inner: Inner
     inner.x = 8
     var a: OuterStrictPtr
-    a.p = cast(StructUsingStrictInnerPtr, &inner)
+    a.p = cast(StructUsingStrictInnerPtr, ref inner)
     let x = a.x
     #assert(#typeof(x) == s32)
     Swag.require(x == 8)
@@ -99,7 +99,7 @@ struct OuterAnonymousUnion
     Swag.require(out.v.x == 7)
 
     var outPtr: OuterPtr
-    outPtr.p = &innerVal
+    outPtr.p = ref innerVal
     outPtr.x = 9
     Swag.require(innerVal.x == 9)
 }
@@ -109,10 +109,10 @@ struct OuterAnonymousUnion
     var out: OuterValue
     out.x = 11
 
-    let basePtr: const *Inner = &out
+    let basePtr: *const Inner = ref out
     Swag.require(basePtr.x == 11)
 
-    let baseRef: const *Inner = &out
+    let baseRef: *const Inner = ref out
     Swag.require(baseRef.x == 11)
 }
 

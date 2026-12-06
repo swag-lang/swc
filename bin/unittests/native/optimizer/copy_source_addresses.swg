@@ -36,6 +36,6 @@ func sharedInput(a, b: u64)->u64 => (a * 5 + b) ^ a
     var array = [11_u64, 27, 49, 83]
     for i in 4_u64
     {
-        Swag.require(indexed(&array[0], i) == array[i])
+        Swag.require(indexed(ref array[0], i) == array[i])
     }
 }

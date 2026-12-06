@@ -17,7 +17,7 @@ private func addXcfWord(data: *Array!{u8}, value: u32)
     xcfWord(data.toSlice(), at, value)
 }
 
-private func xcfProperties(data: *Array!{u8}, kind: u32, values: const [..] u32)
+private func xcfProperties(data: *Array!{u8}, kind: u32, values: [..] const u32)
 {
     addXcfWord(data, kind)
     addXcfWord(data, cast(u32, values.count) * 4)
@@ -30,22 +30,22 @@ private func xcfProperties(data: *Array!{u8}, kind: u32, values: const [..] u32)
 private func xcfHeader(width, height: u32, compression: u8, wide = false, extended = false, precision = 150_u32)->Array!{u8}
 {
     var result: Array!{u8}
-    result.add(cast(const [..] u8, "gimp xcf "))
-    result.add(cast(const [..] u8, (extended ? "v023" : (wide ? "v011" : "file"))))
+    result.add(cast([..] const u8, "gimp xcf "))
+    result.add(cast([..] const u8, (extended ? "v023" : (wide ? "v011" : "file"))))
     result.add(0)
-    addXcfWord(&result, width)
-    addXcfWord(&result, height)
-    addXcfWord(&result, 0)
+    addXcfWord(ref result, width)
+    addXcfWord(ref result, height)
+    addXcfWord(ref result, 0)
     if wide or extended
     {
-        addXcfWord(&result, precision)
+        addXcfWord(ref result, precision)
     }
 
-    addXcfWord(&result, 17)
-    addXcfWord(&result, 1)
+    addXcfWord(ref result, 17)
+    addXcfWord(ref result, 1)
     result.add(compression)
-    addXcfWord(&result, 0)
-    addXcfWord(&result, 0)
+    addXcfWord(ref result, 0)
+    addXcfWord(ref result, 0)
     return result
 }
 
@@ -61,7 +61,7 @@ private func xcfOffset(data: *Array!{u8}, wide: bool)->u64
     return at
 }
 
-private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide: bool, bytes: const [..] u8)
+private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide: bool, bytes: [..] const u8)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -77,7 +77,7 @@ private func xcfHierarchy(data: *Array!{u8}, width, height, channels: u32, wide:
     data.add(bytes)
 }
 
-private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: const [..] u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: const [..] u8? = null, group = false, path: const [..] u32? = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false, floatingTarget = 0_u32, maskAt: *u32? = null)
+private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, bytes: [..] const u8, wide = false, offsetX = 0_s32, offsetY = 0_s32, mode = 0_u32, visible = true, opacity = 255_u32, mask: maybe [..] const u8 = null, group = false, path: maybe [..] const u32 = null, compMode = 0_u32, extended = false, effects = 0_u32, showMask = false, floatingTarget = 0_u32, maskAt: maybe *u32 = null)
 {
     addXcfWord(data, width)
     addXcfWord(data, height)
@@ -137,7 +137,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     {
         if let location = maskAt
         {
-            location[] = cast(u32, data.count)
+            deref location = cast(u32, data.count)
         }
 
         xcfWord(data.toSlice(), maskPointer, cast(u32, data.count))
@@ -156,20 +156,20 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
 #test
 {
     var data   = xcfHeader(2, 2, 0)
-    let hidden = xcfOffset(&data, false)
-    let top    = xcfOffset(&data, false)
-    let bottom = xcfOffset(&data, false)
-    discard xcfOffset(&data, false)
-    discard xcfOffset(&data, false)
+    let hidden = xcfOffset(ref data, false)
+    let top    = xcfOffset(ref data, false)
+    let bottom = xcfOffset(ref data, false)
+    discard xcfOffset(ref data, false)
+    discard xcfOffset(ref data, false)
     const Red:  [8] u8  = [200, 0, 0, 255, 200, 0, 0, 255]
     const Blue: [12] u8 = [0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 255]
     const Mask: [2] u8  = [0, 127]
     xcfWord(data.toSlice(), hidden, cast(u32, data.count))
-    xcfLayer(&data, 2, 1, 1, 4, Red, mode: 999, visible: false)
+    xcfLayer(ref data, 2, 1, 1, 4, Red, mode: 999, visible: false)
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    xcfLayer(&data, 2, 1, 1, 4, Red, offsetX: -1, offsetY: 1, mask: Mask)
+    xcfLayer(ref data, 2, 1, 1, 4, Red, offsetX: -1, offsetY: 1, mask: Mask)
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-    xcfLayer(&data, 2, 2, 0, 3, Blue)
+    xcfLayer(ref data, 2, 2, 0, 3, Blue)
     Swag.require(Image.canLoad("layers.XCF"))
     let image = expect Image.decode("layers.xcf", data.toSlice())
     const Expected: [16] u8 = [100, 0, 128, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255]
@@ -179,10 +179,10 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     Swag.require(probe.width == 2 and probe.height == 2 and not probe.isValid())
 
     var outcome: Swag.Error
-    catch { discard try Image.decode("layers.xcf", data.toSlice(), {maxPixels: 3}) } as outcome
+    catch { discard try Image.decode("layers.xcf", data.toSlice(), {maxPixels: 3}) } into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    catch { discard try Image.decode("layers.xcf", data.toSlice()) } as outcome
+    catch { discard try Image.decode("layers.xcf", data.toSlice()) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -190,16 +190,16 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
 #test
 {
     var data   = xcfHeader(1, 1, 1, wide: true)
-    let top    = xcfOffset(&data, true)
-    let bottom = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let top    = xcfOffset(ref data, true)
+    let bottom = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     const White: [8] u8 = [0, 255, 0, 255, 0, 255, 0, 128]
     const Black: [6] u8 = [0, 0, 0, 0, 0, 0]
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 4, White, wide: true, mode: 28)
+    xcfLayer(ref data, 1, 1, 1, 4, White, wide: true, mode: 28)
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 0, 3, Black, wide: true, mode: 28)
+    xcfLayer(ref data, 1, 1, 0, 3, Black, wide: true, mode: 28)
     let image = expect Image.decode("light.xcf", data.toSlice())
     const Expected: [4] u8 = [188, 188, 188, 255]
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
@@ -212,16 +212,16 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     var zlib: Compress.ZLib
     let tile  = expect zlib.compress(Expected)
     var data  = xcfHeader(2, 1, 2, wide: true)
-    let layer = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let layer = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     xcfWord(data.toSlice(), layer, cast(u32, data.count))
-    xcfLayer(&data, 2, 1, 1, 4, tile.toSlice(), wide: true, mode: 28)
+    xcfLayer(ref data, 2, 1, 1, 4, tile.toSlice(), wide: true, mode: 28)
     let image = expect Image.decode("deflate.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 
     var outcome: Swag.Error
-    catch { discard try Image.decode("deflate.xcf", data.toSlice()[until data.count - 1]) } as outcome
+    catch { discard try Image.decode("deflate.xcf", data.toSlice()[until data.count - 1]) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -229,35 +229,35 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
 #test
 {
     var data        = xcfHeader(2, 1, 0, wide: true)
-    let hiddenGroup = xcfOffset(&data, true)
-    let hiddenChild = xcfOffset(&data, true)
-    let group       = xcfOffset(&data, true)
-    let child       = xcfOffset(&data, true)
-    let bottom      = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let hiddenGroup = xcfOffset(ref data, true)
+    let hiddenChild = xcfOffset(ref data, true)
+    let group       = xcfOffset(ref data, true)
+    let child       = xcfOffset(ref data, true)
+    let bottom      = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     const Preview: [4] u8 = [0, 255, 0, 255]
     const Red:     [4] u8 = [255, 0, 0, 255]
     const Blue:    [6] u8 = [0, 0, 255, 0, 0, 255]
     const Mask:    [1] u8 = [127]
     xcfWord(data.toSlice(), hiddenGroup, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 4, Preview, wide: true, visible: false, group: true)
+    xcfLayer(ref data, 1, 1, 1, 4, Preview, wide: true, visible: false, group: true)
     xcfWord(data.toSlice(), hiddenChild, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 4, Preview, wide: true, path: [0_u32, 0])
+    xcfLayer(ref data, 1, 1, 1, 4, Preview, wide: true, path: [0_u32, 0])
 
     xcfWord(data.toSlice(), group, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 4, Preview, wide: true, offsetX: 1, mask: Mask, group: true)
+    xcfLayer(ref data, 1, 1, 1, 4, Preview, wide: true, offsetX: 1, mask: Mask, group: true)
     xcfWord(data.toSlice(), child, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 4, Red, wide: true, offsetX: 1, path: [1_u32, 0])
+    xcfLayer(ref data, 1, 1, 1, 4, Red, wide: true, offsetX: 1, path: [1_u32, 0])
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-    xcfLayer(&data, 2, 1, 0, 3, Blue, wide: true)
+    xcfLayer(ref data, 2, 1, 0, 3, Blue, wide: true)
 
     let image = expect Image.decode("group.xcf", data.toSlice())
     const Expected: [8] u8 = [0, 0, 255, 255, 127, 0, 128, 255]
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 
     var outcome: Swag.Error
-    catch { discard try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}) } as outcome
+    catch { discard try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}) } into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -271,23 +271,23 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for compMode in 2
     {
         var data   = xcfHeader(3, 1, 0, extended: true)
-        let top    = xcfOffset(&data, true)
-        let bottom = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let top    = xcfOffset(ref data, true)
+        let bottom = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), top, cast(u32, data.count))
-        xcfLayer(&data, 3, 1, 1, 4, Above, wide: true, mode: 23, compMode: cast(u32, compMode), extended: true)
+        xcfLayer(ref data, 3, 1, 1, 4, Above, wide: true, mode: 23, compMode: cast(u32, compMode), extended: true)
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-        xcfLayer(&data, 3, 1, 1, 4, Below, wide: true, mode: 28, extended: true)
+        xcfLayer(ref data, 3, 1, 1, 4, Below, wide: true, mode: 28, extended: true)
         let image  = expect Image.decode("overlay.xcf", data.toSlice())
         let pixels = compMode ? Union.buffer : Clipped.buffer
         Swag.require(Memory.compare(image.pixels.storage(), pixels, Union.count) == 0)
 
         xcfWord(data.toSlice(), top, cast(u32, data.count))
-        xcfLayer(&data, 3, 1, 1, 4, Above, wide: true, mode: 23, extended: true, effects: 1)
+        xcfLayer(ref data, 3, 1, 1, 4, Above, wide: true, mode: 23, extended: true, effects: 1)
         var outcome: Swag.Error
-        catch { discard try Image.decode("effect.xcf", data.toSlice()) } as outcome
+        catch { discard try Image.decode("effect.xcf", data.toSlice()) } into outcome
         Swag.require(outcome.value() is UnsupportedFormatError)
     }
 }
@@ -320,12 +320,12 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         }
 
         var data  = xcfHeader(2, 1, cast(u8, compression), extended: true, precision: 250)
-        let layer = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let layer = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), layer, cast(u32, data.count))
-        xcfLayer(&data, 2, 1, 1, 8, payload.toSlice(), wide: true, extended: true)
+        xcfLayer(ref data, 2, 1, 1, 8, payload.toSlice(), wide: true, extended: true)
         let image = expect Image.decode("wide.xcf", data.toSlice())
         Swag.require(image.pixelFormat == .RGBA16 and image.byteCount == 16)
         Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
@@ -333,7 +333,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         Swag.require(probe.pixelFormat == .RGBA16 and not probe.isValid())
 
         var outcome: Swag.Error
-        catch { discard try Image.decode("wide.xcf", data.toSlice(), {maxDecodedBytes: 15}) } as outcome
+        catch { discard try Image.decode("wide.xcf", data.toSlice(), {maxDecodedBytes: 15}) } into outcome
         Swag.require(outcome.value() is UnsupportedFormatError)
     }
 }
@@ -344,19 +344,19 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Samples:  [16] u8 = [0x3F, 0xC0, 0, 0, 0xBE, 0x80, 0, 0, 0x3E, 0, 0, 0, 0x3F, 0x20, 0, 0]
     const Expected: [4] f32 = [1.5, -0.25, 0.125, 0.625]
     var data  = xcfHeader(1, 1, 0, extended: true, precision: 600)
-    let layer = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let layer = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     xcfWord(data.toSlice(), layer, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 16, Samples, wide: true, extended: true)
+    xcfLayer(ref data, 1, 1, 1, 16, Samples, wide: true, extended: true)
     let image = expect Image.decode("float.xcf", data.toSlice())
     Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
 
     xcfWord(data.toSlice(), data.count - 16, 0x7F800000)
     var outcome: Swag.Error
-    catch { discard try Image.decode("float.xcf", data.toSlice()) } as outcome
+    catch { discard try Image.decode("float.xcf", data.toSlice()) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -373,12 +373,12 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         let samples  = half ? Swag.makeSlice(Half.buffer, Half.count) : Swag.makeSlice(Integer.buffer, Integer.count)
         let expected = half ? HalfExpected.buffer : IntegerExpected.buffer
         var data     = xcfHeader(1, 1, 0, extended: true, precision: precision)
-        let layer    = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let layer    = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), layer, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 1, cast(u32, samples.count), samples, wide: true, extended: true)
+        xcfLayer(ref data, 1, 1, 1, cast(u32, samples.count), samples, wide: true, extended: true)
         let image = expect Image.decode("high-precision.xcf", data.toSlice())
         Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
         Swag.require(Memory.compare(image.pixels.storage(), expected, image.byteCount) == 0)
@@ -395,14 +395,14 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for compMode in [3_u32, 4_u32]
     {
         var data   = xcfHeader(4, 1, 0, wide: true)
-        let top    = xcfOffset(&data, true)
-        let bottom = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let top    = xcfOffset(ref data, true)
+        let bottom = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), top, cast(u32, data.count))
-        xcfLayer(&data, 4, 1, 1, 4, Above, wide: true, mode: 28, offsetX: -1, compMode: compMode)
+        xcfLayer(ref data, 4, 1, 1, 4, Above, wide: true, mode: 28, offsetX: -1, compMode: compMode)
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-        xcfLayer(&data, 3, 1, 1, 4, Below, wide: true, mode: 28, offsetX: 1)
+        xcfLayer(ref data, 3, 1, 1, 4, Below, wide: true, mode: 28, offsetX: 1)
         let image    = expect Image.decode("source-clip.xcf", data.toSlice())
         let expected = compMode == 3 ? Clipped.buffer : Intersected.buffer
         Swag.require(Memory.compare(image.pixels.storage(), expected, Clipped.count) == 0)
@@ -416,11 +416,11 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Mask:     [3] u8  = [0, 128, 255]
     const Expected: [12] u8 = [0, 0, 0, 255, 188, 188, 188, 255, 255, 255, 255, 255]
     var data  = xcfHeader(3, 1, 0, wide: true)
-    let layer = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let layer = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     xcfWord(data.toSlice(), layer, cast(u32, data.count))
-    xcfLayer(&data, 3, 1, 0, 3, Pixels, wide: true, mode: 30, mask: Mask, showMask: true)
+    xcfLayer(ref data, 3, 1, 0, 3, Pixels, wide: true, mode: 30, mask: Mask, showMask: true)
     let image = expect Image.decode("shown-mask.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -436,17 +436,17 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for compMode in [0_u32, 3_u32]
     {
         var data   = xcfHeader(2, 1, 0, wide: true)
-        let group  = xcfOffset(&data, true)
-        let child  = xcfOffset(&data, true)
-        let bottom = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let group  = xcfOffset(ref data, true)
+        let child  = xcfOffset(ref data, true)
+        let bottom = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), group, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 0, 3, White, wide: true, offsetX: 1, mode: 61, opacity: 128, mask: Mask, group: true)
+        xcfLayer(ref data, 1, 1, 0, 3, White, wide: true, offsetX: 1, mode: 61, opacity: 128, mask: Mask, group: true)
         xcfWord(data.toSlice(), child, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 0, 3, White, wide: true, offsetX: 1, mode: 28, path: [0_u32, 0], compMode: compMode)
+        xcfLayer(ref data, 1, 1, 0, 3, White, wide: true, offsetX: 1, mode: 28, path: [0_u32, 0], compMode: compMode)
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-        xcfLayer(&data, 2, 1, 0, 3, Black, wide: true, mode: 28)
+        xcfLayer(ref data, 2, 1, 0, 3, Black, wide: true, mode: 28)
         let image  = expect Image.decode("pass-through.xcf", data.toSlice())
         let pixels = compMode ? Clipped.buffer : Expected.buffer
         Swag.require(Memory.compare(image.pixels.storage(), pixels, Expected.count) == 0)
@@ -463,17 +463,17 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for compMode in [0_u32, 4_u32]
     {
         var data   = xcfHeader(2, 1, 0, wide: true)
-        let group  = xcfOffset(&data, true)
-        let child  = xcfOffset(&data, true)
-        let bottom = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let group  = xcfOffset(ref data, true)
+        let child  = xcfOffset(ref data, true)
+        let bottom = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), group, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 0, 3, Gray, wide: true, offsetX: 1, mode: 30, group: true, compMode: compMode)
+        xcfLayer(ref data, 1, 1, 0, 3, Gray, wide: true, offsetX: 1, mode: 30, group: true, compMode: compMode)
         xcfWord(data.toSlice(), child, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 0, 3, Gray, wide: true, offsetX: 1, mode: 28, path: [0_u32, 0])
+        xcfLayer(ref data, 1, 1, 0, 3, Gray, wide: true, offsetX: 1, mode: 28, path: [0_u32, 0])
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-        xcfLayer(&data, 2, 1, 0, 3, Below, wide: true, mode: 28)
+        xcfLayer(ref data, 2, 1, 0, 3, Below, wide: true, mode: 28)
         let image  = expect Image.decode("group-blend.xcf", data.toSlice())
         let pixels = compMode ? Intersected.buffer : Expected.buffer
         Swag.require(Memory.compare(image.pixels.storage(), pixels, Expected.count) == 0)
@@ -487,15 +487,15 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Below:    [3] u8 = [255, 253, 254]
     const Expected: [4] u8 = [255, 255, 0, 255]
     var data   = xcfHeader(1, 1, 0, extended: true)
-    let top    = xcfOffset(&data, true)
-    let bottom = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let top    = xcfOffset(ref data, true)
+    let bottom = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 0, 3, Above, wide: true, mode: 51, extended: true)
+    xcfLayer(ref data, 1, 1, 0, 3, Above, wide: true, mode: 51, extended: true)
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 0, 3, Below, wide: true, mode: 28, extended: true)
+    xcfLayer(ref data, 1, 1, 0, 3, Below, wide: true, mode: 28, extended: true)
     let image = expect Image.decode("hard-mix.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -507,14 +507,14 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Below:    [3] u8 = [128, 64, 128]
     const Expected: [4] u8 = [64, 64, 192, 255]
     var data   = xcfHeader(1, 1, 0)
-    let top    = xcfOffset(&data, false)
-    let bottom = xcfOffset(&data, false)
-    discard xcfOffset(&data, false)
-    discard xcfOffset(&data, false)
+    let top    = xcfOffset(ref data, false)
+    let bottom = xcfOffset(ref data, false)
+    discard xcfOffset(ref data, false)
+    discard xcfOffset(ref data, false)
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 0, 3, Above, mode: 5)
+    xcfLayer(ref data, 1, 1, 0, 3, Above, mode: 5)
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 0, 3, Below)
+    xcfLayer(ref data, 1, 1, 0, 3, Below)
     let image = expect Image.decode("legacy-overlay.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -526,14 +526,14 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Below:    [4] u8 = [128, 64, 32, 128]
     const Expected: [4] u8 = [32, 128, 32, 128]
     var data   = xcfHeader(1, 1, 0, wide: true)
-    let top    = xcfOffset(&data, true)
-    let bottom = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let top    = xcfOffset(ref data, true)
+    let bottom = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 0, 3, Above, wide: true, mode: 37)
+    xcfLayer(ref data, 1, 1, 0, 3, Above, wide: true, mode: 37)
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 4, Below, wide: true, mode: 28)
+    xcfLayer(ref data, 1, 1, 1, 4, Below, wide: true, mode: 28)
     let image = expect Image.decode("hue.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -544,14 +544,14 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Above: [3] u8 = [128, 128, 128]
     const Below: [4] u8 = [80, 140, 200, 200]
     var data   = xcfHeader(1, 1, 0, wide: true)
-    let top    = xcfOffset(&data, true)
-    let bottom = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let top    = xcfOffset(ref data, true)
+    let bottom = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 0, 3, Above, wide: true, mode: 24)
+    xcfLayer(ref data, 1, 1, 0, 3, Above, wide: true, mode: 24)
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-    xcfLayer(&data, 1, 1, 1, 4, Below, wide: true, mode: 28)
+    xcfLayer(ref data, 1, 1, 1, 4, Below, wide: true, mode: 28)
     let image = expect Image.decode("lch-neutral.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Below.buffer, Below.count) == 0)
 }
@@ -565,14 +565,14 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for index in Alpha.count
     {
         var data   = xcfHeader(1, 1, 0, wide: true)
-        let top    = xcfOffset(&data, true)
-        let bottom = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let top    = xcfOffset(ref data, true)
+        let bottom = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), top, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 1, 4, Above, wide: true, mode: 57 + cast(u32, index))
+        xcfLayer(ref data, 1, 1, 1, 4, Above, wide: true, mode: 57 + cast(u32, index))
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 1, 4, Below, wide: true, mode: 28)
+        xcfLayer(ref data, 1, 1, 1, 4, Below, wide: true, mode: 28)
         let image = expect Image.decode("alpha-blend.xcf", data.toSlice())
         Swag.require(Memory.compare(image.pixels.storage(), Below.buffer, 3) == 0)
         Swag.require(image.pixels[3] == Alpha[index])
@@ -588,14 +588,14 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for index in Expected.count
     {
         var data   = xcfHeader(1, 1, 0)
-        let top    = xcfOffset(&data, false)
-        let bottom = xcfOffset(&data, false)
-        discard xcfOffset(&data, false)
-        discard xcfOffset(&data, false)
+        let top    = xcfOffset(ref data, false)
+        let bottom = xcfOffset(ref data, false)
+        discard xcfOffset(ref data, false)
+        discard xcfOffset(ref data, false)
         xcfWord(data.toSlice(), top, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 0, 3, Above, mode: 11 + cast(u32, index))
+        xcfLayer(ref data, 1, 1, 0, 3, Above, mode: 11 + cast(u32, index))
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
-        xcfLayer(&data, 1, 1, 0, 3, Below)
+        xcfLayer(ref data, 1, 1, 0, 3, Below)
         let image = expect Image.decode("legacy-component-blend.xcf", data.toSlice())
         Swag.require(Memory.compare(image.pixels.storage(), Expected[index].buffer, 4) == 0)
     }
@@ -607,11 +607,11 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Above: [12] u8 = [240, 16, 24, 240, 16, 24, 240, 16, 24, 240, 16, 24]
     const Mask:  [4] u8  = [255, 0, 255, 255]
     var data   = xcfHeader(8, 2, 0)
-    let source = xcfOffset(&data, false)
-    discard xcfOffset(&data, false)
-    discard xcfOffset(&data, false)
+    let source = xcfOffset(ref data, false)
+    discard xcfOffset(ref data, false)
+    discard xcfOffset(ref data, false)
     xcfWord(data.toSlice(), source, cast(u32, data.count))
-    xcfLayer(&data, 2, 2, 0, 3, Above, offsetX: 2, mode: 1, opacity: 127, mask: Mask)
+    xcfLayer(ref data, 2, 2, 0, 3, Above, offsetX: 2, mode: 1, opacity: 127, mask: Mask)
     let image = expect Image.decode("dissolve.xcf", data.toSlice())
     for y in 2
     {
@@ -638,14 +638,14 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for compMode in 1 until 3
     {
         var data   = xcfHeader(8, 2, 1, wide: true)
-        let source = xcfOffset(&data, true)
-        let target = xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
-        discard xcfOffset(&data, true)
+        let source = xcfOffset(ref data, true)
+        let target = xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
+        discard xcfOffset(ref data, true)
         xcfWord(data.toSlice(), source, cast(u32, data.count))
-        xcfLayer(&data, 2, 2, 0, 3, Above, wide: true, offsetX: 2, mode: 1, opacity: 127, compMode: cast(u32, compMode))
+        xcfLayer(ref data, 2, 2, 0, 3, Above, wide: true, offsetX: 2, mode: 1, opacity: 127, compMode: cast(u32, compMode))
         xcfWord(data.toSlice(), target, cast(u32, data.count))
-        xcfLayer(&data, 8, 2, 1, 4, Below, wide: true, mode: 28)
+        xcfLayer(ref data, 8, 2, 1, 4, Below, wide: true, mode: 28)
         let image = expect Image.decode("packed-dissolve.xcf", data.toSlice())
         for y in 2
         {
@@ -667,15 +667,15 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Above:    [8] u8  = [24, 16, 232, 255, 24, 16, 232, 255]
     const Expected: [12] u8 = [224, 8, 16, 255, 24, 16, 232, 255, 24, 16, 232, 255]
     var data   = xcfHeader(3, 1, 0, wide: true)
-    let source = xcfOffset(&data, true)
-    let target = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let source = xcfOffset(ref data, true)
+    let target = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     let destination = cast(u32, data.count)
     xcfWord(data.toSlice(), target, destination)
-    xcfLayer(&data, 2, 1, 1, 4, Below, wide: true, mode: 28)
+    xcfLayer(ref data, 2, 1, 1, 4, Below, wide: true, mode: 28)
     xcfWord(data.toSlice(), source, cast(u32, data.count))
-    xcfLayer(&data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
+    xcfLayer(ref data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
     let image = expect Image.decode("floating-selection.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -688,15 +688,15 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Mask:     [3] u8  = [0, 0, 0]
     const Expected: [12] u8 = [0, 0, 0, 0, 224, 8, 16, 255, 0, 0, 0, 0]
     var data   = xcfHeader(3, 1, 0, wide: true)
-    let source = xcfOffset(&data, true)
-    let target = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let source = xcfOffset(ref data, true)
+    let target = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     var mask: u32
     xcfWord(data.toSlice(), target, cast(u32, data.count))
-    xcfLayer(&data, 3, 1, 0, 3, Below, wide: true, mode: 28, mask: Mask, maskAt: &mask)
+    xcfLayer(ref data, 3, 1, 0, 3, Below, wide: true, mode: 28, mask: Mask, maskAt: ref mask)
     xcfWord(data.toSlice(), source, cast(u32, data.count))
-    xcfLayer(&data, 2, 1, 3, 2, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: mask)
+    xcfLayer(ref data, 2, 1, 3, 2, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: mask)
     let image = expect Image.decode("floating-mask.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -709,26 +709,26 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Selection: [3] u8  = [0, 0, 255]
     const Expected:  [12] u8 = [224, 8, 16, 255, 224, 8, 16, 255, 24, 16, 232, 255]
     var data   = xcfHeader(3, 1, 0, wide: true)
-    let source = xcfOffset(&data, true)
-    let target = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    let channel = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let source = xcfOffset(ref data, true)
+    let target = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    let channel = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     let destination = cast(u32, data.count)
     xcfWord(data.toSlice(), target, destination)
-    xcfLayer(&data, 2, 1, 1, 4, Below, wide: true, mode: 28)
+    xcfLayer(ref data, 2, 1, 1, 4, Below, wide: true, mode: 28)
     xcfWord(data.toSlice(), source, cast(u32, data.count))
-    xcfLayer(&data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
+    xcfLayer(ref data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
     xcfWord(data.toSlice(), channel, cast(u32, data.count))
-    addXcfWord(&data, 3)
-    addXcfWord(&data, 1)
-    addXcfWord(&data, 0)
-    xcfProperties(&data, 4, [])
-    addXcfWord(&data, 0)
-    addXcfWord(&data, 0)
-    let pixels = xcfOffset(&data, true)
+    addXcfWord(ref data, 3)
+    addXcfWord(ref data, 1)
+    addXcfWord(ref data, 0)
+    xcfProperties(ref data, 4, [])
+    addXcfWord(ref data, 0)
+    addXcfWord(ref data, 0)
+    let pixels = xcfOffset(ref data, true)
     xcfWord(data.toSlice(), pixels, cast(u32, data.count))
-    xcfHierarchy(&data, 3, 1, 1, true, Selection)
+    xcfHierarchy(ref data, 3, 1, 1, true, Selection)
     let image = expect Image.decode("floating-selection-edge.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -753,13 +753,13 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
 
     var data = xcfHeader(Width, 1, 1, wide: true, precision: 250)
     data[12] = '2'
-    let source = xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
-    discard xcfOffset(&data, true)
+    let source = xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
+    discard xcfOffset(ref data, true)
     xcfWord(data.toSlice(), source, cast(u32, data.count))
-    xcfLayer(&data, Width, 1, 1, 8, tile.toSlice(), wide: true, mode: 28)
+    xcfLayer(ref data, Width, 1, 1, 8, tile.toSlice(), wide: true, mode: 28)
     let image  = expect Image.decode("packed-rle-words.xcf", data.toSlice())
-    let pixels = cast(const [*] u16, image.pixels.storage())
+    let pixels = cast([*] const u16, image.pixels.storage())
     Swag.require(image.pixelFormat == .RGBA16)
     for x in Width
     {

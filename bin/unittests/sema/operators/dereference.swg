@@ -8,8 +8,8 @@ func semaTest001()
     }
 
     var st: AA
-    var v:  *AA = &st
-    var v1      = v[]
+    var v:  *AA = ref st
+    var v1      = deref v
     #assert(#typeof(v1) == AA)
 }
 
@@ -21,8 +21,8 @@ func semaTest002()
     }
 
     var st: AA
-    var v:  const *AA = &st
-    var v1 = v[]
+    var v:  *const AA = ref st
+    var v1 = deref v
     #assert(#typeof(v1) == AA)
 }
 
@@ -34,8 +34,8 @@ func semaTest003()
     }
 
     var st: AA
-    var v  = &st
-    var v1 = v[]
+    var v  = ref st
+    var v1 = deref v
     #assert(#typeof(v) == *AA)
     #assert(#typeof(v1) == AA)
 }
@@ -48,9 +48,9 @@ func semaTest004()
     }
 
     var st: AA
-    var v:  *AA = &st
-    var pp      = &v
-    var v1      = pp[]
+    var v:  *AA = ref st
+    var pp      = ref v
+    var v1      = deref pp
     #assert(#typeof(pp) == **AA)
     #assert(#typeof(v1) == *AA)
 }
@@ -63,6 +63,6 @@ func semaTest005()
     }
 
     var st: AA
-    var v1 = (&st)[]
+    var v1 = deref (ref st)
     #assert(#typeof(v1) == AA)
 }

@@ -107,7 +107,7 @@ func flattenCubic(edges: *Array!{Edge}, x0, y0, x1, y1, x2, y2, x3, y3, toleranc
     flattenCubic(edges, x0123, y0123, x123, y123, x23, y23, x3, y3, tolerance, depth + 1)
 }
 
-func buildEdgesInto(outline: const *Outline, commands: *Array!{OutlineCommand}, edges: *Array!{Edge})
+func buildEdgesInto(outline: *const Outline, commands: *Array!{OutlineCommand}, edges: *Array!{Edge})
 {
     edges.clear()
     buildOutlineCommandsInto(outline, commands)
@@ -165,11 +165,11 @@ func buildEdgesInto(outline: const *Outline, commands: *Array!{OutlineCommand}, 
     }
 }
 
-func buildEdges(outline: const *Outline)->Array!{Edge}
+func buildEdges(outline: *const Outline)->Array!{Edge}
 {
     var commands: Array!{OutlineCommand}
     var edges:    Array!{Edge}
-    buildEdgesInto(outline, &commands, &edges)
+    buildEdgesInto(outline, ref commands, ref edges)
     return edges
 }
 
@@ -292,7 +292,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
         return
     }
 
-    let bounds = computeOutlineBounds(&safeSlot.outline)
+    let bounds = computeOutlineBounds(ref safeSlot.outline)
     let left   = Math.floorS32(bounds.minX / 64.0)
     let right  = Math.ceilS32(bounds.maxX / 64.0)
     let bottom = Math.floorS32(bounds.minY / 64.0)
@@ -304,7 +304,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
         return
     }
 
-    buildEdgesInto(&safeSlot.outline, &faceData.rasterCommands, &faceData.rasterEdges)
+    buildEdgesInto(ref safeSlot.outline, ref faceData.rasterCommands, ref faceData.rasterEdges)
     let edges = faceData.rasterEdges.toSlice()
     if not edges.count
     {
@@ -399,7 +399,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
             let c = Math.min(1.0, Math.abs(val))
 
-            dst[] = cast(u8, (c * 255.0 + 0.5))
+            deref dst = cast(u8, (c * 255.0 + 0.5))
             dst   += 1
         }
     }

@@ -21,12 +21,12 @@ using Swag, Core, Pixel
         .copyrightHolder = "Christophe Beaudet"
     }
 
-    let dialog = Gui.AboutDlg.createApplication(&host.surface, about)
+    let dialog = Gui.AboutDlg.createApplication(ref host.surface, about)
 
     dialog.applyLayout()
     Swag.require(dialog.labelMessage.dockStyle == .None)
     let surface = unwrap dialog.surface
     var image   = host.renderSurface(surface)
-    Pixel.Testing.assertImageGolden(&image, "about")
+    Pixel.Testing.assertImageGolden(ref image, "about")
     surface.destroy()
 }

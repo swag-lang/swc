@@ -9,7 +9,7 @@ func opaquePointer(value: [*] void)->[*] void => value
 // The argument is widened to the nullable parameter type before the body narrows it.
 // Inlining must preserve that local proof when the caller's variable is non-null.
 #[Swag.Inline]
-func optionalPointer(value: [*] void?)->u64
+func optionalPointer(value: maybe [*] void)->u64
 {
     if not value
     {
@@ -19,10 +19,10 @@ func optionalPointer(value: [*] void?)->u64
 }
 
 #[Swag.NoInline]
-func scalarValue(value: *u64)->u64 => value[]
+func scalarValue(value: *u64)->u64 => deref value
 
 #[Swag.Inline]
-func optionalScalar(value: *u64?)->u64
+func optionalScalar(value: maybe *u64)->u64
 {
     if not value
     {
@@ -35,7 +35,7 @@ func optionalScalar(value: *u64?)->u64
 func firstValue(values: [..] u32)->u32 => values[0]
 
 #[Swag.Inline]
-func optionalSlice(values: [..] u32?)->u32
+func optionalSlice(values: maybe [..] u32)->u32
 {
     if not values
     {
@@ -48,7 +48,7 @@ func optionalSlice(values: [..] u32?)->u32
 func stringLength(value: string)->u64 => value.count
 
 #[Swag.Inline]
-func optionalString(value: string?)->u64
+func optionalString(value: maybe string)->u64
 {
     if not value
     {
@@ -58,7 +58,7 @@ func optionalString(value: string?)->u64
 }
 
 #[Swag.Inline]
-func copyPointers(destination: [*] void?, source: const [*] void?, size: u64)
+func copyPointers(destination: maybe [*] void, source: maybe [*] const void, size: u64)
 {
     if size
     {
@@ -66,7 +66,7 @@ func copyPointers(destination: [*] void?, source: const [*] void?, size: u64)
     }
 }
 
-func optionalSlicePointer(source: const [..] u8)
+func optionalSlicePointer(source: [..] const u8)
 {
     copyPointers(null, source.buffer + 1, 0)
 }
@@ -74,12 +74,12 @@ func optionalSlicePointer(source: const [..] u8)
 #test
 {
     var storage = 37_u64
-    let pointer = opaquePointer(&storage)
+    let pointer = opaquePointer(ref storage)
     Swag.require(optionalPointer(pointer) == cast(u64, pointer))
-    Swag.require(optionalPointer(cast([*] void?, pointer)) == cast(u64, pointer))
-    defer Swag.require(optionalPointer(cast([*] void?, pointer)) == cast(u64, pointer))
+    Swag.require(optionalPointer(cast(maybe [*] void, pointer)) == cast(u64, pointer))
+    defer Swag.require(optionalPointer(cast(maybe [*] void, pointer)) == cast(u64, pointer))
     Swag.require(optionalPointer(null) == 0)
-    Swag.require(optionalScalar(&storage) == 37)
+    Swag.require(optionalScalar(ref storage) == 37)
     Swag.require(optionalScalar(null) == 0)
 
     var values = [17_u32, 29]

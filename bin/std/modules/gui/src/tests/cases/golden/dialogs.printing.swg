@@ -15,7 +15,7 @@ using Core, Pixel, Gui.Print
     defer expect host.app.setLanguage(ReferenceLanguage)
 
     var captured = false
-    host.app.sigFrame += func|host = &host, &captured|(app)
+    host.app.sigFrame += func|host = ref host, ref captured|(app)
     {
         if captured or app.modalSurfaces.isEmpty()
         {
@@ -36,10 +36,10 @@ using Core, Pixel, Gui.Print
             position.width  = Math.ceil(size.x * scale)
             position.height = Math.ceil(size.y * scale)
             surface.setPosition(position)
-            surface.center(&host.surface)
+            surface.center(ref host.surface)
             dlg.applyLayout()
             var image = host.renderSurface(surface)
-            Pixel.Testing.assertImageGolden(&image, "dialogs.print.settings.paper")
+            Pixel.Testing.assertImageGolden(ref image, "dialogs.print.settings.paper")
             Swag.require(host.clickModalButton(Dialog.BtnCancel))
         }
     }
@@ -48,7 +48,7 @@ using Core, Pixel, Gui.Print
     document.name  = "Capture"
     document.image = Image.create(120, 80, .RGB8)
     let printers: [1] Printer = [{name: "Imprimante du bureau", id: "office", isDefault: true}]
-    PrintDlg.showDocument(&host.surface, &document, "", printers)
+    PrintDlg.showDocument(ref host.surface, ref document, "", printers)
     Swag.require(captured)
 }
 
@@ -65,7 +65,7 @@ using Core, Pixel, Gui.Print
     var confirmedSettings = false
     var captured = false
     var returned = false
-    host.app.sigFrame += func|host = &host, &confirmedSettings, &captured, &returned|(app)
+    host.app.sigFrame += func|host = ref host, ref confirmedSettings, ref captured, ref returned|(app)
     {
         if returned or app.modalSurfaces.isEmpty()
         {
@@ -84,7 +84,7 @@ using Core, Pixel, Gui.Print
             {
                 captured = true
                 var image = host.renderSurface(surface)
-                Pixel.Testing.assertImageGolden(&image, "dialogs.print.preview.ink")
+                Pixel.Testing.assertImageGolden(ref image, "dialogs.print.preview.ink")
 
                 let previous = unwrap dlg.childById("gui.print.preview.previous")
                 let next     = unwrap dlg.childById("gui.print.preview.next")
@@ -120,7 +120,7 @@ using Core, Pixel, Gui.Print
     }
 
     let printers: Array!{Printer}
-    PrintDlg.showDocument(&host.surface, &document, "", printers.toSlice())
+    PrintDlg.showDocument(ref host.surface, ref document, "", printers.toSlice())
     Swag.require(confirmedSettings and captured and returned)
 }
 
@@ -133,9 +133,9 @@ using Core, Pixel, Gui.Print
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let dlg = PrintDlg.createWorkDialog(&host.surface, strings().print_Sending)
+    let dlg = PrintDlg.createWorkDialog(ref host.surface, strings().print_Sending)
     let bar = assume cast(*ProgressBar, (unwrap dlg.contentView).children[0])
     bar.animationPhase = 0.5
     var image = host.renderSurface(unwrap dlg.surface)
-    Pixel.Testing.assertImageGolden(&image, "dialogs.print.progress.paper")
+    Pixel.Testing.assertImageGolden(ref image, "dialogs.print.progress.paper")
 }

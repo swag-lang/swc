@@ -14,9 +14,9 @@ using Swag, Core, Pixel
     defer discard catch File.delete(fileName)
     var window  = expect Env.createWindow({identifier: "markdown-image-test", title: "Markdown image test", width: 240, height: 120})
     var backend:  RenderOgl
-    let renderer: IRenderer = &backend
+    let renderer: IRenderer = ref backend
     var context = expect renderer.createContext(window.nativeRenderHandle(), 240, 120)
-    defer renderer.deleteContext(&context)
+    defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)
     renderer.init()
 
@@ -32,5 +32,5 @@ using Swag, Core, Pixel
     let expected = drawing.rasterize(240, 120)
 
     // The two backends round supersampled translucent colors within two channel levels.
-    Pixel.Testing.assertImagesNear(&expected, &cache.entries[0].image, "markdownview.images.ogl", {maxChannelDelta: 2})
+    Pixel.Testing.assertImagesNear(ref expected, ref cache.entries[0].image, "markdownview.images.ogl", {maxChannelDelta: 2})
 }

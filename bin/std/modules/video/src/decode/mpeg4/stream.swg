@@ -50,7 +50,7 @@ struct Mpeg4Stream
 impl Mpeg4Stream
 {
     // Configures the decoder from a container's setup headers and installs the samples.
-    mtd open(config: const [..] u8, frames: #move Array!{SampleEntry}, slotTimestamps = false) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, slotTimestamps = false) fail
     {
         if not config.count
         {
@@ -127,7 +127,7 @@ impl Mpeg4Stream
     //
     // Nothing about the decode in flight changes: the added samples are later than every one the
     // decoder has read, so the anchors it holds stay the anchors they were.
-    mtd appendFrames(frames: const [..] SampleEntry) fail
+    mtd appendFrames(frames: [..] const SampleEntry) fail
     {
         if not frames.count
         {
@@ -251,7 +251,7 @@ impl Mpeg4Stream
         }
     }
 
-    private mtd readSample(source: *ByteSource, entry: SampleEntry)->{bytes: const [..] u8, borrowed: bool} fail
+    private mtd readSample(source: *ByteSource, entry: SampleEntry)->{bytes: [..] const u8, borrowed: bool} fail
     {
         // AVI stores the complete sample. A memory source can lend it while the decoder reads it.
         if .slotTimestamps and not .prefix.count and not source.path().count
@@ -261,13 +261,13 @@ impl Mpeg4Stream
             return {bytes, true}
         }
 
-        try readStoredFrame(source, entry, .prefix.toSlice(), &.payload)
+        try readStoredFrame(source, entry, .prefix.toSlice(), ref .payload)
         return {.payload.toSlice(), false}
     }
 
     private mtd enqueuePicture()
     {
-        .decoder.reference().writePlanar(&.queue[.queued].planes)
+        .decoder.reference().writePlanar(ref .queue[.queued].planes)
         .queue[.queued].order = .lowDelay ? cast(s64, (.emitRank + .queued)) : .decoder.pictureTime
         .queued += 1
     }
@@ -285,18 +285,18 @@ impl Mpeg4Stream
     }
 
     // Gives up one held picture, either to the caller or to the floor.
-    mtd release(at: u64, target: *PlanarFrame?)
+    mtd release(at: u64, target: maybe *PlanarFrame)
     {
         // Keep the caller's old plane allocation available for the next queued picture.
         if let output = target
         {
-            Core.swap(output, &.queue[at].planes)
+            Core.swap(output, ref .queue[at].planes)
         }
 
         .queued -= 1
         if at != .queued
         {
-            Core.swap(&.queue[at], &.queue[.queued])
+            Core.swap(ref .queue[at], ref .queue[.queued])
         }
 
         .emitRank += 1
@@ -398,7 +398,7 @@ impl Mpeg4Stream
             return false
         }
 
-        .decoder.reference().writePlanar(&.queue[0].planes)
+        .decoder.reference().writePlanar(ref .queue[0].planes)
         .queue[0].planes.view().convertToRgb(target)
         return true
     }

@@ -14,7 +14,7 @@ struct Wide { a, b, c, d, e: u64 }
 
 // The index is also part of the sum.
 #[Swag.Optimize(true), Swag.NoInline]
-func pairs24(p: const [*] Words, n: u64)->u64
+func pairs24(p: [*] const Words, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -25,7 +25,7 @@ func pairs24(p: const [*] Words, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func pairs24Ref(p: const [*] Words, n: u64)->u64
+func pairs24Ref(p: [*] const Words, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -36,7 +36,7 @@ func pairs24Ref(p: const [*] Words, n: u64)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func pairs12(p: const [*] Small, n: u64)->u64
+func pairs12(p: [*] const Small, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -47,7 +47,7 @@ func pairs12(p: const [*] Small, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func pairs12Ref(p: const [*] Small, n: u64)->u64
+func pairs12Ref(p: [*] const Small, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -58,7 +58,7 @@ func pairs12Ref(p: const [*] Small, n: u64)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func pairs40(p: const [*] Wide, n: u64)->u64
+func pairs40(p: [*] const Wide, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -69,7 +69,7 @@ func pairs40(p: const [*] Wide, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func pairs40Ref(p: const [*] Wide, n: u64)->u64
+func pairs40Ref(p: [*] const Wide, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -82,7 +82,7 @@ func pairs40Ref(p: const [*] Wide, n: u64)->u64
 // The inner loop starts at the outer counter: each entry recomputes the
 // pointer from it.
 #[Swag.Optimize(true), Swag.NoInline]
-func triangle24(p: const [*] Words, n: u64)->u64
+func triangle24(p: [*] const Words, n: u64)->u64
 {
     var s = 0_u64
     for r in n
@@ -96,7 +96,7 @@ func triangle24(p: const [*] Words, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func triangle24Ref(p: const [*] Words, n: u64)->u64
+func triangle24Ref(p: [*] const Words, n: u64)->u64
 {
     var s = 0_u64
     for r in n
@@ -111,7 +111,7 @@ func triangle24Ref(p: const [*] Words, n: u64)->u64
 
 // The index of the first match leaves the loop.
 #[Swag.Optimize(true), Swag.NoInline]
-func find24(p: const [*] Words, n, key: u64)->u64
+func find24(p: [*] const Words, n, key: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -126,7 +126,7 @@ func find24(p: const [*] Words, n, key: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func find24Ref(p: const [*] Words, n, key: u64)->u64
+func find24Ref(p: [*] const Words, n, key: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -142,7 +142,7 @@ func find24Ref(p: const [*] Words, n, key: u64)->u64
 
 // A step of three elements.
 #[Swag.Optimize(true), Swag.NoInline]
-func stride3x40(p: const [*] Wide, n: u64)->u64
+func stride3x40(p: [*] const Wide, n: u64)->u64
 {
     var s = 0_u64
     var i = 0_u64
@@ -155,7 +155,7 @@ func stride3x40(p: const [*] Wide, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func stride3x40Ref(p: const [*] Wide, n: u64)->u64
+func stride3x40Ref(p: [*] const Wide, n: u64)->u64
 {
     var s = 0_u64
     var i = 0_u64
@@ -169,7 +169,7 @@ func stride3x40Ref(p: const [*] Wide, n: u64)->u64
 
 // The index is stored as well.
 #[Swag.Optimize(true), Swag.NoInline]
-func indexed12(out: [*] u64, p: const [*] Small, n: u64)
+func indexed12(out: [*] u64, p: [*] const Small, n: u64)
 {
     for i in n
     {
@@ -178,7 +178,7 @@ func indexed12(out: [*] u64, p: const [*] Small, n: u64)
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func indexed12Ref(out: [*] u64, p: const [*] Small, n: u64)
+func indexed12Ref(out: [*] u64, p: [*] const Small, n: u64)
 {
     for i in n
     {
@@ -223,19 +223,19 @@ func local12()->u64
 
     for n in 23_u64
     {
-        Swag.require(pairs24(&words[0], n) == pairs24Ref(&words[0], n))
-        Swag.require(pairs12(&small[0], n) == pairs12Ref(&small[0], n))
-        Swag.require(pairs40(&wide[0], n) == pairs40Ref(&wide[0], n))
-        Swag.require(triangle24(&words[0], n) == triangle24Ref(&words[0], n))
-        Swag.require(stride3x40(&wide[0], n) == stride3x40Ref(&wide[0], n))
+        Swag.require(pairs24(ref words[0], n) == pairs24Ref(ref words[0], n))
+        Swag.require(pairs12(ref small[0], n) == pairs12Ref(ref small[0], n))
+        Swag.require(pairs40(ref wide[0], n) == pairs40Ref(ref wide[0], n))
+        Swag.require(triangle24(ref words[0], n) == triangle24Ref(ref words[0], n))
+        Swag.require(stride3x40(ref wide[0], n) == stride3x40Ref(ref wide[0], n))
         for key in 30_u64
         {
-            Swag.require(find24(&words[0], n, key) == find24Ref(&words[0], n, key))
+            Swag.require(find24(ref words[0], n, key) == find24Ref(ref words[0], n, key))
         }
 
         var out, outRef: [24] u64
-        indexed12(&out[0], &small[0], n)
-        indexed12Ref(&outRef[0], &small[0], n)
+        indexed12(ref out[0], ref small[0], n)
+        indexed12Ref(ref outRef[0], ref small[0], n)
         for i in 24
         {
             Swag.require(out[i] == outRef[i])
@@ -243,5 +243,5 @@ func local12()->u64
     }
 
     // `words[i].b` is `i * i`: 16 is found at index 4.
-    Swag.require(find24(&words[0], 23, 16) == 4 * 1000 + find24Ref(&words[0], 4, 1000))
+    Swag.require(find24(ref words[0], 23, 16) == 4 * 1000 + find24Ref(ref words[0], 4, 1000))
 }

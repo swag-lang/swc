@@ -18,8 +18,8 @@ func testSamePath(left: String, right: String)->bool
 {
     var l = String.from(left)
     var r = String.from(right)
-    Path.normalize(&l)
-    Path.normalize(&r)
+    Path.normalize(ref l)
+    Path.normalize(ref r)
     return Path.equals(l, r)
 }
 
@@ -1150,7 +1150,7 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
 }
 
 // An automatic save after an edit that leaves the background alone copies the stored
-// background and original instead of encoding the pixels again.
+// background and original descriptors and their pixel blocks instead of encoding them again.
 #test
 {
     let capture = Memory.new!{Capture}()
@@ -1168,12 +1168,12 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     expect capture.scheduleSave()
     Swag.require(g_CaptureSaves.flush().isEmpty())
 
-    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 2)
+    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 4)
     let loaded = expect Capture.load(path)
     defer Memory.delete(loaded)
     Swag.require(loaded.title == "Renamed")
-    Swag.require(testSamePixels(&loaded.backImg, &capture.backImg))
-    Swag.require(testSamePixels(&loaded.backImgOriginal, &capture.backImgOriginal))
+    Swag.require(testSamePixels(ref loaded.backImg, ref capture.backImg))
+    Swag.require(testSamePixels(ref loaded.backImgOriginal, ref capture.backImgOriginal))
 }
 
 // A background command after a save is written by the next save, and so is its undo.
@@ -1196,8 +1196,8 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     let rotated = expect Capture.load(path)
     defer Memory.delete(rotated)
     Swag.require(rotated.backImg.width == 20)
-    Swag.require(testSamePixels(&rotated.backImg, &f.capture.backImg))
-    Swag.require(testSamePixels(&rotated.backImgOriginal, &f.capture.backImgOriginal))
+    Swag.require(testSamePixels(ref rotated.backImg, ref f.capture.backImg))
+    Swag.require(testSamePixels(ref rotated.backImgOriginal, ref f.capture.backImgOriginal))
 
     f.capture.undo()
     f.capture.changed = true
@@ -1205,7 +1205,7 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     let restored = expect Capture.load(path)
     defer Memory.delete(restored)
     Swag.require(restored.backImg.width == 30)
-    Swag.require(testSamePixels(&restored.backImg, &f.capture.backImg))
+    Swag.require(testSamePixels(ref restored.backImg, ref f.capture.backImg))
 }
 
 // A file replaced outside the editor no longer holds the chunks of the last save, so the next
@@ -1235,10 +1235,10 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     expect capture.save()
     let loaded = expect Capture.load(path)
     defer Memory.delete(loaded)
-    Swag.require(testSamePixels(&loaded.backImg, &capture.backImg))
+    Swag.require(testSamePixels(ref loaded.backImg, ref capture.backImg))
 }
 
-// A capture opened from its file copies the stored background on its first save.
+// A reopened capture copies the stored background descriptor and pixels on its first save.
 #test
 {
     let capture = Memory.new!{Capture}()
@@ -1255,18 +1255,18 @@ func testSharedChunks(first, second: Array!{Guid128})->u32
     opened.title   = "Opened"
     opened.changed = true
     expect opened.save()
-    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 1)
+    Swag.require(testSharedChunks(first, testStoredChunkIds(path)) == 2)
     let loaded = expect Capture.load(path)
     defer Memory.delete(loaded)
-    Swag.require(testSamePixels(&loaded.backImg, &capture.backImg))
+    Swag.require(testSamePixels(ref loaded.backImg, ref capture.backImg))
 }
 
 // Whether `path` opens as a capture.
 func testOpensCapture(path: String)->bool
 {
-    var loaded:  *Capture? = null
+    var loaded:  maybe *Capture = null
     var outcome: Swag.Error
-    catch { loaded = try Capture.load(path) } as outcome
+    catch { loaded = try Capture.load(path) } into outcome
     if loaded
     {
         Memory.delete(loaded)
@@ -1401,7 +1401,7 @@ func testOpensCapture(path: String)->bool
     let saved = expect Capture.load(path)
     defer Memory.delete(saved)
     Swag.require(saved.linkedImage.isEmpty())
-    Swag.require(testSamePixels(&saved.backImg, &capture.backImg))
+    Swag.require(testSamePixels(ref saved.backImg, ref capture.backImg))
 }
 
 // Updating the linked image of a capture chosen in the library writes the whole picture, read
@@ -1448,7 +1448,7 @@ func testOpensCapture(path: String)->bool
     let saved = expect Capture.load(path)
     defer Memory.delete(saved)
     Swag.require(saved.linkedUpToDate)
-    Swag.require(testSamePixels(&saved.backImg, &capture.backImg))
+    Swag.require(testSamePixels(ref saved.backImg, ref capture.backImg))
 }
 
 // Saving a capture as a linked image from the library, while the editor holds the same capture,

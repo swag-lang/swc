@@ -18,7 +18,7 @@ func maxU32(lhs, rhs: u32)->u32
     return lhs > rhs ? lhs : rhs
 }
 
-func countAdjacentRolls(plan: const [..] string, row, column: u32)->u32
+func countAdjacentRolls(plan: [..] const string, row, column: u32)->u32
 {
     var neighbors: u32
 
@@ -44,7 +44,7 @@ func countAdjacentRolls(plan: const [..] string, row, column: u32)->u32
                 continue
             }
 
-            let line = cast(const [..] u8, plan[cast(u32, neighborRow)])
+            let line = cast([..] const u8, plan[cast(u32, neighborRow)])
             if neighborColumn >= cast(s32, line.count)
             {
                 continue
@@ -57,17 +57,17 @@ func countAdjacentRolls(plan: const [..] string, row, column: u32)->u32
     return neighbors
 }
 
-func auditForkliftAccess(plan: const [..] string)->ForkliftAudit
+func auditForkliftAccess(plan: [..] const string)->ForkliftAudit
 {
     Swag.assert(plan.count > 0)
 
     var result: ForkliftAudit
     result.rowCount    = cast(u32, plan.count)
-    result.columnCount = cast(u32, cast(const [..] u8, plan[0]).count)
+    result.columnCount = cast(u32, cast([..] const u8, plan[0]).count)
 
     for line, row in plan
     {
-        let bytes = cast(const [..] u8, line)
+        let bytes = cast([..] const u8, line)
         Swag.assert(bytes.count == result.columnCount)
 
         for column in bytes.count

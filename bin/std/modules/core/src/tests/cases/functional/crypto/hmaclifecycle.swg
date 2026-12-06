@@ -5,10 +5,10 @@ using Swag
 
 #test
 {
-    let firstKey  = cast(const [..] u8, "first key")
-    let secondKey = cast(const [..] u8, "second key")
-    let discarded = cast(const [..] u8, "discarded prefix")
-    let message   = cast(const [..] u8, "message")
+    let firstKey  = cast([..] const u8, "first key")
+    let secondKey = cast([..] const u8, "second key")
+    let discarded = cast([..] const u8, "discarded prefix")
+    let message   = cast([..] const u8, "message")
 
     var hmac = Crypto.HmacSha256.create(firstKey)
     hmac.update(discarded)
@@ -26,14 +26,14 @@ using Swag
 
 #test
 {
-    let empty = cast(const [..] u8, "")
+    let empty = cast([..] const u8, "")
     var hmac: Crypto.HmacSha256
 
-    let updateBeforeReset = Swag.catchPanic(func|&hmac, empty|()
+    let updateBeforeReset = Swag.catchPanic(func|ref hmac, empty|()
     {
         hmac.update(empty)
     })
-    let finalizeBeforeReset = Swag.catchPanic(func|&hmac|()
+    let finalizeBeforeReset = Swag.catchPanic(func|ref hmac|()
     {
         discard hmac.finalize()
     })
@@ -42,12 +42,12 @@ using Swag
     Swag.require(finalizeBeforeReset.raised and finalizeBeforeReset.message() == "HMAC-SHA-256 needs an initialized sequence")
 }
 
-func(Hmac) verifySha2HmacLifecycle()
+func verifySha2HmacLifecycle!{Hmac}()
 {
     var longKey: [131] u8
     Memory.set(longKey.buffer, 0xAA_u8, longKey.count)
-    let message  = cast(const [..] u8, "Test Using Larger Than Block-Size Key - Hash Key First")
-    let shortKey = cast(const [..] u8, "Jefe")
+    let message  = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
+    let shortKey = cast([..] const u8, "Jefe")
 
     var hmac = Hmac.create(longKey)
     hmac.update(message)
@@ -57,7 +57,7 @@ func(Hmac) verifySha2HmacLifecycle()
     hmac.update(message[7 until message.count])
     Swag.require(Crypto.constantTimeEqual(hmac.finalize(), Hmac.compute(shortKey, message)))
 
-    let storage = Swag.makeSlice(cast(const [*] u8, &hmac), #sizeof(Hmac))
+    let storage = Swag.makeSlice(cast([*] const u8, ref hmac), #sizeof(Hmac))
     for byte in storage
     {
         Swag.require(byte == 0)

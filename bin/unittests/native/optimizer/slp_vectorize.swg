@@ -14,18 +14,18 @@ func add32(left, right: u32)->u32 => cast(u32, ((cast(u64, left) + right) & 0xFF
 #[Swag.Inline]
 func quarterRound(state: *[16] u32, a, b, c, d: u32)
 {
-    state[][a] = add32(state[][a], state[][b])
-    state[][d] ^= state[][a]
-    state[][d] = Swag.rol(state[][d], 16)
-    state[][c] = add32(state[][c], state[][d])
-    state[][b] ^= state[][c]
-    state[][b] = Swag.rol(state[][b], 12)
-    state[][a] = add32(state[][a], state[][b])
-    state[][d] ^= state[][a]
-    state[][d] = Swag.rol(state[][d], 8)
-    state[][c] = add32(state[][c], state[][d])
-    state[][b] ^= state[][c]
-    state[][b] = Swag.rol(state[][b], 7)
+    (deref state)[a] = add32((deref state)[a], (deref state)[b])
+    (deref state)[d] ^= (deref state)[a]
+    (deref state)[d] = Swag.rol((deref state)[d], 16)
+    (deref state)[c] = add32((deref state)[c], (deref state)[d])
+    (deref state)[b] ^= (deref state)[c]
+    (deref state)[b] = Swag.rol((deref state)[b], 12)
+    (deref state)[a] = add32((deref state)[a], (deref state)[b])
+    (deref state)[d] ^= (deref state)[a]
+    (deref state)[d] = Swag.rol((deref state)[d], 8)
+    (deref state)[c] = add32((deref state)[c], (deref state)[d])
+    (deref state)[b] ^= (deref state)[c]
+    (deref state)[b] = Swag.rol((deref state)[b], 7)
 }
 
 // The state array arrives through a pointer, so the vectorizer sees a
@@ -58,14 +58,14 @@ func chachaRoundsLocal()->u32
 
     for 10
     {
-        quarterRound(&state, 0, 4, 8, 12)
-        quarterRound(&state, 1, 5, 9, 13)
-        quarterRound(&state, 2, 6, 10, 14)
-        quarterRound(&state, 3, 7, 11, 15)
-        quarterRound(&state, 0, 5, 10, 15)
-        quarterRound(&state, 1, 6, 11, 12)
-        quarterRound(&state, 2, 7, 8, 13)
-        quarterRound(&state, 3, 4, 9, 14)
+        quarterRound(ref state, 0, 4, 8, 12)
+        quarterRound(ref state, 1, 5, 9, 13)
+        quarterRound(ref state, 2, 6, 10, 14)
+        quarterRound(ref state, 3, 7, 11, 15)
+        quarterRound(ref state, 0, 5, 10, 15)
+        quarterRound(ref state, 1, 6, 11, 12)
+        quarterRound(ref state, 2, 7, 8, 13)
+        quarterRound(ref state, 3, 4, 9, 14)
     }
 
     var acc = 0_u32
@@ -82,63 +82,63 @@ func chachaRoundsLocal()->u32
 #[Swag.Optimize(true)]
 func lanesThenReadBack(values: *[8] u32)->u32
 {
-    values[][4] = values[][0] + 1
-    values[][5] = values[][1] + 1
-    values[][6] = values[][2] + 1
-    values[][7] = values[][3] + 1
-    return values[][5]
+    (deref values)[4] = (deref values)[0] + 1
+    (deref values)[5] = (deref values)[1] + 1
+    (deref values)[6] = (deref values)[2] + 1
+    (deref values)[7] = (deref values)[3] + 1
+    return (deref values)[5]
 }
 
 // A shared scalar immediate is materialized once and broadcast to four lanes.
 #[Swag.Optimize(true)]
 func lanesAddConstant(values: *[8] u32)
 {
-    values[][4] = values[][0] + 5
-    values[][5] = values[][1] + 5
-    values[][6] = values[][2] + 5
-    values[][7] = values[][3] + 5
+    (deref values)[4] = (deref values)[0] + 5
+    (deref values)[5] = (deref values)[1] + 5
+    (deref values)[6] = (deref values)[2] + 5
+    (deref values)[7] = (deref values)[3] + 5
 }
 
 // Two groups share the same broadcast instead of each materializing it.
 #[Swag.Optimize(true)]
 func lanesAddConstantTwice(values: *[16] u32)
 {
-    values[][8]  = values[][0] + 5
-    values[][9]  = values[][1] + 5
-    values[][10] = values[][2] + 5
-    values[][11] = values[][3] + 5
-    values[][12] = values[][4] + 5
-    values[][13] = values[][5] + 5
-    values[][14] = values[][6] + 5
-    values[][15] = values[][7] + 5
+    (deref values)[8]  = (deref values)[0] + 5
+    (deref values)[9]  = (deref values)[1] + 5
+    (deref values)[10] = (deref values)[2] + 5
+    (deref values)[11] = (deref values)[3] + 5
+    (deref values)[12] = (deref values)[4] + 5
+    (deref values)[13] = (deref values)[5] + 5
+    (deref values)[14] = (deref values)[6] + 5
+    (deref values)[15] = (deref values)[7] + 5
 }
 
 #[Swag.Optimize(true)]
 func lanesXorMask(values: *[8] u32)
 {
-    values[][4] = values[][0] ^ 0x00FF00FF
-    values[][5] = values[][1] ^ 0x00FF00FF
-    values[][6] = values[][2] ^ 0x00FF00FF
-    values[][7] = values[][3] ^ 0x00FF00FF
+    (deref values)[4] = (deref values)[0] ^ 0x00FF00FF
+    (deref values)[5] = (deref values)[1] ^ 0x00FF00FF
+    (deref values)[6] = (deref values)[2] ^ 0x00FF00FF
+    (deref values)[7] = (deref values)[3] ^ 0x00FF00FF
 }
 
 // Distinct words ensure a byte permutation cannot accidentally reuse another lane.
 #[Swag.Optimize(true)]
 func lanesRotate8(values: *[8] u32)
 {
-    values[][4] = Swag.rol(values[][0], 8)
-    values[][5] = Swag.rol(values[][1], 8)
-    values[][6] = Swag.rol(values[][2], 8)
-    values[][7] = Swag.rol(values[][3], 8)
+    (deref values)[4] = Swag.rol((deref values)[0], 8)
+    (deref values)[5] = Swag.rol((deref values)[1], 8)
+    (deref values)[6] = Swag.rol((deref values)[2], 8)
+    (deref values)[7] = Swag.rol((deref values)[3], 8)
 }
 
 #[Swag.Optimize(true)]
 func lanesRotate24(values: *[8] u32)
 {
-    values[][4] = Swag.rol(values[][0], 24)
-    values[][5] = Swag.rol(values[][1], 24)
-    values[][6] = Swag.rol(values[][2], 24)
-    values[][7] = Swag.rol(values[][3], 24)
+    (deref values)[4] = Swag.rol((deref values)[0], 24)
+    (deref values)[5] = Swag.rol((deref values)[1], 24)
+    (deref values)[6] = Swag.rol((deref values)[2], 24)
+    (deref values)[7] = Swag.rol((deref values)[3], 24)
 }
 
 // The second store group builds a rotate subtree, then cannot pack its popcount.
@@ -146,14 +146,14 @@ func lanesRotate24(values: *[8] u32)
 #[Swag.Optimize(true)]
 func lanesRotate16WithRejectedGroup(values: *[16] u32)
 {
-    values[][4]  = Swag.rol(values[][0], 16)
-    values[][5]  = Swag.rol(values[][1], 16)
-    values[][6]  = Swag.rol(values[][2], 16)
-    values[][7]  = Swag.rol(values[][3], 16)
-    values[][8]  = Swag.rol(values[][12], 16) - Swag.countOnes(values[][12])
-    values[][9]  = Swag.rol(values[][13], 16) - Swag.countOnes(values[][13])
-    values[][10] = Swag.rol(values[][14], 16) - Swag.countOnes(values[][14])
-    values[][11] = Swag.rol(values[][15], 16) - Swag.countOnes(values[][15])
+    (deref values)[4]  = Swag.rol((deref values)[0], 16)
+    (deref values)[5]  = Swag.rol((deref values)[1], 16)
+    (deref values)[6]  = Swag.rol((deref values)[2], 16)
+    (deref values)[7]  = Swag.rol((deref values)[3], 16)
+    (deref values)[8]  = Swag.rol((deref values)[12], 16) - Swag.countOnes((deref values)[12])
+    (deref values)[9]  = Swag.rol((deref values)[13], 16) - Swag.countOnes((deref values)[13])
+    (deref values)[10] = Swag.rol((deref values)[14], 16) - Swag.countOnes((deref values)[14])
+    (deref values)[11] = Swag.rol((deref values)[15], 16) - Swag.countOnes((deref values)[15])
 }
 
 // The output parameter cannot alias this function's own frame. Keep the four
@@ -170,10 +170,10 @@ func lanesXorOutputFromFrame(output: *[4] u32, seed: u32)
     {
         state = [1, 10, 20, 30]
     }
-    output[][0] ^= state[0] + 7
-    output[][1] ^= state[1] + 7
-    output[][2] ^= state[2] + 7
-    output[][3] ^= state[3] + 7
+    (deref output)[0] ^= state[0] + 7
+    (deref output)[1] ^= state[1] + 7
+    (deref output)[2] ^= state[2] + 7
+    (deref output)[3] ^= state[3] + 7
 }
 
 // Two incoming pointers can overlap. Later reads must observe earlier writes.
@@ -191,9 +191,9 @@ func lanesXorOverlappingOutput(output: [*] u32, source: [*] u32)
 #[Swag.Optimize(true)]
 func threeLanes(values: *[8] u32)
 {
-    values[][4] = values[][0] + 1
-    values[][5] = values[][1] + 1
-    values[][6] = values[][2] + 1
+    (deref values)[4] = (deref values)[0] + 1
+    (deref values)[5] = (deref values)[1] + 1
+    (deref values)[6] = (deref values)[2] + 1
 }
 
 #test
@@ -203,7 +203,7 @@ func threeLanes(values: *[8] u32)
     {
         state[i] = cast(u32, (i * 0x01010101))
     }
-    chachaRounds(&state)
+    chachaRounds(ref state)
 
     // Reference values from an independent scalar implementation of the same
     // 20 ChaCha rounds over this seed pattern.
@@ -226,21 +226,21 @@ func threeLanes(values: *[8] u32)
 #test
 {
     var values: [8] u32 = [10, 20, 30, 40, 0, 0, 0, 0]
-    Swag.require(lanesThenReadBack(&values) == 21)
+    Swag.require(lanesThenReadBack(ref values) == 21)
     Swag.require(values[4] == 11 and values[5] == 21 and values[6] == 31 and values[7] == 41)
 }
 
 #test
 {
     var values: [8] u32 = [10, 20, 30, 40, 0, 0, 0, 0]
-    lanesAddConstant(&values)
+    lanesAddConstant(ref values)
     Swag.require(values[4] == 15 and values[5] == 25 and values[6] == 35 and values[7] == 45)
 }
 
 #test
 {
     var values: [8] u32 = [0x01234567, 0x89ABCDEF, 0x10203040, 0xFFEEDDCC, 0, 0, 0, 0]
-    lanesRotate8(&values)
+    lanesRotate8(ref values)
     Swag.require(values[4] == 0x23456701 and values[5] == 0xABCDEF89)
     Swag.require(values[6] == 0x20304010 and values[7] == 0xEEDDCCFF)
 }
@@ -248,7 +248,7 @@ func threeLanes(values: *[8] u32)
 #test
 {
     var values: [8] u32 = [0x01234567, 0x89ABCDEF, 0x10203040, 0xFFEEDDCC, 0, 0, 0, 0]
-    lanesRotate24(&values)
+    lanesRotate24(ref values)
     Swag.require(values[4] == 0x67012345 and values[5] == 0xEF89ABCD)
     Swag.require(values[6] == 0x40102030 and values[7] == 0xCCFFEEDD)
 }
@@ -258,7 +258,7 @@ func threeLanes(values: *[8] u32)
     var values: [16] u32 = [0x01234567, 0x89ABCDEF, 0x10203040, 0xFFEEDDCC,
                             0, 0, 0, 0, 0, 0, 0, 0,
                             0xAABBCCDD, 0x11223344, 0x55667788, 0x99AABBCC]
-    lanesRotate16WithRejectedGroup(&values)
+    lanesRotate16WithRejectedGroup(ref values)
     for i in 4
     {
         Swag.require(values[4 + i] == Swag.rol(values[i], 16))
@@ -269,84 +269,84 @@ func threeLanes(values: *[8] u32)
 #test
 {
     var output: [4] u32 = [100, 200, 300, 400]
-    lanesXorOutputFromFrame(&output, 10)
+    lanesXorOutputFromFrame(ref output, 10)
     Swag.require(output == [100 ^ 18, 200 ^ 27, 300 ^ 37, 400 ^ 47])
 
     var overlapping: [5] u32 = [1, 2, 3, 4, 5]
-    lanesXorOverlappingOutput(cast([*] u32, &overlapping[1]), cast([*] u32, &overlapping[0]))
+    lanesXorOverlappingOutput(cast([*] u32, ref overlapping[1]), cast([*] u32, ref overlapping[0]))
     Swag.require(overlapping == [1, 10, 18, 29, 33])
 }
 
 #[Swag.Optimize(true)]
 func lanesAddFloatPairs(values: *[12] f32)
 {
-    values[][8]  = values[][0] + values[][4]
-    values[][9]  = values[][1] + values[][5]
-    values[][10] = values[][2] + values[][6]
-    values[][11] = values[][3] + values[][7]
+    (deref values)[8]  = (deref values)[0] + (deref values)[4]
+    (deref values)[9]  = (deref values)[1] + (deref values)[5]
+    (deref values)[10] = (deref values)[2] + (deref values)[6]
+    (deref values)[11] = (deref values)[3] + (deref values)[7]
 }
 
 #[Swag.Optimize(true)]
 func lanesMulFloatPairs(values: *[12] f32)
 {
-    values[][8]  = values[][0] * values[][4]
-    values[][9]  = values[][1] * values[][5]
-    values[][10] = values[][2] * values[][6]
-    values[][11] = values[][3] * values[][7]
+    (deref values)[8]  = (deref values)[0] * (deref values)[4]
+    (deref values)[9]  = (deref values)[1] * (deref values)[5]
+    (deref values)[10] = (deref values)[2] * (deref values)[6]
+    (deref values)[11] = (deref values)[3] * (deref values)[7]
 }
 
 #[Swag.Optimize(true)]
 func lanesDivFloatPairs(values: *[12] f32)
 {
-    values[][8]  = values[][0] / values[][4]
-    values[][9]  = values[][1] / values[][5]
-    values[][10] = values[][2] / values[][6]
-    values[][11] = values[][3] / values[][7]
+    (deref values)[8]  = (deref values)[0] / (deref values)[4]
+    (deref values)[9]  = (deref values)[1] / (deref values)[5]
+    (deref values)[10] = (deref values)[2] / (deref values)[6]
+    (deref values)[11] = (deref values)[3] / (deref values)[7]
 }
 
 #[Swag.Optimize(true)]
 func lanesMinFloatPairs(values: *[12] f32)
 {
-    values[][8]  = Swag.min(values[][0], values[][4])
-    values[][9]  = Swag.min(values[][1], values[][5])
-    values[][10] = Swag.min(values[][2], values[][6])
-    values[][11] = Swag.min(values[][3], values[][7])
+    (deref values)[8]  = Swag.min((deref values)[0], (deref values)[4])
+    (deref values)[9]  = Swag.min((deref values)[1], (deref values)[5])
+    (deref values)[10] = Swag.min((deref values)[2], (deref values)[6])
+    (deref values)[11] = Swag.min((deref values)[3], (deref values)[7])
 }
 
 #[Swag.Optimize(true)]
 func lanesMaxFloatPairs(values: *[12] f32)
 {
-    values[][8]  = Swag.max(values[][0], values[][4])
-    values[][9]  = Swag.max(values[][1], values[][5])
-    values[][10] = Swag.max(values[][2], values[][6])
-    values[][11] = Swag.max(values[][3], values[][7])
+    (deref values)[8]  = Swag.max((deref values)[0], (deref values)[4])
+    (deref values)[9]  = Swag.max((deref values)[1], (deref values)[5])
+    (deref values)[10] = Swag.max((deref values)[2], (deref values)[6])
+    (deref values)[11] = Swag.max((deref values)[3], (deref values)[7])
 }
 
 #[Swag.Optimize(true)]
 func lanesSqrtFloat(values: *[8] f32)
 {
-    values[][4] = Swag.sqrt(values[][0])
-    values[][5] = Swag.sqrt(values[][1])
-    values[][6] = Swag.sqrt(values[][2])
-    values[][7] = Swag.sqrt(values[][3])
+    (deref values)[4] = Swag.sqrt((deref values)[0])
+    (deref values)[5] = Swag.sqrt((deref values)[1])
+    (deref values)[6] = Swag.sqrt((deref values)[2])
+    (deref values)[7] = Swag.sqrt((deref values)[3])
 }
 
 #[Swag.Optimize(true)]
 func lanesAbsFloat(values: *[8] f32)
 {
-    values[][4] = Swag.abs(values[][0])
-    values[][5] = Swag.abs(values[][1])
-    values[][6] = Swag.abs(values[][2])
-    values[][7] = Swag.abs(values[][3])
+    (deref values)[4] = Swag.abs((deref values)[0])
+    (deref values)[5] = Swag.abs((deref values)[1])
+    (deref values)[6] = Swag.abs((deref values)[2])
+    (deref values)[7] = Swag.abs((deref values)[3])
 }
 
 #[Swag.Optimize(true)]
 func lanesAddFloatConstant(values: *[8] f32)
 {
-    values[][4] = values[][0] + 1.5_f32
-    values[][5] = values[][1] + 1.5_f32
-    values[][6] = values[][2] + 1.5_f32
-    values[][7] = values[][3] + 1.5_f32
+    (deref values)[4] = (deref values)[0] + 1.5_f32
+    (deref values)[5] = (deref values)[1] + 1.5_f32
+    (deref values)[6] = (deref values)[2] + 1.5_f32
+    (deref values)[7] = (deref values)[3] + 1.5_f32
 }
 
 struct FloatToIntLanes
@@ -367,16 +367,16 @@ func lanesTruncFloatToS32(values: *FloatToIntLanes)
 #[Swag.Optimize(true)]
 func lanesFloorFloat(values: *[8] f32)
 {
-    values[][4] = Swag.floor(values[][0])
-    values[][5] = Swag.floor(values[][1])
-    values[][6] = Swag.floor(values[][2])
-    values[][7] = Swag.floor(values[][3])
+    (deref values)[4] = Swag.floor((deref values)[0])
+    (deref values)[5] = Swag.floor((deref values)[1])
+    (deref values)[6] = Swag.floor((deref values)[2])
+    (deref values)[7] = Swag.floor((deref values)[3])
 }
 
 #test
 {
     var values: [16] u32 = [0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0]
-    lanesAddConstantTwice(&values)
+    lanesAddConstantTwice(ref values)
     for i in 8
     {
         Swag.require(values[i + 8] == i + 5)
@@ -386,14 +386,14 @@ func lanesFloorFloat(values: *[8] f32)
 #test
 {
     var values: [8] u32 = [0, 1, 0xFF00FF, 0xFFFF_FFFF, 0, 0, 0, 0]
-    lanesXorMask(&values)
+    lanesXorMask(ref values)
     Swag.require(values[4] == 0xFF00FF and values[5] == 0xFF00FE and values[6] == 0 and values[7] == 0xFF00FF00)
 }
 
 #test
 {
     var values: [12] f32 = [1.0_f32, 2.0_f32, 3.0_f32, 4.0_f32, 10.0_f32, 20.0_f32, 30.0_f32, 40.0_f32, 0, 0, 0, 0]
-    lanesAddFloatPairs(&values)
+    lanesAddFloatPairs(ref values)
     Swag.require(values[8] == 11.0_f32 and
                  values[9] == 22.0_f32 and
                  values[10] == 33.0_f32 and
@@ -403,7 +403,7 @@ func lanesFloorFloat(values: *[8] f32)
 #test
 {
     var values: [12] f32 = [1.0_f32, 2.0_f32, 3.0_f32, 4.0_f32, 10.0_f32, 20.0_f32, 30.0_f32, 40.0_f32, 0, 0, 0, 0]
-    lanesMulFloatPairs(&values)
+    lanesMulFloatPairs(ref values)
     Swag.require(values[8] == 10.0_f32 and
                  values[9] == 40.0_f32 and
                  values[10] == 90.0_f32 and
@@ -413,7 +413,7 @@ func lanesFloorFloat(values: *[8] f32)
 #test
 {
     var values: [12] f32 = [10.0_f32, 20.0_f32, 30.0_f32, 40.0_f32, 2.0_f32, 4.0_f32, 5.0_f32, 8.0_f32, 0, 0, 0, 0]
-    lanesDivFloatPairs(&values)
+    lanesDivFloatPairs(ref values)
     Swag.require(values[8] == 5.0_f32 and
                  values[9] == 5.0_f32 and
                  values[10] == 6.0_f32 and
@@ -423,7 +423,7 @@ func lanesFloorFloat(values: *[8] f32)
 #test
 {
     var values: [12] f32 = [10.0_f32, 2.0_f32, 30.0_f32, 4.0_f32, 1.0_f32, 20.0_f32, 3.0_f32, 40.0_f32, 0, 0, 0, 0]
-    lanesMinFloatPairs(&values)
+    lanesMinFloatPairs(ref values)
     Swag.require(values[8] == 1.0_f32 and
                  values[9] == 2.0_f32 and
                  values[10] == 3.0_f32 and
@@ -433,7 +433,7 @@ func lanesFloorFloat(values: *[8] f32)
 #test
 {
     var values: [12] f32 = [10.0_f32, 2.0_f32, 30.0_f32, 4.0_f32, 1.0_f32, 20.0_f32, 3.0_f32, 40.0_f32, 0, 0, 0, 0]
-    lanesMaxFloatPairs(&values)
+    lanesMaxFloatPairs(ref values)
     Swag.require(values[8] == 10.0_f32 and
                  values[9] == 20.0_f32 and
                  values[10] == 30.0_f32 and
@@ -443,21 +443,21 @@ func lanesFloorFloat(values: *[8] f32)
 #test
 {
     var values: [8] f32 = [1.0_f32, 4.0_f32, 9.0_f32, 16.0_f32, 0, 0, 0, 0]
-    lanesSqrtFloat(&values)
+    lanesSqrtFloat(ref values)
     Swag.require(values[4] == 1.0_f32 and values[5] == 2.0_f32 and values[6] == 3.0_f32 and values[7] == 4.0_f32)
 }
 
 #test
 {
     var values: [8] f32 = [-1.5_f32, 0.0_f32, 2.25_f32, -4.0_f32, 0, 0, 0, 0]
-    lanesAbsFloat(&values)
+    lanesAbsFloat(ref values)
     Swag.require(values[4] == 1.5_f32 and values[5] == 0.0_f32 and values[6] == 2.25_f32 and values[7] == 4.0_f32)
 }
 
 #test
 {
     var values: [8] f32 = [-1.5_f32, 0.0_f32, 2.25_f32, -4.0_f32, 0, 0, 0, 0]
-    lanesAddFloatConstant(&values)
+    lanesAddFloatConstant(ref values)
     Swag.require(values[4] == 0.0_f32 and
                  values[5] == 1.5_f32 and
                  values[6] == 3.75_f32 and
@@ -468,14 +468,14 @@ func lanesFloorFloat(values: *[8] f32)
 {
     var values: FloatToIntLanes
     values.input = [-1.5_f32, 0.0_f32, 2.25_f32, -4.0_f32]
-    lanesTruncFloatToS32(&values)
+    lanesTruncFloatToS32(ref values)
     Swag.require(values.output == [-1, 0, 2, -4])
 }
 
 #test
 {
     var values: [8] f32 = [-1.5_f32, 0.0_f32, 2.75_f32, -4.0_f32, 0, 0, 0, 0]
-    lanesFloorFloat(&values)
+    lanesFloorFloat(ref values)
     Swag.require(values[4] == -2.0_f32 and
                  values[5] == 0.0_f32 and
                  values[6] == 2.0_f32 and
@@ -485,6 +485,6 @@ func lanesFloorFloat(values: *[8] f32)
 #test
 {
     var values: [8] u32 = [10, 20, 30, 40, 0, 0, 0, 99]
-    threeLanes(&values)
+    threeLanes(ref values)
     Swag.require(values[4] == 11 and values[5] == 21 and values[6] == 31 and values[7] == 99)
 }

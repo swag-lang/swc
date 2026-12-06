@@ -63,15 +63,15 @@ impl ViewerWindow
             .dockStyle = .Center
         }
 
-        grid.addStruct(media[], appStrings().explore_MediaOptions)
-        for &plugin in .index.plugins where plugin.options
+        grid.addStruct(deref media, appStrings().explore_MediaOptions)
+        for ref plugin in .index.plugins where plugin.options
         {
             plugin.options(grid, plugin.displayName())
         }
 
         let mediaSection = unwrap grid.list.selectedLine()
         grid.setSectionIcon(mediaSection.items[0]!.name.text, .theme().icon(.Settings, themeRowIconSize(.themeMetrics())))
-        for &plugin in .index.plugins where plugin.options
+        for ref plugin in .index.plugins where plugin.options
         {
             grid.setSectionIcon(plugin.displayName(), .pluginIcon(plugin))
         }
@@ -117,7 +117,7 @@ impl ViewerWindow
             }
         }
 
-        let dialog = .createGeneralOptionsDialog(&media)
+        let dialog = .createGeneralOptionsDialog(ref media)
 
         if dialog.doModal() != Dialog.BtnOk
         {
@@ -147,9 +147,9 @@ impl ViewerWindow
         catch
         {
             try saveTMDBCredentials(tmdbSettingsDirectory(), token, key, media.clearTMDB)
-        }
+        } as e
         {
-            MessageDlg.error(unwrap .surface, appStrings().ui_SaveMediaOptionsFailed, Swag.err)
+            MessageDlg.error(unwrap .surface, appStrings().ui_SaveMediaOptionsFailed, e)
             return
         }
 

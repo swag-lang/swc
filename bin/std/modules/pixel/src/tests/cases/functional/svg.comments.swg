@@ -35,7 +35,7 @@ using Swag, Core
 {
     const Source = "<!-- Hidden > <svg width='20' height='10'/>"
     var sizeError, drawingError: Swag.Error
-    discard catch Svg.parseImageSize(Source) as sizeError
-    discard catch Svg.Drawing.parse(Source) as drawingError
+    discard catch Svg.parseImageSize(Source) into sizeError
+    discard catch Svg.Drawing.parse(Source) into drawingError
     Swag.require(sizeError.value() != null and drawingError.value() != null)
 }

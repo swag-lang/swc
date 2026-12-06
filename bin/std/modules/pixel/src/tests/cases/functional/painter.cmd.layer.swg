@@ -6,7 +6,7 @@ using Swag, Core
 #test
 {
     var cpu: RenderCpu
-    var painter = Painter.create(&cpu)
+    var painter = Painter.create(ref cpu)
     painter.begin()
     painter.pushState()
     painter.translateTransform(3, 5)
@@ -38,18 +38,18 @@ using Swag, Core
     func renderScaledLayer(transformed: bool)->Image
     {
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         renderer.init()
         var target = renderer.createRenderTarget(240, 160)
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
         var painter = Painter.create(renderer)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.White))
 
         var layer: Layer
-        layer.begin(&painter, {width: 64, height: 32})
+        layer.begin(ref painter, {width: 64, height: 32})
         painter.fillRoundRect({8, 4, 48, 24}, 4, 4, Color.fromArgb(Argb.Red))
         layer.end()
         var draw: LayerDrawInfo
@@ -63,20 +63,20 @@ using Swag, Core
         layer.draw(draw)
         painter.unbindRenderTarget()
         painter.end()
-        expect renderer.draw(&painter)
-        return renderer.readRenderTarget(&target, 0, 0, 240, 160)
+        expect renderer.draw(ref painter)
+        return renderer.readRenderTarget(ref target, 0, 0, 240, 160)
     }
 
     var expected = renderScaledLayer(true)
     var actual   = renderScaledLayer(false)
-    Testing.assertImagesNear(&expected, &actual, "layer.scaled-shadow", {maxChannelDelta: 2})
+    Testing.assertImagesNear(ref expected, ref actual, "layer.scaled-shadow", {maxChannelDelta: 2})
 }
 
 // An opaque retained layer can replace destination colors without a second alpha blend.
 #test
 {
     var cpu:   RenderCpu
-    var painter = Painter.create(&cpu)
+    var painter = Painter.create(ref cpu)
     var layer: Layer
     var draw:  LayerDrawInfo
 
@@ -85,7 +85,7 @@ using Swag, Core
     draw.releaseAfterDraw = false
 
     painter.begin()
-    layer.begin(&painter, {width: 64, height: 32})
+    layer.begin(ref painter, {width: 64, height: 32})
     painter.fillRect(0, 0, 64, 32, Color.fromArgb(Argb.Red))
     layer.end()
     layer.draw(draw)
@@ -113,18 +113,18 @@ using Swag, Core
     func renderLayerShadow(reuseShadow: bool)->Image
     {
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         renderer.init()
         var target = renderer.createRenderTarget(96, 64)
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
         var painter = Painter.create(renderer)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.Black))
 
         var layer: Layer
-        layer.begin(&painter, {width: 48, height: 32})
+        layer.begin(ref painter, {width: 48, height: 32})
         painter.fillRoundRect({12, 8, 24, 16}, 4, 4, Color.fromArgb(Argb.White))
         layer.end()
 
@@ -144,8 +144,8 @@ using Swag, Core
         layer.draw(draw)
         painter.unbindRenderTarget()
         painter.end()
-        expect renderer.draw(&painter)
-        let image = renderer.readRenderTarget(&target, 0, 0, 96, 64)
+        expect renderer.draw(ref painter)
+        let image = renderer.readRenderTarget(ref target, 0, 0, 96, 64)
         layer.releaseImmediate()
         return image
     }
@@ -160,15 +160,15 @@ using Swag, Core
 {
     var cpu: RenderCpu
     cpu.begin(16, 16)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     var painter = Painter.create(renderer)
     var layer:    Layer
 
     painter.begin()
-    layer.begin(&painter, {width: 8, height: 8})
+    layer.begin(ref painter, {width: 8, height: 8})
     layer.end()
     painter.end()
-    discard expect renderer.draw(&painter)
+    discard expect renderer.draw(ref painter)
     renderer.end()
 
     let releasedTarget = unwrap layer.contentTarget
@@ -190,12 +190,12 @@ using Swag, Core
 {
     var cpu: RenderCpu
     cpu.begin(16, 16)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     var painter = Painter.create(renderer)
     var layer:    Layer
 
     painter.begin()
-    layer.begin(&painter, {width: 8, height: 8})
+    layer.begin(ref painter, {width: 8, height: 8})
     layer.end()
     painter.end()
 
@@ -216,30 +216,30 @@ using Swag, Core
 {
     var firstCpu: RenderCpu
     firstCpu.begin(16, 16)
-    let firstRenderer: IRenderer = &firstCpu
+    let firstRenderer: IRenderer = ref firstCpu
     var firstPainter = Painter.create(firstRenderer)
 
     var secondCpu: RenderCpu
     secondCpu.begin(16, 16)
-    let secondRenderer: IRenderer = &secondCpu
+    let secondRenderer: IRenderer = ref secondCpu
     var secondPainter = Painter.create(secondRenderer)
 
     var layer: Layer
     firstPainter.begin()
-    layer.begin(&firstPainter, {width: 8, height: 8})
+    layer.begin(ref firstPainter, {width: 8, height: 8})
     layer.end()
     firstPainter.end()
-    discard expect firstRenderer.draw(&firstPainter)
+    discard expect firstRenderer.draw(ref firstPainter)
     firstRenderer.end()
     layer.releaseImmediate()
 
     Swag.require(layer.painter == null and layer.renderer == null)
 
     secondPainter.begin()
-    layer.begin(&secondPainter, {width: 8, height: 8})
+    layer.begin(ref secondPainter, {width: 8, height: 8})
     layer.end()
     secondPainter.end()
-    discard expect secondRenderer.draw(&secondPainter)
+    discard expect secondRenderer.draw(ref secondPainter)
     secondRenderer.end()
     layer.release()
 }
@@ -249,12 +249,12 @@ using Swag, Core
 {
     var cpu: RenderCpu
     cpu.begin(16, 16)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     var painter = Painter.create(renderer)
     var layer:    Layer
 
     painter.begin()
-    layer.begin(&painter, {width: 8, height: 8})
+    layer.begin(ref painter, {width: 8, height: 8})
     painter.fillRect(0, 0, 8, 8, Color.fromArgb(Argb.Red))
     layer.end()
     painter.end()
@@ -279,7 +279,7 @@ using Swag, Core
 
     Swag.require(sawReleaseAfterUnbind)
 
-    discard expect renderer.draw(&painter)
+    discard expect renderer.draw(ref painter)
     renderer.end()
     let reusedTarget = renderer.acquireRenderTarget(releasedTarget.colorBuffer.width,
                                                     releasedTarget.colorBuffer.height)

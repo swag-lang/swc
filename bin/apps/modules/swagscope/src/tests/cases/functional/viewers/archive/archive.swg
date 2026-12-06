@@ -11,14 +11,14 @@ using Core, Pixel, Gui, Viewers
     entry.method = 99
     let destination = Testing.tempFilePath("scope-extract-failure-", ".bin")
     defer discard catch File.delete(destination)
-    operation.start("unused.zip", &entry, destination)
+    operation.start("unused.zip", ref entry, destination)
     operation.task.wait()
     let failure = operation.finish()
     Swag.require(failure == failureShape(appStrings().ui_FailureFormat, Format.toString(Archive.texts().err_Method, 99)))
     Swag.require(not File.exists(destination))
 
     entry.method = 100
-    operation.start("unused.zip", &entry, destination)
+    operation.start("unused.zip", ref entry, destination)
     operation.task.wait()
     let replacement = operation.finish()
     Swag.require(replacement == failureShape(appStrings().ui_FailureFormat, Format.toString(Archive.texts().err_Method, 100)))
@@ -37,7 +37,7 @@ func buildZipFixture()->Array!{u8}
     entries[1].method = 8
     var deflater: Compress.Deflate
     deflater.init(.BestSpeed, flags: .Zero)
-    expect deflater.compress(&entries[1].packed, entries[1].plain.toSlice())
+    expect deflater.compress(ref entries[1].packed, entries[1].plain.toSlice())
 
     return buildZipEntries(entries[0 until entries.count])
 }
@@ -56,18 +56,18 @@ func writeZipFixture()->String
     var host: Testing.HeadlessHost
     host.setup(640, 480)
 
-    with let list = ListCtrl.createMultiColumns(&host.root)
+    with let list = ListCtrl.createMultiColumns(ref host.root)
     {
         .addColumn("Name", 200)
         .addColumn("Size", 80)
-        .compareLines = &Archive.compareTreeLines
+        .compareLines = ref Archive.compareTreeLines
     }
 
     with let rootFile = list.createLine(null)
     {
         .setItem(0, "a.txt")
         .setItem(1, "1 B")
-        .userData0 = cast(*void?, 1)
+        .userData0 = cast(maybe *void, 1)
     }
 
     let rootFolder = list.createLine("z-folder")
@@ -76,7 +76,7 @@ func writeZipFixture()->String
     {
         .setItem(0, "a.txt")
         .setItem(1, "1 B")
-        .userData0 = cast(*void?, 2)
+        .userData0 = cast(maybe *void, 2)
     }
 
     let childFolder = list.createLine("z-empty", parentLine: rootFolder)
@@ -111,7 +111,7 @@ func writeZipFixture()->String
     Swag.require(archive.entries[0].path == "data/sample.json")
     Swag.require(archive.entries[1].path == "docs/readme.txt")
 
-    for &entry in archive.entries
+    for ref entry in archive.entries
     {
         let extension = Path.extension(entry.path) orelse ".bin"
         let output    = Gui.Testing.tempFilePath("scope-archive-entry-", extension)
@@ -140,7 +140,7 @@ func writeZipFixture()->String
         Swag.require(archive.entries.count == 2)
         var foundReadme = false
         var foundJson   = false
-        for &entry in archive.entries
+        for ref entry in archive.entries
         {
             let payload = expect Archive.Zip.loadEntry(path, entry)
             if entry.path == "docs/readme.txt"
@@ -169,7 +169,7 @@ func writeZipFixture()->String
     let archiveFile = scopeTestDataPath("viewer.zip64.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 1)
-    let entry = &archive.entries[0]
+    let entry = ref archive.entries[0]
     Swag.require(entry.path == "reports/zip64-summary.txt")
     Swag.require(entry.uncompressedSize == 61 and entry.compressedSize == 61)
     let output = Gui.Testing.tempFilePath("scope-zip64-entry-", ".txt")
@@ -184,7 +184,7 @@ func writeZipFixture()->String
     let archiveFile = scopeTestDataPath("viewer.zip-descriptor.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 1)
-    let entry = &archive.entries[0]
+    let entry = ref archive.entries[0]
     Swag.require(entry.path == "logs/streamed-observations.txt" and entry.flags & 8 != 0)
     let output = Gui.Testing.tempFilePath("scope-zip-descriptor-", ".txt")
     defer discard catch File.delete(output)
@@ -203,7 +203,7 @@ func writeZipFixture()->String
     var firstCopy  = false
     var secondCopy = false
     var duplicates = 0_u64
-    for &entry in archive.entries where entry.path == "reports/repeated.txt"
+    for ref entry in archive.entries where entry.path == "reports/repeated.txt"
     {
         duplicates += 1
         let output = Gui.Testing.tempFilePath("scope-zip-duplicate-", ".txt")
@@ -232,7 +232,7 @@ func writeZipFixture()->String
     let output = Gui.Testing.tempFilePath("scope-zip-encrypted-", ".txt")
     defer discard catch File.delete(output)
     var error: Swag.Error
-    catch Archive.Zip.extractEntry(archiveFile, &archive.entries[0], output) as error
+    catch Archive.Zip.extractEntry(archiveFile, ref archive.entries[0], output) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
     Swag.require(not File.exists(output))
 }
@@ -241,7 +241,7 @@ func writeZipFixture()->String
 #test
 {
     var error: Swag.Error
-    discard catch Archive.Zip.load(scopeTestDataPath("viewer.zip-damaged-directory.zip")) as error
+    discard catch Archive.Zip.load(scopeTestDataPath("viewer.zip-damaged-directory.zip")) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -255,7 +255,7 @@ func writeZipFixture()->String
     let output = Gui.Testing.tempFilePath("scope-zip-preview-limit-", ".txt")
     defer discard catch File.delete(output)
     var error: Swag.Error
-    catch Archive.Zip.extractEntry(archiveFile, entry, output) as error
+    catch Archive.Zip.extractEntry(archiveFile, entry, output) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
     Swag.require(not File.exists(output))
 }
@@ -316,7 +316,7 @@ func writeZipFixture()->String
     defer discard catch File.delete(archiveFile)
     discard expect File.writeAllBytes(archiveFile, bytes.toSlice())
     var archiveErrorOutcome: Swag.Error
-    discard catch Archive.Zip.load(archiveFile) as archiveErrorOutcome
+    discard catch Archive.Zip.load(archiveFile) into archiveErrorOutcome
     Swag.require(archiveErrorOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -330,7 +330,7 @@ func writeZipFixture()->String
     Swag.require(archive.entries[0].path == Path, Format.toString("PAX path: %", archive.entries[0].path))
     let output = Gui.Testing.tempFilePath("scope-pax-entry-", ".txt")
     defer discard catch File.delete(output)
-    expect Archive.Zip.extractEntry(archiveFile, &archive.entries[0], output)
+    expect Archive.Zip.extractEntry(archiveFile, ref archive.entries[0], output)
     Swag.require((expect File.readAllText(output)) == "PAX extended paths remain browseable.\n")
 }
 
@@ -343,7 +343,7 @@ func writeZipFixture()->String
     Swag.require(archive.entries[0].isGzip and archive.entries[0].uncompressedSize > 0)
     let output = Gui.Testing.tempFilePath("scope-gzip-entry-", ".txt")
     defer discard catch File.delete(output)
-    expect Archive.Zip.extractEntry(archiveFile, &archive.entries[0], output)
+    expect Archive.Zip.extractEntry(archiveFile, ref archive.entries[0], output)
     Swag.require((expect File.readAllText(output)) == "Generated watershed field notes.\nRainfall: 12 mm\n")
 }
 
@@ -353,7 +353,7 @@ func writeZipFixture()->String
     let archiveFile = scopeTestDataPath("viewer.field-kit.tar.gz")
     let archive     = expect Archive.Zip.load(archiveFile)
     Swag.require(archive.entries.count == 3 and archive.entries[0].isGzip and archive.entries[0].isTar)
-    let entry = &archive.entries[1]
+    let entry = ref archive.entries[1]
     Swag.require(entry.path == "notes/README.txt" and entry.isGzip and entry.isTar)
     let output = Gui.Testing.tempFilePath("scope-targz-entry-", ".txt")
     defer discard catch File.delete(output)
@@ -370,7 +370,7 @@ func writeZipFixture()->String
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
     var error: Swag.Error
-    discard catch Archive.Zip.load(path) as error
+    discard catch Archive.Zip.load(path) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -383,7 +383,7 @@ func writeZipFixture()->String
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
     var error: Swag.Error
-    discard catch Archive.Zip.load(path) as error
+    discard catch Archive.Zip.load(path) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -407,8 +407,8 @@ func writeZipFixture()->String
         Swag.require(entry != null and entry.path == path, path)
     }
 
-    var first: const *Archive.ZipEntry? = null
-    for &entry in zip.entries where first == null and entry.path == "b/chapter.xhtml"
+    var first: maybe *const Archive.ZipEntry = null
+    for ref entry in zip.entries where first == null and entry.path == "b/chapter.xhtml"
     {
         first = entry
     }
@@ -431,7 +431,7 @@ func writeZipFixture()->String
     discard expect File.writeAllBytes(archiveFile, bytes.toSlice())
 
     var archiveErrorOutcome: Swag.Error
-    discard catch Archive.Zip.load(archiveFile) as archiveErrorOutcome
+    discard catch Archive.Zip.load(archiveFile) into archiveErrorOutcome
     let archiveError = archiveErrorOutcome.value()
     Swag.require(archiveError is Errors.UnsupportedFormatError)
 }
@@ -449,7 +449,7 @@ func writeZipFixture()->String
     let output  = Gui.Testing.tempFilePath("scope-archive-crc-entry-", ".txt")
     defer discard catch File.delete(output)
     var extractErrorOutcome: Swag.Error
-    catch Archive.Zip.extractEntry(archiveFile, &archive.entries[1], output) as extractErrorOutcome
+    catch Archive.Zip.extractEntry(archiveFile, ref archive.entries[1], output) into extractErrorOutcome
     let extractError = extractErrorOutcome.value()
     Swag.require(extractError is Errors.InvalidFormatError)
 }
@@ -465,7 +465,7 @@ func writeZipFixture()->String
     discard expect File.writeAllText(output, "keep existing file")
 
     var extractErrorOutcome: Swag.Error
-    catch Archive.Zip.extractEntry(archiveFile, &archive.entries[1], output) as extractErrorOutcome
+    catch Archive.Zip.extractEntry(archiveFile, ref archive.entries[1], output) into extractErrorOutcome
     Swag.require(extractErrorOutcome.value() is Swag.SystemError)
     Swag.require((expect File.readAllText(output)) == "keep existing file")
 }

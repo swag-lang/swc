@@ -6,7 +6,7 @@ using Core, Core.Errors, Pixel
 #[Swag.NoCopy]
 struct ScreenFrameSource
 {
-    source:     *Screen.Source?
+    source:     maybe *Screen.Source
     x:          s32
     y:          s32
     width:      s32
@@ -28,7 +28,7 @@ impl ScreenFrameSource
 
         var result: #returntype
         result.source     = Memory.new!{Screen.Source}()
-        result.source[]   = try Screen.Source.open({x, y, width, height, drawCursor})
+        deref result.source   = try Screen.Source.open({x, y, width, height, drawCursor})
         result.x          = x
         result.y          = y
         result.width      = width
@@ -44,11 +44,11 @@ impl ScreenFrameSource
         let replacement = Memory.new!{Screen.Source}()
         catch
         {
-            replacement[] = try Screen.Source.open({.x, .y, .width, .height, .drawCursor})
-        }
+            deref replacement = try Screen.Source.open({.x, .y, .width, .height, .drawCursor})
+        } as e
         {
             Memory.delete(replacement)
-            fail Swag.err
+            fail e
         }
 
         Memory.delete(.source)

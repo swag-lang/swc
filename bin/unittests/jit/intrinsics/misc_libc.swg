@@ -5,7 +5,7 @@
     #[Swag.NoInline]
     func allocWriteRead()->bool
     {
-        let ptr = cast([*] u8?, testAlloc(4))
+        let ptr = cast(maybe [*] u8, testAlloc(4))
         if not ptr
         {
             return false
@@ -29,7 +29,7 @@
     #[Swag.NoInline]
     func reallocGrow()->bool
     {
-        var ptr = cast([*] u8?, testAlloc(4))
+        var ptr = cast(maybe [*] u8, testAlloc(4))
         if not ptr
         {
             return false
@@ -40,7 +40,7 @@
         ptr[2] = 3_u8
         ptr[3] = 4_u8
 
-        ptr = cast([*] u8?, testRealloc(ptr, 8))
+        ptr = cast(maybe [*] u8, testRealloc(ptr, 8))
         if not ptr
         {
             return false

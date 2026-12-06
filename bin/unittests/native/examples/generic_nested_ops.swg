@@ -8,7 +8,7 @@
 // Layer 1: Vec2(T) -- basic 2D vector
 // ---------------------------------------------------------------------------
 
-struct(T) Vec2
+struct Vec2!{T}
 {
     x: T
     y: T
@@ -16,7 +16,7 @@ struct(T) Vec2
 
 impl Vec2
 {
-    func(op: Swag.Operator) opUnary(const me)->Vec2!{T}
+    func opUnary!{op: Swag.Operator}(const me)->Vec2!{T}
         where op == .Pos or op == .Neg
     {
         #static switch op
@@ -30,7 +30,7 @@ impl Vec2
         }
     }
 
-    func(op: Swag.Operator) opBinary(const me, other: Vec2!{T})->Vec2!{T}
+    func opBinary!{op: Swag.Operator}(const me, other: Vec2!{T})->Vec2!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -50,7 +50,7 @@ impl Vec2
         }
     }
 
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->Vec2!{T}
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -80,7 +80,7 @@ impl Vec2
 // Layer 2: Rect(T) -- axis-aligned rectangle from two Vec2!{T} corners
 // ---------------------------------------------------------------------------
 
-struct(T) Rect
+struct Rect!{T}
 {
     min: Vec2!{T}
     max: Vec2!{T}
@@ -89,14 +89,14 @@ struct(T) Rect
 impl Rect
 {
     // Unary -: reflect the rectangle through the origin
-    func(op: Swag.Operator) opUnary(const me)->Rect!{T}
+    func opUnary!{op: Swag.Operator}(const me)->Rect!{T}
         where op == .Neg
     {
         return {min: -me.max, max: -me.min}
     }
 
     // Rect + Vec2 = translate,  Rect + Rect = bounding union
-    func(op: Swag.Operator) opBinary(const me, offset: Vec2!{T})->Rect!{T}
+    func opBinary!{op: Swag.Operator}(const me, offset: Vec2!{T})->Rect!{T}
         where op == .Add or op == .Sub
     {
         #static switch op
@@ -111,7 +111,7 @@ impl Rect
     }
 
     // Rect * scalar = scale from origin
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->Rect!{T}
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Rect!{T}
         where op == .Mul or op == .Div
     {
         #static switch op
@@ -139,7 +139,7 @@ impl Rect
 // Layer 3: Transform2D(T) -- position + scale, both as Vec2!{T}
 // ---------------------------------------------------------------------------
 
-struct(T) Transform2D
+struct Transform2D!{T}
 {
     pos:   Vec2!{T}
     scale: Vec2!{T}
@@ -148,14 +148,14 @@ struct(T) Transform2D
 impl Transform2D
 {
     // Unary -: negate position, keep scale
-    func(op: Swag.Operator) opUnary(const me)->Transform2D!{T}
+    func opUnary!{op: Swag.Operator}(const me)->Transform2D!{T}
         where op == .Neg
     {
         return {pos: -me.pos, scale: me.scale}
     }
 
     // Combine two transforms: add positions, multiply scales
-    func(op: Swag.Operator) opBinary(const me, other: Transform2D!{T})->Transform2D!{T}
+    func opBinary!{op: Swag.Operator}(const me, other: Transform2D!{T})->Transform2D!{T}
         where op == .Add or op == .Sub
     {
         #static switch op
@@ -170,7 +170,7 @@ impl Transform2D
     }
 
     // Uniform scale: multiply both pos and scale by scalar
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->Transform2D!{T}
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Transform2D!{T}
         where op == .Mul
     {
         return {pos: me.pos * scalar, scale: me.scale * scalar}
@@ -197,7 +197,7 @@ impl Transform2D
 // Layer 4: Pair(A, B) -- heterogeneous pair with component-wise ops
 // ---------------------------------------------------------------------------
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
@@ -247,7 +247,7 @@ struct(A, B) Pair
 {
     var a: Vec2!{s32} = {x: 3, y: 4}
     var b: Vec2!{s32} = {x: 4, y: -3}
-    let d = Vec2!{s32}.dot(&a, &b)
+    let d = Vec2!{s32}.dot(ref a, ref b)
 
     // 12 + (-12) = 0  (perpendicular)
     Swag.require(d == 0)
@@ -371,7 +371,7 @@ struct(A, B) Pair
 {
     let identity: Transform2D!{s32} = {pos: {x: 0, y: 0}, scale: {x: 1, y: 1}}
     var p:        Vec2!{s32}        = {x: 7, y: 13}
-    let result = identity.apply(&p)
+    let result = identity.apply(ref p)
 
     Swag.require(result.x == 7)
     Swag.require(result.y == 13)
@@ -382,7 +382,7 @@ struct(A, B) Pair
 {
     let t: Transform2D!{s32} = {pos: {x: 10, y: -5}, scale: {x: 1, y: 1}}
     var p: Vec2!{s32}        = {x: 3, y: 4}
-    let result               = t.apply(&p)
+    let result               = t.apply(ref p)
 
     Swag.require(result.x == 13)
     Swag.require(result.y == -1)
@@ -393,7 +393,7 @@ struct(A, B) Pair
 {
     let t: Transform2D!{s32} = {pos: {x: 0, y: 0}, scale: {x: 2, y: 3}}
     var p: Vec2!{s32}        = {x: 5, y: 10}
-    let result               = t.apply(&p)
+    let result               = t.apply(ref p)
 
     Swag.require(result.x == 10)
     Swag.require(result.y == 30)
@@ -404,7 +404,7 @@ struct(A, B) Pair
 {
     let t: Transform2D!{s32} = {pos: {x: 100, y: 200}, scale: {x: 3, y: 4}}
     var p: Vec2!{s32}        = {x: 1, y: 1}
-    let result               = t.apply(&p)
+    let result               = t.apply(ref p)
 
     // 1*3 + 100 = 103, 1*4 + 200 = 204
     Swag.require(result.x == 103)
@@ -416,7 +416,7 @@ struct(A, B) Pair
 {
     let t: Transform2D!{s32} = {pos: {x: 10, y: 10}, scale: {x: 2, y: 2}}
     var r: Rect!{s32}        = {min: {x: 0, y: 0}, max: {x: 5, y: 3}}
-    let result               = t.applyRect(&r)
+    let result               = t.applyRect(ref r)
 
     // min: 0*2+10=10, 0*2+10=10
     // max: 5*2+10=20, 3*2+10=16
@@ -489,7 +489,7 @@ struct(A, B) Pair
     let t:     Transform2D!{s32} = {pos: {x: 100, y: 100}, scale: {x: 2, y: 2}}
     let r:     Rect!{s32}        = {min: {x: 0, y: 0}, max: {x: 5, y: 5}}
     let scene: Pair!{Transform2D!{s32}, Rect!{s32}} = {first: t, second: r}
-    let world = scene.first.applyRect(&scene.second)
+    let world = scene.first.applyRect(ref scene.second)
 
     Swag.require(world.min.x == 100)
     Swag.require(world.min.y == 100)
@@ -505,7 +505,7 @@ struct(A, B) Pair
     let combined = t1 + t2
 
     var r: Rect!{s32} = {min: {x: 1, y: 1}, max: {x: 3, y: 3}}
-    let result        = combined.applyRect(&r)
+    let result        = combined.applyRect(ref r)
 
     // combined: pos={10,10}, scale={2,2}
     // min: 1*2+10=12, 1*2+10=12
@@ -564,7 +564,7 @@ struct(A, B) Pair
 {
     let t: Transform2D!{s16} = {pos: {x: 10, y: 20}, scale: {x: 2, y: 3}}
     var p: Vec2!{s16}        = {x: 5, y: 4}
-    let result               = t.apply(&p)
+    let result               = t.apply(ref p)
 
     #assert(#typeof(result) == Vec2!{s16})
     Swag.require(result.x == 20)

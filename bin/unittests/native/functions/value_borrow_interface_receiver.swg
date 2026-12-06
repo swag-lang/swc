@@ -19,7 +19,7 @@ struct Maker { next: u64 }
 impl Maker
 {
     #[Swag.NoInline]
-    mtd makeImpl(value: const *Big)->Made
+    mtd makeImpl(value: *const Big)->Made
     {
         var result: #returntype
         result.handle = .next + value.values[0]
@@ -30,16 +30,16 @@ impl Maker
 
 impl IMaker for Maker
 {
-    mtd impl make(value: Big)->Made => .makeImpl(&value)
+    mtd impl make(value: Big)->Made => .makeImpl(ref value)
 }
 
 var g_Maker: Maker
 
 #[Swag.NoInline]
-func maker()->IMaker => &g_Maker
+func maker()->IMaker => ref g_Maker
 
 #[Swag.NoInline]
-func makeFromTemporaryReceiver(holder: const *Holder)->u64
+func makeFromTemporaryReceiver(holder: *const Holder)->u64
 {
     let made = maker().make(holder.big)
     return made.handle
@@ -49,5 +49,5 @@ func makeFromTemporaryReceiver(holder: const *Holder)->u64
 {
     var holder: Holder
     holder.big.values[0] = 5
-    Swag.require(makeFromTemporaryReceiver(&holder) == 5)
+    Swag.require(makeFromTemporaryReceiver(ref holder) == 5)
 }

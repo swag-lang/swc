@@ -314,7 +314,7 @@ impl TaskStrip
     // strip to hold them, and zero when they stand in the strip.
     func bandHeight(wnd: *Wnd)->f32 => wnd.stripInset() > 0 ? 0 : wnd.themeMetrics().wnd_StripHeight
 
-    private mtd surfaceFrame()->*SurfaceWnd?
+    private mtd surfaceFrame()->maybe *SurfaceWnd
     {
         let surface = .surface
         if not surface

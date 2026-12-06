@@ -43,7 +43,7 @@ func day7B()
     var total = 0_u64
     for l in lines
     {
-        let split0 = Tokenize.split(l[], ":")
+        let split0 = Tokenize.split(deref l, ":")
         let res    = expect StrConv.toU64(split0[0])
         let split1 = Tokenize.split(split0[1], " ")
         let vals   = Slice.map(split1.toSlice(), func(x) => expect StrConv.toU64(x))

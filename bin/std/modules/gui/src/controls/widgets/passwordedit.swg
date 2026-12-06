@@ -32,7 +32,7 @@ struct PasswordEdit
 
     public
     {
-        revealButton: *IconButton?     // Optional press-and-hold reveal action.
+        revealButton: maybe *IconButton     // Optional press-and-hold reveal action.
         storage:      [1024] u8        // Fixed storage avoids reallocating plaintext through a general allocator.
         byteCount:    u64              // Number of occupied plaintext bytes.
         runeCount:    u64              // Number of entered Unicode code points.
@@ -96,7 +96,7 @@ private impl PasswordEdit
             .savedSelBeg = .edit.selBeg
             .savedSelEnd = .edit.selEnd
             .isRevealed  = true
-            .edit.setText(Swag.makeString(&.storage[0], .byteCount), false)
+            .edit.setText(Swag.makeString(ref .storage[0], .byteCount), false)
             .edit.setSelection(.byteOffsetAt(.savedSelBeg), .byteOffsetAt(.savedSelEnd))
             .app().registerHookEvents(me)
             return
@@ -158,7 +158,7 @@ private impl PasswordEdit
         let tailSize   = .byteCount - endByte
         if tailSize
         {
-            Memory.copyOverlapping(&.storage[firstByte], &.storage[endByte], tailSize)
+            Memory.copyOverlapping(ref .storage[firstByte], ref .storage[endByte], tailSize)
         }
 
         Crypto.secureClear(.storage[.byteCount - removeSize until .byteCount])
@@ -199,10 +199,10 @@ private impl PasswordEdit
         let tailSize   = .byteCount - byteOffset
         if tailSize
         {
-            Memory.copyOverlapping(&.storage[byteOffset + count], &.storage[byteOffset], tailSize)
+            Memory.copyOverlapping(ref .storage[byteOffset + count], ref .storage[byteOffset], tailSize)
         }
 
-        Swag.memcpy(&.storage[byteOffset], &encoded[0], count)
+        Swag.memcpy(ref .storage[byteOffset], ref encoded[0], count)
         .byteCount += count
         .runeCount += 1
         Crypto.secureClear(encoded)
@@ -340,7 +340,7 @@ impl PasswordEdit
     // [[Gui.PasswordEditFlags.RevealButton]] is enabled by default. Passing
     // [[Gui.PasswordEditFlags.None]] omits the button and leaves the field permanently masked.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null, flags: PasswordEditFlags = .RevealButton)->*PasswordEdit
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, flags: PasswordEditFlags = .RevealButton)->*PasswordEdit
     {
         Swag.assert(parent != null)
         var pos = position
@@ -386,7 +386,7 @@ impl PasswordEdit
     // Returns a borrowed view of the UTF-8 plaintext bytes.
     //
     // The view remains valid until the password changes or the widget is destroyed.
-    mtd const bytes()->const [..] u8 => .storage[until .byteCount]
+    mtd const bytes()->[..] const u8 => .storage[until .byteCount]
 
     // Returns whether no password bytes are stored.
     mtd const isEmpty()->bool => not .byteCount
@@ -395,7 +395,7 @@ impl PasswordEdit
     mtd selectAll() => .edit.selectAll()
 
     // Changes the placeholder displayed while the password is empty.
-    mtd setPlaceholder(placeholder: string?) => .edit.setPlaceholder(placeholder)
+    mtd setPlaceholder(placeholder: maybe string) => .edit.setPlaceholder(placeholder)
 
     // Changes the edit-box background and border form.
     mtd setForm(form: EditBoxForm) => .edit.setForm(form)

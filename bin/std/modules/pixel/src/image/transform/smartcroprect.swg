@@ -148,7 +148,7 @@ private impl Image
     // Greedy entropy cropping compares equal-sized strips at the two ends of the trim axis.
     mtd const entropyCropCenter(widthFraction, heightFraction: f32)->Math.Point
     {
-        func stripEntropy(sample: const *Image, start, length: s32, across: bool)->f32
+        func stripEntropy(sample: *const Image, start, length: s32, across: bool)->f32
         {
             var histogram: [256] u32
             let breadth = across ? sample.height : sample.width
@@ -188,8 +188,8 @@ private impl Image
         while end - start > keep
         {
             let strip = Math.min(step, end - start - keep)
-            let first = stripEntropy(&sample, start, strip, across)
-            let last  = stripEntropy(&sample, end - strip, strip, across)
+            let first = stripEntropy(ref sample, start, strip, across)
+            let last  = stripEntropy(ref sample, end - strip, strip, across)
             if first < last or (first == last and start < length - end)
             {
                 start += strip

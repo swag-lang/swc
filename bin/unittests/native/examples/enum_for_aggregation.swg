@@ -40,7 +40,7 @@ func missingUnits(item: InventoryItem)->u32
     return item.targetStock - item.inStock
 }
 
-func countItemsToReorder(items: const [..] InventoryItem)->u32
+func countItemsToReorder(items: [..] const InventoryItem)->u32
 {
     var result: u32
     for item in items
@@ -54,7 +54,7 @@ func countItemsToReorder(items: const [..] InventoryItem)->u32
     return result
 }
 
-func computeUnitsToOrder(items: const [..] InventoryItem)->u32
+func computeUnitsToOrder(items: [..] const InventoryItem)->u32
 {
     var result: u32
     for item in items
@@ -64,7 +64,7 @@ func computeUnitsToOrder(items: const [..] InventoryItem)->u32
     return result
 }
 
-func computeEstimatedCost(items: const [..] InventoryItem)->u32
+func computeEstimatedCost(items: [..] const InventoryItem)->u32
 {
     var result: u32
     for item in items
@@ -74,7 +74,7 @@ func computeEstimatedCost(items: const [..] InventoryItem)->u32
     return result
 }
 
-func countDelayedEssentialItems(items: const [..] InventoryItem)->u32
+func countDelayedEssentialItems(items: [..] const InventoryItem)->u32
 {
     var result: u32
     for item in items
@@ -88,7 +88,7 @@ func countDelayedEssentialItems(items: const [..] InventoryItem)->u32
     return result
 }
 
-func pickTopSku(items: const [..] InventoryItem)->string
+func pickTopSku(items: [..] const InventoryItem)->string
 {
     var bestSku     = items[0].sku
     var bestMissing = missingUnits(items[0])
@@ -106,7 +106,7 @@ func pickTopSku(items: const [..] InventoryItem)->string
     return bestSku
 }
 
-func computePriority(items: const [..] InventoryItem)->ReorderPriority
+func computePriority(items: [..] const InventoryItem)->ReorderPriority
 {
     for item in items
     {
@@ -124,7 +124,7 @@ func computePriority(items: const [..] InventoryItem)->ReorderPriority
     return ReorderPriority.Low
 }
 
-func buildRestockPlan(items: const [..] InventoryItem)->RestockPlan
+func buildRestockPlan(items: [..] const InventoryItem)->RestockPlan
 {
     var result: RestockPlan
     result.itemCount             = cast(u32, items.count)

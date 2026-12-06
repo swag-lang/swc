@@ -33,7 +33,7 @@ func vp8YuvToB(y, u: s32)->u8 => vp8Clip8((vp8MultiplyHigh(y, 19077) + vp8Multip
 struct Chunk
 {
     kind: u32
-    data: const [*] u8?
+    data: maybe [*] const u8
     size: u32
 }
 
@@ -65,11 +65,11 @@ internal struct Decoder
     container: Container
 }
 
-func readU24(data: const [*] u8)->u32 => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16)
+func readU24(data: [*] const u8)->u32 => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16)
 
-func readU32(data: const [*] u8)->u32 => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16) | (cast(u32, data[3]) << 24)
+func readU32(data: [*] const u8)->u32 => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16) | (cast(u32, data[3]) << 24)
 
-func parseContainer(buffer: const [..] u8, options: DecodeOptions = {})->Container fail
+func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Container fail
 {
     if buffer.count < 12
     {
@@ -300,10 +300,10 @@ func parseContainer(buffer: const [..] u8, options: DecodeOptions = {})->Contain
 
 func decodeLossless(container: Container, options: DecodeOptions)->Image fail
 {
-    let imageData = Swag.makeSlice(cast(const [*] u8, unwrap container.image.data), container.image.size)
+    let imageData = Swag.makeSlice(cast([*] const u8, unwrap container.image.data), container.image.size)
     var reader:        LosslessBitReader
     var width, height: s32
-    try losslessDecodeHeader(&reader, imageData, &width, &height)
+    try losslessDecodeHeader(ref reader, imageData, ref width, ref height)
 
     if container.hasExtendedHeader and (width != container.canvasWidth or height != container.canvasHeight)
     {
@@ -319,13 +319,13 @@ func decodeLossless(container: Container, options: DecodeOptions)->Image fail
     }
 
     var pixels: Array!{u8}
-    try losslessDecodeStream(&reader, &pixels, width, height, bottomUp: true)
-    swap(&result.pixels, &pixels)
+    try losslessDecodeStream(ref reader, ref pixels, width, height, bottomUp: true)
+    swap(ref result.pixels, ref pixels)
     return #move result
 }
 
 // Returns a view into the input chunk or into the caller-owned alpha storage.
-func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8})->const [*] u8? fail
+func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8})->maybe [*] const u8 fail
 {
     using Math.Simd
 
@@ -339,7 +339,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         fail InvalidFormatError{"WebP ALPH chunk does not contain a control byte"}
     }
 
-    let source  = cast(const [*] u8, container.alpha.data)
+    let source  = cast([*] const u8, container.alpha.data)
     let control = source[0]
     if control & 0xC0
     {
@@ -381,7 +381,7 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         // The ALPH payload is a VP8L stream without the five-byte still-image header.
         var reader = LosslessBitReader{ptr: source + 1, last: source + container.alpha.size}
         var rgba: Array!{u8}
-        try losslessDecodeStream(&reader, &rgba, width, height)
+        try losslessDecodeStream(ref reader, ref rgba, width, height)
         alpha.grow(pixelCount)
         alpha.count = pixelCount
 
@@ -487,18 +487,18 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
     return data
 }
 
-func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: const [*] u8?, result: *Image, mbY, storageY: s32)
+func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image, mbY, storageY: s32)
 {
     using Math.Simd
 
     // Convert sixteen luma samples that share eight pairs of chroma samples.
     #[Swag.Inline]
-    func convertBlock(destination: [*] u8, y, cb, cr: const [*] u8, alpha: U8x16)
+    func convertBlock(destination: [*] u8, y, cb, cr: [*] const u8, alpha: U8x16)
     {
         let zero = splat(0_u8)
         let luma = load(y)
-        let cb8  = cast #bit(U8x16, splat(cast(const [*] u64, cb)[0]))
-        let cr8  = cast #bit(U8x16, splat(cast(const [*] u64, cr)[0]))
+        let cb8  = cast #bit(U8x16, splat(cast([*] const u64, cb)[0]))
+        let cr8  = cast #bit(U8x16, splat(cast([*] const u64, cr)[0]))
 
         // Shifting the samples left by eight lets the high product round exactly as (sample * coefficient) >> 8.
         let yLo   = cast #bit(S16x8, mulHigh(cast #bit(U16x8, interleaveLow(zero, luma)), splat(19077_u16)))
@@ -576,7 +576,7 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: const [*] u8?, result: *Image,
 
 #static if #os == Swag.TargetOs.Linux
 {
-    private func vp8PreferOutputHugePages(image: const *Image)
+    private func vp8PreferOutputHugePages(image: *const Image)
     {
         const LargeOutput     = 16_u64 * 1024 * 1024
         const PreferHugePages = 14_s32     // Linux MADV_HUGEPAGE.
@@ -599,9 +599,9 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: const [*] u8?, result: *Image,
 
 func decodeLossy(container: Container, options: DecodeOptions)->Image fail
 {
-    let imageData = Swag.makeSlice(cast(const [*] u8, unwrap container.image.data), container.image.size)
+    let imageData = Swag.makeSlice(cast([*] const u8, unwrap container.image.data), container.image.size)
     var decoder: Vp8Decoder = Vp8Decoder{source: imageData.buffer}
-    try vp8DecodeFrameHeader(&decoder, imageData)
+    try vp8DecodeFrameHeader(ref decoder, imageData)
 
     if container.hasExtendedHeader and
        (decoder.header.width != container.canvasWidth or decoder.header.height != container.canvasHeight)
@@ -617,20 +617,20 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
         return result
     }
 
-    try vp8ParseHeaders(&decoder)
+    try vp8ParseHeaders(ref decoder)
     var alphaPixels: Array!{u8}
-    let alpha = try vp8DecodeAlpha(container, decoder.header.width, decoder.header.height, &alphaPixels)
+    let alpha = try vp8DecodeAlpha(container, decoder.header.width, decoder.header.height, ref alphaPixels)
     result.allocPixels()
 
     #static if #os == Swag.TargetOs.Linux
     {
-        vp8PreferOutputHugePages(&result)
+        vp8PreferOutputHugePages(ref result)
     }
 
     // Reconstruct before filtering the row above, which still supplies unfiltered prediction
     // samples. Once that filter runs, the preceding row cannot change and can be written out.
     const WindowRows = 8
-    vp8AllocatePlanes(&decoder, Math.min(decoder.mbHeight, WindowRows))
+    vp8AllocatePlanes(ref decoder, Math.min(decoder.mbHeight, WindowRows))
     let yRowBytes = cast(u64, decoder.yStride) * 16
     let cRowBytes = cast(u64, decoder.cStride) * 8
     var storageY  = 0
@@ -647,28 +647,28 @@ func decodeLossy(container: Container, options: DecodeOptions)->Image fail
             storageY = 2
         }
 
-        vp8DecodeMacroblockRow!{false}(&decoder, mbY, storageY)
+        vp8DecodeMacroblockRow!{false}(ref decoder, mbY, storageY)
 
         if mbY >= 1
         {
-            vp8ApplyFilter(&decoder, storageY - 1)
+            vp8ApplyFilter(ref decoder, storageY - 1)
         }
 
         if mbY >= 2
         {
-            vp8WriteRgbaRow(&decoder, alpha, &result, mbY - 2, storageY - 2)
+            vp8WriteRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2)
         }
 
         storageY += 1
     }
 
-    try vp8CheckPartitions(&decoder)
+    try vp8CheckPartitions(ref decoder)
 
-    vp8ApplyFilter(&decoder, storageY - 1)
+    vp8ApplyFilter(ref decoder, storageY - 1)
     let remaining = Math.min(decoder.mbHeight, 2)
     for index in remaining
     {
-        vp8WriteRgbaRow(&decoder, alpha, &result, decoder.mbHeight - remaining + index, storageY - remaining + index)
+        vp8WriteRgbaRow(ref decoder, alpha, ref result, decoder.mbHeight - remaining + index, storageY - remaining + index)
     }
 
     return #move result
@@ -694,7 +694,7 @@ internal impl IImageDecoder for Decoder
     mtd impl format()->ImageFormat => {"WebP - Google WebP", ".webp"}
 
     #[Swag.Propagate]
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         var container = #move parseContainer(buffer, options)
         if container.animated
@@ -711,7 +711,7 @@ internal impl IImageDecoder for Decoder
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         .container = try parseContainer(buffer, options)
         var result: #returntype
@@ -760,7 +760,7 @@ impl IImageSetDecoder for Decoder
             fail InvalidFormatError{"WebP image index is out of range"}
         }
 
-        let frame  = &.container.frames[index]
+        let frame  = ref .container.frames[index]
         let container: Container = Container{image: frame.image, alpha: frame.alpha, canvasWidth: frame.info.width, canvasHeight: frame.info.height, hasExtendedHeader: true, expectsAlpha: frame.alpha.data != null}
         var result = #move try decodeFrameImage(container, options)
         if options.decodeMetadata

@@ -57,7 +57,7 @@ internal struct WallClockFields
 }
 
 // Stores a calendar date and a time of day, without a time zone.
-#[Swag.Operators(opEquals, opCompare), Serialization.Final]
+#[Swag.Operators(opEquals, opCompare)]
 struct DateTime
 {
     public
@@ -204,57 +204,57 @@ impl DateTime
     // Parses an 8-bit unsigned integer from the buffer and adds the consumed bytes to `eat`.
     internal func parseU8(buf: *string, eat: *u32)->u16 fail
     {
-        let {value, eat: consumedBytes, ovf} = try StrConv.parseU8(buf[])
+        let {value, eat: consumedBytes, ovf} = try StrConv.parseU8(deref buf)
         if ovf
         {
             fail SyntaxError{}
         }
 
-        eat[] += consumedBytes
-        buf[] = Tokenize.eatCount(buf[], cast(u64, consumedBytes))
+        deref eat += consumedBytes
+        deref buf = Tokenize.eatCount(deref buf, cast(u64, consumedBytes))
         return value
     }
 
     // Parses a 16-bit unsigned integer from the buffer and adds the consumed bytes to `eat`.
     internal func parseU16(buf: *string, eat: *u32)->u16 fail
     {
-        let {value, eat: consumedBytes, ovf} = try StrConv.parseU16(buf[])
+        let {value, eat: consumedBytes, ovf} = try StrConv.parseU16(deref buf)
         if ovf
         {
             fail SyntaxError{}
         }
 
-        eat[] += consumedBytes
-        buf[] = Tokenize.eatCount(buf[], cast(u64, consumedBytes))
+        deref eat += consumedBytes
+        deref buf = Tokenize.eatCount(deref buf, cast(u64, consumedBytes))
         return value
     }
 
     // Parses the separator `sep` from the buffer and adds the consumed byte to `eat`.
     internal func parseSep(buf: *string, sep: u8, eat: *u32) fail
     {
-        let view = buf[]
+        let view = deref buf
         if not view.count or view[0] != sep
         {
             fail SyntaxError{}
         }
 
-        buf[] = Tokenize.eatCount(view, 1)
-        eat[] += 1
+        deref buf = Tokenize.eatCount(view, 1)
+        deref eat += 1
     }
 
     // Consumes one exact English name and returns its index in the supplied family.
-    private func parseName(buf: *string, names: const [..] string, eat: *u32)->u64 fail
+    private func parseName(buf: *string, names: [..] const string, eat: *u32)->u64 fail
     {
         for name, index in names
         {
             let length = name.count
-            if buf[][until Math.min(buf[].count, length)] != name
+            if (deref buf)[until Math.min((deref buf).count, length)] != name
             {
                 continue
             }
 
-            buf[] = Tokenize.eatCount(buf[], length)
-            eat[] += cast(u32, length)
+            deref buf = Tokenize.eatCount(deref buf, length)
+            deref eat += cast(u32, length)
             return index
         }
 
@@ -284,14 +284,14 @@ impl DateTime
         if buf.count >= 1 and
            Latin1.isLetter(buf[0])
         {
-            let dayOfWeek = DayOfWeekValues[try parseName(&buf, DayOfWeekNames, &result.eat)]
-            try parseSep(&buf, ' ', &result.eat)
-            result.value.month = cast(u16, (try parseName(&buf, MonthNames, &result.eat))) + 1
+            let dayOfWeek = DayOfWeekValues[try parseName(ref buf, DayOfWeekNames, ref result.eat)]
+            try parseSep(ref buf, ' ', ref result.eat)
+            result.value.month = cast(u16, (try parseName(ref buf, MonthNames, ref result.eat))) + 1
 
-            try parseSep(&buf, ' ', &result.eat)
-            result.value.day = try parseU8(&buf, &result.eat)
-            try parseSep(&buf, ' ', &result.eat)
-            result.value.year = try parseU16(&buf, &result.eat)
+            try parseSep(ref buf, ' ', ref result.eat)
+            result.value.day = try parseU8(ref buf, ref result.eat)
+            try parseSep(ref buf, ' ', ref result.eat)
+            result.value.year = try parseU16(ref buf, ref result.eat)
 
             // Validate the date before using it to check the written weekday.
             if checkDate and
@@ -312,11 +312,11 @@ impl DateTime
                 Latin1.isDigit(buf[8]) and
                 Latin1.isDigit(buf[9])
         {
-            result.value.year = try parseU16(&buf, &result.eat)
-            try parseSep(&buf, '-', &result.eat)
-            result.value.month = try parseU8(&buf, &result.eat)
-            try parseSep(&buf, '-', &result.eat)
-            result.value.day = try parseU8(&buf, &result.eat)
+            result.value.year = try parseU16(ref buf, ref result.eat)
+            try parseSep(ref buf, '-', ref result.eat)
+            result.value.month = try parseU8(ref buf, ref result.eat)
+            try parseSep(ref buf, '-', ref result.eat)
+            result.value.day = try parseU8(ref buf, ref result.eat)
         }
         else
         {
@@ -331,7 +331,7 @@ impl DateTime
            Latin1.isDigit(buf[4]) and
            Latin1.isDigit(buf[5])
         {
-            try parseSep(&buf, ' ', &result.eat)
+            try parseSep(ref buf, ' ', ref result.eat)
         }
 
         // Time
@@ -342,9 +342,9 @@ impl DateTime
            Latin1.isDigit(buf[3]) and
            Latin1.isDigit(buf[4])
         {
-            result.value.hour = try parseU8(&buf, &result.eat)
-            try parseSep(&buf, ':', &result.eat)
-            result.value.minute = try parseU8(&buf, &result.eat)
+            result.value.hour = try parseU8(ref buf, ref result.eat)
+            try parseSep(ref buf, ':', ref result.eat)
+            result.value.minute = try parseU8(ref buf, ref result.eat)
 
             // Seconds
             if buf.count >= 3 and
@@ -352,8 +352,8 @@ impl DateTime
                Latin1.isDigit(buf[1]) and
                Latin1.isDigit(buf[2])
             {
-                try parseSep(&buf, ':', &result.eat)
-                result.value.second = try parseU8(&buf, &result.eat)
+                try parseSep(ref buf, ':', ref result.eat)
+                result.value.second = try parseU8(ref buf, ref result.eat)
             }
 
             // Milliseconds
@@ -361,7 +361,7 @@ impl DateTime
                buf[0] == '.' and
                Latin1.isDigit(buf[1])
             {
-                try parseSep(&buf, '.', &result.eat)
+                try parseSep(ref buf, '.', ref result.eat)
                 var fraction       = 0_u16
                 var fractionDigits = 0_u8
                 while buf.count and Latin1.isDigit(buf[0])
@@ -463,7 +463,7 @@ impl Serialization.ISerialize for DateTime
         if decoder.isTextual()
         {
             let val = try decoder.readString()
-            me[] = try parse(val).value
+            deref me = try parse(val).value
             return true
         }
 
@@ -482,9 +482,9 @@ impl Serialization.ISerialize for DateTime
         return true
     }
 
-    mtd impl readElement(_: Swag.TypeValue, _: *void?, _: Serialization.IDecoder)->bool fail        => false
-    mtd impl writeElement(_: Swag.TypeValue, _: const *void?, _: Serialization.IEncoder)->bool fail => false
-    mtd impl postRead(_: *void?, _: Serialization.IDecoder) fail {}
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool fail        => false
+    mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
+    mtd impl postRead(_: maybe *void, _: Serialization.IDecoder) fail {}
 }
 
 impl StrConv.IConvert for DateTime
@@ -494,7 +494,7 @@ impl StrConv.IConvert for DateTime
     // The letters `a` to `j` select, in order, `DateTime`, `DateTimeMs`, `DateTimeIso`,
     // `DateTimeIsoMs`, `DateTimeIsoHm`, `DateIso`, `TimeIso`, `TimeIsoMs`, `TimeIsoHm`, and
     // `Date`. Any other format uses the default.
-    mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, strFormat: string?)
+    mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, strFormat: maybe string)
     {
         var fmt = DateTimeFormat.DateTime
         if strFormat.count == 1

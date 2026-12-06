@@ -41,19 +41,19 @@ func findTestTableRecord(bytes: *Array!{u8}, tag: u32)->u64
 func buildVerticalFont()->Array!{u8}
 {
     var source       = loadFontBytes("arial.ttf")
-    let tableCount   = readBigU16(&source, 4)
+    let tableCount   = readBigU16(ref source, 4)
     let directoryEnd = 12_u64 + cast(u64, tableCount) * 16
 
     var result: #returntype
     result.add(Swag.makeSlice(source.buffer, directoryEnd))
     result.resize(directoryEnd + 32)
     result.add(Swag.makeSlice(source.buffer + directoryEnd, source.count - directoryEnd))
-    writeTestU16(&result, 4, tableCount + 2)
+    writeTestU16(ref result, 4, tableCount + 2)
 
     for index in tableCount
     {
         let record = 12_u64 + cast(u64, index) * 16
-        writeBigU32(&result, record + 8, readBigU32(&result, record + 8) + 32)
+        writeBigU32(ref result, record + 8, readBigU32(ref result, record + 8) + 32)
     }
 
     result.resize((result.count + 3) & ~3_u64)
@@ -64,8 +64,8 @@ func buildVerticalFont()->Array!{u8}
 
     var verticalMetrics: Array!{u8}
     verticalMetrics.add(VerticalLongMetricsFixture)
-    let maxpRecord = findTestTableRecord(&result, TAG_MAXP)
-    let glyphCount = readBigU16(&result, readBigU32(&result, maxpRecord + 8) + 4)
+    let maxpRecord = findTestTableRecord(ref result, TAG_MAXP)
+    let glyphCount = readBigU16(ref result, readBigU32(ref result, maxpRecord + 8) + 4)
     for glyphIndex in glyphCount
     {
         if glyphIndex < 2
@@ -81,21 +81,21 @@ func buildVerticalFont()->Array!{u8}
     result.add(verticalMetrics.toSlice())
 
     let vheaRecord = directoryEnd
-    writeBigU32(&result, vheaRecord, TAG_VHEA)
-    writeBigU32(&result, vheaRecord + 4, 0)
-    writeBigU32(&result, vheaRecord + 8, vheaOffset)
-    writeBigU32(&result, vheaRecord + 12, VerticalHeaderFixture.count)
+    writeBigU32(ref result, vheaRecord, TAG_VHEA)
+    writeBigU32(ref result, vheaRecord + 4, 0)
+    writeBigU32(ref result, vheaRecord + 8, vheaOffset)
+    writeBigU32(ref result, vheaRecord + 12, VerticalHeaderFixture.count)
 
     let vmtxRecord = directoryEnd + 16
-    writeBigU32(&result, vmtxRecord, TAG_VMTX)
-    writeBigU32(&result, vmtxRecord + 4, 0)
-    writeBigU32(&result, vmtxRecord + 8, vmtxOffset)
-    writeBigU32(&result, vmtxRecord + 12, cast(u32, verticalMetrics.count))
+    writeBigU32(ref result, vmtxRecord, TAG_VMTX)
+    writeBigU32(ref result, vmtxRecord + 4, 0)
+    writeBigU32(ref result, vmtxRecord + 8, vmtxOffset)
+    writeBigU32(ref result, vmtxRecord + 12, cast(u32, verticalMetrics.count))
 
     // Make the horizontal advance visibly differ from the vertical one.
-    let hmtxRecord = findTestTableRecord(&result, TAG_HMTX)
-    let hmtxOffset = cast(u64, readBigU32(&result, hmtxRecord + 8))
-    writeTestU16(&result, hmtxOffset, 600)
+    let hmtxRecord = findTestTableRecord(ref result, TAG_HMTX)
+    let hmtxOffset = cast(u64, readBigU32(ref result, hmtxRecord + 8))
+    writeTestU16(ref result, hmtxOffset, 600)
     return result
 }
 
@@ -140,18 +140,18 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     Swag.require(expect hasNoVerticalMetrics(face))
 
     var outcome: Swag.Error
-    discard catch face.getVerticalMetrics(face.glyphCount) as outcome
+    discard catch face.getVerticalMetrics(face.glyphCount) into outcome
     Swag.require(outcome.value() != null)
 }
 
 #test
 {
     var bytes      = buildVerticalFont()
-    let vmtxRecord = findTestTableRecord(&bytes, TAG_VMTX)
-    writeBigU32(&bytes, vmtxRecord + 12, 2)
+    let vmtxRecord = findTestTableRecord(ref bytes, TAG_VMTX)
+    writeBigU32(ref bytes, vmtxRecord + 12, 2)
 
     var outcome: Swag.Error
-    catch checkFaceLoad(bytes.toSlice()) as outcome
+    catch checkFaceLoad(bytes.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -166,19 +166,19 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     var faceData: FaceImpl
     faceData.face.setGlyphCount(5 + ShortBearings.count)
     faceData.fontData.add(VerticalHeaderFixture)
-    writeTestU16(&faceData.fontData, 34, 5)
+    writeTestU16(ref faceData.fontData, 34, 5)
     faceData.fontData.add(VerticalLongMetricsFixture)
     faceData.fontData.add(ExtraMetrics)
     for bearing in ShortBearings
     {
         let offset = faceData.fontData.count
         faceData.fontData.resize(offset + 2)
-        writeTestU16(&faceData.fontData, offset, cast #bit(u16, bearing))
+        writeTestU16(ref faceData.fontData, offset, cast #bit(u16, bearing))
     }
 
     faceData.tables.add({tag: TAG_VHEA, offset: 0, length: VerticalHeaderFixture.count})
     faceData.tables.add({tag: TAG_VMTX, offset: VerticalHeaderFixture.count, length: VerticalLongMetricsFixture.count + ExtraMetrics.count + ShortBearings.count * 2})
-    expect buildVerticalGlyphMetrics(&faceData)
+    expect buildVerticalGlyphMetrics(ref faceData)
 
     const Advances: [5] u16 = [1000, 900, 800, 700, 600]
     const Bearings: [5] s16 = [100, 200, -100, 33, -200]
@@ -202,7 +202,7 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = &allocator
+    let allocationView: IAllocator = ref allocator
     let baseline = allocator.stats().countAlloc
 
     var source = FontSource.copy(bytes.toSlice(), allocationView)

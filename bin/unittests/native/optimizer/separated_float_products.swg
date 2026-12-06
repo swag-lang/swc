@@ -30,7 +30,7 @@ func pushAndKeep(v: *Velocity, dx, scale: f64)->f64
 #[Swag.Optimize(true), Swag.NoInline]
 func pushAfterRescale(v: *Velocity, dx: f64, scale: *f64)->f64
 {
-    var s       = scale[]
+    var s       = deref scale
     let product = dx * s
     s    = v.vz
     v.vx += product
@@ -40,15 +40,15 @@ func pushAfterRescale(v: *Velocity, dx: f64, scale: *f64)->f64
 #test
 {
     var v = Velocity{10.0, 20.0, 30.0}
-    push(&v, 1.0, 2.0, 3.0, 4.0)
+    push(ref v, 1.0, 2.0, 3.0, 4.0)
     Swag.require(v.vx == 6.0)
     Swag.require(v.vy == 28.0)
     Swag.require(v.vz == 18.0)
 
-    Swag.require(pushAndKeep(&v, 2.0, 5.0) == 38.0)
+    Swag.require(pushAndKeep(ref v, 2.0, 5.0) == 38.0)
     Swag.require(v.vx == 16.0)
 
     var scale = 3.0_f64
-    Swag.require(pushAfterRescale(&v, 2.0, &scale) == 18.0)
+    Swag.require(pushAfterRescale(ref v, 2.0, ref scale) == 18.0)
     Swag.require(v.vx == 22.0)
 }

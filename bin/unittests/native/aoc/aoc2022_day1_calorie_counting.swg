@@ -63,7 +63,7 @@ impl ICalorieSource for Elf
 // Generic utilities
 // ---------------------------------------------------------------------------
 
-func(T) maxOf(a, b: T)->T
+func maxOf!{T}(a, b: T)->T
 {
     if a >= b
     {
@@ -72,7 +72,7 @@ func(T) maxOf(a, b: T)->T
     return b
 }
 
-func(T) minOf(a, b: T)->T
+func minOf!{T}(a, b: T)->T
 {
     if a <= b
     {
@@ -81,11 +81,11 @@ func(T) minOf(a, b: T)->T
     return b
 }
 
-func(T) swap(a, b: *T)
+func swap!{T}(a, b: *T)
 {
-    let tmp = a[]
-    a[] = b[]
-    b[] = tmp
+    let tmp = deref a
+    deref a = deref b
+    deref b = tmp
 }
 
 // ---------------------------------------------------------------------------
@@ -98,7 +98,7 @@ func elfTotal(elf: Elf)->u32
     return itf.totalCalories()
 }
 
-func collectTotals(outTotals: [..] u32, elves: const [..] Elf, mapper: func(Elf)->u32)->u32
+func collectTotals(outTotals: [..] u32, elves: [..] const Elf, mapper: func(Elf)->u32)->u32
 {
     Swag.assert(outTotals.count >= elves.count)
 
@@ -128,12 +128,12 @@ func sortDescending(values: [..] u32)
 
         if best != i
         {
-            swap!{u32}(&values[i], &values[best])
+            swap!{u32}(ref values[i], ref values[best])
         }
     }
 }
 
-func solvePartOne(elves: const [..] Elf)->u32
+func solvePartOne(elves: [..] const Elf)->u32
 {
     var best: u32
     for e in elves
@@ -143,7 +143,7 @@ func solvePartOne(elves: const [..] Elf)->u32
     return best
 }
 
-func(N: u32 = 3) solvePartTwo(elves: const [..] Elf)->u32
+func solvePartTwo!{N: u32 = 3}(elves: [..] const Elf)->u32
 {
     var totals: [MaxElves] u32
     let totalCount = collectTotals(totals, elves, func(e: Elf)->u32 { return elfTotal(e) })
@@ -187,14 +187,14 @@ func addFoodItem(elf: *Elf, name: string, calories: u32)
     elf.itemCount        += 1
 }
 
-func makeElf(id: u32, cals: const [..] u32)->Elf
+func makeElf(id: u32, cals: [..] const u32)->Elf
 {
     var elf: Elf
     elf.id = id
 
     for c in cals
     {
-        addFoodItem(&elf, "food", c)
+        addFoodItem(ref elf, "food", c)
     }
 
     return elf
@@ -217,17 +217,17 @@ func makeElf(id: u32, cals: const [..] u32)->Elf
 
     var e0: Elf
     e0.id = 0
-    addFoodItem(&e0, "bread", 1000)
-    addFoodItem(&e0, "cheese", 2000)
-    addFoodItem(&e0, "apple", 3000)
+    addFoodItem(ref e0, "bread", 1000)
+    addFoodItem(ref e0, "cheese", 2000)
+    addFoodItem(ref e0, "apple", 3000)
     elves[0] = e0
 
     elves[1] = makeElf(1, [4000_u32])
 
     var e2: Elf
     e2.id = 2
-    addFoodItem(&e2, "candy", 5000_u32)
-    addFoodItem(&e2, "energy", 6000)
+    addFoodItem(ref e2, "candy", 5000_u32)
+    addFoodItem(ref e2, "energy", 6000)
     elves[2] = e2
 
     elves[3] = makeElf(3, [7000_u32, 8000, 9000])
@@ -253,7 +253,7 @@ func makeElf(id: u32, cals: const [..] u32)->Elf
 
     var a = 42_u32
     var b = 99_u32
-    swap!{u32}(&a, &b)
+    swap!{u32}(ref a, ref b)
     Swag.require(a == 99 and b == 42)
 
     Swag.require(rankFromIndex(0) == .First)

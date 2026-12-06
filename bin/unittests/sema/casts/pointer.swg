@@ -3,7 +3,7 @@
 func semaTest001()
 {
     var ax: s32
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
     var b        = cast([*]s32, x)
 
     var v: *s32 = b
@@ -16,7 +16,7 @@ func semaTest001()
 func semaTest002()
 {
     var ax: s32
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
     var b        = cast([*]s32, x)
 
     var v: *s32 = b
@@ -32,7 +32,7 @@ func semaTest002()
 func semaTest003()
 {
     var ax: s32
-    var x:  *s32 = &ax
+    var x:  *s32 = ref ax
     var y        = cast(*u8, x)
     #assert(#typeof(y) == *u8)
 }
@@ -40,7 +40,7 @@ func semaTest003()
 func semaTest004()
 {
     var ax: s32
-    var x:  const *s32 = &ax
+    var x:  *const s32 = ref ax
     var y = cast #unconst (*u8, x)
     #assert(#typeof(y) == *u8)
 }
@@ -48,7 +48,7 @@ func semaTest004()
 func semaTest005()
 {
     var ax: s32
-    var x = cast([*]s32, &ax)
+    var x = cast([*]s32, ref ax)
     var y = cast([*]u8, x)
     #assert(#typeof(y) == [*]u8)
 }
@@ -58,7 +58,7 @@ func semaTest006()
     var a:  [2] s32
     var p1: *s32 = a
     discard p1
-    var p2: const *s32 = a
+    var p2: *const s32 = a
     discard p2
 }
 
@@ -73,39 +73,39 @@ func semaTest008()
 {
     var str1:  string         = "abc"
     let data1                 = str1.buffer
-    let data2: const [*] void = data1
+    let data2: [*] const void = data1
     discard data2
 }
 
 func semaTest009()
 {
     var a: typeinfo = #typeof(s32)
-    var b = cast(const *u8, a)
+    var b = cast(*const u8, a)
     discard b
-    var c = cast(const *void, a)
+    var c = cast(*const void, a)
     discard c
 }
 
 func semaTest010()
 {
     var ax: s32
-    var x:  const *s32 = &ax
-    var y = cast(const *u8, x)
-    #assert(#typeof(y) == const *u8)
+    var x:  *const s32 = ref ax
+    var y = cast(*const u8, x)
+    #assert(#typeof(y) == *const u8)
 }
 
 func semaTest011()
 {
     var ax: s32
-    var x = cast(const [*]s32, &ax)
-    var y = cast(const [*]u8, x)
-    #assert(#typeof(y) == const [*]u8)
+    var x = cast([*] const s32, ref ax)
+    var y = cast([*] const u8, x)
+    #assert(#typeof(y) == [*] const u8)
 }
 
 func semaTest012()
 {
     var a:  [2] s32
-    var p1: const *void = a
+    var p1: *const void = a
     discard p1
 }
 
@@ -114,9 +114,9 @@ struct RawPointerCast
     x: u32
 }
 
-func acceptConstVoidPointer(ptr: const [*] void)
+func acceptConstVoidPointer(ptr: [*] const void)
 {
-    #assert(#typeof(ptr) == const [*] void)
+    #assert(#typeof(ptr) == [*] const void)
 }
 
 func semaTest013()
@@ -126,7 +126,7 @@ func semaTest013()
 }
 
 #[Swag.Strict]
-alias StrictHandle = const *void?
+alias StrictHandle = maybe *const void
 
 func strictHandleSource()->StrictHandle
 {
@@ -138,15 +138,15 @@ func semaTest014()
     var handle: StrictHandle = null
     #assert(#typeof(handle) == StrictHandle)
 
-    var handleFromRaw: StrictHandle = cast(const *void?, strictHandleSource())
+    var handleFromRaw: StrictHandle = cast(maybe *const void, strictHandleSource())
     #assert(#typeof(handleFromRaw) == StrictHandle)
 }
 
 func semaTest015()
 {
     let text = "hello"
-    let ptr  = cast(const [*] u8, text)
-    #assert(#typeof(ptr) == const [*] u8)
+    let ptr  = cast([*] const u8, text)
+    #assert(#typeof(ptr) == [*] const u8)
 }
 
 func semaTest016()
@@ -154,21 +154,21 @@ func semaTest016()
     var data:  [4] s32
     var index: u64 = 2
 
-    #assert(#typeof(&data[0]) == *s32)
-    #assert(#typeof(&data[index]) == *s32)
+    #assert(#typeof(ref data[0]) == *s32)
+    #assert(#typeof(ref data[index]) == *s32)
 }
 
 func semaTest017()
 {
     const data: [4] s32 = [1, 2, 3, 4]
 
-    #assert(#typeof(&data[0]) == const *s32)
+    #assert(#typeof(ref data[0]) == *const s32)
 }
 
 func semaTest018()
 {
     var data: [4] u8
-    let cstr = cast(cstring, &data[0])
+    let cstr = cast(cstring, ref data[0])
 
     #assert(#typeof(cstr) == cstring)
 }

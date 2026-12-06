@@ -67,7 +67,7 @@ impl FrameHeader
 }
 
 // Reads the four header bytes of a frame, or says why they are not one.
-func readHeader(bytes: const [..] u8)->FrameHeader fail
+func readHeader(bytes: [..] const u8)->FrameHeader fail
 {
     if bytes.count < 4
     {
@@ -168,14 +168,14 @@ func readHeader(bytes: const [..] u8)->FrameHeader fail
 // Reads syntax elements from the main data, most significant bit first.
 struct BitReader
 {
-    data:   const [*] u8?
+    data:   maybe [*] const u8
     bitEnd: u64
     bitPos: u64
 }
 
 impl BitReader
 {
-    func create(payload: const [..] u8)->BitReader
+    func create(payload: [..] const u8)->BitReader
         => BitReader{data: payload.buffer, bitEnd: payload.count * 8}
 
     // A guarded unaligned word covers every supported lookup and its bit offset.
@@ -189,7 +189,7 @@ impl BitReader
         if at + 4 <= remaining
         {
             let data = unwrap .data
-            word = Math.bigEndianToNative(cast(const [*] u32, data + at)[0])
+            word = Math.bigEndianToNative(cast([*] const u32, data + at)[0])
         }
         else if at < remaining
         {
@@ -310,7 +310,7 @@ impl GranuleInfo
 // Reads the side information of one frame, clause 2.4.1.7.
 //
 // Returns how far back into the reservoir the main data of this frame starts.
-func readSideInfo(header: const *FrameHeader, bytes: const [..] u8, granules: *[2, 2] GranuleInfo)->u64 fail
+func readSideInfo(header: *const FrameHeader, bytes: [..] const u8, granules: *[2, 2] GranuleInfo)->u64 fail
 {
     var reader = BitReader.create(bytes)
 
@@ -334,7 +334,7 @@ func readSideInfo(header: const *FrameHeader, bytes: const [..] u8, granules: *[
     {
         for channel in header.channels
         {
-            let info  = &granules[][cast(u64, granule), cast(u64, channel)]
+            let info  = ref (deref granules)[cast(u64, granule), cast(u64, channel)]
             let sizes = reader.read(21)
             info.part23Length = sizes >> 9
             info.bigValues    = sizes & 511
@@ -436,7 +436,7 @@ struct PreparedFrame
     mainDataBegin: u64
 }
 
-func prepareFrame(packet: const [..] u8, destinationSize: u64, sampleRate, channels: u32)->PreparedFrame fail
+func prepareFrame(packet: [..] const u8, destinationSize: u64, sampleRate, channels: u32)->PreparedFrame fail
 {
     let header = try readHeader(packet)
     if packet.count < header.frameBytes
@@ -464,7 +464,7 @@ func prepareFrame(packet: const [..] u8, destinationSize: u64, sampleRate, chann
     var result: #returntype
     result.header        = header
     result.payloadOffset = payloadOffset
-    result.mainDataBegin = try readSideInfo(&header, packet[sideOffset until payloadOffset], &result.granules)
+    result.mainDataBegin = try readSideInfo(ref header, packet[sideOffset until payloadOffset], ref result.granules)
     return result
 }
 
@@ -529,7 +529,7 @@ private const Count1TableA = 25_u32
 private const Count1TableB = 26_u32
 
 // The decoding tree for a resolved Huffman table number.
-private func codeTree(table: u32)->const [..] s16
+private func codeTree(table: u32)->[..] const s16
 {
     switch table
     {
@@ -578,7 +578,7 @@ private func packSymbol(symbol, axis: u32)->u32
 
 // A complete prefix reaches a negative leaf. Otherwise it names the node where
 // the bitwise walk must resume.
-private func walkPrefix(tree: const [..] s16, prefix, bits: u32, start = 0_s16)->{node: s16, length: u32}
+private func walkPrefix(tree: [..] const s16, prefix, bits: u32, start = 0_s16)->{node: s16, length: u32}
 {
     var node = start
     for length in 1 until bits + 1
@@ -729,7 +729,7 @@ impl Codec
     // What the decoder needs is not the scalefactor but the factor every line of its band is
     // multiplied by, so the exponent of clause 2.4.3.4 is resolved here, once per band, rather
     // than once per line.
-    mtd readScalefactors(header: const *FrameHeader, info: const *GranuleInfo, reader: *BitReader, channel: u32)
+    mtd readScalefactors(header: *const FrameHeader, info: *const GranuleInfo, reader: *BitReader, channel: u32)
     {
         var sizes:  [4] u32
         var counts: [4] u32
@@ -836,7 +836,7 @@ impl Codec
 
         if header.isMpeg1 and channel == 1
         {
-            Memory.copy(&.intensityPos[0], &values[0], Math.min(at, 40))
+            Memory.copy(ref .intensityPos[0], ref values[0], Math.min(at, 40))
         }
 
         while at < 40
@@ -896,7 +896,7 @@ impl Codec
 
     // Resumes a tree walk after a complete prefix that did not reach a leaf.
     #[Swag.Inline]
-    mtd const decodeSymbolTail(tree: const [..] s16, start, axis: u32, reader: *BitReader)->s32
+    mtd const decodeSymbolTail(tree: [..] const s16, start, axis: u32, reader: *BitReader)->s32
     {
         var node = cast(s32, start)
         for PairPrefixBits + PairTailBits until 32_u32
@@ -924,10 +924,10 @@ impl Codec
     // The lines are read as pairs while `big_values` lasts and as quadruples afterwards, and both
     // walk the same list of scalefactor bands: the band a line belongs to is what says which gain
     // multiplies it, and the walk does not restart between the two regions.
-    mtd decodeSpectrum(header: const *FrameHeader, info: const *GranuleInfo, reader: *BitReader, channel: u32, limit: u64)
+    mtd decodeSpectrum(header: *const FrameHeader, info: *const GranuleInfo, reader: *BitReader, channel: u32, limit: u64)
     {
-        let lines = &.lines[cast(u64, channel)]
-        Memory.set(cast(*void, &lines[][0]), 0, #sizeof(Granule576))
+        let lines = ref .lines[cast(u64, channel)]
+        Memory.set(cast(*void, ref (deref lines)[0]), 0, #sizeof(Granule576))
 
         var line      = 0_u64
         var band      = 0_u64
@@ -992,14 +992,14 @@ impl Codec
                         if signs == 3
                         {
                             reader.consume(bits)
-                            lines[][line]     = reader.readMagnitude((token >> 5) & 15, escape, gain)
-                            lines[][line + 1] = reader.readMagnitude(token & 15, escape, gain)
+                            (deref lines)[line]     = reader.readMagnitude((token >> 5) & 15, escape, gain)
+                            (deref lines)[line + 1] = reader.readMagnitude(token & 15, escape, gain)
                         }
                         else
                         {
                             reader.consume(bits + signs)
-                            lines[][line]     = SignedPowers[(token >> 5) & 31] * gain
-                            lines[][line + 1] = SignedPowers[token & 31] * gain
+                            (deref lines)[line]     = SignedPowers[(token >> 5) & 31] * gain
+                            (deref lines)[line + 1] = SignedPowers[token & 31] * gain
                         }
 
                         line += 2
@@ -1026,8 +1026,8 @@ impl Codec
                     }
 
                     let pair = cast(u32, symbol)
-                    lines[][line]     = reader.readMagnitude(pair >> 4, escape, gain)
-                    lines[][line + 1] = reader.readMagnitude(pair & 15, escape, gain)
+                    (deref lines)[line]     = reader.readMagnitude(pair >> 4, escape, gain)
+                    (deref lines)[line + 1] = reader.readMagnitude(pair & 15, escape, gain)
                     line += 2
                 }
             }
@@ -1064,15 +1064,15 @@ impl Codec
 
                 pairsLeft -= 1
                 let value = token >> (half * 4)
-                lines[][line]     = SignedUnit[value & 3] * gain
-                lines[][line + 1] = SignedUnit[(value >> 2) & 3] * gain
+                (deref lines)[line]     = SignedUnit[value & 3] * gain
+                (deref lines)[line + 1] = SignedUnit[(value >> 2) & 3] * gain
                 line += 2
             }
         }
     }
 
     // Recombines the two channels of a joint stereo granule, clause 2.4.3.4.9.
-    mtd processStereo(header: const *FrameHeader, info: const *GranuleInfo, lsfShift: u32)
+    mtd processStereo(header: *const FrameHeader, info: *const GranuleInfo, lsfShift: u32)
     {
         // The pan a position states, for a version 1 stream. Position seven is illegal and the
         // band it names stays as it is.
@@ -1080,8 +1080,8 @@ impl Codec
             [0.0, 1.0], [0.211324865, 0.788675135], [0.366025404, 0.633974596], [0.5, 0.5],
             [0.633974596, 0.366025404], [0.788675135, 0.211324865], [1.0, 0.0]]
 
-        let left      = &.lines[0]
-        let right     = &.lines[1]
+        let left      = ref .lines[0]
+        let right     = ref .lines[1]
         let midSide   = header.isMidSide()
         let intensity = header.isIntensity()
         if not intensity
@@ -1097,10 +1097,10 @@ impl Codec
                 for group in 144_u64
                 {
                     let line = group * 4
-                    let a    = Math.Simd.load(&left[][line])
-                    let b    = Math.Simd.load(&right[][line])
-                    Math.Simd.store(&left[][line], a + b)
-                    Math.Simd.store(&right[][line], a - b)
+                    let a    = Math.Simd.load(ref (deref left)[line])
+                    let b    = Math.Simd.load(ref (deref right)[line])
+                    Math.Simd.store(ref (deref left)[line], a + b)
+                    Math.Simd.store(ref (deref right)[line], a - b)
                 }
 
                 return
@@ -1126,7 +1126,7 @@ impl Codec
                 var index = 0_u64
                 while index < width
                 {
-                    if line + index < 576 and right[][line + index] != 0
+                    if line + index < 576 and (deref right)[line + index] != 0
                     {
                         topBand[band % 3] = cast(s32, band)
                         break
@@ -1206,19 +1206,19 @@ impl Codec
 
                 for index in width where line + index < 576
                 {
-                    let value = left[][line + index]
-                    left[][line + index]  = value * kl * takeBack
-                    right[][line + index] = value * kr * takeBack
+                    let value = (deref left)[line + index]
+                    (deref left)[line + index]  = value * kl * takeBack
+                    (deref right)[line + index] = value * kr * takeBack
                 }
             }
             else if midSide
             {
                 for index in width where line + index < 576
                 {
-                    let a = left[][line + index]
-                    let b = right[][line + index]
-                    left[][line + index]  = a + b
-                    right[][line + index] = a - b
+                    let a = (deref left)[line + index]
+                    let b = (deref right)[line + index]
+                    (deref left)[line + index]  = a + b
+                    (deref right)[line + index] = a - b
                 }
             }
 
@@ -1227,9 +1227,9 @@ impl Codec
     }
 
     // Turns the spectral lines of one granule of one channel into 576 samples.
-    mtd synthesizeChannel(header: const *FrameHeader, info: const *GranuleInfo, channel, granule: u32)
+    mtd synthesizeChannel(header: *const FrameHeader, info: *const GranuleInfo, channel, granule: u32)
     {
-        let lines = &.lines[cast(u64, channel)]
+        let lines = ref .lines[cast(u64, channel)]
 
         // A short block interleaves its windows, and a mixed block does so past its long bands.
         let shortBlock   = info.blockType == 2
@@ -1263,8 +1263,8 @@ impl Codec
             reduceAlias(lines, longSubbands)
         }
 
-        let state       = &.state[cast(u64, channel)]
-        let overlap     = &state.overlap
+        let state       = ref .state[cast(u64, channel)]
+        let overlap     = ref state.overlap
         let previousEnd = state.overlapEnd
         var currentEnd  = 0_u32
         if longSubbands
@@ -1284,7 +1284,7 @@ impl Codec
         invertFrequencies(lines, Math.max(previousEnd, state.overlapEnd))
 
         let base = cast(u64, granule) * 576
-        synthesizeGranule(state, lines, &.output[cast(u64, channel), base])
+        synthesizeGranule(state, lines, ref .output[cast(u64, channel), base])
     }
 
     // Restores the state a decode starts from.
@@ -1297,15 +1297,15 @@ impl Codec
 
         .mainData.clear()
         .reservoirSize = 0
-        Memory.set(cast(*void, &.scalefac[0, 0]), 0, 2 * 40)
-        Memory.set(cast(*void, &.intensityPos[0]), 0, 40)
+        Memory.set(cast(*void, ref .scalefac[0, 0]), 0, 2 * 40)
+        Memory.set(cast(*void, ref .intensityPos[0]), 0, 40)
         .ready = false
     }
 
     // Decodes a validated frame's main data into `.output`.
-    mtd decodeFrame(frame: const *PreparedFrame, payload: const [..] u8)
+    mtd decodeFrame(frame: *const PreparedFrame, payload: [..] const u8)
     {
-        let header        = &frame.header
+        let header        = ref frame.header
         let mainDataBegin = frame.mainDataBegin
 
         // Keep only the requested tail from the preceding frame, in the same reusable buffer.
@@ -1330,22 +1330,22 @@ impl Codec
             {
                 for channel in header.channels
                 {
-                    let info  = &frame.granules[cast(u64, granule), cast(u64, channel)]
+                    let info  = ref frame.granules[cast(u64, granule), cast(u64, channel)]
                     let start = reader.bitPos
-                    .readScalefactors(header, info, &reader, channel)
-                    .decodeSpectrum(header, info, &reader, channel, start + cast(u64, info.part23Length))
+                    .readScalefactors(header, info, ref reader, channel)
+                    .decodeSpectrum(header, info, ref reader, channel, start + cast(u64, info.part23Length))
                     reader.seek(start + cast(u64, info.part23Length))
                 }
 
                 if header.channels == 2 and header.mode == 1
                 {
-                    let next = &frame.granules[cast(u64, granule), 1]
-                    .processStereo(header, &frame.granules[cast(u64, granule), 0], next.scalefacCompress & 1)
+                    let next = ref frame.granules[cast(u64, granule), 1]
+                    .processStereo(header, ref frame.granules[cast(u64, granule), 0], next.scalefacCompress & 1)
                 }
 
                 for channel in header.channels
                 {
-                    .synthesizeChannel(header, &frame.granules[cast(u64, granule), cast(u64, channel)], channel, granule)
+                    .synthesizeChannel(header, ref frame.granules[cast(u64, granule), cast(u64, channel)], channel, granule)
                 }
             }
         }
@@ -1378,7 +1378,7 @@ impl Codec
             for index in groups
             {
                 let at = index * 8
-                Math.Simd.store(samples + at, packPcm16(&.output[0, at]))
+                Math.Simd.store(samples + at, packPcm16(ref .output[0, at]))
             }
         }
         else
@@ -1387,8 +1387,8 @@ impl Codec
             for index in groups
             {
                 let at    = index * 8
-                let left  = cast #bit(U16x8, packPcm16(&.output[0, at]))
-                let right = cast #bit(U16x8, packPcm16(&.output[1, at]))
+                let left  = cast #bit(U16x8, packPcm16(ref .output[0, at]))
+                let right = cast #bit(U16x8, packPcm16(ref .output[1, at]))
                 store(samples + 2 * at, cast #bit(S16x8, interleaveLow(left, right)))
                 store(samples + 2 * at + 8, cast #bit(S16x8, interleaveHigh(left, right)))
             }
@@ -1397,7 +1397,7 @@ impl Codec
 }
 
 #[Swag.Inline]
-private func packPcm16(source: const [*] f32)->Math.Simd.S16x8
+private func packPcm16(source: [*] const f32)->Math.Simd.S16x8
 {
     using Math.Simd
     let low  = Math.clamp(load(source) * 32767.0, splat(-32768.0_f32), splat(32767.0_f32))
@@ -1409,7 +1409,7 @@ impl IPacketCodec for Codec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Mp3
 
-    mtd impl initialize(_: const [..] u8, sampleRateHz, channels: u32) fail
+    mtd impl initialize(_: [..] const u8, sampleRateHz, channels: u32) fail
     {
         if channels < 1 or channels > 2
         {
@@ -1426,10 +1426,10 @@ impl IPacketCodec for Codec
         .resetState()
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: const [..] u8)->u64 fail
+    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let frame = try prepareFrame(packet, destinationSize, .sampleRate, .channels)
-        .decodeFrame(&frame, packet[frame.payloadOffset until frame.header.frameBytes])
+        .decodeFrame(ref frame, packet[frame.payloadOffset until frame.header.frameBytes])
         .writePcm16(cast([*] s16, destination), frame.header.frameSamples)
         return cast(u64, frame.header.frameSamples) * .channels * #sizeof(s16)
     }
@@ -1439,7 +1439,7 @@ impl IPacketCodec for Codec
 //
 // A container builds its packet index before any decoding happens, so this reads the version out
 // of the frame header rather than decoding it.
-internal func packetFrameCount(packet: const [..] u8)->u32 fail
+internal func packetFrameCount(packet: [..] const u8)->u32 fail
 {
     let header = try readHeader(packet)
     return header.frameSamples

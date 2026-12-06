@@ -36,23 +36,23 @@ struct TileDescription
     mode, rounding: u8
 }
 
-internal struct Decoder { bytes: const [..] u8?; parts: Array!{Part}; multipart, tiledVersion: bool }
+internal struct Decoder { bytes: maybe [..] const u8; parts: Array!{Part}; multipart, tiledVersion: bool }
 
 #[Swag.Inline]
-func readU16(source: const [*] u8)->u16 => Math.littleEndianToNative(cast(const [*] u16, source)[0])
+func readU16(source: [*] const u8)->u16 => Math.littleEndianToNative(cast([*] const u16, source)[0])
 
 #[Swag.Inline]
-func readU32(source: const [*] u8)->u32 => Math.littleEndianToNative(cast(const [*] u32, source)[0])
+func readU32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, source)[0])
 
 #[Swag.Inline]
-func readU64(source: const [*] u8)->u64 => Math.littleEndianToNative(cast(const [*] u64, source)[0])
+func readU64(source: [*] const u8)->u64 => Math.littleEndianToNative(cast([*] const u64, source)[0])
 
 #[Swag.Inline]
-func readF32(source: const [*] u8)->f32 => cast #bit (f32, readU32(source))
+func readF32(source: [*] const u8)->f32 => cast #bit (f32, readU32(source))
 
-func readText(buffer: const [..] u8, offset: *u64)->string fail
+func readText(buffer: [..] const u8, offset: *u64)->string fail
 {
-    let start = offset[]
+    let start = deref offset
     if start >= buffer.count
     {
         fail InvalidFormatError{"OpenEXR header string is not terminated"}
@@ -71,17 +71,17 @@ func readText(buffer: const [..] u8, offset: *u64)->string fail
         fail InvalidFormatError{"OpenEXR header string is not terminated"}
     }
 
-    offset[] = start + length + 1
+    deref offset = start + length + 1
     return cast(string, Swag.makeSlice(source, length))
 }
 
-func parseChannels(payload: const [..] u8)->Array!{Channel} fail
+func parseChannels(payload: [..] const u8)->Array!{Channel} fail
 {
     var result: #returntype
     var offset = 0_u64
     while offset < payload.count and payload[offset]
     {
-        let name = try readText(payload, &offset)
+        let name = try readText(payload, ref offset)
         if offset + 16 > payload.count
         {
             fail InvalidFormatError{"OpenEXR channel entry is truncated"}
@@ -100,7 +100,7 @@ func parseChannels(payload: const [..] u8)->Array!{Channel} fail
             fail UnsupportedFormatError{"OpenEXR subsampled channels are not supported"}
         }
 
-        for &channel in result
+        for ref channel in result
         {
             if channel.name == name
             {
@@ -233,7 +233,7 @@ func undoZipPredictor(data: [..] u8, reordered: *Array!{u8})
     }
 }
 
-private func decodeRleScanline(packed: const [..] u8, expected: u64, decoded: *Array!{u8}) fail
+private func decodeRleScanline(packed: [..] const u8, expected: u64, decoded: *Array!{u8}) fail
 {
     // Complete later packets overwrite any unconsumed bytes in the scratch row.
     const VectorBytes = #sizeof(Simd.U8x16)
@@ -328,10 +328,10 @@ func canonicalHalves(values: Simd.U16x8)->Simd.U16x8
 }
 
 #[Swag.Inline]
-func loadCanonicalHalves(source: const [*] u8)->Simd.U16x8 => canonicalHalves(cast #bit(Simd.U16x8, Simd.load(source)))
+func loadCanonicalHalves(source: [*] const u8)->Simd.U16x8 => canonicalHalves(cast #bit(Simd.U16x8, Simd.load(source)))
 
 #[Swag.Inline]
-func(T) loadColorSamples(source: const [*] u8)->Simd.U8x16
+func loadColorSamples!{T}(source: [*] const u8)->Simd.U8x16
 {
     #static if T == u16
     {
@@ -344,7 +344,7 @@ func(T) loadColorSamples(source: const [*] u8)->Simd.U8x16
 }
 
 #[Swag.Inline]
-func(T) readColorSample(source: const [*] u8)->T
+func readColorSample!{T}(source: [*] const u8)->T
 {
     #static if T == u16
     {
@@ -356,7 +356,7 @@ func(T) readColorSample(source: const [*] u8)->T
     }
 }
 
-func(T, ALPHA: bool) writePackedColorRow(source: const [*] u8, offsets: [4] u64, target: [*] u8, width: u64)
+func writePackedColorRow!{T, ALPHA: bool}(source: [*] const u8, offsets: [4] u64, target: [*] u8, width: u64)
 {
     const SampleBytes = #sizeof(T)
     const BlockPixels = 16 / SampleBytes
@@ -409,7 +409,7 @@ func(T, ALPHA: bool) writePackedColorRow(source: const [*] u8, offsets: [4] u64,
     }
 }
 
-func(T) writePackedColorChunk(image: *Image, offsets: [4] u64, source: const [..] u8, firstX, firstRow, sourceWidth, rowCount: s32)
+func writePackedColorChunk!{T}(image: *Image, offsets: [4] u64, source: [..] const u8, firstX, firstRow, sourceWidth, rowCount: s32)
 {
     let width        = cast(u64, sourceWidth)
     let sourceStride = width * cast(u64, image.bytesPerPixel)
@@ -433,10 +433,10 @@ func(T) writePackedColorChunk(image: *Image, offsets: [4] u64, source: const [..
 }
 
 #[Swag.Inline]
-func widenHalfSamples(source: const [*] u8)->Simd.U8x16
+func widenHalfSamples(source: [*] const u8)->Simd.U8x16
 {
     var values: u64
-    Memory.copy(&values, source, 8)
+    Memory.copy(ref values, source, 8)
     let half      = Simd.widenLow(cast #bit(Simd.U16x8, Simd.splat(values)))
     let exponent  = half & 0x7C00_u32
     let mantissa  = (half & 0x03FF_u32) << 13
@@ -452,7 +452,7 @@ func widenHalfSamples(source: const [*] u8)->Simd.U8x16
 }
 
 #[Swag.Inline]
-func loadMixedColorSamples(source: const [*] u8, sampleBytes: u64)->Simd.U8x16
+func loadMixedColorSamples(source: [*] const u8, sampleBytes: u64)->Simd.U8x16
 {
     if sampleBytes == 2
     {
@@ -463,7 +463,7 @@ func loadMixedColorSamples(source: const [*] u8, sampleBytes: u64)->Simd.U8x16
 }
 
 #[Swag.Inline]
-func readMixedColorSample(source: const [*] u8, sampleBytes: u64)->u32
+func readMixedColorSample(source: [*] const u8, sampleBytes: u64)->u32
 {
     if sampleBytes == 2
     {
@@ -473,7 +473,7 @@ func readMixedColorSample(source: const [*] u8, sampleBytes: u64)->u32
     return readU32(source)
 }
 
-func(ALPHA: bool) writeMixedColorRow(source: const [*] u8, offsets, sampleBytes: [4] u64, target: [*] u8, width: u64)
+func writeMixedColorRow!{ALPHA: bool}(source: [*] const u8, offsets, sampleBytes: [4] u64, target: [*] u8, width: u64)
 {
     const Stride = ALPHA ? 16_u64 : 12_u64
     let redBytes   = sampleBytes[0]
@@ -534,7 +534,7 @@ func(ALPHA: bool) writeMixedColorRow(source: const [*] u8, offsets, sampleBytes:
     }
 }
 
-func writeMixedColorChunk(image: *Image, offsets: [4] u64, halfChannels: u8, source: const [..] u8, firstX, firstRow, sourceWidth, rowCount: s32, rowBytes: u64)
+func writeMixedColorChunk(image: *Image, offsets: [4] u64, halfChannels: u8, source: [..] const u8, firstX, firstRow, sourceWidth, rowCount: s32, rowBytes: u64)
 {
     let width    = cast(u64, sourceWidth)
     let targetX  = cast(u64, firstX) * cast(u64, image.bytesPerPixel)
@@ -561,7 +561,7 @@ func writeMixedColorChunk(image: *Image, offsets: [4] u64, halfChannels: u8, sou
     }
 }
 
-func(ALPHA: bool) writeGrayHalfRow(source: const [*] u8, target: [*] u8, width: u64, alphaFirst: bool)
+func writeGrayHalfRow!{ALPHA: bool}(source: [*] const u8, target: [*] u8, width: u64, alphaFirst: bool)
 {
     const PixelBytes = ALPHA ? 4_u64 : 2_u64
     let planeBytes = width * 2
@@ -639,7 +639,7 @@ func writeGrayZipHalfChunk(image: *Image, source: [..] u8, firstX, firstRow, sou
     }
 }
 
-func writeGrayHalfChunk(image: *Image, source: const [..] u8, firstX, firstRow, sourceWidth, rows: s32, alphaFirst: bool)
+func writeGrayHalfChunk(image: *Image, source: [..] const u8, firstX, firstRow, sourceWidth, rows: s32, alphaFirst: bool)
 {
     let width        = cast(u64, sourceWidth)
     let pixelBytes   = cast(u64, image.bytesPerPixel)
@@ -663,7 +663,7 @@ func writeGrayHalfChunk(image: *Image, source: const [..] u8, firstX, firstRow, 
     }
 }
 
-func writeGrayFloatChunk(image: *Image, source: const [..] u8, firstX, firstRow, sourceWidth, rows: s32, grayBytes, alphaBytes: u64, alphaFirst: bool)
+func writeGrayFloatChunk(image: *Image, source: [..] const u8, firstX, firstRow, sourceWidth, rows: s32, grayBytes, alphaBytes: u64, alphaFirst: bool)
 {
     let width       = cast(u64, sourceWidth)
     let sourceBytes = width * (grayBytes + alphaBytes)
@@ -701,7 +701,7 @@ func writeGrayFloatChunk(image: *Image, source: const [..] u8, firstX, firstRow,
     }
 }
 
-func writeGrayscaleChunk(image: *Image, channels: const [..] Channel, source: const [..] u8, firstX, sourceWidth, firstY, rowCount, yMin: s32) fail
+func writeGrayscaleChunk(image: *Image, channels: [..] const Channel, source: [..] const u8, firstX, sourceWidth, firstY, rowCount, yMin: s32) fail
 {
     var offset = 0_u64
     for row in rowCount
@@ -713,7 +713,7 @@ func writeGrayscaleChunk(image: *Image, channels: const [..] Channel, source: co
             fail InvalidFormatError{"OpenEXR scanline lies outside the data window"}
         }
 
-        for &channel in channels
+        for ref channel in channels
         {
             let bytes        = channel.pixelType == 1 ? 2_u64 : 4_u64
             let channelBytes = cast(u64, sourceWidth) * bytes
@@ -775,7 +775,7 @@ struct ScanlineLayout
 
 struct ScanlineChunk
 {
-    pixels:   const [..] u8
+    pixels:   [..] const u8
     firstX:   s32
     firstY, relativeY, rows: s32
     width:    s32
@@ -784,7 +784,7 @@ struct ScanlineChunk
 
 struct CachedScanlines
 {
-    pixels:         const [..] u8?
+    pixels:         maybe [..] const u8
     firstRow, rows: s32
 }
 
@@ -819,7 +819,7 @@ struct Part
 
 impl Part
 {
-    func parse(buffer: const [..] u8, offset: *u64, multipart, tiledVersion: bool, options: DecodeOptions)->Part fail
+    func parse(buffer: [..] const u8, offset: *u64, multipart, tiledVersion: bool, options: DecodeOptions)->Part fail
     {
         var result: #returntype
         result.compression = 255
@@ -830,23 +830,23 @@ impl Part
         var partType           = ""
         var tileDescription:        TileDescription
         var hasTileDescription = false
-        while offset[] < buffer.count and buffer[offset[]]
+        while deref offset < buffer.count and buffer[deref offset]
         {
             let name = try readText(buffer, offset)
             let type = try readText(buffer, offset)
-            if offset[] + 4 > buffer.count
+            if deref offset + 4 > buffer.count
             {
                 fail InvalidFormatError{"OpenEXR attribute size is truncated"}
             }
 
-            let size = cast(u64, readU32(buffer.buffer + offset[]))
-            offset[] += 4
-            if size > buffer.count - offset[]
+            let size = cast(u64, readU32(buffer.buffer + deref offset))
+            deref offset += 4
+            if size > buffer.count - deref offset
             {
                 fail InvalidFormatError{"OpenEXR attribute exceeds the file"}
             }
 
-            let payload = buffer[offset[] until offset[] + size]
+            let payload = buffer[deref offset until deref offset + size]
             if name == "channels" and type == "chlist"
             {
                 result.channels = try parseChannels(payload)
@@ -910,15 +910,15 @@ impl Part
                 hasTileDescription = true
             }
 
-            offset[] += size
+            deref offset += size
         }
 
-        if offset[] >= buffer.count
+        if deref offset >= buffer.count
         {
             fail InvalidFormatError{"OpenEXR header is not terminated"}
         }
 
-        offset[] += 1
+        deref offset += 1
         if not result.channels.count or not hasDataWindow or result.compression == 255
         {
             fail InvalidFormatError{"OpenEXR required attributes are missing"}
@@ -1058,7 +1058,7 @@ impl Part
     }
 
     #[Swag.Inline]
-    mtd const readScanlineChunk(buffer: const [..] u8, chunkIndex: u64, index: u32, multipart: bool, linesPerChunk: u64, seenRows: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
+    mtd const readScanlineChunk(buffer: [..] const u8, chunkIndex: u64, index: u32, multipart: bool, linesPerChunk: u64, seenRows: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
     {
         var chunkOffset = readU64(buffer.buffer + .tableOffset + chunkIndex * 8)
         let headerSize  = multipart ? 12_u64 : 8_u64
@@ -1107,16 +1107,16 @@ impl Part
                 seenRows.resize(.chunkCount)
                 for previous in chunkIndex
                 {
-                    seenRows[][previous] = true
+                    (deref seenRows)[previous] = true
                 }
             }
 
-            if seenRows[][slot]
+            if (deref seenRows)[slot]
             {
                 fail InvalidFormatError{"OpenEXR scanline occurs more than once"}
             }
 
-            seenRows[][slot] = true
+            (deref seenRows)[slot] = true
         }
 
         let rows     = Math.min(cast(s32, linesPerChunk), .info.height - cast(s32, relativeY))
@@ -1130,7 +1130,7 @@ impl Part
     }
 
     #[Swag.Inline]
-    mtd const readTileChunk(buffer: const [..] u8, chunkIndex: u64, index: u32, multipart: bool, seenTiles: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
+    mtd const readTileChunk(buffer: [..] const u8, chunkIndex: u64, index: u32, multipart: bool, seenTiles: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
     {
         var chunkOffset = readU64(buffer.buffer + .tableOffset + chunkIndex * 8)
         let headerSize  = multipart ? 24_u64 : 20_u64
@@ -1183,16 +1183,16 @@ impl Part
                 seenTiles.resize(.chunkCount)
                 for previous in chunkIndex
                 {
-                    seenTiles[][previous] = true
+                    (deref seenTiles)[previous] = true
                 }
             }
 
-            if seenTiles[][slot]
+            if (deref seenTiles)[slot]
             {
                 fail InvalidFormatError{"OpenEXR tile occurs more than once"}
             }
 
-            seenTiles[][slot] = true
+            (deref seenTiles)[slot] = true
         }
 
         let relativeX = tileX * .tile.width
@@ -1219,18 +1219,18 @@ impl Part
         {
             if .compression == PizCompression
             {
-                try decodePizScanlines(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), &scratch.piz, &scratch.reordered)
+                try decodePizScanlines(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), ref scratch.piz, ref scratch.reordered)
             }
             else
             {
                 scratch.unpacked.clear()
                 if .compression == RleCompression
                 {
-                    try decodeRleScanline(pixels, chunk.expected, &scratch.unpacked)
+                    try decodeRleScanline(pixels, chunk.expected, ref scratch.unpacked)
                 }
                 else
                 {
-                    try scratch.zlib.decompress(&scratch.unpacked, pixels, chunk.expected, maxOutputSize: chunk.expected)
+                    try scratch.zlib.decompress(ref scratch.unpacked, pixels, chunk.expected, maxOutputSize: chunk.expected)
                     if scratch.unpacked.count != chunk.expected
                     {
                         fail InvalidFormatError{"OpenEXR ZIP chunk has an invalid decoded size"}
@@ -1244,7 +1244,7 @@ impl Part
                     return
                 }
 
-                undoZipPredictor(scratch.unpacked.toSlice(), &scratch.reordered)
+                undoZipPredictor(scratch.unpacked.toSlice(), ref scratch.reordered)
             }
 
             pixels = scratch.reordered.toSlice()
@@ -1327,7 +1327,7 @@ impl Part
         // A larger block is worth checking when decompression does enough work.
         let largeBlock = packedSize >= 4 * 1024 and packedSize < chunk.expected
         let cacheable  = .compression and (smallBlock or largeBlock)
-        let cache      = smallBlock ? &scratch.smallCache : &scratch.largeCache
+        let cache      = smallBlock ? ref scratch.smallCache : ref scratch.largeCache
         if cacheable
         {
             for entry in cache.entries
@@ -1378,7 +1378,7 @@ impl Part
         return inflateBytes + (chunk.expected >> 5)
     }
 
-    func unequalScanlineWork(work: const [..] ScanlineChunk)->bool
+    func unequalScanlineWork(work: [..] const ScanlineChunk)->bool
     {
         var lightest = Swag.U64.Max
         var heaviest: u64
@@ -1400,7 +1400,7 @@ impl Part
         return heaviest > 2 * lightest
     }
 
-    mtd const partitionScanlineBatches(work: const [..] ScanlineChunk, compressedBytes, batches: u64, ends: [*] u64)
+    mtd const partitionScanlineBatches(work: [..] const ScanlineChunk, compressedBytes, batches: u64, ends: [*] u64)
     {
         ends[0]       = 0
         ends[batches] = work.count
@@ -1433,7 +1433,7 @@ impl Part
     }
 
     #[Swag.NoInline]
-    mtd const decodeScanlineBatches(buffer: const [..] u8, index: u32, multipart: bool, linesPerChunk: u64, largePacking: bool, options: DecodeOptions, image: *Image, layout: const *ScanlineLayout, seenRows: *Array!{bool}) fail
+    mtd const decodeScanlineBatches(buffer: [..] const u8, index: u32, multipart: bool, linesPerChunk: u64, largePacking: bool, options: DecodeOptions, image: *Image, layout: *const ScanlineLayout, seenRows: *Array!{bool}) fail
     {
         var chunks: Array!{ScanlineChunk}
         chunks.reserve(.chunkCount)
@@ -1450,7 +1450,7 @@ impl Part
                 }
 
                 chunks.add(chunk)
-            } as indexError
+            } into indexError
             if not indexError.isEmpty()
             {
                 break
@@ -1463,7 +1463,7 @@ impl Part
             var scratch: ScanlineScratch = {}
             for chunk in chunks
             {
-                try .decodeScanlineChunk(image, chunk[], layout[], &scratch)
+                try .decodeScanlineChunk(image, deref chunk, deref layout, ref scratch)
             }
 
             try indexError.raise()
@@ -1475,20 +1475,20 @@ impl Part
         const MaxBatches = 8_u64
         let batches = Math.min(chunks.count, Math.min(cast(u64, workers) * 2, MaxBatches))
         let part    = me
-        let work:   const [..] ScanlineChunk = chunks.toSlice()
+        let work:   [..] const ScanlineChunk = chunks.toSlice()
         var ends:   [MaxBatches + 1] u64
         var errors: [MaxBatches] Swag.Error
         .partitionScanlineBatches(work, compressedBytes, batches, ends.buffer)
-        parallel for |part, image, layout, work, &ends, &errors| batch in batches
+        parallel for |part, image, layout, work, ref ends, ref errors| batch in batches
         {
             var scratch: ScanlineScratch = {}
             let first = ends[batch]
             let end   = ends[batch + 1]
             for chunkIndex in first until end
             {
-                catch part.decodeScanlineChunk(image, work[chunkIndex], layout[], &scratch)
+                catch part.decodeScanlineChunk(image, work[chunkIndex], deref layout, ref scratch) as e
                 {
-                    errors[batch].capture(Swag.err)
+                    errors[batch].capture(e)
                     break
                 }
             }
@@ -1502,7 +1502,7 @@ impl Part
         try indexError.raise()
     }
 
-    mtd decode(buffer: const [..] u8, index: u32, multipart: bool, options: DecodeOptions)->Image fail
+    mtd decode(buffer: [..] const u8, index: u32, multipart: bool, options: DecodeOptions)->Image fail
     {
         var result: #returntype
         result.init(.info.width, .info.height, .info.pixelFormat)
@@ -1572,8 +1572,8 @@ impl Part
             var scratch:   ScanlineScratch = {}
             for chunkIndex in .chunkCount
             {
-                let chunk = try .readTileChunk(buffer, chunkIndex, index, multipart, &seenTiles, options.maxDecodedBytes)
-                try .writeScanlineChunk(&result, chunk, layout, &scratch)
+                let chunk = try .readTileChunk(buffer, chunkIndex, index, multipart, ref seenTiles, options.maxDecodedBytes)
+                try .writeScanlineChunk(ref result, chunk, layout, ref scratch)
             }
 
             return result
@@ -1595,22 +1595,22 @@ impl Part
         let parallelCompression = compressed and (buffer.count >= ParallelZipBytes or Swag.workerCount() > 1)
         if .chunkCount >= 8 and (largePacking or parallelCompression)
         {
-            try .decodeScanlineBatches(buffer, index, multipart, linesPerChunk, largePacking, options, &result, &layout, &seenRows)
+            try .decodeScanlineBatches(buffer, index, multipart, linesPerChunk, largePacking, options, ref result, ref layout, ref seenRows)
             return result
         }
 
         var scratch: ScanlineScratch = {}
         for chunkIndex in .chunkCount
         {
-            let chunk = try .readScanlineChunk(buffer, chunkIndex, index, multipart, linesPerChunk, &seenRows, options.maxDecodedBytes)
-            try .decodeScanlineChunk(&result, chunk, layout, &scratch)
+            let chunk = try .readScanlineChunk(buffer, chunkIndex, index, multipart, linesPerChunk, ref seenRows, options.maxDecodedBytes)
+            try .decodeScanlineChunk(ref result, chunk, layout, ref scratch)
         }
 
         return result
     }
 }
 
-func readVersion(buffer: const [..] u8)->u32 fail
+func readVersion(buffer: [..] const u8)->u32 fail
 {
     if buffer.count < 9 or readU32(buffer.buffer) != Magic
     {
@@ -1633,7 +1633,7 @@ func readVersion(buffer: const [..] u8)->u32 fail
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         let version = try readVersion(buffer)
         .multipart    = (version & 0x1000) != 0
@@ -1645,7 +1645,7 @@ impl IImageSetDecoder for Decoder
         for
         {
             try options.checkFrameCount(.parts.count + 1)
-            var part = try Part.parse(buffer, &offset, .multipart, .tiledVersion, options)
+            var part = try Part.parse(buffer, ref offset, .multipart, .tiledVersion, options)
             result.frames.add(part.info)
             .parts.add(#move part)
             if not .multipart
@@ -1665,7 +1665,7 @@ impl IImageSetDecoder for Decoder
             }
         }
 
-        for &part in .parts
+        for ref part in .parts
         {
             offset = try part.readChunkTable(buffer.count, offset)
         }
@@ -1688,7 +1688,7 @@ impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"EXR - OpenEXR", ".exr"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let version = try readVersion(buffer)
         if version & 0x1000
@@ -1700,7 +1700,7 @@ impl IImageDecoder for Decoder
 
         try options.checkFrameCount(1)
         var offset = 8_u64
-        var part   = try Part.parse(buffer, &offset, false, (version & 0x200) != 0, options)
+        var part   = try Part.parse(buffer, ref offset, false, (version & 0x200) != 0, options)
         discard try part.readChunkTable(buffer.count, offset)
         return try part.decode(buffer, 0, false, options)
     }

@@ -5,7 +5,7 @@ func buildPngPage() fail
 {
     let source = loadSource("succulent.png")
 
-    encodeCard(&g_Cards[PagePng][0],
+    encodeCard(ref g_Cards[PagePng][0],
                "variant.png",
                "Filtered RGB",
                "Deflate with adaptive filters",
@@ -13,7 +13,7 @@ func buildPngPage() fail
 
     var adam7: Png.EncodeOptions
     adam7.interlace = true
-    encodeCard(&g_Cards[PagePng][1],
+    encodeCard(ref g_Cards[PagePng][1],
                "variant.png",
                "Adam7 RGB",
                "Interlaced Deflate with adaptive filters",
@@ -23,14 +23,14 @@ func buildPngPage() fail
     var stored: Png.EncodeOptions
     stored.filtering        = false
     stored.compressionLevel = .NoCompression
-    encodeCard(&g_Cards[PagePng][2],
+    encodeCard(ref g_Cards[PagePng][2],
                "variant.png",
                "Stored RGB",
                "No compression or filtering",
                sourceVariant(source, .RGB8),
                stored)
 
-    encodeCard(&g_Cards[PagePng][3],
+    encodeCard(ref g_Cards[PagePng][3],
                "variant.png",
                "Filtered RGBA with alpha",
                "Adaptive filters, soft alpha border",

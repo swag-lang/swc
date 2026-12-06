@@ -20,7 +20,7 @@ impl Swag.IAllocator for RejectConcatBucketDataAllocator
     {
         if request.size == #sizeof(ConcatBufferBucket)
         {
-            request.address = &.headers[cast(u64, .headerCount) * #sizeof(ConcatBufferBucket)]
+            request.address = ref .headers[cast(u64, .headerCount) * #sizeof(ConcatBufferBucket)]
             .headerCount    += 1
         }
         else if request.size == 4
@@ -28,7 +28,7 @@ impl Swag.IAllocator for RejectConcatBucketDataAllocator
             .dataCount += 1
             if .dataCount == 1
             {
-                request.address = &.data[0]
+                request.address = ref .data[0]
             }
             else
             {
@@ -119,7 +119,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = &allocator
+    let backing: Swag.IAllocator = ref allocator
     var buffer:  ConcatBuffer
     scope
     {
@@ -148,12 +148,12 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
 {
     var allocator: RejectConcatBucketDataAllocator
     var buffer:    ConcatBuffer
-    buffer.setAllocator(&allocator)
+    buffer.setAllocator(ref allocator)
     buffer.setBucketSize(4)
     buffer.addBytes("abcd")
     let position = buffer.position()
 
-    let failed = Swag.catchPanic(func|&buffer|() { buffer.addBytes("e") })
+    let failed = Swag.catchPanic(func|ref buffer|() { buffer.addBytes("e") })
     Swag.require(failed.raised and
                  failed.message() == "Memory.alloc cannot allocate memory: requested size 4 bytes, alignment 0 bytes")
     Swag.require(allocator.freedHeaders == 1)
@@ -161,7 +161,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
                  buffer.position().bucket == position.bucket and
                  buffer.position().pointer == position.pointer)
 
-    let retryFailed = Swag.catchPanic(func|&buffer|() { buffer.addBytes("f") })
+    let retryFailed = Swag.catchPanic(func|ref buffer|() { buffer.addBytes("f") })
     Swag.require(retryFailed.raised)
     Swag.require(buffer.count() == 4 and
                  buffer.position().bucket == position.bucket and
@@ -221,7 +221,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     let storage = cast([*] u8, Memory.alloc(8))
     var buffer: ConcatBuffer
     buffer.setFirstBucket(Swag.makeSlice(storage, 8))
-    buffer.addBytes(cast(const [..] u8, "abc"))
+    buffer.addBytes(cast([..] const u8, "abc"))
 
     let text = buffer.moveToString()
     storage[0] = 'z'_u8
@@ -268,7 +268,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = &allocator
+    let backing: Swag.IAllocator = ref allocator
     scope
     {
         var buffer: ConcatBuffer
@@ -320,9 +320,9 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
 
     var expected: [5] u8
     expected[0] = 0xAA
-    Memory.copy(&expected[1], &value, #sizeof(u32))
+    Memory.copy(ref expected[1], ref value, #sizeof(u32))
     let actual = unwrap buffer.toSlice()
-    Swag.require(actual.count == expected.count and Memory.compare(actual.buffer, &expected[0], expected.count) == 0)
+    Swag.require(actual.count == expected.count and Memory.compare(actual.buffer, ref expected[0], expected.count) == 0)
 }
 
 #test
@@ -504,7 +504,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = &allocator
+    let backing: Swag.IAllocator = ref allocator
     var buffer:  ConcatBuffer
     scope
     {
@@ -576,7 +576,7 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = &allocator
+    let backing: Swag.IAllocator = ref allocator
     scope
     {
         var source: ConcatBuffer

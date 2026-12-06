@@ -14,21 +14,21 @@ struct ProfileCodebook
 }
 
 #[Swag.Inline]
-func takeProfileNode(weights: const [*] u32, leaves: const [*] u16, leaf, merged: *u32, leafCount, next: u32)->u32
+func takeProfileNode(weights: [*] const u32, leaves: [*] const u16, leaf, merged: *u32, leafCount, next: u32)->u32
 {
-    if leaf[] < leafCount and (merged[] == next or weights[leaves[leaf[]]] <= weights[merged[]])
+    if deref leaf < leafCount and (deref merged == next or weights[leaves[deref leaf]] <= weights[deref merged])
     {
-        let node = leaves[leaf[]]
-        leaf[] += 1
+        let node = leaves[deref leaf]
+        deref leaf += 1
         return node
     }
 
-    let node = merged[]
-    merged[] += 1
+    let node = deref merged
+    deref merged += 1
     return node
 }
 
-func profileCodebook(source: const [..] u8)->ProfileCodebook
+func profileCodebook(source: [..] const u8)->ProfileCodebook
 {
     const Symbols = 256_u32
     const Nodes   = 2 * Symbols - 1
@@ -65,8 +65,8 @@ func profileCodebook(source: const [..] u8)->ProfileCodebook
     var readMerged = Symbols
     for next in Symbols to root
     {
-        let a = takeProfileNode(weights.buffer, leaves.buffer, &readLeaf, &readMerged, leafCount, next)
-        let b = takeProfileNode(weights.buffer, leaves.buffer, &readLeaf, &readMerged, leafCount, next)
+        let a = takeProfileNode(weights.buffer, leaves.buffer, ref readLeaf, ref readMerged, leafCount, next)
+        let b = takeProfileNode(weights.buffer, leaves.buffer, ref readLeaf, ref readMerged, leafCount, next)
         weights[next] = weights[a] + weights[b]
         parents[a]    = cast(u16, next)
         parents[b]    = cast(u16, next)
@@ -129,21 +129,21 @@ func appendByteInteger(output: *Array!{u8}, value: u32)
     output.add(cast(u8, remaining))
 }
 
-func predictProfile(profile: const [..] u8)->Array!{u8}
+func predictProfile(profile: [..] const u8)->Array!{u8}
 {
     var bytes: Array!{u8}
     bytes.reserve(profile.count + 16)
-    appendByteInteger(&bytes, cast(u32, profile.count))
+    appendByteInteger(ref bytes, cast(u32, profile.count))
     let payload   = cast(u32, profile.count - 128)
     let sizeBytes = (32 - Math.leadingZeros(payload) + 6) / 7
-    appendByteInteger(&bytes, 2 + sizeBytes)
+    appendByteInteger(ref bytes, 2 + sizeBytes)
     bytes.add(0)     // Literal tag directory.
     bytes.add(1)     // Insert the complete body following the fixed header.
-    appendByteInteger(&bytes, payload)
+    appendByteInteger(ref bytes, payload)
     var prediction = prepareIccHeader(cast(u32, profile.count))
     for i in IccHeaderPrediction.count
     {
-        updateIccHeader(&prediction, profile.buffer, i)
+        updateIccHeader(ref prediction, profile.buffer, i)
         bytes.add(cast(u8, cast(s32, profile[i]) - prediction[i]))
     }
 
@@ -179,7 +179,7 @@ func writeProfileLength(output: *BitOutput, value: u32)
     }
 }
 
-func writeIcc(output: *BitOutput, profile: const [..] u8) fail
+func writeIcc(output: *BitOutput, profile: [..] const u8) fail
 {
     if profile.count < 132 or
        profile.count > MaxProfileBytes - 16 or

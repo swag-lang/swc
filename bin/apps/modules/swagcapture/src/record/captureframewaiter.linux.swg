@@ -12,6 +12,6 @@ impl CaptureFrameWaiter
     {
         let deadline = timespec{cast(s64, tick / 1_000_000),
                                 cast(s64, (tick % 1_000_000) * 1_000)}
-        discard clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, null)
+        discard clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, ref deadline, null)
     }
 }

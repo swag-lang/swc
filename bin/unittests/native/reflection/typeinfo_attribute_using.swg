@@ -21,7 +21,7 @@ struct AttributeUsingRecord
     direct: s32
 }
 
-const ATTRIBUTE_USING_INFO = cast(const *Swag.TypeInfoStruct, #typeof(AttributeUsingRecord))
+const ATTRIBUTE_USING_INFO = cast(*const Swag.TypeInfoStruct, #typeof(AttributeUsingRecord))
 
 #test
 {
@@ -46,13 +46,13 @@ const ATTRIBUTE_USING_INFO = cast(const *Swag.TypeInfoStruct, #typeof(AttributeU
             if field.name == "grouped"
             {
                 foundGrouped = true
-                Swag.require(assume cast(string?, params[0].value) == "grouped")
+                Swag.require(assume cast(maybe string, params[0].value) == "grouped")
             }
 
             if field.name == "direct"
             {
                 foundDirect = true
-                Swag.require(assume cast(string?, params[0].value) == "direct")
+                Swag.require(assume cast(maybe string, params[0].value) == "direct")
             }
         }
     }

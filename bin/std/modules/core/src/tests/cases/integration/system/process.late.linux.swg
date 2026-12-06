@@ -11,7 +11,7 @@ func closeAfterProcessShutdown()
     process.close()
 
     var status: s32
-    Swag.require(Linux.waitpid(pid, &status, Linux.WNOHANG) < 0 and Linux.errno() == Linux.ECHILD)
+    Swag.require(Linux.waitpid(pid, ref status, Linux.WNOHANG) < 0 and Linux.errno() == Linux.ECHILD)
 }
 
 #premain

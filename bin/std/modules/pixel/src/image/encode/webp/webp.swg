@@ -37,7 +37,7 @@ private const WEBP_ENCODE_RESIDUAL_GREEN_CODES = #run buildResidualCodes!{true, 
 private const WEBP_ENCODE_RESIDUAL_ALPHA_CODES = #run buildResidualCodes!{false, LOSSLESS_LITERAL_CODES, true}()
 private const WEBP_ENCODE_NARROW_CHROMA_CODES  = #run buildResidualCodes!{false, LOSSLESS_LITERAL_CODES, false, true}()
 
-private func(GREEN: bool, Count: u32, ZeroBiased: bool = false, NarrowChroma: bool = false) buildResidualCodes()->[Count] u32
+private func buildResidualCodes!{GREEN: bool, Count: u32, ZeroBiased: bool = false, NarrowChroma: bool = false}()->[Count] u32
 {
     // Short codes cover small signed residuals. Green also carries the run-length alphabet.
     #static if GREEN
@@ -119,7 +119,7 @@ private const WEBP_ENCODE_RESIDUAL_PAIR_BITS       = 27
 private const WEBP_ENCODE_RESIDUAL_GREEN_RED_CODES = #run buildResidualGreenRedCodes!{false}()
 private const WEBP_ENCODE_NARROW_GREEN_RED_CODES   = #run buildResidualGreenRedCodes!{true}()
 
-private func(NarrowChroma: bool) buildResidualGreenRedCodes()->[65536] u32
+private func buildResidualGreenRedCodes!{NarrowChroma: bool}()->[65536] u32
 {
     var result: #returntype
     for green in 256
@@ -180,7 +180,7 @@ impl EncodeBitWriter
 
     // Huffman words already fit within their declared width.
     #[Swag.Inline]
-    mtd(AlwaysWrite: bool = false) writeField(value: u64, count: u32)
+    mtd writeField!{AlwaysWrite: bool = false}(value: u64, count: u32)
     {
         // The accumulator can already hold up to seven bits of an incomplete byte.
         Swag.assert(count <= 57 and value >> count == 0)
@@ -214,7 +214,7 @@ impl EncodeBitWriter
         .writeBits(reversed, count)
     }
 
-    mtd appendFragment(fragment: const *EncodeBitWriter)
+    mtd appendFragment(fragment: *const EncodeBitWriter)
     {
         if not .bitCount
         {
@@ -233,7 +233,7 @@ impl EncodeBitWriter
 
             for word in words
             {
-                let value = cast(const [*] u64, input)[word]
+                let value = cast([*] const u64, input)[word]
                 cast([*] u64, output)[word] = carry | (value << shift)
                 carry = value >> (64 - shift)
             }
@@ -344,9 +344,9 @@ impl EncodePalette
     }
 }
 
-private struct(Pixel) EncodePackRows
+private struct EncodePackRows!{Pixel}
 {
-    source:       const [*] u8
+    source:       [*] const u8
     destination:  [*] Pixel
     width, height, stride: s32
     format:       PixelFormat
@@ -361,7 +361,7 @@ private const WEBP_ENCODE_COST_WINDOWS     = 32_u32
 private const WEBP_ENCODE_COST_WINDOW_SIZE = 32_u32
 
 #[Swag.Inline]
-private func(Bgr: bool, Alpha: bool, Gray: bool = false) readRawSample(source: const [*] u8)->u32
+private func readRawSample!{Bgr: bool, Alpha: bool, Gray: bool = false}(source: [*] const u8)->u32
 {
     #static if Gray
     {
@@ -380,9 +380,9 @@ private func(Bgr: bool, Alpha: bool, Gray: bool = false) readRawSample(source: c
     }
 }
 
-private struct(Bgr: bool, Alpha: bool, Gray: bool = false) EncodeRawSampler
+private struct EncodeRawSampler!{Bgr: bool, Alpha: bool, Gray: bool = false}
 {
-    source: const [*] u8
+    source: [*] const u8
     width, height, stride: u64
 }
 
@@ -403,14 +403,14 @@ private struct CompactColorTables
     red, green, blue: [256] u32
 }
 
-private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u32)->bool
+private func buildCompactColorCodes(histogram: *const ([256] u32), table: *[256] u32)->bool
 {
     const Leaves = 256_u64
     const Nodes  = 2 * Leaves - 1
     var order: [Leaves] u32
     for symbol in Leaves
     {
-        order[symbol] = ((histogram[][symbol] + 1) << 8) | cast(u32, symbol)
+        order[symbol] = (((deref histogram)[symbol] + 1) << 8) | cast(u32, symbol)
     }
 
     Slice.sort(cast([..] u32, order))
@@ -463,7 +463,7 @@ private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u
         if at < Leaves
         {
             counts[length] += 1
-            table[][order[at] & 0xFF] = length
+            (deref table)[order[at] & 0xFF] = length
         }
     }
 
@@ -475,9 +475,9 @@ private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u
 
     for symbol in Leaves
     {
-        let length = table[][symbol]
+        let length = (deref table)[symbol]
         let code   = cast(u32, Math.reverse(cast(u16, next[length]))) >> (16 - length)
-        table[][symbol] = code | (length << 16)
+        (deref table)[symbol] = code | (length << 16)
         next[length]    += 1
     }
 
@@ -485,7 +485,7 @@ private func buildCompactColorCodes(histogram: const *[256] u32, table: *[256] u
 }
 
 #[Swag.Inline]
-private func(Bgr: bool) compactResidual(source, previous: const [*] u8, first: bool)->u32
+private func compactResidual!{Bgr: bool}(source, previous: [*] const u8, first: bool)->u32
 {
     const Red  = Bgr ? 2 : 0
     const Blue = Bgr ? 0 : 2
@@ -507,7 +507,7 @@ private func(Bgr: bool) compactResidual(source, previous: const [*] u8, first: b
 }
 
 #[Swag.Inline]
-private func writeCompactColor(writer: *EncodeBitWriter, sample: u32, codes: const *CompactColorTables)
+private func writeCompactColor(writer: *EncodeBitWriter, sample: u32, codes: *const CompactColorTables)
 {
     let green  = codes.green[(sample >> 8) & 0xFF]
     let red    = codes.red[sample & 0xFF]
@@ -588,7 +588,7 @@ impl Encoder
         return writeRiffChunkHeader(destination, chunk, payloadSize)
     }
 
-    func(BGR: bool, ALPHA: bool) packRow(destination: [*] u32, source: const [*] u8, width: s32)
+    func packRow!{BGR: bool, ALPHA: bool}(destination: [*] u32, source: [*] const u8, width: s32)
     {
         using Math.Simd
 
@@ -628,7 +628,7 @@ impl Encoder
         }
     }
 
-    func(Alpha: bool) packGrayRow(destination: [*] u32, source: const [*] u8, width: s32)
+    func packGrayRow!{Alpha: bool}(destination: [*] u32, source: [*] const u8, width: s32)
     {
         using Math.Simd
 
@@ -665,7 +665,7 @@ impl Encoder
         }
     }
 
-    func(Alpha: bool) packPredictedGrayRow(destination: [*] u32, source, top: const [*] u8, width: s32)
+    func packPredictedGrayRow!{Alpha: bool}(destination: [*] u32, source, top: [*] const u8, width: s32)
     {
         using Math.Simd
 
@@ -705,7 +705,7 @@ impl Encoder
         }
     }
 
-    func packCompactGrayRows(rows: const *EncodePackRows!{u8}, first, last: s32)
+    func packCompactGrayRows(rows: *const EncodePackRows!{u8}, first, last: s32)
     {
         using Math.Simd
 
@@ -729,7 +729,7 @@ impl Encoder
         }
     }
 
-    func predictFirstCompactGrayRow(rows: const *EncodePackRows!{u8})
+    func predictFirstCompactGrayRow(rows: *const EncodePackRows!{u8})
     {
         let input  = rows.source + cast(u64, (rows.height - 1)) * cast(u64, rows.stride)
         let output = rows.destination
@@ -740,7 +740,7 @@ impl Encoder
         }
     }
 
-    func(Predict: bool, Pixel) packPixelRows(rows: const *EncodePackRows!{Pixel}, first, last: s32)
+    func packPixelRows!{Predict: bool, Pixel}(rows: *const EncodePackRows!{Pixel}, first, last: s32)
     {
         #static if Pixel == u8
         {
@@ -816,22 +816,22 @@ impl Encoder
         }
     }
 
-    func(Pixel, Predict: bool = false) packPixels(image: Image, pixels: *Array!{Pixel}, solidRows: s32 = 0, solidColor: u32 = 0)
+    func packPixels!{Pixel, Predict: bool = false}(image: Image, pixels: *Array!{Pixel}, solidRows: s32 = 0, solidColor: u32 = 0)
     {
         let count = cast(u64, image.width) * cast(u64, image.height)
         pixels.grow(count)
         pixels.count = count
-        let rows = EncodePackRows!{Pixel}{cast(const [*] u8, image.pixels.storage()), cast([*] Pixel, pixels.storage()),
+        let rows = EncodePackRows!{Pixel}{cast([*] const u8, image.pixels.storage()), cast([*] Pixel, pixels.storage()),
                                           image.width, image.height, image.rowStride, image.pixelFormat, image.height - solidRows, solidColor}
         #static if Pixel == u8
         {
             const FirstRow = 1
-            predictFirstCompactGrayRow(&rows)
+            predictFirstCompactGrayRow(ref rows)
         }
         else if Predict
         {
             const FirstRow = 1
-            packPixelRows!{false, Pixel}(&rows, 0, FirstRow)
+            packPixelRows!{false, Pixel}(ref rows, 0, FirstRow)
             predictFirstRow(rows.destination, rows.width)
         }
         else
@@ -852,7 +852,7 @@ impl Encoder
 
         if partitions < 3
         {
-            packPixelRows!{Predict, Pixel}(&rows, FirstRow, image.height)
+            packPixelRows!{Predict, Pixel}(ref rows, FirstRow, image.height)
             return
         }
 
@@ -864,7 +864,7 @@ impl Encoder
             let last  = FirstRow + cast(s32, rowCount * (partition + 1) / partitions)
             let pack  = func|rows, first, last|()
             {
-                packPixelRows!{Predict, Pixel}(&rows, first, last)
+                packPixelRows!{Predict, Pixel}(ref rows, first, last)
             }
 
             if partition + 1 == partitions
@@ -880,7 +880,7 @@ impl Encoder
         tasks.wait()
     }
 
-    func collectChannels(pixels: const [..] u32, hasAlphaChannel: bool, channels: *EncodeChannels)->bool
+    func collectChannels(pixels: [..] const u32, hasAlphaChannel: bool, channels: *EncodeChannels)->bool
     {
         using Math.Simd
 
@@ -1023,13 +1023,13 @@ impl Encoder
 
         if channel.count == 2
         {
-            codes[][channel.values[1]] = 1_u32 << shift
+            (deref codes)[channel.values[1]] = 1_u32 << shift
             return shift + 1
         }
 
         for symbol in 256
         {
-            codes[][symbol] = cast(u32, Math.reverse(cast(u8, symbol))) << shift
+            (deref codes)[symbol] = cast(u32, Math.reverse(cast(u8, symbol))) << shift
         }
 
         return shift + 8
@@ -1052,7 +1052,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func(Residual: bool, RowMatch: bool = false, AlwaysWrite: bool = false) writeLength(writer: *EncodeBitWriter, length: u32, above: bool = false)
+    func writeLength!{Residual: bool, RowMatch: bool = false, AlwaysWrite: bool = false}(writer: *EncodeBitWriter, length: u32, above: bool = false)
     {
         let run = encodeRun(length)
         #static if Residual
@@ -1082,7 +1082,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func(Pixel) repeatedPixelCount(data: const [*] Pixel, color: Pixel, limit: u32)->u32
+    func repeatedPixelCount!{Pixel}(data: [*] const Pixel, color: Pixel, limit: u32)->u32
     {
         using Math.Simd
 
@@ -1093,7 +1093,7 @@ impl Encoder
             {
                 // Most runs stop in the first few samples. Check four packed
                 // bytes before broadcasting to the full SIMD register.
-                let different = cast(const [*] u32, data + 1)[0] ^ (cast(u32, color) * 0x01010101)
+                let different = cast([*] const u32, data + 1)[0] ^ (cast(u32, color) * 0x01010101)
                 if different
                 {
                     return 1 + (Math.trailingZeros(different) >> 3)
@@ -1125,7 +1125,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func repeatedPixelMatch(data: const [*] u32, index: u64, limit: u32, width: u64)->EncodePixelMatch
+    func repeatedPixelMatch(data: [*] const u32, index: u64, limit: u32, width: u64)->EncodePixelMatch
     {
         using Math.Simd
 
@@ -1169,7 +1169,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func(Channels: u32) writeRawColorQuad(writer: *EncodeBitWriter, samples: const [*] u32)->bool
+    func writeRawColorQuad!{Channels: u32}(writer: *EncodeBitWriter, samples: [*] const u32)->bool
     {
         using Math.Simd
 
@@ -1211,14 +1211,14 @@ impl Encoder
         return true
     }
 
-    func(RESIDUAL: bool, ROWS: bool, Pixel, ALPHA: bool = false, GRAY: bool = false, NarrowChroma: bool = false, DirectChannels: u32 = 0) writePixels(writer: *EncodeBitWriter, pixels: const [..] Pixel, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: const [*] u32? = null)
+    func writePixels!{RESIDUAL: bool, ROWS: bool, Pixel, ALPHA: bool = false, GRAY: bool = false, NarrowChroma: bool = false, DirectChannels: u32 = 0}(writer: *EncodeBitWriter, pixels: [..] const Pixel, channels: EncodeChannels, rowWidth: u32 = 0, predictedAlphaCodes: maybe [*] const u32 = null)
     {
         #static if not RESIDUAL
         {
             var redCodes, blueCodes, alphaCodes: [256] u32
-            let blueShift  = prepareChannel(&redCodes, channels.red, 0)
-            let alphaShift = prepareChannel(&blueCodes, channels.blue, blueShift)
-            let colorWidth = prepareChannel(&alphaCodes, channels.alpha, alphaShift)
+            let blueShift  = prepareChannel(ref redCodes, channels.red, 0)
+            let alphaShift = prepareChannel(ref blueCodes, channels.blue, blueShift)
+            let colorWidth = prepareChannel(ref alphaCodes, channels.alpha, alphaShift)
         }
 
         #static if ALPHA
@@ -1337,7 +1337,7 @@ impl Encoder
         }
     }
 
-    func(Gray: bool = false) collectPalette(palette: *EncodePalette, pixels: const [..] u32)->bool
+    func collectPalette!{Gray: bool = false}(palette: *EncodePalette, pixels: [..] const u32)->bool
     {
         using Math.Simd
 
@@ -1591,7 +1591,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func(RESIDUAL: bool) repeatCost(length: u32)->u32
+    func repeatCost!{RESIDUAL: bool}(length: u32)->u32
     {
         if length == 0
         {
@@ -1611,7 +1611,7 @@ impl Encoder
 
     // Use the ordinary predictor's sample positions and bit costs directly on byte rows.
     #[Swag.Inline]
-    func(Sampler) estimateColorCosts(source: Sampler, count, stride: u64, rawColors: u32, hasAlpha: bool)->{raw: u32, predicted: u32}
+    func estimateColorCosts!{Sampler}(source: Sampler, count, stride: u64, rawColors: u32, hasAlpha: bool)->{raw: u32, predicted: u32}
     {
         let step = (count - stride - WEBP_ENCODE_COST_WINDOW_SIZE - 1) / WEBP_ENCODE_COST_WINDOWS
         var rawCost, predictedCost: u32
@@ -1665,7 +1665,7 @@ impl Encoder
         return {raw: rawCost, predicted: predictedCost}
     }
 
-    func chooseColorStrategy(pixels: const [..] u32, channels: EncodeChannels, width: s32, hasAlpha: bool)->EncodeColorStrategy
+    func chooseColorStrategy(pixels: [..] const u32, channels: EncodeChannels, width: s32, hasAlpha: bool)->EncodeColorStrategy
     {
         const Windows    = 32_u32
         const WindowSize = 32_u32
@@ -1786,7 +1786,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func sampledLeft(pixel: const [*] u32, index, stride: u64)->u32
+    func sampledLeft(pixel: [*] const u32, index, stride: u64)->u32
     {
         if index % stride == 0
         {
@@ -1796,7 +1796,7 @@ impl Encoder
         return predictedPixel(pixel[index], pixel[index - 1])
     }
 
-    func preferHorizontal(data: const [..] u32, stride: u64, step: u64, limit: u32)->bool
+    func preferHorizontal(data: [..] const u32, stride: u64, step: u64, limit: u32)->bool
     {
         const Windows    = 32_u32
         const WindowSize = 32_u32
@@ -1846,7 +1846,7 @@ impl Encoder
         return true
     }
 
-    func writeResidualTree(writer: *EncodeBitWriter, codes: const [..] u32)
+    func writeResidualTree(writer: *EncodeBitWriter, codes: [..] const u32)
     {
         writer.writeBits(0, 1)
         writer.writeBits(WEBP_ENCODE_CODE_LENGTH_ORDER.count - 4, 4)
@@ -1862,7 +1862,7 @@ impl Encoder
         }
     }
 
-    func preferAlphaResidualCodes(residuals: const [..] u32)->bool
+    func preferAlphaResidualCodes(residuals: [..] const u32)->bool
     {
         const Windows    = 16_u64
         const WindowSize = 64_u64
@@ -1891,7 +1891,7 @@ impl Encoder
         return zeroBiasedBits * 10 < regularBits * 9
     }
 
-    func preferNarrowChroma(residuals: const [..] u32)->bool
+    func preferNarrowChroma(residuals: [..] const u32)->bool
     {
         const Samples = 512_u64
         let step = (residuals.count - 1) / Samples
@@ -1915,7 +1915,7 @@ impl Encoder
         return narrowBits * 8 < regularBits * 7
     }
 
-    func(Alpha: bool, Gray: bool, Pixel, NarrowChroma: bool) preferParallelPayload(pixels: const [..] Pixel, alphaCodes: const [*] u32?)->bool
+    func preferParallelPayload!{Alpha: bool, Gray: bool, Pixel, NarrowChroma: bool}(pixels: [..] const Pixel, alphaCodes: maybe [*] const u32)->bool
     {
         const Samples         = 256_u64
         const MinimumLiterals = 1_000_000_u64
@@ -1960,7 +1960,7 @@ impl Encoder
         return literals * pixels.count >= MinimumLiterals * Samples and estimatedBytes <= LargePayload
     }
 
-    func(Alpha: bool, Gray: bool, Pixel, NarrowChroma: bool = false) writePredictedPixels(writer: *EncodeBitWriter, pixels: const [..] Pixel, channels: EncodeChannels, alphaCodes: const [*] u32? = null)
+    func writePredictedPixels!{Alpha: bool, Gray: bool, Pixel, NarrowChroma: bool = false}(writer: *EncodeBitWriter, pixels: [..] const Pixel, channels: EncodeChannels, alphaCodes: maybe [*] const u32 = null)
     {
         const MaxPartitions      = 4
         const PixelsPerPartition = 2_000_000_u64
@@ -2011,15 +2011,15 @@ impl Encoder
             }
 
             let segment = pixels[start until end]
-            let output  = &fragments[partition]
+            let output  = ref fragments[partition]
             let encode  = func|segment, output, channels, alphaCodes, allocator|()
             {
                 Memory.withAllocator(allocator)
                 {
                     var fragment: EncodeBitWriter
                     fragment.bytes.reserve(segment.count * (Alpha ? 2 : 1))
-                    writePixels!{true, false, #typeof(segment[0]), Alpha, Gray, NarrowChroma}(&fragment, segment, channels, predictedAlphaCodes: alphaCodes)
-                    output[] = #move fragment
+                    writePixels!{true, false, #typeof(segment[0]), Alpha, Gray, NarrowChroma}(ref fragment, segment, channels, predictedAlphaCodes: alphaCodes)
+                    deref output = #move fragment
                 }
             }
 
@@ -2044,12 +2044,12 @@ impl Encoder
         writer.bytes.reserve(size)
         for partition in partitions
         {
-            writer.appendFragment(&fragments[partition])
+            writer.appendFragment(ref fragments[partition])
             fragments[partition].bytes.free()
         }
     }
 
-    func(Bgr: bool, Alpha: bool) packPredictedRow(destination: [*] u32, source, top: const [*] u8, width: s32)
+    func packPredictedRow!{Bgr: bool, Alpha: bool}(destination: [*] u32, source, top: [*] const u8, width: s32)
     {
         using Math.Simd
 
@@ -2079,9 +2079,9 @@ impl Encoder
         }
     }
 
-    func(Bgr: bool, Alpha: bool, Gray: bool = false) tryPackPredicted(image: Image, pixels: *Array!{u32})->bool
+    func tryPackPredicted!{Bgr: bool, Alpha: bool, Gray: bool = false}(image: Image, pixels: *Array!{u32})->bool
     {
-        let source  = cast(const [*] u8, image.pixels.storage())
+        let source  = cast([*] const u8, image.pixels.storage())
         let width   = cast(u64, image.width)
         let height  = cast(u64, image.height)
         let stride  = cast(u64, image.rowStride)
@@ -2170,7 +2170,7 @@ impl Encoder
         writer.writeBits(0, 3)     // End transforms, no color cache or Huffman group map.
     }
 
-    func(Gray: bool = false) writePredictedImage(writer: *EncodeBitWriter, pixels: *Array!{u32}, width, height: s32, hasAlpha: bool, alreadyPredicted: bool = false, horizontal: bool = false)
+    func writePredictedImage!{Gray: bool = false}(writer: *EncodeBitWriter, pixels: *Array!{u32}, width, height: s32, hasAlpha: bool, alreadyPredicted: bool = false, horizontal: bool = false)
     {
         if not alreadyPredicted
         {
@@ -2197,7 +2197,7 @@ impl Encoder
         else
         {
             let useNarrowChroma = pixels.count >= 1_000_000 and preferNarrowChroma(pixels.toSlice())
-            let chromaCodes: const [..] u32 = useNarrowChroma ? WEBP_ENCODE_NARROW_CHROMA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
+            let chromaCodes: [..] const u32 = useNarrowChroma ? WEBP_ENCODE_NARROW_CHROMA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
             writeResidualTree(writer, chromaCodes)
             writeResidualTree(writer, chromaCodes)
         }
@@ -2205,7 +2205,7 @@ impl Encoder
         var channels: EncodeChannels
         if hasAlpha
         {
-            let alphaCodes: const [..] u32 = preferAlphaResidualCodes(pixels.toSlice()) ? WEBP_ENCODE_RESIDUAL_ALPHA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
+            let alphaCodes: [..] const u32 = preferAlphaResidualCodes(pixels.toSlice()) ? WEBP_ENCODE_RESIDUAL_ALPHA_CODES : WEBP_ENCODE_RESIDUAL_COLOR_CODES
             writeResidualTree(writer, alphaCodes)
             writeDistanceTree(writer)
             if useNarrowChroma
@@ -2281,7 +2281,7 @@ impl Encoder
                 }
 
                 used[value]      = true
-                indices[][value] = cast(u8, index)
+                (deref indices)[value] = cast(u8, index)
             }
 
             if unique
@@ -2293,7 +2293,7 @@ impl Encoder
         return -1
     }
 
-    func(GroupSize: s32) packPaletteChannelRow(output: [*] u8, input: const [*] u32, width, shift: s32, indices: const *[256] u8)
+    func packPaletteChannelRow!{GroupSize: s32}(output: [*] u8, input: [*] const u32, width, shift: s32, indices: *const ([256] u8))
     {
         const IndexBits = 8 / GroupSize
         let fullGroups     = width / GroupSize
@@ -2301,16 +2301,16 @@ impl Encoder
         for group in fullGroups
         {
             let at     = cast(s32, group) * GroupSize
-            var packed = cast(u32, indices[][(input[at] >> shift) & 0xFF])
+            var packed = cast(u32, (deref indices)[(input[at] >> shift) & 0xFF])
             #static if GroupSize >= 2
             {
-                packed |= cast(u32, indices[][(input[at + 1] >> shift) & 0xFF]) << IndexBits
+                packed |= cast(u32, (deref indices)[(input[at + 1] >> shift) & 0xFF]) << IndexBits
             }
 
             #static if GroupSize == 4
             {
-                packed |= cast(u32, indices[][(input[at + 2] >> shift) & 0xFF]) << (2 * IndexBits)
-                packed |= cast(u32, indices[][(input[at + 3] >> shift) & 0xFF]) << (3 * IndexBits)
+                packed |= cast(u32, (deref indices)[(input[at + 2] >> shift) & 0xFF]) << (2 * IndexBits)
+                packed |= cast(u32, (deref indices)[(input[at + 3] >> shift) & 0xFF]) << (3 * IndexBits)
             }
 
             output[group] = cast(u8, packed)
@@ -2322,7 +2322,7 @@ impl Encoder
             var packed: u32
             for i in trailingPixels
             {
-                let index = indices[][(inputTail[i] >> shift) & 0xFF]
+                let index = (deref indices)[(inputTail[i] >> shift) & 0xFF]
                 packed |= cast(u32, index) << (i * IndexBits)
             }
 
@@ -2330,7 +2330,7 @@ impl Encoder
         }
     }
 
-    func packPalette(palette: *EncodePalette, pixels: const [..] u32, width, height, packedWidth: s32, bits: u32)->Array!{u8}
+    func packPalette(palette: *EncodePalette, pixels: [..] const u32, width, height, packedWidth: s32, bits: u32)->Array!{u8}
     {
         using Math.Simd
 
@@ -2347,7 +2347,7 @@ impl Encoder
         let binaryColor = splat(palette.colors[1])
 
         var indices: [256] u8
-        let channel = bits == 3 ? -1 : paletteIndexChannel(palette, &indices)
+        let channel = bits == 3 ? -1 : paletteIndexChannel(palette, ref indices)
 
         let reuseRows = bits != 3 and width >= 32
         let rowBytes  = cast(u64, width) * 4
@@ -2399,9 +2399,9 @@ impl Encoder
             {
                 switch bits
                 {
-                case 0:  packPaletteChannelRow!{1}(outputRow, inputRow, width, channel, &indices)
-                case 1:  packPaletteChannelRow!{2}(outputRow, inputRow, width, channel, &indices)
-                case 2:  packPaletteChannelRow!{4}(outputRow, inputRow, width, channel, &indices)
+                case 0:  packPaletteChannelRow!{1}(outputRow, inputRow, width, channel, ref indices)
+                case 1:  packPaletteChannelRow!{2}(outputRow, inputRow, width, channel, ref indices)
+                case 2:  packPaletteChannelRow!{4}(outputRow, inputRow, width, channel, ref indices)
                 default: unreachable
                 }
 
@@ -2478,7 +2478,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func extendMatch(input, previous: const [*] u8, limit: u64)->u64
+    func extendMatch(input, previous: [*] const u8, limit: u64)->u64
     {
         using Math.Simd
 
@@ -2496,7 +2496,7 @@ impl Encoder
         return length
     }
 
-    func findRowRepeat(packed: const [..] u8, width: s32, maxDistance: u64)->u64
+    func findRowRepeat(packed: [..] const u8, width: s32, maxDistance: u64)->u64
     {
         let stride = cast(u64, width)
         let prefix = Math.min(4096_u64, 3 * stride)
@@ -2506,13 +2506,13 @@ impl Encoder
         }
 
         let first = packed.buffer
-        let key   = cast(const [*] u32, first)[0]
+        let key   = cast([*] const u32, first)[0]
         let rows  = Math.min(maxDistance, packed.count - prefix) / stride
         for step in 1 until rows + 1
         {
             let offset = step * stride
             let probe  = first + offset
-            if cast(const [*] u32, probe)[0] == key and extendMatch(probe, first, prefix) == prefix
+            if cast([*] const u32, probe)[0] == key and extendMatch(probe, first, prefix) == prefix
             {
                 return offset
             }
@@ -2521,7 +2521,7 @@ impl Encoder
         return 0
     }
 
-    func writePackedMatches(writer: *EncodeBitWriter, packed: const [..] u8, width: s32)
+    func writePackedMatches(writer: *EncodeBitWriter, packed: [..] const u8, width: s32)
     {
         const HashBits        = 12
         const MaximumDistance = (1_u64 << 20) - LOSSLESS_DISTANCE_MAP.count
@@ -2535,7 +2535,7 @@ impl Encoder
             if remaining >= 4
             {
                 let input    = data + index
-                let key      = cast(const [*] u32, input)[0]
+                let key      = cast([*] const u32, input)[0]
                 let hash     = (key * #wrap 0x9E3779B1_u32) >> (32 - HashBits)
                 let previous = lastPosition[hash]
                 lastPosition[hash] = cast(u32, index + 1)
@@ -2543,7 +2543,7 @@ impl Encoder
                 var length, distance: u64
                 if rowRepeat and
                    index >= rowRepeat and
-                   cast(const [*] u32, input - rowRepeat)[0] == key
+                   cast([*] const u32, input - rowRepeat)[0] == key
                 {
                     length   = extendMatch(input, input - rowRepeat, limit)
                     distance = rowRepeat
@@ -2553,7 +2553,7 @@ impl Encoder
                 {
                     let probe = cast(u64, previous - 1)
                     let delta = index - probe
-                    if delta <= MaximumDistance and cast(const [*] u32, data + probe)[0] == key
+                    if delta <= MaximumDistance and cast([*] const u32, data + probe)[0] == key
                     {
                         let amount = extendMatch(input, data + probe, limit)
                         if amount >= length
@@ -2599,7 +2599,7 @@ impl Encoder
 
     func preferRawGrayPrediction(image: Image)->bool
     {
-        let source = cast(const [*] u8, image.pixels.storage())
+        let source = cast([*] const u8, image.pixels.storage())
         let width  = cast(u64, image.width)
         let height = cast(u64, image.height)
         let count  = width * height
@@ -2663,18 +2663,18 @@ impl Encoder
 
         var pixels: Array!{u8}
         var writer: EncodeBitWriter
-        packPixels!{u8, true}(image, &pixels)
-        writeImageHeader(&writer, image.width, image.height, false)
-        writePredictorHeaders(&writer, false)
-        writeResidualTree(&writer, WEBP_ENCODE_RESIDUAL_GREEN_CODES)
+        packPixels!{u8, true}(image, ref pixels)
+        writeImageHeader(ref writer, image.width, image.height, false)
+        writePredictorHeaders(ref writer, false)
+        writeResidualTree(ref writer, WEBP_ENCODE_RESIDUAL_GREEN_CODES)
         let zero = EncodeChannel{count: 1}
-        writeSimpleTree(&writer, zero)
-        writeSimpleTree(&writer, zero)
-        writeSimpleTree(&writer, zero)
-        writeDistanceTree(&writer)
-        writePredictedPixels!{false, true, u8}(&writer, pixels.toSlice(), {})
+        writeSimpleTree(ref writer, zero)
+        writeSimpleTree(ref writer, zero)
+        writeSimpleTree(ref writer, zero)
+        writeDistanceTree(ref writer)
+        writePredictedPixels!{false, true, u8}(ref writer, pixels.toSlice(), {})
         writer.finish()
-        encoded[] = #move writer.bytes
+        deref encoded = #move writer.bytes
         return true
     }
 
@@ -2685,12 +2685,12 @@ impl Encoder
         var predicted: bool
         switch image.pixelFormat
         {
-        case .RGB8:       predicted = tryPackPredicted!{false, false}(image, &pixels)
-        case .BGR8:       predicted = tryPackPredicted!{true, false}(image, &pixels)
-        case .RGBA8:      predicted = tryPackPredicted!{false, true}(image, &pixels)
-        case .BGRA8:      predicted = tryPackPredicted!{true, true}(image, &pixels)
+        case .RGB8:       predicted = tryPackPredicted!{false, false}(image, ref pixels)
+        case .BGR8:       predicted = tryPackPredicted!{true, false}(image, ref pixels)
+        case .RGBA8:      predicted = tryPackPredicted!{false, true}(image, ref pixels)
+        case .BGRA8:      predicted = tryPackPredicted!{true, true}(image, ref pixels)
         case .Gray8:      return tryEncodeRawGray8(image, encoded)
-        case .GrayAlpha8: predicted = tryPackPredicted!{false, true, true}(image, &pixels)
+        case .GrayAlpha8: predicted = tryPackPredicted!{false, true, true}(image, ref pixels)
         default:          unreachable
         }
 
@@ -2701,18 +2701,18 @@ impl Encoder
 
         let hasAlpha = image.pixelFormat.hasAlpha()
         var writer: EncodeBitWriter
-        writeImageHeader(&writer, image.width, image.height, hasAlpha)
+        writeImageHeader(ref writer, image.width, image.height, hasAlpha)
         if image.pixelFormat == .GrayAlpha8
         {
-            writePredictedImage!{true}(&writer, &pixels, image.width, image.height, hasAlpha, true)
+            writePredictedImage!{true}(ref writer, ref pixels, image.width, image.height, hasAlpha, true)
         }
         else
         {
-            writePredictedImage(&writer, &pixels, image.width, image.height, hasAlpha, true)
+            writePredictedImage(ref writer, ref pixels, image.width, image.height, hasAlpha, true)
         }
 
         writer.finish()
-        encoded[] = #move writer.bytes
+        deref encoded = #move writer.bytes
         return true
     }
 
@@ -2763,7 +2763,7 @@ impl Encoder
         return {rows: cast(s32, rows), color: color}
     }
 
-    func preferGrayscalePrediction(pixels: const [..] u32, width: s32)->bool
+    func preferGrayscalePrediction(pixels: [..] const u32, width: s32)->bool
     {
         const Samples = 256_u64
         let stride = cast(u64, width)
@@ -2784,7 +2784,7 @@ impl Encoder
         return same * 4 < 3 * Samples and bits < 6 * Samples
     }
 
-    func(Bgr: bool) tryEncodeCompactLossless(image: Image, limit: u64, payload: *Array!{u8})
+    func tryEncodeCompactLossless!{Bgr: bool}(image: Image, limit: u64, payload: *Array!{u8})
     {
         const Samples = 8192_u64
         let width  = cast(u64, image.width)
@@ -2811,9 +2811,9 @@ impl Encoder
             counts.blue[color >> 16] += 1
         }
 
-        if not buildCompactColorCodes(&counts.red, &tables.red) or
-           not buildCompactColorCodes(&counts.green, &tables.green) or
-           not buildCompactColorCodes(&counts.blue, &tables.blue)
+        if not buildCompactColorCodes(ref counts.red, ref tables.red) or
+           not buildCompactColorCodes(ref counts.green, ref tables.green) or
+           not buildCompactColorCodes(ref counts.blue, ref tables.blue)
         {
             return
         }
@@ -2836,32 +2836,32 @@ impl Encoder
 
         // Each RGB literal uses up to 45 bits. Permit one row beyond the size check.
         writer.bytes.reserve(limit + 6 * width + 8)
-        writeImageHeader(&writer, image.width, image.height, false)
-        writePredictorTransform(&writer, true)
+        writeImageHeader(ref writer, image.width, image.height, false)
+        writePredictorTransform(ref writer, true)
         writer.writeBits(1, 1)
         writer.writeBits(LOSSLESS_TRANSFORM_CROSS_COLOR, 2)
         writer.writeBits(7, 3)     // A single color transform throughout 512-pixel tiles.
         writer.writeBits(0, 1)     // No color cache in the transform image.
-        writeConstantTrees(&writer, 0x00200000_u32)     // Add green residual to red on decode.
+        writeConstantTrees(ref writer, 0x00200000_u32)     // Add green residual to red on decode.
         writer.writeBits(0, 3)     // End transforms, no color cache or Huffman group map.
 
         var green: [LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES] u32
-        Memory.copy(&green[0], &tables.green[0], #sizeof(tables.green))
-        writeResidualTree(&writer, green)
-        writeResidualTree(&writer, tables.red)
-        writeResidualTree(&writer, tables.blue)
-        writeSimpleTree(&writer, EncodeChannel{count: 1})
-        writeDistanceTree(&writer)
+        Memory.copy(ref green[0], ref tables.green[0], #sizeof(tables.green))
+        writeResidualTree(ref writer, green)
+        writeResidualTree(ref writer, tables.red)
+        writeResidualTree(ref writer, tables.blue)
+        writeSimpleTree(ref writer, EncodeChannel{count: 1})
+        writeDistanceTree(ref writer)
 
         for y in height
         {
             let start    = top - y * stride
             let previous = y ? start + stride : start
-            writeCompactColor(&writer, compactResidual!{Bgr}(start, previous, not y), &tables)
+            writeCompactColor(ref writer, compactResidual!{Bgr}(start, previous, not y), ref tables)
             for x in 1 until width
             {
                 let source = start + x * 3
-                writeCompactColor(&writer, compactResidual!{Bgr}(source, source - 3, false), &tables)
+                writeCompactColor(ref writer, compactResidual!{Bgr}(source, source - 3, false), ref tables)
             }
 
             if writer.bytes.count >= limit
@@ -2873,7 +2873,7 @@ impl Encoder
         writer.finish()
         if riffChunkSize(writer.bytes.count) < riffChunkSize(limit)
         {
-            payload[] = #move writer.bytes
+            deref payload = #move writer.bytes
         }
     }
 
@@ -2891,7 +2891,7 @@ impl Encoder
             writer.writeBits(cast(u32, image.height) - 1, 14)
             writer.writeBits(solid.color >> 24 == 0xFF ? 0 : 1, 1)
             writer.writeBits(0, 6)
-            writeConstantTrees(&writer, solid.color)
+            writeConstantTrees(ref writer, solid.color)
             writer.finish()
             return writer.bytes
         }
@@ -2899,7 +2899,7 @@ impl Encoder
         if not solid.rows and image.width * image.height >= 4_000_000
         {
             var encoded: Array!{u8}
-            if tryEncodeRawImage(image, &encoded)
+            if tryEncodeRawImage(image, ref encoded)
             {
                 return encoded
             }
@@ -2907,11 +2907,11 @@ impl Encoder
 
         var pixels:   Array!{u32}
         var channels: EncodeChannels
-        packPixels!{u32}(image, &pixels, solid.rows, solid.color)
+        packPixels!{u32}(image, ref pixels, solid.rows, solid.color)
 
         var palette: EncodePalette
         let indexed = pixels.count >= 1024 and
-                      (image.pixelFormat == .Gray8 ? collectPalette!{true}(&palette, pixels.toSlice()) : collectPalette(&palette, pixels.toSlice()))
+                      (image.pixelFormat == .Gray8 ? collectPalette!{true}(ref palette, pixels.toSlice()) : collectPalette(ref palette, pixels.toSlice()))
         var hasAlpha = false
         if indexed
         {
@@ -2922,7 +2922,7 @@ impl Encoder
         }
         else
         {
-            hasAlpha = collectChannels(pixels.toSlice(), image.pixelFormat.hasAlpha(), &channels)
+            hasAlpha = collectChannels(pixels.toSlice(), image.pixelFormat.hasAlpha(), ref channels)
         }
 
         var writer: EncodeBitWriter
@@ -2939,18 +2939,18 @@ impl Encoder
            grayInput and
            preferGrayscalePrediction(pixels.toSlice(), image.width)
         {
-            writePredictedImage!{true}(&writer, &pixels, image.width, image.height, false)
+            writePredictedImage!{true}(ref writer, ref pixels, image.width, image.height, false)
         }
         else if indexed
         {
             if palette.count == 1
             {
                 writer.writeBits(0, 3)     // End transforms, no color cache or Huffman group map.
-                writeConstantTrees(&writer, palette.colors[0])
+                writeConstantTrees(ref writer, palette.colors[0])
             }
             else
             {
-                writeIndexedImage(&writer, &palette, pixels, image.width, image.height)
+                writeIndexedImage(ref writer, ref palette, pixels, image.width, image.height)
             }
         }
         else
@@ -2961,11 +2961,11 @@ impl Encoder
                 let horizontal = strategy == .PredictedHorizontal
                 if grayInput
                 {
-                    writePredictedImage!{true}(&writer, &pixels, image.width, image.height, hasAlpha, horizontal: horizontal)
+                    writePredictedImage!{true}(ref writer, ref pixels, image.width, image.height, hasAlpha, horizontal: horizontal)
                 }
                 else
                 {
-                    writePredictedImage(&writer, &pixels, image.width, image.height, hasAlpha, horizontal: horizontal)
+                    writePredictedImage(ref writer, ref pixels, image.width, image.height, hasAlpha, horizontal: horizontal)
                 }
             }
             else
@@ -2979,7 +2979,7 @@ impl Encoder
 
                 writer.writeBits(0, 1)     // End transforms.
                 let rowWidth = strategy == .AboveMatches ? cast(u32, image.width) : 0
-                writeColorImage(&writer, pixels, channels, true, rowWidth)
+                writeColorImage(ref writer, pixels, channels, true, rowWidth)
             }
         }
 
@@ -2992,7 +2992,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"WebP - Google WebP", ".webp"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         if image.width <= 0 or
            image.height <= 0 or
@@ -3010,12 +3010,12 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"WebP encoder options must be Webp.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, unwrap options.buffer)[]
+            settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if settings.compression == .Lossy
         {
-            try encodeLossyVp8!{true}(result, &image, settings.quality)
+            try encodeLossyVp8!{true}(result, ref image, settings.quality)
             return
         }
 
@@ -3045,11 +3045,11 @@ internal impl IImageEncoder for Encoder
         {
             if image.pixelFormat == .RGB8
             {
-                Encoder.tryEncodeCompactLossless!{false}(image, payload.count, &payload)
+                Encoder.tryEncodeCompactLossless!{false}(image, payload.count, ref payload)
             }
             else if image.pixelFormat == .BGR8
             {
-                Encoder.tryEncodeCompactLossless!{true}(image, payload.count, &payload)
+                Encoder.tryEncodeCompactLossless!{true}(image, payload.count, ref payload)
             }
         }
 

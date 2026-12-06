@@ -13,10 +13,10 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "hex"
         .staticName   = "Hexadecimal"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Hex)
-        .create       = &createViewer
+        .create       = ref createViewer
         .smokeFixture = "viewer.hex"
         .addSelectors("*")
     }
@@ -71,7 +71,7 @@ private func loadDocument(fileName: string)->Loaded fail
 }
 
 // Reads `bytes` as one unsigned scalar, in the byte order `bigEndian` names.
-func readScalar(bytes: const [..] u8, bigEndian: bool)->u64
+func readScalar(bytes: [..] const u8, bigEndian: bool)->u64
 {
     var result = 0_u64
     for index in bytes.count
@@ -84,7 +84,7 @@ func readScalar(bytes: const [..] u8, bigEndian: bool)->u64
 }
 
 // Reads signed packed decimal with a trailing C/F positive or D negative sign nibble.
-func readPackedBcd(bytes: const [..] u8)->String
+func readPackedBcd(bytes: [..] const u8)->String
 {
     if bytes.count < 2 or bytes.count > 8
     {
@@ -131,7 +131,7 @@ func readPackedBcd(bytes: const [..] u8)->String
 }
 
 // Reads the packed little-endian date and time used by FAT directory entries.
-func readFatDateTime(bytes: const [..] u8)->String
+func readFatDateTime(bytes: [..] const u8)->String
 {
     if bytes.count < 4
     {
@@ -155,7 +155,7 @@ func readFatDateTime(bytes: const [..] u8)->String
 }
 
 // Converts a little-endian FILETIME to UTC while rejecting dates beyond the calendar range.
-func readFileTime(bytes: const [..] u8)->String
+func readFileTime(bytes: [..] const u8)->String
 {
     if bytes.count < 8
     {
@@ -224,7 +224,7 @@ struct VarintRead
 }
 
 // Decodes one unsigned LEB128 value, rejecting values that need more than 64 bits.
-func readUleb128(bytes: const [..] u8)->VarintRead
+func readUleb128(bytes: [..] const u8)->VarintRead
 {
     var result: #returntype
     let count = Math.min(bytes.count, 10)
@@ -251,7 +251,7 @@ func readUleb128(bytes: const [..] u8)->VarintRead
 }
 
 // Decodes one signed LEB128 value, including its sign extension and 64-bit terminal byte rules.
-func readSleb128(bytes: const [..] u8)->VarintRead
+func readSleb128(bytes: [..] const u8)->VarintRead
 {
     var result: #returntype
     let count = Math.min(bytes.count, 10)
@@ -307,7 +307,7 @@ struct Panel
         inspectorView:     *InspectorView
     }
 
-    zoomLabel: *IconButton?
+    zoomLabel: maybe *IconButton
     built:     bool     // Whether every part the page places exists.
 
     // How the bytes are laid out and read, as the options chose it.
@@ -324,7 +324,7 @@ struct Panel
     navigationIndex:   u64 = Swag.U64.Max
     navigatingHistory: bool
     analysis:          AnalysisOperation
-    analysisTimer:     *Timer?     // Refreshes the progress of a running analysis.
+    analysisTimer:     maybe *Timer     // Refreshes the progress of a running analysis.
     fileName:          String
     details:           String
     structure:         Structure     // What the binary readers recognized; the tabs and the inspector read it.
@@ -350,9 +350,9 @@ private impl IWnd for Panel
     {
         if .analysis.claim(evt)
         {
-            .stopTimer(&.analysisTimer)
+            .stopTimer(ref .analysisTimer)
             var result = .analysis.finish()
-            .analysisView.publish(&result)
+            .analysisView.publish(ref result)
             .analysisButton.enable(.grid.doc.fileSize != 0)
             return
         }
@@ -364,20 +364,20 @@ private impl IWnd for Panel
         }
 
         var loaded: Loaded
-        .failureReason = .load.finish(&loaded)
+        .failureReason = .load.finish(ref loaded)
         if not .failureReason.isEmpty()
         {
             .services.failed(me, .failureReason)
             return
         }
 
-        .grid.exchangeDocument(&loaded.document)
+        .grid.exchangeDocument(ref loaded.document)
         .grid.doc.reportFailure = func|view = me|(reason) { view.services.failed(view, reason) }
 
         // A recognized format says in which order its numbers are written, so the values read that
         // way from the start.
         .structure = #move loaded.structure
-        .tabs.setStructure(&.structure)
+        .tabs.setStructure(ref .structure)
         if not .structure.formatName.isEmpty()
         {
             .setBigEndian(.structure.bigEndian)
@@ -519,7 +519,7 @@ impl Panel
             return false
         }
 
-        .stopTimer(&.analysisTimer)
+        .stopTimer(ref .analysisTimer)
         return true
     }
 
@@ -713,7 +713,7 @@ impl Panel
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.hex.zoomMenu")
 
         // Each copied checksum names its algorithm and the half-open byte range it covers.
-        let result = &.analysisView.result
+        let result = ref .analysisView.result
         if result.hasDigests
         {
             if result.algorithms.crc32
@@ -906,7 +906,7 @@ impl Panel
     // Selects the bytes of the structure behind tab `index`, the caret on its first byte.
     mtd selectStructure(index: u64)
     {
-        let tab = &.structure.tabs[index]
+        let tab = ref .structure.tabs[index]
         discard .navigateTo(tab.offset, tab.length, selectRange: true)
     }
 
@@ -960,7 +960,7 @@ impl Panel
         let field = .structure.fieldAt(caret)
         if field != Swag.U64.Max
         {
-            let row   = &.structure.report.rows[field]
+            let row   = ref .structure.report.rows[field]
             let bytes = .grid.doc.read(row.offset, row.length)
             if bytes.count == row.length
             {
@@ -991,7 +991,7 @@ impl Panel
 
     // Lists the bytes under the caret in the readings a reader reaches for most: a byte, a short,
     // a signed and an unsigned word in both orders, and a float.
-    private mtd describeReadings(bytes: const [..] u8, bigEndian: bool)
+    private mtd describeReadings(bytes: [..] const u8, bigEndian: bool)
     {
         let view = .inspectorView
         view.readings.add({"u8", Viewer.groupThousands(cast(u64, bytes[0])), false})
@@ -1117,7 +1117,7 @@ impl Panel
 
         for index in first until Math.min(first + FieldLimit, rows.count)
         {
-            let row = &.structure.report.rows[rows[index]]
+            let row = ref .structure.report.rows[rows[index]]
             var line: InspectorLine
             line.label  = row.label
             line.value  = Viewer.groupThousands(row.value)
@@ -1340,7 +1340,7 @@ impl Panel
         result.grid.refreshLayout()
         result.refreshInspector()
         result.refreshZoom()
-        result.load.start(host.fileName(), &loadDocument, result)
+        result.load.start(host.fileName(), ref loadDocument, result)
         return result
     }
 

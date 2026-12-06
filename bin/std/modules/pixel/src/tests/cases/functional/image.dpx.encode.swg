@@ -61,7 +61,7 @@ using Swag, Core, Core.Errors
                     Swag.require(bytes[803] == depth and bytes[big ? 805 : 804] == cast(u8, packing))
                     let image = expect Image.decode("image.dpx", bytes.toSlice())
                     Swag.require(image.width == 7 and image.height == 3 and image.pixelFormat == format)
-                    let decoded = cast(const [*] u16, image.pixels.storage())
+                    let decoded = cast([*] const u16, image.pixels.storage())
                     for i in sampleCount
                     {
                         let reduced = (cast(u32, input[i]) * maximum + 32767) / 65535
@@ -77,8 +77,8 @@ using Swag, Core, Core.Errors
 {
     let source = Image.create(2, 2, .RGB8)
     var error: Swag.Error
-    discard catch source.encodeToBytes("image.dpx", Dpx.EncodeOptions{bitDepth: 7}) as error
+    discard catch source.encodeToBytes("image.dpx", Dpx.EncodeOptions{bitDepth: 7}) into error
     Swag.require(error.value() is BadParameterError)
-    discard catch source.encodeToBytes("image.dpx", Jpg.EncodeOptions{}) as error
+    discard catch source.encodeToBytes("image.dpx", Jpg.EncodeOptions{}) into error
     Swag.require(error.value() is BadParameterError)
 }

@@ -10,12 +10,12 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 480, 400, false)
+    floatingHost(ref host, 480, 400, false)
     let metrics = host.theme.metrics
 
     var changes = 0
-    let dock    = ToolDock.create(&host.root)
-    dock.sigToolChanged += func|changes = &changes|(_, _) { changes[] += 1 }
+    let dock    = ToolDock.create(ref host.root)
+    dock.sigToolChanged += func|changes = ref changes|(_, _) { deref changes += 1 }
     let select = dock.addTool(host.theme.icon(.Edit, 18), toolTip: "Select")
     let shape  = dock.addTool(host.theme.icon(.Plus, 18), toolTip: "Rectangle")
     discard dock.addTool(host.theme.icon(.Link, 18), toolTip: "Arrow")
@@ -33,7 +33,7 @@ var ToolDockDynamicId:   String
     let reach = host.theme.floatingShadowReach()
     Swag.require(dock.position.width == body.x and dock.position.height == body.y)
     Swag.require(reach.w > reach.y and dock.invalidatePadding.w == -reach.w)
-    Swag.require(host.mouseTargetAt({dock.position.horzCenter(), dock.position.bottom() + 4}) != &dock.wnd)
+    Swag.require(host.mouseTargetAt({dock.position.horzCenter(), dock.position.bottom() + 4}) != ref dock.wnd)
 
     // The first tool starts active; picking another moves the mark and reports it once.
     Swag.require(dock.activeTool() == select and changes == 0)
@@ -60,10 +60,10 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 480, 400, false)
+    floatingHost(ref host, 480, 400, false)
     let metrics = host.theme.metrics
 
-    let bar = MiniBar.create(&host.root)
+    let bar = MiniBar.create(ref host.root)
     discard bar.addButton(host.theme.icon(.Copy, 16), toolTip: "Copy")
     discard bar.addButton(host.theme.icon(.Cut, 16), toolTip: "Cut")
     bar.addSeparator()
@@ -102,10 +102,10 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 480, 400, false)
+    floatingHost(ref host, 480, 400, false)
     let metrics = host.theme.metrics
 
-    with let hint = HintLine.create(&host.root)
+    with let hint = HintLine.create(ref host.root)
     {
         .setReading("880 × 550 · 100 %")
         .addHint(strings().key_Space, "capture, open, library")
@@ -126,9 +126,9 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 480, 400, false)
+    floatingHost(ref host, 480, 400, false)
 
-    with let hint = HintLine.create(&host.root)
+    with let hint = HintLine.create(ref host.root)
     {
         .setReading("880 × 550")
         .addHint(strings().key_Space, "capture, open, library")
@@ -155,17 +155,17 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 480, 400, false)
+    floatingHost(ref host, 480, 400, false)
     let metrics = host.theme.metrics
     host.root.padding = {40, 0, 60, 0}
 
-    with let keys = HintLine.create(&host.root)
+    with let keys = HintLine.create(ref host.root)
     {
         .setAlignment(.Leading)
         .addHint(strings().key_Space, "views, stages, examples")
     }
 
-    with let reading = HintLine.create(&host.root)
+    with let reading = HintLine.create(ref host.root)
     {
         .setAlignment(.Trailing)
         .setReading("Compiled in 38 ms")
@@ -181,11 +181,11 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
+    floatingHost(ref host, 640, 480, false)
 
     let expected = "InfoSheet.Dynamic.Link.Identifier"
     InfoSheetTestLinkId = Core.String.from(expected)
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     sheet.addLink("Open", InfoSheetTestLinkId.toString())
     sheet.addFootnote("Footnote", "Open", InfoSheetTestLinkId.toString())
     sheet.addFootnote("No command", "")
@@ -200,10 +200,10 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
+    floatingHost(ref host, 640, 480, false)
     let metrics = host.theme.metrics
 
-    with let sheet = InfoSheet.create(&host.root)
+    with let sheet = InfoSheet.create(ref host.root)
     {
         .setTitle("viewerchrome.swg")
         .setIdentity("swagscope / src")
@@ -239,8 +239,8 @@ var ToolDockDynamicId:   String
 
     // A poster stands beside the title with the facts that follow it, the action right under them.
     var poster  = Image.create(40, 60, .RGB8)
-    var texture = host.app.renderer.addImage(&poster)
-    defer host.app.renderer.removeTexture(&texture)
+    var texture = host.app.renderer.addImage(ref poster)
+    defer host.app.renderer.removeTexture(ref texture)
     sheet.setPicture(texture)
     sheet.setPictureBeside(true)
     sheet.setTitle("Blade Runner")
@@ -259,8 +259,8 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
-    let sheet = InfoSheet.create(&host.root)
+    floatingHost(ref host, 640, 480, false)
+    let sheet = InfoSheet.create(ref host.root)
     sheet.setTitle("Film")
     sheet.beginPage("Media")
     sheet.addFact("8.1", "IMDb")
@@ -286,14 +286,14 @@ var ToolDockDynamicId:   String
     {
         let origin = sheet.surfaceRect()
         var pt     = Math.Point{origin.x + sheet.tabRects[index].horzCenter(), origin.y + sheet.tabRects[index].vertCenter()}
-        sheet.surface!.surfaceToScreen(&pt)
+        sheet.surface!.surfaceToScreen(ref pt)
         host.click(pt)
     }
 
-    clickTab(&host, sheet, 1)
+    clickTab(ref host, sheet, 1)
     Swag.require(sheet.pageIndex == 1 and not sheet.action!.isLocallyVisible())
     Swag.require(Utf8.contains(sheet.text(), "24 fps") and not Utf8.contains(sheet.text(), "8.1 IMDb"))
-    clickTab(&host, sheet, 0)
+    clickTab(ref host, sheet, 0)
     Swag.require(sheet.pageIndex == 0 and sheet.action!.isLocallyVisible())
 }
 
@@ -302,7 +302,7 @@ var ToolDockDynamicId:   String
 {
     var host: Testing.HeadlessHost
     host.setup(560, 400, 1.5)
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     sheet.beginPage("Media")
     sheet.beginPage("Technical Details")
     sheet.open()
@@ -322,9 +322,9 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
+    floatingHost(ref host, 640, 480, false)
     let metrics    = host.theme.metrics
-    with let sheet = InfoSheet.create(&host.root)
+    with let sheet = InfoSheet.create(ref host.root)
     {
         .setTitle("ffmpeg-h264-two-aac-with-a-very-long-descriptive-name-for-the-test.mkv")
         .setIdentity("MKV · datas")
@@ -357,8 +357,8 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 400, false)
-    let sheet = InfoSheet.create(&host.root)
+    floatingHost(ref host, 640, 400, false)
+    let sheet = InfoSheet.create(ref host.root)
     sheet.setTitle("Film")
     for index in 40
     {
@@ -380,11 +380,11 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
+    floatingHost(ref host, 640, 480, false)
     host.setReducedMotion(false)
     let metrics = host.theme.metrics
 
-    with let sheet = InfoSheet.create(&host.root)
+    with let sheet = InfoSheet.create(ref host.root)
     {
         .setTitle("viewerchrome.swg")
         .addReading("Encoding", "UTF-8")
@@ -401,7 +401,7 @@ var ToolDockDynamicId:   String
     host.app.animator.finishAll()
     Swag.require(not sheet.paintsWhenHidden and sheet.presentationOpacity == 1)
 
-    let bar = MiniBar.create(&host.root)
+    let bar = MiniBar.create(ref host.root)
     discard bar.addTextButton("Crop")
     bar.showNear({200, 300, 120, 80})
     Swag.require(bar.isLocallyVisible() and bar.position.bottom() <= 300)
@@ -415,28 +415,28 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
+    floatingHost(ref host, 640, 480, false)
     let metrics = host.theme.metrics
 
-    let inspector = Inspector.create(&host.root)
+    let inspector = Inspector.create(ref host.root)
     inspector.setTitle("Arrow", "1 object")
     discard inspector.addAction("Delete")
     inspector.addSection("Stroke")
-    let thickness = inspector.addRow("Thickness", Slider.create(&host.root, {}))
-    let style     = inspector.addWideRow(EditBox.create(&host.root, "dashed"))
+    let thickness = inspector.addRow("Thickness", Slider.create(ref host.root, {}))
+    let style     = inspector.addWideRow(EditBox.create(ref host.root, "dashed"))
     host.root.applyLayout()
 
     let width = metrics.inspector_Width
     Swag.require(inspector.position.width == width)
     Swag.require(inspector.position.right() == 640 - metrics.floating_Inset)
-    Swag.require(thickness.parent == &inspector.wnd and thickness.position.height == metrics.control_InspectorHeight)
+    Swag.require(thickness.parent == ref inspector.wnd and thickness.position.height == metrics.control_InspectorHeight)
     Swag.require(thickness.position.x == metrics.inspector_Padding + metrics.inspector_LabelWidth + metrics.inspector_LabelGap)
     Swag.require(thickness.position.right() == width - metrics.inspector_Padding)
     Swag.require(style.position.x == metrics.inspector_Padding)
     Swag.require(style.position.y == thickness.position.bottom() + metrics.inspector_RowGap)
 
     var folds = 0
-    inspector.sigFoldChanged += func|folds = &folds|(_) { folds[] += 1 }
+    inspector.sigFoldChanged += func|folds = ref folds|(_) { deref folds += 1 }
     inspector.toggleFolded()
     Swag.require(inspector.folded and folds == 1)
     Swag.require(inspector.position.width < width and not thickness.isLocallyVisible())
@@ -453,19 +453,19 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
+    floatingHost(ref host, 640, 480, false)
     let metrics = host.theme.metrics
 
-    let inspector = Inspector.create(&host.root)
+    let inspector = Inspector.create(ref host.root)
     inspector.setTitle("Text", "1 object")
     inspector.addSection("Color")
-    let swatch  = inspector.addRow("Fill", Slider.create(&host.root, {}))
-    let content = inspector.setContent(Wnd.create!{Wnd}(&host.root, {}))
+    let swatch  = inspector.addRow("Fill", Slider.create(ref host.root, {}))
+    let content = inspector.setContent(Wnd.create!{Wnd}(ref host.root, {}))
     host.root.applyLayout()
 
     let gutter = metrics.scrollBar_HitSize + metrics.scrollBar_EdgeInset
     let pad    = Math.max(metrics.inspector_Padding, gutter)
-    Swag.require(content.parent == &inspector.wnd)
+    Swag.require(content.parent == ref inspector.wnd)
     Swag.require(inspector.position.bottom() == 480 - metrics.floating_Inset)
     Swag.require(content.position.x == pad and content.position.width == inspector.position.width - 2 * pad + gutter)
     Swag.require(content.position.y == swatch.position.bottom() + metrics.inspector_RowGap)
@@ -485,11 +485,11 @@ var ToolDockDynamicId:   String
     host.setup(640, 480)
     host.surface.flags      = .StandardWindow
     host.surfaceWnd.padding = {1, 1, 1, 1}
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
 
     let metrics   = host.theme.metrics
-    let inspector = Inspector.create(&host.root)
+    let inspector = Inspector.create(ref host.root)
     inspector.topOffset = -8
     host.root.applyLayout()
 
@@ -505,9 +505,9 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
+    floatingHost(ref host, 640, 480, false)
 
-    let bar    = MiniBar.create(&host.root)
+    let bar    = MiniBar.create(ref host.root)
     let button = bar.addButton(host.theme.icon(.Copy, 16), toolTip: "Copy")
     bar.addSeparator()
     discard bar.addTextButton("Group")
@@ -525,13 +525,13 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 320, 120, false)
+    floatingHost(ref host, 320, 120, false)
 
-    let label = SectionLabel.create(&host.root, "Color", {20, 20, 200, host.theme.metrics.inspector_SectionHeight})
+    let label = SectionLabel.create(ref host.root, "Color", {20, 20, 200, host.theme.metrics.inspector_SectionHeight})
     Swag.require(label.text == "Color")
     label.setText("Stroke")
     Swag.require(label.text == "Stroke")
-    var image = host.render(&host.root)
+    var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }
 
@@ -540,10 +540,10 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 480, 400, false)
+    floatingHost(ref host, 480, 400, false)
     let reach = host.theme.floatingShadowReach()
 
-    let panel      = FloatingPanel.create(&host.root, {40, 40, 200, 48})
+    let panel      = FloatingPanel.create(ref host.root, {40, 40, 200, 48})
     with let field = EditBox.create(panel, "", {})
     {
         .dockStyle = .Center
@@ -554,7 +554,7 @@ var ToolDockDynamicId:   String
     Swag.require(field.position.x == pad and field.position.width == 200 - 2 * pad)
     Swag.require(panel.radius() == host.theme.metrics.corner_Floating)
     Swag.require(panel.invalidatePadding.w == -reach.w)
-    Swag.require(host.mouseTargetAt({panel.position.horzCenter(), panel.position.bottom() + 4}) != &panel.wnd)
+    Swag.require(host.mouseTargetAt({panel.position.horzCenter(), panel.position.bottom() + 4}) != ref panel.wnd)
 
     panel.setShadow(false)
     Swag.require(panel.invalidatePadding.w == 0 and not panel.wndFlags.has(.BeforeChildrenPaint))
@@ -566,15 +566,15 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 320, 200, false)
-    let panel = FloatingPanel.create(&host.root, {60, 60, 200, 48})
+    floatingHost(ref host, 320, 200, false)
+    let panel = FloatingPanel.create(ref host.root, {60, 60, 200, 48})
     panel.applyLayout()
     panel.hide()
-    let ground = host.render(&host.root)
+    let ground = host.render(ref host.root)
     panel.show()
-    let rest = host.render(&host.root)
+    let rest = host.render(ref host.root)
     panel.setPresentationOpacity(0.5)
-    let half = host.render(&host.root)
+    let half = host.render(ref host.root)
 
     var worst = 0
     for y in 40 until 130
@@ -597,16 +597,16 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 200, false)
+    floatingHost(ref host, 640, 200, false)
 
-    let words = HintLine.create(&host.root)
+    let words = HintLine.create(ref host.root)
     words.addHint("", "Drag to draw an arrow")
-    let keyed = HintLine.create(&host.root)
+    let keyed = HintLine.create(ref host.root)
     keyed.addHint("Space", "Drag to draw an arrow")
 
     let metrics = host.theme.metrics
     Swag.require(keyed.contentWidth() - words.contentWidth() >= metrics.hintLine_KeyGap)
-    var image = host.render(&host.root)
+    var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }
 
@@ -615,9 +615,9 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 480, 400, false)
+    floatingHost(ref host, 480, 400, false)
 
-    let dock = ToolDock.create(&host.root)
+    let dock = ToolDock.create(ref host.root)
     discard dock.addTool(host.theme.icon(.Edit, 18), "dock.select", "Select")
     let shape = dock.addTool(host.theme.icon(.Plus, 18), "dock.rectangle", "Rectangle")
     ToolDockDynamicId = Core.String.from("dock.ellipse")
@@ -640,8 +640,8 @@ var ToolDockDynamicId:   String
 #test
 {
     var host: Testing.HeadlessHost
-    floatingHost(&host, 640, 480, false)
-    let sheet = InfoSheet.create(&host.root)
+    floatingHost(ref host, 640, 480, false)
+    let sheet = InfoSheet.create(ref host.root)
     sheet.setFillHeight(true)
     sheet.margin.y = 16
     sheet.margin.w = 32

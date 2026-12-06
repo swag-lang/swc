@@ -83,7 +83,7 @@ impl IWnd for PinnedCapture
     {
         if .texture.isValid()
         {
-            .app().renderer.removeTexture(&.texture)
+            .app().renderer.removeTexture(ref .texture)
         }
     }
 }
@@ -93,7 +93,7 @@ impl PinnedCapture
     // Pins `image` on the screen over `screenRect`, in physical screen pixels, at the size of
     // its pixels.
     #[Swag.Discardable]
-    func open(image: Image, screenRect: Math.Rectangle)->*PinnedCapture?
+    func open(image: Image, screenRect: Math.Rectangle)->maybe *PinnedCapture
     {
         // The sheet casts its shadow into a margin around its body: the window is the picture
         // grown by that margin. It is created where it stands, so it takes the scale of that

@@ -10,7 +10,7 @@
     discard rangeTo(1.0_f32, 2.0_f32)     // swc-expected-error {{sema_err_function_where_failed}}
 }
 
-func(T) requiresText(value: T)->T where T == string
+func requiresText!{T}(value: T)->T where T == string
 {
     return value
 }
@@ -41,6 +41,6 @@ impl IConditionalValue for RejectedConditionalValue
 #test
 {
     var value: RejectedConditionalValue
-    let view:  IConditionalValue = &value     // swc-expected-error {{sema_err_function_where_failed}}
+    let view:  IConditionalValue = ref value     // swc-expected-error {{sema_err_function_where_failed}}
     discard view
 }

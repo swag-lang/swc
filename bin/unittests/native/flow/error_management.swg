@@ -138,7 +138,7 @@ func alwaysFailStrictEnum(code: s32)->FailStrictEnumAlias fail
     fail ErrValue{code: code}
 }
 
-func currentErrCode(err: any?)->s32
+func currentErrCode(err: maybe any)->s32
 {
     if err == null
     {
@@ -212,17 +212,17 @@ func aggregateFailure(code: s32)->AggregateResult fail
     fail ErrValue{base: Swag.BaseError{"aggregate failure"}, code: code}
 }
 
-func nullablePointerFailure(code: s32)->*s32? fail
+func nullablePointerFailure(code: s32)->maybe *s32 fail
 {
     fail ErrValue{code: code}
 }
 
-func nullableStringFailure(code: s32)->string? fail
+func nullableStringFailure(code: s32)->maybe string fail
 {
     fail ErrValue{code: code}
 }
 
-func nullableSliceFailure(code: s32)->[..] s32? fail
+func nullableSliceFailure(code: s32)->maybe [..] s32 fail
 {
     fail ErrValue{code: code}
 }
@@ -292,7 +292,7 @@ func nestedTryHandled()->s32
     var errOutcome: Swag.Error
     catch {
         try alwaysFailVoid(23)
-    } as errOutcome
+    } into errOutcome
     let err = errOutcome.value()
 
     if err == null
@@ -340,7 +340,7 @@ func inlineCatchFailureInfo()->CatchInfo
 {
     var result:     CatchInfo
     var errOutcome: Swag.Error
-    catch { result.value = try inlineAlwaysFailValue(41) } as errOutcome
+    catch { result.value = try inlineAlwaysFailValue(41) } into errOutcome
     let err = errOutcome.value()
     result.hasErr = err != null
     if err != null
@@ -356,7 +356,7 @@ func catchFailureInfo()->CatchInfo
 {
     var result:      CatchInfo
     var err2Outcome: Swag.Error
-    catch { result.value = try propagateExplicitFailure() } as err2Outcome
+    catch { result.value = try propagateExplicitFailure() } into err2Outcome
     let err2 = err2Outcome.value()
     result.hasErr = err2 != null
     if err2 != null
@@ -372,7 +372,7 @@ func catchAggregateFailureInfo()->AggregateInfo
 {
     var result:      AggregateInfo
     var err3Outcome: Swag.Error
-    catch { result.value = try aggregateFailure(71) } as err3Outcome
+    catch { result.value = try aggregateFailure(71) } into err3Outcome
     let err3 = err3Outcome.value()
     result.hasErr = err3 != null
     if err3 != null
@@ -389,7 +389,7 @@ func catchTryFailureInfo()->CatchInfo
 {
     var result:      CatchInfo
     var err4Outcome: Swag.Error
-    catch { result.value = try propagateTryFailure() } as err4Outcome
+    catch { result.value = try propagateTryFailure() } into err4Outcome
     let err4 = err4Outcome.value()
     result.hasErr = err4 != null
     if err4 != null
@@ -404,7 +404,7 @@ func catchTryFailureInfo()->CatchInfo
 func catchStrictEnumFailureInfo()->bool
 {
     var err5Outcome: Swag.Error
-    let value = catch alwaysFailStrictEnum(87) as err5Outcome orelse cast(FailStrictEnumAlias, FailStrictEnum.Zero)
+    let value = catch alwaysFailStrictEnum(87) into err5Outcome orelse cast(FailStrictEnumAlias, FailStrictEnum.Zero)
     let err5  = err5Outcome.value()
     return value == cast(FailStrictEnumAlias, FailStrictEnum.Zero) and
            err5 != null and
@@ -452,7 +452,7 @@ func repeatedCatchFailureSum()->s32
     for index in 40
     {
         var err6Outcome: Swag.Error
-        catch alwaysFailVoid(cast(s32, index) + 1) as err6Outcome
+        catch alwaysFailVoid(cast(s32, index) + 1) into err6Outcome
         let err6 = err6Outcome.value()
         let err  = assume cast (ErrValue, err6)
         result += err.code
@@ -465,8 +465,8 @@ func catchNullablePointerFailureInfo()->NullInfo
 {
     var result:     NullInfo
     var errOutcome: Swag.Error
-    var value:      *s32?
-    catch { value = try nullablePointerFailure(73) } as errOutcome
+    var value:      maybe *s32
+    catch { value = try nullablePointerFailure(73) } into errOutcome
     let err = errOutcome.value()
     result.isNull = value == null
     result.hasErr = err != null
@@ -478,8 +478,8 @@ func catchNullableStringFailureInfo()->NullInfo
 {
     var result:     NullInfo
     var errOutcome: Swag.Error
-    var value:      string?
-    catch { value = try nullableStringFailure(74) } as errOutcome
+    var value:      maybe string
+    catch { value = try nullableStringFailure(74) } into errOutcome
     let err = errOutcome.value()
     result.isNull = value == null
     result.hasErr = err != null
@@ -491,8 +491,8 @@ func catchNullableSliceFailureInfo()->NullInfo
 {
     var result:     NullInfo
     var errOutcome: Swag.Error
-    var value:      [..] s32?
-    catch { value = try nullableSliceFailure(75) } as errOutcome
+    var value:      maybe [..] s32
+    catch { value = try nullableSliceFailure(75) } into errOutcome
     let err = errOutcome.value()
     result.isNull = value == null
     result.hasErr = err != null
@@ -503,7 +503,7 @@ func catchNullableSliceFailureInfo()->NullInfo
 func dismissNullablePointerFailureInfo()->NullInfo
 {
     var result: NullInfo
-    let value:  *s32? = catch nullablePointerFailure(76) orelse null
+    let value:  maybe *s32 = catch nullablePointerFailure(76) orelse null
     result.isNull = value == null
     result.hasErr = false
     result.code   = 0
@@ -513,7 +513,7 @@ func dismissNullablePointerFailureInfo()->NullInfo
 func dismissNullableStringFailureInfo()->NullInfo
 {
     var result: NullInfo
-    let value:  string? = catch nullableStringFailure(77) orelse null
+    let value:  maybe string = catch nullableStringFailure(77) orelse null
     result.isNull = value == null
     result.hasErr = false
     result.code   = 0
@@ -523,7 +523,7 @@ func dismissNullableStringFailureInfo()->NullInfo
 func dismissNullableSliceFailureInfo()->NullInfo
 {
     var result: NullInfo
-    let value:  [..] s32? = catch nullableSliceFailure(78) orelse null
+    let value:  maybe [..] s32 = catch nullableSliceFailure(78) orelse null
     result.isNull = value == null
     result.hasErr = false
     result.code   = 0
@@ -536,7 +536,7 @@ func chainedTryFailureInfo()->TraceInfo
 
     var result:     TraceInfo
     var errOutcome: Swag.Error
-    catch { result.value = try chainTryTop() } as errOutcome
+    catch { result.value = try chainTryTop() } into errOutcome
     let err = errOutcome.value()
     result.trace  = ErrorTrace
     result.hasErr = err != null
@@ -550,7 +550,7 @@ func deferFailAfterReturnInfo()->TraceInfo
 
     var result:     TraceInfo
     var errOutcome: Swag.Error
-    catch { result.value = try deferFailAfterReturn() } as errOutcome
+    catch { result.value = try deferFailAfterReturn() } into errOutcome
     let err = errOutcome.value()
     result.trace  = ErrorTrace
     result.hasErr = err != null
@@ -564,7 +564,7 @@ func errDeferOverrideFailureInfo()->TraceInfo
 
     var result:     TraceInfo
     var errOutcome: Swag.Error
-    catch { result.value = try errDeferOverrideFailure() } as errOutcome
+    catch { result.value = try errDeferOverrideFailure() } into errOutcome
     let err = errOutcome.value()
     result.trace  = ErrorTrace
     result.hasErr = err != null
@@ -590,7 +590,7 @@ func aggregateDeferFailInfo()->AggregateTraceInfo
 
     var result:     AggregateTraceInfo
     var errOutcome: Swag.Error
-    catch { result.value = try aggregateDeferFail() } as errOutcome
+    catch { result.value = try aggregateDeferFail() } into errOutcome
     let err = errOutcome.value()
     result.trace  = ErrorTrace
     result.hasErr = err != null
@@ -602,12 +602,12 @@ func errIsAsFailureInfo()->ErrCastInfo
 {
     var result:      ErrCastInfo
     var err7Outcome: Swag.Error
-    catch alwaysFailTypedVoid(86) as err7Outcome
+    catch alwaysFailTypedVoid(86) into err7Outcome
     let err7 = err7Outcome.value()
 
-    let exactErr = catch cast(*ErrValue?, err7) orelse null
-    let baseErr  = catch cast(*Swag.BaseError?, err7) orelse null
-    let otherErr = catch cast(*OtherErrValue?, err7) orelse null
+    let exactErr = catch cast(maybe *ErrValue, err7) orelse null
+    let baseErr  = catch cast(maybe *Swag.BaseError, err7) orelse null
+    let otherErr = catch cast(maybe *OtherErrValue, err7) orelse null
 
     result.exactType     = (err7 is ErrValue)
     result.baseType      = (err7 is Swag.BaseError)
@@ -630,7 +630,7 @@ func errIsAsNullInfo()->ErrNullCastInfo
 {
     var result:      ErrNullCastInfo
     var err8Outcome: Swag.Error
-    catch mayFailVoid() as err8Outcome
+    catch mayFailVoid() into err8Outcome
     let err8 = err8Outcome.value()
 
     result.exactType     = (err8 is ErrValue)
@@ -640,21 +640,21 @@ func errIsAsNullInfo()->ErrNullCastInfo
     return result
 }
 
-func notNullMaybePtr(p: *s32)->*s32? => p
+func notNullMaybePtr(p: *s32)->maybe *s32 => p
 
 func notNullPointerSuccess()->s32
 {
     var storage: s32   = 91
-    let maybe:   *s32? = notNullMaybePtr(&storage)
+    let maybe:   maybe *s32 = notNullMaybePtr(ref storage)
     let ptr = unwrap maybe
     #assert(#typeof(ptr) == *s32)
-    return ptr[]
+    return deref ptr
 }
 
 func notNullSliceSuccess()->s32
 {
     var values: [3] s32   = [4, 5, 6]
-    let maybe:  [..] s32? = values
+    let maybe:  maybe [..] s32 = values
     let slice = unwrap maybe
     #assert(#typeof(slice) == [..] s32)
     return slice[1] + cast(s32, slice.count)
@@ -664,7 +664,7 @@ func notNullSliceSuccess()->s32
 {
     var errOutcome: Swag.Error
     var value:      #decltype(expect propagateExplicitSuccess())
-    catch { value = try propagateExplicitSuccess() } as errOutcome
+    catch { value = try propagateExplicitSuccess() } into errOutcome
     let err = errOutcome.value()
     Swag.require(value == 42)
     Swag.require(err == null)
@@ -674,7 +674,7 @@ func notNullSliceSuccess()->s32
 {
     var errOutcome: Swag.Error
     var value:      #decltype(expect propagateTrySuccess())
-    catch { value = try propagateTrySuccess() } as errOutcome
+    catch { value = try propagateTrySuccess() } into errOutcome
     let err = errOutcome.value()
     Swag.require(value == 51)
     Swag.require(err == null)
@@ -684,7 +684,7 @@ func notNullSliceSuccess()->s32
 {
     var errOutcome: Swag.Error
     var value:      #decltype(expect inlineMayFailValue(63))
-    catch { value = try inlineMayFailValue(63) } as errOutcome
+    catch { value = try inlineMayFailValue(63) } into errOutcome
     let err = errOutcome.value()
     Swag.require(value == 63)
     Swag.require(err == null)
@@ -693,7 +693,7 @@ func notNullSliceSuccess()->s32
 #test
 {
     var err9Outcome: Swag.Error
-    catch propagateTryVoidSuccess() as err9Outcome
+    catch propagateTryVoidSuccess() into err9Outcome
     let err9 = err9Outcome.value()
     Swag.require(err9 == null)
 }
@@ -775,7 +775,7 @@ func notNullSliceSuccess()->s32
 #test
 {
     var err10Outcome: Swag.Error
-    catch propagateExplicitVoidFailure() as err10Outcome
+    catch propagateExplicitVoidFailure() into err10Outcome
     let err10 = err10Outcome.value()
     Swag.require(err10 != null)
     let err = assume cast (ErrValue, err10)
@@ -785,7 +785,7 @@ func notNullSliceSuccess()->s32
 #test
 {
     var err11Outcome: Swag.Error
-    catch propagateTryBlockVoidFailure() as err11Outcome
+    catch propagateTryBlockVoidFailure() into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
     let err = assume cast (ErrValue, err11)
@@ -796,7 +796,7 @@ func notNullSliceSuccess()->s32
 {
     var errOutcome: Swag.Error
     var value:      #decltype(expect propagateTrySuccess())
-    catch { value = try propagateTrySuccess() } as errOutcome
+    catch { value = try propagateTrySuccess() } into errOutcome
     let err = errOutcome.value()
     Swag.require(value == 51)
     Swag.require(err == null)
@@ -806,7 +806,7 @@ func notNullSliceSuccess()->s32
 {
     var errOutcome: Swag.Error
     var value:      #decltype(expect inlineMayFailValue(64))
-    catch { value = try inlineMayFailValue(64) } as errOutcome
+    catch { value = try inlineMayFailValue(64) } into errOutcome
     let err = errOutcome.value()
     Swag.require(value == 64)
     Swag.require(err == null)

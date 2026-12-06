@@ -159,7 +159,7 @@ func day9BB()
             {
                 for j in 1 to numSpaces
                 {
-                    let temp = &filesBySize[j]
+                    let temp = ref filesBySize[j]
                     if temp.isEmpty()
                     {
                         continue

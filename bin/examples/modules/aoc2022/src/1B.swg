@@ -23,7 +23,7 @@ func day1B()
     {
         if not l.isEmpty()
         {
-            currentCalories += expect StrConv.toU64(l[])
+            currentCalories += expect StrConv.toU64(deref l)
         }
 
         if l.isEmpty() or index == lines.count - 1

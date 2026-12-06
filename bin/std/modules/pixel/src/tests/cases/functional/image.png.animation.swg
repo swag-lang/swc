@@ -31,7 +31,7 @@ func pngAnimationPath()->String
         var third = first.convertedTo(.RGB8)
         third.pixels[0] ^= 29
 
-        let frames = [&first, &second, &third]
+        let frames = [ref first, ref second, ref third]
         let times  = [17_u16, 1001, 0]
         let rates  = [1000_u16, 30000, 1000]
         let loop   = interlace ? 4_u32 : 0_u32
@@ -40,7 +40,7 @@ func pngAnimationPath()->String
             loopCount: loop, png: {compressionLevel: level, interlace: interlace}})
         for index in frames.count
         {
-            expect writer.addFrame(frames[index][], times[index], rates[index])
+            expect writer.addFrame(deref frames[index], times[index], rates[index])
         }
 
         expect writer.end()
@@ -110,7 +110,7 @@ func pngAnimationPath()->String
         for index in [1_u32, 3, 0, 2]
         {
             let image    = expect reader.read(index)
-            let expected = index == 0 or index == 3 ? &first : &second
+            let expected = index == 0 or index == 3 ? ref first : ref second
             Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))
         }
     }
@@ -142,7 +142,7 @@ func pngAnimationPath()->String
         var writer = expect Png.AnimationWriter.create(path, Width, Height, {
             loopCount: 7, pixelFormat: .RGBA16, png: {interlace: interlace}})
         var badDepth: Swag.Error
-        discard catch writer.addFrame(Image.create(Width, Height, .RGBA8), 50) as badDepth
+        discard catch writer.addFrame(Image.create(Width, Height, .RGBA8), 50) into badDepth
         Swag.require(badDepth.value() is UnsupportedFormatError)
         expect writer.addFrame(first, 17)
         expect writer.addFrame(second, 1001, 30000)
@@ -163,8 +163,8 @@ func pngAnimationPath()->String
         let pixels = expect reader.read(1)
         Swag.require(Slice.equals(pixels.pixels.toSlice(), second.pixels.toSlice()))
         let opaque = expect reader.read(2)
-        let rgb    = cast(const [*] u16, third.pixels.storage())
-        let rgba   = cast(const [*] u16, opaque.pixels.storage())
+        let rgb    = cast([*] const u16, third.pixels.storage())
+        let rgba   = cast([*] const u16, opaque.pixels.storage())
         for index in Width * Height
         {
             for channel in 3
@@ -192,23 +192,23 @@ func pngAnimationPath()->String
     var writer   = expect Png.AnimationWriter.create(path, image.width, image.height)
 
     var empty: Swag.Error
-    discard catch writer.end() as empty
+    discard catch writer.end() into empty
     Swag.require(empty.value() is InvalidFormatError)
     var delay: Swag.Error
-    discard catch writer.addFrame(image, 10, 0) as delay
+    discard catch writer.addFrame(image, 10, 0) into delay
     Swag.require(delay.value() is BadParameterError)
     var geometry: Swag.Error
-    discard catch writer.addFrame(Image.create(3, 5, .RGBA8), 25) as geometry
+    discard catch writer.addFrame(Image.create(3, 5, .RGBA8), 25) into geometry
     Swag.require(geometry.value() is InvalidFormatError)
     var format: Swag.Error
-    discard catch writer.addFrame(Image.create(7, 5, .Gray8), 35) as format
+    discard catch writer.addFrame(Image.create(7, 5, .Gray8), 35) into format
     Swag.require(format.value() is UnsupportedFormatError)
 
     expect writer.addFrame(image, 33)
     expect writer.end()
 
     var closed: Swag.Error
-    discard catch writer.addFrame(image, 33) as closed
+    discard catch writer.addFrame(image, 33) into closed
     Swag.require(closed.value() is BadParameterError)
 
     var reader = expect ImageReader.load(path)

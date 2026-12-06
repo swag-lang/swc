@@ -80,7 +80,7 @@ func fallibleEarlyReturnThroughNestedCall(value: s32)->s32 fail
     var deferred = 0
     defer deferred = value
     var cleanupTarget = CleanupTarget{value}
-    defer #fail (&cleanupTarget).cleanup()
+    defer #fail (ref cleanupTarget).cleanup()
     if nestedPredicate(value)
     {
         return 3

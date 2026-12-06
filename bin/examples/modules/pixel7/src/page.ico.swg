@@ -15,8 +15,8 @@ func addIcoCard(card: *DecoderCard, source: Image, size: s32, pixelFormat: Pixel
 func buildIcoPage() fail
 {
     let source = loadSource("controller.ico")
-    addIcoCard(&g_Cards[PageIco][0], source, 64, .RGB8, false)
-    addIcoCard(&g_Cards[PageIco][1], source, 96, .BGR8, false)
-    addIcoCard(&g_Cards[PageIco][2], source, 128, .RGBA8, true)
-    addIcoCard(&g_Cards[PageIco][3], source, 256, .BGRA8, true)
+    addIcoCard(ref g_Cards[PageIco][0], source, 64, .RGB8, false)
+    addIcoCard(ref g_Cards[PageIco][1], source, 96, .BGR8, false)
+    addIcoCard(ref g_Cards[PageIco][2], source, 128, .RGBA8, true)
+    addIcoCard(ref g_Cards[PageIco][3], source, 256, .BGRA8, true)
 }

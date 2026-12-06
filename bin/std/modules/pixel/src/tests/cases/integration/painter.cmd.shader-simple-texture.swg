@@ -47,7 +47,7 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, 
         triangle.lineTo(48.25, 10.25)
         triangle.lineTo(35.25, 23.25)
         triangle.close()
-        painter.fillPath(&triangle, Argb.LimeGreen)
+        painter.fillPath(ref triangle, Argb.LimeGreen)
     }
 
     // The mask excludes the right half of this textured rectangle.
@@ -95,7 +95,7 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, 
     Swag.require(textureFastPathFlags == 5,
                  "the five full-coverage texture rectangles were not marked eligible")
 
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     return renderer.readRenderTarget(target, 0, 0, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
 }
 
@@ -103,31 +103,31 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, 
 #test
 {
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
     var cpuTexture = createShaderSimpleAlphaTexture(reference)
-    defer reference.removeTexture(&cpuTexture)
+    defer reference.removeTexture(ref cpuTexture)
     var cpuTarget = reference.createRenderTarget(ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
-    defer reference.deleteRenderTarget(&cpuTarget)
-    let expected = renderShaderSimpleTextureScene(reference, &cpuTarget, cpuTexture, true, false)
+    defer reference.deleteRenderTarget(ref cpuTarget)
+    let expected = renderShaderSimpleTextureScene(reference, ref cpuTarget, cpuTexture, true, false)
 
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
     var gpuTexture = createShaderSimpleAlphaTexture(gpu)
-    defer gpu.removeTexture(&gpuTexture)
+    defer gpu.removeTexture(ref gpuTexture)
     var gpuTarget = gpu.createRenderTarget(ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
-    defer gpu.deleteRenderTarget(&gpuTarget)
+    defer gpu.deleteRenderTarget(ref gpuTarget)
 
-    let baseline  = renderShaderSimpleTextureScene(gpu, &gpuTarget, gpuTexture, true, true)
-    let optimized = renderShaderSimpleTextureScene(gpu, &gpuTarget, gpuTexture, false, true)
-    let optimizedRectangles = renderShaderSimpleTextureScene(gpu, &gpuTarget, gpuTexture, false, false)
+    let baseline  = renderShaderSimpleTextureScene(gpu, ref gpuTarget, gpuTexture, true, true)
+    let optimized = renderShaderSimpleTextureScene(gpu, ref gpuTarget, gpuTexture, false, true)
+    let optimizedRectangles = renderShaderSimpleTextureScene(gpu, ref gpuTarget, gpuTexture, false, false)
     gpu.end()
 
-    Testing.assertImagesNear(&baseline, &optimized, "shader.simple.texture.baseline", {maxChannelDelta: 0})
-    Testing.assertImagesNear(&expected, &optimizedRectangles, "shader.simple.texture.cpu", {maxChannelDelta: 0})
+    Testing.assertImagesNear(ref baseline, ref optimized, "shader.simple.texture.baseline", {maxChannelDelta: 0})
+    Testing.assertImagesNear(ref expected, ref optimizedRectangles, "shader.simple.texture.cpu", {maxChannelDelta: 0})
 }

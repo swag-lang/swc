@@ -95,6 +95,28 @@ campaign launcher and the current WSLg display; display-server-specific or physi
 integration tests still require their documented environment. Automated headless graphics can
 use Xvfb/Openbox/Picom as described below.
 
+## Cloud and sandbox sessions
+
+A sandboxed Linux session (cloud agent, container, VM) runs the same commands as any Linux host.
+One-time prerequisites: `g++-14` (GCC 13 lacks `<print>`) and `libegl1` for the GUI and renderer
+stages (`apt-get install -y g++-14 libegl1`).
+
+```sh
+python3 tools/linux-build.py --build-dir /abs/build --configuration devmode --cxx g++-14
+python3 tools/linux-tests.py std --compiler /abs/build/devmode/swc.dm --build-cfg release --module core
+```
+
+Only real errors are reported. The runner probes the host before planning and skips tests tagged
+`#[Swag.TestTag("needs.<capability>")]` when it lacks that capability, printing
+`SKIPPED tests tagged needs.<capability>`. Known capability: `needs.ipv6` (a usable `::1`;
+many sandboxes have none). Tag any new test that depends on an optional host facility
+(IPv6, outbound network, GPU) the same way; do not let it fail on hosts that cannot provide it.
+
+The runner stages `bin/` as `<output>/bin` with the compiler beside `runtime`, and the few `src/`
+inputs tests read under `<output>/src`, so relative paths in tests resolve as in a checkout.
+`std` and `apps` modules run natively unless `--execution` says otherwise: `native.only` tests
+fail under the JIT by design.
+
 ## Linux compiler build
 
 ```sh

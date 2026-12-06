@@ -3,8 +3,8 @@
 // Compiler-owned records live in the borrowing frame. No allocator participates in the guard.
 private struct ValueBorrowRecord
 {
-    next:     *ValueBorrowRecord?
-    previous: *ValueBorrowRecord?
+    next:     maybe *ValueBorrowRecord
+    previous: maybe *ValueBorrowRecord
     address:  *void
     size:     u64
     threadId: u64
@@ -25,7 +25,7 @@ private struct ValueBorrowShard
     high: u64     // Inclusive, covering every range published by this shard.
     #[Swag.Align(64)]
     lock:  u64
-    head:  *ValueBorrowRecord?
+    head:  maybe *ValueBorrowRecord
     wide:  u64
     epoch: u64
     cells: [ValueBorrowCellCount] u64
@@ -65,7 +65,7 @@ private var g_ValueBorrowExtentAddress:   u64
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
 private func valueBorrowRegistry()->*ValueBorrowRegistry
 {
-    let known = Swag.atomicLoad(&g_ValueBorrowRegistryAddress)
+    let known = Swag.atomicLoad(ref g_ValueBorrowRegistryAddress)
     if known != 0
     {
         return cast(*ValueBorrowRegistry, known)
@@ -78,14 +78,14 @@ private func valueBorrowRegistry()->*ValueBorrowRegistry
         __exitError()
     }
 
-    discard Swag.atomicExchange(&g_ValueBorrowRegistryAddress, cast(u64, shared))
+    discard Swag.atomicExchange(ref g_ValueBorrowRegistryAddress, cast(u64, shared))
     return cast(*ValueBorrowRegistry, shared)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
 private func valueBorrowExtent()->*ValueBorrowExtent
 {
-    let known = Swag.atomicLoad(&g_ValueBorrowExtentAddress)
+    let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
     if known != 0
     {
         return cast(*ValueBorrowExtent, known)
@@ -97,7 +97,7 @@ private func valueBorrowExtent()->*ValueBorrowExtent
         __exitError()
     }
 
-    discard Swag.atomicExchange(&g_ValueBorrowExtentAddress, cast(u64, shared))
+    discard Swag.atomicExchange(ref g_ValueBorrowExtentAddress, cast(u64, shared))
     return cast(*ValueBorrowExtent, shared)
 }
 
@@ -140,7 +140,7 @@ private func valueBorrowShardIndex(start, last: u64)->u64
 private func valueBorrowSequence(registry: *ValueBorrowRegistry, thread: u64)->*u64
 {
     let index = (thread ^ (thread >> 2) ^ (thread >> 8)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
-    return &registry.sequences[index].next
+    return ref registry.sequences[index].next
 }
 
 // Published ranges only widen. Publishing a new shard or a wider range takes the shared
@@ -148,28 +148,28 @@ private func valueBorrowSequence(registry: *ValueBorrowRegistry, thread: u64)->*
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
 private func valueBorrowPublish(registry: *ValueBorrowRegistry, index, start, end: u64)
 {
-    valueBorrowLock(&registry.extentLock)
-    defer Swag.atomicStore(&registry.extentLock, 0)
+    valueBorrowLock(ref registry.extentLock)
+    defer Swag.atomicStore(ref registry.extentLock, 0)
     let extent    = valueBorrowExtent()
-    let published = Swag.atomicLoad(&registry.published)
+    let published = Swag.atomicLoad(ref registry.published)
     let bit       = index == cast(u64, ValueBorrowWideShard) ? 0_u64 : 1_u64 << index
-    let oldLow    = Swag.atomicLoad(&extent.low)
-    let oldHigh   = Swag.atomicLoad(&extent.high)
+    let oldLow    = Swag.atomicLoad(ref extent.low)
+    let oldHigh   = Swag.atomicLoad(ref extent.high)
     let low       = oldHigh == 0 ? start : Swag.min(oldLow, start)
     let high      = Swag.max(oldHigh, end)
     if low != oldLow
     {
-        Swag.atomicStore(&extent.low, low)
+        Swag.atomicStore(ref extent.low, low)
     }
 
     if high != oldHigh
     {
-        Swag.atomicStore(&extent.high, high)
+        Swag.atomicStore(ref extent.high, high)
     }
 
     if published & bit == 0
     {
-        Swag.atomicStore(&registry.published, published | bit)
+        Swag.atomicStore(ref registry.published, published | bit)
     }
 }
 
@@ -188,32 +188,32 @@ private func valueBorrowFilterChange(shard: *ValueBorrowShard, address: *void, s
 
     // The shard lock serializes writers. Atomic publication is needed for the
     // lock-free readers, but locked read-modify-write instructions are redundant.
-    let epoch = Swag.atomicLoad(&shard.epoch)
-    Swag.atomicStore(&shard.epoch, epoch + 1)
+    let epoch = Swag.atomicLoad(ref shard.epoch)
+    Swag.atomicStore(ref shard.epoch, epoch + 1)
     let start = cast(u64, address)
     if size - 1_u64 > ~start or ((start + size - 1_u64) >> 6) - (start >> 6) >= 8_u64
     {
-        Swag.atomicStore(&shard.wide, Swag.atomicLoad(&shard.wide) + delta)
-        Swag.atomicStore(&shard.epoch, epoch + 2)
+        Swag.atomicStore(ref shard.wide, Swag.atomicLoad(ref shard.wide) + delta)
+        Swag.atomicStore(ref shard.epoch, epoch + 2)
         return
     }
 
     let last = (start + size - 1_u64) >> 6
     for var block = start >> 6; block <= last; block += 1_u64
     {
-        let cell = &shard.cells[valueBorrowCell(block)]
+        let cell = ref shard.cells[valueBorrowCell(block)]
         Swag.atomicStore(cell, Swag.atomicLoad(cell) + delta)
     }
 
-    Swag.atomicStore(&shard.epoch, epoch + 2)
+    Swag.atomicStore(ref shard.epoch, epoch + 2)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowFilterMiss(shard: *ValueBorrowShard, start, size: u64)->bool
 {
     // A stable even epoch makes the lock-free reads one consistent filter snapshot.
-    let epoch = Swag.atomicLoad(&shard.epoch)
-    if epoch & 1 != 0 or Swag.atomicLoad(&shard.wide) != 0 or size - 1_u64 > ~start
+    let epoch = Swag.atomicLoad(ref shard.epoch)
+    if epoch & 1 != 0 or Swag.atomicLoad(ref shard.wide) != 0 or size - 1_u64 > ~start
     {
         return false
     }
@@ -227,13 +227,13 @@ private func valueBorrowFilterMiss(shard: *ValueBorrowShard, start, size: u64)->
 
     for var block = first; block <= last; block += 1_u64
     {
-        if Swag.atomicLoad(&shard.cells[valueBorrowCell(block)]) != 0
+        if Swag.atomicLoad(ref shard.cells[valueBorrowCell(block)]) != 0
         {
             return false
         }
     }
 
-    return epoch == Swag.atomicLoad(&shard.epoch)
+    return epoch == Swag.atomicLoad(ref shard.epoch)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
@@ -245,7 +245,7 @@ private func valueBorrowRemove(shard: *ValueBorrowShard, record: *ValueBorrowRec
     }
     else
     {
-        Swag.atomicStore(cast(*u64, &shard.head), cast(u64, record.next))
+        Swag.atomicStore(cast(*u64, ref shard.head), cast(u64, record.next))
     }
 
     if record.next
@@ -259,7 +259,7 @@ private func valueBorrowRemove(shard: *ValueBorrowShard, record: *ValueBorrowRec
 
 // Both native artifacts and JIT calls share their registry with their callees.
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
-func __valueBorrowEnter(storage: *void, address: *void, size: u64, _: const *SourceCodeLocation)
+func __valueBorrowEnter(storage: *void, address: *void, size: u64, _: *const SourceCodeLocation)
 {
     let registry = valueBorrowRegistry()
     let thread   = __hostCurrentThreadId()
@@ -273,19 +273,19 @@ func __valueBorrowEnter(storage: *void, address: *void, size: u64, _: const *Sou
     let start = cast(u64, address)
     let last  = size - 1_u64 > ~start ? ~0_u64 : start + (size - 1_u64)
     let index = valueBorrowShardIndex(start, last)
-    let shard = &registry.shards[index]
-    valueBorrowLock(&shard.lock)
+    let shard = ref registry.shards[index]
+    valueBorrowLock(ref shard.lock)
     valueBorrowFilterChange(shard, address, size, 1)
 
-    let low  = Swag.atomicLoad(&shard.low)
-    let high = Swag.atomicLoad(&shard.high)
+    let low  = Swag.atomicLoad(ref shard.low)
+    let high = Swag.atomicLoad(ref shard.high)
     if high == 0 or start < low or last > high
     {
         let newLow = high == 0 ? start : Swag.min(low, start)
         let end    = last == ~0_u64 ? last : last + 1
         valueBorrowPublish(registry, index, start, end)
-        Swag.atomicStore(&shard.low, newLow)
-        Swag.atomicStore(&shard.high, Swag.max(high, last))
+        Swag.atomicStore(ref shard.low, newLow)
+        Swag.atomicStore(ref shard.high, Swag.max(high, last))
     }
 
     record.previous = null
@@ -295,8 +295,8 @@ func __valueBorrowEnter(storage: *void, address: *void, size: u64, _: const *Sou
         shard.head.previous = record
     }
 
-    Swag.atomicStore(cast(*u64, &shard.head), cast(u64, record))
-    Swag.atomicStore(&shard.lock, 0)
+    Swag.atomicStore(cast(*u64, ref shard.head), cast(u64, record))
+    Swag.atomicStore(ref shard.lock, 0)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
@@ -313,22 +313,22 @@ func __valueBorrowLeave(storage: *void)
     let registry = valueBorrowRegistry()
     let start    = cast(u64, record.address)
     let last     = record.size - 1_u64 > ~start ? ~0_u64 : start + (record.size - 1_u64)
-    let shard    = &registry.shards[valueBorrowShardIndex(start, last)]
-    valueBorrowLock(&shard.lock)
+    let shard    = ref registry.shards[valueBorrowShardIndex(start, last)]
+    valueBorrowLock(ref shard.lock)
     valueBorrowRemove(shard, record)
-    Swag.atomicStore(&shard.lock, 0)
+    Swag.atomicStore(ref shard.lock, 0)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
 private func valueBorrowResetShard(shard: *ValueBorrowShard, thread, checkpoint: u64)
 {
-    if Swag.atomicLoad(cast(*u64, &shard.head)) == 0
+    if Swag.atomicLoad(cast(*u64, ref shard.head)) == 0
     {
         return
     }
 
-    valueBorrowLock(&shard.lock)
-    defer Swag.atomicStore(&shard.lock, 0)
+    valueBorrowLock(ref shard.lock)
+    defer Swag.atomicStore(ref shard.lock, 0)
     var current = shard.head
     while current
     {
@@ -348,28 +348,28 @@ func __valueBorrowReset(checkpoint: u64 = 0)
 {
     let registry = valueBorrowRegistry()
     let thread   = __hostCurrentThreadId()
-    var shards   = Swag.atomicLoad(&registry.published)
+    var shards   = Swag.atomicLoad(ref registry.published)
     while shards != 0
     {
         let index = Swag.trailingZeros(shards)
-        valueBorrowResetShard(&registry.shards[index], thread, checkpoint)
+        valueBorrowResetShard(ref registry.shards[index], thread, checkpoint)
         shards &= shards - 1
     }
 
-    valueBorrowResetShard(&registry.shards[ValueBorrowWideShard], thread, checkpoint)
+    valueBorrowResetShard(ref registry.shards[ValueBorrowWideShard], thread, checkpoint)
 }
 
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64)->bool
 {
     // Disjoint ranges miss without observing the filter or touching the lock's cache line.
-    let low = Swag.atomicLoad(&shard.low)
-    if start > Swag.atomicLoad(&shard.high) or (start < low and low - start >= size)
+    let low = Swag.atomicLoad(ref shard.low)
+    if start > Swag.atomicLoad(ref shard.high) or (start < low and low - start >= size)
     {
         return false
     }
 
-    if Swag.atomicLoad(cast(*u64, &shard.head)) == 0
+    if Swag.atomicLoad(cast(*u64, ref shard.head)) == 0
     {
         return false
     }
@@ -379,8 +379,8 @@ private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64)->bo
         return false
     }
 
-    valueBorrowLock(&shard.lock)
-    defer Swag.atomicStore(&shard.lock, 0)
+    valueBorrowLock(ref shard.lock)
+    defer Swag.atomicStore(ref shard.lock, 0)
     var current = shard.head
     while current
     {
@@ -430,7 +430,7 @@ private func valueBorrowCandidates(start, size, published: u64)->u64
 // Generated guards pass their module's cache of the extent address: they read the extent through
 // it and call here only while the cache is still empty or the write falls inside the extent.
 #[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
-func __valueBorrowWrite(address: *void, size: u64, location: const *SourceCodeLocation, cache: *u64? = null)
+func __valueBorrowWrite(address: *void, size: u64, location: *const SourceCodeLocation, cache: maybe *u64 = null)
 {
     if cache and Swag.atomicLoad(cache) == 0
     {
@@ -444,19 +444,19 @@ func __valueBorrowWrite(address: *void, size: u64, location: const *SourceCodeLo
 
     let registry = valueBorrowRegistry()
     let start    = cast(u64, address)
-    let wide     = &registry.shards[ValueBorrowWideShard]
+    let wide     = ref registry.shards[ValueBorrowWideShard]
     if valueBorrowOverlaps(wide, start, size)
     {
-        Swag.safetyPanic("write overlaps storage borrowed by a value argument", location[])
+        Swag.safetyPanic("write overlaps storage borrowed by a value argument", deref location)
     }
 
-    var candidates = valueBorrowCandidates(start, size, Swag.atomicLoad(&registry.published))
+    var candidates = valueBorrowCandidates(start, size, Swag.atomicLoad(ref registry.published))
     while candidates != 0
     {
         let index = Swag.trailingZeros(candidates)
-        if valueBorrowOverlaps(&registry.shards[index], start, size)
+        if valueBorrowOverlaps(ref registry.shards[index], start, size)
         {
-            Swag.safetyPanic("write overlaps storage borrowed by a value argument", location[])
+            Swag.safetyPanic("write overlaps storage borrowed by a value argument", deref location)
         }
 
         candidates &= candidates - 1

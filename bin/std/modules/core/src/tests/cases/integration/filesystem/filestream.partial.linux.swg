@@ -9,7 +9,7 @@ struct PartialPipeWriter
     sentSecond:      bool
 }
 
-func writeAfterShortRead(thread: const *Threading.Thread)
+func writeAfterShortRead(thread: *const Threading.Thread)
 {
     let state = cast(*PartialPipeWriter, unwrap thread.userParam)
     var clock: Time.Stopwatch
@@ -17,7 +17,7 @@ func writeAfterShortRead(thread: const *Threading.Thread)
     while clock.elapsedMilliseconds() < 2000
     {
         var pending: s32
-        if Linux.ioctl(state.readDescriptor, Linux.FIONREAD, &pending) != 0
+        if Linux.ioctl(state.readDescriptor, Linux.FIONREAD, ref pending) != 0
         {
             break
         }
@@ -45,7 +45,7 @@ func writeAfterShortRead(thread: const *Threading.Thread)
     reader.open("chunked pipe", File.nativeFileHandle(descriptors[0]), true, false, true)
     var writerState = PartialPipeWriter{readDescriptor: descriptors[0], writeDescriptor: descriptors[1], tail: "cd"}
     var writer: Threading.Thread
-    expect writer.init(&writeAfterShortRead, &writerState)
+    expect writer.init(ref writeAfterShortRead, ref writerState)
     expect writer.start()
     var bytes: [4] u8
     let complete = expect reader.readExact(bytes)
@@ -92,7 +92,7 @@ func writeAfterShortRead(thread: const *Threading.Thread)
 
         var writerState = PartialPipeWriter{readDescriptor: descriptors[0], writeDescriptor: descriptors[1], tail: Input[split to]}
         var writer: Threading.Thread
-        expect writer.init(&writeAfterShortRead, &writerState)
+        expect writer.init(ref writeAfterShortRead, ref writerState)
         expect writer.start()
         let text = expect reader.readToEnd()
         writer.wait()
@@ -122,20 +122,20 @@ func writeAfterShortRead(thread: const *Threading.Thread)
             Swag.require(Linux.pipe2(descriptors.buffer, Linux.O_CLOEXEC) == 0)
             defer discard Linux.close(descriptors[0])
             var info: Linux.stat
-            Swag.require(Linux.fstat(descriptors[0], &info) == 0 and info.st_size == 0)
+            Swag.require(Linux.fstat(descriptors[0], ref info) == 0 and info.st_size == 0)
             let path = Format.toString("/proc/self/fd/%", descriptors[0])
             Swag.require(Linux.write(descriptors[1], input.buffer, split) == cast(s64, split))
 
             var writerState = PartialPipeWriter{readDescriptor: descriptors[0], writeDescriptor: descriptors[1], tail: input[split to]}
             var writer: Threading.Thread
-            expect writer.init(&writeAfterShortRead, &writerState)
+            expect writer.init(ref writeAfterShortRead, ref writerState)
             expect writer.start()
             var failure: Swag.Error
-            let text = catch File.readAllText(path.toString(), encoding: encoding) as failure orelse String{}
+            let text = catch File.readAllText(path.toString(), encoding: encoding) into failure orelse String{}
             writer.wait()
             Swag.require(failure.value() == null and writerState.sentSecond and text == Expected)
             var extra: u8
-            Swag.require(Linux.read(descriptors[0], &extra, 1) == 0)
+            Swag.require(Linux.read(descriptors[0], ref extra, 1) == 0)
         }
     }
 }
@@ -173,7 +173,7 @@ func waitForBlockedPipeThread(id: u64, operation: string)->bool
     return false
 }
 
-func writeLargePipe(thread: const *Threading.Thread)
+func writeLargePipe(thread: *const Threading.Thread)
 {
     let state = cast(*InterruptedPipeWrite, unwrap thread.userParam)
     var bytes: [131072]u8
@@ -199,20 +199,20 @@ func writeLargePipe(thread: const *Threading.Thread)
     defer discard Linux.close(descriptors[0])
 
     var previous, action: Linux.sigaction_t
-    action.handler = cast(*void, &interruptPipeIo)
-    Swag.require(Linux.sigemptyset(&action.mask) == 0)
-    Swag.require(Linux.sigaction(Linux.SIGUSR1, &action, &previous) == 0)
-    defer Swag.require(Linux.sigaction(Linux.SIGUSR1, &previous, null) == 0)
+    action.handler = cast(*void, ref interruptPipeIo)
+    Swag.require(Linux.sigemptyset(ref action.mask) == 0)
+    Swag.require(Linux.sigaction(Linux.SIGUSR1, ref action, ref previous) == 0)
+    defer Swag.require(Linux.sigaction(Linux.SIGUSR1, ref previous, null) == 0)
     g_pipeSignals.store(0)
 
     var writer: Threading.Thread
-    expect writer.init(&writeLargePipe, &state)
+    expect writer.init(ref writeLargePipe, ref state)
     expect writer.start()
     let deadline = Time.monotonicMilliseconds() + 3000
     var pending: s32
     while pending == 0 and Time.monotonicMilliseconds() < deadline
     {
-        Swag.require(Linux.ioctl(descriptors[0], Linux.FIONREAD, &pending) == 0)
+        Swag.require(Linux.ioctl(descriptors[0], Linux.FIONREAD, ref pending) == 0)
         Threading.Thread.sleep(1_ms)
     }
 
@@ -223,7 +223,7 @@ func writeLargePipe(thread: const *Threading.Thread)
     var chunk: [4096]u8
     for
     {
-        let count = Linux.read(descriptors[0], &chunk[0], chunk.count)
+        let count = Linux.read(descriptors[0], ref chunk[0], chunk.count)
         Swag.require(count >= 0)
         if count == 0
         {
@@ -249,11 +249,11 @@ struct InterruptedPipeBucketWrite
     complete: bool
 }
 
-func writeBucketsToPipe(thread: const *Threading.Thread)
+func writeBucketsToPipe(thread: *const Threading.Thread)
 {
     let state = cast(*InterruptedPipeBucketWrite, unwrap thread.userParam)
     defer state.stream.close()
-    expect state.stream.writeBuckets(&state.buffer)
+    expect state.stream.writeBuckets(ref state.buffer)
     state.complete = true
 }
 
@@ -276,9 +276,9 @@ func writeBucketsToPipe(thread: const *Threading.Thread)
     let firstSize = cast(u64, pipeSize) + 1
     var expected: Array!{u8}
     expected.resize(firstSize + BucketSize * TailBuckets)
-    for &value, index in expected
+    for ref value, index in expected
     {
-        value[] = Math.byteAt(index / BucketSize, index % 3) ^ cast(u8, index % BucketSize)
+        deref value = Math.byteAt(index / BucketSize, index % 3) ^ cast(u8, index % BucketSize)
     }
 
     // The byte left in the first bucket must differ from its first byte.
@@ -286,7 +286,7 @@ func writeBucketsToPipe(thread: const *Threading.Thread)
     expected[firstSize - 1] = 0xE7
 
     let bytes  = expected.toSlice()
-    let buffer = &state.buffer
+    let buffer = ref state.buffer
     buffer.setBucketSize(BucketSize)
     buffer.addBytes(bytes[until firstSize])
     buffer.addBytes(bytes[firstSize until bytes.count], contiguous: false)
@@ -300,18 +300,18 @@ func writeBucketsToPipe(thread: const *Threading.Thread)
     Swag.require(bucketCount == TailBuckets + 1)
 
     var previous, action: Linux.sigaction_t
-    action.handler = cast(*void, &interruptPipeIo)
-    Swag.require(Linux.sigemptyset(&action.mask) == 0)
-    Swag.require(Linux.sigaction(Linux.SIGUSR1, &action, &previous) == 0)
-    defer Swag.require(Linux.sigaction(Linux.SIGUSR1, &previous, null) == 0)
+    action.handler = cast(*void, ref interruptPipeIo)
+    Swag.require(Linux.sigemptyset(ref action.mask) == 0)
+    Swag.require(Linux.sigaction(Linux.SIGUSR1, ref action, ref previous) == 0)
+    defer Swag.require(Linux.sigaction(Linux.SIGUSR1, ref previous, null) == 0)
     g_pipeSignals.store(0)
 
     var writer: Threading.Thread
-    expect writer.init(&writeBucketsToPipe, &state)
+    expect writer.init(ref writeBucketsToPipe, ref state)
     expect writer.start()
     Swag.require(waitForBlockedPipeThread(writer.id, "pipe_write"))
     var pending: s32
-    Swag.require(Linux.ioctl(descriptors[0], Linux.FIONREAD, &pending) == 0)
+    Swag.require(Linux.ioctl(descriptors[0], Linux.FIONREAD, ref pending) == 0)
     Swag.require(pending == pipeSize)
     Swag.require(Linux.tgkill(Linux.getpid(), cast(s32, writer.id), Linux.SIGUSR1) == 0)
 
@@ -353,7 +353,7 @@ struct InterruptedPipeRead
     bytes:    [4]u8
 }
 
-func readInterruptedPipe(thread: const *Threading.Thread)
+func readInterruptedPipe(thread: *const Threading.Thread)
 {
     let state = cast(*InterruptedPipeRead, unwrap thread.userParam)
     state.started.raise()
@@ -373,14 +373,14 @@ func readInterruptedPipe(thread: const *Threading.Thread)
     defer discard Linux.close(descriptors[1])
 
     var previous, action: Linux.sigaction_t
-    action.handler = cast(*void, &interruptPipeIo)
-    Swag.require(Linux.sigemptyset(&action.mask) == 0)
-    Swag.require(Linux.sigaction(Linux.SIGUSR1, &action, &previous) == 0)
-    defer Swag.require(Linux.sigaction(Linux.SIGUSR1, &previous, null) == 0)
+    action.handler = cast(*void, ref interruptPipeIo)
+    Swag.require(Linux.sigemptyset(ref action.mask) == 0)
+    Swag.require(Linux.sigaction(Linux.SIGUSR1, ref action, ref previous) == 0)
+    defer Swag.require(Linux.sigaction(Linux.SIGUSR1, ref previous, null) == 0)
     g_pipeSignals.store(0)
 
     var reader: Threading.Thread
-    expect reader.init(&readInterruptedPipe, &state)
+    expect reader.init(ref readInterruptedPipe, ref state)
     expect reader.start()
     let deadline = Time.monotonicMilliseconds() + 3000
     while not state.started.isRaised() and Time.monotonicMilliseconds() < deadline

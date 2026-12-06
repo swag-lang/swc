@@ -18,7 +18,7 @@ struct IconAtlas
     drawing:       Svg.Drawing     // The vector document, parsed once.
     rasters:       HashTable!{s64, *Image}     // Raster image addresses stay stable as the map grows.
     embedded:      bool            // Only the unmodified stock document can use the shipped rasters.
-    pendingSource: string?         // Static stock source, parsed only when an uncached size needs it.
+    pendingSource: maybe string         // Static stock source, parsed only when an uncached size needs it.
 }
 
 impl IconAtlas
@@ -26,7 +26,7 @@ impl IconAtlas
     // Releases the cached raster images.
     mtd opDrop()
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .clearRasters()
     }
 
@@ -37,7 +37,7 @@ impl IconAtlas
     // and invalidates previous image borrows.
     mtd setup(source: string) fail
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .clearRasters()
         .embedded      = false
         .pendingSource = null
@@ -55,7 +55,7 @@ impl IconAtlas
     // do not match the document's 24-unit grid.
     mtd setRaster(cell: s32, image: Image) fail
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
         .ensureDrawing()
         let cols = cast(f64, Math.round(.drawing.width / 24))
         let rows = cast(f64, Math.round(.drawing.height / 24))
@@ -68,14 +68,14 @@ impl IconAtlas
         }
 
         let key = cast(s64, cell)
-        var previous: *Image?
+        var previous: maybe *Image
         if let found = .rasters.tryFind(key)
         {
             previous = found.value
         }
 
         let cached = Memory.new!{Image}()
-        cached[] = image
+        deref cached = image
         .rasters.add(key, cached)
         Memory.delete(previous)
     }
@@ -92,7 +92,7 @@ impl IconAtlas
     // and no window, on a display chained through a DisplayLink adapter.
     internal mtd image(cell: s32)->*Image
     {
-        Sync.scopedLock(&.lock)
+        Sync.scopedLock(ref .lock)
 
         let key   = cast(s64, cell)
         let found = .rasters.tryFind(key)
@@ -107,7 +107,7 @@ impl IconAtlas
             if bytes
             {
                 let image = Memory.new!{Image}()
-                image[] = decodeThemeRaster(bytes)
+                deref image = decodeThemeRaster(bytes)
                 .rasters.add(key, image)
                 return image
             }
@@ -126,7 +126,7 @@ impl IconAtlas
         }
 
         let image = Memory.new!{Image}()
-        image[] = .drawing.rasterize(cols * cell, rows * cell, ss)
+        deref image = .drawing.rasterize(cols * cell, rows * cell, ss)
         .rasters.add(key, image)
         return image
     }
@@ -163,7 +163,7 @@ struct IconSet
     public
     {
         // The rasterized document; borrowed, never owned. It must outlive the set.
-        atlas: *IconAtlas?
+        atlas: maybe *IconAtlas
     }
 
     // The renderer frame textures are created through; borrowed, never owned.
@@ -275,7 +275,7 @@ impl IconSet
     {
         let cell    = size * cast(s32, scale)
         let image   = .atlas!.image(cell)
-        let texture = .renderer.addImage(image[])
+        let texture = .renderer.addImage(deref image)
         if not texture.isValid()
         {
             return

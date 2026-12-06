@@ -7,7 +7,7 @@ struct ResidentMenu
     late window: *MainWindow
     late menu:   *MenuCtrl
     paths:       Array!{String}
-    watch:       *Timer?
+    watch:       maybe *Timer
     wasActive:   bool
     armed:       bool
 }
@@ -15,7 +15,7 @@ struct ResidentMenu
 impl ResidentMenu
 {
     #[Swag.Discardable]
-    func open(window: *MainWindow)->*ResidentMenu?
+    func open(window: *MainWindow)->maybe *ResidentMenu
     {
         window.resident.notice?.close()
         window.resident.menu?.close()
@@ -64,7 +64,7 @@ impl ResidentMenu
         }
 
         let iconSize = result.themeMetrics().menuPopup_IconSize
-        for &drive, index in window.mountedDrives.drives
+        for ref drive, index in window.mountedDrives.drives
         {
             result.paths.add(drive.path)
             let ready = window.operation.kind == .None and not window.resident.batch
@@ -90,7 +90,7 @@ impl ResidentMenu
 
     mtd close()
     {
-        .stopTimer(&.watch)
+        .stopTimer(ref .watch)
         if .window.resident.menu == me
         {
             .window.resident.menu = null
@@ -99,7 +99,7 @@ impl ResidentMenu
         .surface?.destroy()
     }
 
-    mtd choose(id: WndId?)
+    mtd choose(id: maybe WndId)
     {
         let window  = .window
         var path: String
@@ -161,7 +161,7 @@ impl IWnd for ResidentMenu
 
     mtd impl onTimerEvent(_: *TimerEvent)
     {
-        if PopupMenuSurface.shouldDismiss(me, .menu, &.wasActive, &.armed)
+        if PopupMenuSurface.shouldDismiss(me, .menu, ref .wasActive, ref .armed)
         {
             .choose(.menu.modalResult())
         }
@@ -178,7 +178,7 @@ impl IWnd for ResidentMenu
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(&.watch)
+        .stopTimer(ref .watch)
         if .window.resident.menu == me
         {
             .window.resident.menu = null

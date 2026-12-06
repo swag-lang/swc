@@ -246,7 +246,7 @@ internal impl Properties
     // built-in editors as well as the inner editboxes/combos/sliders used by custom
     // editors (color hex field, vector x/y/z, ...), but not labels, lines or the
     // popup-trigger icon buttons.
-    mtd isEditorWnd(w: *Wnd?)->bool
+    mtd isEditorWnd(w: maybe *Wnd)->bool
     {
         if not w
         {
@@ -266,7 +266,7 @@ private impl Properties
     mtd isEditing()->bool
     {
         let f = .focusedWindow()
-        if not f or f == cast(*Wnd?, .edView)
+        if not f or f == cast(maybe *Wnd, .edView)
         {
             return false
         }
@@ -276,7 +276,7 @@ private impl Properties
 
     // First interactive editor widget inside 'wnd' (depth-first), or null. Used to
     // start edition on rows whose editor is a composite/custom control.
-    mtd firstEditorIn(wnd: *Wnd?)->*Wnd?
+    mtd firstEditorIn(wnd: maybe *Wnd)->maybe *Wnd
     {
         if not wnd
         {
@@ -306,7 +306,7 @@ private impl Properties
     // interactive editors (unless flagged NoFocus), and â€” in grid mode â€” expandable
     // group headers so they can be collapsed/expanded by keyboard. Pure
     // section/category headers (no data, no type, no editor) are skipped.
-    mtd isNavigable(item: *PropertiesItem?)->bool
+    mtd isNavigable(item: maybe *PropertiesItem)->bool
     {
         if not item or item.line == null
         {
@@ -346,7 +346,7 @@ private impl Properties
                                                       item.sliderBox != null or
                                                       (item.checkBox != null)
 
-    mtd firstNavigable(forward: bool)->*PropertiesItem?
+    mtd firstNavigable(forward: bool)->maybe *PropertiesItem
     {
         if forward
         {
@@ -372,7 +372,7 @@ private impl Properties
         return null
     }
 
-    mtd indexOfItem(item: *PropertiesItem?)->s64
+    mtd indexOfItem(item: maybe *PropertiesItem)->s64
     {
         if not item
         {
@@ -391,7 +391,7 @@ private impl Properties
     }
 
     // Set the selected (highlighted) row, scroll it into view and repaint.
-    internal mtd setSelItem(item: *PropertiesItem?)
+    internal mtd setSelItem(item: maybe *PropertiesItem)
     {
         .selItem = item
         if item
@@ -513,7 +513,7 @@ private impl Properties
     }
 
     // Scroll the grid so the given row is fully visible.
-    mtd ensureItemVisible(item: *PropertiesItem?)
+    mtd ensureItemVisible(item: maybe *PropertiesItem)
     {
         if not item or item.line == null
         {

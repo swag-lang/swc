@@ -8,7 +8,7 @@ using Swag
 // the flags the move needs, or leave the value untouched on the skipping path.
 
 #[Swag.Optimize(true), Swag.NoInline]
-func countAbove(values: const [*] s32, count: u64, limit: s32)->u64
+func countAbove(values: [*] const s32, count: u64, limit: s32)->u64
 {
     var total = 0_u64
     for i in count
@@ -23,7 +23,7 @@ func countAbove(values: const [*] s32, count: u64, limit: s32)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func sumScaledAbove(values: const [*] s32, count: u64, limit: s32)->s64
+func sumScaledAbove(values: [*] const s32, count: u64, limit: s32)->s64
 {
     var total = 0_s64
     for i in count
@@ -63,13 +63,13 @@ func clampUpdate(value, limit: u32)->u32
 #test
 {
     let values = [3_s32, -7, 12, 12, 0, 25, -1]
-    Swag.require(countAbove(&values[0], 7, 2) == 4)
-    Swag.require(countAbove(&values[0], 7, 12) == 1)
-    Swag.require(countAbove(&values[0], 7, 100) == 0)
-    Swag.require(countAbove(&values[0], 0, 0) == 0)
+    Swag.require(countAbove(ref values[0], 7, 2) == 4)
+    Swag.require(countAbove(ref values[0], 7, 12) == 1)
+    Swag.require(countAbove(ref values[0], 7, 100) == 0)
+    Swag.require(countAbove(ref values[0], 0, 0) == 0)
 
-    Swag.require(sumScaledAbove(&values[0], 7, 2) == 10 + 37 + 37 + 76)
-    Swag.require(sumScaledAbove(&values[0], 7, -8) == 10 - 20 + 37 + 37 + 1 + 76 - 2)
+    Swag.require(sumScaledAbove(ref values[0], 7, 2) == 10 + 37 + 37 + 76)
+    Swag.require(sumScaledAbove(ref values[0], 7, -8) == 10 - 20 + 37 + 37 + 1 + 76 - 2)
 
     Swag.require(shiftWhenOdd(5, 3) == 23)
     Swag.require(shiftWhenOdd(5, 2) == 5)

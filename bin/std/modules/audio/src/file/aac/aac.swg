@@ -29,7 +29,7 @@ private struct AdtsHeader
 }
 
 // Reads one ADTS header, clause 1.A.3.2.1.
-private func readAdtsHeader(bytes: const [..] u8)->AdtsHeader fail
+private func readAdtsHeader(bytes: [..] const u8)->AdtsHeader fail
 {
     if bytes.count < 7
     {
@@ -91,7 +91,7 @@ private func readAdtsHeader(bytes: const [..] u8)->AdtsHeader fail
 //
 // A transport frame states the profile, the sampling frequency, and the channel configuration in
 // every header; a packet codec expects them once, in the two bytes an `AudioSpecificConfig` holds.
-private func audioSpecificConfig(header: const *AdtsHeader)->Array!{u8}
+private func audioSpecificConfig(header: *const AdtsHeader)->Array!{u8}
 {
     var result: #returntype
     let first  = cast(u8, ((2 << 3) | ((header.rateIndex >> 1) & 7)))
@@ -160,7 +160,7 @@ internal func openFile(path: string)->SoundFile fail
         {
             sampleRate   = header.sampleRate
             channelCount = header.channels
-            config       = audioSpecificConfig(&header)
+            config       = audioSpecificConfig(ref header)
         }
         else if header.sampleRate != sampleRate or header.channels != channelCount
         {

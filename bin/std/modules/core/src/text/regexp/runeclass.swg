@@ -47,9 +47,9 @@ impl RuneClass
     }
 
     // Adds a Unicode table, expanding the strided entries the tables use for scattered blocks.
-    mtd addTable(table: const [..] Unicode.Range)
+    mtd addTable(table: [..] const Unicode.Range)
     {
-        for &range in table
+        for ref range in table
         {
             if range.stride == 1
             {
@@ -106,7 +106,7 @@ impl RuneClass
 
         var result: Array!{RuneRange}
         var nextScalar = 0_rune
-        for &range in .ranges
+        for ref range in .ranges
         {
             if range.lo > nextScalar
             {
@@ -138,13 +138,13 @@ impl RuneClass
         const WidestFoldedRange = 4096_rune
 
         var folded: RuneClass
-        for &range in .ranges
+        for ref range in .ranges
         {
             if range.hi - range.lo >= WidestFoldedRange
             {
                 // Case mappings outside a wide range still matter at its edges. Walk the
                 // compact case table instead of every scalar in the range.
-                for &caseRange in Unicode.TableCaseRanges
+                for ref caseRange in Unicode.TableCaseRanges
                 {
                     var start = range.lo
                     var end   = range.hi
@@ -261,7 +261,7 @@ impl RuneClass
     {
         var result: #returntype
 
-        with let value = &result.value
+        with let value = ref result.value
         {
             switch name
             {
@@ -338,7 +338,7 @@ impl RuneClass
     {
         var result: #returntype
 
-        with let value = &result.value
+        with let value = ref result.value
         {
             switch name
             {

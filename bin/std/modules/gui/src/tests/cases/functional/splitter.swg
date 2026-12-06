@@ -8,7 +8,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let splitter = SplitterCtrl.create(&host.root, {0, 0, 300, 200})
+    let splitter = SplitterCtrl.create(ref host.root, {0, 0, 300, 200})
     let pane0    = Wnd.create!{Wnd}(splitter, null, {})
     let pane1    = Wnd.create!{Wnd}(splitter, null, {})
     splitter.addPane(pane0)
@@ -34,7 +34,7 @@ using Swag, Core
     {
         var host: Testing.HeadlessHost
         host.setup(640, 640)
-        let splitter = SplitterCtrl.create(&host.root, vertical: vertical)
+        let splitter = SplitterCtrl.create(ref host.root, vertical: vertical)
         let first    = splitter.addPane(Wnd.create!{Wnd}(splitter), 188)
         first.preserveSize = true
         first.minimumSize  = 88
@@ -54,7 +54,7 @@ using Swag, Core
     {
         var host: Testing.HeadlessHost
         host.setup(640, 240)
-        let splitter = SplitterCtrl.create(&host.root)
+        let splitter = SplitterCtrl.create(ref host.root)
         for 3
         {
             let item = splitter.addPane(Wnd.create!{Wnd}(splitter), 100)
@@ -81,7 +81,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let splitter = SplitterCtrl.create(&host.root, {0, 0, 300, 200})
+    let splitter = SplitterCtrl.create(ref host.root, {0, 0, 300, 200})
     let pane0    = Wnd.create!{Wnd}(splitter, null, {})
     let pane1    = Wnd.create!{Wnd}(splitter, null, {})
     splitter.addPane(pane0)
@@ -103,7 +103,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let splitter = SplitterCtrl.create(&host.root, {0, 0, 300, 200})
+    let splitter = SplitterCtrl.create(ref host.root, {0, 0, 300, 200})
     let pane0    = Wnd.create!{Wnd}(splitter, null, {})
     let pane1    = Wnd.create!{Wnd}(splitter, null, {})
     splitter.addPane(pane0)
@@ -120,7 +120,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(340, 220)
-    let splitter = SplitterCtrl.create(&host.root, {0, 0, 320, 200})
+    let splitter = SplitterCtrl.create(ref host.root, {0, 0, 320, 200})
     let pane0    = Wnd.create!{Wnd}(splitter)
     let pane1    = Wnd.create!{Wnd}(splitter)
     let pane2    = Wnd.create!{Wnd}(splitter)

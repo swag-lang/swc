@@ -7,7 +7,7 @@ func runtimeSetupWorks()->bool
         return false
     }
 
-    let ptr = cast([*] u8?, cxt.tempAllocator.alloc(2))
+    let ptr = cast(maybe [*] u8, cxt.tempAllocator.alloc(2))
     if not ptr
     {
         return false

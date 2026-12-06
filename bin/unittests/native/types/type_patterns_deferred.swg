@@ -14,7 +14,7 @@ func raiseDeferredPatternError() fail
     {
         if Swag.getContext().curError is s32 as error
         {
-            matched = error[] == 7
+            matched = deref error == 7
         }
     }
     Swag.require(matched)
@@ -25,10 +25,10 @@ func deferredPatternBinding(value: s32, result: *s32, early: bool)
 {
     defer
     {
-        let boxed: any = &value
-        if boxed is s32 as number where number[] > 0
+        let boxed: any = ref value
+        if boxed is s32 as number where deref number > 0
         {
-            result[] += number[]
+            deref result += deref number
         }
     }
     if early
@@ -41,8 +41,8 @@ func deferredPatternBinding(value: s32, result: *s32, early: bool)
 #test
 {
     var result = 0
-    deferredPatternBinding(7, &result, true)
-    deferredPatternBinding(11, &result, false)
+    deferredPatternBinding(7, ref result, true)
+    deferredPatternBinding(11, ref result, false)
     Swag.require(result == 18)
 }
 
@@ -57,8 +57,8 @@ func deferredPatternBinding(value: s32, result: *s32, early: bool)
         {
         case s64:
             result = -1
-        case s32 as number where number[] == 7:
-            result = number[]
+        case s32 as number where deref number == 7:
+            result = deref number
         default:
             result = -2
         }

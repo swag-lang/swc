@@ -1,50 +1,50 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T) Wrapper
+struct Wrapper!{T}
 {
     item: Box!{T}
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(T, N: s32) DoubleBuffer
+struct DoubleBuffer!{T, N: s32}
 {
     first:  Buffer!{T, N}
     second: Buffer!{T, N}
 }
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
 }
 
-struct(A, B, C) Triple
+struct Triple!{A, B, C}
 {
     a: A
     b: B
     c: C
 }
 
-struct(T) DeepWrapper
+struct DeepWrapper!{T}
 {
     inner: Wrapper!{T}
 }
 
-struct(T, N: s32) BoxArray
+struct BoxArray!{T, N: s32}
 {
     boxes: [N] Box!{T}
 }
 
-func(T) swapPair(p: Pair!{T, T})->Pair!{T, T}
+func swapPair!{T}(p: Pair!{T, T})->Pair!{T, T}
 {
     var result: Pair!{T, T}
     result.first  = p.second

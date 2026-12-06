@@ -30,8 +30,8 @@ func isDetached(parent: *Wnd)->bool
 {
     var w: Wnd
     w.x = 3
-    Swag.require(isAttached(&w))
-    Swag.require(not isDetached(&w))
+    Swag.require(isAttached(ref w))
+    Swag.require(not isDetached(ref w))
 
     // The pointee's opEquals still answers value questions.
     var o: Wnd

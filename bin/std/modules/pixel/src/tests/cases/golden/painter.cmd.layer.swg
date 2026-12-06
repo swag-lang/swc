@@ -16,7 +16,7 @@ using Swag, Core
 #test
 {
     var cpu:   RenderCpu
-    var painter = Painter.create(&cpu)
+    var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo
 
@@ -24,12 +24,12 @@ using Swag, Core
     begin.height = 32
 
     painter.begin()
-    layer.begin(&painter, begin)
+    layer.begin(ref painter, begin)
     painter.fillRect(0, 0, 64, 32, Color.fromArgb(Argb.Red))
     layer.end()
     layer.release()
     painter.end()
-    Testing.assertGolden(&painter, "layer.record")
+    Testing.assertGolden(ref painter, "layer.record")
 }
 
 // A supersampled layer records into a larger target and needs a resolve pass back to the logical
@@ -38,7 +38,7 @@ using Swag, Core
 #test
 {
     var cpu:   RenderCpu
-    var painter = Painter.create(&cpu)
+    var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo
 
@@ -47,13 +47,13 @@ using Swag, Core
     begin.renderScale = 2
 
     painter.begin()
-    layer.begin(&painter, begin)
+    layer.begin(ref painter, begin)
     painter.fillRect(0, 0, 64, 32, Color.fromArgb(Argb.Red))
     layer.end()
     layer.resolve()
     layer.release()
     painter.end()
-    Testing.assertGolden(&painter, "layer.supersampled")
+    Testing.assertGolden(ref painter, "layer.supersampled")
 }
 
 // Compositing a layer binds its content texture and draws one quad.
@@ -61,7 +61,7 @@ using Swag, Core
 #test
 {
     var cpu:   RenderCpu
-    var painter = Painter.create(&cpu)
+    var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo
     var draw:  LayerDrawInfo
@@ -71,13 +71,13 @@ using Swag, Core
     draw.dstRect = {10, 10, 64, 32}
 
     painter.begin()
-    layer.begin(&painter, begin)
+    layer.begin(ref painter, begin)
     painter.fillRect(0, 0, 64, 32, Color.fromArgb(Argb.Red))
     layer.end()
     layer.resolve()
     layer.draw(draw)
     painter.end()
-    Testing.assertGolden(&painter, "layer.draw")
+    Testing.assertGolden(ref painter, "layer.draw")
 }
 
 // A shadow adds the separable blur passes and a second composite. This is the only golden that
@@ -86,7 +86,7 @@ using Swag, Core
 #test
 {
     var cpu:   RenderCpu
-    var painter = Painter.create(&cpu)
+    var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo
     var draw:  LayerDrawInfo
@@ -100,11 +100,11 @@ using Swag, Core
     draw.shadow.offsetY = 4
 
     painter.begin()
-    layer.begin(&painter, begin)
+    layer.begin(ref painter, begin)
     painter.fillRect(0, 0, 64, 32, Color.fromArgb(Argb.Red))
     layer.end()
     layer.resolve()
     layer.draw(draw)
     painter.end()
-    Testing.assertGolden(&painter, "layer.shadow")
+    Testing.assertGolden(ref painter, "layer.shadow")
 }

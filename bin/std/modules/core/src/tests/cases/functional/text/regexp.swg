@@ -18,7 +18,7 @@ using Swag
     Swag.require(expression.captureCount() == 1)
 
     var invalidOutcome: Swag.Error
-    discard catch expression.compile("(") as invalidOutcome
+    discard catch expression.compile("(") into invalidOutcome
     Swag.require(invalidOutcome.value() is Errors.SyntaxError)
     Swag.require(expression.captureCount() == 0)
 
@@ -548,7 +548,7 @@ using Swag
 
     let prefix = digits.partialMatch("123abc")
     Swag.require(prefix != null)
-    Swag.require(cast(string?, prefix) == "123")
+    Swag.require(cast(maybe string, prefix) == "123")
     Swag.require(digits.partialMatch("abc123") == null)
 }
 
@@ -558,12 +558,12 @@ using Swag
 
     let first = anchored.partialMatch("123abc")
     Swag.require(first != null)
-    Swag.require(cast(string?, first) == "123")
+    Swag.require(cast(maybe string, first) == "123")
     Swag.require(anchored.getCapture(1) == "123")
 
     let second = anchored.partialMatch("456def")
     Swag.require(second != null)
-    Swag.require(cast(string?, second) == "456")
+    Swag.require(cast(maybe string, second) == "456")
     Swag.require(anchored.getCapture(1) == "456")
 
     Swag.require(anchored.partialMatch("abc") == null)
@@ -578,7 +578,7 @@ using Swag
     {
         let prefix = anchored.partialMatch("789xyz")
         Swag.require(prefix != null)
-        Swag.require(cast(string?, prefix) == "789")
+        Swag.require(cast(maybe string, prefix) == "789")
         Swag.require(anchored.getCapture(1) == "789")
     }
 }
@@ -612,7 +612,7 @@ using Swag
     {
         let first = captures.grep("a12")
         Swag.require(first != null)
-        Swag.require(cast(string?, first) == "12")
+        Swag.require(cast(maybe string, first) == "12")
         Swag.require(captures.getCapture(1) == "12")
 
         Swag.require(captures.grep("abc") == null)
@@ -620,7 +620,7 @@ using Swag
 
         let second = captures.grep("34x")
         Swag.require(second != null)
-        Swag.require(cast(string?, second) == "34")
+        Swag.require(cast(maybe string, second) == "34")
         Swag.require(captures.getCapture(1) == "34")
     }
 }
@@ -631,7 +631,7 @@ using Swag
 
     let match = endOfBuffer.grep("abc")
     Swag.require(match != null)
-    Swag.require(cast(string?, match) == "")
+    Swag.require(cast(maybe string, match) == "")
 
     let all = endOfBuffer.grepAll("abc")
     Swag.require(all.count == 1)
@@ -644,7 +644,7 @@ using Swag
 
     let match = empty.grep("")
     Swag.require(match != null)
-    Swag.require(cast(string?, match) == "")
+    Swag.require(cast(maybe string, match) == "")
 
     let all = empty.grepAll("")
     Swag.require(all.count == 1)
@@ -658,9 +658,9 @@ using Swag
     let second = words.grep("\u00E9 scatter cat")
 
     Swag.require(first != null)
-    Swag.require(cast(string?, first) == "cat")
+    Swag.require(cast(maybe string, first) == "cat")
     Swag.require(second != null)
-    Swag.require(cast(string?, second) == "cat")
+    Swag.require(cast(maybe string, second) == "cat")
     Swag.require(words.grep("\u00E9 scatter catnap") == null)
 }
 
@@ -670,7 +670,7 @@ using Swag
 
     let word = boundary.grep("cat")
     Swag.require(word != null)
-    Swag.require(cast(string?, word) == "")
+    Swag.require(cast(maybe string, word) == "")
 
     Swag.require(boundary.grep("!?") == null)
     Swag.require(boundary.grep("") == null)
@@ -696,7 +696,7 @@ using Swag
 
     let atStart = anchored.grep("12 34")
     Swag.require(atStart != null)
-    Swag.require(cast(string?, atStart) == "12")
+    Swag.require(cast(maybe string, atStart) == "12")
     Swag.require(anchored.grep("aa12") == null)
 
     let all = anchored.grepAll("12 34")
@@ -712,7 +712,7 @@ using Swag
 
     let match = words.grep("\u00E9 cat")
     Swag.require(match != null)
-    Swag.require(cast(string?, match) == "cat")
+    Swag.require(cast(maybe string, match) == "cat")
 
     let all = words.grepAll("\u00E9 cat catnap cat")
     Swag.require(all.count == 2)
@@ -973,10 +973,10 @@ using Swag
     Swag.require(not innerEmptyAlt.match("bc"))
     let emptyPrefix = emptyExactZero.partialMatch("abc")
     Swag.require(emptyPrefix != null)
-    Swag.require(cast(string?, emptyPrefix) == "")
+    Swag.require(cast(maybe string, emptyPrefix) == "")
     let emptyFirst = emptyDigitZero.grep("abc")
     Swag.require(emptyFirst != null)
-    Swag.require(cast(string?, emptyFirst) == "")
+    Swag.require(cast(maybe string, emptyFirst) == "")
     let emptyAll = emptyGroupZero.grepAll("ab")
     Swag.require(emptyAll.count == 3)
     Swag.require(emptyAll[0] == "")
@@ -1026,7 +1026,7 @@ using Swag
 #test
 {
     var errOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a{2,1}") as errOutcome
+    discard catch Parser.RegExp.create(#raw "a{2,1}") into errOutcome
     let err = errOutcome.value()
 
     Swag.require(err != null)
@@ -1036,7 +1036,7 @@ using Swag
 #test
 {
     var err2Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "{1}") as err2Outcome
+    discard catch Parser.RegExp.create(#raw "{1}") into err2Outcome
     let err2 = err2Outcome.value()
 
     Swag.require(err2 != null)
@@ -1046,7 +1046,7 @@ using Swag
 #test
 {
     var err3Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(") as err3Outcome
+    discard catch Parser.RegExp.create(#raw "(") into err3Outcome
     let err3 = err3Outcome.value()
 
     Swag.require(err3 != null)
@@ -1056,7 +1056,7 @@ using Swag
 #test
 {
     var err4Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[abc") as err4Outcome
+    discard catch Parser.RegExp.create(#raw "[abc") into err4Outcome
     let err4 = err4Outcome.value()
 
     Swag.require(err4 != null)
@@ -1066,7 +1066,7 @@ using Swag
 #test
 {
     var err5Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\pQ") as err5Outcome
+    discard catch Parser.RegExp.create(#raw "\pQ") into err5Outcome
     let err5 = err5Outcome.value()
 
     Swag.require(err5 != null)
@@ -1076,7 +1076,7 @@ using Swag
 #test
 {
     var err6Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\p{Lx}") as err6Outcome
+    discard catch Parser.RegExp.create(#raw "\p{Lx}") into err6Outcome
     let err6 = err6Outcome.value()
 
     Swag.require(err6 != null)
@@ -1086,7 +1086,7 @@ using Swag
 #test
 {
     var err7Outcome: Swag.Error
-    discard catch Parser.RegExp.create("\\") as err7Outcome
+    discard catch Parser.RegExp.create("\\") into err7Outcome
     let err7 = err7Outcome.value()
 
     Swag.require(err7 != null)
@@ -1096,7 +1096,7 @@ using Swag
 #test
 {
     var err8Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\q") as err8Outcome
+    discard catch Parser.RegExp.create(#raw "\q") into err8Outcome
     let err8 = err8Outcome.value()
 
     Swag.require(err8 != null)
@@ -1106,7 +1106,7 @@ using Swag
 #test
 {
     var err9Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[\q]") as err9Outcome
+    discard catch Parser.RegExp.create(#raw "[\q]") into err9Outcome
     let err9 = err9Outcome.value()
 
     Swag.require(err9 != null)
@@ -1116,7 +1116,7 @@ using Swag
 #test
 {
     var err10Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\p") as err10Outcome
+    discard catch Parser.RegExp.create(#raw "\p") into err10Outcome
     let err10 = err10Outcome.value()
 
     Swag.require(err10 != null)
@@ -1126,7 +1126,7 @@ using Swag
 #test
 {
     var err11Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\p{L") as err11Outcome
+    discard catch Parser.RegExp.create(#raw "\p{L") into err11Outcome
     let err11 = err11Outcome.value()
 
     Swag.require(err11 != null)
@@ -1136,7 +1136,7 @@ using Swag
 #test
 {
     var err12Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[[:bogus:]]") as err12Outcome
+    discard catch Parser.RegExp.create(#raw "[[:bogus:]]") into err12Outcome
     let err12 = err12Outcome.value()
 
     Swag.require(err12 != null)
@@ -1146,7 +1146,7 @@ using Swag
 #test
 {
     var err13Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[[:digit]]") as err13Outcome
+    discard catch Parser.RegExp.create(#raw "[[:digit]]") into err13Outcome
     let err13 = err13Outcome.value()
 
     Swag.require(err13 != null)
@@ -1220,14 +1220,14 @@ using Swag
 
     let tag = lazyStar.grep("<one><two>")
     Swag.require(tag != null)
-    Swag.require(cast(string?, tag) == "<one>")
+    Swag.require(cast(maybe string, tag) == "<one>")
     Swag.require(lazyStar.getCapture(1) == "one")
 
     Swag.require(lazyPlus.match("aab"))
 
     let shortest = lazyOpt.grep("ab")
     Swag.require(shortest != null)
-    Swag.require(cast(string?, shortest) == "a")
+    Swag.require(cast(maybe string, shortest) == "a")
 
     Swag.require(lazyCount.match("aab"))
     Swag.require(not lazyCount.match("aaaab"))
@@ -1249,7 +1249,7 @@ using Swag
 
     let line = lines.grep("a\nb\nc")
     Swag.require(line != null)
-    Swag.require(cast(string?, line) == "b")
+    Swag.require(cast(maybe string, line) == "b")
 
     Swag.require(noDotAll.match("axb"))
     Swag.require(not noDotAll.match("a\nb"))
@@ -1267,7 +1267,7 @@ using Swag
 
     let inside = insideWord.grep("scatter")
     Swag.require(inside != null)
-    Swag.require(cast(string?, inside) == "cat")
+    Swag.require(cast(maybe string, inside) == "cat")
     Swag.require(insideWord.grep("a cat") == null)
 }
 
@@ -1503,7 +1503,7 @@ using Swag
     Swag.require(wide.match("ababc"))
 
     var tooManyOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a{1001}") as tooManyOutcome
+    discard catch Parser.RegExp.create(#raw "a{1001}") into tooManyOutcome
     let tooMany = tooManyOutcome.value()
     Swag.require(tooMany != null)
     Swag.require(tooMany is Errors.SyntaxError)
@@ -1514,62 +1514,62 @@ using Swag
     // Constructs that are not supported must be rejected, not silently matched as something
     // else.
     var lookAheadOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?=abc)") as lookAheadOutcome
+    discard catch Parser.RegExp.create(#raw "(?=abc)") into lookAheadOutcome
     let lookAhead = lookAheadOutcome.value()
     Swag.require(lookAhead is Errors.SyntaxError)
 
     var lookBehindOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?<=abc)") as lookBehindOutcome
+    discard catch Parser.RegExp.create(#raw "(?<=abc)") into lookBehindOutcome
     let lookBehind = lookBehindOutcome.value()
     Swag.require(lookBehind is Errors.SyntaxError)
 
     var possessiveOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a*+") as possessiveOutcome
+    discard catch Parser.RegExp.create(#raw "a*+") into possessiveOutcome
     let possessive = possessiveOutcome.value()
     Swag.require(possessive is Errors.SyntaxError)
 
     var unterminatedNameOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?<name") as unterminatedNameOutcome
+    discard catch Parser.RegExp.create(#raw "(?<name") into unterminatedNameOutcome
     let unterminatedName = unterminatedNameOutcome.value()
     Swag.require(unterminatedName is Errors.SyntaxError)
 
     var emptyNameOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?<>a)") as emptyNameOutcome
+    discard catch Parser.RegExp.create(#raw "(?<>a)") into emptyNameOutcome
     let emptyName = emptyNameOutcome.value()
     Swag.require(emptyName is Errors.SyntaxError)
 
     var emptyHexOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\x{}") as emptyHexOutcome
+    discard catch Parser.RegExp.create(#raw "\x{}") into emptyHexOutcome
     let emptyHex = emptyHexOutcome.value()
     Swag.require(emptyHex is Errors.SyntaxError)
 
     var tooWideOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\x{110000}") as tooWideOutcome
+    discard catch Parser.RegExp.create(#raw "\x{110000}") into tooWideOutcome
     let tooWide = tooWideOutcome.value()
     Swag.require(tooWide is Errors.SyntaxError)
 
     var surrogateOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\x{D800}") as surrogateOutcome
+    discard catch Parser.RegExp.create(#raw "\x{D800}") into surrogateOutcome
     let surrogate = surrogateOutcome.value()
     Swag.require(surrogate is Errors.SyntaxError)
 
     var badFlagOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?y)a") as badFlagOutcome
+    discard catch Parser.RegExp.create(#raw "(?y)a") into badFlagOutcome
     let badFlag = badFlagOutcome.value()
     Swag.require(badFlag is Errors.SyntaxError)
 
     var repeatedAssertOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "^*") as repeatedAssertOutcome
+    discard catch Parser.RegExp.create(#raw "^*") into repeatedAssertOutcome
     let repeatedAssert = repeatedAssertOutcome.value()
     Swag.require(repeatedAssert is Errors.SyntaxError)
 
     var classBoundOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[a-\d]") as classBoundOutcome
+    discard catch Parser.RegExp.create(#raw "[a-\d]") into classBoundOutcome
     let classBound = classBoundOutcome.value()
     Swag.require(classBound is Errors.SyntaxError)
 
     var tooManyRepetitionsOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a{100000}") as tooManyRepetitionsOutcome
+    discard catch Parser.RegExp.create(#raw "a{100000}") into tooManyRepetitionsOutcome
     let tooManyRepetitions = tooManyRepetitionsOutcome.value()
     Swag.require(tooManyRepetitions is Errors.SyntaxError)
 }
@@ -1725,7 +1725,7 @@ func buildSubject(rng: *Rng)->String
 
     for 400
     {
-        var body = buildPattern(&rng, 2)
+        var body = buildPattern(ref rng, 2)
 
         var pattern: String
         if rng.below(4) == 0
@@ -1746,15 +1746,15 @@ func buildSubject(rng: *Rng)->String
         // The reference: the same pattern run by the simulation alone.
         var flags: Parser.Regex.Flags
         var ast     = expect Parser.Regex.Ast.parse(text, flags)
-        let program = expect Parser.Regex.Program.compile(&ast, false)
+        let program = expect Parser.Regex.Program.compile(ref ast, false)
         var vm:    Parser.Regex.PikeVm
 
         for 12
         {
-            subject = buildSubject(&rng)
+            subject = buildSubject(ref rng)
             let hay = subject.toSlice()
 
-            let reference = vm.run(&program, hay, 0, subject.length, false, false)
+            let reference = vm.run(ref program, hay, 0, subject.length, false, false)
             let found     = expression.find(subject.toString())
 
             compared += 1
@@ -1796,7 +1796,7 @@ func buildSubject(rng: *Rng)->String
 
             while at <= subject.length
             {
-                if not vm.run(&program, hay, at, subject.length, false, false)
+                if not vm.run(ref program, hay, at, subject.length, false, false)
                 {
                     break
                 }
@@ -1820,7 +1820,7 @@ func buildSubject(rng: *Rng)->String
 
             Swag.require(seen == every.count)
 
-            let reference2 = vm.run(&program, hay, 0, subject.length, false, false)
+            let reference2 = vm.run(ref program, hay, 0, subject.length, false, false)
             Swag.require(reference2 == reference)
         }
     }

@@ -18,19 +18,19 @@ func makeWords()->[32] u64
 }
 
 const Words   = #run makeWords()
-const Slice   = cast(const [..] u64, Words)
+const Slice   = cast([..] const u64, Words)
 const Record  = TableRecord{values: Words}
 const Records = [Record, Record]
 
 #[Swag.NoInline]
-func readAlignedWords(values: const [..] u64, index: u64)->u64
+func readAlignedWords(values: [..] const u64, index: u64)->u64
 {
     Swag.require(cast(u64, values.buffer) % #alignof(u64) == 0)
     return values[index]
 }
 
 #[Swag.NoInline]
-func readAlignedRecord(values: const [..] TableRecord, index: u64)->u64
+func readAlignedRecord(values: [..] const TableRecord, index: u64)->u64
 {
     Swag.require(cast(u64, values.buffer) % #alignof(TableRecord) == 0)
     return values[0].values[index]

@@ -47,11 +47,11 @@ func addTgaPaletteColor(cb: *ConcatBuffer, b, g, r: u8)
     cb.addNative(r)
 }
 
-private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
+private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 {
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("limited.tga", bytes, options) } as errorOutcome
+    catch { image = try Image.decode("limited.tga", bytes, options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -279,7 +279,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     const Width  = 17_u16
     const Height = 2_u16
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 15, TGA_DESC_TOP, Width, Height)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 15, TGA_DESC_TOP, Width, Height)
     for i in cast(u64, Width) * Height
     {
         cb.addNative(cast(u16, ((i * 1907 + 123) & 0x7FFF)))
@@ -308,7 +308,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     scope
     {
         var cb: ConcatBuffer
-        addTgaImageHeader(&cb, TGA_TYPE_RGB, 15, TGA_DESC_TOP | TGA_DESC_RIGHT, Width, Height)
+        addTgaImageHeader(ref cb, TGA_TYPE_RGB, 15, TGA_DESC_TOP | TGA_DESC_RIGHT, Width, Height)
         for i in cast(u64, Width) * Height
         {
             cb.addNative(cast(u16, ((i * 1907 + 123) & 0x7FFF)))
@@ -333,7 +333,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     scope
     {
         var cb: ConcatBuffer
-        addTgaImageHeader(&cb, TGA_TYPE_RGB, 16, TGA_DESC_TOP | TGA_DESC_RIGHT | 1, Width, Height)
+        addTgaImageHeader(ref cb, TGA_TYPE_RGB, 16, TGA_DESC_TOP | TGA_DESC_RIGHT | 1, Width, Height)
         for i in cast(u64, Width) * Height
         {
             cb.addNative(cast(u16, (i * 1907 + 123)))
@@ -371,7 +371,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
             let descriptor = TGA_DESC_TOP |
                              (rightMode ? TGA_DESC_RIGHT : 0) |
                              (bpp == 32 ? 8_u8 : 0_u8)
-            addTgaImageHeader(&cb, TGA_TYPE_RGB, bpp, descriptor, Width, Height)
+            addTgaImageHeader(ref cb, TGA_TYPE_RGB, bpp, descriptor, Width, Height)
             for pixel in cast(u64, Width) * Height
             {
                 for channel in bytesPerPixel
@@ -408,7 +408,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
         {
             var cb: ConcatBuffer
             let imageType = rle ? TGA_TYPE_RLE_RGB : TGA_TYPE_RGB
-            addTgaImageHeader(&cb, imageType, 32, alphaBits, 1, 1)
+            addTgaImageHeader(ref cb, imageType, 32, alphaBits, 1, 1)
             if rle
             {
                 cb.addNative(0_u8)     // One raw RLE packet.
@@ -455,7 +455,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 24_u8, 0_u8, 2_u16, 2_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 24_u8, 0_u8, 2_u16, 2_u16)
     cb.addNative(10_u8)
     cb.addNative(20_u8)
     cb.addNative(30_u8)
@@ -569,7 +569,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 24_u8, TGA_DESC_TOP, 2_u16, 2_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 24_u8, TGA_DESC_TOP, 2_u16, 2_u16)
     cb.addNative(1_u8)
     cb.addNative(2_u8)
     cb.addNative(3_u8)
@@ -600,7 +600,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 24_u8, TGA_DESC_RIGHT, 2_u16, 1_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 24_u8, TGA_DESC_RIGHT, 2_u16, 1_u16)
     cb.addNative(1_u8)
     cb.addNative(2_u8)
     cb.addNative(3_u8)
@@ -625,7 +625,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 16_u8, 1_u8, 2_u16, 1_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 16_u8, 1_u8, 2_u16, 1_u16)
     cb.addNative(0xFC00_u16)
     cb.addNative(0x03E0_u16)
 
@@ -649,7 +649,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_MONO, 8_u8, 0_u8, 3_u16, 1_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_MONO, 8_u8, 0_u8, 3_u16, 1_u16)
     cb.addNative(5_u8)
     cb.addNative(10_u8)
     cb.addNative(15_u8)
@@ -682,8 +682,8 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     h.height         = 1_u16
     h.bitsPerPixel   = 8_u8
     cb.addStruct(h)
-    addTgaPaletteColor(&cb, 10, 20, 30)
-    addTgaPaletteColor(&cb, 40, 50, 60)
+    addTgaPaletteColor(ref cb, 10, 20, 30)
+    addTgaPaletteColor(ref cb, 40, 50, 60)
     cb.addNative(2_u8)
     cb.addNative(3_u8)
 
@@ -779,7 +779,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     let path = makeTempTgaPath()
     defer discard catch File.delete(path.toString())
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RLE_RGB, 24_u8, 0_u8, 4_u16, 1_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RLE_RGB, 24_u8, 0_u8, 4_u16, 1_u16)
     cb.addNative(0x83_u8)
     cb.addNative(1_u8)
     cb.addNative(2_u8)
@@ -813,7 +813,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
                 var cb:       ConcatBuffer
                 var expected: Array!{u8}
                 expected.resize(Pixels * bytesPerPixel)
-                addTgaImageHeader(&cb, TGA_TYPE_RLE_RGB, bpp, descriptor, Width, Height)
+                addTgaImageHeader(ref cb, TGA_TYPE_RLE_RGB, bpp, descriptor, Width, Height)
 
                 cb.addNative(19_u8)
                 for pixel in 20_u64
@@ -886,9 +886,9 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     h.height         = 1_u16
     h.bitsPerPixel   = 8_u8
     cb.addStruct(h)
-    addTgaPaletteColor(&cb, 1, 2, 3)
-    addTgaPaletteColor(&cb, 4, 5, 6)
-    addTgaPaletteColor(&cb, 7, 8, 9)
+    addTgaPaletteColor(ref cb, 1, 2, 3)
+    addTgaPaletteColor(ref cb, 4, 5, 6)
+    addTgaPaletteColor(ref cb, 7, 8, 9)
     cb.addNative(0x02_u8)
     cb.addNative(0_u8)
     cb.addNative(1_u8)
@@ -911,7 +911,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     for descriptor in [0_u8, TGA_DESC_TOP, TGA_DESC_RIGHT, TGA_DESC_TOP | TGA_DESC_RIGHT]
     {
         var cb: ConcatBuffer
-        addTgaImageHeader(&cb, TGA_TYPE_RLE_MONO, 8_u8, descriptor, Width, Height)
+        addTgaImageHeader(ref cb, TGA_TYPE_RLE_MONO, 8_u8, descriptor, Width, Height)
         cb.addNative(0x83_u8)
         cb.addNative(9_u8)
         cb.addNative(0x01_u8)
@@ -939,7 +939,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 #test
 {
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 24_u8, 0_u8, 2_u16, 2_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 24_u8, 0_u8, 2_u16, 2_u16)
 
     var opts: DecodeOptions
     opts.decodePixels = false
@@ -955,7 +955,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 #test
 {
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 24_u8, 0_u8, 2_u16, 2_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 24_u8, 0_u8, 2_u16, 2_u16)
     for i in 12
     {
         cb.addNative(cast(u8, i))
@@ -986,7 +986,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 #test
 {
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RLE_RGB, 24_u8, 0_u8, 2_u16, 1_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RLE_RGB, 24_u8, 0_u8, 2_u16, 1_u16)
     cb.addNative(0x82_u8)
     cb.addNative(1_u8)
     cb.addNative(2_u8)
@@ -994,7 +994,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 
     var img: Image
     var err28Outcome: Swag.Error
-    catch { img = try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}) } as err28Outcome
+    catch { img = try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}) } into err28Outcome
     let err28 = err28Outcome.value()
     Swag.require(err28 != null)
 }
@@ -1003,12 +1003,12 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 #test
 {
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_MAP, 8_u8, 0_u8, 1_u16, 1_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_MAP, 8_u8, 0_u8, 1_u16, 1_u16)
     cb.addNative(0_u8)
 
     var img: Image
     var err29Outcome: Swag.Error
-    catch { img = try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}) } as err29Outcome
+    catch { img = try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}) } into err29Outcome
     let err29 = err29Outcome.value()
     Swag.require(err29 != null)
 }
@@ -1017,7 +1017,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 #test
 {
     var cb: ConcatBuffer
-    addTgaImageHeader(&cb, TGA_TYPE_RGB, 24_u8, 0x40_u8, 1_u16, 3_u16)
+    addTgaImageHeader(ref cb, TGA_TYPE_RGB, 24_u8, 0x40_u8, 1_u16, 3_u16)
     cb.addNative(1_u8)
     cb.addNative(2_u8)
     cb.addNative(3_u8)
@@ -1030,7 +1030,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 
     var img: Image
     var interlaceErrorOutcome: Swag.Error
-    catch { img = try Image.decode("interleaved.tga", nnBytes(cb.toSlice()), {}) } as interlaceErrorOutcome
+    catch { img = try Image.decode("interleaved.tga", nnBytes(cb.toSlice()), {}) } into interlaceErrorOutcome
     Swag.require(interlaceErrorOutcome.value() != null)
 }
 
@@ -1125,7 +1125,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     cb.makeLinear()
     let bytes = nnBytes(cb.toSlice())
     Swag.require(bytes != null)
-    let h = cast(const *TgaH, bytes.buffer)
+    let h = cast(*const TgaH, bytes.buffer)
     Swag.require(h.imageTypeCode == TGA_TYPE_RGB)
     Swag.require(h.bitsPerPixel == 32_u8)
     Swag.require(h.descriptorByte == 8_u8)
@@ -1345,7 +1345,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     {
         let options = Tga.EncodeOptions{rle: rle != 0}
         let bytes   = expect image.encodeToBytes("gray.tga", options)
-        let header  = expect cast(const *TgaH, bytes.buffer)
+        let header  = expect cast(*const TgaH, bytes.buffer)
         let encoded = unwrap bytes.buffer
         Swag.require(header.imageTypeCode == (rle ? TGA_TYPE_RLE_MONO : TGA_TYPE_MONO))
         Swag.require(header.bitsPerPixel == 8 and header.descriptorByte == 0)
@@ -1385,7 +1385,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     {
         let image = Image.create(1, 1, pixelFormat)
         var errorOutcome: Swag.Error
-        catch { discard try image.encodeToBytes("unsupported.tga") } as errorOutcome
+        catch { discard try image.encodeToBytes("unsupported.tga") } into errorOutcome
         Swag.require(errorOutcome.value() != null)
     }
 }

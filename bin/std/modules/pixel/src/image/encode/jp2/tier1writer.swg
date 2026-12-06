@@ -14,7 +14,7 @@ internal struct EncodedCodeBlock
 private struct WriteBlock
 {
     flags:        [*] u16
-    coefficients: const [*] u32
+    coefficients: [*] const u32
     width, height, stride: u32
     orientation:  Orientation
     coder:        MqEncoder
@@ -45,7 +45,7 @@ private impl WriteBlock
             for x in .width
             {
                 let column = flags + x * 4
-                let group  = cast(const *u64, column)[]
+                let group  = deref cast(*const u64, column)
                 if not (group & GroupNeighbors) or ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
                     continue
@@ -83,7 +83,7 @@ private impl WriteBlock
             for x in .width
             {
                 let column  = flags + x * 4
-                let group   = cast(const *u64, column)[]
+                let group   = deref cast(*const u64, column)
                 var pending = group & GroupSignificant & ~(group >> 1)
                 while pending
                 {
@@ -110,10 +110,10 @@ private impl WriteBlock
             for x in .width
             {
                 let column = flags + x * 4
-                let group  = cast(const *u64, column)[]
+                let group  = deref cast(*const u64, column)
                 if ((group | (group >> 1)) & GroupSignificant) == GroupSignificant
                 {
-                    cast(*u64, column)[] = group & ~GroupVisited
+                    deref cast(*u64, column) = group & ~GroupVisited
                     continue
                 }
 
@@ -159,7 +159,7 @@ private impl WriteBlock
     }
 }
 
-internal func encodeBlock(coefficients: const [..] s32, width, height: u32, orientation: Orientation, stride = 0_u32)->EncodedCodeBlock
+internal func encodeBlock(coefficients: [..] const s32, width, height: u32, orientation: Orientation, stride = 0_u32)->EncodedCodeBlock
 {
     var result:       EncodedCodeBlock
     var packed:       [4096] u32

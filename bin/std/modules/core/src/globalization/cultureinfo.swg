@@ -28,8 +28,8 @@ public impl CultureInfo
             return false
         }
 
-        let languagePrefix    = cast(const [..] u8, name[until language.count])
-        let requestedLanguage = cast(const [..] u8, language)
+        let languagePrefix    = cast([..] const u8, name[until language.count])
+        let requestedLanguage = cast([..] const u8, language)
         if Utf8.compare(languagePrefix, requestedLanguage, .Latin1NoCase) != 0
         {
             return false
@@ -38,7 +38,7 @@ public impl CultureInfo
         return name.count == language.count or name[language.count] == '-'
     }
 
-    internal mtd const isNamed(locale: string)->bool => Utf8.compare(.name.toSlice(), cast(const [..] u8, locale), .Latin1NoCase) == 0
+    internal mtd const isNamed(locale: string)->bool => Utf8.compare(.name.toSlice(), cast([..] const u8, locale), .Latin1NoCase) == 0
 
     // Creates formatting and language rules for a BCP 47 locale name.
     //
@@ -374,7 +374,7 @@ public impl CultureInfo
     {
         var result: #returntype
         let turkic = .isLanguage("tr") or .isLanguage("az")
-        Utf8.visitRunes(cast(const [..] u8, value))
+        Utf8.visitRunes(cast([..] const u8, value))
         {
             if turkic and c == 'i'
             {
@@ -402,7 +402,7 @@ public impl CultureInfo
     {
         var result: #returntype
         let turkic = .isLanguage("tr") or .isLanguage("az")
-        Utf8.visitRunes(cast(const [..] u8, value))
+        Utf8.visitRunes(cast([..] const u8, value))
         {
             if turkic and c == 'I'
             {
@@ -431,9 +431,9 @@ public impl CultureInfo
     {
         var result: #returntype
         let turkic = .isLanguage("tr") or .isLanguage("az")
-        Utf8.visitRunes(cast(const [..] u8, value))
+        Utf8.visitRunes(cast([..] const u8, value))
         {
-            Unicode.appendCaseFold(&result, c, turkic)
+            Unicode.appendCaseFold(ref result, c, turkic)
         }
 
         return result
@@ -526,7 +526,7 @@ public impl CultureInfo
             return primary
         }
 
-        return Utf8.compare(cast(const [..] u8, left), cast(const [..] u8, right), ignoreCase ? .UnicodeNoCase : .Unicode)
+        return Utf8.compare(cast([..] const u8, left), cast([..] const u8, right), ignoreCase ? .UnicodeNoCase : .Unicode)
     }
 }
 
@@ -542,5 +542,5 @@ public func currentCulture()->*CultureInfo
         g_CultureInfoInitialized = true
     }
 
-    return &g_CultureInfo
+    return ref g_CultureInfo
 }

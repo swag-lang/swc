@@ -10,7 +10,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     host.setup(960, 680, dpiScale)
 
     let fileName = scopeTestDataPath("markdown.images.md")
-    var result   = openTestViewer(MarkdownText.viewerPlugin(), &host.root, fileName)
+    var result   = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName)
     Swag.require(result.view != null and result.failureReason.isEmpty())
     let view = assume cast(*Markdown.View, result.view)
     MarkdownText.applyViewerStyle(view, themeIndex, 1)
@@ -30,7 +30,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     Swag.require(view.revealHeading(0))
     Testing.assertContentFits(view)
     var image = host.renderSettled(view)
-    assertScopeImageGolden(&image, golden)
+    assertScopeImageGolden(ref image, golden)
 }
 
 // Whitey's bold-italic face can lack arrows even though the family itself is installed.
@@ -39,13 +39,13 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 200)
-    let view = Markdown.View.createText(&host.root, "> ***530 → 780 → 470 → 580 → 600 → 500 → 420 → 560 → 650 → 520***")
+    let view = Markdown.View.createText(ref host.root, "> ***530 → 780 → 470 → 580 → 600 → 500 → 420 → 560 → 650 → 520***")
     view.resize(960, 200)
     MarkdownText.applyViewerStyle(view, 5, 1)
     view.applyLayout()
     Testing.assertContentFits(view)
     var image = host.render(view)
-    assertScopeImageGolden(&image, "viewer.markdown.whitey.arrows")
+    assertScopeImageGolden(ref image, "viewer.markdown.whitey.arrows")
 }
 
 // Full-screen reading reaches every edge; transient controls never resize the document.
@@ -57,15 +57,15 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     MarkdownText.g_ViewerSettings = {themeIndex: 1}
     var host: Testing.HeadlessHost
     host.setup(1280, 720, 1.5)
-    shipFrame(&host)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    shipFrame(ref host)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
     // Complete first-show initialization before measuring the windowed layout.
     host.surface.show()
     window.applyTheme(cast(u32, AppearanceTheme.Dark))
     let fileName = scopeTestDataPath("markdown.images.md")
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let padding  = window.documentHost.padding
     let viewport = host.surface.position
     Swag.require(padding.y > 0 and padding.y == window.stripInset())
@@ -91,7 +91,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     var image = host.renderSettled(window)
     Swag.require(image.width == cast(u32, viewport.width) and image.height == cast(u32, viewport.height))
     Swag.require(image.pixelColor(0, 0).argb == 0xFFFFFFFF)
-    assertScopeImageGolden(&image, "viewer.markdown.fullscreen")
+    assertScopeImageGolden(ref image, "viewer.markdown.fullscreen")
     window.setFullScreen(false)
     Swag.require(window.documentHost.padding == padding and window.documentPanel.backgroundStyle == .View)
     Swag.require(window.appearanceButton.appearanceTheme == .Dark)
@@ -106,7 +106,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     MarkdownText.g_ViewerSettings = {}
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    var result = openTestViewer(MarkdownText.viewerPlugin(), &host.root, markdownFixturePath())
+    var result = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, markdownFixturePath())
     let view   = assume cast(*Markdown.View, result.view)
     let zoom   = assume cast(*MarkdownText.ZoomButton, result.info!.children[0])
     view.resize(960, 680)
@@ -136,8 +136,8 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     zoom.applyZoom(150)
     Testing.assertContentFits(view)
     var image = host.render(view)
-    assertScopeImageGolden(&image, "viewer.markdown.zoom")
-    var second     = openTestViewer(MarkdownText.viewerPlugin(), &host.root, markdownFixturePath())
+    assertScopeImageGolden(ref image, "viewer.markdown.zoom")
+    var second     = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, markdownFixturePath())
     let secondZoom = assume cast(*MarkdownText.ZoomButton, second.info!.children[0])
     Swag.require(secondZoom.zoomPercent == 150)
     Swag.require(assume cast(*Markdown.View, second.view).documentStyle.bodyFontSize == 24)
@@ -159,26 +159,26 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
 
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    shipFrame(&host)
+    shipFrame(ref host)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     host.theme.setDark()
     host.theme.metrics.surfaceWnd_ShadowSize   = 0
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let button = assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])
     if button.statisticsLoad.isPending()
     {
-        completeViewerBackgroundLoad(&host, &button.statisticsLoad)
+        completeViewerBackgroundLoad(ref host, ref button.statisticsLoad)
     }
 
     Swag.require(Utf8.startsWith(window.readingLine.details.text(), "Markdown · UTF-8 · 2 lines · 4 words · 23 characters · "))
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.markdown.information")
+    assertScopeImageGolden(ref image, "viewer.markdown.information")
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -203,7 +203,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
 
     let source = expect File.readAllText(markdownFixturePath())
     let style  = MarkdownText.viewerStyle(0, 1)
-    let view   = Markdown.View.createText(&host.root, source, style)
+    let view   = Markdown.View.createText(ref host.root, source, style)
     MarkdownText.applyViewerStyle(view, 0, 1)
     view.resize(960, 680)
     view.applyLayout()
@@ -213,7 +213,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     Swag.require(view.documentStyle.maxContentWidth == style.maxContentWidth)
     Testing.assertContentFits(view)
     var image = host.renderSettled(view)
-    assertScopeImageGolden(&image, "viewer.markdown.document")
+    assertScopeImageGolden(ref image, "viewer.markdown.document")
     Swag.require(view.findText("Notes provide useful context"))
     Swag.require(view.findText("Alignment"))
     Swag.require(view.findText("fibonacci"))
@@ -230,13 +230,13 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     host.setup(960, 900)
 
     let source = expect File.readAllText(markdownWhiteyFixturePath())
-    let view   = Markdown.View.createText(&host.root, source)
+    let view   = Markdown.View.createText(ref host.root, source)
     view.resize(960, 900)
     MarkdownText.applyViewerStyle(view, 5, 1)
     view.applyLayout()
     Testing.assertContentFits(view)
     var image = host.render(view)
-    assertScopeImageGolden(&image, "viewer.markdown.whitey")
+    assertScopeImageGolden(ref image, "viewer.markdown.whitey")
 }
 
 // Whitey's justified fluid measure keeps an ordinary blank visible after styled text and between
@@ -248,10 +248,10 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     host.setup(1160, 260, dpiScale: 1.5)
 
     let source = "L'unité que cet étalon porte a été prise au pays lui-même. Le mètre est le **dix-millionième** d'un **quart de méridien**, l'arc du pôle à l'équateur. On l'a mesuré sur le terrain du nord au sud, de Dunkerque à Barcelone **par Paris**, le long de cette ligne que le premier chant avait chiffrée sous *Devin* et que la flèche de Roncevaux avait ensuite abandonnée comme axe. Le bec du coq ouvrait un quart dès le premier matin, sans qu'on pût savoir lequel, et la géodésie, la science qui mesure la Terre, n'en connaît qu'un. Congédié comme direction, le méridien de Paris revient comme étalon. Il ne tient plus la carte, il tient l'unité avec quoi on la mesure."
-    let view   = Markdown.View.createText(&host.root, source)
+    let view   = Markdown.View.createText(ref host.root, source)
     view.resize(1160, 260)
     MarkdownText.applyViewerStyle(view, 5, 3)
     view.applyLayout()
     var image = host.render(view)
-    assertScopeImageGolden(&image, "viewer.markdown.whitey.justified")
+    assertScopeImageGolden(ref image, "viewer.markdown.whitey.justified")
 }

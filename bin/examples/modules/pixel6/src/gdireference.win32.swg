@@ -19,7 +19,7 @@ func initGdiPlus()
 
     var input: GdiplusStartupInput
     input.GdiplusVersion = 1
-    gdipCheck(GdiplusStartup(&g_GdiToken, &input, null))
+    gdipCheck(GdiplusStartup(ref g_GdiToken, ref input, null))
 }
 
 func shutdownGdiPlus()
@@ -33,14 +33,14 @@ func shutdownGdiPlus()
     g_GdiToken = 0
 }
 
-func addGdiPathText(path: *GpPath, text16: const [*] u16, count: s32, family: *GpFontFamily, format: *GpStringFormat, emSize, x, y: f32)
+func addGdiPathText(path: *GpPath, text16: [*] const u16, count: s32, family: *GpFontFamily, format: *GpStringFormat, emSize, x, y: f32)
 {
     var layout: GpRectF
     layout.x      = x
     layout.y      = y
     layout.width  = 4096
     layout.height = 4096
-    gdipCheck(GdipAddPathString(path, text16, count, family, GdipFontStyleRegular, emSize, &layout, format))
+    gdipCheck(GdipAddPathString(path, text16, count, family, GdipFontStyleRegular, emSize, ref layout, format))
 }
 
 func unpremultiplyChannel(value, alpha: u8)->u8
@@ -106,19 +106,19 @@ func renderGdiPlusOutlineImage(text: string, scale, density: f32)->Image
     let face16  = Utf16.toZeroTerminated("Segoe UI")
     let count16 = cast(s32, (text16.count - 1))
 
-    var family: *GpFontFamily?
-    var format: *GpStringFormat?
-    gdipCheck(GdipCreateFontFamilyFromName(face16.buffer, null, &family))
-    gdipCheck(GdipCreateStringFormat(0, 0, &format))
+    var family: maybe *GpFontFamily
+    var format: maybe *GpStringFormat
+    gdipCheck(GdipCreateFontFamilyFromName(face16.buffer, null, ref family))
+    gdipCheck(GdipCreateStringFormat(0, 0, ref format))
 
-    var measurePath: *GpPath?
+    var measurePath: maybe *GpPath
     var bounds:      GpRectF
-    gdipCheck(GdipCreatePath(GdipFillModeAlternate, &measurePath))
+    gdipCheck(GdipCreatePath(GdipFillModeAlternate, ref measurePath))
     Swag.assert(format != null)
     Swag.assert(family != null)
     Swag.assert(measurePath != null)
     addGdiPathText(measurePath, text16.storage(), count16, family, format, emSize, 0, 0)
-    gdipCheck(GdipGetPathWorldBounds(measurePath, &bounds, null, null))
+    gdipCheck(GdipGetPathWorldBounds(measurePath, ref bounds, null, null))
     gdipCheck(GdipDeletePath(measurePath))
 
     let margin = cast(f32, OutlineShadowMargin) * density
@@ -128,24 +128,24 @@ func renderGdiPlusOutlineImage(text: string, scale, density: f32)->Image
     var image = Image.create(localW, localH, .BGRA8)
     image.clear()
 
-    var bitmap:   *GpBitmap?
-    var graphics: *GpGraphics?
+    var bitmap:   maybe *GpBitmap
+    var graphics: maybe *GpGraphics
     gdipCheck(GdipCreateBitmapFromScan0(localW,
                                         localH,
                                         localW * 4,
                                         GdipPixelFormat32bppPARGB,
                                         image.pixels.buffer,
-                                        &bitmap))
+                                        ref bitmap))
     Swag.assert(bitmap != null)
-    gdipCheck(GdipGetImageGraphicsContext(cast(*GpImage, bitmap), &graphics))
+    gdipCheck(GdipGetImageGraphicsContext(cast(*GpImage, bitmap), ref graphics))
     Swag.assert(graphics != null)
     gdipCheck(GdipSetSmoothingMode(graphics, GdipSmoothingModeHighQuality))
     gdipCheck(GdipSetPixelOffsetMode(graphics, GdipPixelOffsetModeHighQuality))
     gdipCheck(GdipSetTextRenderingHint(graphics, GdipTextRenderingHintAAGridFit))
     gdipCheck(GdipGraphicsClear(graphics, 0))
 
-    var path: *GpPath?
-    gdipCheck(GdipCreatePath(GdipFillModeAlternate, &path))
+    var path: maybe *GpPath
+    gdipCheck(GdipCreatePath(GdipFillModeAlternate, ref path))
     Swag.assert(path != null)
     addGdiPathText(path,
                    text16.storage(),
@@ -156,12 +156,12 @@ func renderGdiPlusOutlineImage(text: string, scale, density: f32)->Image
                    margin + border - bounds.x,
                    margin + border - bounds.y)
 
-    var pen:   *GpPen?
-    var brush: *GpSolidFill?
-    gdipCheck(GdipCreatePen1(cast(u32, Argb.Crimson), border * 2, GdipUnitPixel, &pen))
+    var pen:   maybe *GpPen
+    var brush: maybe *GpSolidFill
+    gdipCheck(GdipCreatePen1(cast(u32, Argb.Crimson), border * 2, GdipUnitPixel, ref pen))
     Swag.assert(pen != null)
     gdipCheck(GdipSetPenLineJoin(pen, GdipLineJoinRound))
-    gdipCheck(GdipCreateSolidFill(cast(u32, Argb.White), &brush))
+    gdipCheck(GdipCreateSolidFill(cast(u32, Argb.White), ref brush))
     gdipCheck(GdipDrawPath(graphics, pen, path))
     Swag.assert(brush != null)
     gdipCheck(GdipFillPath(graphics, cast(*GpBrush, brush), path))
@@ -174,8 +174,8 @@ func renderGdiPlusOutlineImage(text: string, scale, density: f32)->Image
     gdipCheck(GdipDeleteGraphics(graphics))
     gdipCheck(GdipDisposeImage(cast(*GpImage, bitmap)))
 
-    flipImageVertical(&image)
-    unpremultiplyImage(&image)
+    flipImageVertical(ref image)
+    unpremultiplyImage(ref image)
     return image
 }
 
@@ -215,7 +215,7 @@ func drawShadowedTexture(painter: *Pixel.Painter, area: Math.Rectangle, texture:
         .unbindRenderTarget()
 
         .bindRenderTarget(rtBlur)
-        .setShader(&g_Renderer.shaderBlur)
+        .setShader(ref g_Renderer.shaderBlur)
         .setShaderParam(g_Renderer.shaderBlur.axis, 0_s32)
         .setShaderParam(g_Renderer.shaderBlur.radius, 7.0)
         .setBlendingMode(.Copy)
@@ -226,7 +226,7 @@ func drawShadowedTexture(painter: *Pixel.Painter, area: Math.Rectangle, texture:
         .unbindRenderTarget()
 
         .bindRenderTarget(rtText)
-        .setShader(&g_Renderer.shaderBlur)
+        .setShader(ref g_Renderer.shaderBlur)
         .setShaderParam(g_Renderer.shaderBlur.axis, 1_s32)
         .setShaderParam(g_Renderer.shaderBlur.radius, 7.0)
         .setBlendingMode(.Copy)

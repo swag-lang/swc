@@ -10,7 +10,7 @@ using Core
     Swag.require(endpoint.address.isIPv4() and endpoint.port != 0)
 
     var sender  = expect DatagramSocket.bind({address: [127, 0, 0, 1], port: 0})
-    let payload = cast(const [..] u8, "one datagram")
+    let payload = cast([..] const u8, "one datagram")
     Swag.require(expect sender.sendTo(endpoint, payload) == payload.count)
 
     var buffer: [32] u8
@@ -19,7 +19,7 @@ using Core
     Swag.require(message.endpoint.address.isIPv4() and message.endpoint.port != 0)
     Swag.require(buffer[0 until message.count] == payload)
 
-    let empty = cast(const [..] u8, "")[0 until 0]
+    let empty = cast([..] const u8, "")[0 until 0]
     Swag.require(expect sender.sendTo(endpoint, empty) == 0)
     let emptyMessage = expect receiver.receiveFrom(buffer)
     Swag.require(emptyMessage.count == 0 and not emptyMessage.truncated)
@@ -41,7 +41,7 @@ using Core
     expect socket.leaveMulticast(group)
 
     var error: Swag.Error
-    discard catch socket.joinMulticast(IpAddress.ipv4([192, 0, 2, 1])) as error
+    discard catch socket.joinMulticast(IpAddress.ipv4([192, 0, 2, 1])) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 
@@ -51,11 +51,12 @@ using Core
     expect socket.setReadTimeout(50)
     var buffer: [1] u8
     var error:  Swag.Error
-    discard catch socket.receiveFrom(buffer) as error
+    discard catch socket.receiveFrom(buffer) into error
     Swag.require(error.value() is NetworkError)
     expect socket.setReadTimeout(0)
 }
 
+#[Swag.TestTag("needs.ipv6")]
 #test
 {
     #static if #os == Swag.TargetOs.Linux
@@ -82,7 +83,7 @@ using Core
     var receiver = expect DatagramSocket.bind({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect receiver.localAddress()
     var sender   = expect DatagramSocket.bind({address: [127, 0, 0, 1], port: 0})
-    Swag.require(expect sender.sendTo(endpoint, cast(const [..] u8, "oversized")) == 9)
+    Swag.require(expect sender.sendTo(endpoint, cast([..] const u8, "oversized")) == 9)
 
     var buffer: [4] u8
     let message = expect receiver.receiveFrom(buffer)
@@ -95,16 +96,16 @@ using Core
     let group = IpAddress.ipv4([239, 1, 2, 3])
     var socket: DatagramSocket
     var error:  Swag.Error
-    discard catch socket.joinMulticast(group) as error
+    discard catch socket.joinMulticast(group) into error
     Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.leaveMulticast(group) as error
+    discard catch socket.leaveMulticast(group) into error
     Swag.require(error.value() is Errors.BadParameterError)
 
     socket = expect DatagramSocket.bind({address: [0, 0, 0, 0], port: 0})
     socket.close()
-    discard catch socket.joinMulticast(group) as error
+    discard catch socket.joinMulticast(group) into error
     Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.leaveMulticast(group) as error
+    discard catch socket.leaveMulticast(group) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 

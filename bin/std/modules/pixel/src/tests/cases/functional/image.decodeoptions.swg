@@ -11,13 +11,13 @@ using Swag, Core.Errors
     expect options.checkImage(2, 3, .RGBA8)
     options.maxDecodedBytes = 23
     var tooLargeOutcome: Swag.Error
-    discard catch options.checkImage(2, 3, .RGBA8) as tooLargeOutcome
+    discard catch options.checkImage(2, 3, .RGBA8) into tooLargeOutcome
     let tooLarge = tooLargeOutcome.value()
     Swag.require((tooLarge is UnsupportedFormatError))
 
     // The pixel count fits u64, but multiplying it by sixteen bytes would wrap to zero.
     var overflowOutcome: Swag.Error
-    discard catch options.checkImage(1 << 30, 1 << 30, .RGBAF32) as overflowOutcome
+    discard catch options.checkImage(1 << 30, 1 << 30, .RGBAF32) into overflowOutcome
     let overflow = overflowOutcome.value()
     Swag.require((overflow is UnsupportedFormatError))
 
@@ -33,28 +33,28 @@ using Swag, Core.Errors
 
     options.maxDecodedBytes = 2
     var tooSmall420Outcome: Swag.Error
-    discard catch options.checkImage(1, 1, .Yuv420) as tooSmall420Outcome
+    discard catch options.checkImage(1, 1, .Yuv420) into tooSmall420Outcome
     Swag.require((tooSmall420Outcome.value() is UnsupportedFormatError))
     options.maxDecodedBytes = 3
     expect options.checkImage(1, 1, .Yuv420)
 
     options.maxDecodedBytes = 16
     var odd420Outcome: Swag.Error
-    discard catch options.checkImage(3, 3, .Yuv420) as odd420Outcome
+    discard catch options.checkImage(3, 3, .Yuv420) into odd420Outcome
     Swag.require((odd420Outcome.value() is UnsupportedFormatError))
     options.maxDecodedBytes = 17
     expect options.checkImage(3, 3, .Yuv420)
 
     options.maxDecodedBytes = 26
     var yuv444Outcome: Swag.Error
-    discard catch options.checkImage(3, 3, .Yuv444) as yuv444Outcome
+    discard catch options.checkImage(3, 3, .Yuv444) into yuv444Outcome
     Swag.require((yuv444Outcome.value() is UnsupportedFormatError))
     options.maxDecodedBytes = 27
     expect options.checkImage(3, 3, .Yuv444)
 
     options.maxDecodedBytes = 23
     var packedOutcome: Swag.Error
-    discard catch options.checkImage(2, 3, .RGBA8) as packedOutcome
+    discard catch options.checkImage(2, 3, .RGBA8) into packedOutcome
     Swag.require((packedOutcome.value() is UnsupportedFormatError))
     options.maxDecodedBytes = 24
     expect options.checkImage(2, 3, .RGBA8)
@@ -69,25 +69,25 @@ using Swag, Core.Errors
     for dimension in [0, -1]
     {
         var widthError: Swag.Error
-        discard catch options.checkImage(dimension, 1, .RGBA8) as widthError
+        discard catch options.checkImage(dimension, 1, .RGBA8) into widthError
         Swag.require((widthError.value() is InvalidFormatError))
 
         var heightError: Swag.Error
-        discard catch options.checkImage(1, dimension, .RGBA8) as heightError
+        discard catch options.checkImage(1, dimension, .RGBA8) into heightError
         Swag.require((heightError.value() is InvalidFormatError))
     }
 
     options.maxFrames = 0
     expect options.checkFrameCount(0x7FFFFFFF)
     var frameCountError: Swag.Error
-    discard catch options.checkFrameCount(0x80000000) as frameCountError
+    discard catch options.checkFrameCount(0x80000000) into frameCountError
     Swag.require((frameCountError.value() is UnsupportedFormatError))
 }
 
 #test
 {
     var errorOutcome: Swag.Error
-    discard catch Image.decode("unused.png", null) as errorOutcome
+    discard catch Image.decode("unused.png", null) into errorOutcome
     Swag.require((errorOutcome.value() is InvalidFormatError))
 }
 
@@ -111,7 +111,7 @@ using Swag, Core.Errors
     for options in limits
     {
         var errorOutcome: Swag.Error
-        catch { discard try Image.decode("limited.jpg", prefix, options) } as errorOutcome
+        catch { discard try Image.decode("limited.jpg", prefix, options) } into errorOutcome
         Swag.require(errorOutcome.value() is UnsupportedFormatError)
     }
 }
@@ -126,10 +126,10 @@ using Swag, Core.Errors
     Swag.require(image.pixels.count == bytes)
 
     var pixelError: Swag.Error
-    discard catch Image.load(path, {maxPixels: pixels - 1}) as pixelError
+    discard catch Image.load(path, {maxPixels: pixels - 1}) into pixelError
     Swag.require((pixelError.value() is UnsupportedFormatError))
     var byteError: Swag.Error
-    discard catch Image.load(path, {maxDecodedBytes: bytes - 1}) as byteError
+    discard catch Image.load(path, {maxDecodedBytes: bytes - 1}) into byteError
     Swag.require((byteError.value() is UnsupportedFormatError))
 }
 
@@ -152,7 +152,7 @@ using Swag, Core.Errors
         for limits in [DecodeOptions{maxPixels: 5}, DecodeOptions{maxPixels: 0, maxDecodedBytes: 23}]
         {
             var outcome: Swag.Error
-            discard catch Image.decode(name, bytes, limits) as outcome
+            discard catch Image.decode(name, bytes, limits) into outcome
             Swag.require(outcome.value() is UnsupportedFormatError)
         }
     }
@@ -169,7 +169,7 @@ using Swag, Core.Errors
         for limits in [DecodeOptions{maxPixels: 1}, DecodeOptions{maxPixels: 0, maxDecodedBytes: 1}]
         {
             var outcome: Swag.Error
-            discard catch Image.load(path, limits) as outcome
+            discard catch Image.load(path, limits) into outcome
             Swag.require(outcome.value() is UnsupportedFormatError)
         }
     }

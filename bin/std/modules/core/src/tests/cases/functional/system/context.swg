@@ -4,7 +4,7 @@
 func pushContextRestoresAfterContinue()->bool
 {
     let base   = Swag.getContext()
-    var pushed = base[]
+    var pushed = deref base
     pushed.user0 = 0xC071E
 
     var reachedTail = 0
@@ -17,7 +17,7 @@ func pushContextRestoresAfterContinue()->bool
 
         System.pushContext(pushed)
         {
-            if Swag.getContext() != &pushed or Swag.getContext().user0 != pushed.user0
+            if Swag.getContext() != ref pushed or Swag.getContext().user0 != pushed.user0
             {
                 return false
             }
@@ -41,7 +41,7 @@ func pushContextRestoresAfterContinue()->bool
 func pushContextRestoresAfterBreak()->bool
 {
     let base   = Swag.getContext()
-    var pushed = base[]
+    var pushed = deref base
     pushed.user0 = 0xBEEA
 
     var iterations = 0
@@ -54,7 +54,7 @@ func pushContextRestoresAfterBreak()->bool
 
         System.pushContext(pushed)
         {
-            if Swag.getContext() != &pushed or Swag.getContext().user0 != pushed.user0
+            if Swag.getContext() != ref pushed or Swag.getContext().user0 != pushed.user0
             {
                 return false
             }
@@ -72,12 +72,12 @@ func pushContextRestoresAfterBreak()->bool
 func pushContextRestoresAfterReturn()->bool
 {
     let base   = Swag.getContext()
-    var pushed = base[]
+    var pushed = deref base
     pushed.user0 = 0xCA11EE
 
     System.pushContext(pushed)
     {
-        if Swag.getContext() != &pushed or Swag.getContext().user0 != pushed.user0
+        if Swag.getContext() != ref pushed or Swag.getContext().user0 != pushed.user0
         {
             return false
         }

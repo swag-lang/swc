@@ -13,7 +13,7 @@ func accumulate(delta: InlineCrossFile.Pair, buffer: InlineCrossFile.Buffer!{Inl
 #test
 {
     var pairs  = [InlineCrossFile.Pair{1, 2}, InlineCrossFile.Pair{3, 4}]
-    var buffer = InlineCrossFile.Buffer!{InlineCrossFile.Pair}{&pairs[0]}
+    var buffer = InlineCrossFile.Buffer!{InlineCrossFile.Pair}{ref pairs[0]}
 
     // A host without parameters: a leaked callee parameter has no incoming argument to read.
     buffer[1] += InlineCrossFile.Pair{10, 20}

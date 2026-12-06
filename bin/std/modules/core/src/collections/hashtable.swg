@@ -3,7 +3,7 @@
 using Swag
 
 // A key-value pair stored in a [[Core.HashTable]].
-struct(K, V) HashTableEntry
+struct HashTableEntry!{K, V}
 {
     hash: u32
 
@@ -20,14 +20,14 @@ struct(K, V) HashTableEntry
 // which moves every entry and invalidates every entry and value pointer borrowed from it.
 // Keys are compared with `==` after their hashes match, so equal keys must produce the same
 // [[Core.Hash.hash32]]. Do not mutate data that affects hashing or equality while a key is stored.
-struct(K, V) HashTable
+struct HashTable!{K, V}
 {
     // Special hash values to indicate the state of a slot in the table.
     const HASH_FREE    = 0_u32
     const HASH_DELETED = 1_u32
     const HASH_FIRST   = 2_u32
 
-    internal allocator: IAllocator?
+    internal allocator: maybe IAllocator
 
     // Sizes are reported, never set: the table grows itself when it needs to.
 
@@ -42,7 +42,7 @@ struct(K, V) HashTable
 
     private
     {
-        table:         [*] HashTableEntry?     // Contiguous memory block for the slots.
+        table:         maybe [*] HashTableEntry     // Contiguous memory block for the slots.
         deleted:       u64     // The number of slots marked as deleted.
         growThreshold: u64     // Used slot count that triggers a resize, derived from 'capacity'.
     }
@@ -50,7 +50,7 @@ struct(K, V) HashTable
 
 // Iterates a mutable hash table by descending storage slot, exposing keys only through const access.
 #[Swag.Opaque]
-struct(K, V) ReversedHashTable
+struct ReversedHashTable!{K, V}
 {
     source: *HashTable!{K, V}
 }
@@ -59,7 +59,7 @@ impl ReversedHashTable
 {
     // Visits borrowed key-value pairs in descending storage-slot order.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key, value))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, value))
     {
         let table  = .source.tablePtr()
         var remain = .source.count
@@ -77,23 +77,23 @@ impl ReversedHashTable
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(*V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K) and Reflection.isStruct(V)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(const *V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             value = table[tableIndex].value,
                             break = break to Up,
                             continue = break to Down)
@@ -102,7 +102,7 @@ impl ReversedHashTable
                 {
                     #inject(stmt,
                             key = table[tableIndex].key,
-                            value = cast(const *V, &table[tableIndex].value),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -127,16 +127,16 @@ impl ReversedHashTable
 
 // Iterates a const borrowed hash table by descending storage slot.
 #[Swag.Opaque]
-struct(K, V) ConstReversedHashTable
+struct ConstReversedHashTable!{K, V}
 {
-    source: const *HashTable!{K, V}
+    source: *const HashTable!{K, V}
 }
 
 impl ConstReversedHashTable
 {
     // Visits borrowed key-value pairs in descending storage-slot order.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key, value))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, value))
     {
         let table  = .source.constTablePtr()
         var remain = .source.count
@@ -154,23 +154,23 @@ impl ConstReversedHashTable
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(const *V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K) and Reflection.isStruct(V)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(const *V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             value = table[tableIndex].value,
                             break = break to Up,
                             continue = break to Down)
@@ -179,7 +179,7 @@ impl ConstReversedHashTable
                 {
                     #inject(stmt,
                             key = table[tableIndex].key,
-                            value = cast(const *V, &table[tableIndex].value),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -227,12 +227,14 @@ impl HashTable
         return result
     }
 
+    #[Inline]
     private mtd const tablePtr()->[*] HashTableEntry => .table orelse cast([*] HashTableEntry!{K, V}, 1_u64)
 
-    private mtd const constTablePtr()->const [*] HashTableEntry
+    #[Inline]
+    private mtd const constTablePtr()->[*] const HashTableEntry
     {
         let table = .table orelse cast([*] HashTableEntry!{K, V}, 1_u64)
-        return cast(const [*] HashTableEntry!{K, V}, table)
+        return cast([*] const HashTableEntry!{K, V}, table)
     }
 
     // Returns the number of key-value pairs in the table.
@@ -253,7 +255,7 @@ impl HashTable
     //
     // A later pair replaces the value of an earlier pair with the same key. Every pair is copied
     // in, so this only exists when both halves can be copied.
-    mtd opSet(slice: const [..] { k: K, v: V })
+    mtd opSet(slice: [..] const { k: K, v: V })
         where Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
     {
         if not slice.count
@@ -269,7 +271,7 @@ impl HashTable
             replacement.add(v.k, v.v)
         }
 
-        Core.swap(me, &replacement)
+        Core.swap(me, ref replacement)
     }
 
     #static if Reflection.canCopy(K) and Reflection.canCopy(V)
@@ -328,12 +330,12 @@ impl HashTable
     }
 
     // Returns the address of the value mapped to `key` and asserts if the key is absent.
-    mtd const opIndexPtr(key: K)->const *V => &.find(key).value
+    mtd const opIndexPtr(key: K)->*const V => ref .find(key).value
 
     // Returns the mutable address of the value mapped to `key` and asserts if the key is absent.
     //
     // See [[Core.HashTable.opIndexSet]] for insertion or update.
-    mtd opIndexPtr(key: K)->*V => &.find(key).value
+    mtd opIndexPtr(key: K)->*V => ref .find(key).value
 
     // Maps `key` to a copy of `val`, replacing the value of an existing key.
     //
@@ -349,7 +351,7 @@ impl HashTable
     // The order is unspecified and changes when the table grows. Visiting by address binds the
     // key through a constant pointer and the value through a mutable pointer.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(key, value))
+    mtd opVisit!{ptr: bool}(stmt: #code(key, value))
     {
         if not .count
         {
@@ -371,23 +373,23 @@ impl HashTable
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(*V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K) and Reflection.isStruct(V)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(const *V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             value = table[tableIndex].value,
                             break = break to Up,
                             continue = break to Down)
@@ -396,7 +398,7 @@ impl HashTable
                 {
                     #inject(stmt,
                             key = table[tableIndex].key,
-                            value = cast(const *V, &table[tableIndex].value),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -420,7 +422,7 @@ impl HashTable
 
     // Visits entries in storage-slot order through const borrows.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key, value))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, value))
     {
         if not .count
         {
@@ -442,23 +444,23 @@ impl HashTable
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(const *V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K) and Reflection.isStruct(V)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
-                            value = cast(const *V, &table[tableIndex].value),
+                            key = cast(*const K, ref table[tableIndex].key),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             value = table[tableIndex].value,
                             break = break to Up,
                             continue = break to Down)
@@ -467,7 +469,7 @@ impl HashTable
                 {
                     #inject(stmt,
                             key = table[tableIndex].key,
-                            value = cast(const *V, &table[tableIndex].value),
+                            value = cast(*const V, ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -530,8 +532,8 @@ impl HashTable
         {
             for i in .capacity where table[i].hash >= HashTable.HASH_DELETED
             {
-                Swag.drop(&table[i].key)
-                Swag.drop(&table[i].value)
+                Swag.drop(ref table[i].key)
+                Swag.drop(ref table[i].value)
             }
         }
 
@@ -602,12 +604,12 @@ impl HashTable
             let h = oldTablePtr[i].hash
             if h >= HashTable.HASH_FIRST
             {
-                .emplaceInternal(h, &oldTablePtr[i].key, &oldTablePtr[i].value)
+                .emplaceInternal(h, ref oldTablePtr[i].key, ref oldTablePtr[i].value)
             }
             else if h == HashTable.HASH_DELETED
             {
-                Swag.drop(&oldTablePtr[i].key)
-                Swag.drop(&oldTablePtr[i].value)
+                Swag.drop(ref oldTablePtr[i].key)
+                Swag.drop(ref oldTablePtr[i].value)
             }
         }
 
@@ -762,17 +764,17 @@ impl HashTable
     // Both inputs may point into this table. They are saved before growth invalidates them;
     // neither pointer is retained. Updating an entry from its own value leaves it unchanged.
     #[Discardable]
-    mtd addBorrowed(key: const *K, value: const *V, updateValue = true)->*HashTableEntry
+    mtd addBorrowed(key: *const K, value: *const V, updateValue = true)->*HashTableEntry
         where Reflection.canCopy(K) and Reflection.canCopy(V)
     {
         if .table
         {
-            let existing = .tryFind(key[])
+            let existing = .tryFind(deref key)
             if existing
             {
-                if updateValue and &existing.value != value
+                if updateValue and ref existing.value != value
                 {
-                    existing.value = value[]
+                    existing.value = deref value
                 }
 
                 return existing
@@ -781,8 +783,8 @@ impl HashTable
 
         if .growsOnInsert()
         {
-            let stagedKey   = key[]
-            var stagedValue = value[]
+            let stagedKey   = deref key
+            var stagedValue = deref value
             .grow()
             #static if Reflection.isStruct(V)
             {
@@ -794,7 +796,7 @@ impl HashTable
             }
         }
 
-        return .add(key[], value[], updateValue)
+        return .add(deref key, deref value, updateValue)
     }
 
     // Relocates `key` and `value` into the table under a precomputed hash.
@@ -810,18 +812,18 @@ impl HashTable
         var index = cast(u64, hashVal) & (.capacity - 1)
         let table = .tablePtr()
 
-        index = .getNewIndex(key[], index, hashVal)
+        index = .getNewIndex(deref key, index, hashVal)
         if table[index].hash >= HashTable.HASH_FIRST
         {
-            Swag.drop(&table[index].value)
-            table[index].value = #relocate value[]
+            Swag.drop(ref table[index].value)
+            table[index].value = #relocate deref value
             return table + index
         }
 
         if table[index].hash == HashTable.HASH_FREE
         {
-            table[index].key   = #relocate key[]
-            table[index].value = #relocate value[]
+            table[index].key   = #relocate deref key
+            table[index].value = #relocate deref value
         }
         else
         {
@@ -830,10 +832,10 @@ impl HashTable
                 .deleted -= 1
             }
 
-            Swag.drop(&table[index].key)
-            Swag.drop(&table[index].value)
-            table[index].key   = #relocate key[]
-            table[index].value = #relocate value[]
+            Swag.drop(ref table[index].key)
+            Swag.drop(ref table[index].value)
+            table[index].key   = #relocate deref key
+            table[index].value = #relocate deref value
         }
 
         table[index].hash = hashVal
@@ -898,7 +900,7 @@ impl HashTable
     }
 
     // Returns the entry for `key`, or null when the key is absent.
-    mtd tryFind(key: K)->*HashTableEntry?
+    mtd tryFind(key: K)->maybe *HashTableEntry
     {
         if not .table
         {
@@ -932,7 +934,7 @@ impl HashTable
     }
 
     // Returns the entry for `key`, or null when the key is absent.
-    mtd const tryFind(key: K)->const *HashTableEntry?
+    mtd const tryFind(key: K)->maybe *const HashTableEntry
     {
         if not .table
         {
@@ -970,7 +972,7 @@ impl HashTable
     // Returns the entry for `key` and asserts if the key is absent.
     //
     // Use [[Core.HashTable.tryFind]] when the key can be absent.
-    mtd const find(key: K)->const *HashTableEntry
+    mtd const find(key: K)->*const HashTableEntry
     {
         let result = .tryFind(key)
         Swag.assert(result != null, "key not found")
@@ -1053,10 +1055,10 @@ impl HashTable
     // Finds or inserts a borrowed key, which may point into this table.
     //
     // The key is saved before growth invalidates it. The pointer is not retained.
-    mtd findOrAddBorrowed(key: const *K)->*HashTableEntry
+    mtd findOrAddBorrowed(key: *const K)->*HashTableEntry
         where Reflection.canCopy(K)
     {
-        return .findOrAdd(key[])
+        return .findOrAdd(deref key)
     }
 
     // Drops every entry and leaves the table empty, keeping its slots for reuse.
@@ -1072,8 +1074,8 @@ impl HashTable
 
                 if hashVal >= HashTable.HASH_DELETED
                 {
-                    Swag.drop(&table[i].key)
-                    Swag.drop(&table[i].value)
+                    Swag.drop(ref table[i].key)
+                    Swag.drop(ref table[i].value)
                 }
 
                 if hashVal == HashTable.HASH_DELETED
@@ -1099,7 +1101,7 @@ impl HashTable
 
 impl StrConv.IConvert for HashTable
 {
-    mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: string?)
+    mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
     {
         buf.addBytes("[")
         var first = true

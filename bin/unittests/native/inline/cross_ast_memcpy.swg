@@ -3,7 +3,7 @@
 // Cross-file (=> cross-Ast) inline of blockCopy/Swag.memcpy from inside a METHOD that copies its own
 // member array, exactly like Hash.Sha1.final:
 //     Memory.copy(result, &.state[0], #sizeof(.state))
-// The auto-member argument `&.state[0]` must resolve against the caller's receiver when the
+// The auto-member argument `ref .state[0]` must resolve against the caller's receiver when the
 // helper is inlined, and the full block must be copied.
 
 struct CryptoState
@@ -15,7 +15,7 @@ impl CryptoState
 {
     mtd extract(result: [*] void)
     {
-        InlineMem.blockCopy(result, &.state[0], #sizeof(.state))
+        InlineMem.blockCopy(result, ref .state[0], #sizeof(.state))
     }
 }
 
@@ -29,7 +29,7 @@ impl CryptoState
     h.state[4] = 0x55555555
 
     var dst: [5] u32
-    h.extract(&dst[0])
+    h.extract(ref dst[0])
 
     Swag.require(dst[0] == 0x11111111)
     Swag.require(dst[1] == 0x22222222)

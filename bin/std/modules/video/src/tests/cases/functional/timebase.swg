@@ -21,11 +21,11 @@ using Swag, Core.Errors
 #test
 {
     var rejected: Swag.Error
-    discard catch Timebase.create(0) as rejected
+    discard catch Timebase.create(0) into rejected
     Swag.require(rejected.value() is BadParameterError)
     let clock = expect Timebase.create(90_000)
-    discard catch clock.convertFrom(1, 0) as rejected
+    discard catch clock.convertFrom(1, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch clock.convertFrom(Swag.U64.Max, 1) as rejected
+    discard catch clock.convertFrom(Swag.U64.Max, 1) into rejected
     Swag.require(rejected.value() is OverflowError)
 }

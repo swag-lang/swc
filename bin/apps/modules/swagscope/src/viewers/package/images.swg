@@ -14,13 +14,13 @@ struct ImageCatalog
 {
     links:        Array!{ImageLink}
     fileName:     string = ""
-    archive:      const *Archive.Zip?
+    archive:      maybe *const Archive.Zip
     encodedBytes: u64
 }
 
 impl ImageCatalog
 {
-    func load(fileName: string, archive: const *Archive.Zip, baseDirectory, relationsPath, invalidMessage, tooLargeMessage: string)->ImageCatalog fail
+    func load(fileName: string, archive: *const Archive.Zip, baseDirectory, relationsPath, invalidMessage, tooLargeMessage: string)->ImageCatalog fail
     {
         var result = ImageCatalog{fileName: fileName, archive: archive}
         let entry  = archive.tryFindEntry(relationsPath)
@@ -37,7 +37,7 @@ impl ImageCatalog
         let bytes = try Archive.Zip.loadEntry(fileName, entry)
         var scan  = Package.Scanner.create(cast(string, bytes.toSlice()))
         var token: Package.Token
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind != .Start or not token.isElement("Relationship")
             {
@@ -80,7 +80,7 @@ impl ImageCatalog
             return {}
         }
 
-        for &link in .links where link.id == id
+        for ref link in .links where link.id == id
         {
             let path      = link.path.toString()
             let extension = Path.lowercaseExtension(path)
@@ -129,7 +129,7 @@ impl ImageCatalog
 }
 
 // Encodes a supported raster only after bounded metadata validation; no external resource is read.
-func embeddedImageHtml(bytes: const [..] u8, mediaType: string, width, height: u32, description: string)->String
+func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u32, description: string)->String
 {
     var hint: string
     switch mediaType
@@ -153,7 +153,7 @@ func embeddedImageHtml(bytes: const [..] u8, mediaType: string, width, height: u
     }
 
     result += " alt=\""
-    appendHtmlEscaped(&result, description)
+    appendHtmlEscaped(ref result, description)
     result += "\" src=\"data:"
     result += mediaType
     result += ";base64,"

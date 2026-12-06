@@ -5,7 +5,7 @@ struct Point {}
 // Both specializations share a declaration, but each needs its own context frame.
 // swc-expected-note@+2 {{while checking generic function 'relay' with T = Point}}
 // swc-expected-note@+1 {{while checking generic function 'relay' with T = s32}}
-func(T) relay(value: T)->s32
+func relay!{T}(value: T)->s32
 {
     #static if T == s32
     {

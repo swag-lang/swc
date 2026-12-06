@@ -19,14 +19,14 @@ private const WppWaiting = 0x8000_0000_u32
 private struct WppRowJob
 {
     using base:    Swag.Task
-    owner:         *Decoder?
-    worker:        *Decoder?
-    bounds:        const [*] u64?
-    jobs:          [*] WppRowJob?
-    progress:      [*] u32?
-    states:        [*] CabacState?
-    events:        [*] Sync.Event?
-    failed:        *u32?
+    owner:         maybe *Decoder
+    worker:        maybe *Decoder
+    bounds:        maybe [*] const u64
+    jobs:          maybe [*] WppRowJob
+    progress:      maybe [*] u32
+    states:        maybe [*] CabacState
+    events:        maybe [*] Sync.Event
+    failed:        maybe *u32
     row:           u32
     rowCount:      u32
     width:         u32
@@ -40,12 +40,12 @@ impl Decoder
     //
     // A unit that carries coded picture data starts a picture when it says so, and continues the
     // one already open otherwise. `payload` still carries the two-byte unit header.
-    mtd readNalUnit(payload: const [..] u8)->bool fail => try .readNalUnitMode(payload, false)
+    mtd readNalUnit(payload: [..] const u8)->bool fail => try .readNalUnitMode(payload, false)
 
     // Reads one unit while leaving a coded picture's entropy data for a frame owner.
-    mtd prepareNalUnit(payload: const [..] u8)->bool fail => try .readNalUnitMode(payload, true)
+    mtd prepareNalUnit(payload: [..] const u8)->bool fail => try .readNalUnitMode(payload, true)
 
-    private mtd readNalUnitMode(payload: const [..] u8, deferPicture: bool)->bool fail
+    private mtd readNalUnitMode(payload: [..] const u8, deferPicture: bool)->bool fail
     {
         if payload.count < 3
         {
@@ -98,9 +98,9 @@ impl Decoder
     //
     // Returns whether the unit started a new picture, which is what tells the caller a picture
     // finished before it.
-    private mtd decodeSliceSegment(body: const [..] u8, nalType, temporalId: u32, deferPicture: bool)->bool fail
+    private mtd decodeSliceSegment(body: [..] const u8, nalType, temporalId: u32, deferPicture: bool)->bool fail
     {
-        unescapeRbsp(&.rbsp, body)
+        unescapeRbsp(ref .rbsp, body)
         var reader: BitReader
         reader.init(.rbsp.toSlice())
 
@@ -118,7 +118,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC slice names a picture parameter set that was not received"}
         }
 
-        let pps = &.pps[ppsId]
+        let pps = ref .pps[ppsId]
         let sps = .sequenceOf(pps)
         if not sps
         {
@@ -132,7 +132,7 @@ impl Decoder
 
         reader.init(.rbsp.toSlice())
         var header: SliceHeader
-        try header.read(&reader, sps, pps, nalType, &.previousHeader)
+        try header.read(ref reader, sps, pps, nalType, ref .previousHeader)
         header.nalType    = nalType
         header.temporalId = temporalId
 
@@ -144,7 +144,7 @@ impl Decoder
         var started = false
         if firstInPicture
         {
-            try .startPicture(sps, pps, &header, nalType)
+            try .startPicture(sps, pps, ref header, nalType)
             started = true
         }
         else if not .current
@@ -163,11 +163,11 @@ impl Decoder
 
         .header = header
         .header.sliceAddress = .sliceAddrRs
-        .header.initType     = .initTypeOf(&header)
+        .header.initType     = .initTypeOf(ref header)
 
         if not header.dependent
         {
-            try .applyReferencePictureSet(&header, sps)
+            try .applyReferencePictureSet(ref header, sps)
         }
 
         if deferPicture
@@ -180,12 +180,12 @@ impl Decoder
         }
 
         try .awaitReferencePictures()
-        try .decodeSliceData(&reader, body, sps, pps)
+        try .decodeSliceData(ref reader, body, sps, pps)
         return started
     }
 
     // Completes the picture header published by [[prepareNalUnit]].
-    mtd decodePreparedPicture()->*Frame? fail
+    mtd decodePreparedPicture()->maybe *Frame fail
     {
         if not .preparedPicture
         {
@@ -196,7 +196,7 @@ impl Decoder
         reader.bitPos    = .preparedHeaderBit
         .preparedPicture = false
         try .awaitReferencePictures()
-        try .decodeSliceData(&reader, .preparedBody.toSlice(), unwrap .activeSps, unwrap .activePps)
+        try .decodeSliceData(ref reader, .preparedBody.toSlice(), unwrap .activeSps, unwrap .activePps)
         return try .finishPicture()
     }
 
@@ -237,7 +237,7 @@ impl Decoder
     }
 
     // Returns the context initialization type of one slice, equation 9-7.
-    private mtd const initTypeOf(header: const *SliceHeader)->u32
+    private mtd const initTypeOf(header: *const SliceHeader)->u32
     {
         if header.sliceType == SliceTypeI
         {
@@ -253,7 +253,7 @@ impl Decoder
     }
 
     // Opens a new picture and prepares every per-picture table, clause 8.1.3.
-    private mtd startPicture(sps: const *Sps, pps: const *Pps, header: const *SliceHeader, nalType: u32) fail
+    private mtd startPicture(sps: *const Sps, pps: *const Pps, header: *const SliceHeader, nalType: u32) fail
     {
         // A caller feeding units one at a time takes the picture that just closed from here; one
         // feeding whole access units closed it already.
@@ -313,7 +313,7 @@ impl Decoder
     // Finishes the open picture: loop filters, edge extension, and publication.
     //
     // Returns the picture that finished, or nothing when none was open.
-    mtd finishPicture()->*Frame? fail
+    mtd finishPicture()->maybe *Frame fail
     {
         let frame = .current
         if not frame
@@ -333,7 +333,7 @@ impl Decoder
     }
 
     // Finishes a still that neither publishes reference padding nor exports collocated motion.
-    mtd finishStillPicture()->*Frame? fail
+    mtd finishStillPicture()->maybe *Frame fail
     {
         let frame = .current
         if not frame
@@ -362,7 +362,7 @@ impl Decoder
         {
             for column in frame.colWidth
             {
-                let source = &.motion[cast(u64, (row * step)) * cast(u64, .gridWidth) + cast(u64, (column * step))]
+                let source = ref .motion[cast(u64, (row * step)) * cast(u64, .gridWidth) + cast(u64, (column * step))]
 
                 var record: ColMotion
                 record.predFlags = source.predFlags
@@ -393,7 +393,7 @@ impl Decoder
     }
 
     // Decodes the coding tree units of one slice segment, clause 7.3.8.1.
-    private mtd decodeSliceData(reader: *BitReader, body: const [..] u8, sps: const *Sps, pps: const *Pps) fail
+    private mtd decodeSliceData(reader: *BitReader, body: [..] const u8, sps: *const Sps, pps: *const Pps) fail
     {
         // The slice data starts on the byte boundary the header ended at.
         let headerBytes  = reader.bitPos >> 3
@@ -421,7 +421,7 @@ impl Decoder
         }
 
         var bounds: Array!{u64}
-        unescapeRbspWithBounds(&.rbsp, data, escapedBounds.toSlice(), &bounds)
+        unescapeRbspWithBounds(ref .rbsp, data, escapedBounds.toSlice(), ref bounds)
         bounds.add(.rbsp.count)
 
         // A complete untiled WPP picture has one independently coded substream per coding tree
@@ -436,7 +436,7 @@ impl Decoder
            .allowWavefrontWorkers and
            Swag.workerCount() > 1
         {
-            try .decodeWavefrontRows(&bounds, sps)
+            try .decodeWavefrontRows(ref bounds, sps)
             return
         }
 
@@ -460,17 +460,17 @@ impl Decoder
         // A segment that starts a coding tree block row resumes the wavefront rather than the
         // slice, so the row decision comes before the dependent-segment one, clause 9.3.1.
         .claimCodingTreeBlock()
-        try .startSubstream(&substream, &bounds)
+        try .startSubstream(ref substream, ref bounds)
         if pps.entropyCodingSync and
            (.ctbAddrRs % sps.widthInCtbs) == 0 and
            .wppState.valid and
            .aboveRightAvailable(.ctbAddrRs, sps)
         {
-            .cabac.restore(&.wppState)
+            .cabac.restore(ref .wppState)
         }
         else if .header.dependent and .dependentState.valid
         {
-            .cabac.restore(&.dependentState)
+            .cabac.restore(ref .dependentState)
         }
         else
         {
@@ -490,7 +490,7 @@ impl Decoder
             // its second block, clause 9.3.2.4.
             if pps.entropyCodingSync and (.ctbAddrRs % sps.widthInCtbs) == 1
             {
-                .cabac.save(&.wppState)
+                .cabac.save(ref .wppState)
             }
 
             let endOfSlice = .cabac.terminate() != 0
@@ -507,7 +507,7 @@ impl Decoder
 
             if endOfSlice
             {
-                .cabac.save(&.dependentState)
+                .cabac.save(ref .dependentState)
                 break
             }
 
@@ -526,14 +526,14 @@ impl Decoder
 
             // A new substream restarts the arithmetic engine on its own bytes.
             .claimCodingTreeBlock()
-            try .startSubstream(&substream, &bounds)
+            try .startSubstream(ref substream, ref bounds)
             if newTile
             {
                 .cabac.initContexts(.header.initType, .header.sliceQp)
             }
             else if .wppState.valid and .aboveRightAvailable(nextRs, sps)
             {
-                .cabac.restore(&.wppState)
+                .cabac.restore(ref .wppState)
             }
             else
             {
@@ -558,7 +558,7 @@ impl Decoder
 
     // Reports whether the block above and to the right of a coding tree block was decoded, which
     // is what decides whether a wavefront row resumes or restarts.
-    private mtd const aboveRightAvailable(ctbAddrRs: u32, sps: const *Sps)->bool
+    private mtd const aboveRightAvailable(ctbAddrRs: u32, sps: *const Sps)->bool
     {
         let ctbX = ctbAddrRs % sps.widthInCtbs
         let ctbY = ctbAddrRs / sps.widthInCtbs
@@ -578,8 +578,8 @@ impl Decoder
     // the segment and its entry points disagree about where its rows begin.
     private mtd startSubstream(substream: *u64, bounds: *Array!{u64}) fail
     {
-        let index = substream[]
-        substream[] = index + 1
+        let index = deref substream
+        deref substream = index + 1
         if index + 1 >= bounds.count
         {
             fail InvalidFormatError{"HEVC slice segment has fewer entry points than substreams"}
@@ -596,7 +596,7 @@ impl Decoder
     }
 
     // Decodes a full-picture wavefront slice using one private scratch decoder per row.
-    private mtd decodeWavefrontRows(bounds: *Array!{u64}, sps: const *Sps) fail
+    private mtd decodeWavefrontRows(bounds: *Array!{u64}, sps: *const Sps) fail
     {
         let rowCount = sps.heightInCtbs
         let width    = sps.widthInCtbs
@@ -615,7 +615,7 @@ impl Decoder
         {
             for row in rowCount
             {
-                .detachWavefrontWorker(&workers[row])
+                .detachWavefrontWorker(ref workers[row])
             }
         }
 
@@ -630,27 +630,27 @@ impl Decoder
 
         for row in rowCount
         {
-            .prepareWavefrontWorker(&workers[row])
+            .prepareWavefrontWorker(ref workers[row])
         }
 
         var failed = 0_u32
         for row in rowCount
         {
-            let job = &jobs[row]
+            let job = ref jobs[row]
             job.owner    = me
-            job.worker   = &workers[row]
+            job.worker   = ref workers[row]
             job.bounds   = bounds.buffer
             job.jobs     = jobs.buffer
             job.progress = progress.buffer
             job.states   = states.buffer
             job.events   = events
-            job.failed   = &failed
+            job.failed   = ref failed
             job.row      = row
             job.rowCount = rowCount
             job.width    = width
         }
 
-        submitWppRow(&jobs[0])
+        submitWppRow(ref jobs[0])
 
         for index in rowCount
         {
@@ -667,7 +667,7 @@ impl Decoder
             .saoUsed = .saoUsed or workers[index].saoUsed
         }
 
-        workers[rowCount - 1].cabac.save(&.dependentState)
+        workers[rowCount - 1].cabac.save(ref .dependentState)
         .ctbAddrTs = sps.sizeInCtbs
         .ctbAddrRs = sps.sizeInCtbs - 1
     }
@@ -895,9 +895,9 @@ private func runWppRow(job: *WppRowJob)
         return
     }
 
-    catch job.worker!.decodeWavefrontRow(job)
+    catch job.worker!.decodeWavefrontRow(job) as e
     {
-        job.errorText = Errors.message(Swag.err)
+        job.errorText = Errors.message(e)
         Atomic.exchange(job.failed, 1)
         for index in job.rowCount
         {

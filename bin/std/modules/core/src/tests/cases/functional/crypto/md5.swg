@@ -3,9 +3,9 @@
 
 using Swag
 
-func md5String(buffer: const [..] u8)->String => Hash.Md5.toString(Hash.Md5.compute(buffer))
+func md5String(buffer: [..] const u8)->String => Hash.Md5.toString(Hash.Md5.compute(buffer))
 
-func assertMd5(buffer: const [..] u8, expected: string)
+func assertMd5(buffer: [..] const u8, expected: string)
 {
     Swag.require(md5String(buffer) == expected)
 
@@ -19,7 +19,7 @@ func assertMd5(buffer: const [..] u8, expected: string)
     Swag.require(Hash.Md5.toString(digest) == expected)
 }
 
-func assertMd5Split(buffer: const [..] u8, split0, split1: u64, expected: string)
+func assertMd5Split(buffer: [..] const u8, split0, split1: u64, expected: string)
 {
     var md5: Hash.Md5
     md5.reset()
@@ -45,7 +45,7 @@ func fillMd5Pattern(buffer: [..] u8)
 #test
 {
     var count: [2] u32 = [0xFFFFFFF0, 4]
-    Hash.addInputLength(&count, 0x1_0000_0003)
+    Hash.addInputLength(ref count, 0x1_0000_0003)
     Swag.require(count[0] == 8 and count[1] == 13)
 }
 

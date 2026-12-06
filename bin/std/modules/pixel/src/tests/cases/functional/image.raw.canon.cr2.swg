@@ -48,26 +48,26 @@ using Swag, Core, Core.Errors
     Swag.require(Memory.compare(decoded.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
 
     var error: Swag.Error
-    discard catch Raw.decodeCanonSensor(fixture, {maxDecodedBytes: 127}) as error
+    discard catch Raw.decodeCanonSensor(fixture, {maxDecodedBytes: 127}) into error
     Swag.require(error.value() is UnsupportedFormatError)
     fixture[fixture.count - 1] = 0
-    discard catch Raw.decodeCanonSensor(fixture, {}) as error
+    discard catch Raw.decodeCanonSensor(fixture, {}) into error
     Swag.require(error.value() is InvalidFormatError)
     fixture[fixture.count - 1] = 0xD9
     fixture[183] = 10
-    discard catch Raw.decodeCanonSensor(fixture, {}) as error
+    discard catch Raw.decodeCanonSensor(fixture, {}) into error
     Swag.require(error.value() is InvalidFormatError)
 
     fixture[183] = 8
     fixture[169] = 0
-    discard catch Raw.decodeCanonSensor(fixture, {decodePixels: false}) as error
+    discard catch Raw.decodeCanonSensor(fixture, {decodePixels: false}) into error
     Swag.require(error.value() is InvalidFormatError)
 
     fixture[169] = 3
     fixture[149] = 67
     fixture[249] = 0xFF
     fixture[250] = 0xD9
-    discard catch Raw.decodeCanonSensor(fixture[0 until 251], {decodePixels: false}) as error
+    discard catch Raw.decodeCanonSensor(fixture[0 until 251], {decodePixels: false}) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -88,6 +88,6 @@ using Swag, Core, Core.Errors
         8188, 8190, 8192, 8194, 8193, 8189, 8192, 8188]
     let layout = Raw.CanonSliceLayout{8, 2, 1, 4, 4}
     var samples: [16] u16
-    Swag.require(expect Raw.decodeCanonLossless(Frame, &layout, samples.buffer) == 14)
+    Swag.require(expect Raw.decodeCanonLossless(Frame, ref layout, samples.buffer) == 14)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 }

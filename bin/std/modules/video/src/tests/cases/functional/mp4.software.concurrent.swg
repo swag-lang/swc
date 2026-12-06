@@ -31,8 +31,8 @@ func concurrentAudioBlock(track, block: u64)->Array!{s16}
     var threads: [2] Threading.Thread
     for index in 2_u64
     {
-        expect threads[index].init(func|recording = &recording, start = &start,
-                                   error = &errors[index], index|(_)
+        expect threads[index].init(func|recording = ref recording, start = ref start,
+                                   error = ref errors[index], index|(_)
         {
             start.wait()
             catch
@@ -43,9 +43,9 @@ func concurrentAudioBlock(track, block: u64)->Array!{s16}
                     try recording.addAudioFrames(samples.toSlice(), cast(u32, index))
                     Threading.Thread.yield()
                 }
-            }
+            } as e
             {
-                error.capture(Swag.err)
+                error.capture(e)
             }
         })
         expect threads[index].start()
@@ -55,7 +55,7 @@ func concurrentAudioBlock(track, block: u64)->Array!{s16}
     let picture = videoGrayImage(64, 48, 96)
     for frame in 35_u64
     {
-        expect recording.addFrame(&picture, FrameSlot{frame, frame * 3_000, 3_000, 0})
+        expect recording.addFrame(ref picture, FrameSlot{frame, frame * 3_000, 3_000, 0})
         if frame % 5 == 0
         {
             expect recording.flush()
@@ -64,12 +64,12 @@ func concurrentAudioBlock(track, block: u64)->Array!{s16}
         Threading.Thread.yield()
     }
 
-    for &thread in threads
+    for ref thread in threads
     {
         thread.wait()
     }
 
-    for &error in errors
+    for ref error in errors
     {
         expect error.raise()
     }
@@ -87,12 +87,12 @@ func concurrentAudioBlock(track, block: u64)->Array!{s16}
         for block in 32_u64
         {
             let samples = concurrentAudioBlock(track, block)
-            Swag.require(expect encoder.push(samples.toSlice(), &expected) == 1_024)
-            let packet = expect packets.readAudioPacket(track, block, &actual)
+            Swag.require(expect encoder.push(samples.toSlice(), ref expected) == 1_024)
+            let packet = expect packets.readAudioPacket(track, block, ref actual)
             Swag.require(Slice.equals(packet.bytes, expected.toSlice()), "concurrent mux must retain each AAC access unit")
         }
 
-        Swag.require(expect encoder.finish(&expected))
-        Swag.require(Slice.equals((expect packets.readAudioPacket(track, 32, &actual)).bytes, expected.toSlice()))
+        Swag.require(expect encoder.finish(ref expected))
+        Swag.require(Slice.equals((expect packets.readAudioPacket(track, 32, ref actual)).bytes, expected.toSlice()))
     }
 }

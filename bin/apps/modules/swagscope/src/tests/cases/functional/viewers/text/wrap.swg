@@ -9,8 +9,8 @@ const WrapSource = "Short notes about the calibration run.\nSecond line of plain
 func laidOutHeight(host: *Testing.HeadlessHost, editor: *RichEditCtrl)->f32
 {
     host.runFrames(2)
-    host.paint(&host.surfaceWnd)
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     return editor.loadedDocumentHeight()
 }
 
@@ -24,25 +24,25 @@ func laidOutHeight(host: *Testing.HeadlessHost, editor: *RichEditCtrl)->f32
     discard expect File.writeAllText(fileName, WrapSource)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 1700, height: 400)
+    let workspace = testWorkspace(ref host, width: 1700, height: 400)
     defer host.shutdown()
     workspace.openDocument(fileName)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let alone = assume cast(*PlainText.Panel, workspace.activeDocument().currentView)
-    Swag.require(alone.wrapping and laidOutHeight(&host, alone.editor) > 0)
+    Swag.require(alone.wrapping and laidOutHeight(ref host, alone.editor) > 0)
 
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerFile))
     let scene = unwrap workspace.scene()
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let view = assume cast(*PlainText.Panel, scene.views[scene.viewInCell(1)].document!.currentView)
     let cell = workspace.gridCellRect(scene, 1)
     Swag.require(cell.width < 1000)
-    let wrapped = laidOutHeight(&host, view.editor)
+    let wrapped = laidOutHeight(ref host, view.editor)
 
     // Unwrapped, the text is the height of its logical lines. Wrapped in a cell this wide it holds
     // a few display lines per logical line, never one per letter.
     view.toggleWrap()
-    let logical = laidOutHeight(&host, view.editor)
+    let logical = laidOutHeight(ref host, view.editor)
     Swag.require(logical > 0)
     Swag.require(wrapped <= logical * 3, Format.toString("wrapped % logical % cell %", wrapped, logical, cell.width))
     Swag.require(view.editor.marginLeft <= cell.width * 0.25)
@@ -57,25 +57,25 @@ func laidOutHeight(host: *Testing.HeadlessHost, editor: *RichEditCtrl)->f32
     discard expect File.writeAllText(fileName, WrapSource)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 330, height: 400)
+    let workspace = testWorkspace(ref host, width: 330, height: 400)
     defer host.shutdown()
     workspace.openScene([fileName, fileName], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.setLayout(.Columns3)
     let scene = unwrap workspace.scene()
     let view  = assume cast(*PlainText.Panel, scene.views[0].document!.currentView)
     let cell  = workspace.gridCellRect(scene, 0)
-    let tight = laidOutHeight(&host, view.editor)
+    let tight = laidOutHeight(ref host, view.editor)
 
     // The text keeps at least the minimum run, or the whole cell when the cell is narrower.
     Swag.require(cell.width - view.editor.marginLeft - view.editor.marginRight >= Math.min(Viewer.ColumnMinimum, cell.width))
     view.toggleWrap()
-    let logical = laidOutHeight(&host, view.editor)
+    let logical = laidOutHeight(ref host, view.editor)
     Swag.require(tight <= logical * 6, Format.toString("tight % logical % cell %", tight, logical, cell.width))
 
     workspace.setLayout(.Stacked)
     view.toggleWrap()
-    let roomy = laidOutHeight(&host, view.editor)
+    let roomy = laidOutHeight(ref host, view.editor)
     Swag.require(roomy < tight, Format.toString("roomy % tight %", roomy, tight))
 }
 
@@ -90,13 +90,13 @@ func laidOutHeight(host: *Testing.HeadlessHost, editor: *RichEditCtrl)->f32
     defer Code.g_Wrapping = oldWrapping
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 1700, height: 400)
+    let workspace = testWorkspace(ref host, width: 1700, height: 400)
     defer host.shutdown()
     workspace.openDocument(fileName)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerFile))
     let scene = unwrap workspace.scene()
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let view = assume cast(*Code.Panel, scene.views[scene.viewInCell(1)].document!.currentView)
     if not view.wrapping
     {
@@ -104,9 +104,9 @@ func laidOutHeight(host: *Testing.HeadlessHost, editor: *RichEditCtrl)->f32
     }
 
     let cell    = workspace.gridCellRect(scene, 1)
-    let wrapped = laidOutHeight(&host, view.editor)
+    let wrapped = laidOutHeight(ref host, view.editor)
     view.toggleWrap()
-    let logical = laidOutHeight(&host, view.editor)
+    let logical = laidOutHeight(ref host, view.editor)
     Swag.require(logical > 0)
     Swag.require(wrapped <= logical * 3, Format.toString("wrapped % logical % cell %", wrapped, logical, cell.width))
     Swag.require(view.editor.marginLeft <= cell.width * 0.25)

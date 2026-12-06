@@ -12,7 +12,7 @@ interface IHash64
 }
 
 #[ConstExpr, Safety(.All, false)]
-func(T) generatedHash32(value: T)->u32
+func generatedHash32!{T}(value: T)->u32
 {
     #static if #defined(T.IHash32)
     {
@@ -29,7 +29,7 @@ func(T) generatedHash32(value: T)->u32
 }
 
 #[ConstExpr, Safety(.All, false)]
-func(T) generatedHash64(value: T)->u64
+func generatedHash64!{T}(value: T)->u64
 {
     #static if #defined(T.IHash64)
     {

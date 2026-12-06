@@ -38,7 +38,7 @@ using Swag, Core, Core.Errors
     const Words: [9] u16 = [0, 32767, 65535, 32768, 0, 1, 64000, 64888, 12345]
     const Wire:  [18] u8 = [0x80, 0x00, 0, 0, 0x7A, 0x00, 0xFF, 0xFF, 0x80, 0, 0x7D, 0x78,
                             0x7F, 0xFF, 0x80, 1, 0xB0, 0x39]
-    let source = Swag.makeSlice(cast(const [*] u8, Words.buffer), Words.count * 2)
+    let source = Swag.makeSlice(cast([*] const u8, Words.buffer), Words.count * 2)
     let image  = Image.create(3, 1, .RGB16, source)
     let bytes  = expect image.encodeToBytes("color.fits")
     Swag.require(Memory.compare(bytes.storage() + 2880, Wire.buffer, Wire.count) == 0)
@@ -56,13 +56,13 @@ using Swag, Core, Core.Errors
 #test
 {
     const Samples: [6] u32 = [0x80000000, 0x7F800000, 0x7F802345, 0x3F800000, 0xFF800000, 0x7FC01234]
-    let source = Swag.makeSlice(cast(const [*] u8, Samples.buffer), Samples.count * 4)
+    let source = Swag.makeSlice(cast([*] const u8, Samples.buffer), Samples.count * 4)
     for format in [PixelFormat.GrayF32, PixelFormat.RGBF32]
     {
         let planes = format == .GrayF32 ? 1_u64 : 3_u64
         let image  = Image.create(cast(s32, Samples.count / planes), 1, format, source)
         let bytes  = expect image.encodeToBytes("physical.fits")
-        let words  = cast(const [*] u32, bytes.storage() + 2880)
+        let words  = cast([*] const u32, bytes.storage() + 2880)
         let pixels = Samples.count / planes
         for plane in planes
         {
@@ -75,14 +75,14 @@ using Swag, Core, Core.Errors
 
     let rgba = Image.create(1, 1, .RGBA8)
     var outcome: Swag.Error
-    discard catch rgba.encode("alpha.fits") as outcome
+    discard catch rgba.encode("alpha.fits") into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
 #test
 {
     const Samples: [15] u16 = [0, 7, 14, 21, 28, 32767, 32768, 32769, 65534, 65535, 100, 200, 300, 400, 500]
-    let source = Swag.makeSlice(cast(const [*] u8, Samples.buffer), Samples.count * 2)
+    let source = Swag.makeSlice(cast([*] const u8, Samples.buffer), Samples.count * 2)
     let image  = Image.create(5, 3, .Gray16, source)
     Swag.require(Image.canSave("tile.fits.fz"))
     let rice     = expect image.encodeToBytes("words.fits.fz", Fits.EncodeOptions{compression: .Rice, tileRows: 2})
@@ -104,7 +104,7 @@ using Swag, Core, Core.Errors
 #test
 {
     const Samples: [9] f32 = [0, -0.5, 9.0, 0.125, -13.5, 18.0, 55.0, 18.0, 99.0]
-    let source  = Swag.makeSlice(cast(const [*] u8, Samples.buffer), Samples.count * 4)
+    let source  = Swag.makeSlice(cast([*] const u8, Samples.buffer), Samples.count * 4)
     let image   = Image.create(3, 1, .RGBF32, source)
     let bytes   = expect image.encodeToBytes("float.fz")
     let decoded = expect Image.decode("float.fz", bytes.toSlice())
@@ -128,9 +128,9 @@ using Swag, Core, Core.Errors
     }
 
     var result: Swag.Error
-    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .Rice}) as result
+    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .Rice}) into result
     Swag.require(result.value() is UnsupportedFormatError)
-    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .None}) as result
+    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .None}) into result
     Swag.require(result.value() is BadParameterError)
 }
 
@@ -151,7 +151,7 @@ using Swag, Core, Core.Errors
         var serialAllocator: Swag.ScratchAllocator
         serialAllocator.setCapacity(4096, unwrap Swag.getContext().allocator)
         defer serialAllocator.release()
-        let allocator: Swag.IAllocator = &serialAllocator
+        let allocator: Swag.IAllocator = ref serialAllocator
         Memory.withAllocator(allocator)
         {
             let serial = expect image.encodeToBytes("complete.fz", settings)
@@ -185,7 +185,7 @@ using Swag, Core, Core.Errors
     Swag.require(Slice.equals(decoded.pixels.toSlice(), mask.pixels.toSlice()))
 
     // An empty final row needs only the seven-word PLIO header.
-    let entries = cast(const [*] u32, file.storage() + 2 * 2880)
+    let entries = cast([*] const u32, file.storage() + 2 * 2880)
     Swag.require(Math.bigEndianToNative(entries[4]) == 7)
 
     const Colors: [12] u8 = [19, 0, 7, 4, 17, 0, 27, 38, 13, 144, 125, 6]
@@ -202,7 +202,7 @@ using Swag, Core, Core.Errors
 
     let real = Image.create(2, 2, .GrayF32)
     var outcome: Swag.Error
-    discard catch real.encodeToBytes("invalid.fz", Options) as outcome
+    discard catch real.encodeToBytes("invalid.fz", Options) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -243,10 +243,10 @@ using Swag, Core, Core.Errors
 
     let line = Image.create(3, 5, .Gray8)
     var outcome: Swag.Error
-    discard catch line.encodeToBytes("invalid.fz", Options) as outcome
+    discard catch line.encodeToBytes("invalid.fz", Options) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
     let floating = Image.create(7, 5, .GrayF32)
-    discard catch floating.encodeToBytes("invalid.fz", Options) as outcome
+    discard catch floating.encodeToBytes("invalid.fz", Options) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
@@ -280,7 +280,7 @@ using Swag, Core, Core.Errors
     }
 
     let constant = expect image.encodeToBytes("constant.fz", Options)
-    let tile     = cast(const [*] u32, constant.storage() + 2 * 2880)
+    let tile     = cast([*] const u32, constant.storage() + 2 * 2880)
     Swag.require(Math.bigEndianToNative(tile[0]) == 26)
     let decoded = expect Image.decode("constant.fz", constant.toSlice())
     Swag.require(decoded.pixelFormat == .Gray16 and Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))

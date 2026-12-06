@@ -5,9 +5,9 @@
 
 using Swag, Core, Core.Errors
 
-private func dngOpcodeU32(bytes: const [..] u8, offset: u64)->u32 => Tiff.rd32(bytes.buffer + offset, false)
+private func dngOpcodeU32(bytes: [..] const u8, offset: u64)->u32 => Tiff.rd32(bytes.buffer + offset, false)
 
-private func dngOpcodeF64(bytes: const [..] u8, offset: u64)->f64
+private func dngOpcodeF64(bytes: [..] const u8, offset: u64)->f64
 {
     let hi = cast(u64, dngOpcodeU32(bytes, offset))
     let lo = dngOpcodeU32(bytes, offset + 4)
@@ -37,7 +37,7 @@ internal struct DngStage3Operation
     gain: DngGainMap
 }
 
-private func readDngRectilinear(bytes: const [..] u8, warp: *DngRectilinear)->bool fail
+private func readDngRectilinear(bytes: [..] const u8, warp: *DngRectilinear)->bool fail
 {
     if bytes.count < 20
     {
@@ -84,7 +84,7 @@ private func readDngRectilinear(bytes: const [..] u8, warp: *DngRectilinear)->bo
     return not identity
 }
 
-private func readDngGainMap(bytes: const [..] u8, gain: *DngGainMap)->bool fail
+private func readDngGainMap(bytes: [..] const u8, gain: *DngGainMap)->bool fail
 {
     if bytes.count < 76
     {
@@ -229,7 +229,7 @@ internal func readDngStage3Operations(field: DngSensorField)->Array!{DngStage3Op
         }
 
         var operation = DngStage3Operation{id: id}
-        let changes   = id == 1 ? try readDngRectilinear(data, &operation.warp) : try readDngGainMap(data, &operation.gain)
+        let changes   = id == 1 ? try readDngRectilinear(data, ref operation.warp) : try readDngGainMap(data, ref operation.gain)
         if changes
         {
             result.add(operation)
@@ -280,7 +280,7 @@ private struct DngGainColumn
 
 private impl DngStage3Grid
 {
-    mtd applyGain(gain: const *DngGainMap) fail
+    mtd applyGain(gain: *const DngGainMap) fail
     {
         let invHeight = 1.0 / cast(f32, .activeHeight)
         let invWidth  = 1.0 / cast(f32, .activeWidth)
@@ -318,7 +318,7 @@ private impl DngStage3Grid
             let upper  = map + top * pitch
             let lower  = map + bottom * pitch
             let target = .pixels.storage() + cast(u64, row) * .width
-            for &column in columns
+            for ref column in columns
             {
                 let pixel = target + column.column
                 for index in gain.planes
@@ -329,7 +329,7 @@ private impl DngStage3Grid
                     let a       = Math.lerp(upper[left], upper[right], column.fraction)
                     let b       = Math.lerp(lower[left], lower[right], column.fraction)
                     let channel = gain.plane + index
-                    dngSetChannel(pixel, channel, Math.saturate(dngChannel(pixel[], channel) * Math.lerp(a, b, fy)))
+                    dngSetChannel(pixel, channel, Math.saturate(dngChannel(deref pixel, channel) * Math.lerp(a, b, fy)))
                 }
             }
         }
@@ -354,7 +354,7 @@ private impl DngStage3Grid
         return Math.lerp(upper, lower, fy)
     }
 
-    mtd applyWarp(warp: const *DngRectilinear, next: *Array!{Math.Vector3}) fail
+    mtd applyWarp(warp: *const DngRectilinear, next: *Array!{Math.Vector3}) fail
     {
         next.resize(.pixels.count)
         let width     = cast(f32, .activeWidth - 1)
@@ -385,21 +385,21 @@ private impl DngStage3Grid
                     let ty      = k[5] * cross + k[4] * (r2 + 2.0 * dy2)
                     let sourceX = centerX + radius * (radial * dx + tx)
                     let sourceY = centerY + radius * (radial * dy + ty)
-                    dngSetChannel(&value, channel, .sample(sourceX, sourceY, channel))
+                    dngSetChannel(ref value, channel, .sample(sourceX, sourceY, channel))
                 }
 
                 next[cast(u64, row) * .width + col] = value
             }
         }
 
-        swap(&.pixels, next)
+        swap(ref .pixels, next)
     }
 }
 
-internal func applyDngStage3(grid: *DngStage3Grid, operations: const [..] DngStage3Operation, maxDecodedBytes: u64) fail
+internal func applyDngStage3(grid: *DngStage3Grid, operations: [..] const DngStage3Operation, maxDecodedBytes: u64) fail
 {
     var next: Array!{Math.Vector3}
-    for &operation in operations
+    for ref operation in operations
     {
         if operation.id == 1
         {
@@ -408,11 +408,11 @@ internal func applyDngStage3(grid: *DngStage3Grid, operations: const [..] DngSta
                 fail UnsupportedFormatError{"DNG rectilinear correction exceeds the decoded byte limit"}
             }
 
-            try grid.applyWarp(&operation.warp, &next)
+            try grid.applyWarp(ref operation.warp, ref next)
         }
         else
         {
-            try grid.applyGain(&operation.gain)
+            try grid.applyGain(ref operation.gain)
         }
     }
 }

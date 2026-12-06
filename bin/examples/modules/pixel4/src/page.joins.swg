@@ -47,14 +47,14 @@ func drawJoinCard(painter: *Pixel.Painter, rect: Math.Rectangle, card: JoinCard)
     guide.begCapStyle = .None
     guide.endCapStyle = .None
     guide.joinStyle   = .Round
-    painter.drawPath(&path, guide)
+    painter.drawPath(ref path, guide)
 
     var pen = Pen.createSolid(card.color, 24)
     pen.begCapStyle    = .None
     pen.endCapStyle    = .None
     pen.joinStyle      = card.joinStyle
     pen.joinMiterLimit = 1.7
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
 }
 
 func drawJoinsPage(painter: *Pixel.Painter)

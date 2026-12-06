@@ -13,13 +13,13 @@ enum DockSplitOrientation
 private struct DockNode
 {
     late host:        *DockHost
-    parent:           *DockNode?
-    first:            *DockNode?
-    second:           *DockNode?
-    splitter:         *SplitterCtrl?
-    tab:              *Tab?
-    firstItem:        *SplitterItem?
-    secondItem:       *SplitterItem?
+    parent:           maybe *DockNode
+    first:            maybe *DockNode
+    second:           maybe *DockNode
+    splitter:         maybe *SplitterCtrl
+    tab:              maybe *Tab
+    firstItem:        maybe *SplitterItem
+    secondItem:       maybe *SplitterItem
     firstItemIndex:   u32
     secondItemIndex:  u32
     orientation:      DockSplitOrientation
@@ -51,7 +51,7 @@ struct DockHost
 
     private
     {
-        root:  *DockNode?
+        root:  maybe *DockNode
         nodes: ArrayPtr!{DockNode}
         panes: ArrayPtr!{DockPane}
     }
@@ -198,7 +198,7 @@ impl DockHost
 {
     // Creates an empty host whose panes are owned until closed or the host is destroyed.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*DockHost
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*DockHost
     {
         Swag.assert(parent != null)
         return Wnd.create!{DockHost}(parent, null, position, id)
@@ -264,7 +264,7 @@ impl DockHost
         let parent    = oldTab.parent
         Swag.assert(parent != null)
         let oldPosition = oldTab.position
-        var priorItem: *SplitterItem?
+        var priorItem: maybe *SplitterItem
         if leaf.parent
         {
             let parentNode = leaf.parent
@@ -290,8 +290,8 @@ impl DockHost
 
         let oldSize                      = orientation == .Vertical ? oldPosition.height : oldPosition.width
         let newSize                      = splitSize > 0 ? splitSize : oldSize * 0.5
-        var oldItemMaybe: *SplitterItem? = null
-        var newItemMaybe: *SplitterItem? = null
+        var oldItemMaybe: maybe *SplitterItem = null
+        var newItemMaybe: maybe *SplitterItem = null
         if after
         {
             oldItemMaybe = split.addPane(oldTab, oldSize)
@@ -429,7 +429,7 @@ impl DockHost
         return false
     }
 
-    private mtd findPane(id: WndId)->*DockPane?
+    private mtd findPane(id: WndId)->maybe *DockPane
     {
         for pane in .panes where pane!.id == id
         {

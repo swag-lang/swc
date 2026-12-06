@@ -84,7 +84,7 @@ impl TableView
 {
     mtd clearSearchHighlight()
     {
-        for &cell in .cells
+        for ref cell in .cells
         {
             cell.view.clearSearchHighlight()
         }
@@ -93,7 +93,7 @@ impl TableView
     mtd searchMatchCount(text: string)->u64
     {
         var result: u64
-        for &cell in .cells
+        for ref cell in .cells
         {
             result += cell.view.searchMatchCount(text)
         }
@@ -105,7 +105,7 @@ impl TableView
     {
         .clearSearchHighlight()
         var remaining = occurrence
-        for &cell in .cells
+        for ref cell in .cells
         {
             let count = cell.view.searchMatchCount(text)
             if remaining < count
@@ -121,7 +121,7 @@ impl TableView
 
     mtd searchMatchRect(result: *Math.Rectangle)->bool
     {
-        for &cell in .cells where cell.view.searchMatchRect(result)
+        for ref cell in .cells where cell.view.searchMatchRect(result)
         {
             return true
         }
@@ -129,7 +129,7 @@ impl TableView
         return false
     }
 
-    mtd addRow(parent: *Wnd, cells: const [..] String, row: u32, header: bool)
+    mtd addRow(parent: *Wnd, cells: [..] const String, row: u32, header: bool)
     {
         for column in .columnCount
         {
@@ -187,16 +187,16 @@ impl TableView
         // document column do the wide columns shrink, and columns at the floor keep it.
         .columnWidths.clear()
         .columnWidths.resize(.columnCount)
-        for &cell in .cells
+        for ref cell in .cells
         {
             .columnWidths[cell.column] = Math.max(.columnWidths[cell.column], cell.view.naturalWidth() + CellPadding)
         }
 
         var total = 0_f32
-        for &column in .columnWidths
+        for ref column in .columnWidths
         {
-            column[] = Math.max(column[], MinColumnWidth)
-            total    += column[]
+            deref column = Math.max(deref column, MinColumnWidth)
+            total    += deref column
         }
 
         if total > width
@@ -210,9 +210,9 @@ impl TableView
             if flexible > 0
             {
                 let excess = Math.min(total - width, flexible)
-                for &column in .columnWidths where column[] > MinColumnWidth
+                for ref column in .columnWidths where deref column > MinColumnWidth
                 {
-                    column[] -= (column[] - MinColumnWidth) / flexible * excess
+                    deref column -= (deref column - MinColumnWidth) / flexible * excess
                 }
             }
 
@@ -228,7 +228,7 @@ impl TableView
         for row in .rowCount
         {
             var height = 38_f32
-            for &cell in .cells where cell.row == row
+            for ref cell in .cells where cell.row == row
             {
                 height = Math.max(height, cell.view.preferredHeight(Math.max(.columnWidths[cell.column] - CellPadding, 1)) + 12)
             }
@@ -239,7 +239,7 @@ impl TableView
         var y = 0_f32
         for row in .rowCount
         {
-            for &cell in .cells where cell.row == row
+            for ref cell in .cells where cell.row == row
             {
                 let x = .columnOffset(cell.column)
                 cell.view.setPosition(Math.Rectangle{x + 10, y + 4, Math.max(.columnWidths[cell.column] - CellPadding, 1), .rowHeights[row] - 8})
@@ -331,7 +331,7 @@ impl IWnd for TableView
 
     mtd impl onThemeEvent(_: *ThemeEvent)
     {
-        for &cell in .cells
+        for ref cell in .cells
         {
             cell.view.layoutWidth = 0
         }

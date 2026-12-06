@@ -7,17 +7,17 @@ func tata(_: A) {}
 func semaTest001()
 {
     var a: A
-    tata(&a)
+    tata(ref a)
 }
 
 func semaTest002()
 {
     var a: A
-    var b: *A = &a
+    var b: *A = ref a
     discard b
-    var c: const *A = &a
+    var c: *const A = ref a
     discard c
-    var d: const *A = &a
+    var d: *const A = ref a
     discard d
 }
 
@@ -36,16 +36,16 @@ func readConstAddr(value: ConstAddrValue)->s32 { return value.x }
 func semaTest003()
 {
     let holder:   ConstAddrHolder       = ConstAddrHolder{value: ConstAddrValue{x: 123}}
-    var valueRef: const *ConstAddrValue = &holder.value
-    let result = readConstAddr(&holder.value)
+    var valueRef: *const ConstAddrValue = ref holder.value
+    let result = readConstAddr(ref holder.value)
 
-    #assert(#typeof(valueRef) == const *ConstAddrValue)
+    #assert(#typeof(valueRef) == *const ConstAddrValue)
     #assert(#typeof(result) == s32)
 }
 
 func inspectConstScalar(value: s32)
 {
-    let ptr = &value
+    let ptr = ref value
     #assert(#typeof(ptr) == *s32)
 }
 
@@ -72,22 +72,22 @@ struct RefIndexBuffer
 
 impl RefIndexBuffer
 {
-    mtd ref1(index: u64)->*s32 { return &me.values[index] }
+    mtd ref1(index: u64)->*s32 { return ref me.values[index] }
 }
 
-func sumConstPair(value: const *RefPair)->s32 { return value.x + value.y }
-func(T) addRefValue(value: *T, rhs: T)->T { return value[] + rhs }
-func(T) dampRefValue(currentVelocity: *T, omega, clampedChange, deltaTime: T)->T
+func sumConstPair(value: *const RefPair)->s32 { return value.x + value.y }
+func addRefValue!{T}(value: *T, rhs: T)->T { return deref value + rhs }
+func dampRefValue!{T}(currentVelocity: *T, omega, clampedChange, deltaTime: T)->T
 {
-    let temp = (currentVelocity[] + omega * clampedChange) * deltaTime
+    let temp = (deref currentVelocity + omega * clampedChange) * deltaTime
     return temp
 }
 
-func(T) dampRefValueWithLiterals(current, target: T, currentVelocity: *T, smoothTime, deltaTime: T)->T
+func dampRefValueWithLiterals!{T}(current, target: T, currentVelocity: *T, smoothTime, deltaTime: T)->T
 {
     let omega  = 2.0 / smoothTime
     let change = current - target
-    let temp   = (currentVelocity[] + omega * change) * deltaTime
+    let temp   = (deref currentVelocity + omega * change) * deltaTime
     return temp
 }
 
@@ -102,7 +102,7 @@ func semaTest005()
     let tupleValue = {x: 1, y: 2}
     let pairValue  = RefPair{x: 3, y: 4}
     let tupleSum   = sumConstAnon(tupleValue)
-    let pairSum    = sumConstPair(&pairValue)
+    let pairSum    = sumConstPair(ref pairValue)
 
     #assert(#typeof(tupleSum) == s32)
     #assert(#typeof(pairSum) == s32)
@@ -111,9 +111,9 @@ func semaTest005()
 func semaTest006()
 {
     var value:    f32        = 1.5
-    let valueRef: const *f32 = &value
-    let copied               = cast(f32, valueRef[])
-    let sum                  = valueRef[] + 2.5_f32
+    let valueRef: *const f32 = ref value
+    let copied               = cast(f32, deref valueRef)
+    let sum                  = deref valueRef + 2.5_f32
 
     #assert(#typeof(copied) == f32)
     #assert(#typeof(sum) == f32)
@@ -122,7 +122,7 @@ func semaTest006()
 func semaTest007()
 {
     var value: f32 = 1.5
-    let sum        = addRefValue(&value, 2.5_f32)
+    let sum        = addRefValue(ref value, 2.5_f32)
 
     #assert(#typeof(sum) == f32)
 }
@@ -130,7 +130,7 @@ func semaTest007()
 func semaTest008()
 {
     var value: f32 = 1.5
-    let temp       = dampRefValue(&value, 2.0_f32, 3.0_f32, 0.5_f32)
+    let temp       = dampRefValue(ref value, 2.0_f32, 3.0_f32, 0.5_f32)
 
     #assert(#typeof(temp) == f32)
 }
@@ -138,8 +138,8 @@ func semaTest008()
 func semaTest009()
 {
     var box: RefFloatBox = RefFloatBox{value: 1.5}
-    let sum  = addRefValue(&box.value, 2.5_f32)
-    let temp = dampRefValue(&box.value, 2.0_f32, 3.0_f32, 0.5_f32)
+    let sum  = addRefValue(ref box.value, 2.5_f32)
+    let temp = dampRefValue(ref box.value, 2.0_f32, 3.0_f32, 0.5_f32)
 
     #assert(#typeof(sum) == f32)
     #assert(#typeof(temp) == f32)
@@ -148,7 +148,7 @@ func semaTest009()
 func semaTest010()
 {
     var value: f32 = 1.5
-    let temp       = dampRefValueWithLiterals(4.0_f32, 1.0_f32, &value, 0.5_f32, 0.25_f32)
+    let temp       = dampRefValueWithLiterals(4.0_f32, 1.0_f32, ref value, 0.5_f32, 0.25_f32)
 
     #assert(#typeof(temp) == f32)
 }
@@ -156,8 +156,8 @@ func semaTest010()
 func semaTest011()
 {
     var grid:     [2, 3] u32
-    var valueRef: *u32 = &grid[1, 2]
-    valueRef[] += 1_u32
+    var valueRef: *u32 = ref grid[1, 2]
+    deref valueRef += 1_u32
 
     #assert(#typeof(valueRef) == #type *u32)
 }
@@ -169,8 +169,8 @@ func semaTest012()
 
     for c, i in text
     {
-        var valueRef: *u32 = &freq[i, c - 'a']
-        valueRef[] += 1_u32
+        var valueRef: *u32 = ref freq[i, c - 'a']
+        deref valueRef += 1_u32
     }
 }
 
@@ -181,8 +181,8 @@ func semaTest013()
     var index = 0_s64
 
     let valueRef: *s32 = values.ref1(index)
-    total      += valueRef[]
-    valueRef[] += 5
+    total      += deref valueRef
+    deref valueRef += 5
 
     #assert(#typeof(valueRef) == #type *s32)
     #assert(#typeof(total) == s32)

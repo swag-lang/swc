@@ -16,7 +16,7 @@ struct OptChainNode
     ok:    bool
     name:  string = ""
     inner: OptChainInner
-    next:  *OptChainNode?
+    next:  maybe *OptChainNode
 }
 
 impl OptChainNode
@@ -46,11 +46,11 @@ impl IOptChain for OptChainNode
 var g_optChainNode:  OptChainNode
 var g_optChainOther: OptChainNode
 
-func optChainGet(use: bool)->*OptChainNode?
+func optChainGet(use: bool)->maybe *OptChainNode
 {
     if use
     {
-        return &g_optChainNode
+        return ref g_optChainNode
     }
     return null
 }
@@ -92,13 +92,13 @@ func optChainVoidCall(use: bool)
 }
 
 // Nullable-capable results carry the null outcome in their own type.
-func optChainNullablePtr(use: bool)->*OptChainNode?
+func optChainNullablePtr(use: bool)->maybe *OptChainNode
 {
     return optChainGet(use)?.next
 }
 
 // Wide nullable-capable result (string): the null outcome is a null string.
-func optChainString(use: bool)->string?
+func optChainString(use: bool)->maybe string
 {
     return optChainGet(use)?.name
 }
@@ -120,13 +120,13 @@ func optChainCondition(use: bool)->bool
 }
 
 // Interface method through '?.'.
-func optChainInterface(itf: IOptChain?)->s32
+func optChainInterface(itf: maybe IOptChain)->s32
 {
     return itf?.get() orelse -1
 }
 
 // A redundant '?.' inside a narrowed region stays valid.
-func optChainNarrowedRedundant(p: *OptChainNode?)->s32
+func optChainNarrowedRedundant(p: maybe *OptChainNode)->s32
 {
     if p == null
     {
@@ -142,7 +142,7 @@ func optChainNarrowedRedundant(p: *OptChainNode?)->s32
     g_optChainNode.ok          = false
     g_optChainNode.name        = "hello"
     g_optChainNode.inner.count = 7
-    g_optChainNode.next        = &g_optChainOther
+    g_optChainNode.next        = ref g_optChainOther
     g_optChainOther.value      = 9
 
     Swag.require(optChainScalar(true) == 42)
@@ -171,10 +171,10 @@ func optChainNarrowedRedundant(p: *OptChainNode?)->s32
 #test
 {
     g_optChainNode.name   = "hello"
-    g_optChainNode.next   = &g_optChainOther
+    g_optChainNode.next   = ref g_optChainOther
     g_optChainOther.value = 9
 
-    Swag.require(optChainNullablePtr(true) == &g_optChainOther)
+    Swag.require(optChainNullablePtr(true) == ref g_optChainOther)
     Swag.require(optChainNullablePtr(false) == null)
     Swag.require(optChainString(true) == "hello")
     Swag.require(optChainString(false) == null)
@@ -186,11 +186,11 @@ func optChainNarrowedRedundant(p: *OptChainNode?)->s32
     g_optChainNode.next = null
     Swag.require(optChainTwoLinks(true) == -1)
     Swag.require(not optChainCondition(true))
-    g_optChainNode.next = &g_optChainOther
+    g_optChainNode.next = ref g_optChainOther
 
     g_optChainNode.value = 42
     Swag.require(optChainInterface(cast(IOptChain, g_optChainNode)) == 42)
     Swag.require(optChainInterface(null) == -1)
-    Swag.require(optChainNarrowedRedundant(&g_optChainNode) == 42)
+    Swag.require(optChainNarrowedRedundant(ref g_optChainNode) == 42)
     Swag.require(optChainNarrowedRedundant(null) == -1)
 }

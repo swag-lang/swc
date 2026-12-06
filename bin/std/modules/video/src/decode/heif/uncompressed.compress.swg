@@ -22,7 +22,7 @@ struct UncompressedIndex
     count:       u32
     offsetBytes: u32
     lengthBytes: u32
-    records:     const [..] u8 = ""
+    records:     [..] const u8 = ""
 }
 
 struct UncompressedCompression
@@ -97,7 +97,7 @@ func readUncompressedIndex(stream: *ByteStream, legacy: bool)->UncompressedIndex
 
 impl Container
 {
-    mtd const legacyCompressedData(item: const *Item, index: const *UncompressedIndex)->{bytes: const [..] u8, origin: u64} fail
+    mtd const legacyCompressedData(item: *const Item, index: *const UncompressedIndex)->{bytes: [..] const u8, origin: u64} fail
     {
         if item.construction or item.extents.count != 1
         {
@@ -107,11 +107,11 @@ impl Container
         // The draft icbr offsets are absolute. Existing row-compressed files can
         // contain an iloc offset that predates the addition of the larger index.
         var reader = ByteStream.openRead(index.records)
-        let first  = try readSized(&reader, index.offsetBytes)
+        let first  = try readSized(ref reader, index.offsetBytes)
         var source = ByteSource.openMemory(.bytes)
         while source.position() < .bytes.count
         {
-            let box = try Mp4.readBox(&source, .bytes.count)
+            let box = try Mp4.readBox(ref source, .bytes.count)
             if box.kind == boxType("mdat") and first >= box.data and first < box.end
             {
                 return {.bytes[box.data until box.end], box.data}
@@ -124,9 +124,9 @@ impl Container
     }
 }
 
-func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin: u64, compression: const *UncompressedCompression, units, unitSize: u64) fail
+func expandUncompressedPayload(result: *Array!{u8}, input: [..] const u8, origin: u64, compression: *const UncompressedCompression, units, unitSize: u64) fail
 {
-    let index        = &compression.index
+    let index        = ref compression.index
     let indexedUnits = index.count ? cast(u64, index.count) : 1_u64
     if indexedUnits != units
     {
@@ -147,7 +147,7 @@ func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin
             var offset = nextOffset
             if index.offsetBytes
             {
-                let position = try readSized(&reader, index.offsetBytes)
+                let position = try readSized(ref reader, index.offsetBytes)
                 if position < origin
                 {
                     fail InvalidFormatError{"HEIF compressed range starts before its item"}
@@ -156,7 +156,7 @@ func expandUncompressedPayload(result: *Array!{u8}, input: const [..] u8, origin
                 offset = position - origin
             }
 
-            let length = try readSized(&reader, index.lengthBytes)
+            let length = try readSized(ref reader, index.lengthBytes)
             if not length or offset > input.count or length > input.count - offset
             {
                 fail InvalidFormatError{"HEIF compressed range exceeds its item"}

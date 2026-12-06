@@ -4,14 +4,14 @@
 // type, whatever the callback type declares.
 
 #[Swag.Signal]
-struct(T) OwnerSignal
+struct OwnerSignal!{T}
 {
-    first, second, third: T?
+    first, second, third: maybe T
 }
 
 impl OwnerSignal
 {
-    mtd(op: Swag.Operator) opAssign(fn: T)
+    mtd opAssign!{op: Swag.Operator}(fn: T)
     {
         #assert(op == .AddAssign)
         .add(fn)
@@ -77,7 +77,7 @@ var g_SignalSeen:  s32
 {
     g_SignalQuick.sigPressed += func(button) { g_SignalSeen = button.quick }
     g_SignalQuick.sigPressed.add(func(button) { g_SignalSeen += button.quick })
-    g_SignalQuick.sigPressed += &signalCountAny
+    g_SignalQuick.sigPressed += ref signalCountAny
     g_SignalQuick.press()
     Swag.require(g_SignalSeen == 14)
     Swag.require(g_SignalQuick.id == 100)

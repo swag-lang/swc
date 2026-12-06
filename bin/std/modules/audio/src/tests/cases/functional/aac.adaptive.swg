@@ -10,14 +10,14 @@ struct AdaptiveOutput
     windows: [4] u32
 }
 
-func encodeAdaptive(samples: const [..] s16, chunk: u64)->AdaptiveOutput fail
+func encodeAdaptive(samples: [..] const s16, chunk: u64)->AdaptiveOutput fail
 {
     var encoder = try Aac.StreamEncoder.createAdaptive(48_000, 1)
     Swag.require(encoder.encoderDelayFrames() == 1_024)
     var result: AdaptiveOutput
     var packet: Array!{u8}
 
-    func append(encoder: const *Aac.StreamEncoder, packet: const *Array!{u8}, result: *AdaptiveOutput, frames: u64)
+    func append(encoder: *const Aac.StreamEncoder, packet: *const Array!{u8}, result: *AdaptiveOutput, frames: u64)
     {
         let start = result.packets.count * 1_024
         let valid = Math.min(1_024_u64, frames - Math.min(start, frames))
@@ -33,7 +33,7 @@ func encodeAdaptive(samples: const [..] s16, chunk: u64)->AdaptiveOutput fail
     while cursor < samples.count
     {
         let requested = Math.min(chunk, samples.count - cursor)
-        let consumed  = try encoder.push(samples[cursor until cursor + requested], &packet)
+        let consumed  = try encoder.push(samples[cursor until cursor + requested], ref packet)
         Swag.require(consumed > 0 and consumed <= requested)
         cursor += consumed
         if cursor <= 1_024
@@ -43,20 +43,20 @@ func encodeAdaptive(samples: const [..] s16, chunk: u64)->AdaptiveOutput fail
 
         if packet.count
         {
-            append(&encoder, &packet, &result, samples.count)
+            append(ref encoder, ref packet, ref result, samples.count)
         }
     }
 
-    while try encoder.finish(&packet)
+    while try encoder.finish(ref packet)
     {
-        append(&encoder, &packet, &result, samples.count)
+        append(ref encoder, ref packet, ref result, samples.count)
     }
 
     let count = samples.count ? (samples.count + 1_023) / 1_024 + 1 : 0
     Swag.require(encoder.inputFrameCount() == samples.count and
                  result.packets.count == count and
                  encoder.packetCount() == count and
-                 not (try encoder.finish(&packet)) and
+                 not (try encoder.finish(ref packet)) and
                  packet.isEmpty())
     return result
 }
@@ -72,7 +72,7 @@ func encodeAdaptive(samples: const [..] s16, chunk: u64)->AdaptiveOutput fail
     samples[Second] = -20_000
     samples[Last]   = 20_000
 
-    let input   = Swag.makeSlice(&samples[0], samples.count)
+    let input   = Swag.makeSlice(ref samples[0], samples.count)
     let whole   = expect encodeAdaptive(input, 1_024)
     let chopped = expect encodeAdaptive(input, 83)
     Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))
@@ -91,7 +91,7 @@ func encodeAdaptive(samples: const [..] s16, chunk: u64)->AdaptiveOutput fail
                                                    whole.packets.toSlice(),
                                                    config.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -119,7 +119,7 @@ func encodeAdaptive(samples: const [..] s16, chunk: u64)->AdaptiveOutput fail
     for length in [0_u64, 1, 1_023, 1_024, 1_025, 2_048]
     {
         var silence: [2_048] s16
-        let samples = Swag.makeSlice(&silence[0], length)
+        let samples = Swag.makeSlice(ref silence[0], length)
         let whole   = expect encodeAdaptive(samples, 1_024)
         let chopped = expect encodeAdaptive(samples, 19)
         Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))

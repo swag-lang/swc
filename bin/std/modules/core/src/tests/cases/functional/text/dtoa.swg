@@ -33,8 +33,8 @@ func requireShortest(value: f64)
     {
         actual.clear()
         expected.clear()
-        StrConv.Dtoa.appendInvariant(&actual, value, fmt, -1, false)
-        appendShortestReference(&expected, value, fmt)
+        StrConv.Dtoa.appendInvariant(ref actual, value, fmt, -1, false)
+        appendShortestReference(ref expected, value, fmt)
         let text = actual.toString()
         Swag.require(text == expected.toString())
 
@@ -51,7 +51,7 @@ func requireShortest(value: f64)
     for value, index in [0.0_f64, -0.0, 1.0, 5e-324, -5e-324, 2.2250738585072009e-308, 2.2250738585072014e-308, 1.7976931348623157e308, -1.7976931348623157e308]
     {
         buffer.clear()
-        StrConv.Dtoa.appendInvariant(&buffer, value, 'g', -1, false)
+        StrConv.Dtoa.appendInvariant(ref buffer, value, 'g', -1, false)
         Swag.require(buffer.toString() == boundaryTexts[index])
         if index >= 2
         {
@@ -63,14 +63,14 @@ func requireShortest(value: f64)
     for value, index in [Swag.F64.Inf, Swag.F64.NegInf, Swag.F64.NaN]
     {
         buffer.clear()
-        StrConv.Dtoa.appendInvariant(&buffer, value, 'g', -1, false)
+        StrConv.Dtoa.appendInvariant(ref buffer, value, 'g', -1, false)
         Swag.require(buffer.toString() == specialTexts[index])
     }
 
     buffer.clear()
-    StrConv.Dtoa.appendInvariant(&buffer, 0.1, 'e', -1, false)
-    StrConv.Dtoa.appendInvariant(&buffer, 123456.789, 'f', -1, false)
-    StrConv.Dtoa.appendInvariant(&buffer, 1e23, 'g', -1, false)
+    StrConv.Dtoa.appendInvariant(ref buffer, 0.1, 'e', -1, false)
+    StrConv.Dtoa.appendInvariant(ref buffer, 123456.789, 'f', -1, false)
+    StrConv.Dtoa.appendInvariant(ref buffer, 1e23, 'g', -1, false)
     Swag.require(buffer.toString() == "1e-01123456.7891e+23")
 }
 
@@ -82,24 +82,24 @@ func requireShortest(value: f64)
 
     func next(state: *u64)->u64
     {
-        state[] ^= state[] << 13
-        state[] ^= state[] >> 7
-        state[] ^= state[] << 17
-        return state[]
+        deref state ^= deref state << 13
+        deref state ^= deref state >> 7
+        deref state ^= deref state << 17
+        return deref state
     }
 
     for 1500
     {
-        let bits = next(&seed)
+        let bits = next(ref seed)
         if (bits >> Swag.F64.MantBits) & 0x7FF != 0x7FF and bits << 1 != 0
         {
             requireShortest(cast #bit (f64, bits))
         }
 
-        let near = (next(&seed) & 0x800F_FFFF_FFFF_FFFF) | (cast(u64, 1023 - 40 + (next(&seed) % 80)) << Swag.F64.MantBits)
+        let near = (next(ref seed) & 0x800F_FFFF_FFFF_FFFF) | (cast(u64, 1023 - 40 + (next(ref seed) % 80)) << Swag.F64.MantBits)
         requireShortest(cast #bit (f64, near))
 
-        let narrow = next(&seed)
+        let narrow = next(ref seed)
         if (narrow >> Swag.F32.MantBits) & 0xFF != 0xFF and narrow & 0x7FFF_FFFF != 0
         {
             requireShortest(cast(f64, cast #bit (f32, cast(u32, narrow & 0xFFFF_FFFF))))

@@ -11,7 +11,7 @@ var g_ValueFormat: ValueFormat
 //
 // A `string` or a [[Core.String]] is published as text through [[Gui.Clipboard.addString]], and a
 // [[Pixel.Image]] replaces the clipboard content through [[Gui.Clipboard.addImage]]. Any other type
-// is serialized with [[Core.Serialization.Write.TagBin]] and published through
+// is serialized with [[Core.Serialization.TagBin]] and published through
 // [[Gui.Clipboard.addTypedData]] with the fingerprint of `type`, so only a reader asking for that
 // same type finds it.
 public func addTypedValue(value: *void, type: typeinfo)
@@ -19,27 +19,18 @@ public func addTypedValue(value: *void, type: typeinfo)
     switch type
     {
     case string:
-        return addString(cast(const *string, value)[])
+        return addString(deref cast(*const string, value))
 
     case Core.String:
-        return addString(cast(const *Core.String, value).toString())
+        return addString(cast(*const Core.String, value).toString())
 
     case Pixel.Image:
-        discard addImage(cast(const *Pixel.Image, value)[])
+        discard addImage(deref cast(*const Pixel.Image, value))
         return
     }
 
-    var buf:    ConcatBuffer
-    var encode: Encoder!{Write.TagBin}
-    catch
-    {
-        try encode.start(&buf, type)
-        try encode.writeValue(value, type)
-        try encode.end()
-    }
-
-    buf.makeLinear()
-    addTypedData(g_ValueFormat, type, unwrap buf.toSlice())
+    let payload = catch encodeValue(value, type) orelse {}
+    addTypedData(g_ValueFormat, type, payload.toSlice())
 }
 
 // Reports whether the clipboard holds a value compatible with `type`.
@@ -61,8 +52,8 @@ public func hasTypedValue(type: typeinfo)->bool
 //
 // The storage must be initialized, because the value it holds is replaced. A [[Core.String]]
 // receives the clipboard text and a [[Pixel.Image]] the clipboard image. Any other type is decoded
-// from a payload that [[Gui.Clipboard.addTypedValue]] published for that same type. A `string`
-// is not supported and answers `false`.
+// from a payload that [[Gui.Clipboard.addTypedValue]] published for that same type.
+// A `string` is not supported and answers `false`.
 public func getTypedValue(value: *void, type: typeinfo)->bool
 {
     if not hasTypedValue(type)
@@ -73,22 +64,19 @@ public func getTypedValue(value: *void, type: typeinfo)->bool
     switch type
     {
     case Core.String:
-        cast(*Core.String, value)[] = getString()
+        deref cast(*Core.String, value) = getString()
         return true
 
     case Pixel.Image:
-        cast(*Pixel.Image, value)[] = getImage()
+        deref cast(*Pixel.Image, value) = getImage()
         return true
     }
 
     let data = getTypedData(g_ValueFormat, type)
 
-    var decoder: Decoder!{Read.TagBin}
     catch
     {
-        try decoder.start(data.toSlice(), type)
-        try decoder.readTypedContent(value, type)
-        try decoder.end()
+        try decodeValue(data.toSlice(), value, type)
     }
     {
         return false

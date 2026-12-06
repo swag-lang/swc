@@ -7,7 +7,7 @@ func allocateWarningProbe()->*s32
     var request: AllocatorRequest
     request.size = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     return cast(*s32, unwrap request.address)
 }
 
@@ -18,19 +18,19 @@ func releaseWarningProbe(pointer: *s32)
     request.address = pointer
     request.size    = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.free(&request)
+    allocator.free(ref request)
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.Inline, Swag.Warning("sanity_warn_possible_use_after_free", .Error)]
 func inlineDefinitionError(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = pointer[]     // swc-expected-error {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-error {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseWarningProbe(pointer)
@@ -45,12 +45,12 @@ func callerDefinitionError(release: bool)->s32 => inlineDefinitionError(release)
 func inlineDefinitionWarning(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = pointer[]     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-warning {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseWarningProbe(pointer)
@@ -65,12 +65,12 @@ func callerDefinitionWarning(release: bool)->s32 => inlineDefinitionWarning(rele
 func inlineDefinitionDisable(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = pointer[]
+    let result = deref pointer
     if not release
     {
         releaseWarningProbe(pointer)
@@ -89,12 +89,12 @@ func inlineArgumentIdentity(value: s32)->s32 => value
 func callerArgumentError(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = inlineArgumentIdentity(pointer[])     // swc-expected-error {{sanity_warn_possible_use_after_free}}
+    let result = inlineArgumentIdentity(deref pointer)     // swc-expected-error {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseWarningProbe(pointer)

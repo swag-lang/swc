@@ -3,7 +3,7 @@
 
 using Core, Core.Errors
 
-private func assertInvalidChromaOffset(payload: const [..] u8)
+private func assertInvalidChromaOffset(payload: [..] const u8)
 {
     var slice: H264.Slice
     slice.header.type        = H264.SliceTypeP
@@ -11,7 +11,7 @@ private func assertInvalidChromaOffset(payload: const [..] u8)
     slice.bits.init(payload)
 
     var rejected: Swag.Error
-    discard catch slice.parseWeights(hasChroma: true) as rejected
+    discard catch slice.parseWeights(hasChroma: true) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 

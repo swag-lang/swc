@@ -10,9 +10,9 @@
     var mutex: Swag.Mutex
     var count = 0_u64
 
-    parallel for |&mutex, &count| 500
+    parallel for |ref mutex, ref count| 500
     {
-        Swag.scopedLock(&mutex)
+        Swag.scopedLock(ref mutex)
         count += 1
     }
 
@@ -30,9 +30,9 @@
     value = 7
     lock.unlock()
 
-    parallel for |&lock, &value, &readSum| 200
+    parallel for |ref lock, ref value, ref readSum| 200
     {
-        Swag.scopedLockShared(&lock)
+        Swag.scopedLockShared(ref lock)
         readSum.add(value)
     }
 
@@ -49,7 +49,7 @@
     var ready = false
     var task:      Swag.Task
 
-    task.submit(func|&mutex, &published, &ready|()
+    task.submit(func|ref mutex, ref published, ref ready|()
     {
         mutex.lock()
         ready = true
@@ -63,7 +63,7 @@
     var rounds = 0
     while not ready and rounds < 5000
     {
-        discard published.waitFor(&mutex, 1)
+        discard published.waitFor(ref mutex, 1)
         rounds += 1
     }
 
@@ -78,7 +78,7 @@
 {
     var permits: Swag.Semaphore
     permits.setPermits(Swag.U32.Max)
-    let result = Swag.catchPanic(func|&permits|() { permits.release() })
+    let result = Swag.catchPanic(func|ref permits|() { permits.release() })
     Swag.require(result.raised and result.message() == "semaphore permit count overflow")
     let acquired = permits.tryAcquire()
     Swag.require(acquired)
@@ -97,7 +97,7 @@
     var peak:     Swag.AtomicValue!{u32}
     permits.setPermits(2)
 
-    parallel for |&permits, &inFlight, &peak| 64
+    parallel for |ref permits, ref inFlight, ref peak| 64
     {
         permits.acquire()
         let now = inFlight.add(1) + 1
@@ -149,7 +149,7 @@
         var group: Swag.TaskGroup
         for 40
         {
-            group.spawn(func|&done|() { done.add(1) })
+            group.spawn(func|ref done|() { done.add(1) })
         }
     }
 
@@ -163,7 +163,7 @@
         Swag.require(group.isCancelled())
         for 8
         {
-            group.spawn(func|&group, &started|()
+            group.spawn(func|ref group, ref started|()
             {
                 if group.isCancelled()
                 {
@@ -187,7 +187,7 @@
 
     for 50
     {
-        task.submit(func|&runs|() { runs.add(1) })
+        task.submit(func|ref runs|() { runs.add(1) })
         task.wait()
         Swag.require(task.isDone() and not task.isPending())
     }
@@ -203,7 +203,7 @@
 
     for index in 24
     {
-        tasks[index].submit(func|&done|() { done.add(1) })
+        tasks[index].submit(func|ref done|() { done.add(1) })
     }
 
     Swag.drainWork()

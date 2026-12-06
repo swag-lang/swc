@@ -33,7 +33,7 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     host.setup(960, 640)
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let data   = Path.combine(testSourceRoot(#curlocation), "datas")
     window.openExplorer(data)
     let explorer = unwrap window.explorer
@@ -71,7 +71,7 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
     for name in ["Alpha.txt", "Beta.md", "Alpine.png"]
@@ -102,13 +102,13 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     let dataDirectory = Path.combine(testSourceRoot(), "datas")
     var listing: ExplorerListing
     var load:    ExplorerListingLoad
-    load.start(dataDirectory, "", 0, false, &host.surfaceWnd)
-    Swag.require(load.finish(&listing).isEmpty())
+    load.start(dataDirectory, "", 0, false, ref host.surfaceWnd)
+    Swag.require(load.finish(ref listing).isEmpty())
 
     for index in 1 until listing.entries.count
     {
-        let previous = &listing.entries[index - 1]
-        let current  = &listing.entries[index]
+        let previous = ref listing.entries[index - 1]
+        let current  = ref listing.entries[index]
         Swag.require(previous.directory or not current.directory)
         if previous.directory == current.directory
         {
@@ -116,12 +116,12 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
         }
     }
 
-    load.start(dataDirectory, "", 2, false, &host.surfaceWnd)
-    Swag.require(load.finish(&listing).isEmpty())
+    load.start(dataDirectory, "", 2, false, ref host.surfaceWnd)
+    Swag.require(load.finish(ref listing).isEmpty())
     for index in 1 until listing.entries.count
     {
-        let previous = &listing.entries[index - 1]
-        let current  = &listing.entries[index]
+        let previous = ref listing.entries[index - 1]
+        let current  = ref listing.entries[index]
         Swag.require(previous.directory or not current.directory)
         if not previous.directory and not current.directory
         {
@@ -129,12 +129,12 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
         }
     }
 
-    load.start(dataDirectory, "", 2, true, &host.surfaceWnd)
-    Swag.require(load.finish(&listing).isEmpty())
+    load.start(dataDirectory, "", 2, true, ref host.surfaceWnd)
+    Swag.require(load.finish(ref listing).isEmpty())
     for index in 1 until listing.entries.count
     {
-        let previous = &listing.entries[index - 1]
-        let current  = &listing.entries[index]
+        let previous = ref listing.entries[index - 1]
+        let current  = ref listing.entries[index]
         Swag.require(previous.directory or not current.directory)
         if not previous.directory and not current.directory
         {
@@ -162,8 +162,8 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
 
             for index in 1 until load.result.entries.count
             {
-                let previous = &load.result.entries[index - 1]
-                let current  = &load.result.entries[index]
+                let previous = ref load.result.entries[index - 1]
+                let current  = ref load.result.entries[index]
                 Swag.require(previous.directory or not current.directory)
                 if previous.directory or current.directory
                 {
@@ -206,7 +206,7 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     discard expect File.writeAllText(file, "Explorer round trip")
     defer discard catch Directory.delete(root, recurse: true)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let explorer = unwrap window.explorer
     for 16
@@ -255,7 +255,7 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     host.click(rowPoint)
     Swag.require(explorer.selected == 0)
     host.doubleClick(rowPoint)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView != null and window.currentFile == (expect Path.absolute(file)))
     Swag.require(not explorer.isLocallyVisible())
 
@@ -265,18 +265,18 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     Swag.require(explorer.isLocallyVisible() and explorer.folder.isEmpty())
     Swag.require(explorer.listing.path == (expect Path.absolute(nested)))
     Swag.require(explorer.mode == .Details and explorer.selected == 0)
-    assertExplorerRenderStable(&host, window, explorer)
+    assertExplorerRenderStable(ref host, window, explorer)
 
     explorer.setMode(.Names)
     window.applyLayout()
     host.focus(explorer.list.listView)
     host.keyPress(.Return)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView != null and window.currentFile == (expect Path.absolute(file)))
     window.closeFile()
     host.pump()
     Swag.require(explorer.mode == .Names and explorer.selected == 0)
-    assertExplorerRenderStable(&host, window, explorer)
+    assertExplorerRenderStable(ref host, window, explorer)
 
     window.closeFile()
     Swag.drainWork()
@@ -300,10 +300,10 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
 
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.shown.count == 2)
 
     for mode in [ExplorerMode.Details, .Medium]
@@ -356,7 +356,7 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
 
         host.notify(.ThemeChanged)
 
-        let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         let explorer = Explorer.create(window.documentPanel, window)
         window.explorer       = explorer
         window.explorerActive = true
@@ -403,11 +403,11 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
     }
 
     var host: Gui.Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.primary.openExplorer(folder)
     let explorer = unwrap workspace.primary.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
 
     explorer.setMode(.Names)
     explorer.list.setFocusedIndex(0)
@@ -439,11 +439,11 @@ func assertExplorerRenderStable(host: *Testing.HeadlessHost, window: *ViewerWind
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let button = IconButton.createQuiet(workspace.primary)
     let sheet  = OptionSheet.View.create(button, func(_) {}, owner: workspace.primary)
     let menu   = MenuCtrl.createPopup(button)
-    Swag.require(sheet.parent == &host.surfaceWnd and sheet.owner == workspace.primary)
-    Swag.require(menu.parent == &host.surfaceWnd and menu.owner == button)
+    Swag.require(sheet.parent == ref host.surfaceWnd and sheet.owner == workspace.primary)
+    Swag.require(menu.parent == ref host.surfaceWnd and menu.owner == button)
 }

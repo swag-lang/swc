@@ -2260,7 +2260,7 @@ const HtmlMaxRefName = 31_u64
 const HtmlMaxLegacyRefName = #run
 {
     var maximum: u64
-    for &entry in HtmlLegacyRefs
+    for ref entry in HtmlLegacyRefs
     {
         if entry.name.count > maximum
         {
@@ -2283,7 +2283,7 @@ const HtmlNamedRefSlotCount = 4096
 const HtmlNamedRefBytes     = #run
 {
     var size: u64
-    for &entry in HtmlNamedRefs
+    for ref entry in HtmlNamedRefs
     {
         size += entry.name.count
     }
@@ -2304,7 +2304,7 @@ struct HtmlNamedRefTable
 
 func htmlNamedRefSlot(name: string)->u32
 {
-    let bytes: const [..] u8 = name
+    let bytes: [..] const u8 = name
     var hash = 2166136261_u32
     for byte in bytes
     {
@@ -2322,7 +2322,7 @@ const HtmlPackedNamedRefs = #run
     var offset: u64
     for index in HtmlNamedRefs.count
     {
-        let entry = &HtmlNamedRefs[index]
+        let entry = ref HtmlNamedRefs[index]
         Swag.require(entry.name.count <= HtmlMaxRefName)
 
         var slot = htmlNamedRefSlot(entry.name)
@@ -2333,7 +2333,7 @@ const HtmlPackedNamedRefs = #run
 
         table.slots[slot]    = cast(u16, index + 1)
         table.entries[index] = {offset: cast(u16, offset), length: cast(u8, entry.name.count), first: entry.first, second: entry.second}
-        Swag.memcpy(&table.names[offset], entry.name.buffer, entry.name.count)
+        Swag.memcpy(ref table.names[offset], entry.name.buffer, entry.name.count)
         offset += entry.name.count
     }
 

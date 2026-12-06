@@ -40,7 +40,7 @@ private struct Cr3Box
 
 private struct Cr3Reader
 {
-    bytes:         const [..] u8
+    bytes:         [..] const u8
     preferredSide: u32
     candidate:     Candidate
     invalidJpeg:   bool
@@ -186,7 +186,7 @@ private impl Cr3Reader
 
     mtd readMetadata(box: Cr3Box) fail
     {
-        if box.end - box.payload < 16 or Memory.compare(.bytes.buffer + box.payload, &CanonMetadataId[0], 16) != 0
+        if box.end - box.payload < 16 or Memory.compare(.bytes.buffer + box.payload, ref CanonMetadataId[0], 16) != 0
         {
             return
         }
@@ -301,7 +301,7 @@ private impl Cr3Reader
     }
 }
 
-internal func hasCr3Brand(bytes: const [..] u8)->bool
+internal func hasCr3Brand(bytes: [..] const u8)->bool
 {
     if bytes.count < 12 or Tiff.rd32(bytes.buffer + 4, false) != BoxFileType
     {
@@ -312,7 +312,7 @@ internal func hasCr3Brand(bytes: const [..] u8)->bool
     return bytes.count - 4 >= brand and Tiff.rd32(bytes.buffer + brand, false) == BrandCanonRaw
 }
 
-internal func findCr3Preview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+internal func findCr3Preview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
     var reader   = Cr3Reader{bytes: bytes, preferredSide: preferredSide}
     let fileType = try reader.readBox(0, bytes.count)
@@ -346,7 +346,7 @@ internal func findCr3Preview(bytes: const [..] u8, preferredSide: u32)->Candidat
         }
         else if box.kind == BoxUuid and
                 box.end - box.payload >= 24 and
-                Memory.compare(bytes.buffer + box.payload, &CanonPreviewId[0], 16) == 0
+                Memory.compare(bytes.buffer + box.payload, ref CanonPreviewId[0], 16) == 0
         {
             // Canon places two 32-bit words before the PRVW box in this UUID payload.
             let preview = try reader.findBox(box.payload + 24, box.end, BoxCanonPreview)

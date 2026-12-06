@@ -25,7 +25,6 @@ namespace
             case TokenId::SymMinus:
             case TokenId::SymPlus:
             case TokenId::SymTilde:
-            case TokenId::SymAmpersand:
             case TokenId::SymAsterisk:
                 return true;
             default:
@@ -171,11 +170,6 @@ namespace
                 return fromBool(opt.spaceAroundArrow);
             if (cur.hasRole(FormatRoleE::FatArrow) || prev.hasRole(FormatRoleE::FatArrow))
                 return fromBool(opt.spaceAroundFatArrow);
-
-            // Nullable-type '?' must stay attached to its type; other question marks
-            // retain their ternary spacing rules.
-            if (cur.hasRole(FormatRoleE::NullableTypeSuffix))
-                return 0u;
 
             // Ranges (`..` only; keyword ranges always keep their spaces).
             if ((cur.hasRole(FormatRoleE::RangeOp) && cur.is(TokenId::SymDotDot)) ||

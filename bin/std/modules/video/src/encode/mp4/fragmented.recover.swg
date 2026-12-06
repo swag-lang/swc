@@ -36,7 +36,7 @@ func rebuildFragmentedIndex(fileName: string)->u32 fail
     var point: FragmentedCursorPacket
     var count    = 0_u32
     var hasVideo = false
-    while try cursor.nextPacket(&point)
+    while try cursor.nextPacket(ref point)
     {
         if not point.isVideo
         {
@@ -55,7 +55,7 @@ func rebuildFragmentedIndex(fileName: string)->u32 fail
         }
 
         let entry = RandomAccessEntry{point.info.decodeTime, point.fragmentOffset, point.sampleNumber}
-        try entries.writeAll(Swag.makeSlice(cast(const [*] u8, &entry), #sizeof(RandomAccessEntry)))
+        try entries.writeAll(Swag.makeSlice(cast([*] const u8, ref entry), #sizeof(RandomAccessEntry)))
         count += 1
     }
 
@@ -69,7 +69,7 @@ func rebuildFragmentedIndex(fileName: string)->u32 fail
     scope
     {
         var trailer = try ByteSink.createFile(trailerPath.toString())
-        try writeFragmentRandomAccessIndex(&trailer, &entries, count)
+        try writeFragmentRandomAccessIndex(ref trailer, ref entries, count)
         try trailer.close()
     }
 

@@ -9,7 +9,7 @@ func narrowLoopUse(_: *s32, _: *s32) {}
 
 impl NarrowLoopOwner
 {
-    mtd keepImmutableLocal(arg: *s32?)
+    mtd keepImmutableLocal(arg: maybe *s32)
     {
         let font = arg
         if not font
@@ -22,7 +22,7 @@ impl NarrowLoopOwner
             var column = row
             while column < 2
             {
-                narrowLoopUse(&.value, font)
+                narrowLoopUse(ref .value, font)
                 column += 1
             }
         }

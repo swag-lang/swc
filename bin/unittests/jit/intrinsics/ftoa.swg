@@ -9,7 +9,7 @@ func itoaCopyForFtoa(result: [*] u8, value: s64)->[*] u8
     {
         let tmpValue = orgValue
         orgValue /= 10
-        ptr[]    = conv[35 + (tmpValue - (orgValue * 10))]
+        deref ptr    = conv[35 + (tmpValue - (orgValue * 10))]
         ptr      += 1
         if not orgValue
         {
@@ -19,21 +19,21 @@ func itoaCopyForFtoa(result: [*] u8, value: s64)->[*] u8
 
     if value < 0
     {
-        ptr[] = '-'
+        deref ptr = '-'
         ptr   += 1
     }
 
     let retVal = ptr
-    ptr[] = 0
+    deref ptr = 0
     ptr   -= 1
 
     var ptr1 = result
     while ptr1 < ptr
     {
-        let tmpChar = ptr[]
-        ptr[]  = ptr1[]
+        let tmpChar = deref ptr
+        deref ptr  = deref ptr1
         ptr    -= 1
-        ptr1[] = tmpChar
+        deref ptr1 = tmpChar
         ptr1   += 1
     }
 
@@ -50,7 +50,7 @@ func ftoaCopy(result: [*] u8, value: f64)
     {
         if value < 0
         {
-            n[] = '-'
+            deref n = '-'
             n   += 1
         }
 
@@ -105,7 +105,7 @@ func ftoaCopy(result: [*] u8, value: f64)
 func ftoaTestZero()->bool
 {
     var buf: [64] u8
-    ftoaCopy(&buf[0], 0.0)
+    ftoaCopy(ref buf[0], 0.0)
     return buf[0] == '0' and
            buf[1] == '.' and
            buf[2] == '0' and
@@ -115,7 +115,7 @@ func ftoaTestZero()->bool
 func ftoaTestFraction()->bool
 {
     var buf: [64] u8
-    ftoaCopy(&buf[0], 123.5)
+    ftoaCopy(ref buf[0], 123.5)
     return buf[0] == '1' and
            buf[1] == '2' and
            buf[2] == '3' and
@@ -134,7 +134,7 @@ func ftoaTestFraction()->bool
 func ftoaTestNegative()->bool
 {
     var buf: [64] u8
-    ftoaCopy(&buf[0], -0.25)
+    ftoaCopy(ref buf[0], -0.25)
     return buf[0] == '-' and
            buf[1] == '0' and
            buf[2] == '.' and

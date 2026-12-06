@@ -10,7 +10,7 @@ private struct Cff2GlyphReference
     checksum: u32
 }
 
-private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphReference)
+private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphReference)
 {
     Swag.require(face.glyphCount == references.count)
     expect face.setPixelSize(0, face.unitsPerEm)
@@ -20,8 +20,8 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
         Swag.require(expect face.getAdvanceWidth(glyph) == reference.advance)
         expect face.loadGlyph(glyph)
 
-        let slot    = &face.glyph
-        let outline = &slot.outline
+        let slot    = ref face.glyph
+        let outline = ref slot.outline
         Swag.require(slot.advance.x == cast(s32, reference.advance) * 64)
         Swag.require(outline.pointCount == reference.points and outline.contourCount == reference.contours)
         if not reference.points
@@ -31,9 +31,9 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
 
         let count = cast(u64, outline.pointCount)
         var checksum: Hash.Crc32
-        checksum.update(Swag.makeSlice(cast(const [*] u8, unwrap outline.points), count * #sizeof(Vector)))
+        checksum.update(Swag.makeSlice(cast([*] const u8, unwrap outline.points), count * #sizeof(Vector)))
         checksum.update(Swag.makeSlice(unwrap outline.tags, count))
-        checksum.update(Swag.makeSlice(cast(const [*] u8, unwrap outline.contours), cast(u64, outline.contourCount) * #sizeof(s16)))
+        checksum.update(Swag.makeSlice(cast([*] const u8, unwrap outline.contours), cast(u64, outline.contourCount) * #sizeof(s16)))
         Swag.require(checksum.value() == reference.checksum)
     }
 }
@@ -93,7 +93,7 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
     const Count = 65_536_u32
     var bytes: Array!{u8}
     bytes.resize(7 + Count)
-    writeBigU32(&bytes, 0, Count)
+    writeBigU32(ref bytes, 0, Count)
     bytes[4] = 1
     for position in 5 until bytes.count - 2
     {
@@ -107,7 +107,7 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
     Swag.require(index.item(0).count == 0 and index.item(Count - 1)[0] == 0xAA)
 
     var rejected: Swag.Error
-    discard catch readCffIndexWithCount!{4}(bytes.toSlice()[until bytes.count - 1], 0) as rejected
+    discard catch readCffIndexWithCount!{4}(bytes.toSlice()[until bytes.count - 1], 0) into rejected
     Swag.require(not rejected.isEmpty())
 }
 
@@ -128,22 +128,22 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
     Swag.require(not variations.data[0].hasDefaultDeltas)
     Swag.require(variations.data[1].indices.buffer == variations.data[2].indices.buffer)
     var values = [777.0_f64, 10.0, -10.0, 5.0, 2.0, 3.0, 7.0, -2.0, -3.0, 2.0]
-    let count  = expect blendCff2Operands(&variations, 2, values)
+    let count  = expect blendCff2Operands(ref variations, 2, values)
     Swag.require(count == 3 and values[0] == 777.0 and values[1] == 15.0 and values[2] == -15.0)
 
     var rejected: Swag.Error
     values[9] = -1.0
-    discard catch blendCff2Operands(&variations, 2, values) as rejected
+    discard catch blendCff2Operands(ref variations, 2, values) into rejected
     Swag.require(not rejected.isEmpty())
 
     // A region reference must name an existing row.
     bytes[bytes.count - 1] = 3
-    discard catch readCff2VariationStore(bytes.toSlice(), 0) as rejected
+    discard catch readCff2VariationStore(bytes.toSlice(), 0) into rejected
     Swag.require(not rejected.isEmpty())
     bytes[bytes.count - 1] = 1
 
-    writeBigU32(&bytes, 18, 62)
-    discard catch readCff2VariationStore(bytes.toSlice(), 0) as rejected
+    writeBigU32(ref bytes, 18, 62)
+    discard catch readCff2VariationStore(bytes.toSlice(), 0) into rejected
     Swag.require(not rejected.isEmpty())
 }
 
@@ -160,19 +160,19 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
     font.isCff2 = true
     font.charStrings.itemCount = 10
     font.fdPrivate.resize(257)
-    font.fdSelect = expect readCffFdSelect(&font, 0)
+    font.fdSelect = expect readCffFdSelect(ref font, 0)
     Swag.require(font.dictionaryIndex(0) == 256 and font.dictionaryIndex(4) == 256)
     Swag.require(font.dictionaryIndex(5) == 1 and font.dictionaryIndex(9) == 1)
 
     bytes[10] = 1
     var rejected: Swag.Error
-    discard catch readCffFdSelect(&font, 0) as rejected
+    discard catch readCffFdSelect(ref font, 0) into rejected
     Swag.require(not rejected.isEmpty())
 }
 
 #test
 {
-    const InvalidGlyphs: [7] const [..] u8 = [
+    const InvalidGlyphs: [7] [..] const u8 = [
         [28_u8, 0],               // truncated integer
         [255_u8, 0, 0, 0],        // truncated fixed-point operand
         [12_u8],                  // missing escaped opcode
@@ -189,9 +189,9 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
         var backing: FaceImpl
         backing.cff.isCff2      = true
         backing.cff.charStrings = expect readCffIndexWithCount!{4}(bytes.toSlice(), 0)
-        var builder = OutlineBuilder.create(&backing, 20, 20, 1000)
+        var builder = OutlineBuilder.create(ref backing, 20, 20, 1000)
         var rejected: Swag.Error
-        discard catch runType2Charstring(&backing.cff, 0, &builder) as rejected
+        discard catch runType2Charstring(ref backing.cff, 0, ref builder) into rejected
         Swag.require(not rejected.isEmpty())
     }
 }
@@ -199,10 +199,10 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
 #test
 {
     var bytes = loadFontBytes("cff2-serif-fixture.otf")
-    let table = parseTestTableRecord(&bytes, TAG_CFF2)
-    writeBigU32(&bytes, table + 12, 5)
+    let table = parseTestTableRecord(ref bytes, TAG_CFF2)
+    writeBigU32(ref bytes, table + 12, 5)
     var rejected: Swag.Error
-    discard catch Face.load(bytes.toSlice()) as rejected
+    discard catch Face.load(bytes.toSlice()) into rejected
     Swag.require(not rejected.isEmpty())
 }
 
@@ -218,8 +218,8 @@ private func checkCff2Outlines(face: *Face, references: const [..] Cff2GlyphRefe
     var backing: FaceImpl
     backing.cff.isCff2      = true
     backing.cff.charStrings = expect readCffIndexWithCount!{4}(Bytes, 0)
-    var builder = OutlineBuilder.create(&backing, 65_535, 65_535, 16)
+    var builder = OutlineBuilder.create(ref backing, 65_535, 65_535, 16)
     var rejected: Swag.Error
-    discard catch runType2Charstring(&backing.cff, 0, &builder) as rejected
+    discard catch runType2Charstring(ref backing.cff, 0, ref builder) into rejected
     Swag.require(not rejected.isEmpty())
 }

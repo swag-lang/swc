@@ -10,28 +10,28 @@ func checkResolve(width, height: s32)
     for factor in 1 to 8
     {
         var source = Image.create(width * factor, height * factor, .BGRA8)
-        for &value, index in source.pixels
+        for ref value, index in source.pixels
         {
-            value[] = cast(u8, (index * 37 + index / 11) % 256)
+            deref value = cast(u8, (index * 37 + index / 11) % 256)
         }
 
         Memory.clear(source.pixels.storage(), cast(u64, source.rowStride * factor))
 
         var cpu: RenderCpu
         cpu.begin(width, height)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(source)
-        defer renderer.removeTexture(&texture)
+        defer renderer.removeTexture(ref texture)
         var target = renderer.createRenderTarget(width, height)
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
 
         var images: [2] Image
         for pass in 2
         {
             var painter = Painter.create(renderer)
             painter.begin()
-            painter.bindRenderTarget(&target)
+            painter.bindRenderTarget(ref target)
             painter.setColorMaskFull()
             painter.setBlendingMode(.Copy)
             painter.setResolveShader(factor)
@@ -47,8 +47,8 @@ func checkResolve(width, height: s32)
             painter.setDefaultShader()
             painter.unbindRenderTarget()
             painter.end()
-            expect renderer.draw(&painter)
-            images[pass] = renderer.readRenderTarget(&target, 0, 0, width, height)
+            expect renderer.draw(ref painter)
+            images[pass] = renderer.readRenderTarget(ref target, 0, 0, width, height)
         }
 
         for value, index in images[0].pixels
@@ -104,17 +104,17 @@ func checkResolve(width, height: s32)
         }
 
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         var texture = renderer.addImage(source)
-        defer renderer.removeTexture(&texture)
+        defer renderer.removeTexture(ref texture)
         var target = renderer.createRenderTarget(width, Height)
-        defer renderer.deleteRenderTarget(&target)
+        defer renderer.deleteRenderTarget(ref target)
         var images: [2] Image
         for general, index in [false, true]
         {
             var painter = Painter.create(renderer)
             painter.begin()
-            painter.bindRenderTarget(&target)
+            painter.bindRenderTarget(ref target)
             painter.setResolveShader(2)
             painter.setColorMaskFull()
             painter.setBlendingMode(.Copy)
@@ -130,8 +130,8 @@ func checkResolve(width, height: s32)
             painter.setDefaultShader()
             painter.unbindRenderTarget()
             painter.end()
-            expect renderer.draw(&painter)
-            images[index] = renderer.readRenderTarget(&target, 0, 0, width, Height)
+            expect renderer.draw(ref painter)
+            images[index] = renderer.readRenderTarget(ref target, 0, 0, width, Height)
         }
 
         for value, index in images[0].pixels

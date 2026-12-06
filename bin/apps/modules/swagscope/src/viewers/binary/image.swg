@@ -20,7 +20,7 @@ struct BinaryImage
 {
     fileSize:      u64        // Size the file system reports.
     region:        File.MappedRegion     // Read-only mapping that owns `bytes`.
-    bytes:         const [..] u8 = cast(const [..] u8, "")     // Mapped prefix, at most `LoadLimit` bytes.
+    bytes:         [..] const u8 = cast([..] const u8, "")     // Mapped prefix, at most `LoadLimit` bytes.
     bigEndian:     bool       // Byte order every multi-byte read uses; a parser sets it once.
     truncated:     bool       // Whether a read asked for bytes the prefix does not hold.
     failureReason: String     // File-system explanation when loading stops before any byte is available.
@@ -33,29 +33,29 @@ impl BinaryImage
     // On failure, [[BinaryImage.failureReason]] says why.
     mtd load(fileName: string)->bool
     {
-        .bytes = cast(const [..] u8, "")
+        .bytes = cast([..] const u8, "")
         .region.close()
         .fileSize  = 0
         .truncated = false
         .failureReason.clear()
 
-        var file = catch File.MappedFile.openSnapshot(fileName, LoadLimit)
+        var file = catch File.MappedFile.openSnapshot(fileName, LoadLimit) as e
         {
-            .failureReason = Viewer.failureText(Swag.err)
+            .failureReason = Viewer.failureText(e)
             return false
         }
 
-        let metadata = catch File.info(fileName)
+        let metadata = catch File.info(fileName) as e
         {
-            .failureReason = Viewer.failureText(Swag.err)
+            .failureReason = Viewer.failureText(e)
             return false
         }
 
         .fileSize = metadata.size
 
-        .region = catch file.mapAll()
+        .region = catch file.mapAll() as e
         {
-            .failureReason = Viewer.failureText(Swag.err)
+            .failureReason = Viewer.failureText(e)
             return false
         }
 
@@ -70,7 +70,7 @@ impl BinaryImage
     mtd const isBounded()->bool => .fileSize > .bytes.count
 
     // Returns whether the bytes at `offset` are exactly `magic`.
-    mtd const matches(offset: u64, magic: const [..] u8)->bool
+    mtd const matches(offset: u64, magic: [..] const u8)->bool
     {
         let count = magic.count
         if not .has(offset, count)

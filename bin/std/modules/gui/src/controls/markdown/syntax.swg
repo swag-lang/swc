@@ -267,9 +267,9 @@ func parseReferenceDefinition(line: string)->ReferenceInfo
     return result
 }
 
-private func resolveReferenceTarget(references: const [..] Reference?, name: string)->string
+private func resolveReferenceTarget(references: maybe [..] const Reference, name: string)->string
 {
-    for &reference in references where Utf8.compare(reference.name.toString(), name, .Latin1NoCase) == 0
+    for ref reference in references where Utf8.compare(reference.name.toString(), name, .Latin1NoCase) == 0
     {
         return reference.target.toString()
     }
@@ -296,7 +296,7 @@ private func renderImage(alt, source: string)->String
     return Format.toString("<img>%</img><src>%</src>", richText(alt, true), richText(source))
 }
 
-private func appendHtmlInlineChildren(output: *String, document: const *HtmlDocument, node: u32, references: const [..] Reference?)
+private func appendHtmlInlineChildren(output: *String, document: *const HtmlDocument, node: u32, references: maybe [..] const Reference)
 {
     for child in document.children(node)
     {
@@ -306,19 +306,19 @@ private func appendHtmlInlineChildren(output: *String, document: const *HtmlDocu
 
 // Translates the HTML parser's semantic tree into the smaller rich-text protocol understood by
 // Markdown inline views. Layout-bearing HTML is kept as an Html block instead.
-private func appendHtmlInlineNode(output: *String, document: const *HtmlDocument, node: u32, references: const [..] Reference?)
+private func appendHtmlInlineNode(output: *String, document: *const HtmlDocument, node: u32, references: maybe [..] const Reference)
 {
     let current = document.constNode(node)
     if current.kind == .Text
     {
-        output[] += renderInline(document.text(current.text), references, true)
+        deref output += renderInline(document.text(current.text), references, true)
         return
     }
 
     switch current.tag
     {
     case .Br:
-        output[] += "\n"
+        deref output += "\n"
 
     case .Wbr:
         return
@@ -326,49 +326,49 @@ private func appendHtmlInlineNode(output: *String, document: const *HtmlDocument
     case .Img:
         let source = document.attribute(node, "src")
         let alt    = document.attribute(node, "alt")
-        output[] += renderImage(alt, source)
+        deref output += renderImage(alt, source)
 
     case .A:
-        output[] += "<a>"
+        deref output += "<a>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</a><t>"
-        output[] += richText(document.attribute(node, "href"))
-        output[] += "</t>"
+        deref output += "</a><t>"
+        deref output += richText(document.attribute(node, "href"))
+        deref output += "</t>"
 
     case .B, .Strong:
-        output[] += "<b>"
+        deref output += "<b>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</b>"
+        deref output += "</b>"
 
     case .I, .Em, .Cite, .Dfn, .Var:
-        output[] += "<i>"
+        deref output += "<i>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</i>"
+        deref output += "</i>"
 
     case .Del, .S:
-        output[] += "<s>"
+        deref output += "<s>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</s>"
+        deref output += "</s>"
 
     case .Code, .Kbd, .Samp:
-        output[] += "<c>"
+        deref output += "<c>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</c>"
+        deref output += "</c>"
 
     case .Mark:
-        output[] += "<h>"
+        deref output += "<h>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</h>"
+        deref output += "</h>"
 
     case .Sub:
-        output[] += "<sub>"
+        deref output += "<sub>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</sub>"
+        deref output += "</sub>"
 
     case .Sup:
-        output[] += "<sup>"
+        deref output += "<sup>"
         appendHtmlInlineChildren(output, document, node, references)
-        output[] += "</sup>"
+        deref output += "</sup>"
 
     default:
         appendHtmlInlineChildren(output, document, node, references)
@@ -378,7 +378,7 @@ private func appendHtmlInlineNode(output: *String, document: const *HtmlDocument
 // Parses exactly one complete inline element at `start`. Feeding one UTF-8 character at a time
 // lets the streaming HTML parser identify the matching close without duplicating its quote,
 // entity, raw-text, void-element, or nesting rules here.
-private func parseHtmlInline(text: string, start: u64, references: const [..] Reference?)->HtmlInlineInfo
+private func parseHtmlInline(text: string, start: u64, references: maybe [..] const Reference)->HtmlInlineInfo
 {
     var result: #returntype
 
@@ -393,7 +393,7 @@ private func parseHtmlInline(text: string, start: u64, references: const [..] Re
     // A fragment: inline markup belongs to the Markdown paragraph around it, not to a document.
     var document = HtmlDocument.create()
     var parser: HtmlParser
-    parser.start(&document, .Fragment)
+    parser.start(ref document, .Fragment)
 
     var end = start
     while end < text.count
@@ -415,14 +415,14 @@ private func parseHtmlInline(text: string, start: u64, references: const [..] Re
 
         result.found = true
         result.eat   = end - start
-        appendHtmlInlineNode(&result.text, &document, node, references)
+        appendHtmlInlineNode(ref result.text, ref document, node, references)
         return result
     }
 
     return result
 }
 
-func renderInline(text: string, references: const [..] Reference? = null, parsedHtmlText = false)->String
+func renderInline(text: string, references: maybe [..] const Reference = null, parsedHtmlText = false)->String
 {
     var result: #returntype
     var index = 0_u64

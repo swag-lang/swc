@@ -527,7 +527,7 @@ impl ServerConnection
 
         if isChunked
         {
-            try .readChunkedBody(&request, &headerBytes)
+            try .readChunkedBody(ref request, ref headerBytes)
         }
         else
         {
@@ -549,7 +549,7 @@ impl ServerConnection
         return request
     }
 
-    private mtd writeAll(bytes: const [..] u8) fail
+    private mtd writeAll(bytes: [..] const u8) fail
     {
         var offset = 0_u64
         while offset < bytes.count
@@ -564,7 +564,7 @@ impl ServerConnection
         }
     }
 
-    private mtd validateResponseHeaders(headers: const [..] Header) fail
+    private mtd validateResponseHeaders(headers: [..] const Header) fail
     {
         for header in headers
         {
@@ -594,7 +594,7 @@ impl ServerConnection
         }
     }
 
-    private mtd writeResponseHead(status: u32, headers: const [..] Header, chunked: bool, bodyLength: u64) fail
+    private mtd writeResponseHead(status: u32, headers: [..] const Header, chunked: bool, bodyLength: u64) fail
     {
         if not .requestPending or
            .responseStarted or
@@ -623,7 +623,7 @@ impl ServerConnection
         }
 
         text += .requestKeepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n"
-        try .writeAll(cast(const [..] u8, text))
+        try .writeAll(cast([..] const u8, text))
         .responseStarted = true
     }
 
@@ -633,7 +633,7 @@ impl ServerConnection
     // require an empty body; 204 omits Content-Length. A 304 response sends no body and may report
     // the supplied representation's length. Non-empty bodies for status 204 or 205 fail with
     // [[Core.Errors.BadParameterError]].
-    mtd respond(status: u32, body: const [..] u8, headers: const [..] Header = []) fail
+    mtd respond(status: u32, body: [..] const u8, headers: [..] const Header = []) fail
     {
         if (status == 204 or status == 205) and body.count != 0
         {
@@ -653,7 +653,7 @@ impl ServerConnection
     //
     // Chunked responses are not available for HEAD requests or status 204, 205, or 304. These
     // responses have no body on the wire; use [[Net.Http.ServerConnection.respond]] instead.
-    mtd beginChunkedResponse(status: u32, headers: const [..] Header = []) fail
+    mtd beginChunkedResponse(status: u32, headers: [..] const Header = []) fail
     {
         try .writeResponseHead(status, headers, true, 0)
     }
@@ -668,7 +668,7 @@ impl ServerConnection
 
         let accept   = try webSocketValidateUpgrade(request)
         let response = Format.toString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %\r\n\r\n", accept)
-        try .writeAll(cast(const [..] u8, response))
+        try .writeAll(cast([..] const u8, response))
         .responseStarted = true
         .requestPending  = false
         var result = WebSocket{stream: #move .stream, side: .Server, options: options,
@@ -678,7 +678,7 @@ impl ServerConnection
     }
 
     // Writes one chunk of a response started by [[Net.Http.ServerConnection.beginChunkedResponse]].
-    mtd writeBody(bytes: const [..] u8) fail
+    mtd writeBody(bytes: [..] const u8) fail
     {
         if not .responseStarted or .responseFinished
         {
@@ -691,9 +691,9 @@ impl ServerConnection
         }
 
         let prefix = Format.toString("%{X}\r\n", bytes.count)
-        try .writeAll(cast(const [..] u8, prefix))
+        try .writeAll(cast([..] const u8, prefix))
         try .writeAll(bytes)
-        try .writeAll(cast(const [..] u8, "\r\n"))
+        try .writeAll(cast([..] const u8, "\r\n"))
     }
 
     // Completes the chunked response and applies the connection policy.
@@ -704,7 +704,7 @@ impl ServerConnection
             fail Errors.BadParameterError{}
         }
 
-        try .writeAll(cast(const [..] u8, "0\r\n\r\n"))
+        try .writeAll(cast([..] const u8, "0\r\n\r\n"))
         .completeResponse()
     }
 

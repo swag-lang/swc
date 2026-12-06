@@ -23,7 +23,7 @@ impl ICounter for Counter
 struct Holder
 {
     counter: ICounter
-    words:   const [..] u64
+    words:   [..] const u64
     name:    string
 }
 
@@ -35,7 +35,7 @@ func callThrough(holder: *Holder, value: u64)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func sumWords(holder: const *Holder)->u64
+func sumWords(holder: *const Holder)->u64
 {
     let words = holder.words
     var sum   = 0_u64
@@ -47,7 +47,7 @@ func sumWords(holder: const *Holder)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func nameWeight(holder: const *Holder)->u64
+func nameWeight(holder: *const Holder)->u64
 {
     let name = holder.name
     return name.count * 1000 + name[0]
@@ -56,7 +56,7 @@ func nameWeight(holder: const *Holder)->u64
 // The copy is taken before the holder's fields are replaced: it keeps the old values, so
 // its fields cannot come from the holder after those stores.
 #[Swag.Optimize(true), Swag.NoInline]
-func sumBeforeReplace(holder: *Holder, other: const [..] u64, otherName: string)->u64
+func sumBeforeReplace(holder: *Holder, other: [..] const u64, otherName: string)->u64
 {
     let words = holder.words
     let name  = holder.name
@@ -75,14 +75,14 @@ func sumBeforeReplace(holder: *Holder, other: const [..] u64, otherName: string)
     var counter = Counter{5}
     let first   = [1_u64, 2, 3]
     let second  = [10_u64, 20]
-    var holder  = Holder{counter: &counter, words: first, name: "abc"}
+    var holder  = Holder{counter: ref counter, words: first, name: "abc"}
 
-    Swag.require(callThrough(&holder, 7) == 12)
-    Swag.require(callThrough(&holder, 1) == 13)
-    Swag.require(sumWords(&holder) == 6)
-    Swag.require(nameWeight(&holder) == 3000 + 'a')
+    Swag.require(callThrough(ref holder, 7) == 12)
+    Swag.require(callThrough(ref holder, 1) == 13)
+    Swag.require(sumWords(ref holder) == 6)
+    Swag.require(nameWeight(ref holder) == 3000 + 'a')
 
-    Swag.require(sumBeforeReplace(&holder, second, "hello") == 9)
-    Swag.require(sumWords(&holder) == 30)
-    Swag.require(nameWeight(&holder) == 5000 + 'h')
+    Swag.require(sumBeforeReplace(ref holder, second, "hello") == 9)
+    Swag.require(sumWords(ref holder) == 30)
+    Swag.require(nameWeight(ref holder) == 5000 + 'h')
 }

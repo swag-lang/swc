@@ -78,7 +78,7 @@ internal impl Properties
         // Inset the hot and focus ground so it leaves space around the row's content and edges.
         var stateRect = r
         stateRect.inflate(-metrics.property_ControlInset, -metrics.property_ControlInset)
-        theme.drawSubRect(painter, stateRect, &theme.rects.selectionBox_Bk, item.aniFocusBk.cur())
+        theme.drawSubRect(painter, stateRect, ref theme.rects.selectionBox_Bk, item.aniFocusBk.cur())
 
         // A search marks what it found in the name, on the highlight ground, under the words.
         if not .stringFilter.isEmpty()

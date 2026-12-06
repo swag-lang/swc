@@ -34,7 +34,7 @@ struct Label
         using wnd: Wnd     // Embedded window behavior and presentation.
 
         sigLinkActivated: SigArray!{func||(*Wnd, string)}     // Emitted with the target of the link the user activates.
-        accessKeyTarget:  *Wnd? = null     // Same-surface window focused when this label's access key is chosen.
+        accessKeyTarget:  maybe *Wnd = null     // Same-surface window focused when this label's access key is chosen.
 
         readonly
         {
@@ -55,10 +55,10 @@ struct Label
     }
 
     letterSpacing:       f32
-    localizedTextSource: const *string? = null     // Borrowed catalog field refreshed on language changes.
+    localizedTextSource: maybe *const string = null     // Borrowed catalog field refreshed on language changes.
 
     // Rich-text chunk under the mouse, tracked so a link can be hovered and clicked.
-    hotChunk:   *RichChunk?
+    hotChunk:   maybe *RichChunk
     activeLink: u64 = Swag.U64.Max
 }
 
@@ -88,7 +88,7 @@ impl IWnd for Label
                 if .flags.has(.LinkActions)
                 {
                     .setFocus()
-                    for &chunk, index in .name.chunks where chunk == .hotChunk
+                    for ref chunk, index in .name.chunks where chunk == .hotChunk
                     {
                         .activeLink = index
                     }
@@ -246,14 +246,14 @@ impl IWnd for Label
             let sf = .getStringFormat(bc.isDisabled)
             if .flags.has(.LinkActions)
             {
-                for &chunk in .name.chunks where chunk.isUrl
+                for ref chunk in .name.chunks where chunk.isUrl
                 {
                     chunk.isHotUrl = (.hotChunk and chunk.urlStart == .hotChunk.urlStart) or
                                      (.activeLink < .name.chunks.count and chunk.urlStart == .name.chunks[.activeLink].urlStart and .hasVisibleFocus())
                 }
             }
 
-            drawAccessKeyText(painter, posText, &.name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
+            drawAccessKeyText(painter, posText, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
         }
     }
 
@@ -278,7 +278,7 @@ impl IWnd for Label
             }
 
             .name.compute()
-            Painter.computeLayout(layout, &.name, sf, .deviceScale())
+            Painter.computeLayout(layout, ref .name, sf, .deviceScale())
 
             result.x = .name.boundRect.width + .textPadding.x + .textPadding.z
             result.y = Math.max(.name.boundRect.height, sf.font.regular!.height) + .textPadding.y + .textPadding.w
@@ -388,7 +388,7 @@ impl Label
     //
     // `flags` controls wrapping, automatic sizing, emphasis, ellipsis, and link actions.
     #[Swag.Discardable]
-    func create(parent: *Wnd, name: string?, position: Math.Rectangle = {}, id: WndId? = null, flags: LabelFlags = .None)->*Label
+    func create(parent: *Wnd, name: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null, flags: LabelFlags = .None)->*Label
     {
         Swag.assert(parent != null)
         var pos = position
@@ -413,7 +413,7 @@ impl Label
     //
     // See [[Gui.Label.setMarkup]] for what the sentence may contain.
     #[Swag.Discardable]
-    func createMarkup(parent: *Wnd, markup: string?, position: Math.Rectangle = {}, id: WndId? = null, flags: LabelFlags = .None)->*Label
+    func createMarkup(parent: *Wnd, markup: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null, flags: LabelFlags = .None)->*Label
     {
         let lbl = create(parent, null, position, id, flags)
         lbl.setMarkup(markup)
@@ -423,7 +423,7 @@ impl Label
     // Replaces the displayed text with the literal `text`, detaches any catalog binding, and reapplies automatic sizing.
     //
     // No character of `text` is interpreted, so outside text is safe as it is.
-    mtd setText(text: string?)
+    mtd setText(text: maybe string)
     {
         .localizedTextSource = null
         if .name.isPlain() and .name == (text orelse "")
@@ -440,7 +440,7 @@ impl Label
     // `source` is borrowed for the label's lifetime and must point to a field in a table that
     // remains alive that long. A later call to [[Gui.Label.setText]], [[Gui.Label.setMarkup]],
     // or [[Gui.Label.setRichText]] detaches the binding.
-    mtd setLocalizedText(source: const *string)
+    mtd setLocalizedText(source: *const string)
     {
         Swag.assert(source != null, "localized text source is required")
         .localizedTextSource = source
@@ -451,7 +451,7 @@ impl Label
     //
     // See [[Pixel.RichString.setMarkup]] for the markup, and pass outside text through
     // [[Pixel.RichString.escape]] before formatting it into the sentence.
-    mtd setMarkup(markup: string?)
+    mtd setMarkup(markup: maybe string)
     {
         .localizedTextSource = null
         .name.setMarkup(markup)
@@ -474,7 +474,7 @@ impl Label
             return
         }
 
-        .name.set(.localizedTextSource[])
+        .name.set(deref .localizedTextSource)
         .textChanged()
     }
 
@@ -519,7 +519,7 @@ impl Label
     {
         var result: Math.Rectangle
         var start = Swag.U64.Max
-        for &chunk in .name.chunks where chunk.isUrl and chunk.visible
+        for ref chunk in .name.chunks where chunk.isUrl and chunk.visible
         {
             var rect = chunk.boundRect
             rect.offset(chunk.pos)
@@ -796,7 +796,7 @@ impl Label
         rect.applyPadding(.textPadding)
 
         .name.compute()
-        Painter.computeLayout(rect, &.name, sf, .deviceScale())
+        Painter.computeLayout(rect, ref .name, sf, .deviceScale())
 
         var height = .name.boundRect.height
         if not .name.isEmpty()

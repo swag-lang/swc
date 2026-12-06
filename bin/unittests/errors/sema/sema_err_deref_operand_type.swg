@@ -5,16 +5,16 @@
 #test
 {
     var value: s32
-    let bad = value[]     // swc-expected-error {{sema_err_deref_operand_type}}
+    let bad = deref value     // swc-expected-error {{sema_err_deref_operand_type}}
 }
 
 #test
 {
     var a = [1, 2, 3]
-    var b = a[]     // swc-expected-error {{sema_err_deref_operand_type}}
+    var b = deref a     // swc-expected-error {{sema_err_deref_operand_type}}
 }
 
 #test
 {
-    var c = "abc"[]     // swc-expected-error {{sema_err_deref_operand_type}}
+    var c = deref "abc"     // swc-expected-error {{sema_err_deref_operand_type}}
 }

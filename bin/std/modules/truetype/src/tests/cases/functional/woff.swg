@@ -11,7 +11,7 @@ using Swag, Core
     woff.add(0)
     woff.add(0)
     woff.add(0)
-    writeBigU32(&woff, 8, cast(u32, woff.count))
+    writeBigU32(ref woff, 8, cast(u32, woff.count))
     discard expect inflateWoff(woff.toSlice())
 
     woff = expect buildWoffFont(original.toSlice())
@@ -19,16 +19,16 @@ using Swag, Core
     woff.add(0)
     woff.add(0)
     woff.add(0)
-    writeBigU32(&woff, 8, cast(u32, woff.count))
+    writeBigU32(ref woff, 8, cast(u32, woff.count))
     var outcome: Swag.Error
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 
     woff = expect buildWoffFont(original.toSlice())
     woff.add(1)
-    writeBigU32(&woff, 8, cast(u32, woff.count))
+    writeBigU32(ref woff, 8, cast(u32, woff.count))
     outcome = {}
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -58,7 +58,7 @@ using Swag, Core
     Swag.require(fileFace.familyName == woffFace.familyName and fileFace.glyphCount == woffFace.glyphCount)
     expect fileFace.setPixelSize(0, 20)
     expect fileFace.loadChar('A', .Render)
-    Swag.require(countBitmapCoverage(&fileFace.glyph.bitmap) > 0)
+    Swag.require(countBitmapCoverage(ref fileFace.glyph.bitmap) > 0)
     Swag.require(restoredFace.familyName == originalFace.familyName)
     Swag.require(woffFace.familyName == originalFace.familyName)
     Swag.require(restoredFace.glyphCount == originalFace.glyphCount)
@@ -86,21 +86,21 @@ using Swag, Core
     Swag.require(metadata.familyName == "Arial" and metadata.styleName == "Regular")
 
     var indexOutcome: Swag.Error
-    discard catch Face.loadAt(woff.toSlice(), 1) as indexOutcome
+    discard catch Face.loadAt(woff.toSlice(), 1) into indexOutcome
     Swag.require(indexOutcome.value() != null)
 
     var compressedTables = 0_u32
-    for index in readBigU16(&woff, 12)
+    for index in readBigU16(ref woff, 12)
     {
         let record = 44_u64 + cast(u64, index) * 20
-        if readBigU32(&woff, record + 8) < readBigU32(&woff, record + 12)
+        if readBigU32(ref woff, record + 8) < readBigU32(ref woff, record + 12)
         {
             compressedTables += 1
         }
     }
 
     Swag.require(compressedTables > 0)
-    Swag.require(compressedTables < readBigU16(&woff, 12))
+    Swag.require(compressedTables < readBigU16(ref woff, 12))
 }
 
 // Source metadata and faces share the reconstructed WOFF1 bytes.
@@ -111,7 +111,7 @@ using Swag, Core
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocatorView: IAllocator = &allocator
+    let allocatorView: IAllocator = ref allocator
     let baseline = allocator.stats().countAlloc
 
     var source   = FontSource.copy(woff.toSlice(), allocatorView)
@@ -125,14 +125,14 @@ using Swag, Core
     Swag.require(firstImpl.fontBytes().buffer == secondImpl.fontBytes().buffer)
 
     var badIndex: Swag.Error
-    discard catch source.loadFace(1) as badIndex
+    discard catch source.loadFace(1) into badIndex
     Swag.require(badIndex.value() != null)
     source = {}
     woff.fill(0)
     first.destroy()
     expect second.setPixelSize(0, 20)
     expect second.loadChar('A', .Render)
-    Swag.require(countBitmapCoverage(&second.glyph.bitmap) > 0)
+    Swag.require(countBitmapCoverage(ref second.glyph.bitmap) > 0)
     second.destroy()
     Swag.require(allocator.stats().countAlloc == baseline)
 }
@@ -144,35 +144,35 @@ using Swag, Core
     var woff     = expect buildWoffFont(original.toSlice())
 
     var outcome: Swag.Error
-    writeBigU32(&woff, 8, cast(u32, woff.count - 1))
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    writeBigU32(ref woff, 8, cast(u32, woff.count - 1))
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
     woff    = expect buildWoffFont(original.toSlice())
-    writeBigU32(&woff, 48, cast(u32, woff.count + 1))
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    writeBigU32(ref woff, 48, cast(u32, woff.count + 1))
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
     woff    = expect buildWoffFont(original.toSlice())
-    writeBigU32(&woff, 48, 44)
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    writeBigU32(ref woff, 48, 44)
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
     woff    = expect buildWoffFont(original.toSlice())
-    let firstTableOffset = readBigU32(&woff, 48)
-    writeBigU32(&woff, 24, firstTableOffset)
-    writeBigU32(&woff, 28, 4)
-    writeBigU32(&woff, 32, 4)
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    let firstTableOffset = readBigU32(ref woff, 48)
+    writeBigU32(ref woff, 24, firstTableOffset)
+    writeBigU32(ref woff, 28, 4)
+    writeBigU32(ref woff, 32, 4)
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
     woff    = expect buildWoffFont(original.toSlice())
-    writeBigU32(&woff, 68, readBigU32(&woff, 48))
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    writeBigU32(ref woff, 68, readBigU32(ref woff, 48))
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -202,12 +202,12 @@ using Swag, Core
     woff.add(2_u8)
     woff.add(3_u8)
 
-    writeBigU32(&woff, 8, cast(u32, woff.count))
-    writeBigU32(&woff, 24, metadataOffset)
-    writeBigU32(&woff, 28, cast(u32, metadata.count))
-    writeBigU32(&woff, 32, cast(u32, "font metadata".count))
-    writeBigU32(&woff, 36, privateOffset)
-    writeBigU32(&woff, 40, 3)
+    writeBigU32(ref woff, 8, cast(u32, woff.count))
+    writeBigU32(ref woff, 24, metadataOffset)
+    writeBigU32(ref woff, 28, cast(u32, metadata.count))
+    writeBigU32(ref woff, 32, cast(u32, "font metadata".count))
+    writeBigU32(ref woff, 36, privateOffset)
+    writeBigU32(ref woff, 40, 3)
 
     let face = expect Face.load(woff.toSlice())
     defer face.destroy()
@@ -219,9 +219,9 @@ using Swag, Core
     trailingBytes.add(0)
     trailingBytes.add(0)
     trailingBytes.add(0)
-    writeBigU32(&trailingBytes, 8, cast(u32, trailingBytes.count))
+    writeBigU32(ref trailingBytes, 8, cast(u32, trailingBytes.count))
     var outcome: Swag.Error
-    discard catch inflateWoff(trailingBytes.toSlice()) as outcome
+    discard catch inflateWoff(trailingBytes.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -231,10 +231,10 @@ using Swag, Core
     let original         = loadFontBytes("arial.ttf")
     var woff             = expect buildWoffFont(original.toSlice())
     var compressedRecord = Swag.U64.Max
-    for index in readBigU16(&woff, 12)
+    for index in readBigU16(ref woff, 12)
     {
         let record = 44_u64 + cast(u64, index) * 20
-        if readBigU32(&woff, record + 8) < readBigU32(&woff, record + 12)
+        if readBigU32(ref woff, record + 8) < readBigU32(ref woff, record + 12)
         {
             compressedRecord = record
             break
@@ -243,12 +243,12 @@ using Swag, Core
 
     Swag.require(compressedRecord != Swag.U64.Max)
 
-    let compressedLength = readBigU32(&woff, compressedRecord + 8)
-    let originalLength   = readBigU32(&woff, compressedRecord + 12)
-    writeBigU32(&woff, compressedRecord + 12, compressedLength + 1)
-    writeBigU32(&woff, 16, readBigU32(&woff, 16) - originalLength + compressedLength + 1)
+    let compressedLength = readBigU32(ref woff, compressedRecord + 8)
+    let originalLength   = readBigU32(ref woff, compressedRecord + 12)
+    writeBigU32(ref woff, compressedRecord + 12, compressedLength + 1)
+    writeBigU32(ref woff, 16, readBigU32(ref woff, 16) - originalLength + compressedLength + 1)
 
     var outcome: Swag.Error
-    discard catch inflateWoff(woff.toSlice()) as outcome
+    discard catch inflateWoff(woff.toSlice()) into outcome
     Swag.require(outcome.value() != null)
 }

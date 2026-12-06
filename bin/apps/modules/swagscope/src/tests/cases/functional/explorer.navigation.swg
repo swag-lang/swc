@@ -8,7 +8,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setPosition(Math.Rectangle{0, 0, 960, 640})
     explorer.listing.path = #os == Swag.TargetOs.Windows ? "C:/" : "/"
@@ -18,7 +18,7 @@ using Core, Gui, Pixel
 
     let missing = Path.combine(Env.getSpecialDirectory(.Temp), Guid64.random().toString())
     explorer.navigate(missing)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.failure.isLocallyVisible())
     Swag.require(not explorer.list.isLocallyVisible() and not explorer.scroll.isLocallyVisible())
     Swag.require(explorer.failure.summaryLabel.text() == appStrings().explore_ReadFailed)
@@ -26,7 +26,7 @@ using Core, Gui, Pixel
 
     explorer.setMode(.Names)
     explorer.navigate(testSourceRoot(#curlocation))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(not explorer.failure.isLocallyVisible() and explorer.list.isLocallyVisible())
 }
 
@@ -35,7 +35,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
     let archive = Path.combine(testSourceRoot(#curlocation), "datas", "viewer.archive.zip")
@@ -70,9 +70,9 @@ using Core, Gui, Pixel
         Swag.require(entry!.icon.color == host.theme.colors.arc)
     }
 
-    for &target in explorer.menuPaths
+    for ref target in explorer.menuPaths
     {
-        Swag.require(not Utf8.endsWith(target[], "viewer.archive.zip\n"))
+        Swag.require(not Utf8.endsWith(deref target, "viewer.archive.zip\n"))
     }
 
     // Typing starts on the whole location, selected, and the focus leaving gives the path back.
@@ -108,7 +108,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window  = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     var missing = Path.combine(Env.getSpecialDirectory(.Temp), Guid64.random().toString())
     window.folderHistory.add({folder: missing, file: Path.combine(missing, "missing.txt")})
     window.lens.open("/")
@@ -127,14 +127,14 @@ using Core, Gui, Pixel
     {
         var host: Testing.HeadlessHost
         host.setup(ViewerWindow.MinWidth, 680)
-        shipFrame(&host)
+        shipFrame(ref host)
         if light
         {
             host.theme.setLight()
         }
 
         host.notify(.ThemeChanged)
-        let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         let explorer = Explorer.create(window.documentPanel, window)
         explorer.listing.path = location
         explorer.updateBreadcrumb()
@@ -154,7 +154,7 @@ using Core, Gui, Pixel
         Swag.require(explorer.upButton.surfaceRect().right() <= address.surfaceRect().x)
         var point = address.breadcrumb.localToSurface(address.breadcrumb.items.back().bodyRect.center())
         Swag.require(address.focusPolicy == .Click)
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
         host.click(point)
         Swag.require(address.edit.isLocallyVisible() and address.edit.text() == location)
         host.keyPress(.Escape)

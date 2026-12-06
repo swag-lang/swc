@@ -25,8 +25,8 @@ struct SheetShot
 {
     palette:   SheetPalette
     golden:    string
-    first:     string?
-    second:    string?
+    first:     maybe string
+    second:    maybe string
     placement: OptionSheet.Placement = .Anchored
     keyboard:  bool     // Whether the keyboard moves the focus once before the capture.
     halfway:   bool     // Whether the capture is taken halfway through the last page change.
@@ -39,7 +39,7 @@ func assertSheetGolden(shot: SheetShot)
 {
     var host: Testing.HeadlessHost
     host.setup(480, 520)
-    applyPalette(&host, shot.palette)
+    applyPalette(ref host, shot.palette)
     host.setReducedMotion(false)
 
     var model: SheetModel
@@ -49,9 +49,9 @@ func assertSheetGolden(shot: SheetShot)
 
     // The settings outgrow a capture, so the scenario reads them by address.
     var settings = shot
-    runSheet(&host,
-             &model,
-             func|host = &host, shot = &settings|(sheet)
+    runSheet(ref host,
+             ref model,
+             func|host = ref host, shot = ref settings|(sheet)
              {
                  host.finishAnimations()
                  for label in [shot.first, shot.second] where label
@@ -84,7 +84,7 @@ func assertSheetGolden(shot: SheetShot)
                  }
 
                  var image = host.render()
-                 Pixel.Testing.assertImageGolden(&image, shot.golden)
+                 Pixel.Testing.assertImageGolden(ref image, shot.golden)
              },
              shot.placement,
              buttonRect: shot.high ? Math.Rectangle{300, 8, 40, 36} : Math.Rectangle{300, 440, 40, 36})

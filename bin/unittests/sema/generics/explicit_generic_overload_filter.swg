@@ -5,7 +5,7 @@ func choose(_: bool, _: f32)->s32
     return 1
 }
 
-func(T, U) choose(value: T, other: U)->bool
+func choose!{T, U}(value: T, other: U)->bool
 {
     return #typeof(value) == T and #typeof(other) == U
 }

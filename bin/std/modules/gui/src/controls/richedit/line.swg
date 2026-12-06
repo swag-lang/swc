@@ -84,7 +84,7 @@ impl RichEditLine
         .styles.insertAt(insIndex, src.styles.toSlice()[srcIndex until srcIndex + srcCount])
     }
 
-    mtd insertRunes(insIndex: u64, runes: const [..] rune, styles: const [..] u8)
+    mtd insertRunes(insIndex: u64, runes: [..] const rune, styles: [..] const u8)
     {
         .dirtyStyle = true
         .chars.insertAt(insIndex, runes)

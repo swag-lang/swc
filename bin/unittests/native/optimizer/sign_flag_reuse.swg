@@ -5,7 +5,7 @@
 // backward searches and wrapped sums must still answer as the compare did.
 
 #[Swag.Optimize(true), Swag.NoInline]
-func lastIndex(s: const [*] u8, n: u64, c: u8)->s64
+func lastIndex(s: [*] const u8, n: u64, c: u8)->s64
 {
     var i = cast(s64, n) - 1
     while i >= 0
@@ -49,10 +49,10 @@ func isNonNegativeAfterSub(a, b: s64)->bool
 #test
 {
     let text: [6] u8 = ['a', 'b', 'c', 'a', 'b', 'c']
-    Swag.require(lastIndex(&text[0], 6, 'a') == 3)
-    Swag.require(lastIndex(&text[0], 6, 'c') == 5)
-    Swag.require(lastIndex(&text[0], 6, 'z') == -1)
-    Swag.require(lastIndex(&text[0], 0, 'a') == -1)
+    Swag.require(lastIndex(ref text[0], 6, 'a') == 3)
+    Swag.require(lastIndex(ref text[0], 6, 'c') == 5)
+    Swag.require(lastIndex(ref text[0], 6, 'z') == -1)
+    Swag.require(lastIndex(ref text[0], 0, 'a') == -1)
 
     Swag.require(countDown(-1) == 0)
     Swag.require(countDown(0) == 1)

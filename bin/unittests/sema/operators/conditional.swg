@@ -35,14 +35,14 @@ var var2 = 20
 
 func semaTest003()
 {
-    var A: *s32?
+    var A: maybe *s32
     var C = A ? A : null
     discard C
 }
 
 func semaTest004()
 {
-    func keepsTypedBranchWhenFunctionReturnBindsContext(flag: bool, bytes: const [..] u8)->s32
+    func keepsTypedBranchWhenFunctionReturnBindsContext(flag: bool, bytes: [..] const u8)->s32
     {
         let fromTrue  = flag ? bytes[0] : 0
         let fromFalse = flag ? 0 : bytes[0]
@@ -57,7 +57,7 @@ func semaTest006()
 {
     // Two typed branches settle the type on their own: the return type of the enclosing
     // function binds its 'return' expressions, not every conditional in its body.
-    func keepsTypedBranchesWhenFunctionReturnBindsContext(flag: bool, values: const [*] s32, index: u32, other: s32)->u32
+    func keepsTypedBranchesWhenFunctionReturnBindsContext(flag: bool, values: [*] const s32, index: u32, other: s32)->u32
     {
         var fromIndex = flag ? values[index] : other
         var fromBoth  = flag ? values[index] : values[index + 1]

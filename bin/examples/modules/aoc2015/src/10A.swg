@@ -94,8 +94,8 @@ internal func day10EnsureLengths()
     var next:    String
     for index in 50
     {
-        day10RunStep(current.toString(), &next)
-        swap(&current, &next)
+        day10RunStep(current.toString(), ref next)
+        swap(ref current, ref next)
 
         if index == 39
         {

@@ -12,7 +12,7 @@ using Core, Pixel, Gui, Viewers
     picturedViewer(picturedFixture("viewer.arabic.ttf"), true, "pictured.font.paper", 1280, 800)
 
     var binaryHost: Testing.HeadlessHost
-    photographViewer(&binaryHost, picturedWindowAs(&binaryHost, picturedFixture("viewer.arabic.ttf"), "binary", false), "pictured.binary")
+    photographViewer(ref binaryHost, picturedWindowAs(ref binaryHost, picturedFixture("viewer.arabic.ttf"), "binary", false), "pictured.binary")
 }
 
 // The return action sits after the application glyph and stays centred across viewers.
@@ -43,7 +43,7 @@ using Core, Pixel, Gui, Viewers
         let light  = index % 2 == 1
         var host: Testing.HeadlessHost
         let height = Utf8.endsWith(file.toString(), ".mkv") ? 800 : 420
-        let window = openFramedViewerWindow(&host, file.toString(), light, 1280, height)
+        let window = openFramedViewerWindow(ref host, file.toString(), light, 1280, height)
         Swag.require(window.choices.count != 0 and window.activeChoiceIndex < window.choices.count,
                      "return strip fixture must open in a document viewer")
         if window.choices[window.activeChoiceIndex].key == "video"
@@ -71,7 +71,7 @@ using Core, Pixel, Gui, Viewers
         Swag.require(Math.abs(button.position.vertCenter() - metrics.wnd_StripHeight * 0.5) < 0.5)
         Swag.require(button.position.x > client.x and button.position.x < client.horzCenter())
 
-        var image = host.renderSettled(&host.surfaceWnd)
+        var image = host.renderSettled(ref host.surfaceWnd)
         image.crop({0, 0, image.width, cast(s32, metrics.wnd_StripHeight)})
         var golden = Format.toString("viewer.return.%", Path.fileName(file.toString()) orelse "document")
         if window.outlineCaptionButton.isLocallyVisible()
@@ -80,6 +80,6 @@ using Core, Pixel, Gui, Viewers
         }
 
         golden += light ? ".paper" : ".ink"
-        Pixel.Testing.assertImageGolden(&image, golden.toString())
+        Pixel.Testing.assertImageGolden(ref image, golden.toString())
     }
 }

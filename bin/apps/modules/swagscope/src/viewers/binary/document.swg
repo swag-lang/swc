@@ -57,30 +57,30 @@ impl Document
         // Recognition reads past the end of a short file on purpose, so what it learned about the
         // bytes is dropped before the chosen reader starts: only the reader's own short reads are
         // worth telling the reader about.
-        .kind = detectFormat(&.image)
+        .kind = detectFormat(ref .image)
         .image.truncated = false
 
         switch .kind
         {
-        case .PeImage:    reportPeImage(&.image, &.report)
-        case .CoffObject: reportCoffObject(&.image, &.report)
-        case .Archive:    reportArchive(&.image, &.report)
-        case .Elf:        reportElfImage(&.image, &.report)
-        case .MachO:      reportMachO(&.image, &.report)
-        case .Wasm:       reportWasmModule(&.image, &.report)
-        case .Zip:        reportZipArchive(&.image, &.report)
-        case .Riff:       reportRiffContainer(&.image, &.report)
-        case .Midi:       reportMidiFile(&.image, &.report)
-        case .Font:       reportSfntFont(&.image, &.report)
-        case .Scc:        reportSccContainer(&.image, &.report, fileName)
-        case .Icon:       reportIconContainer(&.image, &.report, &.previews)
-        case .Png:        reportPngImage(&.image, &.report)
-        case .Unknown:    reportUnknown(&.image, &.report)
+        case .PeImage:    reportPeImage(ref .image, ref .report)
+        case .CoffObject: reportCoffObject(ref .image, ref .report)
+        case .Archive:    reportArchive(ref .image, ref .report)
+        case .Elf:        reportElfImage(ref .image, ref .report)
+        case .MachO:      reportMachO(ref .image, ref .report)
+        case .Wasm:       reportWasmModule(ref .image, ref .report)
+        case .Zip:        reportZipArchive(ref .image, ref .report)
+        case .Riff:       reportRiffContainer(ref .image, ref .report)
+        case .Midi:       reportMidiFile(ref .image, ref .report)
+        case .Font:       reportSfntFont(ref .image, ref .report)
+        case .Scc:        reportSccContainer(ref .image, ref .report, fileName)
+        case .Icon:       reportIconContainer(ref .image, ref .report, ref .previews)
+        case .Png:        reportPngImage(ref .image, ref .report)
+        case .Unknown:    reportUnknown(ref .image, ref .report)
         }
 
         if .kind == .Scc
         {
-            loadSccImagePreviews(fileName, &.previews)
+            loadSccImagePreviews(fileName, ref .previews)
         }
 
         Swag.assert(.report.level == 0, "a format reader left a group open")
@@ -341,7 +341,7 @@ func detectFormat(image: *BinaryImage)->FormatKind
 private struct Signature
 {
     offset: u64
-    magic:  const [..] u8
+    magic:  [..] const u8
     name:   string
 }
 

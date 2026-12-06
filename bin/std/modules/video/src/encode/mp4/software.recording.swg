@@ -88,7 +88,7 @@ impl SoftwareRecording
     // `quantizationQp` defaults to exact mode at 0, accepts values through 51, and can make
     // textured IDR and P pictures lossy. `sliceCount` defaults to one and accepts up to eight
     // complete macroblock-row bands. A rate controller can replace fixed QP selection.
-    func createVideoOnly(path: string, width, height: s32, videoTimescale: u32, keyInterval: u32 = 60, options: FragmentedOptions = {}, quantizationQp: u32 = 0, sliceCount: u32 = 1, rateControl: const *SoftwareVideoRateControl? = null)->SoftwareRecording fail
+    func createVideoOnly(path: string, width, height: s32, videoTimescale: u32, keyInterval: u32 = 60, options: FragmentedOptions = {}, quantizationQp: u32 = 0, sliceCount: u32 = 1, rateControl: maybe *const SoftwareVideoRateControl = null)->SoftwareRecording fail
         => try createWithAudioTracks(path, width, height, videoTimescale, [], keyInterval, options, quantizationQp, sliceCount, rateControl)
 
     // Creates a software audiovisual recorder and writes the MP4 initialization movie.
@@ -100,10 +100,10 @@ impl SoftwareRecording
     // `quantizationQp` defaults to exact mode at 0, accepts values through 51, and can make
     // textured IDR and P pictures lossy. `sliceCount` defaults to one and accepts up to eight
     // complete macroblock-row bands. A rate controller can replace fixed QP selection.
-    func create(path: string, width, height: s32, videoTimescale: u32, audioRate: u32, audioChannels: u16, keyInterval: u32 = 60, bandwidth: Aac.Bandwidth = .Full, options: FragmentedOptions = {}, quantizationQp: u32 = 0, sliceCount: u32 = 1, rateControl: const *SoftwareVideoRateControl? = null)->SoftwareRecording fail
+    func create(path: string, width, height: s32, videoTimescale: u32, audioRate: u32, audioChannels: u16, keyInterval: u32 = 60, bandwidth: Aac.Bandwidth = .Full, options: FragmentedOptions = {}, quantizationQp: u32 = 0, sliceCount: u32 = 1, rateControl: maybe *const SoftwareVideoRateControl = null)->SoftwareRecording fail
     {
         let configs: [1] SoftwareAudioConfig = [{audioRate, audioChannels, bandwidth}]
-        return try createWithAudioTracks(path, width, height, videoTimescale, Swag.makeSlice(&configs[0], configs.count), keyInterval, options, quantizationQp, sliceCount, rateControl)
+        return try createWithAudioTracks(path, width, height, videoTimescale, Swag.makeSlice(ref configs[0], configs.count), keyInterval, options, quantizationQp, sliceCount, rateControl)
     }
 
     // Creates a recorder with zero through four separately encoded AAC-LC sound tracks.
@@ -114,7 +114,7 @@ impl SoftwareRecording
     // `quantizationQp` defaults to exact mode at 0, accepts values through 51, and can make
     // textured IDR and P pictures lossy. `sliceCount` defaults to one and accepts up to eight
     // complete macroblock-row bands. A rate controller can replace fixed QP selection.
-    func createWithAudioTracks(path: string, width, height: s32, videoTimescale: u32, audioConfigs: const [..] SoftwareAudioConfig, keyInterval: u32 = 60, options: FragmentedOptions = {}, quantizationQp: u32 = 0, sliceCount: u32 = 1, rateControl: const *SoftwareVideoRateControl? = null)->SoftwareRecording fail
+    func createWithAudioTracks(path: string, width, height: s32, videoTimescale: u32, audioConfigs: [..] const SoftwareAudioConfig, keyInterval: u32 = 60, options: FragmentedOptions = {}, quantizationQp: u32 = 0, sliceCount: u32 = 1, rateControl: maybe *const SoftwareVideoRateControl = null)->SoftwareRecording fail
     {
         if audioConfigs.count > 4
         {
@@ -259,7 +259,7 @@ impl SoftwareRecording
     // `slot` must start at index and decode time zero and then continue without gaps. Submit
     // the previous picture again for a dropped capture slot. Invalid slots and pictures leave
     // the video sequence count unchanged. Audio may be appended before or after a video call.
-    mtd addFrame(image: const *Image, slot: FrameSlot) fail
+    mtd addFrame(image: *const Image, slot: FrameSlot) fail
     {
         try .checkFailure()
         if .ended
@@ -288,11 +288,11 @@ impl SoftwareRecording
         if .hasRateControl
         {
             .videoQp = .rateControl.chooseQp(.video.willEncodeKeyFrame(), false)
-            packet   = try .video.encodeAtQp(&.nv12, slot.decodeTime + .videoOffset, slot.duration, .videoQp)
+            packet   = try .video.encodeAtQp(ref .nv12, slot.decodeTime + .videoOffset, slot.duration, .videoQp)
         }
         else
         {
-            packet = try .video.encode(&.nv12, slot.decodeTime + .videoOffset, slot.duration)
+            packet = try .video.encode(ref .nv12, slot.decodeTime + .videoOffset, slot.duration)
         }
 
         if packet.bytes.count > Swag.U64.Max - .videoPacketBytes
@@ -304,7 +304,7 @@ impl SoftwareRecording
         defer .muxMutex.unlock()
         try .raiseFailure()
         var failure: Swag.Error
-        catch .writer.addPacket(packet) as failure
+        catch .writer.addPacket(packet) into failure
         if not failure.isEmpty()
         {
             try .rememberFailure(failure)
@@ -312,7 +312,7 @@ impl SoftwareRecording
 
         if .hasRateControl
         {
-            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp) as failure
+            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp) into failure
             if not failure.isEmpty()
             {
                 try .rememberFailure(failure)
@@ -356,7 +356,7 @@ impl SoftwareRecording
         if .hasRateControl and .video.willEncodeKeyFrame()
         {
             .videoQp = .rateControl.chooseQp(true, false)
-            packet   = try .video.encodeAtQp(&.nv12, slot.decodeTime + .videoOffset, slot.duration, .videoQp)
+            packet   = try .video.encodeAtQp(ref .nv12, slot.decodeTime + .videoOffset, slot.duration, .videoQp)
         }
         else
         {
@@ -372,7 +372,7 @@ impl SoftwareRecording
         defer .muxMutex.unlock()
         try .raiseFailure()
         var failure: Swag.Error
-        catch .writer.addPacket(packet) as failure
+        catch .writer.addPacket(packet) into failure
         if not failure.isEmpty()
         {
             try .rememberFailure(failure)
@@ -380,7 +380,7 @@ impl SoftwareRecording
 
         if .hasRateControl
         {
-            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp) as failure
+            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp) into failure
             if not failure.isEmpty()
             {
                 try .rememberFailure(failure)
@@ -397,7 +397,7 @@ impl SoftwareRecording
     //
     // Input is consumed synchronously; the writer copies completed AAC packets before this
     // method returns. An invalid channel layout leaves the audio encoder unchanged.
-    mtd addAudioFrames(samples: const [..] s16, trackIndex: u32 = 0) fail
+    mtd addAudioFrames(samples: [..] const s16, trackIndex: u32 = 0) fail
     {
         try .checkFailure()
         if .ended
@@ -410,7 +410,7 @@ impl SoftwareRecording
             fail BadParameterError{"software recording has no audio track at this index"}
         }
 
-        let track    = &.tracks[trackIndex]
+        let track    = ref .tracks[trackIndex]
         let channels = track.encoder.channelCount()
         if samples.count % channels
         {
@@ -420,7 +420,7 @@ impl SoftwareRecording
         var cursor = 0_u64
         while cursor < samples.count
         {
-            let consumed = try track.encoder.push(samples[cursor until samples.count], &track.packet)
+            let consumed = try track.encoder.push(samples[cursor until samples.count], ref track.packet)
             cursor += consumed * channels
             if track.packet.count
             {
@@ -432,7 +432,7 @@ impl SoftwareRecording
                                                            track.encoder.lastPacketStartSample(),
                                                            track.encoder.lastPacketStartSample(),
                                                            1_024, true},
-                                             trackIndex) as failure
+                                             trackIndex) into failure
                 if not failure.isEmpty()
                 {
                     try .rememberFailure(failure)
@@ -448,7 +448,7 @@ impl SoftwareRecording
         defer .muxMutex.unlock()
         try .raiseFailure()
         var failure: Swag.Error
-        catch .writer.flush() as failure
+        catch .writer.flush() into failure
         if not failure.isEmpty()
         {
             try .rememberFailure(failure)
@@ -475,15 +475,15 @@ impl SoftwareRecording
 
         for index in .tracks.count
         {
-            let track = &.tracks[index]
-            while try track.encoder.finish(&track.packet)
+            let track = ref .tracks[index]
+            while try track.encoder.finish(ref track.packet)
             {
                 var failure: Swag.Error
                 catch .writer.addAudioPacket(EncodedPacket{track.packet.toSlice(),
                                                            track.encoder.lastPacketStartSample(),
                                                            track.encoder.lastPacketStartSample(),
                                                            1_024, true},
-                                             cast(u32, index)) as failure
+                                             cast(u32, index)) into failure
                 if not failure.isEmpty()
                 {
                     try .rememberFailure(failure)
@@ -494,13 +494,13 @@ impl SoftwareRecording
         if .tracks.count
         {
             var frameCounts: Array!{u64}
-            for &track in .tracks
+            for ref track in .tracks
             {
                 frameCounts.add(track.encoder.inputFrameCount())
             }
 
             var failure: Swag.Error
-            catch .writer.setPresentationEdits(.videoOffset, frameCounts.toSlice()) as failure
+            catch .writer.setPresentationEdits(.videoOffset, frameCounts.toSlice()) into failure
             if not failure.isEmpty()
             {
                 try .rememberFailure(failure)
@@ -508,7 +508,7 @@ impl SoftwareRecording
         }
 
         var failure: Swag.Error
-        catch .writer.end() as failure
+        catch .writer.end() into failure
         if not failure.isEmpty()
         {
             try .rememberFailure(failure)

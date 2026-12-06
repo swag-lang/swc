@@ -9,7 +9,7 @@ func drawGaussian(cpu: *RenderCpu, source: Image, radius = 3.5_f32, mode = 0, sc
     let renderer: IRenderer = cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var painter: Painter
     painter.begin()
     painter.setContentScale(scale)
@@ -40,7 +40,7 @@ func drawGaussian(cpu: *RenderCpu, source: Image, radius = 3.5_f32, mode = 0, sc
     }
 
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     return cpu.surfaceImage()
 }
 
@@ -62,22 +62,22 @@ func assertSamePixels(first, second: Image)
     }
 
     var cpu: RenderCpu
-    let first = drawGaussian(&cpu, source)
-    let again = drawGaussian(&cpu, source)
+    let first = drawGaussian(ref cpu, source)
+    let again = drawGaussian(ref cpu, source)
     Swag.require(cpu.backdropCache[0].hits == 1)
     assertSamePixels(first, again)
 
     source.pixels[0] = 255
-    let changed = drawGaussian(&cpu, source)
+    let changed = drawGaussian(ref cpu, source)
     Swag.require(cpu.backdropCache[0].hits == 1)
     var fresh: RenderCpu
-    assertSamePixels(changed, drawGaussian(&fresh, source))
-    let wider = drawGaussian(&cpu, source, radius: 6)
+    assertSamePixels(changed, drawGaussian(ref fresh, source))
+    let wider = drawGaussian(ref cpu, source, radius: 6)
     Swag.require(cpu.backdropCache[0].hits == 1)
-    assertSamePixels(wider, drawGaussian(&fresh, source, radius: 6))
+    assertSamePixels(wider, drawGaussian(ref fresh, source, radius: 6))
 
-    let vertical = drawGaussian(&cpu, source, mode: 1)
-    assertSamePixels(vertical, drawGaussian(&cpu, source, mode: 1))
+    let vertical = drawGaussian(ref cpu, source, mode: 1)
+    assertSamePixels(vertical, drawGaussian(ref cpu, source, mode: 1))
     Swag.require(cpu.backdropCache[1].hits == 1)
     Swag.require(cpu.backdropCache[0].retainedBytes() + cpu.backdropCache[1].retainedBytes() <= 2 * CpuBackdropCache.MaxBytes)
 }
@@ -90,18 +90,18 @@ func assertSamePixels(first, second: Image)
     source.fill(Argb.Red)
     var cpu:   RenderCpu
     var fresh: RenderCpu
-    let first = drawGaussian(&cpu, source, scale: 1.25)
-    assertSamePixels(first, drawGaussian(&cpu, source, scale: 1.25))
+    let first = drawGaussian(ref cpu, source, scale: 1.25)
+    assertSamePixels(first, drawGaussian(ref cpu, source, scale: 1.25))
     Swag.require(cpu.backdropCache[0].hits == 1)
-    assertSamePixels(drawGaussian(&cpu, source, scale: 1.5), drawGaussian(&fresh, source, scale: 1.5))
+    assertSamePixels(drawGaussian(ref cpu, source, scale: 1.5), drawGaussian(ref fresh, source, scale: 1.5))
     Swag.require(cpu.backdropCache[0].hits == 1)
-    assertSamePixels(drawGaussian(&cpu, source, clipped: true), drawGaussian(&fresh, source, clipped: true))
-    assertSamePixels(drawGaussian(&cpu, source, translated: true), drawGaussian(&fresh, source, translated: true))
+    assertSamePixels(drawGaussian(ref cpu, source, clipped: true), drawGaussian(ref fresh, source, clipped: true))
+    assertSamePixels(drawGaussian(ref cpu, source, translated: true), drawGaussian(ref fresh, source, translated: true))
     Swag.require(cpu.backdropCache[0].retainedBytes() == 0)
 
     source = Image.create(31, 19, .BGRA8)
     source.fill(Argb.Green)
-    assertSamePixels(drawGaussian(&cpu, source), drawGaussian(&fresh, source))
+    assertSamePixels(drawGaussian(ref cpu, source), drawGaussian(ref fresh, source))
     Swag.require(cpu.backdropCache[0].hits == 0)
     Swag.require(cpu.backdropCache[0].source.width == 31 and cpu.backdropCache[0].source.height == 19)
 }
@@ -112,12 +112,12 @@ func assertSamePixels(first, second: Image)
     var source = Image.create(40, 24, .BGRA8)
     source.fill(Argb.Red)
     var cpu: RenderCpu
-    discard drawGaussian(&cpu, source)
-    discard drawGaussian(&cpu, source)
+    discard drawGaussian(ref cpu, source)
+    discard drawGaussian(ref cpu, source)
     Swag.require(cpu.backdropCache[0].hits == 1)
     Swag.require(cpu.backdropCache[0].retainedBytes() == 40 * 24 * 8)
 
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 40, height: 24})
     renderer.end()
     for cache in cpu.backdropCache
@@ -150,8 +150,8 @@ func assertSamePixels(first, second: Image)
         for scale in [1.0_f32, 1.5]
         {
             var optimized, general: RenderCpu
-            let actual   = drawGaussian(&optimized, source, radius: 10.5, mode: mode, scale: scale)
-            let expected = drawGaussian(&general, source, radius: 10.5, mode: mode, scale: scale, fullClip: true)
+            let actual   = drawGaussian(ref optimized, source, radius: 10.5, mode: mode, scale: scale)
+            let expected = drawGaussian(ref general, source, radius: 10.5, mode: mode, scale: scale, fullClip: true)
             Swag.require(optimized.backdropCache[mode].valid)
             Swag.require(not general.backdropCache[mode].valid)
             assertSamePixels(expected, actual)

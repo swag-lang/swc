@@ -14,7 +14,7 @@ impl AssignBox
         .b = b
     }
 
-    mtd(op: Swag.Operator) opAssign(value: s32)
+    mtd opAssign!{op: Swag.Operator}(value: s32)
         where op == .AddAssign or op == .MulAssign
     {
         #static switch op
@@ -28,13 +28,13 @@ impl AssignBox
         }
     }
 
-    mtd(op: Swag.Operator) opAssign(value: u32)
+    mtd opAssign!{op: Swag.Operator}(value: u32)
         where op == .ShlAssign
     {
         .setPair(.a << value, .b << value)
     }
 
-    mtd(op: Swag.Operator) opAssign(other: AssignBox)
+    mtd opAssign!{op: Swag.Operator}(other: AssignBox)
         where op == .AddAssign
     {
         .setPair(.a + other.a, .b + other.b)
@@ -68,6 +68,6 @@ func semaTest002()
 func semaTest003()
 {
     var box = AssignBox{}
-    let ptr = &box
-    ptr[] += 9_s32
+    let ptr = ref box
+    deref ptr += 9_s32
 }

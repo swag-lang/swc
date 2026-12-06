@@ -85,7 +85,7 @@ func readSnapshot(value: Vector3, original: *Vector3)->s32
 #test
 {
     var original = Vector3{10, 20, 30}
-    let observed = readSnapshot(#copy original, &original)
+    let observed = readSnapshot(#copy original, ref original)
     Swag.require(observed == 11)
     Swag.require(original.x == 0)
 }
@@ -178,7 +178,7 @@ written for that; declaring 'opDrop' is the declaration.
 ```swag
 struct Owner
 {
-    handle: *u8?
+    handle: maybe *u8
 }
 
 impl Owner
@@ -268,22 +268,22 @@ automatically discarded at overload resolution: only a '#move' call is accepted.
 
 #test
 {
-    // One declaration, two variants: 'assign(&v, x)' copies, 'assign(&v, #move x)' moves.
+    // One declaration, two variants: 'assign(ref v, x)' copies, 'assign(ref v, #move x)' moves.
     func assign(assignTo: *Vector3, from: #fwd Vector3)
     {
-        assignTo[] = #fwd from
+        deref assignTo = #fwd from
     }
 
     var a = Vector3{1, 2, 3}
     var b: Vector3
 
     // Copy path.
-    assign(&b, a)
+    assign(ref b, a)
     Swag.require(b.x == 2 and b.y == 3 and b.z == 4)     // +1 via 'opPostCopy'.
     Swag.require(a.x == 1 and a.y == 2 and a.z == 3)     // 'a' unchanged.
 
     // Move path: '#move' transfers 'a' into the parameter.
-    assign(&b, #move a)
+    assign(ref b, #move a)
     Swag.require(b.x == 3 and b.y == 4 and b.z == 5)           // +2 via 'opPostMove'.
     Swag.require(a.x == 666 and a.y == 666 and a.z == 666)     // 'a' reset to defaults after move.
 }
@@ -308,20 +308,20 @@ impl Forwarded
     // A temporary passed to a '#fwd' parameter is moved, never copied.
     func keep(store: *Forwarded, value: #fwd Forwarded)
     {
-        store[] = #fwd value
+        deref store = #fwd value
     }
 
     func make(value: s32)->Forwarded => {value: value}
 
     var stored: Forwarded
-    keep(&stored, Forwarded{1})     // A struct literal: no copy.
-    keep(&stored, {2})              // An untyped literal takes the parameter type: no copy.
-    keep(&stored, make(3))          // A call result: no copy.
+    keep(ref stored, Forwarded{1})     // A struct literal: no copy.
+    keep(ref stored, {2})              // An untyped literal takes the parameter type: no copy.
+    keep(ref stored, make(3))          // A call result: no copy.
     Swag.require(stored.value == 3)
     Swag.require(g_forwardCopies == 0)
 
     var named = Forwarded{4}
-    keep(&stored, named)     // A named value picks the copy variant.
+    keep(ref stored, named)     // A named value picks the copy variant.
     Swag.require(g_forwardCopies == 1)
     Swag.require(named.value == 4)
 }
@@ -332,19 +332,19 @@ impl Forwarded
     // copied into a call-site temporary, then moved from it.
     func assign(assignTo: *Vector3, from: #move Vector3)
     {
-        assignTo[] = #move from
+        deref assignTo = #move from
     }
 
     var a = Vector3{1, 2, 3}
     var b: Vector3
 
     // Copy call style: 'a' is copied into a temporary (+1), the temporary is moved (+2).
-    assign(&b, a)
+    assign(ref b, a)
     Swag.require(b.x == 4 and b.y == 5 and b.z == 6)
     Swag.require(a.x == 1 and a.y == 2 and a.z == 3)     // 'a' unchanged.
 
     // Move call style: zero extra cost.
-    assign(&b, #move a)
+    assign(ref b, #move a)
     Swag.require(b.x == 3 and b.y == 4 and b.z == 5)
     Swag.require(a.x == 666 and a.y == 666 and a.z == 666)
 }

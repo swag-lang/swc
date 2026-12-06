@@ -31,7 +31,7 @@ impl ThumbnailFraming
     private const Aspects = [1.0 / ExplorerGrid.TileAspect, 1.0 / ExplorerFilmTileAspect,
                              1.0 / ExplorerGrid.PosterAspect, 1.0_f32, ViewerHome.HeroWidth / ViewerHome.HeroHeight]
 
-    func analyze(image: const *Image)->ThumbnailFraming
+    func analyze(image: *const Image)->ThumbnailFraming
     {
         var result: #returntype
         let width  = cast(f32, image.width)
@@ -71,20 +71,20 @@ impl ThumbnailFraming
 
         record.tag   = Tag
         record.value = text.toString()
-        for &previous in image.metadata where previous.isTag(cast(const [..] u8, Tag))
+        for ref previous in image.metadata where previous.isTag(cast([..] const u8, Tag))
         {
-            previous[] = #move record
+            deref previous = #move record
             return
         }
 
         image.metadata.add(#move record)
     }
 
-    func fromImage(image: const *Image)->ThumbnailFraming
+    func fromImage(image: *const Image)->ThumbnailFraming
     {
         func digit(value: u8)->u8 => value <= '9' ? value - '0'_u8 : value - 'A'_u8 + 10
 
-        for &record in image.metadata where record.isTag(cast(const [..] u8, Tag))
+        for ref record in image.metadata where record.isTag(cast([..] const u8, Tag))
         {
             let text = cast(string, record.toSlice())
             if text.count != 4 * Aspects.count

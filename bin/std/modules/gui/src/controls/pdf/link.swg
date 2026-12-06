@@ -44,7 +44,7 @@ internal func readUriBase(parser: *PdfParser)->String
     return String.from(parser.stringValue(parser.dict(parser.dict(parser.catalogId, "URI"), "Base")))
 }
 
-internal func decodePageLinks(parser: *PdfParser, pageId: u32, region: PageRegion, sources: const [..] PageSource, destinations: *DestinationResolver)->Array!{PageLink}
+internal func decodePageLinks(parser: *PdfParser, pageId: u32, region: PageRegion, sources: [..] const PageSource, destinations: *DestinationResolver)->Array!{PageLink}
 {
     var result: #returntype
     let annotations = parser.dict(pageId, "Annots")

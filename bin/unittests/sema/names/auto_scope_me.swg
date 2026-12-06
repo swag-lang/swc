@@ -40,14 +40,14 @@ impl I for A
     }
 }
 
-struct(T) AutoScopeUnaryBox
+struct AutoScopeUnaryBox!{T}
 {
     value: T
 }
 
 impl AutoScopeUnaryBox
 {
-    func(op: Swag.Operator) opUnary(const me)->AutoScopeUnaryBox!{T}
+    func opUnary!{op: Swag.Operator}(const me)->AutoScopeUnaryBox!{T}
         where op == .BitNot
     {
         return {value: ~.value}

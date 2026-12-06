@@ -27,12 +27,12 @@ impl RefIndexBox
 {
     mtd opIndexPtr(index: s32)->*s32
     {
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 
-    mtd const opIndexPtr(index: s32)->const *s32
+    mtd const opIndexPtr(index: s32)->*const s32
     {
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 }
 

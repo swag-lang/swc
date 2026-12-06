@@ -28,7 +28,7 @@ func avi4kPicture()->Image
 }
 
 // Wraps one test payload in a minimal AVI with its bitmap format and no index.
-func writeAvi4kFrame(path: string, pixels: const [..] u8, bitCount: u16, topDown: bool, compression: u32 = Bmp.BI_RGB)
+func writeAvi4kFrame(path: string, pixels: [..] const u8, bitCount: u16, topDown: bool, compression: u32 = Bmp.BI_RGB)
 {
     const StreamListSize = Avi.FourCcSize + 2 * Avi.ChunkHeaderSize + #sizeof(Avi.StreamHeader) + #sizeof(Bmp.Header)
     const HeaderListSize = Avi.FourCcSize + 2 * Avi.ChunkHeaderSize + #sizeof(Avi.MainHeader) + StreamListSize
@@ -67,28 +67,28 @@ func writeAvi4kFrame(path: string, pixels: const [..] u8, bitCount: u16, topDown
     expect sink.close()
 }
 
-func assertAvi4kFrame(path: string, reference: const *Image)
+func assertAvi4kFrame(path: string, reference: *const Image)
 {
-    func check(reader: *Reader, reference: const *Image)
+    func check(reader: *Reader, reference: *const Image)
     {
         Swag.require(reader.frameCount() == 1 and reader.width() == Width and reader.height() == Height)
         var decoded: Image
-        expect reader.decodeFrameInto(&decoded, 0)
+        expect reader.decodeFrameInto(ref decoded, 0)
         Swag.require(decoded.pixelFormat == .RGB8 and decoded.isValid())
         Swag.require(Slice.equals(decoded.pixels.toSlice(), reference.pixels.toSlice()))
 
         let storage = decoded.pixels.buffer
-        expect reader.decodeFrameInto(&decoded, 0)
+        expect reader.decodeFrameInto(ref decoded, 0)
         Swag.require(decoded.pixels.buffer == storage)
         Swag.require(Slice.equals(decoded.pixels.toSlice(), reference.pixels.toSlice()))
     }
 
     var file = expect Reader.open(path)
-    check(&file, reference)
+    check(ref file, reference)
 
     let bytes  = expect File.readAllBytes(path)
     var memory = expect Reader.openMemory(path, bytes.toSlice())
-    check(&memory, reference)
+    check(ref memory, reference)
 }
 
 // Check every output byte for all three packed depths and both bitmap row orders.
@@ -143,7 +143,7 @@ func assertAvi4kFrame(path: string, reference: const *Image)
         let path = videoTempPath("avi-raw-4k", "avi")
         defer discard catch File.delete(path)
         writeAvi4kFrame(path, payload.toSlice(), bitCount, topDown)
-        assertAvi4kFrame(path, &reference)
+        assertAvi4kFrame(path, ref reference)
     }
 }
 
@@ -159,7 +159,7 @@ func assertAvi4kFrame(path: string, reference: const *Image)
     let path = videoTempPath("avi-mjpeg-4k", "avi")
     defer discard catch File.delete(path)
     writeAvi4kFrame(path, jpeg.toSlice(), 24, false, Avi.MotionJpegIds[0])
-    assertAvi4kFrame(path, &decoded)
+    assertAvi4kFrame(path, ref decoded)
 }
 
 // A moving box crosses the probes at different display ranks, including bidirectional frames.
@@ -187,7 +187,7 @@ func assertAvi4kFrame(path: string, reference: const *Image)
     var frame: PlanarFrame
     for rank in Ranks
     {
-        expect reader.decodeFramePlanesInto(&frame, rank)
+        expect reader.decodeFramePlanesInto(ref frame, rank)
         Swag.require(frame.width == Width and frame.height == Height)
         for probe in Probes
         {
@@ -204,9 +204,9 @@ func assertAvi4kFrame(path: string, reference: const *Image)
     var expected, packed: Image
     for rank in [0_u64, 3, 2, 5]
     {
-        expect reader.decodeFramePlanesInto(&frame, rank)
-        frame.view().convertToRgb(&expected)
-        expect reader.decodeFrameInto(&packed, rank)
+        expect reader.decodeFramePlanesInto(ref frame, rank)
+        frame.view().convertToRgb(ref expected)
+        expect reader.decodeFrameInto(ref packed, rank)
         Swag.require(Slice.equals(packed.pixels.toSlice(), expected.pixels.toSlice()))
     }
 }

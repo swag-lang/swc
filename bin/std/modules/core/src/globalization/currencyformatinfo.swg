@@ -66,7 +66,7 @@ public impl CurrencyFormatInfo
         var result: #returntype
         if not negative
         {
-            .appendPositive(&result, number)
+            .appendPositive(ref result, number)
             return result
         }
 
@@ -74,7 +74,7 @@ public impl CurrencyFormatInfo
         {
         case .SignBeforeSymbol:
             result.append(numberFormat.negativeSign)
-            .appendPositive(&result, number)
+            .appendPositive(ref result, number)
 
         case .SignBeforeNumber:
             switch .positivePattern
@@ -92,12 +92,12 @@ public impl CurrencyFormatInfo
 
             default:
                 result.append(numberFormat.negativeSign)
-                .appendPositive(&result, number)
+                .appendPositive(ref result, number)
             }
 
         case .Parentheses:
             result.append('('_u8)
-            .appendPositive(&result, number)
+            .appendPositive(ref result, number)
             result.append(')'_u8)
         }
 

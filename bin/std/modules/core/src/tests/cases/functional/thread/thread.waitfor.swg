@@ -8,13 +8,13 @@ struct ThreadWaitProbe
     event: Sync.Event
 }
 
-func blockThreadUntilSignaled(thread: const *Threading.Thread)
+func blockThreadUntilSignaled(thread: *const Threading.Thread)
 {
     let probe = cast(*ThreadWaitProbe, unwrap thread.userParam)
     probe.event.wait()
 }
 
-func emptyThread(_: const *Threading.Thread) {}
+func emptyThread(_: *const Threading.Thread) {}
 
 #test
 {
@@ -22,7 +22,7 @@ func emptyThread(_: const *Threading.Thread) {}
     probe.event.init(manual: true)
 
     var thread: Threading.Thread
-    expect thread.init(&blockThreadUntilSignaled, &probe)
+    expect thread.init(ref blockThreadUntilSignaled, ref probe)
     expect thread.start()
 
     Swag.require(not (expect thread.waitFor(Time.Duration.fromMilliseconds(0))))
@@ -32,7 +32,7 @@ func emptyThread(_: const *Threading.Thread) {}
     Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(1)))
     Swag.require(not thread.isValid())
 
-    expect thread.init(&emptyThread)
+    expect thread.init(ref emptyThread)
     expect thread.start()
     Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(1)))
 }
@@ -40,13 +40,13 @@ func emptyThread(_: const *Threading.Thread) {}
 #test
 {
     var thread: Threading.Thread
-    expect thread.init(&emptyThread)
+    expect thread.init(ref emptyThread)
 
     Swag.require(not (expect thread.waitFor(Time.Duration.fromMilliseconds(0))))
     expect thread.start()
 
     var secondStartFailure: Swag.Error
-    discard catch thread.start() as secondStartFailure
+    discard catch thread.start() into secondStartFailure
     Swag.require(secondStartFailure.value() is Errors.BadParameterError)
     Swag.require(Errors.message(secondStartFailure.value()) == "thread already started")
 

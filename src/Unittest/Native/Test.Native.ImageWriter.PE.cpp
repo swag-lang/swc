@@ -204,8 +204,8 @@ SWC_TEST_BEGIN(PeWriter_FoldsCallGraphsAfterTheirCalleesAndResolvesEveryCall)
     image.entrySymbol = "__swc_fn_a0";
     image.imageBase   = 0x140000000;
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, image);
-    if (objects.size() != depth || aliases.size() != depth)
+    PELinker::foldIdenticalContentForTest(objects, aliases, image);
+    if (std::ranges::count_if(objects, [](const CoffObject& object) { return !object.sections.empty(); }) != static_cast<ptrdiff_t>(depth) || aliases.size() != depth)
         return Result::Error;
     Diagnostic diagnostic;
     if (!mergeCoffObjectsIntoImage(image, diagnostic, std::move(objects)))

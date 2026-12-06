@@ -22,14 +22,14 @@ private func quantizedScrolledFrame(width, height, shiftX, shiftY: s32)->Nv12Fra
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
 private impl Nv12Frame
 {
     // Reuses the reader's decoded planes as the next encoder input, without an RGB roundtrip.
-    mtd encoderSetDecoded(frame: const *PlanarFrame)
+    mtd encoderSetDecoded(frame: *const PlanarFrame)
     {
         .width  = frame.width
         .height = frame.height
@@ -44,7 +44,7 @@ private impl Nv12Frame
     }
 }
 
-private func requireQuantizedFrame(expected: const *Nv12Frame, actual: const *PlanarFrame)
+private func requireQuantizedFrame(expected: *const Nv12Frame, actual: *const PlanarFrame)
 {
     Swag.require(expected.width == actual.width and expected.height == actual.height)
     Swag.require(Memory.compare(expected.luma().buffer, actual.luma.storage(), actual.luma.count) == 0)
@@ -57,7 +57,7 @@ private func requireQuantizedFrame(expected: const *Nv12Frame, actual: const *Pl
 }
 
 // Compares a decoded picture with what was encoded, sample by sample, within `tolerance`.
-private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const *PlanarFrame, tolerance: s32)
+private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *const PlanarFrame, tolerance: s32)
 {
     Swag.require(expected.width == actual.width and expected.height == actual.height)
     let luma = expected.luma()
@@ -78,9 +78,9 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
     let changed = expect quantizedScrolledFrame(64, 64, 1, 1)
     var encoder = expect H264.Encoder.create(64, 64, quantizationQp: 28)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&first, 0, 3_000)
+    let key     = expect encoder.encode(ref first, 0, 3_000)
     expect writer.addPacket(key)
-    let lossy = expect encoder.encode(&changed, 3_000, 3_000)
+    let lossy = expect encoder.encode(ref changed, 3_000, 3_000)
     Swag.require(lossy.bytes.count < 64 * 64 * 3 / 2)
     expect writer.addPacket(lossy)
     expect writer.flush()
@@ -90,14 +90,14 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
     {
         var prefix = expect Reader.open(path)
         var decoded: PlanarFrame
-        expect prefix.decodeFramePlanesInto(&decoded, 0)
+        expect prefix.decodeFramePlanesInto(ref decoded, 0)
         Swag.require(decoded.width == first.width and decoded.height == first.height)
-        expect prefix.decodeFramePlanesInto(&decoded, 1)
-        repeated.encoderSetDecoded(&decoded)
+        expect prefix.decodeFramePlanesInto(ref decoded, 1)
+        repeated.encoderSetDecoded(ref decoded)
         Swag.require(Memory.compare(repeated.bytes.storage(), changed.bytes.storage(), changed.bytes.count) != 0)
     }
 
-    let skipped = expect encoder.encode(&repeated, 6_000, 3_000)
+    let skipped = expect encoder.encode(ref repeated, 6_000, 3_000)
     Swag.require(skipped.bytes.count <= 20)
     expect writer.addPacket(skipped)
 
@@ -119,7 +119,7 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
                     16)
     }
 
-    let motion = expect encoder.encode(&moved, 9_000, 3_000)
+    let motion = expect encoder.encode(ref moved, 9_000, 3_000)
     Swag.require(motion.bytes.count < 256)
     expect writer.addPacket(motion)
     expect writer.end()
@@ -127,12 +127,12 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 4)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireQuantizedFrame(&repeated, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireQuantizedFrame(&repeated, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 3)
-    requireQuantizedFrameNear(&moved, &decoded, 12)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireQuantizedFrame(ref repeated, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireQuantizedFrame(ref repeated, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 3)
+    requireQuantizedFrameNear(ref moved, ref decoded, 12)
 }
 
 // A static raw source after lossy P1 must hold P1's reconstructed pixels, rather than
@@ -145,11 +145,11 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
     let changed = expect quantizedScrolledFrame(64, 64, 1, 1)
     var encoder = expect H264.Encoder.create(64, 64, quantizationQp: 28)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&first, 0, 3_000))
-    expect writer.addPacket(expect encoder.encode(&changed, 3_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref changed, 3_000, 3_000))
     for frame in 2_u64 until 5
     {
-        let held = expect encoder.encode(&changed, frame * 3_000, 3_000)
+        let held = expect encoder.encode(ref changed, frame * 3_000, 3_000)
         Swag.require(held.bytes.count <= 20)
         expect writer.addPacket(held)
     }
@@ -157,14 +157,14 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
     expect writer.end()
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 1)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
     var held: Nv12Frame
-    held.encoderSetDecoded(&decoded)
+    held.encoderSetDecoded(ref decoded)
     Swag.require(Memory.compare(held.bytes.storage(), changed.bytes.storage(), changed.bytes.count) != 0)
     for frame in 2_u64 until 5
     {
-        expect reader.decodeFramePlanesInto(&decoded, frame)
-        requireQuantizedFrame(&held, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, frame)
+        requireQuantizedFrame(ref held, ref decoded)
     }
 }
 
@@ -178,24 +178,24 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
     let changed = expect quantizedScrolledFrame(34, 18, 1, 1)
     var encoder = expect H264.Encoder.create(34, 18, quantizationQp: 36)
     var writer  = expect Mp4.FragmentedWriter.create(path, 34, 18, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&first, 0, 3_000))
-    expect writer.addPacket(expect encoder.encode(&changed, 3_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref changed, 3_000, 3_000))
     expect writer.flush()
     var repeated: Nv12Frame
     scope
     {
         var prefix = expect Reader.open(path)
         var decoded: PlanarFrame
-        expect prefix.decodeFramePlanesInto(&decoded, 1)
-        repeated.encoderSetDecoded(&decoded)
+        expect prefix.decodeFramePlanesInto(ref decoded, 1)
+        repeated.encoderSetDecoded(ref decoded)
     }
 
-    expect writer.addPacket(expect encoder.encode(&repeated, 6_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref repeated, 6_000, 3_000))
     expect writer.end()
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 2)
-    requireQuantizedFrame(&repeated, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
+    requireQuantizedFrame(ref repeated, ref decoded)
 }
 
 // Strong 4x4 chroma AC at the smallest and largest lossy QPs stays decodable through
@@ -231,10 +231,10 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
 
         var encoder = expect H264.Encoder.create(32, 32, quantizationQp: qp)
         var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
-        expect writer.addPacket(expect encoder.encode(&base, 0, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref base, 0, 3_000))
         for index in 4_u64
         {
-            let next = index % 2 == 0 ? &phaseA : &phaseB
+            let next = index % 2 == 0 ? ref phaseA : ref phaseB
             expect writer.addPacket(expect encoder.encode(next, (index + 1) * 3_000, 3_000))
         }
 
@@ -242,15 +242,15 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
         var reader = expect Reader.open(path)
         Swag.require(reader.frameCount() == 5)
         var decoded: PlanarFrame
-        expect reader.decodeFramePlanesInto(&decoded, 0)
+        expect reader.decodeFramePlanesInto(ref decoded, 0)
         Swag.require(decoded.width == base.width and decoded.height == base.height)
-        expect reader.decodeFramePlanesInto(&decoded, 1)
+        expect reader.decodeFramePlanesInto(ref decoded, 1)
         let firstCb = decoded.chromaB[0]
         let firstCr = decoded.chromaR[0]
-        expect reader.decodeFramePlanesInto(&decoded, 2)
+        expect reader.decodeFramePlanesInto(ref decoded, 2)
         Swag.require(decoded.chromaB[0] != firstCb and decoded.chromaR[0] != firstCr)
-        expect reader.decodeFramePlanesInto(&decoded, 3)
-        expect reader.decodeFramePlanesInto(&decoded, 4)
+        expect reader.decodeFramePlanesInto(ref decoded, 3)
+        expect reader.decodeFramePlanesInto(ref decoded, 4)
     }
 }
 
@@ -261,14 +261,14 @@ private func requireQuantizedFrameNear(expected: const *Nv12Frame, actual: const
     let changed     = expect quantizedScrolledFrame(32, 32, 1, 1)
     var exact       = expect H264.Encoder.create(32, 32, quantizationQp: 0)
     var defaultMode = expect H264.Encoder.create(32, 32)
-    let exactKey    = expect exact.encode(&first, 0, 3_000)
-    let defaultKey  = expect defaultMode.encode(&first, 0, 3_000)
+    let exactKey    = expect exact.encode(ref first, 0, 3_000)
+    let defaultKey  = expect defaultMode.encode(ref first, 0, 3_000)
     Swag.require(Memory.compare(exactKey.bytes.buffer, defaultKey.bytes.buffer, exactKey.bytes.count) == 0)
-    let exactP   = expect exact.encode(&changed, 3_000, 3_000)
-    let defaultP = expect defaultMode.encode(&changed, 3_000, 3_000)
+    let exactP   = expect exact.encode(ref changed, 3_000, 3_000)
+    let defaultP = expect defaultMode.encode(ref changed, 3_000, 3_000)
     Swag.require(exactP.bytes.count == defaultP.bytes.count and
                  Memory.compare(exactP.bytes.buffer, defaultP.bytes.buffer, exactP.bytes.count) == 0)
     var rejected: Swag.Error
-    discard catch H264.Encoder.create(32, 32, quantizationQp: 52) as rejected
+    discard catch H264.Encoder.create(32, 32, quantizationQp: 52) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }

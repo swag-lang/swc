@@ -2,13 +2,13 @@
 
 using Core, Pixel, Pdf
 
-private func grayKeyedImage(source: const [..] u8, bits: u8, key: string)->Document
+private func grayKeyedImage(source: [..] const u8, bits: u8, key: string)->Document
 {
     var objects: Array!{u8}
     let dictionary = Format.toString("/Type /XObject /Subtype /Image /Width 11 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent % /Decode [1 0] /Mask [%]", bits, key)
-    addStreamObject(&objects, 5, dictionary.toString(), source)
+    addStreamObject(ref objects, 5, dictionary.toString(), source)
     const Content = "q 11 0 0 2 0 0 cm /Image Do Q"
-    let pdf = singlePagePdf("/XObject << /Image 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+    let pdf = singlePagePdf("/XObject << /Image 5 0 R >>", cast([..] const u8, Content), objects.toSlice())
     return expect Document.decode(pdf.toSlice())
 }
 

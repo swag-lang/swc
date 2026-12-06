@@ -33,7 +33,7 @@ func addEntry(result: *ConcatBuffer, tag, type: u16, count, value: u32)
     result.addNative(value)
 }
 
-private func nextPackBitsRun(source: const [*] u8, first, limit, count: u64)->u64
+private func nextPackBitsRun(source: [*] const u8, first, limit, count: u64)->u64
 {
     let stop = Math.min(limit, count > 2 ? count - 2 : 0)
     var i    = first
@@ -64,7 +64,7 @@ private func nextPackBitsRun(source: const [*] u8, first, limit, count: u64)->u6
     return limit
 }
 
-private func countPackBitsRun(source: const [*] u8, start, limit: u64)->u64
+private func countPackBitsRun(source: [*] const u8, start, limit: u64)->u64
 {
     let value = source[start]
     let group = Math.Simd.splat(value)
@@ -88,7 +88,7 @@ private func countPackBitsRun(source: const [*] u8, start, limit: u64)->u64
     return end - start
 }
 
-func packBitsRow(result: *Array!{u8}, source: const [*] u8, count: u64)
+func packBitsRow(result: *Array!{u8}, source: [*] const u8, count: u64)
 {
     var index: u64
     while index < count
@@ -170,7 +170,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"TIFF - Tagged Image File Format", ".tif;.tiff"}
 
     // Encode a little-endian, single-strip baseline RGB(A) TIFF.
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var userOptions: EncodeOptions
         if options.buffer != null
@@ -180,7 +180,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"TIFF encoder options must be Tiff.EncodeOptions"}
             }
 
-            userOptions = cast(const *EncodeOptions, unwrap options.buffer)[]
+            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if image.width <= 0 or
@@ -224,14 +224,14 @@ internal impl IImageEncoder for Encoder
             let raw = rawData.storage()
             encodeFileRows(image, raw, rowBytes)
             applyHorizontalPredictor(raw, rowBytes, cast(u64, height), samples)
-            packLzw(&packedData, raw, rawDataLen)
+            packLzw(ref packedData, raw, rawDataLen)
             storedLen      = packedData.count
             compressionTag = COMPRESSION_LZW
             hasPredictor   = true
         }
         else if userOptions.compression == .PackBits
         {
-            encodePackBitsRows(&packedData, image, rowBytes)
+            encodePackBitsRows(ref packedData, image, rowBytes)
             storedLen      = packedData.count
             compressionTag = COMPRESSION_PACKBITS
         }

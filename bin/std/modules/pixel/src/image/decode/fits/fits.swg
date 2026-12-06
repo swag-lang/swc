@@ -7,19 +7,19 @@
 using Core, Core.Errors, Core.Math
 
 #[Swag.Inline]
-private func(BitPix: s32) integerSample(data: const [*] u8)->s64
+private func integerSample!{BitPix: s32}(data: [*] const u8)->s64
 {
     #static switch BitPix
     {
     case 8:  return data[0]
-    case 16: return cast #bit(s16, Math.bigEndianToNative(cast(const [*] u16, data)[0]))
-    case 32: return cast #bit(s32, Math.bigEndianToNative(cast(const [*] u32, data)[0]))
-    case 64: return cast #bit(s64, Math.bigEndianToNative(cast(const [*] u64, data)[0]))
+    case 16: return cast #bit(s16, Math.bigEndianToNative(cast([*] const u16, data)[0]))
+    case 32: return cast #bit(s32, Math.bigEndianToNative(cast([*] const u32, data)[0]))
+    case 64: return cast #bit(s64, Math.bigEndianToNative(cast([*] const u64, data)[0]))
     }
 }
 
 #[Swag.Safety(.NaN, false)]
-private func(BitPix: s32) decodeFloats(result: *Image, source: const [*] u8, layout: const *Layout)
+private func decodeFloats!{BitPix: s32}(result: *Image, source: [*] const u8, layout: *const Layout)
 {
     const BytesPerSample = (BitPix < 0 ? -BitPix : BitPix) / 8
     let planes   = cast(u64, layout.planes)
@@ -40,11 +40,11 @@ private func(BitPix: s32) decodeFloats(result: *Image, source: const [*] u8, lay
             }
             else if BitPix == -32
             {
-                value = cast(f64, cast #bit(f32, Math.bigEndianToNative(cast(const [*] u32, at)[0])))
+                value = cast(f64, cast #bit(f32, Math.bigEndianToNative(cast([*] const u32, at)[0])))
             }
             else
             {
-                value = cast #bit(f64, Math.bigEndianToNative(cast(const [*] u64, at)[0]))
+                value = cast #bit(f64, Math.bigEndianToNative(cast([*] const u64, at)[0]))
             }
 
             target[pixel * planes + plane] = cast(f32, value * layout.scale + layout.zero)
@@ -52,15 +52,15 @@ private func(BitPix: s32) decodeFloats(result: *Image, source: const [*] u8, lay
     }
 }
 
-private func hasNativeFloats(layout: const *Layout)->bool
+private func hasNativeFloats(layout: *const Layout)->bool
 {
     return layout.bitpix == -32 and layout.scale == 1 and layout.zero == 0
 }
 
 #[Swag.Safety(.NaN, false)]
-internal func(Stride: u64) decodeDoubleSamples(target: [*] u8, source: const [*] u8, count: u64, scale, zero: f64)
+internal func decodeDoubleSamples!{Stride: u64}(target: [*] u8, source: [*] const u8, count: u64, scale, zero: f64)
 {
-    let input  = cast(const [*] u64, source)
+    let input  = cast([*] const u64, source)
     let output = cast([*] f32, target)
     if scale == 1 and zero == 0
     {
@@ -81,7 +81,7 @@ internal func(Stride: u64) decodeDoubleSamples(target: [*] u8, source: const [*]
     }
 }
 
-private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: DecodeOptions)->Image fail
+private func decodeImage(buffer: [..] const u8, layout: *const Layout, options: DecodeOptions)->Image fail
 {
     let format = try layout.checkedFormat(options)
     var result: Image
@@ -128,14 +128,14 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
             try decodeTiles(raster.storage(), table, layout)
             if layout.tile.quantized.mode == .None
             {
-                decodeRaster(&result, raster.storage(), layout)
+                decodeRaster(ref result, raster.storage(), layout)
             }
             else
             {
-                var physical = layout[]
+                var physical = deref layout
                 physical.scale = 1
                 physical.zero  = 0
-                decodeRaster(&result, raster.storage(), &physical)
+                decodeRaster(ref result, raster.storage(), ref physical)
             }
         }
     }
@@ -148,13 +148,13 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
         }
 
         result.allocPixels()
-        decodeRaster(&result, buffer.buffer + layout.offset, layout)
+        decodeRaster(ref result, buffer.buffer + layout.offset, layout)
     }
 
     return result
 }
 
-private func decodeNativeFloats(output: [*] u8, input: const [*] u8, count, planes: u64)
+private func decodeNativeFloats(output: [*] u8, input: [*] const u8, count, planes: u64)
 {
     if planes == 1
     {
@@ -188,9 +188,9 @@ private func decodeNativeFloats(output: [*] u8, input: const [*] u8, count, plan
     }
 
     let target     = cast([*] u32, output)
-    let redWords   = cast(const [*] u32, input)
-    let greenWords = cast(const [*] u32, green)
-    let blueWords  = cast(const [*] u32, blue)
+    let redWords   = cast([*] const u32, input)
+    let greenWords = cast([*] const u32, green)
+    let blueWords  = cast([*] const u32, blue)
     for tail in pixel until count
     {
         target[tail * 3]     = Math.bigEndianToNative(redWords[tail])
@@ -199,7 +199,7 @@ private func decodeNativeFloats(output: [*] u8, input: const [*] u8, count, plan
     }
 }
 
-private func decodeRaster(result: *Image, source: const [*] u8, layout: const *Layout)
+private func decodeRaster(result: *Image, source: [*] const u8, layout: *const Layout)
 {
     // FITS axis 2 already grows from the bottom, matching Pixel's row storage.
     let target = result.pixels.storage()
@@ -230,7 +230,7 @@ private func decodeRaster(result: *Image, source: const [*] u8, layout: const *L
         }
 
     case .Gray16, .RGB16:
-        let words  = cast(const [*] u16, source)
+        let words  = cast([*] const u16, source)
         let output = cast([*] u16, target)
         let planes = cast(u64, layout.planes)
         for plane in planes
@@ -283,7 +283,7 @@ private func decodeRaster(result: *Image, source: const [*] u8, layout: const *L
     }
 }
 
-private func frameName(hdu: const *Hdu, ordinal: u64)->String
+private func frameName(hdu: *const Hdu, ordinal: u64)->String
 {
     if not ordinal
     {
@@ -305,7 +305,7 @@ private func frameName(hdu: const *Hdu, ordinal: u64)->String
 
 struct Decoder
 {
-    bytes:  const [..] u8?
+    bytes:  maybe [..] const u8
     images: Array!{Layout}
 }
 
@@ -313,7 +313,7 @@ impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"FITS - Flexible Image Transport System", ".fits;.fts;.fit;.fz"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         var offset: u64
         while offset < buffer.count
@@ -321,7 +321,7 @@ impl IImageDecoder for Decoder
             let hdu = try readHdu(buffer, offset)
             if hdu.layout.width
             {
-                return try decodeImage(buffer, &hdu.layout, options)
+                return try decodeImage(buffer, ref hdu.layout, options)
             }
 
             // A geometry probe can receive only the header of an unsupported primary array.
@@ -332,7 +332,7 @@ impl IImageDecoder for Decoder
                 break
             }
 
-            offset = try nextHdu(&hdu, buffer.count)
+            offset = try nextHdu(ref hdu, buffer.count)
         }
 
         if not buffer.count
@@ -346,7 +346,7 @@ impl IImageDecoder for Decoder
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         var result: #returntype
         var images: Array!{Layout}
@@ -359,11 +359,11 @@ impl IImageSetDecoder for Decoder
                 try options.checkFrameCount(images.count + 1)
                 let format = try hdu.layout.checkedFormat(options)
                 result.frames.add(ImageFrameInfo{kind: .Page, width: hdu.layout.width, height: hdu.layout.height,
-                                                 pixelFormat: format, name: frameName(&hdu, ordinal)})
+                                                 pixelFormat: format, name: frameName(ref hdu, ordinal)})
                 images.add(hdu.layout)
             }
 
-            offset  = try nextHdu(&hdu, buffer.count)
+            offset  = try nextHdu(ref hdu, buffer.count)
             ordinal += 1
         }
 
@@ -389,6 +389,6 @@ impl IImageSetDecoder for Decoder
             fail InvalidFormatError{"FITS image index is out of range"}
         }
 
-        return try decodeImage(.bytes, &.images[index], options)
+        return try decodeImage(.bytes, ref .images[index], options)
     }
 }

@@ -15,7 +15,7 @@ var g_ErasedConsumerView: ErasedConsumerView
 #test
 {
     var animator: DepErasedAnimator
-    animator.start(&g_ErasedConsumerView, func(view, value) { view.total += value })
+    animator.start(ref g_ErasedConsumerView, func(view, value) { view.total += value })
     animator.step(4)
     animator.step(3)
     Swag.require(g_ErasedConsumerView.total == 7)

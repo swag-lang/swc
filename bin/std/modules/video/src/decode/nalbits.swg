@@ -20,7 +20,7 @@ using Core, Core.Errors
 // once per syntax structure and reports one error for the whole run.
 struct BitReader
 {
-    data:    const [*] u8?     // Payload bytes, already free of emulation-prevention bytes.
+    data:    maybe [*] const u8     // Payload bytes, already free of emulation-prevention bytes.
     size:    u64      // Number of payload bytes.
     bitPos:  u64      // Read position, in bits from the first byte.
     overran: bool     // Whether a read ran past the end of the payload.
@@ -28,7 +28,7 @@ struct BitReader
 
 impl BitReader
 {
-    mtd init(payload: const [..] u8)
+    mtd init(payload: [..] const u8)
     {
         .data    = payload.buffer
         .size    = payload.count
@@ -73,7 +73,7 @@ impl BitReader
                 {
                     // The full word is inside the payload, even when the requested field
                     // uses fewer bytes. Its first stream bit becomes the high bit.
-                    let packed = Math.bigEndianToNative(cast(const [*] u64, unwrap .data + startByte)[0])
+                    let packed = Math.bigEndianToNative(cast([*] const u64, unwrap .data + startByte)[0])
                     let shift  = 64 - cast(u32, (startBit & 7)) - count
                     .bitPos = endBit
                     return cast(u32, ((packed >> shift) & ((1_u64 << count) - 1)))
@@ -107,7 +107,7 @@ impl BitReader
         let byteIndex = .bitPos >> 3
         if byteIndex <= .size and .size - byteIndex >= 4
         {
-            let packed = Math.bigEndianToNative(cast(const [*] u32, unwrap .data + byteIndex)[0])
+            let packed = Math.bigEndianToNative(cast([*] const u32, unwrap .data + byteIndex)[0])
             return (packed >> cast(u32, (16 - (.bitPos & 7)))) & 0xFFFF
         }
 
@@ -229,7 +229,7 @@ const RbspPadding = 8_u64
 // `data` is the NAL payload after its header byte. The destination is reset first and reused
 // across NAL units, so a decoder unescapes a whole stream with one allocation. The payload is
 // followed by [[RbspPadding]] zero bytes in the destination's storage, past its count.
-func unescapeRbsp(destination: *Array!{u8}, data: const [..] u8)
+func unescapeRbsp(destination: *Array!{u8}, data: [..] const u8)
 {
     let count = data.count
     destination.clear()
@@ -284,7 +284,7 @@ func unescapeRbsp(destination: *Array!{u8}, data: const [..] u8)
 //
 // A container states the entry points of a slice in bytes of the escaped payload, while the
 // parser works on the unescaped one; this converts between the two without keeping a map.
-func escapedOffsetOf(data: const [..] u8, unescapedCount: u64)->u64
+func escapedOffsetOf(data: [..] const u8, unescapedCount: u64)->u64
 {
     let count    = data.count
     var produced = 0_u64
@@ -313,7 +313,7 @@ func escapedOffsetOf(data: const [..] u8, unescapedCount: u64)->u64
 // `escapedBounds` holds byte positions in `data`, in increasing order; `unescapedBounds` receives
 // the position each of them takes in the unescaped output. Unescaping the substreams of a slice
 // in one pass is what keeps a zero run that crosses a boundary from being read twice.
-func unescapeRbspWithBounds(destination: *Array!{u8}, data: const [..] u8, escapedBounds: const [..] u64, unescapedBounds: *Array!{u64})
+func unescapeRbspWithBounds(destination: *Array!{u8}, data: [..] const u8, escapedBounds: [..] const u64, unescapedBounds: *Array!{u64})
 {
     let count = data.count
     destination.clear()

@@ -12,7 +12,7 @@
 
 using Core, Core.Errors
 
-private func(PixelBytes: u64, Swap16: bool = false, SwapRedBlue: bool = false) gatherAdam7Row(source: const [*] u8, target: [*] u8, width: u32, inputStep: u64)
+private func gatherAdam7Row!{PixelBytes: u64, Swap16: bool = false, SwapRedBlue: bool = false}(source: [*] const u8, target: [*] u8, width: u32, inputStep: u64)
 {
     var src = source
     var dst = target
@@ -20,7 +20,7 @@ private func(PixelBytes: u64, Swap16: bool = false, SwapRedBlue: bool = false) g
     {
         #static if Swap16
         {
-            let input  = cast(const [*] u16, src)
+            let input  = cast([*] const u16, src)
             let output = cast([*] u16, dst)
             for sample in PixelBytes / 2
             {
@@ -316,14 +316,14 @@ impl Encoder
 
         .bufferToCompress.count += scanlineWidth
 
-        swap(&.prevScanline, &.scanline)
+        swap(ref .prevScanline, ref .scanline)
         return .updateRowInfo()
     }
 
     mtd updateRowInfo()->bool
     {
         let interlacing = .ihdr.interlaceMethod
-        let ri          = &.rowInfo
+        let ri          = ref .rowInfo
         var sub         = .subimage
 
         if ri.scanlineIdx == sub[ri.pass].height - 1

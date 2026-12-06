@@ -10,9 +10,9 @@ using Swag, Core
 func testSchemaOf(type: typeinfo)->String fail
 {
     var result: #returntype
-    let plan = try Serialization.planFor(assume cast(const *Swag.TypeInfoStruct, type))
+    let plan = try Serialization.planFor(assume cast(*const Swag.TypeInfoStruct, type))
 
-    for &pf in plan.fields
+    for ref pf in plan.fields
     {
         if not result.isEmpty()
         {

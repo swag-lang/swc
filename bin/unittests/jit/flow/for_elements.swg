@@ -114,9 +114,9 @@ enum ForeachIndexedSlot: u8
         var arr: [4] s32 = [1, 2, 3, 4]
         var sum: s32     = 0
 
-        for &v, i in arr
+        for ref v, i in arr
         {
-            sum += v[] + cast(s32, i)
+            sum += deref v + cast(s32, i)
         }
 
         return sum
@@ -230,7 +230,7 @@ enum ForeachIndexedSlot: u8
         for v, i in values
         {
             let p = cast(*s32, v.buffer)
-            acc += p[] + cast(s32, i)
+            acc += deref p + cast(s32, i)
         }
 
         return acc
@@ -314,21 +314,21 @@ enum ForeachIndexedSlot: u8
             if Swag.kindOf(v) == s32
             {
                 let p = cast(*s32, v.buffer)
-                acc += p[] * cast(s32, (i + 1))
+                acc += deref p * cast(s32, (i + 1))
                 continue
             }
 
             if Swag.kindOf(v) == bool
             {
                 let p = cast(*bool, v.buffer)
-                acc += cast(s32, p[]) * 10
+                acc += cast(s32, deref p) * 10
                 continue
             }
 
             if Swag.kindOf(v) == rune
             {
                 let p = cast(*rune, v.buffer)
-                acc += cast(s32, p[])
+                acc += cast(s32, deref p)
             }
         }
 

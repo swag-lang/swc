@@ -18,9 +18,9 @@ using Core, Pdf
     let bytes    = #move expect document.encode()
     var restored = #move expect Document.decode(bytes.toSlice())
     Swag.require(restored.outline.count == 5)
-    for &entry, index in restored.outline
+    for ref entry, index in restored.outline
     {
-        let source = &document.outline[index]
+        let source = ref document.outline[index]
         Swag.require(entry.title == source.title and
                      entry.level == source.level and
                      entry.pageIndex == source.pageIndex and
@@ -32,7 +32,7 @@ using Core, Pdf
     var parser = PdfParser{bytes: bytes.toSlice()}
     var metadata: Metadata
     var pages:    Array!{PageSource}
-    expect indexDocument(&parser, &metadata, &pages)
+    expect indexDocument(ref parser, ref metadata, ref pages)
     let root    = parser.dict(parser.catalogId, "Outlines")
     let chapter = parser.dict(root, "First")
     let options = parser.dict(chapter, "First")

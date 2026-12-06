@@ -35,7 +35,7 @@ public impl Bitmap
     // a non-null buffer.
     //
     // Invalid rows or inconsistent bitmap layouts fail with an invalid-argument error.
-    mtd const row(y: u32)->const [..] u8 fail
+    mtd const row(y: u32)->[..] const u8 fail
     {
         if y >= .rows
         {
@@ -60,10 +60,10 @@ public impl Bitmap
                 try fault(0x06)
             }
 
-            return Swag.makeSlice(cast(const [*] u8, unwrap .buffer) + cast(u64, y) * cast(u64, .pitch), rowBytes)
+            return Swag.makeSlice(cast([*] const u8, unwrap .buffer) + cast(u64, y) * cast(u64, .pitch), rowBytes)
         }
 
-        return Swag.makeSlice(&EmptyBitmapRow[0], 0)
+        return Swag.makeSlice(ref EmptyBitmapRow[0], 0)
     }
 }
 
@@ -79,7 +79,7 @@ impl Bitmap
         .grayCount = 256
     }
 
-    mtd set(rows, width: u32, pitch: s32, buffer: [*] u8?, pixelMode: PixelMode)
+    mtd set(rows, width: u32, pitch: s32, buffer: maybe [*] u8, pixelMode: PixelMode)
     {
         .rows      = rows
         .width     = width
@@ -106,7 +106,7 @@ public struct Bitmap
         rows:      u32           // Number of pixel rows.
         width:     u32           // Number of pixels in each row.
         pitch:     s32           // Byte distance between consecutive rows.
-        buffer:    [*] u8?       // Borrowed address of the first pixel, or null when empty.
+        buffer:    maybe [*] u8       // Borrowed address of the first pixel, or null when empty.
         grayCount: u16           // Number of representable coverage levels.
         pixelMode: PixelMode     // Encoding used by `buffer`.
     }

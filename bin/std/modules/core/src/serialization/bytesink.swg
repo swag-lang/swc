@@ -17,7 +17,7 @@ struct ByteSink
     internal
     {
         stream:       File.FileStream          // Open file, when the sink writes to a file.
-        buffer:       *ConcatBuffer?           // Borrowed destination, when the sink writes to memory.
+        buffer:       maybe *ConcatBuffer           // Borrowed destination, when the sink writes to memory.
         origin:       ConcatBufferPosition     // Cursor the borrowed buffer held when the sink took it.
         fileName:     String                   // File the sink writes, empty for a memory sink.
         pending:      Array!{u8}               // Storage for bytes not yet handed to the file. `pendingCount` tracks the bytes written here.
@@ -101,7 +101,7 @@ impl ByteSink
     // Fails with [[Core.Errors.OverflowError]] before appending if the stream position would
     // exceed U64.Max. A file I/O failure can leave a partial destination; after one, this sink
     // is closed and later writes, patches, and flushes fail with [[Core.Errors.BadParameterError]].
-    mtd write(bytes: const [..] u8) fail
+    mtd write(bytes: [..] const u8) fail
     {
         try .requireOpen()
 
@@ -161,7 +161,7 @@ impl ByteSink
     // or before reading the destination. A successful reservation advances `position` by `count`.
     // An open file sink and a zero-byte reservation return null and preserve the position.
     // An overflowing memory reservation fails with [[Core.Errors.OverflowError]] before appending.
-    mtd reserveMemory(count: u64)->[*] u8? fail
+    mtd reserveMemory(count: u64)->maybe [*] u8 fail
     {
         try .requireOpen()
         if .isFile or not count
@@ -183,7 +183,7 @@ impl ByteSink
     // Appends the bytes of `text` to the stream.
     mtd writeText(text: string) fail
     {
-        try .write(cast(const [..] u8, text))
+        try .write(cast([..] const u8, text))
     }
 
     // Appends one byte.
@@ -197,7 +197,7 @@ impl ByteSink
     // This is the write for a binary layout declared as a struct, or for an integer whose byte
     // order is the host's. Use [[Core.ByteSink.writeLittleEndian]] or
     // [[Core.ByteSink.writeBigEndian]] for a persisted or transmitted integer.
-    mtd(T) writeNative(value: T) fail
+    mtd writeNative!{T}(value: T) fail
     {
         #static if not Reflection.isPod(T)
         {
@@ -215,7 +215,7 @@ impl ByteSink
             if .isFile
             {
                 let destination = try .prepareFileWrite(Size)
-                Memory.copy(destination, &value, Size)
+                Memory.copy(destination, ref value, Size)
                 .pendingCount += Size
             }
             else
@@ -228,18 +228,18 @@ impl ByteSink
         else
         {
             var stored = value
-            try .write(Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(T)))
+            try .write(Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(T)))
         }
     }
 
     // Appends an integer of type `T` in little-endian byte order.
-    mtd(T) writeLittleEndian(value: T) fail
+    mtd writeLittleEndian!{T}(value: T) fail
     {
         try .writeNative(Math.nativeToLittleEndian(value))
     }
 
     // Appends an integer of type `T` in big-endian byte order.
-    mtd(T) writeBigEndian(value: T) fail
+    mtd writeBigEndian!{T}(value: T) fail
     {
         try .writeNative(Math.nativeToBigEndian(value))
     }
@@ -255,7 +255,7 @@ impl ByteSink
     // past the end fails rather than extending the stream. The write position is unchanged, so
     // appending resumes exactly where it stopped. A file I/O failure can leave partial output;
     // the sink is closed and later mutations fail with [[Core.Errors.BadParameterError]].
-    mtd patch(offset: u64, bytes: const [..] u8) fail
+    mtd patch(offset: u64, bytes: [..] const u8) fail
     {
         try .requireOpen()
 
@@ -316,31 +316,31 @@ impl ByteSink
         .pendingCount = 0
     }
 
-    private mtd writeFileAll(bytes: const [..] u8, prefix: const [..] u8? = null) fail
+    private mtd writeFileAll(bytes: [..] const u8, prefix: maybe [..] const u8 = null) fail
     {
         var failure: Swag.Error
         if prefix
         {
-            catch .stream.writePrefixed(prefix, bytes) as failure
+            catch .stream.writePrefixed(prefix, bytes) into failure
         }
         else
         {
-            catch .stream.writeAll(bytes) as failure
+            catch .stream.writeAll(bytes) into failure
         }
 
         if not failure.isEmpty()
         {
-            try .failFileIo(&failure)
+            try .failFileIo(ref failure)
         }
     }
 
-    private mtd writeFileAllAt(offset: u64, bytes: const [..] u8, resume: u64) fail
+    private mtd writeFileAllAt(offset: u64, bytes: [..] const u8, resume: u64) fail
     {
         var failure: Swag.Error
-        catch .stream.writeAllAtKeepingPosition(offset, bytes, resume) as failure
+        catch .stream.writeAllAtKeepingPosition(offset, bytes, resume) into failure
         if not failure.isEmpty()
         {
-            try .failFileIo(&failure)
+            try .failFileIo(ref failure)
         }
     }
 

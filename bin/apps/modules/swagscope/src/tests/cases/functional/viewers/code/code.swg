@@ -21,7 +21,7 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var view = Code.Panel.create(&host.root, codeFixturePath("sample.cpp"))
+    var view = Code.Panel.create(ref host.root, codeFixturePath("sample.cpp"))
     Swag.require(not view.editor.flags.has(.WordWrap) and view.editor.flags.has(.LineNumbers))
     view.toggleWrap()
     view.toggleLineNumbers()
@@ -30,7 +30,7 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
     Swag.require(not view.editor.flags.has(.LineNumbers))
     view.destroy()
 
-    view = Code.Panel.create(&host.root, codeFixturePath("sample.cpp"))
+    view = Code.Panel.create(ref host.root, codeFixturePath("sample.cpp"))
     Swag.require(view.editor.flags.has(.WordWrap) and not view.editor.flags.has(.LineNumbers))
     view.destroy()
     host.shutdown()
@@ -58,31 +58,31 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var view = Code.Panel.create(&host.root, firstPath)
+    var view = Code.Panel.create(ref host.root, firstPath)
     view.highlightAs(.Python)
     Swag.require(view.languageName == "Python")
     view.destroy()
 
-    view = Code.Panel.create(&host.root, firstPath)
+    view = Code.Panel.create(ref host.root, firstPath)
     Swag.require(view.languageName == "Python")
     view.destroy()
 
-    let nearby = Code.Panel.create(&host.root, nearbyPath)
+    let nearby = Code.Panel.create(ref host.root, nearbyPath)
     Swag.require(nearby.languageName == "C++")
     nearby.destroy()
 
     // Plain Text is an explicit choice too, and it remains attached to this exact file version.
-    view = Code.Panel.create(&host.root, firstPath)
+    view = Code.Panel.create(ref host.root, firstPath)
     view.highlightAs(.PlainText)
     view.destroy()
-    view = Code.Panel.create(&host.root, firstPath)
+    view = Code.Panel.create(ref host.root, firstPath)
     Swag.require(view.languageName == Code.texts().ui_PlainText)
     view.destroy()
 
     // Replacing the contents at the same path changes its identity, so the old choice is ignored.
     expect File.delete(firstPath)
     discard expect File.writeAllText(firstPath, "int replacement() { return 123456; }\n")
-    view = Code.Panel.create(&host.root, firstPath)
+    view = Code.Panel.create(ref host.root, firstPath)
     Swag.require(view.languageName == "C++")
     view.destroy()
 
@@ -94,7 +94,7 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
     discard expect File.writeAllText(preferencePath,
                                      Format.toString("SwagScope code language v1\n%\nBrainfuck\n",
                                                      Code.languageOverrideIdentity(unsupportedPath)))
-    view = Code.Panel.create(&host.root, unsupportedPath)
+    view = Code.Panel.create(ref host.root, unsupportedPath)
     Swag.require(view.languageName == "C++")
     Swag.require(view.languageEvidence != "manual selection")
     view.destroy()
@@ -107,10 +107,10 @@ func codeFixturePath(name: string)->String => Path.combine(scopeTestDataDirector
 
     var host: Testing.HeadlessHost
     host.setup(640, 180)
-    let editor = RichEditCtrl.create(&host.root, {0, 0, 620, 160})
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 620, 160})
     var lexer: Code.GenericLexer
     lexer.configure(.Cpp)
-    editor.setLexer(&lexer)
+    editor.setLexer(ref lexer)
     editor.setText(source)
     editor.lexAll()
 
@@ -148,7 +148,7 @@ struct CodeLanguageSample
     var host: Testing.HeadlessHost
     host.setup(640, 420)
 
-    var result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view == null and result.commands == null)
     Swag.require(Utf8.contains(result.failureReason.toSlice(), Code.texts().err_ZeroByte))
 }
@@ -169,7 +169,7 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Code.Panel, result.view)
     Swag.require(view.editor.flags.has(.LineNumbers))
 
@@ -200,13 +200,13 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Code.Panel, result.view)
     view.statisticsTask.wait()
     host.pump()
     Swag.require(view.hasStatistics and view.statistics.crlf == 3)
 
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "3 lines\n"))
@@ -223,7 +223,7 @@ struct CodeLanguageSample
     host.setup(640, 420)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-    var result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, infoParent: &host.root)
+    var result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, infoParent: ref host.root)
     Swag.require(result.view != null and result.info != null)
     let view = assume cast(*Code.Panel, result.view)
     let zoom = view.zoomPercent
@@ -254,14 +254,14 @@ struct CodeLanguageSample
     var host: Testing.HeadlessHost
     host.setup(800, 520)
     var services: Viewer.HostServices
-    services.reportDetails = &reportCodeDetails
-    let session = openTestViewer(Code.viewerPlugin(), &host.root, fileName, infoParent: &host.root, services: services)
+    services.reportDetails = ref reportCodeDetails
+    let session = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, infoParent: ref host.root, services: services)
     let view    = assume cast(*Code.Panel, session.view)
     Swag.require(view.encoding == .Utf8 and view.contentStart == 3)
     Swag.require(Utf8.contains(view.editor.text(), "café"))
 
     var options: OptionSheet.Page
-    view.describeOptions(&options)
+    view.describeOptions(ref options)
     let strings = PlainText.texts()
     Swag.require(options.rows.count == 5)
     Swag.require(options.rows[0].label == strings.ui_Wrap and options.rows[0].checked == view.wrapping)
@@ -280,11 +280,11 @@ struct CodeLanguageSample
     Swag.require(g_CodeReportedDetails == view.languageDetails())
 
     var results = Testing.lensResults("encoding")
-    var entries = Viewer.LensEntries.create(&results, "Code", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Code", host.theme)
+    view.describeLens(ref entries)
     var checked: String
-    var restore: (func||())?
-    for &entry in results.sections[0]!.entries where Utf8.startsWith(entry.title, strings.ui_Encoding)
+    var restore: maybe func||()
+    for ref entry in results.sections[0]!.entries where Utf8.startsWith(entry.title, strings.ui_Encoding)
     {
         if entry.checked
         {
@@ -305,7 +305,7 @@ struct CodeLanguageSample
     view.editor.lexAll()
     Swag.require(view.editor.runeAt({0, 0}).style == Code.GenericLexer.Style.Keyword)
 
-    let sheet = InfoSheet.create(&host.root)
+    let sheet = InfoSheet.create(ref host.root)
     for 3
     {
         view.statisticsTask.wait()
@@ -336,7 +336,7 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    with let view = Code.Panel.create(&host.root, fileName)
+    with let view = Code.Panel.create(ref host.root, fileName)
     {
         .resize(640, 360)
         .applyLayout()
@@ -344,7 +344,7 @@ struct CodeLanguageSample
 
     let beforeEnd = view.editor.scrollPosition()
     var end       = KeyEvent{kind: .Pressed, key: .End, modifiers: .Control}
-    Swag.require(view.hookOnChildEvent!(view.editor, &end))
+    Swag.require(view.hookOnChildEvent!(view.editor, ref end))
     discard host.render(view)
     Swag.require(view.editor.scrollPosition().y > beforeEnd.y)
 }
@@ -366,7 +366,7 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    with let view = Code.Panel.create(&host.root, fileName)
+    with let view = Code.Panel.create(ref host.root, fileName)
     {
         .resize(640, 360)
         .applyLayout()
@@ -451,9 +451,9 @@ struct CodeLanguageSample
     var lexer: Code.GenericLexer
     var host:  Testing.HeadlessHost
     host.setup(640, 180)
-    let editor = RichEditCtrl.create(&host.root, {0, 0, 620, 160})
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 620, 160})
     lexer.configure(.TypeScript)
-    editor.setLexer(&lexer)
+    editor.setLexer(ref lexer)
     editor.setText("export async function answer(): Promise<number> { return 42; } // typed")
     editor.lexAll()
 
@@ -495,7 +495,7 @@ struct CodeLanguageSample
     {
         var sampleLexer: Code.GenericLexer
         sampleLexer.configure(sample.language)
-        editor.setLexer(&sampleLexer)
+        editor.setLexer(ref sampleLexer)
         editor.setText(sample.source)
         editor.lexAll()
         Swag.require(editor.textAndStyles().styles[0] == Code.GenericLexer.Style.Keyword)
@@ -512,9 +512,9 @@ struct CodeLanguageSample
     var host: Testing.HeadlessHost
     host.setup(640, 420)
     var services: Viewer.HostServices
-    services.reportDetails = &reportCodeDetails
+    services.reportDetails = ref reportCodeDetails
     g_CodeReportedDetails.clear()
-    var result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root, services: services)
+    var result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, services: services)
     let view   = assume cast(*Code.Panel, result.view)
     discard host.render(view)
 
@@ -532,7 +532,7 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 160)
-    let view = Code.Panel.create(&host.root, fileName)
+    let view = Code.Panel.create(ref host.root, fileName)
     view.editor.lexAll()
     Swag.require(view.editor.runeAt({0, 0}).style == RichEditLexerSwag.Style.Keyword)
     Swag.require(view.editor.runeAt({0, 15}).style == RichEditLexerSwag.Style.Intrinsic)
@@ -549,11 +549,11 @@ struct CodeLanguageSample
 {
     var host: Testing.HeadlessHost
     host.setup(640, 180)
-    let editor = RichEditCtrl.create(&host.root, {0, 0, 620, 160})
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 620, 160})
 
     var code: Code.GenericLexer
     code.configure(.TypeScript)
-    editor.setLexer(&code)
+    editor.setLexer(ref code)
     editor.setText("let s = \"x\"; f(12); Box")
     editor.lexAll()
     let codeStyles = editor.textAndStyles().styles
@@ -564,7 +564,7 @@ struct CodeLanguageSample
 
     var markup: Code.GenericLexer
     markup.configure(.Html)
-    editor.setLexer(&markup)
+    editor.setLexer(ref markup)
     editor.setText("<a href=\"u\">t</a><!-- c -->")
     editor.lexAll()
     let markupStyles = editor.textAndStyles().styles
@@ -584,15 +584,15 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var first = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var first = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view  = assume cast(*Code.Panel, first.view)
     Swag.require(not view.editor.flags.has(.DrawBlanks))
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Code", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Code", host.theme)
+    view.describeLens(ref entries)
     var found = false
-    for &entry in results.sections[0]!.entries where entry.title == Code.texts().ui_Blanks
+    for ref entry in results.sections[0]!.entries where entry.title == Code.texts().ui_Blanks
     {
         Swag.require(not entry.checked)
         entry.run!()
@@ -602,7 +602,7 @@ struct CodeLanguageSample
     Swag.require(found and view.editor.flags.has(.DrawBlanks) and view.editor.flags.has(.LineNumbers))
     defer view.toggleBlanks()
 
-    var second = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var second = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let next   = assume cast(*Code.Panel, second.view)
     Swag.require(next.editor.flags.has(.DrawBlanks))
 }
@@ -617,26 +617,26 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var first = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var first = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view  = assume cast(*Code.Panel, first.view)
     Swag.require(view.editor.tabSize == 4)
     discard host.render(view)
     let four = view.editor.cursorDisplayPosition({2, 1}).x
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Code", host.theme)
-    view.describeLens(&entries)
-    for &entry in results.sections[0]!.entries
+    var entries = Viewer.LensEntries.create(ref results, "Code", host.theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries
     {
         Swag.require(not Utf8.startsWith(entry.title, Code.texts().ui_TabWidth), "an empty lens lists no tab stops")
     }
 
     var tabResults = Testing.lensResults("tab")
-    var tabs       = Viewer.LensEntries.create(&tabResults, "Code", host.theme)
-    view.describeLens(&tabs)
+    var tabs       = Viewer.LensEntries.create(ref tabResults, "Code", host.theme)
+    view.describeLens(ref tabs)
     var checked: Array!{String}
     var found = false
-    for &entry in tabResults.sections[0]!.entries
+    for ref entry in tabResults.sections[0]!.entries
     {
         if entry.checked
         {
@@ -658,7 +658,7 @@ struct CodeLanguageSample
     let eight = view.editor.cursorDisplayPosition({2, 1}).x
     Swag.require(view.editor.tabSize == 8 and eight > four, Format.toString("% then %", four, eight))
 
-    var second = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var second = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let next   = assume cast(*Code.Panel, second.view)
     Swag.require(next.editor.tabSize == 8)
 }
@@ -673,23 +673,23 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Code.Panel, result.view)
     Swag.require(view.languageName == "C")
 
     var quiet: Lens.Results
-    var quietRows = Viewer.LensEntries.create(&quiet, "Code", host.theme)
-    view.describeLens(&quietRows)
+    var quietRows = Viewer.LensEntries.create(ref quiet, "Code", host.theme)
+    view.describeLens(ref quietRows)
     for entry in quiet.sections[0]!.entries
     {
         Swag.require(not Utf8.startsWith(entry.title.toString(), "Highlight as"), entry.title.toString())
     }
 
     var results = Testing.lensResults("python")
-    var entries = Viewer.LensEntries.create(&results, "Code", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Code", host.theme)
+    view.describeLens(ref entries)
     var chosen = 0
-    for &entry in results.sections[0]!.entries where entry.title == Format.toString(Code.texts().ui_HighlightAs, "Python")
+    for ref entry in results.sections[0]!.entries where entry.title == Format.toString(Code.texts().ui_HighlightAs, "Python")
     {
         Swag.require(not entry.checked)
         entry.run!()
@@ -706,18 +706,18 @@ struct CodeLanguageSample
     let source   = expect File.readAllText(fileName)
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    let result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    let result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Code.Panel, result.view)
     view.editor.lexAll()
     let colored = view.editor.textAndStyles().styles
     Swag.require(colored[source.indexOf("constexpr")] == Code.GenericLexer.Style.Keyword)
 
     var results = Testing.lensResults("Plain Text")
-    var entries = Viewer.LensEntries.create(&results, "Code", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Code", host.theme)
+    view.describeLens(ref entries)
     var chosen = 0
     let label  = Format.toString(Code.texts().ui_HighlightAs, Code.texts().ui_PlainText)
-    for &entry in results.sections[0]!.entries where entry.title == label
+    for ref entry in results.sections[0]!.entries where entry.title == label
     {
         entry.run!()
         chosen += 1
@@ -740,7 +740,7 @@ struct CodeLanguageSample
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Code.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Code.Panel, result.view)
     discard host.render(view)
 
@@ -771,10 +771,10 @@ struct CodeLanguageSample
     {
         view.editor.setCursorPos({line, index == 0 ? 2_u64 : 0_u64})
         var results: Lens.Results
-        var entries = Viewer.LensEntries.create(&results, "Code", host.theme)
-        view.describeLens(&entries)
+        var entries = Viewer.LensEntries.create(ref results, "Code", host.theme)
+        view.describeLens(ref entries)
         var offered = false
-        for &entry in results.sections[0]!.entries where entry.title == Code.texts().ui_MatchingDelimiter
+        for ref entry in results.sections[0]!.entries where entry.title == Code.texts().ui_MatchingDelimiter
         {
             offered = true
         }

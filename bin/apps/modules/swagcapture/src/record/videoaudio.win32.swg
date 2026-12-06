@@ -52,8 +52,8 @@ impl VideoRecordingAudio
         {
             .wantsMicrophone    = true
             .microphoneQueue    = try CaptureQueue.create(48_000, 1, origin, 10_000_000, slots: 64)
-            .microphoneRecovery = try CaptureRecovery.create(&.microphoneQueue, 10_000_000)
-            .microphonePump     = try VideoAudioPump.create(session, &.microphoneQueue, track)
+            .microphoneRecovery = try CaptureRecovery.create(ref .microphoneQueue, 10_000_000)
+            .microphonePump     = try VideoAudioPump.create(session, ref .microphoneQueue, track)
             track += 1
         }
 
@@ -61,8 +61,8 @@ impl VideoRecordingAudio
         {
             .wantsSystem    = true
             .systemQueue    = try CaptureQueue.create(48_000, 2, origin, 10_000_000, slots: 64)
-            .systemRecovery = try CaptureRecovery.create(&.systemQueue, 10_000_000)
-            .systemPump     = try VideoAudioPump.create(session, &.systemQueue, track)
+            .systemRecovery = try CaptureRecovery.create(ref .systemQueue, 10_000_000)
+            .systemPump     = try VideoAudioPump.create(session, ref .systemQueue, track)
         }
 
         .ready.init(false)
@@ -77,7 +77,7 @@ impl VideoRecordingAudio
 
     // WASAPI and resampling stay on their opening COM thread. AAC and container I/O cannot
     // delay this producer; a separate worker consumes its bounded queues.
-    private mtd runWorker(thread: const *Threading.Thread)
+    private mtd runWorker(thread: *const Threading.Thread)
     {
         var signaled = false
         defer if not signaled
@@ -91,7 +91,7 @@ impl VideoRecordingAudio
             // Audio deadlines must survive a slow picture or a busy interface thread.
             var taskIndex: DWORD
             let taskName = Utf16.toZeroTerminated("Audio")
-            let task     = try AvSetMmThreadCharacteristicsW(taskName.buffer, &taskIndex)
+            let task     = try AvSetMmThreadCharacteristicsW(taskName.buffer, ref taskIndex)
             defer discard catch AvRevertMmThreadCharacteristics(task)
             let tick = Time.monotonicMicroseconds() * 10
             if .wantsMicrophone and not .tryOpenMicrophone()
@@ -114,13 +114,13 @@ impl VideoRecordingAudio
                     Threading.Thread.sleep(2_ms)
                 }
             }
-        }
+        } as e
         {
-            .rememberError(Swag.err)
+            .rememberError(e)
         }
     }
 
-    private mtd runEncoder(thread: const *Threading.Thread)
+    private mtd runEncoder(thread: *const Threading.Thread)
     {
         catch
         {
@@ -139,13 +139,13 @@ impl VideoRecordingAudio
             .encoderMutex.lock()
             defer .encoderMutex.unlock()
             try .drainQueues()
-        }
+        } as e
         {
-            .rememberError(Swag.err)
+            .rememberError(e)
         }
     }
 
-    private mtd rememberError(error: any?)
+    private mtd rememberError(error: maybe any)
     {
         .stateMutex.lock()
         defer .stateMutex.unlock()
@@ -192,7 +192,7 @@ impl VideoRecordingAudio
 
     private mtd tryOpenMicrophone()->bool
     {
-        catch { .microphone = try CaptureMicrophone.openDefault(&.microphoneQueue) }
+        catch { .microphone = try CaptureMicrophone.openDefault(ref .microphoneQueue) }
         {
             return false
         }
@@ -203,7 +203,7 @@ impl VideoRecordingAudio
 
     private mtd tryOpenSystem()->bool
     {
-        catch { .system = try CaptureOutputLoopback.openDefault(&.systemQueue) }
+        catch { .system = try CaptureOutputLoopback.openDefault(ref .systemQueue) }
         {
             return false
         }
@@ -285,9 +285,9 @@ impl VideoRecordingAudio
         }
         else
         {
-            catch .drainQueues()
+            catch .drainQueues() as e
             {
-                .rememberError(Swag.err)
+                .rememberError(e)
             }
         }
 

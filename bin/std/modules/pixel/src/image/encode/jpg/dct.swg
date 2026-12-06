@@ -12,7 +12,7 @@ impl Encoder
     // Rounds the fixed-point dot product to the nearest sample. Chroma ties round down so
     // the top half-step (127.5) fits in the signed range of the centered sample.
     #[Swag.Inline]
-    func(T) componentOf(red, green, blue: T, coeffRed, coeffGreen, coeffBlue, rounding: s32)->T
+    func componentOf!{T}(red, green, blue: T, coeffRed, coeffGreen, coeffBlue, rounding: s32)->T
     {
         let total = coeffRed * red + coeffGreen * green + coeffBlue * blue
         return (total + rounding) >> 16
@@ -31,12 +31,12 @@ impl Encoder
     //
     // Each component is a dot product of the pixel, so a row is converted eight pixels at a time
     // and the luma one carries the level shift of the format.
-    mtd(Complete: bool) loadFromRGB(source: const [*] u8, columns, rows: u32)
+    mtd loadFromRGB!{Complete: bool}(source: [*] const u8, columns, rows: u32)
     {
         using Math.Simd
 
         #[Swag.Inline]
-        func(A: s32, B: s32, Rounding: s32) pairComponent(lowPairs, highPairs: S16x8)->S16x8
+        func pairComponent!{A: s32, B: s32, Rounding: s32}(lowPairs, highPairs: S16x8)->S16x8
         {
             const Weights = cast(S16x8, [cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B),
                                          cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B)])
@@ -48,9 +48,9 @@ impl Encoder
         // Fold the centered luma offset into the fixed-point rounding term.
         const LumaRounding = 32_768 - 128 * 65_536
         var edge: [32] u8
-        let luma = cast([*] s16, &.duY[0])
-        let blue = cast([*] s16, &.duCb[0])
-        let red  = cast([*] s16, &.duCr[0])
+        let luma = cast([*] s16, ref .duY[0])
+        let blue = cast([*] s16, ref .duCb[0])
+        let red  = cast([*] s16, ref .duCr[0])
 
         let colorLanes     = .colorLanes
         let greenLanes     = .greenLanes
@@ -60,7 +60,7 @@ impl Encoder
 
         for line in 8
         {
-            var row: const [*] u8
+            var row: [*] const u8
             #static if Complete
             {
                 row = source - line * .stride
@@ -164,7 +164,7 @@ impl Encoder
 
     // Interleave each biased word with the high half of 2^23, then subtract 2^23 + 32768.
     #[Swag.Inline]
-    func(High: bool) floatSamples(biased: Math.Simd.U16x8)->Math.Simd.F32x4
+    func floatSamples!{High: bool}(biased: Math.Simd.U16x8)->Math.Simd.F32x4
     {
         using Math.Simd
 
@@ -180,7 +180,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func(High: bool) finishHorizontal(dc, even4, evenBase, evenMix, odd10, odd11, odd12, odd7: Math.Simd.U16x8, left, right: [*] Math.Simd.F32x4)
+    func finishHorizontal!{High: bool}(dc, even4, evenBase, evenMix, odd10, odd11, odd12, odd7: Math.Simd.U16x8, left, right: [*] Math.Simd.F32x4)
     {
         using Math.Simd
 
@@ -203,11 +203,11 @@ impl Encoder
 
     // The integer part of the horizontal pass fits in signed words for centered byte samples.
     // Only the terms that involve an AAN factor need floating point here.
-    func transformHorizontal(data: const [*] s16, left, right: [*] Math.Simd.F32x4)
+    func transformHorizontal(data: [*] const s16, left, right: [*] Math.Simd.F32x4)
     {
         using Math.Simd
 
-        let input = cast(const [*] U16x8, data)
+        let input = cast([*] const U16x8, data)
 
         // Transpose directly from the source rows into the horizontal butterfly lanes.
         let word0 = interleaveLow(input[0], input[1])
@@ -344,7 +344,7 @@ impl Encoder
     const ShortAcRuns   = 4
     const ShortAcWidth  = ShortAcRadius * 2
 
-    func makeShortAcCodes(table: const [*] u32)->[ShortAcRuns * ShortAcWidth] u32
+    func makeShortAcCodes(table: [*] const u32)->[ShortAcRuns * ShortAcWidth] u32
     {
         var result: #returntype
         for run in ShortAcRuns
@@ -366,12 +366,12 @@ impl Encoder
     const ShortChromaAcCodes = #run makeShortAcCodes(ChromaAcCodes)
 
     #[Swag.Inline]
-    func rgbWord(source: const [*] u8)->u32
+    func rgbWord(source: [*] const u8)->u32
     {
-        return cast(u32, cast(const [*] u16, source)[0]) | (cast(u32, source[2]) << 16)
+        return cast(u32, cast([*] const u16, source)[0]) | (cast(u32, source[2]) << 16)
     }
 
-    func flatColorBlock(source: const [*] u8, stride: u64, pixelSize, columns, rows: u32)->bool
+    func flatColorBlock(source: [*] const u8, stride: u64, pixelSize, columns, rows: u32)->bool
     {
         let color = rgbWord(source)
         let last  = (columns - 1) * pixelSize
@@ -400,7 +400,7 @@ impl Encoder
             let repeated = Math.Simd.splat(color)
             for y in 8
             {
-                let row = cast(const [*] u32, source - y * stride)
+                let row = cast([*] const u32, source - y * stride)
                 if Math.Simd.anyTrue(((Math.Simd.load(row) & rgbMask) != repeated) |
                                      ((Math.Simd.load(row + 4) & rgbMask) != repeated))
                 {
@@ -429,16 +429,16 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd(Raw: bool = false) writeDc(dc: s16, prior: *s16, table: const [*] u32)
+    mtd writeDc!{Raw: bool = false}(dc: s16, prior: *s16, table: [*] const u32)
     {
-        let difference = dc - prior[]
-        prior[] = dc
+        let difference = dc - deref prior
+        deref prior = dc
         let category = magnitudeCategory(difference)
         .writePackedCode!{Raw}(withAmplitude(table[category], difference, category))
     }
 
     #[Swag.Inline]
-    mtd writeFlatComponent(sample: s32, scale: f32, prior: *s16, dcTable, acTable: const [*] u32)
+    mtd writeFlatComponent(sample: s32, scale: f32, prior: *s16, dcTable, acTable: [*] const u32)
     {
         // A uniform block has one DC term, scaled by eight in each AAN pass.
         let scaled = cast(f32, sample * 64) * scale
@@ -447,7 +447,7 @@ impl Encoder
         .writePackedCode(acTable[0])
     }
 
-    mtd(Luma: bool, Raw: bool = false) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
+    mtd processDU!{Luma: bool, Raw: bool = false}(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
     {
         let occupied = quantization(componentDU, fdtbl, .du)
         const DcCodes = Luma ? LumaDcCodes : ChromaDcCodes
@@ -456,7 +456,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd(Luma: bool, Raw: bool = false) writeAc(coefficients: const [*] s16, occupied: u64)
+    mtd writeAc!{Luma: bool, Raw: bool = false}(coefficients: [*] const s16, occupied: u64)
     {
         const AcCodes    = Luma ? LumaAcCodes : ChromaAcCodes
         const ShortCodes = Luma ? ShortLumaAcCodes : ShortChromaAcCodes

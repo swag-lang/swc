@@ -6,18 +6,18 @@ using Core, Pixel, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /ExtGState /LC 2 /LJ 1 /ML 3 /D [[3 1 4] -2] >>")
-    addObject(&objects, 6, "<< /Type /ExtGState /LC 1 /D [[] 0] >>")
-    addObject(&objects, 7, "<< /Type /ExtGState /LC 3 /LJ 9 /ML -5 /D [[0 0] 0] >>")
+    addObject(ref objects, 5, "<< /Type /ExtGState /LC 2 /LJ 1 /ML 3 /D [[3 1 4] -2] >>")
+    addObject(ref objects, 6, "<< /Type /ExtGState /LC 1 /D [[] 0] >>")
+    addObject(ref objects, 7, "<< /Type /ExtGState /LC 3 /LJ 9 /ML -5 /D [[0 0] 0] >>")
     let resources = "/ExtGState << /Shape 5 0 R /ResetDash 6 0 R /Malformed 7 0 R >>"
     let content   = "/Shape gs q /Malformed gs 5 5 m 16 15 l 30 5 l S Q /ResetDash gs 5 25 m 16 35 l 30 25 l S"
-    let bytes     = singlePagePdf(resources, cast(const [..] u8, content), objects.toSlice())
+    let bytes     = singlePagePdf(resources, cast([..] const u8, content), objects.toSlice())
     let document  = expect Document.decode(bytes.toSlice())
     let saved     = expect document.encode()
     let reopened  = expect Document.decode(saved.toSlice())
-    for source in [&document, &reopened]
+    for source in [ref document, ref reopened]
     {
-        let page = &source.pages[0]
+        let page = ref source.pages[0]
         Swag.require(page.items.count == 2)
         let drawn = page.items[0].pathStrokeStyle()
         Swag.require(drawn.cap == .Square and drawn.join == .Round and drawn.miterLimit == 3)

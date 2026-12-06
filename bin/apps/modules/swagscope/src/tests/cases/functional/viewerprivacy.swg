@@ -20,12 +20,12 @@ using Core, Gui, Pixel
     expect publisher.open(root, false)
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.rememberRecent(file)
     host.app.setStatePath(occupied)
     publisher.setPrivateMode(true)
     var error: Swag.Error
-    discard catch window.saveState() as error
+    discard catch window.saveState() into error
     Swag.require(error.value() != null and window.privacy.dirty and window.recent.isEmpty())
     host.app.setStatePath(settings)
     expect window.saveState()
@@ -44,7 +44,7 @@ using Core, Gui, Pixel
     expect publisher.open(root, false)
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.rememberRecent(file)
     window.rememberExplored(root)
     publisher.close()
@@ -71,7 +71,7 @@ using Core, Gui, Pixel
     host.setup(880, 560, Env.monitorForPoint(Math.Point{0, 0}).scaleFactor)
     host.surface.updateFlags(.StandardWindow)
     host.app.setStatePath(settings)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.rememberRecent(file)
     expect window.saveState()
     let normal = host.surface.position
@@ -107,9 +107,9 @@ using Core, Gui, Pixel
     defer publisher.close()
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.queueFile(file)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.recent.contains(window.currentFile))
     let textView  = assume cast(*PlainText.Panel, window.currentView)
     let lineStart = textView.lines.offsetOfLine(file, 1, textView.encoding, textView.contentStart)
@@ -128,7 +128,7 @@ using Core, Gui, Pixel
     Swag.require(window.recent.isEmpty() and window.folderHistory.isEmpty() and window.exploredFolders.isEmpty())
     Swag.require(window.resumePoints.isEmpty() and window.musicChoices.isEmpty())
     let match = ExplorerEntry{path: file}
-    Swag.require(window.privacy.selectedMusicId(&match) == "test-release")
+    Swag.require(window.privacy.selectedMusicId(ref match) == "test-release")
     Swag.require(window.fileDlgState.currentFolder.isEmpty() and window.fileDlgState.recentFolders.isEmpty())
     let privateState = saveViewerState(window)
     Swag.require(not Utf8.contains(privateState, "private-document.txt") and
@@ -150,8 +150,8 @@ using Core, Gui, Pixel
 
     // A public-mode reload keeps the old private activation non-persistable.
     window.reloadCurrentFile()
-    completeQueuedViewerFile(&host, window)
-    discard window.readingState.restore(&window.instances[window.activeChoiceIndex])
+    completeQueuedViewerFile(ref host, window)
+    discard window.readingState.restore(ref window.instances[window.activeChoiceIndex])
     let reloadedView = assume cast(*PlainText.Panel, window.currentView)
     Swag.require(reloadedView.bookmarks.count == 1)
     Swag.require(not reloadedView.bookmarksPersistable)
@@ -160,7 +160,7 @@ using Core, Gui, Pixel
 
     // A newly created public session may persist a fresh bookmark for the same path.
     window.openFile(file, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let reopenedView = assume cast(*PlainText.Panel, window.currentView)
     Swag.require(reopenedView.bookmarksPersistable)
     let reopenedLine = reopenedView.lines.offsetOfLine(file, 1, reopenedView.encoding, reopenedView.contentStart)
@@ -183,7 +183,7 @@ using Core, Gui, Pixel
     expect publisher.open(root, false)
     var host: Testing.HeadlessHost
     host.setup(880, 560)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let publicFile = scopeTestDataPath("comprehensive.txt")
     window.rememberRecent(publicFile)
@@ -230,22 +230,22 @@ using Core, Gui, Pixel
     let ordinaryKey = expect ThumbnailCache.key(ordinary)
     defer catch File.delete(ordinaryKey)
     var image = Image.create(8, 8, .RGB8)
-    expect ThumbnailCache.write(key, &image, file)
-    expect ThumbnailCache.write(otherKey, &image, otherFile)
-    expect ThumbnailCache.write(ordinaryKey, &image, ordinary)
+    expect ThumbnailCache.write(key, ref image, file)
+    expect ThumbnailCache.write(otherKey, ref image, otherFile)
+    expect ThumbnailCache.write(ordinaryKey, ref image, ordinary)
     Swag.require(File.exists(key) and File.exists(otherKey) and File.exists(ordinaryKey))
     first.setPrivateMode(true)
     Swag.require((expect ThumbnailCache.key(file)).isEmpty())
     expect ThumbnailCache.clearMount(policy.channel)
     Swag.require(not File.exists(key) and File.exists(otherKey) and File.exists(ordinaryKey))
-    expect ThumbnailCache.write(key, &image, file)
+    expect ThumbnailCache.write(key, ref image, file)
     Swag.require(not File.exists(key))
     first.setPrivateMode(false)
-    expect ThumbnailCache.write(key, &image, file)
+    expect ThumbnailCache.write(key, ref image, file)
     Swag.require(not File.exists(key))
     let current = expect ThumbnailCache.key(file)
     Swag.require(current != key)
-    expect ThumbnailCache.write(current, &image, file)
+    expect ThumbnailCache.write(current, ref image, file)
     Swag.require(File.exists(current))
     expect ThumbnailCache.clearMount(policy.channel)
     expect ThumbnailCache.clearMount(File.MountPrivacy.query(otherFile).channel)

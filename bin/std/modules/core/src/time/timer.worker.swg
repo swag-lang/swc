@@ -2,8 +2,8 @@
 
 private struct TimerWorker
 {
-    nativeThread:         const *void?
-    allocator:            Swag.IAllocator?
+    nativeThread:         maybe *const void
+    allocator:            maybe Swag.IAllocator
     late timer:           *Timer
     mutex:                Swag.Mutex
     changed:              Swag.Condition
@@ -15,7 +15,7 @@ private struct TimerWorker
 }
 
 #[Swag.CallingConvention(.C)]
-private func timerWorkerEntry(param: *void?)->u32
+private func timerWorkerEntry(param: maybe *void)->u32
 {
     let state = cast(*TimerWorker, unwrap param)
     defer Swag.releaseAllocatorThreadCache()
@@ -31,7 +31,7 @@ private func timerWorkerEntry(param: *void?)->u32
             }
 
             let remaining = state.deadlineMilliseconds - now
-            discard state.changed.waitFor(&state.mutex, cast(u32, remaining))
+            discard state.changed.waitFor(ref state.mutex, cast(u32, remaining))
         }
 
         let stopped = state.stopped

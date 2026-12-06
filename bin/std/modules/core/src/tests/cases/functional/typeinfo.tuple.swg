@@ -34,7 +34,7 @@ impl CoreTupleLifecycleProbe
 #[Swag.Strict]
 alias CoreTupleLifecycleStrict = #decltype({first: CoreTupleLifecycleProbe{}, second: CoreTupleLifecycleProbe{}})
 
-func coreTupleLifecycleProbeAt(base: [*] u8, type: const *TypeInfoStruct, index: u64)->*CoreTupleLifecycleProbe
+func coreTupleLifecycleProbeAt(base: [*] u8, type: *const TypeInfoStruct, index: u64)->*CoreTupleLifecycleProbe
 {
     let fields = unwrap type.fields
     return cast(*CoreTupleLifecycleProbe, (base + fields[index].offset))
@@ -47,7 +47,7 @@ func testCoreTupleRuntimeLifecycle(tupleType: typeinfo, flag: TypeInfoFlags)->bo
         return false
     }
 
-    let tupleStruct = assume cast(const *TypeInfoStruct, tupleType)
+    let tupleStruct = assume cast(*const TypeInfoStruct, tupleType)
     if tupleStruct.opInit or tupleStruct.opDrop or tupleStruct.opPostCopy or tupleStruct.opPostMove
     {
         return false
@@ -55,8 +55,8 @@ func testCoreTupleRuntimeLifecycle(tupleType: typeinfo, flag: TypeInfoFlags)->bo
 
     let source = Memory.new(tupleType)
     let target = Memory.new(tupleType)
-    defer Memory.free(cast([*] void?, source), cast(u64, tupleType.sizeof))
-    defer Memory.free(cast([*] void?, target), cast(u64, tupleType.sizeof))
+    defer Memory.free(cast(maybe [*] void, source), cast(u64, tupleType.sizeof))
+    defer Memory.free(cast(maybe [*] void, target), cast(u64, tupleType.sizeof))
 
     let sourceFirst  = coreTupleLifecycleProbeAt(cast([*] u8, (source)), tupleStruct, 0)
     let sourceSecond = coreTupleLifecycleProbeAt(cast([*] u8, (source)), tupleStruct, 1)
@@ -119,15 +119,15 @@ func testCoreTupleArrayRuntimeLifecycle()->bool
         return false
     }
 
-    let arrayStruct = assume cast(const *TypeInfoArray, arrayType)
+    let arrayStruct = assume cast(*const TypeInfoArray, arrayType)
     if not (arrayStruct.pointedType.flags & TypeInfoFlags.Record)
     {
         return false
     }
 
-    let tupleStruct = assume cast(const *TypeInfoStruct, arrayStruct.pointedType)
+    let tupleStruct = assume cast(*const TypeInfoStruct, arrayStruct.pointedType)
     let values      = Memory.new(arrayType)
-    defer Memory.free(cast([*] void?, values), cast(u64, arrayType.sizeof))
+    defer Memory.free(cast(maybe [*] void, values), cast(u64, arrayType.sizeof))
 
     let tuple0  = cast([*] u8, (values))
     let tuple1  = tuple0 + arrayStruct.pointedType.sizeof
@@ -178,15 +178,15 @@ func testCoreTupleAliasRuntimeLifecycle()->bool
         return false
     }
 
-    let rawType = assume cast(const *TypeInfoAlias, aliasType).rawType
+    let rawType = assume cast(*const TypeInfoAlias, aliasType).rawType
     if not (rawType.flags & TypeInfoFlags.Record)
     {
         return false
     }
 
-    let tupleStruct = assume cast(const *TypeInfoStruct, rawType)
+    let tupleStruct = assume cast(*const TypeInfoStruct, rawType)
     let value       = Memory.new(aliasType)
-    defer Memory.free(cast([*] void?, value), cast(u64, aliasType.sizeof))
+    defer Memory.free(cast(maybe [*] void, value), cast(u64, aliasType.sizeof))
 
     let first  = coreTupleLifecycleProbeAt(cast([*] u8, (value)), tupleStruct, 0)
     let second = coreTupleLifecycleProbeAt(cast([*] u8, (value)), tupleStruct, 1)

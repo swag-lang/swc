@@ -9,7 +9,7 @@ struct EmbeddedResource
     public
     {
         name:             String             // Resource name, with `/` separators.
-        bytes:            const [..] u8?     // Compile-time bytes, owned by the program image.
+        bytes:            maybe [..] const u8     // Compile-time bytes, owned by the program image.
         zlibCompressed:   bool               // Whether `bytes` is a zlib stream.
         uncompressedSize: u64                // Decoded size, used to reserve the result buffer.
     }
@@ -55,9 +55,9 @@ impl Bundle
     // The bundle borrows `bytes` and never frees them; pass a compile-time constant
     // such as the result of `#include`. Registering the same name again replaces the
     // previous bytes, so registration is idempotent.
-    mtd addEmbedded(name: string, bytes: const [..] u8)
+    mtd addEmbedded(name: string, bytes: [..] const u8)
     {
-        for &entry in .embedded where entry.name == name
+        for ref entry in .embedded where entry.name == name
         {
             entry.bytes = bytes
             entry.zlibCompressed   = false
@@ -72,9 +72,9 @@ impl Bundle
     //
     // `load` transparently returns the decoded resource with the same owned-byte contract as
     // [[addEmbedded]]. Compression is useful for large, lossless resources such as bundled fonts.
-    mtd addEmbeddedZlib(name: string, bytes: const [..] u8, uncompressedSize: u64)
+    mtd addEmbeddedZlib(name: string, bytes: [..] const u8, uncompressedSize: u64)
     {
-        for &entry in .embedded where entry.name == name
+        for ref entry in .embedded where entry.name == name
         {
             entry.bytes = bytes
             entry.zlibCompressed   = true
@@ -159,11 +159,11 @@ impl Bundle
 
         for folder in .folders
         {
-            let files = catch Directory.enumerate(folder[], {recurse: true, wantDirectories: false}) { continue }
+            let files = catch Directory.enumerate(deref folder, {recurse: true, wantDirectories: false}) { continue }
 
             for file in files
             {
-                let name = relativeResourceName(folder[], file.fullName)
+                let name = relativeResourceName(deref folder, file.fullName)
                 if Utf8.startsWith(name, prefix) and not result.contains(name)
                 {
                     result.add(name)
@@ -194,7 +194,7 @@ impl Bundle
 
         for folder in .folders
         {
-            let path = Path.combine(folder[], name)
+            let path = Path.combine(deref folder, name)
             if File.exists(path)
             {
                 return path
@@ -246,9 +246,9 @@ impl Bundle
         return true
     }
 
-    private mtd const findEmbedded(name: string)->const *EmbeddedResource?
+    private mtd const findEmbedded(name: string)->maybe *const EmbeddedResource
     {
-        for &entry in .embedded where entry.name == name
+        for ref entry in .embedded where entry.name == name
         {
             return entry
         }

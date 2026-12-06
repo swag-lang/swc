@@ -39,8 +39,8 @@ impl Structure
     {
         var result: #returntype
 
-        g_ReadTexts = Binary.texts()[]
-        Binary.setTextsOverride(&g_ReadTexts)
+        g_ReadTexts = deref Binary.texts()
+        Binary.setTextsOverride(ref g_ReadTexts)
         defer Binary.setTextsOverride(null)
 
         var document: Binary.Document
@@ -116,7 +116,7 @@ impl Structure
         let level = .report.rows[group].level
         for index in group + 1 until .report.rows.count
         {
-            let row = &.report.rows[index]
+            let row = ref .report.rows[index]
             if row.level <= level
             {
                 break
@@ -132,7 +132,7 @@ impl Structure
     }
 
     // Reports whether `row` is a top-level structure with a byte range a tab can stand for.
-    private mtd isStructure(row: const *Binary.Row)->bool => row.kind == .Group and row.level == 0 and row.offset != Swag.U64.Max and row.length
+    private mtd isStructure(row: *const Binary.Row)->bool => row.kind == .Group and row.level == 0 and row.offset != Swag.U64.Max and row.length
 
     // Builds one tab per top-level structure, in file order, folding a run of neighbours that share
     // a name into one tab.
@@ -144,7 +144,7 @@ impl Structure
             groups.add(index)
         }
 
-        let rows = &.report.rows
+        let rows = ref .report.rows
         groups.sort(func|rows|(a, b: u64)->s32
         {
             let left  = rows[a].offset
@@ -155,10 +155,10 @@ impl Structure
         var counts: Array!{u64}
         for group in groups
         {
-            let row = &.report.rows[group]
+            let row = ref .report.rows[group]
             if not .tabs.isEmpty() and .tabs[.tabs.count - 1].label == row.label
             {
-                let tab = &.tabs[.tabs.count - 1]
+                let tab = ref .tabs[.tabs.count - 1]
                 tab.length = Math.max(tab.offset + tab.length, row.offset + row.length) - tab.offset
                 counts[counts.count - 1] += 1
                 continue

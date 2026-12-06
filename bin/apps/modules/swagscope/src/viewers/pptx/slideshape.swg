@@ -38,7 +38,7 @@ struct SlideShape
     omittedImages:    u64
 }
 
-private func emuValue(token: const *Package.Token, name: string)->f32
+private func emuValue(token: *const Package.Token, name: string)->f32
 {
     let value = catch StrConv.toS64(token.attribute(name) orelse "") orelse 0
 
@@ -48,7 +48,7 @@ private func emuValue(token: const *Package.Token, name: string)->f32
 
 impl SlideShape
 {
-    func parse(source: string, theme: const *SlideTheme, images: *Package.ImageCatalog? = null, pageWidth = 960.0)->SlideShape fail
+    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0)->SlideShape fail
     {
         var result: #returntype
         var scan         = Package.Scanner.create(source)
@@ -59,7 +59,7 @@ impl SlideShape
         var inFill       = false
         var inFillColor  = false
         var inText       = false
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -106,14 +106,14 @@ impl SlideShape
                 }
                 else if inTransform and token.isElement("off")
                 {
-                    result.bounds.x  = emuValue(&token, "x")
-                    result.bounds.y  = emuValue(&token, "y")
+                    result.bounds.x  = emuValue(ref token, "x")
+                    result.bounds.y  = emuValue(ref token, "y")
                     result.hasOffset = true
                 }
                 else if inTransform and token.isElement("ext")
                 {
-                    result.bounds.width  = emuValue(&token, "cx")
-                    result.bounds.height = emuValue(&token, "cy")
+                    result.bounds.width  = emuValue(ref token, "cx")
+                    result.bounds.height = emuValue(ref token, "cy")
                     result.hasExtent     = result.bounds.width > 0 and result.bounds.height > 0
                 }
                 else if token.isElement("txBody")
@@ -126,25 +126,25 @@ impl SlideShape
                     result.centered       = token.attribute("anchor") == "ctr"
                     if token.attribute("lIns")
                     {
-                        result.inset.x   = Math.max(emuValue(&token, "lIns"), 0)
+                        result.inset.x   = Math.max(emuValue(ref token, "lIns"), 0)
                         result.insetMask |= 1
                     }
 
                     if token.attribute("tIns")
                     {
-                        result.inset.y   = Math.max(emuValue(&token, "tIns"), 0)
+                        result.inset.y   = Math.max(emuValue(ref token, "tIns"), 0)
                         result.insetMask |= 2
                     }
 
                     if token.attribute("rIns")
                     {
-                        result.inset.z   = Math.max(emuValue(&token, "rIns"), 0)
+                        result.inset.z   = Math.max(emuValue(ref token, "rIns"), 0)
                         result.insetMask |= 4
                     }
 
                     if token.attribute("bIns")
                     {
-                        result.inset.w   = Math.max(emuValue(&token, "bIns"), 0)
+                        result.inset.w   = Math.max(emuValue(ref token, "bIns"), 0)
                         result.insetMask |= 8
                     }
                 }
@@ -173,7 +173,7 @@ impl SlideShape
                 else if inProperties and token.isElement("ln")
                 {
                     inLine = not token.empty
-                    result.lineWidth = Math.max(emuValue(&token, "w"), 1)
+                    result.lineWidth = Math.max(emuValue(ref token, "w"), 1)
                 }
                 else if inLine and
                         (token.isElement("headEnd") or token.isElement("tailEnd")) and
@@ -300,7 +300,7 @@ impl SlideShape
         return result
     }
 
-    mtd inherit(parent: const *SlideShape)
+    mtd inherit(parent: *const SlideShape)
     {
         if not .hasOffset and parent.hasOffset
         {
@@ -363,7 +363,7 @@ impl SlideShape
 
     mtd const isTitle()->bool => .placeholderKind == "title" or .placeholderKind == "ctrTitle"
 
-    mtd const placeholderIn(shapes: const [..] SlideShape)->const *SlideShape?
+    mtd const placeholderIn(shapes: [..] const SlideShape)->maybe *const SlideShape
     {
         if not .placeholder
         {

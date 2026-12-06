@@ -96,7 +96,7 @@ const PaletteColorCdf: [7][5][8] u16 = [
         [31028, 31270, 31504, 31705, 31927, 32153, 32392, 32768]]]
 
 // Fold the infeasible rectangular partitions into the binary split model at a frame edge.
-func splitEdgeCdf(cdf: const [..] u16, columns: bool)->[2] u16
+func splitEdgeCdf(cdf: [..] const u16, columns: bool)->[2] u16
 {
     const Vertical   = [2, 3, 4, 6, 7, 9]
     const Horizontal = [1, 3, 4, 5, 6, 8]

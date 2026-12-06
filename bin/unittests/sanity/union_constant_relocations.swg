@@ -6,13 +6,13 @@ union PartialPointerConstant
 {
     whole:   u64
     byte:    u8
-    pointer: const [*] u8 = UNION_PARTIAL_TARGET.buffer
+    pointer: [*] const u8 = UNION_PARTIAL_TARGET.buffer
 }
 
 union PartialPointerDefault
 {
     whole:   u64
-    pointer: const [*] u8 = UNION_PARTIAL_TARGET.buffer
+    pointer: [*] const u8 = UNION_PARTIAL_TARGET.buffer
     byte:    u8 = 0x55
 }
 

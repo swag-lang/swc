@@ -6,12 +6,12 @@ using Swag, Core
 #test
 {
     const Header: [8] u8 = ['R'_u8, 'I', 'F', 'F', 36, 0, 0, 0]
-    let parsed = expect Wav.decodeChunkHeader(Swag.makeSlice(&Header[0], Header.count))
+    let parsed = expect Wav.decodeChunkHeader(Swag.makeSlice(ref Header[0], Header.count))
     Swag.require(parsed.chunkSize == 36)
-    Swag.require(Memory.compare(&parsed.chunkID, "RIFF".buffer, 4) == 0)
+    Swag.require(Memory.compare(ref parsed.chunkID, "RIFF".buffer, 4) == 0)
 
     const Fact: [4] u8 = [0x78, 0x56, 0x34, 0x12]
-    Swag.require(expect Wav.decodeFactFrameCount(Swag.makeSlice(&Fact[0], Fact.count)) == 0x12345678)
+    Swag.require(expect Wav.decodeFactFrameCount(Swag.makeSlice(ref Fact[0], Fact.count)) == 0x12345678)
 }
 
 // A data chunk cannot extend beyond the declared RIFF container or the physical file.
@@ -25,13 +25,13 @@ using Swag, Core
     for fieldOffset in [4_u64, 40]
     {
         var bytes  = source
-        var writer = ByteStream.openWrite(&bytes)
+        var writer = ByteStream.openWrite(ref bytes)
         writer.setPosition(fieldOffset)
         writer.writeLittleEndian(fieldOffset == 4 ? 36_u32 : 100_u32)
         discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
         var error: Swag.Error
-        discard catch SoundFile.load(temporary) as error
+        discard catch SoundFile.load(temporary) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -40,10 +40,10 @@ using Swag, Core
 #test
 {
     var bytes = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
-    bytes.add(cast(const [..] u8, "data"))
+    bytes.add(cast([..] const u8, "data"))
     bytes.add([8_u8, 0, 0, 0, 0x01, 0, 0x02, 0, 0x03, 0, 0x04, 0])
 
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(4)
     writer.writeLittleEndian(cast(u32, bytes.count - 8))
 
@@ -53,7 +53,7 @@ using Swag, Core
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary) as error
+    discard catch SoundFile.load(temporary) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -67,7 +67,7 @@ using Swag, Core
 
     var bytes = source
     bytes.add([0x7F_u8, 0])
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(4)
     writer.writeLittleEndian(46_u32)
     writer.setPosition(40)
@@ -75,7 +75,7 @@ using Swag, Core
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary) as error
+    discard catch SoundFile.load(temporary) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -94,7 +94,7 @@ using Swag, Core
         for fieldOffset in [28_u64, 32]
         {
             var bytes  = source
-            var writer = ByteStream.openWrite(&bytes)
+            var writer = ByteStream.openWrite(ref bytes)
             writer.setPosition(fieldOffset)
             if fieldOffset == 28
             {
@@ -108,7 +108,7 @@ using Swag, Core
             discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
             var error: Swag.Error
-            discard catch SoundFile.load(temporary) as error
+            discard catch SoundFile.load(temporary) into error
             Swag.require(error.value() is Errors.InvalidFormatError)
         }
     }
@@ -164,7 +164,7 @@ using Swag, Core
     Swag.require(file.frameCount == 2)
 
     var decoded: Array!{s16}
-    expect file.decodePcm16(func|decoded = &decoded|(samples: const [..] s16)->bool
+    expect file.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
     {
         decoded.add(samples)
         return true
@@ -225,13 +225,13 @@ using Swag, Core
     defer discard catch File.delete(temporary)
 
     var bytes  = source
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(38)     // fmt payload offset 18: valid bits in WAVEFORMATEXTENSIBLE.
     writer.writeLittleEndian(25_u16)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(temporary) as error
+    discard catch SoundFile.load(temporary) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -273,11 +273,11 @@ using Swag, Core
     let source = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
     var bytes  = Array!{u8}{}
     bytes.add(source.toSlice()[0 until 36])     // RIFF and fmt chunks.
-    bytes.add(cast(const [..] u8, "JUNK"))
+    bytes.add(cast([..] const u8, "JUNK"))
     bytes.add([1_u8, 0, 0, 0, 0x7F, 0])     // One-byte payload and its pad byte.
     bytes.add(source.toSlice()[36 until source.count])
 
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(4)
     writer.writeLittleEndian(cast(u32, bytes.count - 8))
     let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
@@ -289,7 +289,7 @@ using Swag, Core
     Swag.require(file.encoding == .Pcm16 and file.frameCount == 2)
     Swag.require(file.dataOffset == 54)
     var decoded: Array!{s16}
-    expect file.decodePcm16(func|decoded = &decoded|(samples: const [..] s16)->bool
+    expect file.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
     {
         decoded.add(samples)
         return true
@@ -320,7 +320,7 @@ using Swag, Core
 #test
 {
     var err9Outcome: Swag.Error
-    discard catch SoundFile.load("audio.unsupported") as err9Outcome
+    discard catch SoundFile.load("audio.unsupported") into err9Outcome
     let err9 = err9Outcome.value()
     Swag.require((err9 is Errors.UnsupportedFormatError))
 }
@@ -328,17 +328,17 @@ using Swag, Core
 #test
 {
     var err10Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("malformed_adpcm.wav")) as err10Outcome
+    discard catch SoundFile.load(audioGetTestDataPath("malformed_adpcm.wav")) into err10Outcome
     let err10 = err10Outcome.value()
     Swag.require((err10 is Errors.InvalidFormatError))
 
     var err11Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("not_wave.wav")) as err11Outcome
+    discard catch SoundFile.load(audioGetTestDataPath("not_wave.wav")) into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require((err11 is Errors.InvalidFormatError))
 
     var err12Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestDataPath("truncated_fmt.wav")) as err12Outcome
+    discard catch SoundFile.load(audioGetTestDataPath("truncated_fmt.wav")) into err12Outcome
     let err12 = err12Outcome.value()
     Swag.require((err12 is Errors.InvalidFormatError))
 }
@@ -356,10 +356,10 @@ using Swag, Core
     discard expect File.writeAllBytes(path, source.toSlice()[until truncatedSize])
     var calls = 0_u64
     var failure: Swag.Error
-    catch sound.decodePcm16(func|&calls|(_)
+    catch sound.decodePcm16(func|ref calls|(_)
     {
         calls += 1
         return true
-    }) as failure
+    }) into failure
     Swag.require(failure.value() is Errors.InvalidFormatError and calls == 0)
 }

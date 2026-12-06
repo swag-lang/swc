@@ -32,19 +32,19 @@ private func videoSectionCount(wnd: *Wnd)->u32
 {
     var host: Testing.HeadlessHost
     host.setup(1100, 860)
-    shipFrame(&host)
-    registerAppStrings(&host.app.resources)
+    shipFrame(ref host)
+    registerAppStrings(ref host.app.resources)
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     var media  = ScopeMediaOptions{onlineMovies: true, onlineMusic: true,
                                    movieDetection: Viewers.Film.MovieDetectionSettings.defaults()}
-    let dialog = window.createGeneralOptionsDialog(&media)
+    let dialog = window.createGeneralOptionsDialog(ref media)
     dialog.applyLayout()
     Swag.require(videoSectionCount(dialog) == 1)
     Swag.require(dialog.surface != null)
     var image = host.renderSurface(dialog.surface)
-    Pixel.Testing.assertImageGolden(&image, "options.paper")
+    Pixel.Testing.assertImageGolden(ref image, "options.paper")
     dialog.surface.destroy()
 }

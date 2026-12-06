@@ -26,7 +26,7 @@ struct DriverNative
 }
 
 // Orders each child bus before its parent in backends that process submix stages.
-func audioBusProcessingStage(parent: *Bus?)->u32
+func audioBusProcessingStage(parent: maybe *Bus)->u32
 {
     var stage    = Swag.U32.Max
     var ancestor = parent
@@ -464,7 +464,7 @@ impl Voice
         }
     }
 
-    mtd validatePanRouteNative(buses: const [..] *Bus) fail
+    mtd validatePanRouteNative(buses: [..] const (*Bus)) fail
     {
         if .panValue == 0
         {
@@ -769,7 +769,7 @@ public impl Voice
     // If the backend installs the new route but fails while reapplying the current pan,
     // the route remains changed and some destinations may have received the new pan. Retry
     // [[Audio.Voice.setPan]] after handling the error to apply the current pan to every route.
-    mtd setRouting(buses: const [..] *Bus) fail
+    mtd setRouting(buses: [..] const (*Bus)) fail
     {
         if not .handle
         {
@@ -840,7 +840,7 @@ public impl Voice
 
 impl Bus
 {
-    func createNative(bus: *Bus, numChannels: u32, parent: *Bus? = null) fail
+    func createNative(bus: *Bus, numChannels: u32, parent: maybe *Bus = null) fail
     {
         switch g_Driver.kind
         {

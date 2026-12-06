@@ -89,7 +89,7 @@ func pauseObserver()
     var condition: Swag.Condition
     mutex.lock()
     defer mutex.unlock()
-    discard condition.waitFor(&mutex, 1)
+    discard condition.waitFor(ref mutex, 1)
 }
 
 func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
@@ -173,13 +173,13 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
         first.wait()
         normal.wait()
         helped.wait()
-        for &task in queued
+        for ref task in queued
         {
             task.wait()
         }
     }
 
-    first.submit(func|&running, &release|()
+    first.submit(func|ref running, ref release|()
     {
         running.store(1)
         while not release.isRaised()
@@ -187,25 +187,25 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
             pauseObserver()
         }
     }, priority: .Background)
-    let started = awaitValue(&running, 1)
+    let started = awaitValue(ref running, 1)
     for index in 8
     {
-        queued[index].submit(func|index, &completed, &order|()
+        queued[index].submit(func|index, ref completed, ref order|()
         {
             let position = completed.load()
             order[position] = cast(u32, index)
             completed.store(position + 1)
         }, priority: .Background)
     }
-    normal.submit(func|&foreground|() { foreground.store(1) })
-    let foregroundRan = awaitValue(&foreground, 1)
+    normal.submit(func|ref foreground|() { foreground.store(1) })
+    let foregroundRan = awaitValue(ref foreground, 1)
     Swag.require(started and foregroundRan and completed.load() == 0)
 
-    helped.submit(func|&foreground|() { foreground.store(2) }, priority: .Background)
+    helped.submit(func|ref foreground|() { foreground.store(2) }, priority: .Background)
     helped.wait()
     Swag.require(foreground.load() == 2 and completed.load() == 0)
 
-    helped.submit(func|&foreground|() { foreground.store(3) }, priority: .Background)
+    helped.submit(func|ref foreground|() { foreground.store(3) }, priority: .Background)
     let waited = helped.waitUnlessCancelled()
     Swag.require(waited and foreground.load() == 3 and completed.load() == 0)
 
@@ -226,7 +226,7 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
     }
     let winner = expect Swag.whenAny(demanded)
     Swag.require(winner < 2)
-    for &task in demanded
+    for ref task in demanded
     {
         task.wait()
     }
@@ -234,14 +234,14 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
 
     release.raise()
     // Observe completion without claiming queued nodes, so the worker admission path is tested.
-    let drained = awaitValue(&completed, 8)
+    let drained = awaitValue(ref completed, 8)
     Swag.require(drained)
     for index in 8
     {
         Swag.require(order[index] == index)
     }
     first.wait()
-    for &task in queued
+    for ref task in queued
     {
         task.wait()
     }

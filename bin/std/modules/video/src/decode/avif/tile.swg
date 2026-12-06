@@ -5,7 +5,7 @@ using Core, Core.Errors
 
 // Invert and truncate the normative cumulative frequencies once. The vector
 // reader shifts the factors seven more bits for unsigned high-half multiply.
-private func(Shift: u32, Chroma: bool = false) buildPaletteFactors()->[7][5][8] u16
+private func buildPaletteFactors!{Shift: u32, Chroma: bool = false}()->[7][5][8] u16
 {
     var result: [7][5][8] u16
     for colors in 7
@@ -44,14 +44,14 @@ private func buildPaletteOffsets()->[7][8] u16
 
 private const PaletteOffsets: [7][8] u16 = #run buildPaletteOffsets()
 
-struct(Sample) DecodedBlock
+struct DecodedBlock!{Sample}
 {
     palette: SamplePalette!{Sample}
     size:    u32
     skip:    bool
 }
 
-struct(Sample, Depth: u32) TileReader
+struct TileReader!{Sample, Depth: u32}
 {
     reader:        SymbolReader
     models:        TileCdfs
@@ -69,7 +69,7 @@ struct(Sample, Depth: u32) TileReader
 
 impl SymbolReader
 {
-    mtd(Sample, Chroma: bool = false, Depth: u32 = 8) readPalette(count: u32, above, left: const *SamplePalette!{Sample})->SamplePalette!{Sample} fail
+    mtd readPalette!{Sample, Chroma: bool = false, Depth: u32 = 8}(count: u32, above, left: *const SamplePalette!{Sample})->SamplePalette!{Sample} fail
     {
         const Range = 1_u32 << Depth
         let cache  = paletteCache(above, left)
@@ -124,7 +124,7 @@ impl SymbolReader
         return result
     }
 
-    mtd(Vector: bool, Chroma: bool, Adaptive: bool) readPaletteMap(indexes: [*] u8, columns, rows, count: u32, models: *[5] AdaptiveCdf) fail
+    mtd readPaletteMap!{Vector: bool, Chroma: bool, Adaptive: bool}(indexes: [*] u8, columns, rows, count: u32, models: *[5] AdaptiveCdf) fail
     {
         indexes[0] = cast(u8, (try .readUniform(count)))
         for diagonal in 1 until columns + rows - 1
@@ -140,12 +140,12 @@ impl SymbolReader
                 var paletteSymbol: u32
                 #static if Adaptive
                 {
-                    paletteSymbol = try .readAdaptiveMap(&models[][order.context], &PaletteOffsets[count - 2])
+                    paletteSymbol = try .readAdaptiveMap(ref (deref models)[order.context], ref PaletteOffsets[count - 2])
                 }
                 else if Vector
                 {
-                    let factors = Chroma ? &ChromaVectorFactors[count - 2][order.context] : &PaletteVectorFactors[count - 2][order.context]
-                    paletteSymbol = try .readPaletteSymbol(factors, &PaletteOffsets[count - 2])
+                    let factors = Chroma ? ref ChromaVectorFactors[count - 2][order.context] : ref PaletteVectorFactors[count - 2][order.context]
+                    paletteSymbol = try .readPaletteSymbol(factors, ref PaletteOffsets[count - 2])
                 }
                 else
                 {
@@ -164,21 +164,21 @@ impl TileReader
     mtd blocksPerRow()->u32       => .paddedWidth / 8
     mtd blockSlot(x, y: u32)->u32 => (y / 8) * .blocksPerRow() + x / 8
 
-    mtd(Color: bool, Adaptive: bool) readBlock(x, y, size: u32) fail
+    mtd readBlock!{Color: bool, Adaptive: bool}(x, y, size: u32) fail
     {
         let slot      = .blockSlot(x, y)
         let aboveSkip = y > 0 and .blocks[slot - .blocksPerRow()].skip
         let leftSkip  = x > 0 and .blocks[slot - 1].skip
         let skipCtx   = cast(u32, aboveSkip) + cast(u32, leftSkip)
-        let skip      = try .reader.readModel!{Adaptive}(SkipCdf[skipCtx], &.models.skip[skipCtx]) != 0
-        if try .reader.readModel!{Adaptive}(DcModeCdf, &.models.lumaMode)
+        let skip      = try .reader.readModel!{Adaptive}(SkipCdf[skipCtx], ref .models.skip[skipCtx]) != 0
+        if try .reader.readModel!{Adaptive}(DcModeCdf, ref .models.lumaMode)
         {
             fail UnsupportedFormatError{"AVIF palette decoding requires palette intra prediction"}
         }
 
         #static if Color
         {
-            if try .reader.readModel!{Adaptive}(DcChromaModeCdf, &.models.chromaMode)
+            if try .reader.readModel!{Adaptive}(DcChromaModeCdf, ref .models.chromaMode)
             {
                 fail UnsupportedFormatError{"AVIF High palette decoding requires DC chroma prediction"}
             }
@@ -187,12 +187,12 @@ impl TileReader
         let context = cast(u32, x > 0) + cast(u32, y > 0)
 
         let sizeContext = 2 * (bitWidth(size) - 4)
-        if (try .reader.readModel!{Adaptive}(PaletteModeCdf[sizeContext][context], &.models.lumaPaletteMode[sizeContext][context])) != 1
+        if (try .reader.readModel!{Adaptive}(PaletteModeCdf[sizeContext][context], ref .models.lumaPaletteMode[sizeContext][context])) != 1
         {
             fail UnsupportedFormatError{"AVIF block does not use a palette"}
         }
 
-        let count = (try .reader.readModel!{Adaptive}(PaletteSizeCdf[sizeContext], &.models.lumaSize[sizeContext])) + 2
+        let count = (try .reader.readModel!{Adaptive}(PaletteSizeCdf[sizeContext], ref .models.lumaSize[sizeContext])) + 2
         var above, left: SamplePalette!{Sample}
         if y % 64
         {
@@ -204,7 +204,7 @@ impl TileReader
             left = .blocks[slot - 1].palette
         }
 
-        let palette = try .reader.readPalette!{Sample, false, Depth}(count, &above, &left)
+        let palette = try .reader.readPalette!{Sample, false, Depth}(count, ref above, ref left)
         var chromaPalette: ChromaPalette
         #static if Color
         {
@@ -215,22 +215,22 @@ impl TileReader
         let rows    = Math.min(size, .paddedHeight - y)
         if palette.count >= 5
         {
-            try .reader.readPaletteMap!{true, false, Adaptive}(.indexes, columns, rows, palette.count, &.models.lumaMap[palette.count - 2])
+            try .reader.readPaletteMap!{true, false, Adaptive}(.indexes, columns, rows, palette.count, ref .models.lumaMap[palette.count - 2])
         }
         else
         {
-            try .reader.readPaletteMap!{false, false, Adaptive}(.indexes, columns, rows, palette.count, &.models.lumaMap[palette.count - 2])
+            try .reader.readPaletteMap!{false, false, Adaptive}(.indexes, columns, rows, palette.count, ref .models.lumaMap[palette.count - 2])
         }
 
         #static if Color
         {
             if chromaPalette.u.count >= 5
             {
-                try .reader.readPaletteMap!{true, true, Adaptive}(.chromaIndexes, columns, rows, chromaPalette.u.count, &.models.chromaMap[chromaPalette.u.count - 2])
+                try .reader.readPaletteMap!{true, true, Adaptive}(.chromaIndexes, columns, rows, chromaPalette.u.count, ref .models.chromaMap[chromaPalette.u.count - 2])
             }
             else
             {
-                try .reader.readPaletteMap!{false, true, Adaptive}(.chromaIndexes, columns, rows, chromaPalette.u.count, &.models.chromaMap[chromaPalette.u.count - 2])
+                try .reader.readPaletteMap!{false, true, Adaptive}(.chromaIndexes, columns, rows, chromaPalette.u.count, ref .models.chromaMap[chromaPalette.u.count - 2])
             }
         }
 
@@ -240,7 +240,7 @@ impl TileReader
             // and accepting only zero coefficients keeps both neighbouring levels zero.
             for (columns / 4) * (rows / 4)
             {
-                if (try .reader.readModel!{Adaptive}(LumaZeroCdf, &.models.lumaZero)) != 1
+                if (try .reader.readModel!{Adaptive}(LumaZeroCdf, ref .models.lumaZero)) != 1
                 {
                     fail UnsupportedFormatError{"AVIF palette decoding does not support nonzero transform residuals"}
                 }
@@ -253,7 +253,7 @@ impl TileReader
             {
                 for 2 * (columns / 4) * (rows / 4)
                 {
-                    if (try .reader.readModel!{Adaptive}(ChromaZeroCdf, &.models.chromaZero)) != 1
+                    if (try .reader.readModel!{Adaptive}(ChromaZeroCdf, ref .models.chromaZero)) != 1
                     {
                         fail UnsupportedFormatError{"AVIF High palette decoding does not support nonzero chroma residuals"}
                     }
@@ -315,7 +315,7 @@ impl TileReader
         }
     }
 
-    mtd(Color: bool, Adaptive: bool) readPartition(x, y, size: u32) fail
+    mtd readPartition!{Color: bool, Adaptive: bool}(x, y, size: u32) fail
     {
         if x >= .paddedWidth or y >= .paddedHeight
         {
@@ -328,7 +328,7 @@ impl TileReader
         let context = 2 * cast(u32, left) + cast(u32, above)
         if size == 8
         {
-            if try .reader.readModel!{Adaptive}(Partition8[context], &.models.partitions[0][context])
+            if try .reader.readModel!{Adaptive}(Partition8[context], ref .models.partitions[0][context])
             {
                 fail UnsupportedFormatError{"AVIF palette decoding requires partitions of at least 8 pixels"}
             }
@@ -341,7 +341,7 @@ impl TileReader
         let rows    = y + half < .paddedHeight
         let columns = x + half < .paddedWidth
         let cdf     = size == 64 ? Partition64[context] : size == 32 ? Partition32[context] : Partition16[context]
-        let model   = &.models.partitions[bitWidth(size) - 4][context]
+        let model   = ref .models.partitions[bitWidth(size) - 4][context]
         if rows and columns
         {
             let partition = try .reader.readModel!{Adaptive}(cdf, model)
@@ -372,7 +372,7 @@ impl TileReader
     }
 }
 
-func(Color: bool = false, Adaptive: bool = false, Sample = u8, Depth: u32 = 8) decodeTile(packet: DecodePacket, pixels: [..] u8, bottomUp = false) fail
+func decodeTile!{Color: bool = false, Adaptive: bool = false, Sample = u8, Depth: u32 = 8}(packet: DecodePacket, pixels: [..] u8, bottomUp = false) fail
 {
     let width  = packet.sequence.width
     let height = packet.sequence.height

@@ -161,7 +161,7 @@ alias xcb_get_input_focus_fn = func(*void)->xcb_get_input_focus_cookie_t
 
 // Returns the input-focus reply, which the caller releases with libc free.
 #[Swag.CallingConvention(.C)]
-alias xcb_get_input_focus_reply_fn = func(*void, xcb_get_input_focus_cookie_t, *(*xcb_generic_error_t?)?)->*xcb_get_input_focus_reply_t?
+alias xcb_get_input_focus_reply_fn = func(*void, xcb_get_input_focus_cookie_t, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_input_focus_reply_t
 
 // Sets native input focus on a viewable window, None or PointerRoot.
 //

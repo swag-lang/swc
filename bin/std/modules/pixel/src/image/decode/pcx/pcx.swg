@@ -20,14 +20,14 @@ private struct Header
     compressed:    bool
 }
 
-private func readU16(source: const [*] u8)->s32
+private func readU16(source: [*] const u8)->s32
 {
     return cast(s32, source[0]) | (cast(s32, source[1]) << 8)
 }
 
 private impl Header
 {
-    func read(buffer: const [..] u8)->Header fail
+    func read(buffer: [..] const u8)->Header fail
     {
         if buffer.count < HeaderSize
         {
@@ -78,11 +78,11 @@ private impl Header
     }
 }
 
-private func readRleRow(input: const [..] u8, offset: *u64, output: [..] u8) fail
+private func readRleRow(input: [..] const u8, offset: *u64, output: [..] u8) fail
 {
     let source = input.buffer
     let target = output.buffer
-    var read   = offset[]
+    var read   = deref offset
     var write  = 0_u64
     while write < output.count
     {
@@ -97,7 +97,7 @@ private func readRleRow(input: const [..] u8, offset: *u64, output: [..] u8) fai
         {
             if input.count - read >= 7 and output.count - write >= 8
             {
-                let word  = cast(const [*] u64, source + read - 1)[0]
+                let word  = cast([*] const u64, source + read - 1)[0]
                 let bytes = Math.littleEndianToNative(word)
 
                 // A marker has both high bits set. The first byte is already known to be literal.
@@ -137,10 +137,10 @@ private func readRleRow(input: const [..] u8, offset: *u64, output: [..] u8) fai
         write += count
     }
 
-    offset[] = read
+    deref offset = read
 }
 
-private func writeColor(target: [*] u8, palette: const [*] u8, index: u8)
+private func writeColor(target: [*] u8, palette: [*] const u8, index: u8)
 {
     let start = cast(u64, index) * 3
     target[0] = palette[start]
@@ -150,7 +150,7 @@ private func writeColor(target: [*] u8, palette: const [*] u8, index: u8)
 
 private impl Header
 {
-    mtd const writeRow(source: const [*] u8, target: [*] u8, palette: const [*] u8, format: PixelFormat)
+    mtd const writeRow(source: [*] const u8, target: [*] u8, palette: [*] const u8, format: PixelFormat)
     {
         if .bits == 8 and .planes == 3
         {
@@ -227,7 +227,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"PCX - ZSoft Paintbrush", ".pcx"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let header  = try Header.read(buffer)
         var format: PixelFormat = header.bits == 1 and header.planes == 1 ? .Gray8 : .RGB8
@@ -279,7 +279,7 @@ internal impl IImageDecoder for Decoder
             let target = result.pixels.storage() + cast(u64, header.height - 1 - y) * cast(u64, result.rowStride)
             if header.compressed
             {
-                try readRleRow(raster, &offset, row.toSlice())
+                try readRleRow(raster, ref offset, row.toSlice())
                 header.writeRow(row.storage(), target, palette, format)
             }
             else

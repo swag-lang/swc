@@ -51,9 +51,9 @@ func singleBuffer(values: [..] s32)
 }
 
 #[Swag.Inline]
-func constBuffer(values: const [..] s32)->s32
+func constBuffer(values: [..] const s32)->s32
 {
-    #assert(#typeof(values.buffer) == const [*] s32)
+    #assert(#typeof(values.buffer) == [*] const s32)
     return values.buffer[0]
 }
 
@@ -77,16 +77,16 @@ func constBuffer(values: const [..] s32)->s32
 }
 
 #[Swag.Inline]
-func(T) genericSlice(values: [..] T)->u64
+func genericSlice!{T}(values: [..] T)->u64
 {
     #assert(#typeof(values) == [..] T)
     return values.count
 }
 
 #[Swag.Inline]
-func nullableSlice(values: [..] s32?)->bool
+func nullableSlice(values: maybe [..] s32)->bool
 {
-    #assert(#typeof(values) == [..] s32?)
+    #assert(#typeof(values) == maybe [..] s32)
     return values == null
 }
 
@@ -138,7 +138,7 @@ func nextText()->string
 }
 
 #[Swag.Inline]
-func convertedTotal(values: const [..] Converted)->u64
+func convertedTotal(values: [..] const Converted)->u64
 {
     var total: u64
     for value in values

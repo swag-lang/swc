@@ -35,5 +35,5 @@ func createCompositePage(parent: *Wnd)
                              "Shared selection",
                              "All controls in this example write to one selected color so each page can be inspected independently.",
                              layout.bottom)
-    discard createPreview(bottom, Math.Rectangle{18, 86, layout.bottom.width - 36, layout.bottom.height - 104}, &onLivePreviewEvent)
+    discard createPreview(bottom, Math.Rectangle{18, 86, layout.bottom.width - 36, layout.bottom.height - 104}, ref onLivePreviewEvent)
 }

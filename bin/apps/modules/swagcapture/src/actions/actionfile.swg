@@ -28,7 +28,7 @@ internal func saveCaptureImageFile(img: *Image, source: String, target: String) 
 {
     // Which encoder runs is the registry's decision, taken from the extension.
     let ext = Path.lowercaseExtension(target)
-    var optImg: any? = null
+    var optImg: maybe any = null
     var optPng: Png.EncodeOptions
     var optJpg: Jpg.EncodeOptions
 
@@ -305,9 +305,9 @@ impl IActionUI for ActionFile
             }
             else
             {
-                catch capture.copyAll()
+                catch capture.copyAll() as e
                 {
-                    MessageDlg.error(unwrap main.surface, appStrings().msg_FailedCopyCapture, Swag.err)
+                    MessageDlg.error(unwrap main.surface, appStrings().msg_FailedCopyCapture, e)
                     return true
                 }
 
@@ -389,7 +389,7 @@ private func updateLinkedImage(main: *MainWnd, capture: *Capture)
 
     Cursor.activateWait()
     var image = capture.toImage()
-    main.doSaveImage(capture, &image, capture.linkedImage)
+    main.doSaveImage(capture, ref image, capture.linkedImage)
 }
 
 // Shows what is known of `capture` in a modal box: its files, its size, and what it was taken from.
@@ -458,7 +458,7 @@ private func showFileDetails(main: *MainWnd, capture: *Capture)
                 tags += ", "
             }
 
-            tags += tag[]
+            tags += deref tag
         }
 
         addDetail(rows, texts.ui_DetailTags, tags)
@@ -492,14 +492,14 @@ private func addDetail(rows: *FormLayoutCtrl, title, value: string)
 // to `bin/std` appears in both file dialogs without a change here. The format spelling
 // `preferred` names is listed first, because the dialog preselects the first filter and
 // appends its first extension to a name typed without one.
-private func addImageFilters(opt: *FileDlgOptions, formats: const [..] ImageFormat, preferred = ".png")
+private func addImageFilters(opt: *FileDlgOptions, formats: [..] const ImageFormat, preferred = ".png")
 {
-    for &format in formats where format.matches(preferred)
+    for ref format in formats where format.matches(preferred)
     {
         opt.filters.add({name: format.name, extensions: format.extensions})
     }
 
-    for &format in formats where not format.matches(preferred)
+    for ref format in formats where not format.matches(preferred)
     {
         opt.filters.add({name: format.name, extensions: format.extensions})
     }
@@ -512,7 +512,7 @@ impl MainWnd
     {
         with var opt: FileDlgOptions
         {
-            .state = &me.fileDlgState
+            .state = ref me.fileDlgState
             .mode  = .SelectFile
             .title = appStrings().dlg_TitleLoadImage
             .confirmButtonText = appStrings().dlg_BtnLoad
@@ -522,7 +522,7 @@ impl MainWnd
         }
 
         let formats = Image.decodableFormats()
-        addImageFilters(&opt, formats.toSlice())
+        addImageFilters(ref opt, formats.toSlice())
 
         let dialog = FileDlg.create(unwrap .surface, opt)
         if dialog.doModal() != Dialog.BtnOk
@@ -541,7 +541,7 @@ impl MainWnd
     // move of a drag hovering the window, and the image itself is only decoded on the drop.
     mtd hasDroppableImage(data: *DragData)->bool
     {
-        for &f in data.files
+        for ref f in data.files
         {
             if Image.canLoad(f.toString())
             {
@@ -559,7 +559,7 @@ impl MainWnd
     mtd openDroppedImages(data: *DragData)
     {
         var opened = false
-        for &f in data.files where Image.canLoad(f.toString())
+        for ref f in data.files where Image.canLoad(f.toString())
         {
             .loadExternalImage(f)
             opened = true
@@ -573,7 +573,7 @@ impl MainWnd
         let image = data.image()
         if image
         {
-            .newCapture(image[])
+            .newCapture(deref image)
         }
     }
 
@@ -581,9 +581,9 @@ impl MainWnd
     // encoders, then offers to show the file, or reports why it could not be written.
     mtd doSaveImage(capture: *Capture, img: *Image, nameFile: String)
     {
-        catch saveCaptureImageFile(img, capture.file, nameFile)
+        catch saveCaptureImageFile(img, capture.file, nameFile) as e
         {
-            MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, Swag.err)
+            MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
             return
         }
 
@@ -682,7 +682,7 @@ impl MainWnd
 
         with var opt: FileDlgOptions
         {
-            .state = &me.fileDlgState
+            .state = ref me.fileDlgState
             .mode  = .CreateFile
             .title = capture.media == .Video ? appStrings().dlg_TitleSaveAsVideo : appStrings().dlg_TitleSaveAsImage
             .confirmButtonText = appStrings().dlg_BtnSave
@@ -738,7 +738,7 @@ impl MainWnd
             }
         }
 
-        addImageFilters(&opt, formats.toSlice(), preferred)
+        addImageFilters(ref opt, formats.toSlice(), preferred)
 
         let dialog = FileDlg.create(unwrap .surface, opt)
         if .inPlaceEdit
@@ -785,9 +785,9 @@ impl MainWnd
         Cursor.activateWait()
         if capture.media == .Video
         {
-            catch capture.exportVideo(fileName)
+            catch capture.exportVideo(fileName) as e
             {
-                MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, Swag.err)
+                MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
                 return
             }
 
@@ -797,9 +797,9 @@ impl MainWnd
 
         if capture.isTimed()
         {
-            catch capture.exportAnimation(fileName)
+            catch capture.exportAnimation(fileName) as e
             {
-                MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, Swag.err)
+                MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
                 return
             }
 
@@ -823,7 +823,7 @@ impl MainWnd
             capture.linkedImage = fileName
         }
 
-        .doSaveImage(capture, &image, fileName)
+        .doSaveImage(capture, ref image, fileName)
     }
 
     // Asks for a size and creates a blank capture of it.

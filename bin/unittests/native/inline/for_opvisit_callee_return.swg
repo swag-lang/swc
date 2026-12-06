@@ -10,11 +10,11 @@ impl InlineBug10VisitBytes
 {
     mtd const reversed()->ConstReversedSlice!{u8}
     {
-        return reverseSlice(Swag.makeSlice(&me.values[0], me.count))
+        return reverseSlice(Swag.makeSlice(ref me.values[0], me.count))
     }
 
     #[Macro]
-    mtd(ptr: bool) const visitBytes(stmt: #code(item: u8, index: u64))
+    mtd const visitBytes!{ptr: bool}(stmt: #code(item: u8, index: u64))
         where not ptr
     {
         for ordinal in .count
@@ -26,7 +26,7 @@ impl InlineBug10VisitBytes
     }
 
     #[Macro, Swag.CalleeReturn]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: u8, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: u8, index: u64))
     {
         .visitBytes!{ptr}(stmt)
     }

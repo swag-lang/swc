@@ -12,7 +12,7 @@ table StaticCorpus {
   rows:[StaticRow];
 }
 
-// Separate profile that carries TagBin2's nested record identity and version as payload fields.
+// Separate profile that carries TagBin's nested record identity and version as payload fields.
 table TaggedStaticRow {
   type_id:[ubyte];
   version:uint;

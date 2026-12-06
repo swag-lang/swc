@@ -453,7 +453,7 @@ func exposed(value: *s32)->s32 => Swag.atomicAdd(value, 1)
          {},
          "=> Swag.atomicAdd(value, 1)",
          "static-library",
-         "var value: s32 = 42\n    discard exposed(&value)"},
+         "var value: s32 = 42\n    discard exposed(ref value)"},
         {"LocalFunctionInExportedBody", R"(#global public
 #[Swag.Inline]
 func exposed(value: s32)->s32
@@ -479,7 +479,7 @@ namespace CallSpace
     #[Swag.ConstExpr, Swag.Inline]
     func evaluate(value: s32)->s32 => DefinitionSpace.nested(value)
 }
-func(T) exposed(value: T)->s32
+func exposed!{T}(value: T)->s32
 {
     discard value
     const Result = #run CallSpace.evaluate(41)
@@ -678,20 +678,20 @@ SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_PublishesSupportingDeclarations)
     const Case cases[] = {
         {"PrivateHelper", R"(#global public
 private func helper(value: s32)->s32 => value + 1
-func(T) exposed(value: T)->s32 => helper(cast(s32, value))
+func exposed!{T}(value: T)->s32 => helper(cast(s32, value))
 )",
          "discard exposed(41)",
          {"private func helper(value: s32)->s32 => value + 1"}},
         {"TransitiveHelpers", R"(#global public
 private func inner(value: s32)->s32 => value * 2
 private func outer(value: s32)->s32 => inner(value) + 1
-func(T) exposed(value: T)->s32 => outer(cast(s32, value))
+func exposed!{T}(value: T)->s32 => outer(cast(s32, value))
 )",
          "discard exposed(20)",
          {"private func inner(value: s32)->s32 => value * 2", "private func outer(value: s32)->s32 => inner(value) + 1"}},
         {"QualifiedHelper", R"(#global public
 namespace Inner { private func helper(value: s32)->s32 => value + 1 }
-func(T) exposed(value: T)->s32 => Inner.helper(cast(s32, value))
+func exposed!{T}(value: T)->s32 => Inner.helper(cast(s32, value))
 )",
          "discard exposed(41)",
          {"private func helper(value: s32)->s32 => value + 1"}},
@@ -700,7 +700,7 @@ struct Reader { public value: s32 }
 impl Reader
 {
     internal mtd bump() { .value += 1 }
-    mtd(T) read()->T
+    mtd read!{T}()->T
     {
         .bump()
         return cast(T, .value)
@@ -712,7 +712,7 @@ impl Reader
         {"PrivateTypeAndConstant", R"(#global public
 private const Scale = 3
 private struct Pair { a: s32, b: s32 }
-func(T) exposed(value: T)->s32
+func exposed!{T}(value: T)->s32
 {
     var pair: Pair
     pair.a = cast(s32, value) * Scale
@@ -722,7 +722,7 @@ func(T) exposed(value: T)->s32
          "discard exposed(2)",
          {"private const Scale = 3", "private struct Pair { a: s32, b: s32 }"}},
         {"OtherFileHelper", R"(#global public
-func(T) exposed(value: T)->s32 => helper(cast(s32, value))
+func exposed!{T}(value: T)->s32 => helper(cast(s32, value))
 )",
          "discard exposed(41)",
          {"internal func helper(value: s32)->s32 => value + 1"},
@@ -731,7 +731,7 @@ func(T) exposed(value: T)->s32 => helper(cast(s32, value))
         {"HelperReadsGlobal", R"(#global public
 private var counter: s32 = 0
 private func helper(value: s32)->s32 => value + counter
-func(T) exposed(value: T)->s32 => helper(cast(s32, value))
+func exposed!{T}(value: T)->s32 => helper(cast(s32, value))
 )",
          "discard exposed(41)",
          {},
@@ -747,7 +747,7 @@ struct Holder
          "var holder: Holder\n    holder.value = 1",
          {"private struct Slot { a: s32 }"}},
         {"InternalFieldAlias", R"(#global public
-private alias Handle = const *void?
+private alias Handle = maybe *const void
 struct Holder
 {
     handle: Handle
@@ -755,7 +755,7 @@ struct Holder
 }
 )",
          "var holder: Holder\n    holder.value = 1",
-         {"private alias Handle = const *void?"}},
+         {"private alias Handle = maybe *const void"}},
         {"InternalFieldAnonymousType", R"(#global public
 private struct Slot { a: s32 }
 struct Holder
@@ -1164,7 +1164,7 @@ SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_InheritedForeignAttributesSurvivePublication
     func longMagnitude(value: s64)->s64
 }
 #[Foreign(module: "libc.so.6", function: "strlen", link: "c", callconv: .C)]
-func length(value: const [*] u8)->u64
+func length(value: [*] const u8)->u64
 )";
     constexpr std::string_view  consumerSetup  = R"(#import("provider")
 #run { Swag.compiler().getBuildCfg()!.backendKind = .Executable }
@@ -1172,7 +1172,7 @@ func length(value: const [*] u8)->u64
     constexpr std::string_view  consumerSource = R"(func verify()
 {
     var byte: u8
-    Swag.assert(Provider.read(-1, &byte, 1) == -1)
+    Swag.assert(Provider.read(-1, ref byte, 1) == -1)
     Swag.assert(Provider.abs(-42) == 42)
     Provider.abs(-1)
     Swag.assert(Provider.magnitude(-3.5) == 3.5)
@@ -1229,7 +1229,7 @@ SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_InheritedForeignAttributesSurvivePublication
 #[CallingConvention(.C)]
 {
     #[Foreign(module: "kernel32", function: "GetProcessId", link: "kernel32")]
-    func processId(process: *void?)->u32
+    func processId(process: maybe *void)->u32
 }
 #[Foreign(module: "kernel32", function: "GetCurrentProcessId", link: "kernel32", callconv: .C)]
 func directProcessId()->u32
@@ -1448,7 +1448,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_LocalFunctionDoesNotOverrideNativeImport)
     constexpr std::string_view  providerSource = R"(#global export
 func host()->s32
 {
-    func send(_: u64, _: const [*] u8?, _: s32, _: s32)->s32 => 99
+    func send(_: u64, _: maybe [*] const u8, _: s32, _: s32)->s32 => 99
     return send(0, null, 0, 0)
 }
 )";
@@ -1457,7 +1457,7 @@ func host()->s32
 )";
     constexpr std::string_view  consumerSource = R"(#foreignlib("ws2_32")
 #[Foreign("ws2_32", callconv: Swag.CallConv.C)]
-func send(socket: u64, buffer: const [*] u8?, length, flags: s32)->s32
+func send(socket: u64, buffer: maybe [*] const u8, length, flags: s32)->s32
 #main
 {
     Swag.assert(Provider.host() == 99)

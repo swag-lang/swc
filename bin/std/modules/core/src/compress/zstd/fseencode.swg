@@ -4,7 +4,7 @@
 const AdaptiveStates      = 1_u32 << AdaptiveLog
 private const AdaptiveLog = 7_u32
 
-private func(Alphabet: u32) normalizedCounts(frequencies: const [..] u32, total: u32)->[Alphabet] s16
+private func normalizedCounts!{Alphabet: u32}(frequencies: [..] const u32, total: u32)->[Alphabet] s16
 {
     var result:     #returntype
     var remainders: [Alphabet] s32
@@ -53,7 +53,7 @@ private func(Alphabet: u32) normalizedCounts(frequencies: const [..] u32, total:
 }
 
 // Writes the normalized counts in forward bit order, including runs of zero counts.
-private func writeDistribution(output: *Array!{u8}, counts: const [..] s16)
+private func writeDistribution(output: *Array!{u8}, counts: [..] const s16)
 {
     var bits: ReverseWriter
     bits.write(output, AdaptiveLog - 5, 4)
@@ -108,14 +108,14 @@ private func writeDistribution(output: *Array!{u8}, counts: const [..] s16)
 const AdaptiveStateBits = AdaptiveLog
 const AdaptiveStateMask = AdaptiveStates - 1
 
-struct(Alphabet: u32) AdaptiveEncodeTable
+struct AdaptiveEncodeTable!{Alphabet: u32}
 {
     first:  [Alphabet] u8
     packed: [Alphabet, AdaptiveStates] u16
     log:    u32
 }
 
-private func(Alphabet: u32) buildAdaptiveEncoding(table: *AdaptiveEncodeTable!{Alphabet}, counts: const [..] s16)
+private func buildAdaptiveEncoding!{Alphabet: u32}(table: *AdaptiveEncodeTable!{Alphabet}, counts: [..] const s16)
 {
     var fse: FseTable
     expect fse.build(counts, AdaptiveLog)
@@ -139,7 +139,7 @@ private func(Alphabet: u32) buildAdaptiveEncoding(table: *AdaptiveEncodeTable!{A
     }
 }
 
-func(Alphabet: u32) writeAdaptiveTable(output: *Array!{u8}, table: *AdaptiveEncodeTable!{Alphabet}, frequencies: const [..] u32, total: u32)->u8
+func writeAdaptiveTable!{Alphabet: u32}(output: *Array!{u8}, table: *AdaptiveEncodeTable!{Alphabet}, frequencies: [..] const u32, total: u32)->u8
 {
     for symbol in Alphabet where frequencies[symbol] == total
     {

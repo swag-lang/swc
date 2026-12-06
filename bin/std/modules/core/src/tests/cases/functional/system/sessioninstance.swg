@@ -21,7 +21,7 @@
     Swag.require(expect second.acquire(id))
     var invalid: Env.SessionInstance
     var error:   Swag.Error
-    discard catch invalid.acquire("../bad") as error
+    discard catch invalid.acquire("../bad") into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 

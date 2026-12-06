@@ -20,7 +20,7 @@ using Core, Gui, Gui.Testing, Viewers
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var host:  Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     var found: bool
     for choice, index in window.choices where choice.key == "hex"
     {
@@ -30,7 +30,7 @@ using Core, Gui, Gui.Testing, Viewers
     }
 
     Swag.require(found)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.showSearch()
     window.searchBox.setText("AA")
 
@@ -76,7 +76,7 @@ using Core, Gui, Gui.Testing, Viewers
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var host:  Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     var found: bool
     for choice, index in window.choices where choice.key == "hex"
     {
@@ -86,7 +86,7 @@ using Core, Gui, Gui.Testing, Viewers
     }
 
     Swag.require(found)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*Hex.Panel, window.instances[window.activeChoiceIndex].view)
     view.grid.selectRange(start, length)
     window.showSearch()

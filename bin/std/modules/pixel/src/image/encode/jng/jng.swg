@@ -28,7 +28,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"JNG - JPEG Network Graphics", ".jng"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var settings: EncodeOptions
         if options.buffer != null
@@ -38,7 +38,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"JNG encoder options must be Jng.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, unwrap options.buffer)[]
+            settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         let grayscale = image.pixelFormat == .Gray8 or image.pixelFormat == .GrayAlpha8
@@ -60,14 +60,14 @@ internal impl IImageEncoder for Encoder
         try sink.write(Signature)
         let colorType = cast(u8, (grayscale ? 8 : 10) + (hasAlpha ? 4 : 0))
         var header: [16] u8
-        cast([*] u32, &header[0])[0] = Math.nativeToBigEndian(cast(u32, image.width))
-        cast([*] u32, &header[4])[0] = Math.nativeToBigEndian(cast(u32, image.height))
+        cast([*] u32, ref header[0])[0] = Math.nativeToBigEndian(cast(u32, image.width))
+        cast([*] u32, ref header[4])[0] = Math.nativeToBigEndian(cast(u32, image.height))
         header[8]                    = colorType
         header[9]                    = 8
         header[10]                   = 8
         header[11]                   = settings.jpeg.progressive ? 8 : 0
         header[12]                   = hasAlpha ? 8 : 0
-        try Png.writeFramedChunk(&sink, TypeHeader, header)
+        try Png.writeFramedChunk(ref sink, TypeHeader, header)
 
         var crc: Hash.Crc32
         crc.update(TypeColor)
@@ -87,10 +87,10 @@ internal impl IImageEncoder for Encoder
 
         if hasAlpha
         {
-            try writeAlpha(&sink, image, settings)
+            try writeAlpha(ref sink, image, settings)
         }
 
-        try Png.writeFramedChunk(&sink, TypeEnd, "")
+        try Png.writeFramedChunk(ref sink, TypeEnd, "")
         try sink.close()
     }
 }

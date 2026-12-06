@@ -594,7 +594,7 @@ impl HtmlParser
                 var closing       = valueStart
                 while true
                 {
-                    let next = Utf8.indexOfAny(source, Swag.makeSlice(&stops[0], 2), closing)
+                    let next = Utf8.indexOfAny(source, Swag.makeSlice(ref stops[0], 2), closing)
                     if next == Swag.U64.Max
                     {
                         return result
@@ -1087,7 +1087,7 @@ impl HtmlParser
             var hasReference = false
             while true
             {
-                let next = Utf8.indexOfAny(source, Swag.makeSlice(&HtmlTextStops[0], 2), end)
+                let next = Utf8.indexOfAny(source, Swag.makeSlice(ref HtmlTextStops[0], 2), end)
                 if next == Swag.U64.Max
                 {
                     end = source.count

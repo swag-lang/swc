@@ -60,7 +60,7 @@ struct ScanFill
 
 impl ScanFill
 {
-    mtd measureGeometry(paths: const *LinePathList)
+    mtd measureGeometry(paths: *const LinePathList)
     {
         let count = paths.paths.count
         if count < ScanBandSize * 8
@@ -97,7 +97,7 @@ impl ScanFill
         // Contours scattered through every band still need the original straight pass.
         let extent = cast(f64, .bounds.height)
         var span   = 0.0_f64
-        for &current in .bands
+        for ref current in .bands
         {
             span += current.bounded ? cast(f64, current.maxY) - current.minY : extent
         }
@@ -110,7 +110,7 @@ impl ScanFill
 
     // Wide authored bands offer little culling when contours were emitted out of spatial order.
     // Group the contours by position once a clipped paint needs the index.
-    private mtd measureBuckets(paths: const *LinePathList)
+    private mtd measureBuckets(paths: *const LinePathList)
     {
         .measuredBuckets = true
         let count  = paths.paths.count
@@ -139,7 +139,7 @@ impl ScanFill
 
             let middle = (cast(f64, bounds.y) + last) * 0.5
             let key    = cast(u64, Math.clamp((middle - origin) * density, 0.0_f64, cast(f64, ScanBucketCount - 1)))
-            let bucket = &buckets[key]
+            let bucket = ref buckets[key]
             let low    = Math.min(bounds.y, last)
             let high   = Math.max(bounds.y, last)
             if bucket.indices.isEmpty()
@@ -157,7 +157,7 @@ impl ScanFill
         }
 
         var span = 0.0_f64
-        for &bucket in buckets where bucket.indices.count
+        for ref bucket in buckets where bucket.indices.count
         {
             span += cast(f64, bucket.bounds.maxY) - bucket.bounds.minY
         }
@@ -234,7 +234,7 @@ impl ScanFill
                    not .lastImage.isValid()
                 {
                     .lastImage = Image.create(cast(s32, tile.width), cast(s32, tile.height), .RGBA8)
-                    .writeCoverage(paths, transform, density, tile, color, evenOdd, &scratch, &.lastImage, false)
+                    .writeCoverage(paths, transform, density, tile, color, evenOdd, ref scratch, ref .lastImage, false)
                     .lastTile      = tile
                     .lastDensity   = density
                     .lastTransform = transform
@@ -327,7 +327,7 @@ impl ScanFill
                 var state   = {scan: me, paths: paths, transform: transform, result: result,
                                left: left, top: top, right: right, bottom: bottom, tileSide: cast(f32, tileSide),
                                columns: columns, count: count, jobs: jobs, color: color, evenOdd: evenOdd}
-                parallel for |&state| job in jobs
+                parallel for |ref state| job in jobs
                 {
                     var local: ScanScratch
                     for var index = job; index < state.count; index += state.jobs
@@ -335,7 +335,7 @@ impl ScanFill
                         let x    = state.left + cast(f32, index % state.columns) * state.tileSide
                         let y    = state.top + cast(f32, index / state.columns) * state.tileSide
                         let tile = Rectangle{x, y, Math.min(state.right - x, state.tileSide), Math.min(state.bottom - y, state.tileSide)}
-                        state.scan.writeCoverage(state.paths, state.transform, 1, tile, state.color, state.evenOdd, &local, state.result, true, true)
+                        state.scan.writeCoverage(state.paths, state.transform, 1, tile, state.color, state.evenOdd, ref local, state.result, true, true)
                     }
                 }
 
@@ -540,10 +540,10 @@ private impl ScanFill
         {
             var first = 0_u64
             var end   = paths.paths.count
-            var indices: const [..] u32 = []
+            var indices: [..] const u32 = []
             if useBuckets
             {
-                let bucket = &.buckets[band]
+                let bucket = ref .buckets[band]
                 if bucket.indices.isEmpty() or bucket.bounds.misses(transform, density, tile)
                 {
                     continue
@@ -589,7 +589,7 @@ private impl ScanFill
                     }
                 }
 
-                addScanContour(crossings, path.polygon.points.toSlice(), &transform, density, origin, uniform, tile.width)
+                addScanContour(crossings, path.polygon.points.toSlice(), ref transform, density, origin, uniform, tile.width)
             }
         }
 
@@ -608,11 +608,11 @@ private impl ScanFill
            Swag.workerCount() > 1
         {
             let count = (height - 1) / BandRows + 1
-            parallel for |&state, height| index in cast(u64, count)
+            parallel for |ref state, height| index in cast(u64, count)
             {
                 var localScratch: ScanScratch
                 let first = cast(s32, index) * BandRows
-                state.resolve(&localScratch, first, Math.min(first + BandRows, height))
+                state.resolve(ref localScratch, first, Math.min(first + BandRows, height))
             }
 
             return

@@ -23,12 +23,12 @@ func day4B()
 
         var results: Array!{u64}
         results.resize(lanes)
-        for &r in results
+        for ref r in results
         {
-            r[] = Swag.U64.Max
+            deref r = Swag.U64.Max
         }
 
-        parallel for |&results, lanes| lane in lanes
+        parallel for |ref results, lanes| lane in lanes
         {
             var index = lane
             var buffer: [16] u8
@@ -36,7 +36,7 @@ func day4B()
 
             for
             {
-                if Atomic.get(&best) < index
+                if Atomic.get(ref best) < index
                 {
                     break
                 }
@@ -44,7 +44,7 @@ func day4B()
                 let v = Hash.Md5.compute(day4BuildInput(buffer, index))
                 if v[0] == 0 and v[1] == 0 and v[2] == 0
                 {
-                    discard Atomic.exchange(&best, index)
+                    discard Atomic.exchange(ref best, index)
                     results[lane] = index
                     break
                 }

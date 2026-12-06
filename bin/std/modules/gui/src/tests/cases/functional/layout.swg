@@ -9,7 +9,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(140, 80)
 
-    let stack = StackLayoutCtrl.create(&host.root, .HorizontalFit, {0, 0, 100, 40})
+    let stack = StackLayoutCtrl.create(ref host.root, .HorizontalFit, {0, 0, 100, 40})
     stack.spacing = 0
     let first  = Wnd.create!{Wnd}(stack, null, {0, 0, 0, 20})
     let second = Wnd.create!{Wnd}(stack, null, {0, 0, 0, 20})
@@ -28,7 +28,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(140, 80)
 
-    let stack = StackLayoutCtrl.create(&host.root, .HorizontalFit, {0, 0, 100, 40})
+    let stack = StackLayoutCtrl.create(ref host.root, .HorizontalFit, {0, 0, 100, 40})
     stack.spacing = 0
     let capped = Wnd.create!{Wnd}(stack, null, {0, 0, 0, 20})
     let flex   = Wnd.create!{Wnd}(stack, null, {0, 0, 0, 20})
@@ -45,7 +45,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(220, 320)
-    let stack = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 200, 300})
+    let stack = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 200, 300})
     stack.spacing = 5
     let c0 = Wnd.create!{Wnd}(stack, null, {0, 0, 200, 40})
     let c1 = Wnd.create!{Wnd}(stack, null, {0, 0, 200, 40})
@@ -65,18 +65,18 @@ using Swag, Core
     var rootResizeCount: u32
     var host: Testing.HeadlessHost
     host.setup(520, 100)
-    let stack = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 500, 80})
+    let stack = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 500, 80})
     stack.spacing = 8
     let label = Label.create(stack, "A")
     let next  = PushButton.create(stack, "Next")
     host.pump()
     let before = next.position.x
     let bounds = stack.position
-    host.root.hookOnEvent = func|count = &rootResizeCount|(_, evt)
+    host.root.hookOnEvent = func|count = ref rootResizeCount|(_, evt)
     {
         if evt is ResizeEvent
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
@@ -102,7 +102,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(720, 100)
-    let stack  = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 700, 80})
+    let stack  = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 700, 80})
     let button = IconButton.createQuiet(stack, "test.label", menu: false)
     let next   = PushButton.create(stack, "Next")
     button.setText("Copy")
@@ -113,7 +113,7 @@ using Swag, Core
     state.updatedFields = .Name | .Icon
     state.name = "Copy Image to Clipboard"
     state.icon = host.theme.icon(.Copy, 16)
-    button.itf.onApplyStateEvent(&state)
+    button.itf.onApplyStateEvent(ref state)
     host.pump()
     Swag.require(next.position.x > before)
     Swag.require(button.position.width >= Math.floor(button.itf.measureContent({}).x))
@@ -125,7 +125,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 120)
-    let stack = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 300, 100})
+    let stack = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 300, 100})
     stack.spacing = 5
     let c0 = Wnd.create!{Wnd}(stack, null, {0, 0, 30, 100})
     let c1 = Wnd.create!{Wnd}(stack, null, {0, 0, 30, 100})
@@ -144,7 +144,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(220, 120)
-    let stack = StackLayoutCtrl.create(&host.root, .HorizontalCenter, {0, 0, 200, 100})
+    let stack = StackLayoutCtrl.create(ref host.root, .HorizontalCenter, {0, 0, 200, 100})
     stack.spacing = 5
     let c0 = Wnd.create!{Wnd}(stack, null, {0, 0, 40, 30})
     let c1 = Wnd.create!{Wnd}(stack, null, {0, 0, 40, 30})
@@ -162,7 +162,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(220, 120)
-    let stack = StackLayoutCtrl.create(&host.root, .HorizontalEnd, {0, 0, 200, 100})
+    let stack = StackLayoutCtrl.create(ref host.root, .HorizontalEnd, {0, 0, 200, 100})
     stack.spacing = 5
     let c0 = Wnd.create!{Wnd}(stack, null, {0, 0, 40, 30})
     let c1 = Wnd.create!{Wnd}(stack, null, {0, 0, 40, 30})
@@ -179,7 +179,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(120, 220)
-    let stack = StackLayoutCtrl.create(&host.root, .VerticalCenter, {0, 0, 100, 200})
+    let stack = StackLayoutCtrl.create(ref host.root, .VerticalCenter, {0, 0, 100, 200})
     stack.spacing = 5
     let c0 = Wnd.create!{Wnd}(stack, null, {0, 0, 40, 30})
     let c1 = Wnd.create!{Wnd}(stack, null, {0, 0, 40, 30})
@@ -209,7 +209,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(220, 240)
-    let stack = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 200, 200})
+    let stack = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 200, 200})
     stack.spacing = 0
     let fixed = Wnd.create!{Wnd}(stack, null, {0, 0, 200, 40})
     let grow  = Wnd.create!{Wnd}(stack, null, {0, 0, 200, 20})
@@ -228,7 +228,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(120, 120)
-    let stack = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 100, 50})
+    let stack = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 100, 50})
     stack.spacing = 0
     let child = Wnd.create!{Wnd}(stack, null, {0, 0, 100, 10})
     child.minSize.y = 60
@@ -243,7 +243,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(160, 160)
-    let stack = StackLayoutCtrl.create(&host.root, .Top, {0, 0, 120, 120})
+    let stack = StackLayoutCtrl.create(ref host.root, .Top, {0, 0, 120, 120})
     stack.spacing = 0
     let line = Wnd.create!{Wnd}(stack, null, {0, 0, 120, 35})
     let fill = Wnd.create!{Wnd}(line, null, {0, 0, 0, 0})
@@ -264,7 +264,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(180, 200)
-    let wrap = WrapLayoutCtrl.create(&host.root, {0, 0, 150, 200})
+    let wrap = WrapLayoutCtrl.create(ref host.root, {0, 0, 150, 200})
     wrap.itemWidth  = 64
     wrap.itemHeight = 64
     wrap.spacing    = 5
@@ -285,7 +285,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(340, 120)
-    let grid = GridLayoutCtrl.create(&host.root, 3, 1, {0, 0, 300, 80})
+    let grid = GridLayoutCtrl.create(ref host.root, 3, 1, {0, 0, 300, 80})
     grid.horizontalSpacing = 0
     grid.setColumnTrack(0, GridTrackKind.Content)
     grid.setColumnTrack(1, GridTrackKind.Fraction, 1)
@@ -310,7 +310,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(260, 120)
-    let grid = GridLayoutCtrl.create(&host.root, 2, 2, {0, 0, 250, 100})
+    let grid = GridLayoutCtrl.create(ref host.root, 2, 2, {0, 0, 250, 100})
     grid.horizontalSpacing = 5
     grid.verticalSpacing   = 5
 
@@ -338,7 +338,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(260, 120)
-    let grid  = GridLayoutCtrl.create(&host.root, 2, 1, {0, 0, 250, 80})
+    let grid  = GridLayoutCtrl.create(ref host.root, 2, 1, {0, 0, 250, 80})
     let left  = Wnd.create!{Wnd}(grid)
     let right = Wnd.create!{Wnd}(grid)
     grid.setCell(left, 0, 0)
@@ -359,7 +359,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(260, 120)
 
-    let columns = GridLayoutCtrl.create(&host.root, 2, 1, {0, 0, 250, 80})
+    let columns = GridLayoutCtrl.create(ref host.root, 2, 1, {0, 0, 250, 80})
     let left    = Wnd.create!{Wnd}(columns)
     let right   = Wnd.create!{Wnd}(columns)
     columns.setCell(left, 0, 0)
@@ -371,7 +371,7 @@ using Swag, Core
     Swag.require(right.position.x > originalRightX)
     Swag.require(right.position.x == left.position.right() + columns.horizontalSpacing)
 
-    let rows   = GridLayoutCtrl.create(&host.root, 1, 2, {0, 0, 250, 80})
+    let rows   = GridLayoutCtrl.create(ref host.root, 1, 2, {0, 0, 250, 80})
     let top    = Wnd.create!{Wnd}(rows)
     let bottom = Wnd.create!{Wnd}(rows)
     rows.setCell(top, 0, 0)
@@ -389,7 +389,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(260, 120)
-    let grid  = GridLayoutCtrl.create(&host.root, 2, 1, {0, 0, 250, 80})
+    let grid  = GridLayoutCtrl.create(ref host.root, 2, 1, {0, 0, 250, 80})
     let child = Wnd.create!{Wnd}(grid)
     grid.setCell(child, 0, 0)
     host.pump()
@@ -406,7 +406,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(260, 120)
-    let grid = GridLayoutCtrl.create(&host.root, 2, 2, {0, 0, 250, 100})
+    let grid = GridLayoutCtrl.create(ref host.root, 2, 2, {0, 0, 250, 100})
     grid.horizontalSpacing = 5
     grid.verticalSpacing   = 5
 
@@ -423,7 +423,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(340, 120)
-    let grid = GridLayoutCtrl.create(&host.root, 2, 1, {0, 0, 300, 80})
+    let grid = GridLayoutCtrl.create(ref host.root, 2, 1, {0, 0, 300, 80})
     grid.horizontalSpacing = 0
     grid.setColumnTrack(0, .Fraction, 1, maximum: 50)
     grid.setColumnTrack(1, .Fraction, 1)
@@ -442,7 +442,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(240, 100)
-    let grid  = GridLayoutCtrl.create(&host.root, 2, 1, {0, 0, 205, 80})
+    let grid  = GridLayoutCtrl.create(ref host.root, 2, 1, {0, 0, 205, 80})
     let child = Wnd.create!{Wnd}(grid)
     grid.setCell(child, 0, 0)
     grid.computeLayout()
@@ -458,7 +458,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(160, 180)
-    let wrap = WrapLayoutCtrl.create(&host.root, {0, 0, 130, 160})
+    let wrap = WrapLayoutCtrl.create(ref host.root, {0, 0, 130, 160})
     wrap.spacing = 5
     discard Wnd.create!{Wnd}(wrap, {0, 0, 80, 20})
     discard Wnd.create!{Wnd}(wrap, {0, 0, 40, 60})
@@ -477,7 +477,7 @@ using Swag, Core
 
     var options: FormLayoutOptions
     options.labelPlacement = .Above
-    let form = FormLayoutCtrl.create(&host.root, options, {0, 0, 480, 280})
+    let form = FormLayoutCtrl.create(ref host.root, options, {0, 0, 480, 280})
     form.padding = {12, 10, 12, 10}
 
     let path   = EditBox.create(form, "")
@@ -506,7 +506,7 @@ using Swag, Core
     var options: FormLayoutOptions
     options.labelPlacement = .Left
     options.labelWidth     = 96
-    let form = FormLayoutCtrl.create(&host.root, options, {0, 0, 480, 180})
+    let form = FormLayoutCtrl.create(ref host.root, options, {0, 0, 480, 180})
     let name = EditBox.create(form, "")
     let kind = ComboBox.create(form)
     discard form.addField("File Name", name)
@@ -525,7 +525,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(520, 360)
 
-    let form = FormLayoutCtrl.create(&host.root, position: {0, 0, 480, 320})
+    let form = FormLayoutCtrl.create(ref host.root, position: {0, 0, 480, 320})
     let name = form.addTextField("NAME", "Ada", placeholder: "Display name")
     let pick = form.addRowAction("Choose")
     let size = form.addTextField("SIZE", "256", help: "Capacity of the new container.")

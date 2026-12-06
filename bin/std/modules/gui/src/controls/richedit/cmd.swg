@@ -73,7 +73,7 @@ impl RichEditCtrl
     // Returns the command bound to a shortcut, or [[Gui.RichEditCommand.None]] when unbound.
     mtd commandForShortcut(key: Input.Key, modifiers: Input.KeyModifiers)->RichEditCommand
     {
-        for &p in .mapping
+        for ref p in .mapping
         {
             if p.key == key and p.modifiers == modifiers
             {
@@ -145,7 +145,7 @@ impl RichEditCtrl
         case .CursorLeft:
             if .isSelectionEmpty()
             {
-                .moveCursorLeft(&.cursorPos)
+                .moveCursorLeft(ref .cursorPos)
             }
             else
             {
@@ -157,7 +157,7 @@ impl RichEditCtrl
         case .CursorRight:
             if .isSelectionEmpty()
             {
-                .moveCursorRight(&.cursorPos)
+                .moveCursorRight(ref .cursorPos)
             }
             else
             {
@@ -171,11 +171,11 @@ impl RichEditCtrl
             {
                 let pt = .cursorDisplayPosition(.cursorPos)
                 .cursorPos = .selectionStart()
-                .moveCursorUp(&.cursorPos, pt)
+                .moveCursorUp(ref .cursorPos, pt)
             }
             else
             {
-                .moveCursorUp(&.cursorPos)
+                .moveCursorUp(ref .cursorPos)
             }
 
             .clearSelection()
@@ -185,45 +185,45 @@ impl RichEditCtrl
             {
                 let pt = .cursorDisplayPosition(.cursorPos)
                 .cursorPos = .selectionEnd()
-                .moveCursorDown(&.cursorPos, pt)
+                .moveCursorDown(ref .cursorPos, pt)
             }
             else
             {
-                .moveCursorDown(&.cursorPos)
+                .moveCursorDown(ref .cursorPos)
             }
 
             .clearSelection()
 
         case .CursorStartLine:
-            .moveCursorStartLine(&.cursorPos)
+            .moveCursorStartLine(ref .cursorPos)
             .clearSelection()
 
         case .CursorEndLine:
-            .moveCursorEndLine(&.cursorPos)
+            .moveCursorEndLine(ref .cursorPos)
             .clearSelection()
 
         case .CursorStartFile:
-            .moveCursorStartFile(&.cursorPos)
+            .moveCursorStartFile(ref .cursorPos)
             .clearSelection()
 
         case .CursorEndFile:
-            .moveCursorEndFile(&.cursorPos)
+            .moveCursorEndFile(ref .cursorPos)
             .clearSelection()
 
         case .CursorWordLeft:
-            .moveCursorWordLeft(&.cursorPos)
+            .moveCursorWordLeft(ref .cursorPos)
             .clearSelection()
 
         case .CursorWordRight:
-            .moveCursorWordRight(&.cursorPos, true)
+            .moveCursorWordRight(ref .cursorPos, true)
             .clearSelection()
 
         case .CursorPageUp:
-            .moveCursorPageUp(&.cursorPos)
+            .moveCursorPageUp(ref .cursorPos)
             .clearSelection()
 
         case .CursorPageDown:
-            .moveCursorPageDown(&.cursorPos)
+            .moveCursorPageDown(ref .cursorPos)
             .clearSelection()
 
         case .ScrollLineUp:
@@ -233,61 +233,61 @@ impl RichEditCtrl
             .scrollLineDown()
 
         case .SelectRuneLeft:
-            .moveCursorLeft(&.cursorPos)
+            .moveCursorLeft(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectRuneRight:
-            .moveCursorRight(&.cursorPos)
+            .moveCursorRight(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectRuneUp:
-            .moveCursorUp(&.cursorPos)
+            .moveCursorUp(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectRuneDown:
-            .moveCursorDown(&.cursorPos)
+            .moveCursorDown(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectStartLine:
-            .moveCursorStartLine(&.cursorPos)
+            .moveCursorStartLine(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectEndLine:
-            .moveCursorEndLine(&.cursorPos)
+            .moveCursorEndLine(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectStartFile:
-            .moveCursorStartFile(&.cursorPos)
+            .moveCursorStartFile(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectEndFile:
-            .moveCursorEndFile(&.cursorPos)
+            .moveCursorEndFile(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectAllFile:
-            .moveCursorStartFile(&.selBeg)
-            .moveCursorEndFile(&.cursorPos)
+            .moveCursorStartFile(ref .selBeg)
+            .moveCursorEndFile(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectWordLeft:
-            .moveCursorWordLeft(&.cursorPos)
+            .moveCursorWordLeft(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectWordRight:
-            .moveCursorWordRight(&.cursorPos, false)
+            .moveCursorWordRight(ref .cursorPos, false)
             .setRectangularSelection(false)
 
         case .SelectPageUp:
-            .moveCursorPageUp(&.cursorPos)
+            .moveCursorPageUp(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectPageDown:
-            .moveCursorPageDown(&.cursorPos)
+            .moveCursorPageDown(ref .cursorPos)
             .setRectangularSelection(false)
 
         case .SelectRectLeft:
             var cp = .cursorPos
-            .moveCursorLeft(&cp)
+            .moveCursorLeft(ref cp)
             if cp.lineIndex == .cursorPos.lineIndex
             {
                 .cursorPos = cp
@@ -296,7 +296,7 @@ impl RichEditCtrl
 
         case .SelectRectRight:
             var cp = .cursorPos
-            .moveCursorRight(&cp)
+            .moveCursorRight(ref cp)
             if cp.lineIndex == .cursorPos.lineIndex
             {
                 .cursorPos = cp
@@ -305,7 +305,7 @@ impl RichEditCtrl
 
         case .SelectRectUp:
             var cp = .cursorPos
-            .moveCursorUp(&cp)
+            .moveCursorUp(ref cp)
             if cp.charPosInLine == .cursorPos.charPosInLine
             {
                 .cursorPos = cp
@@ -314,7 +314,7 @@ impl RichEditCtrl
 
         case .SelectRectDown:
             var cp = .cursorPos
-            .moveCursorDown(&cp)
+            .moveCursorDown(ref cp)
             if cp.charPosInLine == .cursorPos.charPosInLine
             {
                 .cursorPos = cp

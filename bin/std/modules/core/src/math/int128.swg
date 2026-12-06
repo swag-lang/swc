@@ -13,7 +13,7 @@ using Swag
 func mulU64(x, y: u64)->{ hi: u64, lo: u64 }
 {
     var high: u64
-    let low = Swag.mulWide(x, y, &high)
+    let low = Swag.mulWide(x, y, ref high)
     return {hi: high, lo: low}
 }
 

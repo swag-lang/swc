@@ -57,8 +57,8 @@ var sanityGlobalValue: s32
 func sanityGlobalAddress()->*s32
 {
     // var v: s32
-    // return &v  // Uncomment: error, the view outlives 'v' (a language rule)
-    return &sanityGlobalValue     // A global outlives the call
+    // return ref v  // Uncomment: error, the view outlives 'v' (a language rule)
+    return ref sanityGlobalValue     // A global outlives the call
 }
 
 /**
@@ -95,31 +95,31 @@ in 'release'.
 */
 #test
 {
-    func exampleAlloc(size: u64)->*void?
+    func exampleAlloc(size: u64)->maybe *void
     {
         var req: Swag.AllocatorRequest
         req.size = size
         let allocItf = unwrap Swag.getContext().allocator
-        allocItf.alloc(&req)
+        allocItf.alloc(ref req)
         return req.address
     }
 
-    func exampleFree(ptr: *void?, size: u64)
+    func exampleFree(ptr: maybe *void, size: u64)
     {
         var req: Swag.AllocatorRequest
         req.address = ptr
         req.size    = size
         let allocItf = unwrap Swag.getContext().allocator
-        allocItf.free(&req)
+        allocItf.free(ref req)
     }
 
     let p    = cast(*s32, unwrap exampleAlloc(4))
     let same = p
-    p[] = 1
+    deref p = 1
     exampleFree(p, 4)
 
-    // let x = p[]          // Uncomment: error, use of a freed pointer (proven)
-    // let y = same[]       // Uncomment: error, the copy names the same block (proven)
+    // let x = deref p       // Uncomment: error, use of a freed pointer (proven)
+    // let y = deref same    // Uncomment: error, the copy names the same block (proven)
     // exampleFree(p, 4)    // Uncomment: error, the pointer is freed twice (proven)
     discard same
 }
@@ -169,7 +169,7 @@ func sanityOptedOut()->*s32
 {
     // A frame borrow would still be rejected here: what the attribute switches off is
     // the proof machinery, not the rule.
-    return &sanityOptedOutValue
+    return ref sanityOptedOutValue
 }
 
 /**

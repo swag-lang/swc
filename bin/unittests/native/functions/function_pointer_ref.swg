@@ -9,14 +9,14 @@ struct ReferencedFunctionHolder
 
 impl ReferencedFunctionHolder
 {
-    mtd const atFn()->const *ReferencedFunction => &.callback
+    mtd const atFn()->*const ReferencedFunction => ref .callback
 }
 
 func referencedFunctionTarget()->s32 => 42
 
 #test
 {
-    let holder: ReferencedFunctionHolder = ReferencedFunctionHolder{callback: &referencedFunctionTarget}
+    let holder: ReferencedFunctionHolder = ReferencedFunctionHolder{callback: ref referencedFunctionTarget}
     let callback = holder.atFn()
-    Swag.require(callback[]() == 42)
+    Swag.require((deref callback)() == 42)
 }

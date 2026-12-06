@@ -55,7 +55,7 @@ impl Separator
     // `dock` names that edge, and the theme gives the rule its thickness on the docked axis, so a
     // caller passes no measurement of its own.
     #[Swag.Discardable]
-    func create(parent: *Wnd, dock: DockStyle, id: WndId? = null)->*Separator
+    func create(parent: *Wnd, dock: DockStyle, id: maybe WndId = null)->*Separator
     {
         Swag.assert(parent != null)
         Swag.assert(dock == .Top or dock == .Bottom or dock == .Left or dock == .Right, "a separator docks against one edge")

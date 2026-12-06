@@ -17,8 +17,8 @@ struct VaultResident
     activationRequested: bool
     icon:                Image
     tip:                 String
-    notice:              *TrayNotice?
-    menu:                *ResidentMenu?
+    notice:              maybe *TrayNotice
+    menu:                maybe *ResidentMenu
     batch:               bool
     quitting:            bool
     forceUnmount:        bool
@@ -101,7 +101,7 @@ impl VaultResident
         if not surface.hasTrayIcon() and surface.isHidden
         {
             .showWindow()
-            .window.statusDetail = {key: &appStrings().msg_TrayUnavailable}
+            .window.statusDetail = {key: ref appStrings().msg_TrayUnavailable}
             .window.refreshStatus()
         }
     }
@@ -112,7 +112,7 @@ impl VaultResident
         if not .window.surface!.hasTrayIcon()
         {
             .showWindow()
-            .window.showError(&appStrings().msg_TrayUnavailable)
+            .window.showError(ref appStrings().msg_TrayUnavailable)
             return
         }
 
@@ -184,7 +184,7 @@ impl VaultResident
             if not Env.setSessionStartup(ApplicationId, ProductName, false)
             {
                 .applySettings()
-                .window.showError(&appStrings().msg_StartupFailed)
+                .window.showError(ref appStrings().msg_StartupFailed)
                 return
             }
 
@@ -211,7 +211,7 @@ impl VaultResident
         if not Env.setSessionStartup(ApplicationId, ProductName, enabled, ["--hide"])
         {
             .applySettings()
-            .window.showError(&appStrings().msg_StartupFailed)
+            .window.showError(ref appStrings().msg_StartupFailed)
             return
         }
 
@@ -231,7 +231,7 @@ impl VaultResident
         if .window.operation.kind != .None
         {
             .showWindow()
-            .window.showError(&appStrings().msg_FinishOperation)
+            .window.showError(ref appStrings().msg_FinishOperation)
             return
         }
 
@@ -242,7 +242,7 @@ impl VaultResident
     {
         .window.startupQueue.clear()
         .pending.clear()
-        for &drive in .window.mountedDrives.drives
+        for ref drive in .window.mountedDrives.drives
         {
             .pending.add(drive.path)
         }
@@ -258,10 +258,10 @@ impl VaultResident
     // Keep synchronization failures visible even if a different drive can still be retried.
     mtd recordUnmountFailure(operationError: any, retained: bool)
     {
-        let detail = retained ? &.retainedFailure : &.syncFailure
+        let detail = retained ? ref .retainedFailure : ref .syncFailure
         if not detail.present
         {
-            detail[] = describeFailure(operationError)
+            deref detail = describeFailure(operationError)
         }
     }
 

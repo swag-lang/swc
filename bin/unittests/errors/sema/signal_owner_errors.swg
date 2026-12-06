@@ -1,14 +1,14 @@
 #global private
 
 #[Swag.Signal]
-struct(T) ErrSignal
+struct ErrSignal!{T}
 {
-    first: T?
+    first: maybe T
 }
 
 impl ErrSignal
 {
-    mtd(op: Swag.Operator) opAssign(fn: T)
+    mtd opAssign!{op: Swag.Operator}(fn: T)
     {
         #assert(op == .AddAssign)
         .first = fn
@@ -33,7 +33,7 @@ var g_ErrIcon: ErrIconButton
 // A callback written for another derived struct would receive the icon button.
 #test
 {
-    g_ErrIcon.sigPressed += &errOnQuick     // swc-expected-error {{sema_err_binary_operand_type}}
+    g_ErrIcon.sigPressed += ref errOnQuick     // swc-expected-error {{sema_err_binary_operand_type}}
 }
 
 // A signal keeps its callbacks with their owner.

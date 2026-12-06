@@ -25,13 +25,13 @@ public interface ICodec
     //
     // `source` contains up to `sourceSize` bytes from the start of the encoded
     // stream. Implementations may consume headers or initial sample data.
-    mtd initialize(source: const [*] void, sourceSize: u64)->u64 fail
+    mtd initialize(source: [*] const void, sourceSize: u64)->u64 fail
 
     // Decodes one chunk and reports produced and consumed byte counts.
     //
     // At most `destinationSize` bytes may be written to `destination`, and at most
     // `sourceSize` bytes may be read from `source`.
-    mtd decode(destination: [*] void, destinationSize: u64, source: const [*] void, sourceSize: u64)->CodecProgress fail
+    mtd decode(destination: [*] void, destinationSize: u64, source: [*] const void, sourceSize: u64)->CodecProgress fail
 }
 
 // Decodes independently indexed compressed access units to interleaved PCM16.
@@ -44,13 +44,13 @@ public interface IPacketCodec
     mtd canDecode(encoding: SoundFileEncoding)->bool
 
     // Initializes codec state from the container's decoder configuration.
-    mtd initialize(config: const [..] u8, sampleRateHz, channels: u32) fail
+    mtd initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
 
     // Restores the state used before the first access unit.
     mtd reset()
 
     // Decodes one complete access unit to interleaved PCM16 and returns bytes written.
-    mtd decodePacket(destination: [*] void, destinationSize: u64, packet: const [..] u8)->u64 fail
+    mtd decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
 }
 
 // Returns whether `encoding` names packets a packet codec decodes.
@@ -83,7 +83,7 @@ public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 //
 // `byteSize` includes the header and `sampleFrames` counts frames across all channels.
 // An invalid or unsupported header fails. The frame payload need not be present.
-public func mp3FrameInfo(header: const [..] u8)->{byteSize: u32, sampleFrames: u32, sampleRate: u32, channels: u32} fail
+public func mp3FrameInfo(header: [..] const u8)->{byteSize: u32, sampleFrames: u32, sampleRate: u32, channels: u32} fail
 {
     let frame = try Mp3.readHeader(header)
     return {cast(u32, frame.frameBytes), frame.frameSamples, frame.sampleRate, frame.channels}
@@ -96,7 +96,7 @@ public func mp3FrameInfo(header: const [..] u8)->{byteSize: u32, sampleFrames: u
 // the whole access unit. Opus duration is in its table of contents; Vorbis duration also depends
 // on the preceding packet and is measured through [[Audio.PacketDurationProbe]].
 #[Swag.Propagate]
-public func packetFrameCount(encoding: SoundFileEncoding, packet: const [..] u8)->u32 fail
+public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)->u32 fail
 {
     switch encoding
     {
@@ -149,7 +149,7 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: const [..] u8)
 public struct PacketDurationProbe
 {
     encoding: SoundFileEncoding
-    vorbis:   *void?     // The Vorbis stream state, which the module keeps to itself.
+    vorbis:   maybe *void     // The Vorbis stream state, which the module keeps to itself.
 }
 
 public impl PacketDurationProbe
@@ -164,7 +164,7 @@ public impl PacketDurationProbe
     }
 
     // Prepares the probe for one stream of `encoding`, whose decoder configuration is `config`.
-    mtd initialize(encoding: SoundFileEncoding, config: const [..] u8) fail
+    mtd initialize(encoding: SoundFileEncoding, config: [..] const u8) fail
     {
         if .vorbis != null
         {
@@ -187,7 +187,7 @@ public impl PacketDurationProbe
     //
     // Only Vorbis needs packets in stream order because its duration depends on the previous
     // packet. Opus duration comes from each packet's header.
-    mtd frames(packet: const [..] u8)->u32 fail
+    mtd frames(packet: [..] const u8)->u32 fail
     {
         switch .encoding
         {
@@ -222,13 +222,13 @@ public struct CodecProgress
 
 struct CodecDesc
 {
-    type: const *Swag.TypeInfoStruct
+    type: *const Swag.TypeInfoStruct
     itf:  ICodec
 }
 
 struct PacketCodecDesc
 {
-    type: const *Swag.TypeInfoStruct
+    type: *const Swag.TypeInfoStruct
     itf:  IPacketCodec
 }
 
@@ -239,7 +239,7 @@ struct PacketCodecDesc
 // not start with [[Audio.Codec]] therefore destroys something else, and nothing says so until the
 // process faults inside the destructor.
 #[Swag.ConstExpr]
-private func startsWithCodecHeader(type: const *Swag.TypeInfoStruct)->bool
+private func startsWithCodecHeader(type: *const Swag.TypeInfoStruct)->bool
 {
     for field in type.fields
     {
@@ -261,7 +261,7 @@ private func startsWithCodecHeader(type: const *Swag.TypeInfoStruct)->bool
 //
 // `T` must implement [[Audio.ICodec]]. Registration stores its type and
 // interface dispatch table; codec instances are allocated on demand.
-public func(T) registerCodec()
+public func registerCodec!{T}()
 {
     #assert(Reflection.hasInterface(#typeof(T), ICodec))
     #assert(startsWithCodecHeader(#typeof(T)))
@@ -272,7 +272,7 @@ public func(T) registerCodec()
 // Non-generic bridge used by registerCodec after its body is instantiated in the caller's
 // module. The registry itself remains module-internal.
 #[Swag.NoDoc]
-public func registerCodecImplementation(type: const *Swag.TypeInfoStruct, itf: ICodec)
+public func registerCodecImplementation(type: *const Swag.TypeInfoStruct, itf: ICodec)
 {
     g_Codecs.add({type, itf})
 }
@@ -281,7 +281,7 @@ public func registerCodecImplementation(type: const *Swag.TypeInfoStruct, itf: I
 //
 // `T` must implement [[Audio.IPacketCodec]]. Registration stores its type and
 // interface dispatch table; codec instances are allocated on demand.
-public func(T) registerPacketCodec()
+public func registerPacketCodec!{T}()
 {
     #assert(Reflection.hasInterface(#typeof(T), IPacketCodec))
     #assert(startsWithCodecHeader(#typeof(T)))
@@ -292,15 +292,15 @@ public func(T) registerPacketCodec()
 // Non-generic bridge used by registerPacketCodec after its body is instantiated in the
 // caller's module.
 #[Swag.NoDoc]
-public func registerPacketCodecImplementation(type: const *Swag.TypeInfoStruct, itf: IPacketCodec)
+public func registerPacketCodecImplementation(type: *const Swag.TypeInfoStruct, itf: IPacketCodec)
 {
     g_PacketCodecs.add({type, itf})
 }
 
 // Returns the registered codec that converts `sourceEncoding` to `destinationEncoding`, or null.
-func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->*CodecDesc?
+func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->maybe *CodecDesc
 {
-    for &codec in g_Codecs where codec.itf.canEncode(destinationEncoding) and codec.itf.canDecode(sourceEncoding)
+    for ref codec in g_Codecs where codec.itf.canEncode(destinationEncoding) and codec.itf.canDecode(sourceEncoding)
     {
         return codec
     }
@@ -309,9 +309,9 @@ func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->*CodecDe
 }
 
 // Returns the registered packet codec that decodes `sourceEncoding`, or null.
-func findPacketCodec(sourceEncoding: SoundFileEncoding)->*PacketCodecDesc?
+func findPacketCodec(sourceEncoding: SoundFileEncoding)->maybe *PacketCodecDesc
 {
-    for &codec in g_PacketCodecs where codec.itf.canDecode(sourceEncoding)
+    for ref codec in g_PacketCodecs where codec.itf.canDecode(sourceEncoding)
     {
         return codec
     }
@@ -335,14 +335,14 @@ public struct Codec
     internal
     {
         // Concrete codec type used for destruction.
-        late type: const *Swag.TypeInfoStruct
+        late type: *const Swag.TypeInfoStruct
         late allocationAllocator: IAllocator
     }
 }
 
 impl Codec
 {
-    mtd configure(sourceEncoding, destinationEncoding: SoundFileEncoding, type: const *Swag.TypeInfoStruct, allocator: IAllocator)
+    mtd configure(sourceEncoding, destinationEncoding: SoundFileEncoding, type: *const Swag.TypeInfoStruct, allocator: IAllocator)
     {
         .sourceEncoding      = sourceEncoding
         .destinationEncoding = destinationEncoding

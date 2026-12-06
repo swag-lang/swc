@@ -9,14 +9,14 @@ using Core
 #test
 {
     var window  = expect Env.createWindow({identifier: "ogl-framebuffer-test", title: "OpenGL framebuffer test", width: 32, height: 32})
-    var context = expect Platform.Win32.createContext(&window)
+    var context = expect Platform.Win32.createContext(ref window)
     glInitExtensions()
     var textures: [2] GLuint
     var buffers:  [2] GLuint
-    glGenTextures(2, &textures[0])
-    glGenFramebuffers(2, &buffers[0])
-    defer glDeleteTextures(2, &textures[0])
-    defer glDeleteFramebuffers(2, &buffers[0])
+    glGenTextures(2, ref textures[0])
+    glGenFramebuffers(2, ref buffers[0])
+    defer glDeleteTextures(2, ref textures[0])
+    defer glDeleteFramebuffers(2, ref buffers[0])
     for index in 2
     {
         glBindTexture(GL_TEXTURE_2D, textures[index])
@@ -35,6 +35,6 @@ using Core
     Swag.require(glGetError() == GL_NO_ERROR)
     glBindFramebuffer(GL_READ_FRAMEBUFFER, buffers[1])
     var pixel: u32
-    glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, cast([*] u8, &pixel))
+    glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, cast([*] u8, ref pixel))
     Swag.require(pixel == 0xFF0000FF)
 }

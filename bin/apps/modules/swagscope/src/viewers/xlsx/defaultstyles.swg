@@ -17,7 +17,7 @@ impl SheetStyleDefaults
         var scan         = Package.Scanner.create(source)
         var token:  Package.Token
         var declarations = 0_u32
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind != .Start or not token.isElement("col")
             {

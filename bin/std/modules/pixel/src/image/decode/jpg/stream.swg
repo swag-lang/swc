@@ -84,7 +84,7 @@ impl Decoder
     {
         if .progressiveFlag and .inBufLeft >= 8
         {
-            let word = cast(const [*] u64, unwrap .inBufOfs)[] & 0x0000_FFFF_FFFF_FFFF_u64
+            let word = deref cast([*] const u64, unwrap .inBufOfs) & 0x0000_FFFF_FFFF_FFFF_u64
             let low  = word & 0x7F7F_7F7F_7F7F_7F7F_u64
 
             // Read six entropy bytes at once without crossing a marker or stuffed byte.
@@ -112,7 +112,7 @@ impl Decoder
         var word: u32
         if .inBufLeft >= 4
         {
-            word = cast(const [*] u32, input)[]
+            word = deref cast([*] const u32, input)
 
             // Adding one to each low seven-bit field identifies bytes whose low bits are all
             // set. A set high bit then identifies 0xFF, which must go through the marker reader.
@@ -137,7 +137,7 @@ impl Decoder
     mtd getOctet()->u8
     {
         var paddingFlag: bool
-        var c = .getChar(&paddingFlag)
+        var c = .getChar(ref paddingFlag)
         if c == 0xFF
         {
             if paddingFlag
@@ -145,7 +145,7 @@ impl Decoder
                 return 0xFF
             }
 
-            c = .getChar(&paddingFlag)
+            c = .getChar(ref paddingFlag)
             if paddingFlag
             {
                 .stuffChar(0xFF)
@@ -172,7 +172,7 @@ impl Decoder
             .prepareInBuffer()
             if not .inBufLeft
             {
-                paddingFlag[]      = true
+                deref paddingFlag      = true
                 .lastCharSynthetic = true
                 let t = .temFlag
                 .temFlag ^= 1
@@ -185,10 +185,10 @@ impl Decoder
             }
         }
 
-        paddingFlag[]      = false
+        deref paddingFlag      = false
         .lastCharSynthetic = false
         let inBufOfs = unwrap .inBufOfs
-        let c        = inBufOfs[]
+        let c        = deref inBufOfs
         .inBufOfs  += 1
         .inBufLeft -= 1
         return c
@@ -314,7 +314,7 @@ impl Decoder
 
     // Marker lookahead holds two whole bytes and the remainder of its current word.
     // A fully available payload can be read directly without walking those bits one at a time.
-    mtd takeMarkerPayload(count: u32)->const [..] u8?
+    mtd takeMarkerPayload(count: u32)->maybe [..] const u8
     {
         if .streamLen > InBufSize
         {
@@ -383,7 +383,7 @@ impl Decoder
             var index = .getBits1(8)
             var count = 0
             huffNumt[0] = 0
-            .readMarkerBytes(&huffNumt[1], 16)
+            .readMarkerBytes(ref huffNumt[1], 16)
             for i in 1 to 16
             {
                 count += huffNumt[i]
@@ -456,7 +456,7 @@ impl Decoder
                 let input = values.buffer
                 if prec
                 {
-                    let words = cast(const [*] u16, input)
+                    let words = cast([*] const u16, input)
                     for group in 8
                     {
                         let weights = Math.byteSwap(Math.Simd.load(words + group * 8))
@@ -811,14 +811,14 @@ impl Decoder
         var ps = cast([*] u16, p)
         for n
         {
-            ps[] = c
+            deref ps = c
             ps   += 1
         }
     }
 
     mtd prepareInBuffer()
     {
-        let start = cast([*] u8, &.inBuf[PushbackBytes])
+        let start = cast([*] u8, ref .inBuf[PushbackBytes])
         .inBufLeft = 0
         .inBufOfs  = start
         if .eofReached

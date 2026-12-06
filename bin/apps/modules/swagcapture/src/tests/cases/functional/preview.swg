@@ -17,7 +17,7 @@ using Core, Pixel
     capture.backImg = Image.create(capture.width, capture.height, .BGRA8)
     capture.backImg.visitPixels()
     {
-        cast(*u32, pix)[] = cast(u32, x < 100 ? Argb.Red : x >= 856 ? Argb.Blue : Argb.White)
+        deref cast(*u32, pix) = cast(u32, x < 100 ? Argb.Red : x >= 856 ? Argb.Blue : Argb.White)
     }
 
     capture.backgroundChanged()
@@ -32,7 +32,7 @@ using Core, Pixel
     capture.backImg = Image.create(capture.width, capture.height, .BGRA8)
     capture.backImg.visitPixels()
     {
-        cast(*u32, pix)[] = cast(u32, x < 12 ? Argb.Black : Argb.White)
+        deref cast(*u32, pix) = cast(u32, x < 12 ? Argb.Black : Argb.White)
     }
 
     capture.backgroundChanged()

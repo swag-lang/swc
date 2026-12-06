@@ -91,7 +91,7 @@ func selectedFromMultipleCases()->s32
     }
 }
 
-func(T) selectedFromType()->s32
+func selectedFromType!{T}()->s32
 {
     #static switch T
     {

@@ -76,7 +76,7 @@ namespace
         const auto* unaryExpr = sema.node(initRef).safeCast<AstUnaryExpr>();
         if (!unaryExpr)
             return false;
-        if (sema.token(unaryExpr->codeRef()).id != TokenId::SymAmpersand)
+        if (sema.token(unaryExpr->codeRef()).id != TokenId::KwdRef)
             return false;
 
         Symbol* symbol = sema.viewSymbol(unaryExpr->nodeExprRef).singleSymbol();

@@ -36,7 +36,7 @@ impl FontCidMap
 
     mtd const codeBytes(first: u8)->u8 => .prefixWidths[first]
 
-    mtd const source()->const *FontCidMapSource? => .streams.count ? .streams.storage() : null
+    mtd const source()->maybe *const FontCidMapSource => .streams.count ? .streams.storage() : null
 
     mtd setUnicode(bytes: #move Array!{u8})
     {
@@ -54,7 +54,7 @@ impl FontCidMap
         while begin < end
         {
             let middle = (begin + end) / 2
-            let range  = &.ranges[middle]
+            let range  = ref .ranges[middle]
             if code < range.first
             {
                 end = middle
@@ -178,7 +178,7 @@ func readFontCidMap(parser: *PdfParser, encodingId: u32)->FontCidMap fail
     var count:  u32
     while scanner.pos < scanner.bytes.count
     {
-        let word = try cidMapWord(&scanner)
+        let word = try cidMapWord(ref scanner)
         switch word
         {
         case "usecmap", "beginnotdefchar", "beginnotdefrange":
@@ -200,8 +200,8 @@ func readFontCidMap(parser: *PdfParser, encodingId: u32)->FontCidMap fail
 
             for count
             {
-                let first = try cidMapCode(&scanner)
-                let last  = singleCode ? first : (try cidMapCode(&scanner))
+                let first = try cidMapCode(ref scanner)
+                let last  = singleCode ? first : (try cidMapCode(ref scanner))
                 if not first.bytes or first.bytes != last.bytes or first.value > last.value
                 {
                     return {}
@@ -227,7 +227,7 @@ func readFontCidMap(parser: *PdfParser, encodingId: u32)->FontCidMap fail
                 scanner.nodes.clear()
             }
 
-            let closing  = try cidMapWord(&scanner)
+            let closing  = try cidMapWord(ref scanner)
             let expected = codespace ? "endcodespacerange" : (singleCode ? "endcidchar" : "endcidrange")
             if closing != expected
             {

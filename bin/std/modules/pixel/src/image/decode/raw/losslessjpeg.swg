@@ -26,7 +26,7 @@ private struct LosslessHuffman
 
 private impl LosslessHuffman
 {
-    mtd(Lookahead: u32) read(bytes: const [..] u8)->u32 fail
+    mtd read!{Lookahead: u32}(bytes: [..] const u8)->u32 fail
     {
         if bytes.count < 17
         {
@@ -116,7 +116,7 @@ private impl LosslessHuffman
 
 private struct LosslessEntropy
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
     next:  u64
     bits:  u64     // Available bits occupy the high end. The unused low bits are zero.
     count: u32
@@ -138,7 +138,7 @@ private impl LosslessEntropy
         // Requests are at most 15 bits, so six more bytes fit the reservoir.
         if remaining >= 8
         {
-            let word    = cast(const *u64, input)[]
+            let word    = deref cast(*const u64, input)
             let lowOnes = (word & 0x7F7F7F7F7F7F7F7F_u64) + 0x0101010101010101_u64
             let markers = Math.littleEndianToNative(word & lowOnes & 0x8080808080808080_u64)
 
@@ -161,7 +161,7 @@ private impl LosslessEntropy
         }
         else if remaining >= 4
         {
-            let word    = cast(const *u32, input)[]
+            let word    = deref cast(*const u32, input)
             let lowOnes = (word & 0x7F7F7F7F) + 0x01010101
             if (word & lowOnes & 0x80808080) == 0
             {
@@ -221,7 +221,7 @@ private impl LosslessEntropy
     }
 
     #[Swag.Inline]
-    mtd(Lookahead: u32 = LosslessLookahead) readDifference(table: const *LosslessHuffman)->s32 fail
+    mtd readDifference!{Lookahead: u32 = LosslessLookahead}(table: *const LosslessHuffman)->s32 fail
     {
         try .fill(Lookahead)
         var category: u32
@@ -260,7 +260,7 @@ private impl LosslessEntropy
     }
 
     #[Swag.Inline]
-    mtd(Lookahead: u32 = LosslessLookahead) reconstructSample(table: const *LosslessHuffman, prediction: s32, limit: u32)->s32 fail
+    mtd reconstructSample!{Lookahead: u32 = LosslessLookahead}(table: *const LosslessHuffman, prediction: s32, limit: u32)->s32 fail
     {
         let sample = cast #bit(u32, prediction + try .readDifference!{Lookahead}(table)) & 65535
         if sample >= limit
@@ -306,7 +306,7 @@ private struct LosslessFrame
 
 private impl LosslessFrame
 {
-    mtd(MaxComponents: u32, CanonSmall: bool) readFrame(bytes: const [..] u8) fail
+    mtd readFrame!{MaxComponents: u32, CanonSmall: bool}(bytes: [..] const u8) fail
     {
         if bytes.count < 6
         {
@@ -353,7 +353,7 @@ private impl LosslessFrame
         }
     }
 
-    mtd(Lookahead: u32) readTables(bytes: const [..] u8) fail
+    mtd readTables!{Lookahead: u32}(bytes: [..] const u8) fail
     {
         var offset: u64
         while offset < bytes.count
@@ -368,7 +368,7 @@ private impl LosslessFrame
         }
     }
 
-    mtd readScan(bytes: const [..] u8) fail
+    mtd readScan(bytes: [..] const u8) fail
     {
         let predictionAt = 1 + .components * 2
         if not .width or
@@ -406,7 +406,7 @@ private impl LosslessFrame
         }
     }
 
-    func(Lookahead: u32 = LosslessLookahead, MaxComponents: u32 = 3, CanonSmall: bool = false) open(bytes: const [..] u8)->LosslessFrame fail
+    func open!{Lookahead: u32 = LosslessLookahead, MaxComponents: u32 = 3, CanonSmall: bool = false}(bytes: [..] const u8)->LosslessFrame fail
     {
         if bytes.count < 4 or
            bytes[0] != 0xFF or
@@ -491,9 +491,9 @@ private impl LosslessFrame
         fail UnsupportedFormatError{"lossless JPEG header has too many markers"}
     }
 
-    mtd(Predictor: u32) reconstruct(destination: [*] u16) fail
+    mtd reconstruct!{Predictor: u32}(destination: [*] u16) fail
     {
-        let table    = &.tables[.dcSelectors[0]]
+        let table    = ref .tables[.dcSelectors[0]]
         let bitDepth = .bitDepth - .pointTransform
         let start    = 1 << (bitDepth - 1)
         let limit    = 1_u32 << bitDepth
@@ -543,10 +543,10 @@ private impl LosslessFrame
         }
     }
 
-    mtd(Predictor: u32) reconstructPairs(destination: [*] u16) fail
+    mtd reconstructPairs!{Predictor: u32}(destination: [*] u16) fail
     {
-        let firstTable  = &.tables[.dcSelectors[0]]
-        let secondTable = &.tables[.dcSelectors[1]]
+        let firstTable  = ref .tables[.dcSelectors[0]]
+        let secondTable = ref .tables[.dcSelectors[1]]
         let bitDepth    = .bitDepth - .pointTransform
         let start       = 1 << (bitDepth - 1)
         let limit       = 1_u32 << bitDepth
@@ -596,7 +596,7 @@ private impl LosslessFrame
         }
     }
 
-    mtd(Predictor: u32) reconstructScan(destination: [*] u16) fail
+    mtd reconstructScan!{Predictor: u32}(destination: [*] u16) fail
     {
         if .components == 1
         {
@@ -610,7 +610,7 @@ private impl LosslessFrame
 }
 
 #[Swag.Inline]
-private func(Predictor: u32) predictLosslessPair(left: s32, aboveWord, cornerWord: u16)->s32
+private func predictLosslessPair!{Predictor: u32}(left: s32, aboveWord, cornerWord: u16)->s32
 {
     let above  = cast(s32, aboveWord)
     let corner = cast(s32, cornerWord)
@@ -716,13 +716,13 @@ private impl LosslessFrame
         return #move result
     }
 
-    mtd const reconstructRestartRanges(destination: [*] u16, ranges: const [..] ByteRange, rows: u32, first, last: u64) fail
+    mtd const reconstructRestartRanges(destination: [*] u16, ranges: [..] const ByteRange, rows: u32, first, last: u64) fail
     {
         let rowSamples = cast(u64, .width) * .components
         let bytes      = .entropy.bytes
 
         // Copy the Huffman tables once per lane so the sequential decoder's state stays private.
-        var decoder = me[]
+        var decoder = deref me
         for interval in first until last
         {
             let row   = cast(u32, interval) * rows
@@ -785,11 +785,11 @@ private impl LosslessFrame
 
 private impl LosslessFrame
 {
-    mtd(HasPrevious: bool) reconstructRgbRow(current, previous: [*] u16) fail
+    mtd reconstructRgbRow!{HasPrevious: bool}(current, previous: [*] u16) fail
     {
-        let redTable   = &.tables[.dcSelectors[0]]
-        let greenTable = &.tables[.dcSelectors[1]]
-        let blueTable  = &.tables[.dcSelectors[2]]
+        let redTable   = ref .tables[.dcSelectors[0]]
+        let greenTable = ref .tables[.dcSelectors[1]]
+        let blueTable  = ref .tables[.dcSelectors[2]]
         let midpoint   = 1 << (.bitDepth - 1)
         let limit      = 1_u32 << .bitDepth
         var red        = try .entropy.reconstructSample!{LinearRgbLookahead}(redTable, HasPrevious ? cast(s32, previous[0]) : midpoint, limit)
@@ -832,7 +832,7 @@ private impl LosslessFrame
     }
 }
 
-internal func decodeDngLosslessJpegRgbInto(destination: [..] u16, bytes: const [..] u8, bits, width, height: u32) fail
+internal func decodeDngLosslessJpegRgbInto(destination: [..] u16, bytes: [..] const u8, bits, width, height: u32) fail
 {
     var frame = try LosslessFrame.open!{LinearRgbLookahead}(bytes)
     if frame.components != 3 or
@@ -852,14 +852,14 @@ internal func decodeDngLosslessJpegRgbInto(destination: [..] u16, bytes: const [
     try frame.reconstructRgb(destination.buffer)
 }
 
-internal func decodeDngLosslessJpegInto(destination: [..] u16, bytes: const [..] u8, bits, rowWidth: u32) fail
+internal func decodeDngLosslessJpegInto(destination: [..] u16, bytes: [..] const u8, bits, rowWidth: u32) fail
 {
     var frame = try LosslessFrame.open(bytes)
     try frame.checkGeometry(destination.count, bits, rowWidth)
     try frame.reconstructImage(destination.buffer, false)
 }
 
-internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits: u32, rowWidth: u32 = 0)->Array!{u16} fail
+internal func decodeDngLosslessJpeg(bytes: [..] const u8, sampleCount: u64, bits: u32, rowWidth: u32 = 0)->Array!{u16} fail
 {
     var frame = try LosslessFrame.open(bytes)
     try frame.checkGeometry(sampleCount, bits, rowWidth)
@@ -872,12 +872,12 @@ internal func decodeDngLosslessJpeg(bytes: const [..] u8, sampleCount: u64, bits
 
 private impl LosslessFrame
 {
-    mtd(SharedTable: bool) reconstructSonyBayer(destination: [*] u16, pitch: u32) fail
+    mtd reconstructSonyBayer!{SharedTable: bool}(destination: [*] u16, pitch: u32) fail
     {
-        let table0 = &.tables[.dcSelectors[0]]
-        let table1 = SharedTable ? table0 : &.tables[.dcSelectors[1]]
-        let table2 = SharedTable ? table0 : &.tables[.dcSelectors[2]]
-        let table3 = SharedTable ? table0 : &.tables[.dcSelectors[3]]
+        let table0 = ref .tables[.dcSelectors[0]]
+        let table1 = SharedTable ? table0 : ref .tables[.dcSelectors[1]]
+        let table2 = SharedTable ? table0 : ref .tables[.dcSelectors[2]]
+        let table3 = SharedTable ? table0 : ref .tables[.dcSelectors[3]]
         let limit  = 1_u32 << .bitDepth
         let middle = cast(s32, limit >> 1)
         var first0, first1, first2, first3 = middle
@@ -917,7 +917,7 @@ private impl LosslessFrame
     }
 }
 
-internal func decodeSonyLosslessTile(destination: [*] u16, bytes: const [..] u8, pitch, bits, width, height: u32) fail
+internal func decodeSonyLosslessTile(destination: [*] u16, bytes: [..] const u8, pitch, bits, width, height: u32) fail
 {
     // Sony fills up to fifteen bytes after EOI to align the TIFF tile on sixteen bytes.
     var length = bytes.count
@@ -963,7 +963,7 @@ internal struct CanonSliceLayout
     fullCount, fullWidth, lastWidth: u32
 }
 
-private func openCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout)->LosslessFrame fail
+private func openCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLayout)->LosslessFrame fail
 {
     let frame = try LosslessFrame.open!{LosslessLookahead, 4}(bytes)
     if (frame.components != 2 and frame.components != 4) or
@@ -1000,12 +1000,12 @@ private func openCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLa
 
 private impl LosslessFrame
 {
-    mtd(Components: u32, SharedTable: bool = false) reconstructCanon(destination: [*] u16, layout: const *CanonSliceLayout) fail
+    mtd reconstructCanon!{Components: u32, SharedTable: bool = false}(destination: [*] u16, layout: *const CanonSliceLayout) fail
     {
-        let table0 = &.tables[.dcSelectors[0]]
-        let table1 = SharedTable ? table0 : &.tables[.dcSelectors[1]]
-        let table2 = SharedTable ? table0 : &.tables[.dcSelectors[2]]
-        let table3 = SharedTable ? table0 : &.tables[.dcSelectors[3]]
+        let table0 = ref .tables[.dcSelectors[0]]
+        let table1 = SharedTable ? table0 : ref .tables[.dcSelectors[1]]
+        let table2 = SharedTable ? table0 : ref .tables[.dcSelectors[2]]
+        let table3 = SharedTable ? table0 : ref .tables[.dcSelectors[3]]
         let limit  = 1_u32 << .bitDepth
         let middle = cast(s32, limit >> 1)
         var first0, first1, first2, first3 = middle
@@ -1090,7 +1090,7 @@ private impl LosslessFrame
     }
 }
 
-internal func inspectCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout)->u32 fail
+internal func inspectCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLayout)->u32 fail
 {
     let frame = try openCanonLossless(bytes, layout)
     return frame.bitDepth
@@ -1102,7 +1102,7 @@ private impl LosslessFrame
     {
         // Canon can write the same canonical codebook under multiple selector IDs.
         let first = .dcSelectors[0]
-        let table = &.tables[first]
+        let table = ref .tables[first]
         for lane in 1 until .components
         {
             let selector = .dcSelectors[lane]
@@ -1111,7 +1111,7 @@ private impl LosslessFrame
                 continue
             }
 
-            let other = &.tables[selector]
+            let other = ref .tables[selector]
             if Memory.compare(table.count.buffer, other.count.buffer, #sizeof(table.count)) or
                Memory.compare(table.symbols.buffer, other.symbols.buffer, #sizeof(table.symbols))
             {
@@ -1123,7 +1123,7 @@ private impl LosslessFrame
     }
 }
 
-internal func decodeCanonLossless(bytes: const [..] u8, layout: const *CanonSliceLayout, destination: [*] u16)->u32 fail
+internal func decodeCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLayout, destination: [*] u16)->u32 fail
 {
     var frame   = try openCanonLossless(bytes, layout)
     let uniform = layout.fullCount and
@@ -1154,7 +1154,7 @@ internal func decodeCanonLossless(bytes: const [..] u8, layout: const *CanonSlic
     return frame.bitDepth
 }
 
-private func openCanonSmallLossless(bytes: const [..] u8, layout: const *CanonSliceLayout)->LosslessFrame fail
+private func openCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSliceLayout)->LosslessFrame fail
 {
     let frame = try LosslessFrame.open!{LosslessLookahead, 3, true}(bytes)
     if frame.components != 3 or
@@ -1185,11 +1185,11 @@ private func openCanonSmallLossless(bytes: const [..] u8, layout: const *CanonSl
 
 private impl LosslessFrame
 {
-    mtd reconstructCanonSmall(destination: [*] u16, layout: const *CanonSliceLayout) fail
+    mtd reconstructCanonSmall(destination: [*] u16, layout: *const CanonSliceLayout) fail
     {
-        let lumaTable = &.tables[.dcSelectors[0]]
-        let blueTable = &.tables[.dcSelectors[1]]
-        let redTable  = &.tables[.dcSelectors[2]]
+        let lumaTable = ref .tables[.dcSelectors[0]]
+        let blueTable = ref .tables[.dcSelectors[1]]
+        let redTable  = ref .tables[.dcSelectors[2]]
         const Limit = 32768_u32
         var firstY, firstCb, firstCr = 16384_s32
         var slice, column, row, origin: u32
@@ -1260,13 +1260,13 @@ private impl LosslessFrame
     }
 }
 
-internal func decodeCanonSmallLossless(bytes: const [..] u8, layout: const *CanonSliceLayout, destination: [*] u16) fail
+internal func decodeCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSliceLayout, destination: [*] u16) fail
 {
     var frame = try openCanonSmallLossless(bytes, layout)
     try frame.reconstructCanonSmall(destination, layout)
 }
 
-internal func inspectCanonSmallLossless(bytes: const [..] u8, layout: const *CanonSliceLayout) fail
+internal func inspectCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSliceLayout) fail
 {
     discard try openCanonSmallLossless(bytes, layout)
 }

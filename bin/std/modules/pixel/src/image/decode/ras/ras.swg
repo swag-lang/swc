@@ -26,20 +26,20 @@ private struct Layout
     format:        PixelFormat
     sourceStride:  u64
     compressed:    bool
-    palette:       const [..] u8
-    encoded:       const [..] u8
+    palette:       [..] const u8
+    encoded:       [..] const u8
 }
 
 private impl Layout
 {
-    func parse(bytes: const [..] u8)->Layout fail
+    func parse(bytes: [..] const u8)->Layout fail
     {
         if bytes.count < HeaderSize
         {
             fail InvalidFormatError{"Sun Rasterfile header is truncated"}
         }
 
-        let fields = cast(const [*] u32, bytes.buffer)
+        let fields = cast([*] const u32, bytes.buffer)
         if Math.bigEndianToNative(fields[0]) != Magic
         {
             fail InvalidFormatError{"Sun Rasterfile signature is invalid"}
@@ -143,7 +143,7 @@ private impl Layout
             encoded: bytes[dataOffset until dataOffset + dataLength]}
     }
 
-    mtd(D: u32) const writeIndexedRow(source: const [*] u8, target: [*] u8) fail
+    mtd const writeIndexedRow!{D: u32}(source: [*] const u8, target: [*] u8) fail
     {
         let colorCount = .palette.count / 3
         const Mask = (1_u32 << D) - 1
@@ -164,7 +164,7 @@ private impl Layout
         }
     }
 
-    mtd const writeRow(source: const [*] u8, target: [*] u8, rowBytes: u64) fail
+    mtd const writeRow(source: [*] const u8, target: [*] u8, rowBytes: u64) fail
     {
         if .palette.count
         {
@@ -209,7 +209,7 @@ private impl Layout
 
 private struct RleReader
 {
-    source:    const [..] u8
+    source:    [..] const u8
     cursor:    u64
     remaining: u64
     value:     u8
@@ -299,7 +299,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"RAS - Sun Rasterfile", ".ras;.sun;.sunras"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let layout = try Layout.parse(buffer)
         try options.checkImage(layout.width, layout.height, layout.format)

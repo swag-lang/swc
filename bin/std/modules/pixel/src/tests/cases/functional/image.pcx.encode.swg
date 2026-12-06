@@ -22,7 +22,7 @@ using Swag, Core, Core.Errors
     }
 
     let bgr = rgb.convertedTo(.BGR8)
-    let frames: [2] const *Image = [&rgb, &bgr]
+    let frames: [2] *const Image = [ref rgb, ref bgr]
     for source in frames
     {
         Swag.require(Image.canSave("encode.PCX"))
@@ -61,7 +61,7 @@ using Swag, Core, Core.Errors
 
     gray.pixels[1] = 128
     var error: Swag.Error
-    discard catch gray.encode("mono.pcx", Pcx.EncodeOptions{monochrome: true}) as error
+    discard catch gray.encode("mono.pcx", Pcx.EncodeOptions{monochrome: true}) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -71,16 +71,16 @@ using Swag, Core, Core.Errors
     let tall  = Image.create(1, 65537, .Gray8)
     let rgba  = Image.create(3, 5, .RGBA8)
     let color = Image.create(3, 5, .BGR8)
-    for source in [&wide, &tall, &rgba]
+    for source in [ref wide, ref tall, ref rgba]
     {
         var error: Swag.Error
-        discard catch source.encode("invalid.pcx") as error
+        discard catch source.encode("invalid.pcx") into error
         Swag.require(error.value() is UnsupportedFormatError)
     }
 
     var error: Swag.Error
-    discard catch color.encode("invalid.pcx", Pcx.EncodeOptions{monochrome: true}) as error
+    discard catch color.encode("invalid.pcx", Pcx.EncodeOptions{monochrome: true}) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch color.encode("invalid.pcx", Png.EncodeOptions{}) as error
+    discard catch color.encode("invalid.pcx", Png.EncodeOptions{}) into error
     Swag.require(error.value() is BadParameterError)
 }

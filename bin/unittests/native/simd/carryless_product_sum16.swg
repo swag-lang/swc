@@ -7,7 +7,7 @@ alias Mask    = #simd [16] u8
 alias Vector  = #simd [2] u64
 
 #[Swag.NoInline]
-func foldWhileLive(keep: Vector, result: *Product, input: const *Input, factors: const *Factors, shuffle: Mask)->Vector
+func foldWhileLive(keep: Vector, result: *Product, input: *const Input, factors: *const Factors, shuffle: Mask)->Vector
 {
     Swag.vecCarrylessProductSum16(result, input, factors, shuffle)
     return keep
@@ -47,11 +47,11 @@ func foldWhileLive(keep: Vector, result: *Product, input: const *Input, factors:
     // Every pointer is unaligned. The result overlaps both source ranges.
     var bytes    = initial
     let result   = cast(*Product, bytes.buffer + 3)
-    let input    = cast(const *Input, bytes.buffer + 1)
-    let factors  = cast(const *Factors, bytes.buffer + 3)
+    let input    = cast(*const Input, bytes.buffer + 1)
+    let factors  = cast(*const Factors, bytes.buffer + 3)
     let retained = foldWhileLive(keep, result, input, factors, shuffle)
     var actual: Product
-    Swag.memcpy(cast([*] void, &actual), cast(const [*] void, result), 32)
+    Swag.memcpy(cast([*] void, ref actual), cast([*] const void, result), 32)
     for index in 4
     {
         Swag.require(actual[index] == expected[index])

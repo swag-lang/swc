@@ -20,7 +20,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     Swag.require(grid.doc.fileSize == 656)
     Swag.require(grid.doc.byteAt(0) == 'N'_u8 and grid.doc.byteAt(1) == 'B'_u8)
@@ -40,7 +40,7 @@ internal func writeSampleFile()->String
     let fileName = scopeTestDataPath("viewer.field-station.elf")
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     Swag.require(view.structure.tabs.count > 0)
     view.grid.moveCaret(32, false)
     view.selectStructure(0)
@@ -54,10 +54,10 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(640, 420)
 
-    var result = openTestViewer(Hex.viewerPlugin(), &host.root, "this-file-does-not-exist.bin", commandParent: &host.root, infoParent: &host.root)
+    var result = openTestViewer(Hex.viewerPlugin(), ref host.root, "this-file-does-not-exist.bin", commandParent: ref host.root, infoParent: ref host.root)
     Swag.require(result.view != null and result.commands == null and result.info != null)
     let view = assume cast(*Hex.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(not view.failureReason.isEmpty())
 }
 
@@ -71,7 +71,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     view.grid.selectRange(7, 1)
     Swag.require(view.grid.hasSelection())
 
@@ -79,7 +79,7 @@ internal func writeSampleFile()->String
     let opened = replacement.open(replacementName)
     Swag.require(opened)
     defer replacement.close()
-    view.grid.exchangeDocument(&replacement)
+    view.grid.exchangeDocument(ref replacement)
     Swag.require(view.grid.caret == 0 and view.grid.selectionStart() == 0)
     Swag.require(not view.grid.hasSelection() and view.grid.selectionLength() == 1)
 }
@@ -93,7 +93,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     grid.setGrouping(.Unsigned32)
     Swag.require(grid.valueSize() == 4 and grid.displayGroupSize() == 4)
@@ -244,7 +244,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(1200, 680)
-    let view = hexTestViewer(&host, fileName, 1200, 640)
+    let view = hexTestViewer(ref host, fileName, 1200, 640)
     view.refreshInspector()
     var found = false
     for line in view.inspectorView.readings where line.label == Hex.texts().ui_InspectorFloat16
@@ -284,7 +284,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     for reading in view.inspectorView.readings where reading.label == Hex.texts().ui_InspectorIpv4
     {
         Swag.require(reading.value == "192.168.1.1", reading.value)
@@ -357,7 +357,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(fileName, encoded.toSlice())
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view      = hexTestViewer(&host, fileName, 900, 560)
+    let view      = hexTestViewer(ref host, fileName, 900, 560)
     var ulebFound = false
     var slebFound = false
     for reading in view.inspectorView.readings
@@ -394,7 +394,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(fileName, bytes.toSlice())
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view  = hexTestViewer(&host, fileName, 900, 560)
+    let view  = hexTestViewer(ref host, fileName, 900, 560)
     var found = false
     for reading in view.inspectorView.readings
     {
@@ -420,7 +420,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(signedName, signedMin.toSlice())
     var signedHost: Testing.HeadlessHost
     signedHost.setup(900, 600)
-    let signedView  = hexTestViewer(&signedHost, signedName, 900, 560)
+    let signedView  = hexTestViewer(ref signedHost, signedName, 900, 560)
     var signedFound = false
     for reading in signedView.inspectorView.readings
     {
@@ -444,7 +444,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(fileName, bytes.toSlice())
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     for reading in view.inspectorView.readings
     {
         if reading.label == Hex.texts().ui_InspectorIpv6
@@ -498,7 +498,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(shortName, shortBytes.toSlice())
     var shortHost: Testing.HeadlessHost
     shortHost.setup(900, 600)
-    let shortView = hexTestViewer(&shortHost, shortName, 900, 560)
+    let shortView = hexTestViewer(ref shortHost, shortName, 900, 560)
     for reading in shortView.inspectorView.readings
     {
         Swag.require(reading.label != Hex.texts().ui_InspectorIpv6 and
@@ -521,7 +521,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(fileName, positive.toSlice())
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view  = hexTestViewer(&host, fileName, 900, 560)
+    let view  = hexTestViewer(ref host, fileName, 900, 560)
     var found = false
     for reading in view.inspectorView.readings
     {
@@ -548,7 +548,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(fileName, encoded.toSlice())
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view  = hexTestViewer(&host, fileName, 900, 560)
+    let view  = hexTestViewer(ref host, fileName, 900, 560)
     var found = false
     for reading in view.inspectorView.readings
     {
@@ -588,7 +588,7 @@ internal func writeSampleFile()->String
     expect File.writeAllBytes(fileName, epoch.toSlice())
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view  = hexTestViewer(&host, fileName, 900, 560)
+    let view  = hexTestViewer(ref host, fileName, 900, 560)
     var found = false
     for reading in view.inspectorView.readings
     {
@@ -617,17 +617,17 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     Swag.require(Hex.texts().ui_CopyValue == "Copier la valeur inspectée")
     Swag.require(Hex.texts().ui_CopyReading == "Copier la lecture %")
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    view.describeLens(ref entries)
     var found = false
-    for &entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_CopyValue
+    for ref entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_CopyValue
     {
         Swag.require(not entry.disabled)
         entry.run!()
@@ -644,7 +644,7 @@ internal func writeSampleFile()->String
 
     found = false
     let copyF16 = Format.toString(Hex.texts().ui_CopyReading, Hex.texts().ui_InspectorFloat16)
-    for &entry in results.sections[0]!.entries where entry.title == copyF16
+    for ref entry in results.sections[0]!.entries where entry.title == copyF16
     {
         Swag.require(not entry.disabled)
         entry.run!()
@@ -659,10 +659,10 @@ internal func writeSampleFile()->String
     view.refreshInspector()
     Swag.require(view.inspectorView.headline == "43")
     results = {}
-    entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    view.describeLens(&entries)
+    entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    view.describeLens(ref entries)
     found = false
-    for &entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_CopyValue
+    for ref entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_CopyValue
     {
         Swag.require(not entry.disabled)
         entry.run!()
@@ -674,12 +674,12 @@ internal func writeSampleFile()->String
     let emptyName = Gui.Testing.tempFilePath("scope-hex-copy-value-empty-", ".bin")
     defer discard catch File.delete(emptyName)
     expect File.writeAllText(emptyName, "")
-    let emptyView = hexTestViewer(&host, emptyName, 640, 420)
+    let emptyView = hexTestViewer(ref host, emptyName, 640, 420)
     results = {}
-    entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    emptyView.describeLens(&entries)
+    entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    emptyView.describeLens(ref entries)
     found = false
-    for &entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_CopyValue
+    for ref entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_CopyValue
     {
         Swag.require(entry.disabled)
         found = true
@@ -753,7 +753,7 @@ internal func writeSampleFile()->String
 
     // A scan run by work that was asked to stop ends before reading anything.
     var stopper: Swag.Task!{Hex.AnalysisResult}
-    let self  = &stopper
+    let self  = ref stopper
     let count = payload.count
     let path:    string = fileName
     stopper.submit(func|self, path, count|()->Hex.AnalysisResult
@@ -791,8 +791,8 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
-    view.analysisView.publish(&result)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
+    view.analysisView.publish(ref result)
     Swag.require(view.analysisView.entropyList.lineCount() == 3)
     view.analysisView.entropyList.selectLine(1)
     Swag.require(view.grid.caret == BlockSize and
@@ -834,8 +834,8 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
-    view.analysisView.publish(&result)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
+    view.analysisView.publish(ref result)
     Swag.require(view.analysisView.findingsList.virtualCount == view.analysisView.result.strings.count + 2)
     view.analysisView.findingsList.selectLine(0)
     Swag.require(view.grid.selectionStart() == start and view.grid.selectionLength() == BlockSize)
@@ -898,17 +898,17 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view      = hexTestViewer(&host, fileName, 900, 560)
+    let view      = hexTestViewer(ref host, fileName, 900, 560)
     var published = result
-    view.analysisView.publish(&published)
+    view.analysisView.publish(ref published)
     Swag.require(view.analysisView.digestsLabel.isLocallyVisible())
     Swag.require(view.analysisView.algorithmsButton.toolTip == Hex.texts().ui_AnalysisAlgorithms)
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    view.describeLens(ref entries)
     var copied = 0
-    for &entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_AnalysisCopySha256
+    for ref entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_AnalysisCopySha256
     {
         entry.run!()
         copied += 1
@@ -932,13 +932,13 @@ internal func writeSampleFile()->String
                  selectedResult.algorithms.sha512 and
                  not selectedResult.algorithms.sha256 and
                  selectedResult.algorithms.blake2b)
-    view.analysisView.publish(&selectedResult)
+    view.analysisView.publish(ref selectedResult)
     results = {}
-    entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    view.describeLens(&entries)
+    entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    view.describeLens(ref entries)
     var sha512Copied    = false
     var sha256Available = false
-    for &entry in results.sections[0]!.entries
+    for ref entry in results.sections[0]!.entries
     {
         if entry.title == Hex.texts().ui_AnalysisCopySha512
         {
@@ -965,7 +965,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     let wide = grid.bytesPerRow
     Swag.require(wide >= Hex.MinBytesPerRow and wide % grid.valueSize() == 0)
@@ -1005,7 +1005,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     grid.setBytesPerRow(16, false)
 
@@ -1026,20 +1026,20 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     Swag.require(not view.bigEndian and not view.grid.bigEndian)
 
     // The combo changes the values drawn by the grid, not only the distance between bytes.
     view.grid.setGrouping(.Unsigned32)
     Swag.require(view.grid.doc.ensure(0, view.grid.doc.fileSize))
-    view.grid.writeValueText(&view.grid.cellText, 0)
+    view.grid.writeValueText(ref view.grid.cellText, 0)
     Swag.require(view.grid.scalarAt(0) == 0x12345678)
     Swag.require(Hex.formatScalar(.Unsigned32, view.grid.scalarAt(0)) == "305419896")
     Swag.require(cast(string, view.grid.cellText.toSlice()) == "305419896")
 
     view.setBigEndian(true)
     Swag.require(view.grid.bigEndian)
-    view.grid.writeValueText(&view.grid.cellText, 0)
+    view.grid.writeValueText(ref view.grid.cellText, 0)
     Swag.require(cast(string, view.grid.cellText.toSlice()) == "2018915346")
 }
 
@@ -1057,7 +1057,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
 
     with let grid = view.grid
     {
@@ -1104,7 +1104,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
 
     host.clickPopupMenuItemWhenShown(Hex.Action.SelectAll)
@@ -1140,11 +1140,11 @@ internal func writeSampleFile()->String
     // The panel's bookmark action updates the same named origin the grid's dialog parses.
     grid.moveCaret(0x50, false)
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    view.describeLens(ref entries)
     var hasBookmarkAction = false
     var hasBaseAction     = false
-    for &entry in results.sections[0]!.entries
+    for ref entry in results.sections[0]!.entries
     {
         if entry.title == Hex.texts().ui_SetBookmark
         {
@@ -1190,7 +1190,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
 
     Swag.require(view.details == "0.0% · value 48 · caret 0x0/0")
@@ -1217,7 +1217,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view     = hexTestViewer(&host, fileName, 900, 560)
+    let view     = hexTestViewer(ref host, fileName, 900, 560)
     var revealed = view.revealOffset(11, 5)
     Swag.require(revealed)
     Swag.require(view.grid.matchStart == 11 and view.grid.matchLength == 5)
@@ -1241,7 +1241,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
 
     with let grid = view.grid
     {
@@ -1289,7 +1289,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     grid.setBytesPerRow(16, false)
     let point = grid.localToSurface(Math.Point{grid.hexCellX(2) + 1, grid.rowTop(0) + 2})
@@ -1303,7 +1303,7 @@ internal func writeSampleFile()->String
     host.fireTimer(grid.selectionTimer)
     Swag.require(grid.topRow > firstTop and grid.selectionLength() > 1)
 
-    with let other = Wnd.create!{Wnd}(&host.root, "hex.capture.other", {0, 0, 40, 20})
+    with let other = Wnd.create!{Wnd}(ref host.root, "hex.capture.other", {0, 0, 40, 20})
     {
         .focusPolicy = .Tab
         .setFocus()
@@ -1321,7 +1321,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600, dpiScale: 1.5)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     grid.setBytesPerRow(16, false)
     let row    = 2_u64
@@ -1343,10 +1343,10 @@ internal func writeSampleFile()->String
     host.setup(900, 600)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     Swag.require(Hex.texts().ui_Empty == "This file is empty.")
     var options: OptionSheet.Page
-    view.describeOptions(&options)
+    view.describeOptions(ref options)
     Swag.require(options.rows[1].value == "8-bit" and options.rows[3].value == "Little Endian")
     discard host.render(view)
 
@@ -1356,7 +1356,7 @@ internal func writeSampleFile()->String
     Swag.require(Utf8.contains(Hex.texts().ui_DetailsCaret, "valeur %"))
     Swag.require(Hex.texts().ui_CopyFormats == "Autres formats de copie")
     var translated: OptionSheet.Page
-    view.describeOptions(&translated)
+    view.describeOptions(ref translated)
     Swag.require(translated.rows[1].label == "Largeur des valeurs" and translated.rows[1].value == "8 bits")
     Swag.require(translated.rows[3].value == "Petit-boutiste")
     Swag.require(view.optionsButton.toolTip == "Options")
@@ -1379,7 +1379,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     Swag.require(view.goToButton.isEnabled())
     Swag.require(view.goToButton.toolTip == Hex.texts().ui_GoTo)
     Swag.require(view.copyBytesButton.toolTip == Hex.texts().ui_CopyBytes and not view.copyBytesButton.isEnabled())
@@ -1402,7 +1402,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     Swag.require(not view.copyFormatsButton.isEnabled())
 
     view.grid.moveCaret(0, false)
@@ -1426,14 +1426,14 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     view.grid.moveCaret(2, false)
 
     var setResults: Lens.Results
-    var setEntries = Viewer.LensEntries.create(&setResults, "Hexadecimal", host.theme)
-    view.describeLens(&setEntries)
-    var setBookmark: *Lens.Entry?
-    for &entry in setResults.sections[0]!.entries where entry.title == Hex.texts().ui_SetBookmark
+    var setEntries = Viewer.LensEntries.create(ref setResults, "Hexadecimal", host.theme)
+    view.describeLens(ref setEntries)
+    var setBookmark: maybe *Lens.Entry
+    for ref entry in setResults.sections[0]!.entries where entry.title == Hex.texts().ui_SetBookmark
     {
         setBookmark = entry
     }
@@ -1444,11 +1444,11 @@ internal func writeSampleFile()->String
 
     view.grid.moveCaret(7, false)
     var goResults: Lens.Results
-    var goEntries = Viewer.LensEntries.create(&goResults, "Hexadecimal", host.theme)
-    view.describeLens(&goEntries)
+    var goEntries = Viewer.LensEntries.create(ref goResults, "Hexadecimal", host.theme)
+    view.describeLens(ref goEntries)
     let destination = Format.toString(Hex.texts().ui_GoToBookmark, "0x00000002")
-    var goBookmark: *Lens.Entry?
-    for &entry in goResults.sections[0]!.entries where entry.title == destination
+    var goBookmark: maybe *Lens.Entry
+    for ref entry in goResults.sections[0]!.entries where entry.title == destination
     {
         goBookmark = entry
     }
@@ -1468,7 +1468,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
 
     Swag.require(view.grid.goToTypedOffset("4") and view.grid.caret == 4)
     Swag.require(view.revealOffset(8, 2) and view.grid.caret == 8)
@@ -1476,10 +1476,10 @@ internal func writeSampleFile()->String
     view.hasBookmark    = true
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    view.describeLens(&entries)
-    var bookmark: *Lens.Entry?
-    for &entry in results.sections[0]!.entries where entry.title == Format.toString(Hex.texts().ui_GoToBookmark, "0x0000000C")
+    var entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    view.describeLens(ref entries)
+    var bookmark: maybe *Lens.Entry
+    for ref entry in results.sections[0]!.entries where entry.title == Format.toString(Hex.texts().ui_GoToBookmark, "0x0000000C")
     {
         bookmark = entry
     }
@@ -1489,10 +1489,10 @@ internal func writeSampleFile()->String
     Swag.require(view.grid.caret == 12)
 
     var backResults: Lens.Results
-    var backEntries = Viewer.LensEntries.create(&backResults, "Hexadecimal", host.theme)
-    view.describeLens(&backEntries)
-    var back: *Lens.Entry?
-    for &entry in backResults.sections[0]!.entries where entry.title == Hex.texts().ui_Back
+    var backEntries = Viewer.LensEntries.create(ref backResults, "Hexadecimal", host.theme)
+    view.describeLens(ref backEntries)
+    var back: maybe *Lens.Entry
+    for ref entry in backResults.sections[0]!.entries where entry.title == Hex.texts().ui_Back
     {
         back = entry
     }
@@ -1502,10 +1502,10 @@ internal func writeSampleFile()->String
     Swag.require(view.grid.caret == 8)
 
     var forwardResults: Lens.Results
-    var forwardEntries = Viewer.LensEntries.create(&forwardResults, "Hexadecimal", host.theme)
-    view.describeLens(&forwardEntries)
-    var forward: *Lens.Entry?
-    for &entry in forwardResults.sections[0]!.entries where entry.title == Hex.texts().ui_Forward
+    var forwardEntries = Viewer.LensEntries.create(ref forwardResults, "Hexadecimal", host.theme)
+    view.describeLens(ref forwardEntries)
+    var forward: maybe *Lens.Entry
+    for ref entry in forwardResults.sections[0]!.entries where entry.title == Hex.texts().ui_Forward
     {
         forward = entry
     }
@@ -1527,7 +1527,7 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     for offset in 1 until 101
     {
         Swag.require(view.revealOffset(offset, 1))
@@ -1559,7 +1559,7 @@ internal func writeSampleFile()->String
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
     let grid = view.grid
     grid.selectAll()
 
@@ -1580,18 +1580,18 @@ internal func writeSampleFile()->String
 
     var host: Testing.HeadlessHost
     host.setup(900, 600)
-    let view = hexTestViewer(&host, fileName, 900, 560)
+    let view = hexTestViewer(ref host, fileName, 900, 560)
 
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Hexadecimal", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Hexadecimal", host.theme)
+    view.describeLens(ref entries)
 
     // Copy actions are unavailable without a range, while navigation and select-all remain usable.
     for title in [Hex.texts().ui_CopyBytes, Hex.texts().ui_CopyText, Hex.texts().ui_CopyDump]
     {
         var found:    bool
         var disabled: bool
-        for &entry in results.sections[0]!.entries where entry.title == title
+        for ref entry in results.sections[0]!.entries where entry.title == title
         {
             found    = true
             disabled = entry.disabled
@@ -1604,7 +1604,7 @@ internal func writeSampleFile()->String
     {
         var found:    bool
         var disabled: bool
-        for &entry in results.sections[0]!.entries where entry.title == title
+        for ref entry in results.sections[0]!.entries where entry.title == title
         {
             found    = true
             disabled = entry.disabled
@@ -1615,7 +1615,7 @@ internal func writeSampleFile()->String
 
     func run(results: *Lens.Results, title: string)
     {
-        for &entry in results.sections[0]!.entries where entry.title == title
+        for ref entry in results.sections[0]!.entries where entry.title == title
         {
             Swag.require(not entry.disabled)
             entry.run!()
@@ -1626,33 +1626,33 @@ internal func writeSampleFile()->String
     }
 
     var goTo = 0
-    for &entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_GoTo
+    for ref entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_GoTo
     {
         goTo += entry.detail == Input.formatKeyShortcut(.Control, .G) ? 1 : 0
     }
 
     Swag.require(goTo == 1)
 
-    run(&results, Hex.texts().ui_SelectAll)
+    run(ref results, Hex.texts().ui_SelectAll)
     Swag.require(view.grid.selectionStart() == 0 and view.grid.selectionLength() == 4)
 
     // Rebuild the lens entries after selection, as the live lens does on refresh.
     var selectedResults: Lens.Results
-    var selectedEntries = Viewer.LensEntries.create(&selectedResults, "Hexadecimal", host.theme)
-    view.describeLens(&selectedEntries)
-    run(&selectedResults, Hex.texts().ui_CopyText)
+    var selectedEntries = Viewer.LensEntries.create(ref selectedResults, "Hexadecimal", host.theme)
+    view.describeLens(ref selectedEntries)
+    run(ref selectedResults, Hex.texts().ui_CopyText)
     Swag.require(Clipboard.getString() == "ABCD")
-    run(&selectedResults, Hex.texts().ui_CopyBytes)
+    run(ref selectedResults, Hex.texts().ui_CopyBytes)
     Swag.require(Clipboard.getString() == "41 42 43 44")
-    run(&selectedResults, Hex.texts().ui_CopyDump)
+    run(ref selectedResults, Hex.texts().ui_CopyDump)
     let dump = Clipboard.getString()
     Swag.require(dump.contains("41 42 43 44") and dump.contains("ABCD"), dump)
 
     // The zoom keys have their rows: one step larger, then back to the size of the theme.
     let size = view.grid.fontSize
-    run(&selectedResults, appStrings().cmd_ZoomIn)
+    run(ref selectedResults, appStrings().cmd_ZoomIn)
     Swag.require(view.grid.fontSize == size + 1)
-    run(&selectedResults, appStrings().cmd_ZoomReset)
+    run(ref selectedResults, appStrings().cmd_ZoomReset)
     Swag.require(view.grid.fontSize == size)
 }
 
@@ -1662,13 +1662,13 @@ internal func writeSampleFile()->String
     let fileName = writeStreamedFile(4096)
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, false)
+    let window = framedViewerWindow(ref host, fileName, false)
     for choice, index in window.choices where choice.key == "hex" and index != window.activeChoiceIndex
     {
         window.selectViewer(cast(u32, index))
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*Hex.Panel, window.currentView)
 
     window.lens.open(":1f0")

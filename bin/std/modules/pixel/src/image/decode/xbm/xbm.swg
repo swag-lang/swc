@@ -12,7 +12,7 @@ internal struct Decoder {}
 
 struct Tokens
 {
-    source: const [..] u8
+    source: [..] const u8
     offset: u64
 }
 
@@ -280,10 +280,10 @@ impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"XBM - X BitMap", ".xbm"}
 
-    mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(bytes: [..] const u8, options: DecodeOptions)->Image fail
     {
         var tokens = Tokens{source: bytes}
-        let header = try readHeader(&tokens)
+        let header = try readHeader(ref tokens)
         if header.width > S32.Max or header.height > S32.Max
         {
             fail UnsupportedFormatError{"XBM dimensions exceed the image limits"}
@@ -319,10 +319,10 @@ impl IImageDecoder for Decoder
                 }
 
                 let count = Math.min(header.valueBits, header.width - index * header.valueBits)
-                Memory.copy(target, &MonoPixels[item.value & 255][0], Math.min(count, 8))
+                Memory.copy(target, ref MonoPixels[item.value & 255][0], Math.min(count, 8))
                 if count > 8
                 {
-                    Memory.copy(target + 8, &MonoPixels[item.value >> 8][0], count - 8)
+                    Memory.copy(target + 8, ref MonoPixels[item.value >> 8][0], count - 8)
                 }
 
                 target    += count

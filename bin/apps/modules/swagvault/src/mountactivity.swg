@@ -34,7 +34,7 @@ impl MountActivity
                 fail volumeError(.Busy)
             }
 
-            discard .released.waitFor(&.mutex, cast(u32, deadline - now))
+            discard .released.waitFor(ref .mutex, cast(u32, deadline - now))
         }
     }
 

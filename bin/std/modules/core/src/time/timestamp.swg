@@ -19,7 +19,7 @@ impl Timestamp
     // Replaces this value with the current local wall-clock time.
     mtd setNow()
     {
-        me[] = now()
+        deref me = now()
     }
 
     // Creates a timestamp from raw ticks since 0001-01-01 00:00:00.

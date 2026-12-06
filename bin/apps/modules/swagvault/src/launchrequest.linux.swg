@@ -56,7 +56,7 @@ func receiveVaultLaunch(token: u64)->String
     defer discard Linux.close(fd)
 
     var info: Linux.stat
-    if Linux.fstat(fd, &info) != 0 or
+    if Linux.fstat(fd, ref info) != 0 or
        info.st_uid != Linux.getuid() or
        (info.st_mode & 0x3F) != 0 or
        info.st_size != #sizeof(LaunchRequest)

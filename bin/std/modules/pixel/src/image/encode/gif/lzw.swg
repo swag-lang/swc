@@ -77,7 +77,7 @@ impl BitWriter
     }
 
     #[Inline]
-    mtd(ReservedOutput: bool) writeStreamCode(code: u16, codeSize: u8)
+    mtd writeStreamCode!{ReservedOutput: bool}(code: u16, codeSize: u8)
     {
         #static if ReservedOutput
         {
@@ -182,7 +182,7 @@ impl Encoder
         return enc.bits.bytes
     }
 
-    func lzwCompress(indexes: const [..] u8, minCodeSize: u8, singleIndex: bool)->Array!{u8}
+    func lzwCompress(indexes: [..] const u8, minCodeSize: u8, singleIndex: bool)->Array!{u8}
     {
         if singleIndex and indexes.count
         {
@@ -192,13 +192,13 @@ impl Encoder
         return lzwCompressSelected!{false}(indexes, minCodeSize, null)
     }
 
-    func lzwCompressGray(indexes: const [..] u8, literals: const [*] u8)->Array!{u8}
+    func lzwCompressGray(indexes: [..] const u8, literals: [*] const u8)->Array!{u8}
     {
         return lzwCompressSelected!{true}(indexes, 8, literals)
     }
 
     // Sample a sequence to see whether most indexes have a consistent successor.
-    func sampleHasConsistentTransitions(source: const [*] u8)->bool
+    func sampleHasConsistentTransitions(source: [*] const u8)->bool
     {
         var successors: [256] u16
         var different:  u32
@@ -207,12 +207,12 @@ impl Encoder
         {
             let next     = source[i]
             let expected = cast(u16, next) + 1
-            let slot     = &successors[previous]
-            if not slot[]
+            let slot     = ref successors[previous]
+            if not deref slot
             {
-                slot[] = expected
+                deref slot = expected
             }
-            else if slot[] != expected
+            else if deref slot != expected
             {
                 different += 1
                 if different >= 64
@@ -227,7 +227,7 @@ impl Encoder
         return true
     }
 
-    func sampleHasMostlyDistinctPairs(source: const [*] u8)->bool
+    func sampleHasMostlyDistinctPairs(source: [*] const u8)->bool
     {
         var seen:     [1024] u64
         var repeated: u32
@@ -237,8 +237,8 @@ impl Encoder
             let index = source[i]
             let pair  = previous << 8 | index
             let bit   = 1_u64 << (pair & 63)
-            let word  = &seen[pair >> 6]
-            if word[] & bit
+            let word  = ref seen[pair >> 6]
+            if deref word & bit
             {
                 repeated += 1
                 if repeated == 32
@@ -248,7 +248,7 @@ impl Encoder
             }
             else
             {
-                word[] |= bit
+                deref word |= bit
             }
 
             previous = index
@@ -257,7 +257,7 @@ impl Encoder
         return true
     }
 
-    func(RemapLiterals: bool) lzwCompressSelected(indexes: const [..] u8, minCodeSize: u8, literals: const [*] u8?)->Array!{u8}
+    func lzwCompressSelected!{RemapLiterals: bool}(indexes: [..] const u8, minCodeSize: u8, literals: maybe [*] const u8)->Array!{u8}
     {
         if indexes.count < 4096
         {
@@ -298,7 +298,7 @@ impl Encoder
     //
     // The dictionary maps a known string, as its code, followed by one more index to the code of
     // the longer string. It is reset with a clear code once every 12-bit code is taken.
-    func(RemapLiterals: bool, Mode: LzwTableMode) lzwCompressStream(indexes: const [..] u8, minCodeSize: u8, literals: const [*] u8?)->Array!{u8}
+    func lzwCompressStream!{RemapLiterals: bool, Mode: LzwTableMode}(indexes: [..] const u8, minCodeSize: u8, literals: maybe [*] const u8)->Array!{u8}
     {
         const FirstTransition = Mode == LzwTableMode.FirstTransition
         const DensePairs      = Mode == LzwTableMode.LiteralPairs
@@ -453,7 +453,7 @@ impl Encoder
         return enc.bits.bytes
     }
 
-    func writeSubBlocks(result: *ConcatBuffer, bytes: const [..] u8)
+    func writeSubBlocks(result: *ConcatBuffer, bytes: [..] const u8)
     {
         let blocks      = (bytes.count + 254) / 255
         var destination = result.reserveInPlace(bytes.count + blocks + 1)

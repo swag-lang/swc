@@ -59,15 +59,15 @@ private const Blake2sSchedule: [40] Blake2sVector = [
     cast(Blake2sVector, [13, 15, 9, 3]),
     cast(Blake2sVector, [0, 11, 14, 12])]
 
-private func(Packed: bool) blake2sRounds(message: const [*] u32, state: *[4] Blake2sVector)
+private func blake2sRounds!{Packed: bool}(message: [*] const u32, state: *[4] Blake2sVector)
 {
-    var a = state[][0]
-    var b = state[][1]
-    var c = state[][2]
-    var d = state[][3]
+    var a = (deref state)[0]
+    var b = (deref state)[1]
+    var c = (deref state)[2]
+    var d = (deref state)[3]
 
     #[Swag.Inline]
-    func(Count: u8) rotate(value: Blake2sVector)->Blake2sVector
+    func rotate!{Count: u8}(value: Blake2sVector)->Blake2sVector
     {
         #static if Packed
         {
@@ -97,12 +97,12 @@ private func(Packed: bool) blake2sRounds(message: const [*] u32, state: *[4] Bla
     const Right  = cast(Blake2sVector, [3, 0, 1, 2])
 
     #[Swag.Inline]
-    func gatherWords(message: const [*] s32, indexes: Blake2sVector)->Blake2sVector
+    func gatherWords(message: [*] const s32, indexes: Blake2sVector)->Blake2sVector
     {
         return cast #bit(Blake2sVector, Math.Simd.gather(message, indexes))
     }
 
-    let words = cast(const [*] s32, message)
+    let words = cast([*] const s32, message)
     for round in 10
     {
         let schedule = Blake2sSchedule.buffer + round * 4
@@ -118,10 +118,10 @@ private func(Packed: bool) blake2sRounds(message: const [*] u32, state: *[4] Bla
         d = Swag.vecShuffle(d, Across)
     }
 
-    state[][0] = a
-    state[][1] = b
-    state[][2] = c
-    state[][3] = d
+    (deref state)[0] = a
+    (deref state)[1] = b
+    (deref state)[2] = c
+    (deref state)[3] = d
 }
 
 // Computes a BLAKE2s digest incrementally, in unkeyed or keyed mode.
@@ -150,7 +150,7 @@ public impl Blake2s
     // Creates a keyed sequence producing `digestSize` bytes, from 1 to 32.
     //
     // `key` holds at most 32 bytes.
-    func createKeyed(key: const [..] u8, digestSize: u64)->Blake2s fail
+    func createKeyed(key: [..] const u8, digestSize: u64)->Blake2s fail
     {
         var result: #returntype
         try result.resetKeyed(key, digestSize)
@@ -164,7 +164,7 @@ public impl Blake2s
     }
 
     // Replaces any previous state and starts a keyed sequence. `key` holds at most 32 bytes.
-    mtd resetKeyed(key: const [..] u8, digestSize: u64) fail
+    mtd resetKeyed(key: [..] const u8, digestSize: u64) fail
     {
         try .resetState(digestSize, key.count)
 
@@ -197,7 +197,7 @@ public impl Blake2s
     }
 
     // Includes `data` in the running digest.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         Swag.assert(.digestSize != 0, "BLAKE2s needs an initialized sequence")
         if data.count >= 1024 and Swag.hasCpuFeature(.PackedRotate)
@@ -211,14 +211,14 @@ public impl Blake2s
     }
 
     #[Swag.Inline]
-    private mtd(Packed: bool) updateBlocks(data: const [..] u8)
+    private mtd updateBlocks!{Packed: bool}(data: [..] const u8)
     {
         var offset = 0_u64
         while offset < data.count
         {
             if .bufferCount == Blake2sBlockSize
             {
-                .compress!{Packed}(&.buffer[0], .bufferCount, false)
+                .compress!{Packed}(ref .buffer[0], .bufferCount, false)
                 .bufferCount = 0
             }
 
@@ -230,7 +230,7 @@ public impl Blake2s
             }
 
             let count = Math.min(data.count - offset, Blake2sBlockSize - .bufferCount)
-            Swag.memcpy(&.buffer[.bufferCount], data.buffer + offset, count)
+            Swag.memcpy(ref .buffer[.bufferCount], data.buffer + offset, count)
             .bufferCount += count
             offset       += count
         }
@@ -265,12 +265,12 @@ public impl Blake2s
                 words[index] = Math.nativeToLittleEndian(.state[index])
             }
 
-            Swag.memcpy(destination.buffer, &words[0], .digestSize)
+            Swag.memcpy(destination.buffer, ref words[0], .digestSize)
             Crypto.secureClear(words)
         }
         else
         {
-            Swag.memcpy(destination.buffer, &.state[0], .digestSize)
+            Swag.memcpy(destination.buffer, ref .state[0], .digestSize)
         }
 
         .clear()
@@ -291,7 +291,7 @@ public impl Blake2s
     // Computes an unkeyed BLAKE2s digest in one operation.
     //
     // The digest size is `destination.count`, from 1 to 32.
-    func compute(data: const [..] u8, destination: [..] u8) fail
+    func compute(data: [..] const u8, destination: [..] u8) fail
     {
         var hash = try Blake2s.create(destination.count)
         if data.count <= Blake2sBlockSize
@@ -307,7 +307,7 @@ public impl Blake2s
     // Computes a keyed BLAKE2s digest in one operation.
     //
     // The digest size is `destination.count`, from 1 to 32, and `key` holds at most 32 bytes.
-    func computeKeyed(key, data: const [..] u8, destination: [..] u8) fail
+    func computeKeyed(key, data: [..] const u8, destination: [..] u8) fail
     {
         var hash = try Blake2s.createKeyed(key, destination.count)
         if data.count <= Blake2sBlockSize
@@ -321,7 +321,7 @@ public impl Blake2s
     }
 
     #[Swag.Inline]
-    private mtd computeFinalBlock(data: const [..] u8, destination: [..] u8)
+    private mtd computeFinalBlock(data: [..] const u8, destination: [..] u8)
     {
         // A pending key block needs its own compression before a nonempty message.
         if .bufferCount
@@ -354,9 +354,9 @@ public impl Blake2s
         .writeDigest(destination)
     }
 
-    private mtd(Packed: bool) compress(input: const [*] u8, count: u64, last: bool)
+    private mtd compress!{Packed: bool}(input: [*] const u8, count: u64, last: bool)
     {
-        let words = cast(const [*] u32, input)
+        let words = cast([*] const u32, input)
         #static if BIG_ENDIAN
         {
             var converted: [16] u32
@@ -375,7 +375,7 @@ public impl Blake2s
     }
 
     #[Swag.Inline]
-    private mtd(Packed: bool) compressWords(message: const [*] u32, count: u64, last: bool)
+    private mtd compressWords!{Packed: bool}(message: [*] const u32, count: u64, last: bool)
     {
         using Math
 
@@ -388,7 +388,7 @@ public impl Blake2s
             Simd.load(Blake2sIv.buffer),
             Simd.load(Blake2sIv.buffer + 4) ^ flags]
 
-        blake2sRounds!{Packed}(message, &work)
+        blake2sRounds!{Packed}(message, ref work)
         Simd.store(.state.buffer, Simd.load(.state.buffer) ^ work[0] ^ work[2])
         Simd.store(.state.buffer + 4, Simd.load(.state.buffer + 4) ^ work[1] ^ work[3])
         Crypto.secureClear(work)

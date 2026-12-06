@@ -387,7 +387,7 @@ impl ViewerWindow
 
             with var options: FileDlgOptions
             {
-                .state = &workspace.primary.fileDlgState
+                .state = ref workspace.primary.fileDlgState
                 .mode  = grid ? .SelectFiles : .SelectFile
                 .title = grid ? appStrings().scene_OpenGrid :
                          (id == SceneCommands.Beside ? appStrings().scene_OpenBeside : appStrings().scene_CompareWith)

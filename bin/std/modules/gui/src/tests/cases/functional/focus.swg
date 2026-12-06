@@ -46,7 +46,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host:         Testing.HeadlessHost
     host.setup(400, 200)
 
-    host.root.hookOnEvent = func|&pressedCount|(_, evt)
+    host.root.hookOnEvent = func|ref pressedCount|(_, evt)
     {
         if evt is KeyEvent as key where key.kind == .Pressed
         {
@@ -59,7 +59,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
 
     host.keyPress(.Left)
     Swag.require(pressedCount == 1)
-    Swag.require(host.app.keyboardFocusWnd == &host.root)
+    Swag.require(host.app.keyboardFocusWnd == ref host.root)
 }
 
 // The ring reads the way the eye does, not the way the tree was built.
@@ -68,8 +68,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let card  = focusHeadlessCard(&host.root, {10, 10, 200, 180})
-    let order = FocusOrder.collect(&host.root)
+    let card  = focusHeadlessCard(ref host.root, {10, 10, 200, 180})
+    let order = FocusOrder.collect(ref host.root)
 
     Swag.require(order.stops.count == 3)
     Swag.require(order.stops[0] == cast(*Wnd, card.field))
@@ -83,9 +83,9 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let left  = focusHeadlessCard(&host.root, {10, 10, 180, 180})
-    let right = focusHeadlessCard(&host.root, {200, 10, 180, 180})
-    let order = FocusOrder.collect(&host.root)
+    let left  = focusHeadlessCard(ref host.root, {10, 10, 180, 180})
+    let right = focusHeadlessCard(ref host.root, {200, 10, 180, 180})
+    let order = FocusOrder.collect(ref host.root)
 
     Swag.require(order.stops.count == 6)
     Swag.require(order.stops[0] == cast(*Wnd, left.field))
@@ -100,7 +100,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let card = focusHeadlessCard(&host.root, {10, 10, 200, 180})
+    let card = focusHeadlessCard(ref host.root, {10, 10, 200, 180})
     host.root.setInitialFocus()
     Swag.require(card.field.hasFocus())
 
@@ -123,8 +123,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 100, 24})
-    let next  = PushButton.create(&host.root, "Next", {10, 50, 80, 24})
+    let field = EditBox.create(ref host.root, "", {10, 10, 100, 24})
+    let next  = PushButton.create(ref host.root, "Next", {10, 50, 80, 24})
     host.clickWnd(field)
     Swag.require(field.hasFocus() and not field.hasVisibleFocus())
 
@@ -142,8 +142,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 100, 24})
-    let panel = Wnd.create!{Wnd}(&host.root, {10, 50, 150, 50})
+    let field = EditBox.create(ref host.root, "", {10, 10, 100, 24})
+    let panel = Wnd.create!{Wnd}(ref host.root, {10, 50, 150, 50})
     let next  = PushButton.create(panel, "Next", {0, 0, 80, 24})
     field.setFocus()
 
@@ -164,9 +164,9 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let panel = Wnd.create!{Wnd}(&host.root, {10, 10, 140, 24})
+    let panel = Wnd.create!{Wnd}(ref host.root, {10, 10, 140, 24})
     let field = EditBox.create(panel, "", {0, 0, 100, 24})
-    let next  = PushButton.create(&host.root, "Next", {10, 50, 80, 24})
+    let next  = PushButton.create(ref host.root, "Next", {10, 50, 80, 24})
     host.clickWnd(field)
     Swag.require(field.hasFocus() and not field.hasVisibleFocus())
 
@@ -185,10 +185,10 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let panel = Wnd.create!{Wnd}(&host.root, {10, 10, 140, 24})
+    let panel = Wnd.create!{Wnd}(ref host.root, {10, 10, 140, 24})
     let field = EditBox.create(panel, "", {0, 0, 100, 24})
-    let veto  = PushButton.create(&host.root, "Veto", {10, 50, 80, 24})
-    let next  = PushButton.create(&host.root, "Next", {10, 90, 80, 24})
+    let veto  = PushButton.create(ref host.root, "Veto", {10, 50, 80, 24})
+    let next  = PushButton.create(ref host.root, "Next", {10, 90, 80, 24})
     veto.hookOnEvent = func(_, evt)
     {
         if evt is FocusEvent as focus where focus.kind == .CanGain
@@ -207,7 +207,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     field.setFocus()
     Swag.require(host.root.detachChild(panel))
     Swag.require(next.hasFocus() and not field.hasFocus())
-    panel.setParent(&host.root)
+    panel.setParent(ref host.root)
     Swag.require(next.hasFocus())
 }
 
@@ -217,8 +217,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 100, 24})
-    let next  = PushButton.create(&host.root, "Next", {10, 50, 80, 24})
+    let field = EditBox.create(ref host.root, "", {10, 10, 100, 24})
+    let next  = PushButton.create(ref host.root, "Next", {10, 50, 80, 24})
     next.hookOnEvent = func|next|(_, evt)
     {
         if evt is FocusEvent as focus where focus.kind == .CanGain
@@ -241,9 +241,9 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 100, 24})
-    let next  = PushButton.create(&host.root, "Next", {10, 50, 80, 24})
-    let final = EditBox.create(&host.root, "", {10, 90, 100, 24})
+    let field = EditBox.create(ref host.root, "", {10, 10, 100, 24})
+    let next  = PushButton.create(ref host.root, "Next", {10, 50, 80, 24})
+    let final = EditBox.create(ref host.root, "", {10, 90, 100, 24})
     next.hookOnEvent = func|final|(_, evt)
     {
         if evt is FocusEvent as focus where focus.kind == .CanGain
@@ -266,8 +266,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 100, 24})
-    let next  = PushButton.create(&host.root, "Next", {10, 50, 80, 24})
+    let field = EditBox.create(ref host.root, "", {10, 10, 100, 24})
+    let next  = PushButton.create(ref host.root, "Next", {10, 50, 80, 24})
     field.setFocus()
     host.surface.loseKeyboardFocus()
     field.hide()
@@ -284,9 +284,9 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 160)
 
-    let first  = RadioButton.create(&host.root, "First", {10, 10, 100, 24})
-    let second = RadioButton.create(&host.root, "Second", {10, 40, 100, 24})
-    let third  = RadioButton.create(&host.root, "Third", {10, 70, 100, 24})
+    let first  = RadioButton.create(ref host.root, "First", {10, 10, 100, 24})
+    let second = RadioButton.create(ref host.root, "Second", {10, 40, 100, 24})
+    let third  = RadioButton.create(ref host.root, "Third", {10, 70, 100, 24})
     first.groupId  = "choice"
     second.groupId = "choice"
     third.groupId  = "choice"
@@ -304,7 +304,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let card = focusHeadlessCard(&host.root, {10, 10, 200, 180})
+    let card = focusHeadlessCard(ref host.root, {10, 10, 200, 180})
 
     host.clickWnd(card.submit)
     Swag.require(not card.submit.hasFocus())
@@ -325,11 +325,11 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let edit = EditBox.create(&host.root, "text", {10, 10, 180, 24})
+    let edit = EditBox.create(ref host.root, "text", {10, 10, 180, 24})
     var lostCount: u32
-    edit.sigFocusLost += func|lostCount = &lostCount|(_)
+    edit.sigFocusLost += func|lostCount = ref lostCount|(_)
     {
-        lostCount[] += 1
+        deref lostCount += 1
     }
 
     edit.setFocus()
@@ -340,7 +340,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     Swag.require(host.app.keyboardFocusWnd == null)
     Swag.require(not edit.hasFocus())
     Swag.require(edit.timerCaret == null)
-    Swag.require(host.surface.focusWnd == cast(*Wnd?, edit))
+    Swag.require(host.surface.focusWnd == cast(maybe *Wnd, edit))
     Swag.require(lostCount == 1)
 
     let focusRestored = host.surface.restoreFocus()
@@ -356,7 +356,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let first = PushButton.create(&host.root, "First", {10, 10, 80, 24})
+    let first = PushButton.create(ref host.root, "First", {10, 10, 80, 24})
     Swag.require(not host.surface.restoreFocus())
     Swag.require(host.app.keyboardFocusWnd == null)
 
@@ -380,7 +380,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let card = focusHeadlessCard(&host.root, {10, 10, 200, 180})
+    let card = focusHeadlessCard(ref host.root, {10, 10, 200, 180})
     card.field.setFocus()
     Swag.require(card.field.hasFocus())
 
@@ -391,7 +391,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     Swag.require(card.submit.hasFocus())
 
     // A whole form going down hands the keyboard to what follows the form.
-    let second = focusHeadlessCard(&host.root, {220, 10, 160, 180})
+    let second = focusHeadlessCard(ref host.root, {220, 10, 160, 180})
     second.field.setFocus()
     second.body.disable()
     Swag.require(second.submit.hasFocus())
@@ -406,7 +406,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let card = focusHeadlessCard(&host.root, {10, 10, 200, 180})
+    let card = focusHeadlessCard(ref host.root, {10, 10, 200, 180})
     card.browse.setFocus()
     Swag.require(card.browse.hasFocus())
 
@@ -425,14 +425,14 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let panel = Wnd.create!{Wnd}(&host.root, {10, 10, 180, 60})
+    let panel = Wnd.create!{Wnd}(ref host.root, {10, 10, 180, 60})
     let first = EditBox.create(panel, "", {0, 0, 160, 24})
-    let next  = EditBox.create(&host.root, "", {220, 10, 160, 24})
+    let next  = EditBox.create(ref host.root, "", {220, 10, 160, 24})
 
     var lostCount: u32
-    first.sigFocusLost += func|panel, lostCount = &lostCount|(_)
+    first.sigFocusLost += func|panel, lostCount = ref lostCount|(_)
     {
-        lostCount[] += 1
+        deref lostCount += 1
         panel.destroy()
     }
 
@@ -449,9 +449,9 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let password = PasswordEdit.create(&host.root, {10, 10, 200, 24})
-    let list     = ListCtrl.createSimple(&host.root, {10, 50, 200, 100})
-    let order    = FocusOrder.collect(&host.root)
+    let password = PasswordEdit.create(ref host.root, {10, 10, 200, 24})
+    let list     = ListCtrl.createSimple(ref host.root, {10, 50, 200, 100})
+    let order    = FocusOrder.collect(ref host.root)
 
     Swag.require(order.stops.count == 2)
     Swag.require(order.stops[0] == cast(*Wnd, password))
@@ -459,11 +459,11 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
 
     password.setFocus()
     Swag.require(password.hasFocus())
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, password.edit))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, password.edit))
 
     host.keyPress(.Tab)
     Swag.require(list.hasFocus())
-    Swag.require(host.app.keyboardFocusWnd == cast(*Wnd?, list.listView))
+    Swag.require(host.app.keyboardFocusWnd == cast(maybe *Wnd, list.listView))
 }
 
 // A group of options is one stop, entered on the option that is checked.
@@ -472,14 +472,14 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let a     = RadioButton.create(&host.root, "A", {10, 10, 120, 24})
-    let b     = RadioButton.create(&host.root, "B", {10, 40, 120, 24})
-    let c     = RadioButton.create(&host.root, "C", {10, 70, 120, 24})
-    let after = PushButton.create(&host.root, "Go", {10, 110, 80, 24})
+    let a     = RadioButton.create(ref host.root, "A", {10, 10, 120, 24})
+    let b     = RadioButton.create(ref host.root, "B", {10, 40, 120, 24})
+    let c     = RadioButton.create(ref host.root, "C", {10, 70, 120, 24})
+    let after = PushButton.create(ref host.root, "Go", {10, 110, 80, 24})
     a.groupId, b.groupId, c.groupId = "choice"
     b.setChecked(true)
 
-    let order = FocusOrder.collect(&host.root)
+    let order = FocusOrder.collect(ref host.root)
     Swag.require(order.stops.count == 2)
     Swag.require(order.stops[0] == cast(*Wnd, b))
     Swag.require(order.stops[1] == cast(*Wnd, after))
@@ -506,9 +506,9 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     host.setup(400, 200)
     host.recordCommands()
 
-    let ok     = PushButton.create(&host.root, "Ok", {10, 10, 80, 24}, FocusHeadless_Default)
-    let cancel = PushButton.create(&host.root, "Cancel", {100, 10, 80, 24}, FocusHeadless_Cancel)
-    let field  = EditBox.create(&host.root, "", {10, 50, 200, 24})
+    let ok     = PushButton.create(ref host.root, "Ok", {10, 10, 80, 24}, FocusHeadless_Default)
+    let cancel = PushButton.create(ref host.root, "Cancel", {100, 10, 80, 24}, FocusHeadless_Cancel)
+    let field  = EditBox.create(ref host.root, "", {10, 50, 200, 24})
 
     host.surface.defaultButton = ok
     host.surface.cancelButton  = cancel
@@ -519,14 +519,14 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     host.keyPress(.Escape)
     Swag.require(host.lastCommand == FocusHeadless_Cancel)
 
-    host.focus(&host.root)
+    host.focus(ref host.root)
     host.keyPress(.Return)
     Swag.require(host.lastCommand == FocusHeadless_Default)
 
     // A button that is down does not answer for the surface.
     let previous = host.commandCount
     cancel.disable()
-    host.focus(&host.root)
+    host.focus(ref host.root)
     host.keyPress(.Escape)
     Swag.require(host.commandCount == previous)
 }
@@ -537,15 +537,15 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 180, 24})
-    let label = Label.create(&host.root, "Name", {10, 45, 80, 24})
+    let field = EditBox.create(ref host.root, "", {10, 10, 180, 24})
+    let label = Label.create(ref host.root, "Name", {10, 45, 80, 24})
     label.accessKey       = 'n'
     label.accessKeyTarget = field
 
     var pressed: u32
-    let button = PushButton.create(&host.root, "Open", {10, 80, 100, 24})
+    let button = PushButton.create(ref host.root, "Open", {10, 80, 100, 24})
     button.accessKey  = 'o'
-    button.sigPressed += func|&pressed|(_)
+    button.sigPressed += func|ref pressed|(_)
     {
         pressed += 1
     }
@@ -566,21 +566,21 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let field  = EditBox.create(&host.root, "", {10, 10, 180, 24})
+    let field  = EditBox.create(ref host.root, "", {10, 10, 180, 24})
     var count: u32
-    let first  = PushButton.create(&host.root, "First", {10, 50, 90, 24})
-    let second = PushButton.create(&host.root, "Second", {110, 50, 90, 24})
-    let spare  = PushButton.create(&host.root, "Spare", {210, 50, 90, 24})
+    let first  = PushButton.create(ref host.root, "First", {10, 50, 90, 24})
+    let second = PushButton.create(ref host.root, "Second", {110, 50, 90, 24})
+    let spare  = PushButton.create(ref host.root, "Spare", {210, 50, 90, 24})
     first.accessKey  = 'x'
     second.accessKey = 'X'
     spare.accessKey  = 'x'
     spare.disable()
-    first.sigPressed += func|&count|(_)
+    first.sigPressed += func|ref count|(_)
     {
         count += 1
     }
 
-    second.sigPressed += func|&count|(_)
+    second.sigPressed += func|ref count|(_)
     {
         count += 1
     }
@@ -615,8 +615,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 200, 24})
-    let bar   = Wnd.create!{Wnd}(&host.root, {10, 60, 300, 40})
+    let field = EditBox.create(ref host.root, "", {10, 10, 200, 24})
+    let bar   = Wnd.create!{Wnd}(ref host.root, {10, 60, 300, 40})
     bar.arrowNavigation = true
     let yes  = PushButton.create(bar, "Yes", {0, 0, 80, 24})
     let no   = PushButton.create(bar, "No", {90, 0, 80, 24})
@@ -649,9 +649,9 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     host.setup(320, 260)
     host.recordCommands()
 
-    let list   = ListCtrl.createSimple(&host.root, {10, 10, 200, 120})
-    let ok     = PushButton.create(&host.root, "Ok", {10, 150, 80, 24}, FocusHeadless_Default)
-    let cancel = PushButton.create(&host.root, "Cancel", {100, 150, 80, 24}, FocusHeadless_Cancel)
+    let list   = ListCtrl.createSimple(ref host.root, {10, 10, 200, 120})
+    let ok     = PushButton.create(ref host.root, "Ok", {10, 150, 80, 24}, FocusHeadless_Default)
+    let cancel = PushButton.create(ref host.root, "Cancel", {100, 150, 80, 24}, FocusHeadless_Cancel)
     list.createLine("a")
     list.createLine("b")
     list.createLine("c")
@@ -691,8 +691,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let field = EditBox.create(&host.root, "", {10, 10, 200, 24})
-    let bar   = Wnd.create!{Wnd}(&host.root, {10, 60, 300, 40})
+    let field = EditBox.create(ref host.root, "", {10, 10, 200, 24})
+    let bar   = Wnd.create!{Wnd}(ref host.root, {10, 60, 300, 40})
     bar.arrowNavigation = true
     let ok     = PushButton.create(bar, "Ok", {0, 0, 80, 24}, form: .Default)
     let cancel = PushButton.create(bar, "Cancel", {90, 0, 80, 24})
@@ -736,11 +736,11 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 240)
 
-    let card = focusHeadlessCard(&host.root, {10, 10, 200, 180})
+    let card = focusHeadlessCard(ref host.root, {10, 10, 200, 180})
     card.browse.setFocus()
     Swag.require(card.browse.hasFocus())
 
-    let dlg = Dialog.create(&host.surface, 260, 150, title: "Pick")
+    let dlg = Dialog.create(ref host.surface, 260, 150, title: "Pick")
     dlg.addButton("Ok", Dialog.BtnOk, true)
     dlg.addButton("Cancel", Dialog.BtnCancel)
 
@@ -764,8 +764,8 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(400, 200)
 
-    let alone = PushButton.create(&host.root, "A", {10, 10, 80, 24})
-    let box   = Wnd.create!{Wnd}(&host.root, {10, 60, 200, 40})
+    let alone = PushButton.create(ref host.root, "A", {10, 10, 80, 24})
+    let box   = Wnd.create!{Wnd}(ref host.root, {10, 60, 200, 40})
     box.arrowNavigation = true
     let inner = PushButton.create(box, "B", {0, 0, 80, 24})
 
@@ -786,19 +786,19 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let dlg = Dialog.create(&host.surface, 260, 150, title: "Confirm")
+    let dlg = Dialog.create(ref host.surface, 260, 150, title: "Confirm")
     let yes = dlg.addButton("Yes", Dialog.BtnYes)
     let no  = dlg.addButton("No", Dialog.BtnNo, true)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, yes, no, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, yes, no, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
-        checked[] = true
+        deref checked = true
 
         // Reading order would have opened on `Yes`, and a focused button answers Enter itself:
         // the box would have answered yes to a question whose default is no.
@@ -821,21 +821,21 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let caller = EditBox.create(&host.root, "caller", {20, 20, 180, 26})
+    let caller = EditBox.create(ref host.root, "caller", {20, 20, 180, 26})
     host.clickWnd(caller)
     Swag.require(caller.hasFocus() and not caller.hasVisibleFocus())
-    let dlg    = Dialog.create(&host.surface, 260, 150, title: "Confirm")
+    let dlg    = Dialog.create(ref host.surface, 260, 150, title: "Confirm")
     let cancel = dlg.addButton("Cancel", Dialog.BtnCancel, true)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, caller, cancel, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, caller, cancel, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
-        checked[] = true
+        deref checked = true
 
         Swag.require(host.surface.isDisabled and cancel.hasFocus())
         caller.setFocus()
@@ -854,7 +854,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let dlg   = Dialog.create(&host.surface, 260, 160, title: "Rename")
+    let dlg   = Dialog.create(ref host.surface, 260, 160, title: "Rename")
     let field = EditBox.create(dlg.view(), "name", {20, 20, 180, 26})
     dlg.addButton("Ok", Dialog.BtnOk, true)
     dlg.addButton("Cancel", Dialog.BtnCancel)
@@ -864,14 +864,14 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     dlg.applyLayout()
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, field, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, field, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
-        checked[] = true
+        deref checked = true
 
         Swag.require(field.hasFocus())
 
@@ -895,7 +895,7 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let dlg    = Dialog.create(&host.surface, 260, 170, title: "Confirm")
+    let dlg    = Dialog.create(ref host.surface, 260, 170, title: "Confirm")
     let again  = CheckButton.create(dlg.view(), "Do not ask again", {20, 20, 180, 26})
     let toggle = ToggleButton.create(dlg.view(), {20, 56, 56, 26})
     dlg.addButton("Yes", Dialog.BtnYes)
@@ -907,14 +907,14 @@ func focusHeadlessCard(parent: *Wnd, rect: Math.Rectangle)->FocusHeadlessCard
     Swag.require(again.wndFlags.has(.ActivatesOnKey) and toggle.wndFlags.has(.ActivatesOnKey))
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, again, toggle, no, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, again, toggle, no, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
-        checked[] = true
+        deref checked = true
 
         Swag.require(no.hasFocus())
         Swag.require(not again.hasFocus() and not toggle.hasFocus())

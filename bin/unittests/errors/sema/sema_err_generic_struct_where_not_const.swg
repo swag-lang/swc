@@ -2,7 +2,7 @@
 
 var RuntimeConstraint: bool
 
-struct(T) RequiresConstant where RuntimeConstraint
+struct RequiresConstant!{T} where RuntimeConstraint
 {
     value: T
 }

@@ -5,7 +5,6 @@
 //
 // Points are scaled, rotated, then translated. Normals use inverse scale and rotation and require
 // every scale component to be nonzero.
-#[Serialization.Final]
 struct Transform3
 {
     public position: Vector3        // Translation in world space.

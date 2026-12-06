@@ -5,7 +5,7 @@
 #[Swag.NoInline]
 func advance(value: [*] Item)->[*] Item => value + 1
 
-func initialValue(value: [*] Item?)->s64
+func initialValue(value: maybe [*] Item)->s64
 {
     if value
     {

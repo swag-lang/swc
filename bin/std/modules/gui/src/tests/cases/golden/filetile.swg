@@ -60,7 +60,7 @@ impl IWnd for FileTileProbe
                 options.selected    = true
             }
 
-            let animate = FileTile.paint(me, evt.paintContext.painter, rect, &content, options)
+            let animate = FileTile.paint(me, evt.paintContext.painter, rect, ref content, options)
             Swag.require(animate == (index == 3))
         }
     }
@@ -78,13 +78,13 @@ impl IWnd for FileTileProbe
     portrait.fillGradient(Color.fromArgb(0xFF793B68), Color.fromArgb(0xFFE5B87A))
     var wide = host.app.renderer.addImage(landscape)
     var tall = host.app.renderer.addImage(portrait)
-    defer host.app.renderer.removeTexture(&wide)
-    defer host.app.renderer.removeTexture(&tall)
-    let probe = Wnd.create!{FileTileProbe}(&host.root)
+    defer host.app.renderer.removeTexture(ref wide)
+    defer host.app.renderer.removeTexture(ref tall)
+    let probe = Wnd.create!{FileTileProbe}(ref host.root)
     probe.dockStyle = .Center
     probe.landscape = wide
     probe.portrait  = tall
     host.root.applyLayout()
-    var image = host.render(&host.root)
-    Pixel.Testing.assertImageGolden(&image, "filetile.ink")
+    var image = host.render(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "filetile.ink")
 }

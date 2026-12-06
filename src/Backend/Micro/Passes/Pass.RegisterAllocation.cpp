@@ -1811,6 +1811,27 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
     using MicroOptimizationLimits::RegisterAllocation::K_MIN_FREE_PERSISTENT_FLOAT;
     using MicroOptimizationLimits::RegisterAllocation::K_MIN_FREE_PERSISTENT_INT;
 
+    // A call's argument temporaries cannot use other registers in its float bank.
+    // Keep scratch registers outside those banks when granting pinned ranges.
+    SmallVector<MicroReg> floatArgumentRegs;
+    if (hasFloatCandidate)
+    {
+        for (const uint32_t index : callPositions_)
+        {
+            const MicroInstrUseDef& useDef = instructionUseDefs_[index];
+            if (!std::ranges::any_of(useDef.uses, &MicroReg::isFloat))
+                continue;
+            for (const MicroReg reg : CallConv::get(useDef.callConv).floatArgRegs)
+                appendUniqueReg(floatArgumentRegs, reg);
+        }
+    }
+
+    const auto isFloatScratch = [&](const MicroReg reg) {
+        return !floatArgumentRegs.empty() && reg.isFloat() && !microRegSpanContains(floatArgumentRegs, reg);
+    };
+    const auto floatScratchCount  = static_cast<uint32_t>(std::ranges::count_if(freeFloatTransient_, isFloatScratch));
+    const auto floatScratchBudget = floatScratchCount > K_MIN_FREE_FLOAT_CLASS ? floatScratchCount - K_MIN_FREE_FLOAT_CLASS : 0u;
+
     const bool hasCalls                = functionHasCalls();
     auto&      reservedInt             = reservedInt_;
     auto&      reservedFloat           = reservedFloat_;
@@ -1963,8 +1984,9 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
             // This function-wide floor is independent of the candidate
             // register. Compute it once per pool instead of rescanning all
             // prior reservations for every register in that pool.
-            uint32_t distinctClass      = 0;
-            uint32_t distinctPersistent = 0;
+            uint32_t distinctClass        = 0;
+            uint32_t distinctPersistent   = 0;
+            uint32_t distinctFloatScratch = 0;
             for (const MicroReg used : context_->globalReservedRegs)
             {
                 // Only registers offered by these pools count toward the
@@ -1975,6 +1997,8 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
                 ++distinctClass;
                 if (isPersistentPhysReg(used))
                     ++distinctPersistent;
+                else if (isFloatScratch(used))
+                    ++distinctFloatScratch;
             }
 
             bool functionFloorAllowsUnreservedReg = true;
@@ -2088,7 +2112,9 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
                 const bool carriesRanges = regDense != MicroDenseRegIndex::K_INVALID_INDEX &&
                                            regDense < globalRangesByPhysDense_.size() &&
                                            !globalRangesByPhysDense_[regDense].empty();
-                if (!carriesRanges && !functionFloorAllowsUnreservedReg)
+                const bool reservesFloatScratch = !poolIsPersistent && isFloatScratch(reg);
+                if (!carriesRanges &&
+                    (!functionFloorAllowsUnreservedReg || (reservesFloatScratch && distinctFloatScratch >= floatScratchBudget)))
                     continue;
 
                 picked           = reg;

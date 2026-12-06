@@ -8,7 +8,7 @@ func allocateWarningProbe()->*s32
     var request: AllocatorRequest
     request.size = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     return cast(*s32, unwrap request.address)
 }
 
@@ -19,19 +19,19 @@ func releaseWarningProbe(pointer: *s32)
     request.address = pointer
     request.size    = #sizeof(s32)
     let allocator = unwrap Swag.getContext().allocator
-    allocator.free(&request)
+    allocator.free(ref request)
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
 func sourceFileError(release: bool)->s32
 {
     let pointer = allocateWarningProbe()
-    pointer[] = 42
+    deref pointer = 42
     if release
     {
         releaseWarningProbe(pointer)
     }
-    let result = pointer[]     // swc-expected-error {{sanity_warn_possible_use_after_free}}
+    let result = deref pointer     // swc-expected-error {{sanity_warn_possible_use_after_free}}
     if not release
     {
         releaseWarningProbe(pointer)

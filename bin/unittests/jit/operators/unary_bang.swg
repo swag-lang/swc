@@ -25,7 +25,7 @@
 
 #test
 {
-    func unaryBangPointer(a: *void?)->bool { return not a }
+    func unaryBangPointer(a: maybe *void)->bool { return not a }
     const V0 = #run unaryBangPointer(null)
     const V1 = #run unaryBangPointer(cast(*void, 0x1000_u64))
     #assert(V0)
@@ -48,12 +48,12 @@
 #test
 {
     var buf: [512] u8
-    var p:   const [*] u8? = &buf[0]
+    var p:   maybe [*] const u8 = ref buf[0]
     p = unwrap p + (256 - (cast(u64, p) & 0xFF))     // force the address low byte to 0
     Swag.require((cast(u64, p) & 0xFF) == 0)
 
     // through .buffer (the original Swag.print swallowed-strings repro)
-    let s: string? = Swag.makeString(p, 1)
+    let s: maybe string = Swag.makeString(p, 1)
     if not s.buffer
     {
         Swag.require(false)

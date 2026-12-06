@@ -62,7 +62,7 @@ impl IWnd for ProgressBar
         var track      = clientRect
         track.height = Math.min(metrics.progressBar_TrackSize, clientRect.height)
         track.y      = clientRect.vertCenter() - track.height * 0.5
-        theme.drawSubRect(painter, track, &rects.progressBar_Bk, colorBk)
+        theme.drawSubRect(painter, track, ref rects.progressBar_Bk, colorBk)
 
         var fill = track
         if .flags.has(.Indeterminate)
@@ -94,12 +94,12 @@ impl IWnd for ProgressBar
         }
 
         painter.startClippingRegion()
-        theme.drawSubRect(painter, track, &rects.progressBar_Bk, Argb.White)
+        theme.drawSubRect(painter, track, ref rects.progressBar_Bk, Argb.White)
         painter.endClippingRegion()
-        theme.drawSubRect(painter, fill, &rects.progressBar_Mark, colorMark)
+        theme.drawSubRect(painter, fill, ref rects.progressBar_Mark, colorMark)
         painter.resetClippingRegion()
 
-        theme.drawSubRect(painter, track, &rects.progressBar_Border, colorBorder)
+        theme.drawSubRect(painter, track, ref rects.progressBar_Border, colorBorder)
     }
 }
 
@@ -107,7 +107,7 @@ impl ProgressBar
 {
     // Creates a progress bar with optional initial presentation options.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null, flags = ProgressBarFlags.None)->*ProgressBar
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, flags = ProgressBarFlags.None)->*ProgressBar
     {
         Swag.assert(parent != null)
         var pos = position

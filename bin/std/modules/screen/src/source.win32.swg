@@ -8,7 +8,7 @@ private const MaxSplitRects = 8_u32
 private const FirstFrameWaitMicroseconds = 1_000_000_u64
 
 #[Swag.Inline]
-internal func copyMappedBgraRows(destinationBottomRow: [*] u8, destinationStride: u64, sourceTopRow: const [*] u8, sourceStride: u64, rowBytes: u64, rowCount: u64)
+internal func copyMappedBgraRows(destinationBottomRow: [*] u8, destinationStride: u64, sourceTopRow: [*] const u8, sourceStride: u64, rowBytes: u64, rowCount: u64)
 {
     if rowBytes * rowCount < 8 * 1_048_576
     {
@@ -52,13 +52,13 @@ private struct ChangedBounds
 struct NativeSource
 {
     options:                      SourceOptions
-    device:                       *ID3D11Device?
-    context:                      *ID3D11DeviceContext?
-    adapter:                      *IDXGIAdapter?
-    output:                       *IDXGIOutput?
-    output1:                      *IDXGIOutput1?
-    duplication:                  *IDXGIOutputDuplication?
-    staging:                      *ID3D11Texture2D?
+    device:                       maybe *ID3D11Device
+    context:                      maybe *ID3D11DeviceContext
+    adapter:                      maybe *IDXGIAdapter
+    output:                       maybe *IDXGIOutput
+    output1:                      maybe *IDXGIOutput1
+    duplication:                  maybe *IDXGIOutputDuplication
+    staging:                      maybe *ID3D11Texture2D
     outputBounds:                 RECT
     hasLast:                      bool
     dirtyRects:                   Array!{RECT}
@@ -66,8 +66,8 @@ struct NativeSource
     changedRects:                 Array!{RECT}
     updatedBounds:                RECT
     lastPresentationMicroseconds: u64
-    pendingResource:              *IDXGIResource?
-    pendingTexture:               *ID3D11Texture2D?
+    pendingResource:              maybe *IDXGIResource
+    pendingTexture:               maybe *ID3D11Texture2D
     pendingLeft:                  u32
     pendingTop:                   u32
     pendingRight:                 u32
@@ -162,8 +162,8 @@ impl NativeSource
         var used: u32
         let moves = duplication.lpVtbl.GetFrameMoveRects(duplication,
                                                          cast(u32, .moveRects.count * #sizeof(DXGI_OUTDUPL_MOVE_RECT)),
-                                                         &.moveRects[0],
-                                                         &used)
+                                                         ref .moveRects[0],
+                                                         ref used)
         if moves < 0 or used % #sizeof(DXGI_OUTDUPL_MOVE_RECT)
         {
             return result
@@ -171,14 +171,14 @@ impl NativeSource
 
         for index in cast(u64, used / #sizeof(DXGI_OUTDUPL_MOVE_RECT))
         {
-            .includeChangedRect(&result, .moveRects[index].DestinationRect, captureX, captureY)
+            .includeChangedRect(ref result, .moveRects[index].DestinationRect, captureX, captureY)
         }
 
         used = 0
         let dirty = duplication.lpVtbl.GetFrameDirtyRects(duplication,
                                                           cast(u32, .dirtyRects.count * #sizeof(RECT)),
-                                                          &.dirtyRects[0],
-                                                          &used)
+                                                          ref .dirtyRects[0],
+                                                          ref used)
         if dirty < 0 or used % #sizeof(RECT)
         {
             return ChangedBounds{}
@@ -186,14 +186,14 @@ impl NativeSource
 
         for index in cast(u64, used / #sizeof(RECT))
         {
-            .includeChangedRect(&result, .dirtyRects[index], captureX, captureY)
+            .includeChangedRect(ref result, .dirtyRects[index], captureX, captureY)
         }
 
         result.known = true
         return result
     }
 
-    private func release(raw: *void?)
+    private func release(raw: maybe *void)
     {
         if raw
         {
@@ -202,7 +202,7 @@ impl NativeSource
         }
     }
 
-    func open(options: SourceOptions, shared: *NativeSource? = null)->NativeSource fail
+    func open(options: SourceOptions, shared: maybe *NativeSource = null)->NativeSource fail
     {
         var result: #returntype
         result.options = options
@@ -220,7 +220,7 @@ impl NativeSource
         }
         else
         {
-            let hr = D3D11CreateDevice(null, D3D_DRIVER_TYPE_HARDWARE, null, D3D11_CREATE_DEVICE_BGRA_SUPPORT, null, 0, D3D11_SDK_VERSION, &result.device, null, &result.context)
+            let hr = D3D11CreateDevice(null, D3D_DRIVER_TYPE_HARDWARE, null, D3D11_CREATE_DEVICE_BGRA_SUPPORT, null, 0, D3D11_SDK_VERSION, ref result.device, null, ref result.context)
             if hr < 0
             {
                 fail SystemError{"cannot create screen capture graphics device", errorID: cast(u64, cast #bit (u32, hr))}
@@ -230,7 +230,7 @@ impl NativeSource
             let deviceUnknown = cast(*IUnknown, cast(*void, device))
             var rawDevice: LPVOID
             let deviceId      = IID_IDXGIDevice
-            var statusDevice  = deviceUnknown.lpVtbl.QueryInterface(deviceUnknown, &deviceId, &rawDevice)
+            var statusDevice  = deviceUnknown.lpVtbl.QueryInterface(deviceUnknown, ref deviceId, ref rawDevice)
             if statusDevice < 0
             {
                 fail SystemError{"cannot query screen capture display device", errorID: cast(u64, cast #bit (u32, statusDevice))}
@@ -238,7 +238,7 @@ impl NativeSource
 
             let displayDevice = cast(*IDXGIDevice, unwrap rawDevice)
             defer release(displayDevice)
-            statusDevice = displayDevice.lpVtbl.GetAdapter(displayDevice, &result.adapter)
+            statusDevice = displayDevice.lpVtbl.GetAdapter(displayDevice, ref result.adapter)
             if statusDevice < 0
             {
                 fail SystemError{"cannot find screen capture display adapter", errorID: cast(u64, cast #bit (u32, statusDevice))}
@@ -256,8 +256,8 @@ impl NativeSource
         var found   = false
         while not found
         {
-            var candidate: *IDXGIOutput?
-            status = adapter.lpVtbl.EnumOutputs(adapter, index, &candidate)
+            var candidate: maybe *IDXGIOutput
+            status = adapter.lpVtbl.EnumOutputs(adapter, index, ref candidate)
             if status == DXGI_ERROR_NOT_FOUND
             {
                 break
@@ -270,7 +270,7 @@ impl NativeSource
 
             let output = unwrap candidate
             var desc: DXGI_OUTPUT_DESC
-            status = output.lpVtbl.GetDesc(output, &desc)
+            status = output.lpVtbl.GetDesc(output, ref desc)
             if status < 0
             {
                 release(output)
@@ -305,7 +305,7 @@ impl NativeSource
         raw = null
         let outputId      = IID_IDXGIOutput1
         let outputUnknown = cast(*IUnknown, cast(*void, output))
-        status = outputUnknown.lpVtbl.QueryInterface(outputUnknown, &outputId, &raw)
+        status = outputUnknown.lpVtbl.QueryInterface(outputUnknown, ref outputId, ref raw)
         if status < 0
         {
             fail SystemError{"cannot query desktop duplication output", errorID: cast(u64, cast #bit (u32, status))}
@@ -313,7 +313,7 @@ impl NativeSource
 
         result.output1 = cast(*IDXGIOutput1, unwrap raw)
         let output1 = result.output1
-        status = output1.lpVtbl.DuplicateOutput(output1, unknown, &result.duplication)
+        status = output1.lpVtbl.DuplicateOutput(output1, unknown, ref result.duplication)
         if status < 0
         {
             fail SystemError{"cannot duplicate desktop output", errorID: cast(u64, cast #bit (u32, status))}
@@ -323,7 +323,7 @@ impl NativeSource
             cast(u32, options.width), cast(u32, options.height), 1, 1,
             DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC{1, 0},
             D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0}
-        status = device.lpVtbl.CreateTexture2D(device, &textureDesc, null, &result.staging)
+        status = device.lpVtbl.CreateTexture2D(device, ref textureDesc, null, ref result.staging)
         if status < 0
         {
             fail SystemError{"cannot create screen capture readback texture", errorID: cast(u64, cast #bit (u32, status))}
@@ -346,9 +346,9 @@ impl NativeSource
 
         let duplication  = .duplication
         var info:     DXGI_OUTDUPL_FRAME_INFO
-        var resource: *IDXGIResource?
+        var resource: maybe *IDXGIResource
         let acquireStart = Time.monotonicMicroseconds()
-        var status       = duplication.lpVtbl.AcquireNextFrame(duplication, .hasLast ? 0 : 1000, &info, &resource)
+        var status       = duplication.lpVtbl.AcquireNextFrame(duplication, .hasLast ? 0 : 1000, ref info, ref resource)
 
         // A new duplication can first hand over a surface the desktop was never presented to: its
         // present time is zero and its pixels are empty. That is not the first picture, and taking
@@ -364,7 +364,7 @@ impl NativeSource
                 discard duplication.lpVtbl.ReleaseFrame(duplication)
             }
 
-            status = duplication.lpVtbl.AcquireNextFrame(duplication, 100, &info, &resource)
+            status = duplication.lpVtbl.AcquireNextFrame(duplication, 100, ref info, ref resource)
         }
 
         if status >= 0 and not .hasLast and info.LastPresentTime == 0
@@ -466,7 +466,7 @@ impl NativeSource
         var raw: LPVOID
         let textureId = IID_ID3D11Texture2D
         let unknown   = cast(*IUnknown, cast(*void, frameResource))
-        let queried   = unknown.lpVtbl.QueryInterface(unknown, &textureId, &raw)
+        let queried   = unknown.lpVtbl.QueryInterface(unknown, ref textureId, ref raw)
         if queried < 0
         {
             .abortGrab()
@@ -489,12 +489,12 @@ impl NativeSource
             {
                 let part = D3D11_BOX{x + cast(u32, rect.left), y + cast(u32, rect.top), 0,
                                      x + cast(u32, rect.right), y + cast(u32, rect.bottom), 1}
-                context.lpVtbl.CopySubresourceRegion(context, targetResource, 0, cast(u32, rect.left), cast(u32, rect.top), 0, sourceResource, 0, &part)
+                context.lpVtbl.CopySubresourceRegion(context, targetResource, 0, cast(u32, rect.left), cast(u32, rect.top), 0, sourceResource, 0, ref part)
             }
         }
         else
         {
-            context.lpVtbl.CopySubresourceRegion(context, targetResource, 0, copyLeft, copyTop, 0, sourceResource, 0, &box)
+            context.lpVtbl.CopySubresourceRegion(context, targetResource, 0, copyLeft, copyTop, 0, sourceResource, 0, ref box)
         }
 
         .pendingSubmitMicroseconds = Time.monotonicMicroseconds() - submitStart
@@ -520,7 +520,7 @@ impl NativeSource
             let deadline = readbackStart + 12_000
             while true
             {
-                mapStatus = context.lpVtbl.Map(context, resource, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped)
+                mapStatus = context.lpVtbl.Map(context, resource, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, ref mapped)
                 if mapStatus != DXGI_ERROR_WAS_STILL_DRAWING or
                    Time.monotonicMicroseconds() >= deadline
                 {
@@ -539,7 +539,7 @@ impl NativeSource
         }
         else
         {
-            mapStatus = context.lpVtbl.Map(context, resource, 0, D3D11_MAP_READ, 0, &mapped)
+            mapStatus = context.lpVtbl.Map(context, resource, 0, D3D11_MAP_READ, 0, ref mapped)
         }
 
         if mapStatus < 0
@@ -560,7 +560,7 @@ impl NativeSource
         {
             for rect in .changedRects
             {
-                .copyMappedRect(target, &mapped, destinationX, destinationBottom, rect)
+                .copyMappedRect(target, ref mapped, destinationX, destinationBottom, rect)
             }
 
             .metrics.multiRectFrames += 1
@@ -568,7 +568,7 @@ impl NativeSource
         else
         {
             .copyMappedRect(target,
-                            &mapped,
+                            ref mapped,
                             destinationX,
                             destinationBottom,
                             RECT{cast(s32, .pendingLeft), cast(s32, .pendingTop),
@@ -582,10 +582,10 @@ impl NativeSource
         return true
     }
 
-    mtd copyMappedRect(target: *Image, mapped: const *D3D11_MAPPED_SUBRESOURCE, destinationX, destinationBottom: u64, rect: RECT)
+    mtd copyMappedRect(target: *Image, mapped: *const D3D11_MAPPED_SUBRESOURCE, destinationX, destinationBottom: u64, rect: RECT)
     {
         let rowBytes             = cast(u64, rect.right - rect.left) * 4
-        let source               = cast(const [*] u8, unwrap mapped.pData)
+        let source               = cast([*] const u8, unwrap mapped.pData)
         let destination          = target.pixels.storage()
         let destinationStride    = cast(u64, target.rowStride)
         let sourceTopRow         = source + cast(u64, rect.top) * mapped.RowPitch + cast(u64, rect.left) * 4
@@ -596,14 +596,14 @@ impl NativeSource
         .metrics.copiedPixels += cast(u64, rect.right - rect.left) * cast(u64, rect.bottom - rect.top)
     }
 
-    mtd reopen(shared: *NativeSource? = null) fail
+    mtd reopen(shared: maybe *NativeSource = null) fail
     {
         let options = .options
 
         // DXGI permits only one duplication of a given output in this process.
         .opDrop()
         var replacement = try NativeSource.open(options, shared)
-        Core.swap(me, &replacement)
+        Core.swap(me, ref replacement)
     }
 
     mtd opDrop()
@@ -674,7 +674,7 @@ impl Source
             info.bmiHeader.biBitCount    = 32
             info.bmiHeader.biCompression = Gdi32.BI_RGB
             .cursorDC                    = try Gdi32.CreateCompatibleDC(null)
-            .cursorBitmap                = try Gdi32.CreateDIBSection(null, &info, Gdi32.DIB_RGB_COLORS, &.cursorPixels, null, 0)
+            .cursorBitmap                = try Gdi32.CreateDIBSection(null, ref info, Gdi32.DIB_RGB_COLORS, ref .cursorPixels, null, 0)
             if not .cursorPixels
             {
                 fail Swag.SystemError{"cannot allocate screen cursor image"}
@@ -685,18 +685,18 @@ impl Source
             {
                 fail Swag.SystemError{"cannot select screen cursor image"}
             }
-        }
+        } as e
         {
             .closeCursorOverlay()
-            fail Swag.err
+            fail e
         }
     }
 
-    private mtd drawCursorIcon(cursor: const *CURSORINFO)->RECT fail
+    private mtd drawCursorIcon(cursor: *const CURSORINFO)->RECT fail
     {
         var result:   RECT
         var iconInfo: ICONINFO
-        catch GetIconInfo(cast(HICON, cursor.hCursor), &iconInfo)
+        catch GetIconInfo(cast(HICON, cursor.hCursor), ref iconInfo)
         {
             return result
         }
@@ -721,7 +721,7 @@ impl Source
         }
 
         var bitmap: Gdi32.BITMAP
-        try Gdi32.GetObjectW(cast(Win32.HANDLE, iconBitmap), #sizeof(bitmap), &bitmap)
+        try Gdi32.GetObjectW(cast(Win32.HANDLE, iconBitmap), #sizeof(bitmap), ref bitmap)
         let iconHeight = iconInfo.hbmColor ? bitmap.bmHeight : bitmap.bmHeight / 2
         if bitmap.bmWidth <= 0 or iconHeight <= 0
         {
@@ -772,9 +772,9 @@ impl Source
         var cursor: CURSORINFO
         cursor.cbSize = #sizeof(CURSORINFO)
         var bounds: RECT
-        if GetCursorInfo(&cursor) and (cursor.flags & CURSOR_SHOWING) and cursor.hCursor
+        if GetCursorInfo(ref cursor) and (cursor.flags & CURSOR_SHOWING) and cursor.hCursor
         {
-            bounds = try .drawCursorIcon(&cursor)
+            bounds = try .drawCursorIcon(ref cursor)
         }
 
         var changed = bounds.left != .cursorRenderedLeft or
@@ -823,7 +823,7 @@ impl Source
         return changed
     }
 
-    mtd mirrorRect(target: *Image, native: const *NativeSource, x, bottom: u64, bounds: RECT)
+    mtd mirrorRect(target: *Image, native: *const NativeSource, x, bottom: u64, bounds: RECT)
     {
         let rowBytes = cast(u64, bounds.right - bounds.left) * 4
         let left     = x + cast(u64, bounds.left)
@@ -888,7 +888,7 @@ impl Source
 
                 let x      = cast(u64, native.options.x - .options.x)
                 let bottom = cast(u64, .options.height - (native.options.y - .options.y) - native.options.height)
-                if not try native.finishGrab(&.composed, x, bottom, allowDeferred)
+                if not try native.finishGrab(ref .composed, x, bottom, allowDeferred)
                 {
                     continue
                 }
@@ -914,14 +914,14 @@ impl Source
                     .composeMicroseconds += Time.monotonicMicroseconds() - mirrorStart
                 }
             }
-        }
+        } as e
         {
             for abortIndex in .sources.count
             {
                 .sources[abortIndex].abortGrab()
             }
 
-            fail Swag.err
+            fail e
         }
 
         return fresh

@@ -5,7 +5,7 @@ using Core
 
 const FrameCount = 9_u64
 
-func referenceSample(bytes: const [*] u8, offset, bytesPerSample: u64)->u16
+func referenceSample(bytes: [*] const u8, offset, bytesPerSample: u64)->u16
 {
     if bytesPerSample == 1
     {
@@ -15,7 +15,7 @@ func referenceSample(bytes: const [*] u8, offset, bytesPerSample: u64)->u16
     return cast(u16, bytes[offset]) | (cast(u16, bytes[offset + 1]) << 8)
 }
 
-func verifyPlane(actual: const [..] u8, expected: const [*] u8, bytesPerSample, rank: u64, sampleShift: u32)
+func verifyPlane(actual: [..] const u8, expected: [*] const u8, bytesPerSample, rank: u64, sampleShift: u32)
 {
     if bytesPerSample == 1
     {
@@ -36,7 +36,7 @@ func verifyPlane(actual: const [..] u8, expected: const [*] u8, bytesPerSample, 
     }
 }
 
-func verifyPlanar(picture: const *PlanarFrame, expected: const [..] u8, width, height: u32, bytesPerSample, rank: u64, sampleShift: u32)
+func verifyPlanar(picture: *const PlanarFrame, expected: [..] const u8, width, height: u32, bytesPerSample, rank: u64, sampleShift: u32)
 {
     let lumaSize   = cast(u64, width) * height
     let chromaSize = lumaSize / 2
@@ -54,7 +54,7 @@ func verifyPlanar(picture: const *PlanarFrame, expected: const [..] u8, width, h
     verifyPlane(picture.chromaR.toSlice(), data + (lumaSize + chromaSize) * bytesPerSample, bytesPerSample, rank, sampleShift)
 }
 
-func checkReaderFixture(stem: string, width, height: u32, bytesPerSample: u64, extensions: const [..] string, sampleShift = 2_u32)
+func checkReaderFixture(stem: string, width, height: u32, bytesPerSample: u64, extensions: [..] const string, sampleShift = 2_u32)
 {
     let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
     Swag.require(reference.count == FrameCount * cast(u64, width) * height * 2 * bytesPerSample)
@@ -68,15 +68,15 @@ func checkReaderFixture(stem: string, width, height: u32, bytesPerSample: u64, e
         var frame: PlanarFrame
         for rank in FrameCount
         {
-            expect reader.decodeFramePlanesInto(&frame, rank)
-            verifyPlanar(&frame, reference.toSlice(), width, height, bytesPerSample, rank, sampleShift)
+            expect reader.decodeFramePlanesInto(ref frame, rank)
+            verifyPlanar(ref frame, reference.toSlice(), width, height, bytesPerSample, rank, sampleShift)
         }
 
         Swag.require(reader.frameCount() == FrameCount and reader.syncFrameAt(1) == 6)
         for rank in [1_u64, 6, 8, 0, 5]
         {
-            expect reader.decodeFramePlanesInto(&frame, rank)
-            verifyPlanar(&frame, reference.toSlice(), width, height, bytesPerSample, rank, sampleShift)
+            expect reader.decodeFramePlanesInto(ref frame, rank)
+            verifyPlanar(ref frame, reference.toSlice(), width, height, bytesPerSample, rank, sampleShift)
         }
     }
 }
@@ -97,7 +97,7 @@ func checkReaderFixture(stem: string, width, height: u32, bytesPerSample: u64, e
     checkReaderFixture("ffmpeg-hevc-main422-12", 110, 71, 2, ["mp4", "hevc", "mkv"], 4)
 }
 
-func verifyNative(picture: *Hevc.Frame, expected: const [..] u8, bytesPerSample: u64, rank: u64)
+func verifyNative(picture: *Hevc.Frame, expected: [..] const u8, bytesPerSample: u64, rank: u64)
 {
     let width  = picture.visibleWidth
     let height = picture.visibleHeight
@@ -137,13 +137,13 @@ func checkNativeFixture(stem: string, bytesPerSample: u64)
     let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
     var source    = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var decoder: Hevc.Decoder
     var unit:    AnnexBNal
     var count = 0_u64
     var first = 0_u64
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         let started = expect decoder.readNalUnit(bytes.toSlice()[unit.payload until unit.payload + unit.size])
         if started and decoder.finishedFrame
@@ -185,8 +185,8 @@ func checkNativeFixture(stem: string, bytesPerSample: u64)
     sps.bitDepthLuma    = 10
     sps.bitDepthChroma  = 10
     var current, reference: Hevc.Frame
-    current.prepare(&sps)
-    reference.prepare(&sps)
+    current.prepare(ref sps)
+    reference.prepare(ref sps)
 
     for y in 64_s32
     {
@@ -200,10 +200,10 @@ func checkNativeFixture(stem: string, bytesPerSample: u64)
     reference.extendBorders()
     var pps:     Hevc.Pps
     var decoder: Hevc.Decoder
-    decoder.activeSps = &sps
-    decoder.activePps = &pps
-    decoder.current   = &current
-    decoder.refList.frames[0, 0] = &reference
+    decoder.activeSps = ref sps
+    decoder.activePps = ref pps
+    decoder.current   = ref current
+    decoder.refList.frames[0, 0] = ref reference
 
     var motion: Hevc.PuMotion
     motion.predFlags = 1
@@ -212,7 +212,7 @@ func checkNativeFixture(stem: string, bytesPerSample: u64)
     {
         motion.mv[0, 0] = mvY == -6 ? -1201 : 0
         motion.mv[0, 1] = mvY
-        decoder.interPredict(0, 0, 64, 64, &motion)
+        decoder.interPredict(0, 0, 64, 64, ref motion)
 
         let whole    = cast(s32, mvY) >> 2
         let fraction = cast(u32, (cast(s32, mvY) & 3)) * 2

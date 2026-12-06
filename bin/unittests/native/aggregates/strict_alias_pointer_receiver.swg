@@ -28,7 +28,7 @@ impl StrictAliasVec2
 #test
 {
     var v: StrictAliasVec2 = StrictAliasVec2{x: 6, y: 8}
-    let p = cast(StrictAliasVec2Ptr, &v)
+    let p = cast(StrictAliasVec2Ptr, ref v)
 
     #assert(#typeof(p) == StrictAliasVec2Ptr)
     Swag.require(p.length2() == 100)
@@ -42,7 +42,7 @@ impl StrictAliasVec2
 #test
 {
     var v: StrictAliasVec2 = StrictAliasVec2{x: 3, y: 4}
-    let p = cast(StrictAliasVec2Ptr, &v)
+    let p = cast(StrictAliasVec2Ptr, ref v)
 
     #assert(#typeof(p.x) == s32)
     Swag.require(p.x * p.y == 12)

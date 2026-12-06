@@ -219,7 +219,7 @@ func parseNotebook(source: string)->Document fail
 
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let normalized = normalizeSources(source)
-    return try decoder.readAll!{Document}(cast(const [..] u8, normalized))[]
+    return deref try decoder.readAll!{Document}(cast([..] const u8, normalized))
 }
 
 private func joinLines(lines: Array!{String})->String
@@ -227,7 +227,7 @@ private func joinLines(lines: Array!{String})->String
     var result: #returntype
     for line in lines
     {
-        result += line[]
+        result += deref line
     }
 
     return result
@@ -326,7 +326,7 @@ private func startsWithHeading(source: string)->bool
 
 // Converts decoded notebook cells into a reader document. Rich output and all executable content
 // are deliberately represented as source notices; no kernel, widget, script, or resource runs.
-func renderMarkdown(document: const *Document)->String
+func renderMarkdown(document: *const Document)->String
 {
     let labels = texts()
     var result: #returntype
@@ -479,7 +479,7 @@ private impl Panel
             .markdown.destroyNow()
         }
 
-        let rendered = renderMarkdown(&.document)
+        let rendered = renderMarkdown(ref .document)
         with .markdown = Markdown.View.createText(me, rendered, Markdown.Style.theme())
         {
             .dockStyle   = .Center
@@ -525,11 +525,11 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "notebook"
         .staticName   = "Notebook"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Notebook)
-        .create       = &createViewer
-        .probe        = &pluginProbe
+        .create       = ref createViewer
+        .probe        = ref pluginProbe
         .textual      = true
         .smokeFixture = "viewer.field-notes.ipynb"
         .addSelectors(".ipynb")

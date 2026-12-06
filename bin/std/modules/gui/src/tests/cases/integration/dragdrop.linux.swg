@@ -47,7 +47,7 @@ func stopXdndPeer(peer: *Env.Process)
     let id     = Format.toString("%", surface.windowId)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), "source", id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
-    defer stopXdndPeer(&peer)
+    defer stopXdndPeer(ref peer)
     let deadline = Time.monotonicMilliseconds() + 10000
     while peer.isRunning() and Time.monotonicMilliseconds() < deadline
     {
@@ -71,7 +71,7 @@ func stopXdndPeer(peer: *Env.Process)
     let script    = xdndPeerPath()
     var thumbnail = Pixel.Image.create(2, 2, .BGRA8)
     thumbnail.clear()
-    var preview = LinuxDrag.Preview.create(&thumbnail)
+    var preview = LinuxDrag.Preview.create(ref thumbnail)
     Swag.require(preview.cursor != 0)
     preview.clear()
     for mode in ["target", "reject", "save"]
@@ -80,7 +80,7 @@ func stopXdndPeer(peer: *Env.Process)
         defer discard catch File.delete(destination.toString())
         var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), mode, destination.toString()],
                                                          standardOutput: .Pipe, standardError: .Pipe})
-        defer stopXdndPeer(&peer)
+        defer stopXdndPeer(ref peer)
         let deadline = Time.monotonicMilliseconds() + 3000
         for
         {
@@ -97,17 +97,17 @@ func stopXdndPeer(peer: *Env.Process)
         var data: DragData
         data.setText("source-é")
         var produced: u32
-        let producer = func|&produced|()->Array!{u8}
+        let producer = func|ref produced|()->Array!{u8}
         {
             produced += 1
             var result: Array!{u8}
-            result.add(cast(const [..]u8, "deferred-content"))
+            result.add(cast([..] const u8, "deferred-content"))
             return result
         }
 
         data.addContent("virtual.txt", producer)
         Swag.require(produced == 0)
-        let effect = surface.wnd.view.startDrag(&data, .Copy, &thumbnail)
+        let effect = surface.wnd.view.startDrag(ref data, .Copy, ref thumbnail)
         Swag.require(effect == (mode == "reject" ? DropEffect.None : DropEffect.Copy))
         Swag.require(produced == (mode == "reject" ? 0_u32 : 1_u32))
         let exited = expect peer.tryWaitForExit(3000_ms)

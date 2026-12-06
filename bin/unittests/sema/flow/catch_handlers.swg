@@ -5,11 +5,11 @@ func scopedCatchValue()->s32 fail
     fail 7
 }
 
-// 'Swag.err' exists only in a 'catch' handler or replacement.
+// The name 'as e' declares exists only in the handler or replacement of its own 'catch'.
 func errOutsideHandler()
 {
     discard catch scopedCatchValue()
-    discard Swag.err     // swc-expected-error {{sema_err_unknown_symbol}}
+    discard e     // swc-expected-error {{sema_err_unknown_symbol}}
 }
 
 func handlerCannotFallThrough()
@@ -21,11 +21,11 @@ func handlerCannotFallThrough()
 
 func captureDoesNotLeak()
 {
-    discard catch scopedCatchValue() orelse doNotKeep(Swag.err)
-    discard Swag.err     // swc-expected-error {{sema_err_unknown_symbol}}
+    discard catch scopedCatchValue() as e orelse doNotKeep(e)
+    discard e     // swc-expected-error {{sema_err_unknown_symbol}}
 }
 
-func doNotKeep(error: any?)->s32
+func doNotKeep(error: maybe any)->s32
 {
     discard error
     return 0
@@ -35,12 +35,21 @@ func doNotKeep(error: any?)->s32
 func persistentCaptureResumesWithDefault()
 {
     var owner: Swag.Error
-    let value = catch scopedCatchValue() as owner orelse 0
+    let value = catch scopedCatchValue() into owner orelse 0
     discard value
+}
+
+func bindingEndsWithItsCatch()
+{
+    discard catch scopedCatchValue() as e
+    {
+        discard e
+    }
+    discard e     // swc-expected-error {{sema_err_unknown_symbol}}
 }
 
 func persistentCaptureNeedsErrorOwner()
 {
     var value: s32
-    discard catch scopedCatchValue() as value     // swc-expected-error {{sema_err_catch_owner_not_error_variable}}
+    discard catch scopedCatchValue() into value     // swc-expected-error {{sema_err_catch_owner_not_error_variable}}
 }

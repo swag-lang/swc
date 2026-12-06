@@ -12,7 +12,7 @@ internal struct Coder
 {
     contexts:       [19] Mq.Context
     decoder:        Mq.Decoder
-    bytes:          const [..] u8
+    bytes:          [..] const u8
     offset:         u64
     bits:           u32
     currentByte:    u32
@@ -27,7 +27,7 @@ internal impl Coder
         Memory.copy(.contexts.buffer, InitialMqContexts.buffer, InitialMqContexts.count)
     }
 
-    mtd start(bytes: const [..] u8, raw: bool)
+    mtd start(bytes: [..] const u8, raw: bool)
     {
         .raw = raw
         if raw
@@ -50,7 +50,7 @@ internal impl Coder
     private mtd const peek(offset: u64)->u32 => offset < .bytes.count ? cast(u32, .bytes[offset]) : 255_u32
 
     #[Swag.Inline]
-    mtd read(context: u32)->u32 => .decoder.read(&.contexts.buffer[context])
+    mtd read(context: u32)->u32 => .decoder.read(ref .contexts.buffer[context])
 
     #[Swag.Inline]
     mtd readRaw()->u32

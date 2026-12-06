@@ -32,7 +32,7 @@ private const CodedDepths: [8] u32 = [0, 8, 12, 0, 16, 20, 24, 32]
 // so the residual loops carry no failure path; the decoder checks [[overran]] once per frame.
 private struct BitReader
 {
-    data:    const [*] u8?
+    data:    maybe [*] const u8
     size:    u64
     bitPos:  u64
     overran: bool
@@ -40,7 +40,7 @@ private struct BitReader
 
 private impl BitReader
 {
-    func create(payload: const [..] u8)->BitReader => BitReader{payload.buffer, payload.count, 0, false}
+    func create(payload: [..] const u8)->BitReader => BitReader{payload.buffer, payload.count, 0, false}
 
     mtd const bitsLeft()->u64 => .bitPos >= .size * 8 ? 0 : .size * 8 - .bitPos
 
@@ -112,7 +112,7 @@ private impl BitReader
     }
 
     // Read fixed-width subframe data in groups from each available word.
-    mtd(Group: u32) readSignedRun(destination: [*] s64, count, width: u32)
+    mtd readSignedRun!{Group: u32}(destination: [*] s64, count, width: u32)
     {
         let source   = unwrap .data
         let limit    = (.size - Math.min(.size, 7)) * 8
@@ -122,7 +122,7 @@ private impl BitReader
         while count - index >= Group and position < limit
         {
             let offset = cast(u32, position & 7)
-            let packed = cast(const [*] u64, source + (position >> 3))[0]
+            let packed = cast([*] const u64, source + (position >> 3))[0]
             let word   = Math.bigEndianToNative(packed) << offset
             destination[index] = cast #bit(s64, word) >> shift
             #static if Group == 2
@@ -142,7 +142,7 @@ private impl BitReader
     }
 
     // Aligned native-depth runs can unpack complete vectors of big-endian samples.
-    mtd(Width: u32) readSignedAligned(destination: [*] s64, count: u32)->u32
+    mtd readSignedAligned!{Width: u32}(destination: [*] s64, count: u32)->u32
     {
         const Samples = Width == 16 ? 8_u32 : 4_u32
         const Stride  = Width == 24 ? 12_u32 : 16_u32
@@ -247,7 +247,7 @@ private impl BitReader
         if .size - byteIndex >= 8
         {
             let bitOffset = cast(u32, .bitPos & 7)
-            let word      = Math.bigEndianToNative(cast(const [*] u64, unwrap .data + byteIndex)[0]) << bitOffset
+            let word      = Math.bigEndianToNative(cast([*] const u64, unwrap .data + byteIndex)[0]) << bitOffset
             let quotient  = cast(u32, Swag.leadingZeros(word))
             let width     = quotient + 1 + parameter
             if width <= 64 - bitOffset
@@ -279,7 +279,7 @@ private impl BitReader
         while index < bulkCount and position < wideLimit
         {
             let bitOffset = cast(u32, position & 7)
-            let packed    = cast(const [*] u64, source + (position >> 3))[0]
+            let packed    = cast([*] const u64, source + (position >> 3))[0]
             let word0     = Math.bigEndianToNative(packed) << bitOffset
             let quotient0 = cast(u32, Swag.leadingZeros(word0))
             let width0    = quotient0 + 1 + parameter
@@ -346,7 +346,7 @@ private impl BitReader
         while count - index >= 2 and position < wideLimit
         {
             let bitOffset = cast(u32, position & 7)
-            let packed    = cast(const [*] u64, source + (position >> 3))[0]
+            let packed    = cast([*] const u64, source + (position >> 3))[0]
             let word0     = Math.bigEndianToNative(packed) << bitOffset
             let quotient0 = cast(u32, Swag.leadingZeros(word0))
             let width0    = quotient0 + 1 + parameter
@@ -440,7 +440,7 @@ internal struct Codec
 private impl Codec
 {
     // Reads the "fLaC" marker and the stream information block a container carries.
-    internal mtd readStreamInfo(config: const [..] u8) fail
+    internal mtd readStreamInfo(config: [..] const u8) fail
     {
         if config.count < 4
         {
@@ -478,7 +478,7 @@ private impl Codec
 
         var reader = BitReader.create(config[offset until offset + StreamInfoSize])
 
-        with &.info
+        with ref .info
         {
             .minBlockSize = reader.read(16)
             .maxBlockSize = reader.read(16)
@@ -791,7 +791,7 @@ private impl Codec
             }
 
             try .readResidual(reader, blockSize, order)
-            try .predictLinear(target, &coefficients[0], order, blockSize, cast(s32, shift), depth)
+            try .predictLinear(target, ref coefficients[0], order, blockSize, cast(s32, shift), depth)
         }
         else
         {
@@ -924,7 +924,7 @@ private impl Codec
     // dot product with the newly reconstructed samples before shifting it. Speculative
     // products can wrap after history leaves the narrow range, so validate before storing.
     #[Swag.Safety(.Overflow, false)]
-    mtd(Wide: bool) predictLinearPacked(target, residual: [*] s64, coefficients: const [*] s64, order, blockSize, shift: u32)->u32
+    mtd predictLinearPacked!{Wide: bool}(target, residual: [*] s64, coefficients: [*] const s64, order, blockSize, shift: u32)->u32
     {
         const Limit   = Wide ? 1_s64 << 30 : 1_s64 << 15
         const LowBias = 32768_s64
@@ -976,11 +976,11 @@ private impl Codec
             }
         }
 
-        let weight0 = Math.Simd.load(cast(const [*] s16, &weights[0, 0]))
-        let weight1 = Math.Simd.load(cast(const [*] s16, &weights[1, 0]))
-        let weight2 = Math.Simd.load(cast(const [*] s16, &weights[2, 0]))
-        let weight3 = Math.Simd.load(cast(const [*] s16, &weights[3, 0]))
-        var history = Math.Simd.load(cast(const [*] s16, &warmup[0]))
+        let weight0 = Math.Simd.load(cast([*] const s16, ref weights[0, 0]))
+        let weight1 = Math.Simd.load(cast([*] const s16, ref weights[1, 0]))
+        let weight2 = Math.Simd.load(cast([*] const s16, ref weights[2, 0]))
+        let weight3 = Math.Simd.load(cast([*] const s16, ref weights[3, 0]))
+        var history = Math.Simd.load(cast([*] const s16, ref warmup[0]))
         let tap0    = coefficients[0]
         let tap1    = coefficients[1]
         let tap2    = coefficients[2]
@@ -993,7 +993,7 @@ private impl Codec
         var bias1, bias2, bias3: s64
         #static if Wide
         {
-            upperHistory = Math.Simd.load(cast(const [*] s16, &upperWarmup[0]))
+            upperHistory = Math.Simd.load(cast([*] const s16, ref upperWarmup[0]))
 
             // Later lanes omit the taps supplied by the newly reconstructed samples.
             bias1 = bias - tap0 * LowBias
@@ -1052,13 +1052,13 @@ private impl Codec
                            cast #wrap(s16, sample2 ^ LowBias), cast #wrap(s16, sample3 ^ LowBias), 0, 0, 0, 0]
                 let high = [cast(s16, sample0 >> 16), cast(s16, sample1 >> 16),
                             cast(s16, sample2 >> 16), cast(s16, sample3 >> 16), 0, 0, 0, 0]
-                history      = Swag.vecAlign(history, Math.Simd.load(cast(const [*] s16, &low[0])), 8)
-                upperHistory = Swag.vecAlign(upperHistory, Math.Simd.load(cast(const [*] s16, &high[0])), 8)
+                history      = Swag.vecAlign(history, Math.Simd.load(cast([*] const s16, ref low[0])), 8)
+                upperHistory = Swag.vecAlign(upperHistory, Math.Simd.load(cast([*] const s16, ref high[0])), 8)
             }
             else
             {
                 let samples = [cast(s16, sample0), cast(s16, sample1), cast(s16, sample2), cast(s16, sample3), 0, 0, 0, 0]
-                history = Swag.vecAlign(history, Math.Simd.load(cast(const [*] s16, &samples[0])), 8)
+                history = Swag.vecAlign(history, Math.Simd.load(cast([*] const s16, ref samples[0])), 8)
             }
 
             index += 4
@@ -1071,7 +1071,7 @@ private impl Codec
     //
     // The accumulator is 64-bit because the format allows thirty-two coefficients of fifteen
     // bits each over samples of up to thirty-three bits in a decorrelated stereo side channel.
-    mtd predictLinear(target: [*] s64, coefficients: const [*] s64, order, blockSize, shift: s32, depth: u32) fail
+    mtd predictLinear(target: [*] s64, coefficients: [*] const s64, order, blockSize, shift: s32, depth: u32) fail
     {
         let source = .residual.storage()
         for index in order
@@ -1186,10 +1186,10 @@ private impl Codec
     }
 
     // Decodes one complete FLAC frame into the per-channel scratch and reports its shape.
-    mtd decodeFrame(packet: const [..] u8)->FrameHeader fail
+    mtd decodeFrame(packet: [..] const u8)->FrameHeader fail
     {
         var reader = BitReader.create(packet)
-        let header = try .readFrameHeader(&reader)
+        let header = try .readFrameHeader(ref reader)
         if header.channels > MaxChannels
         {
             fail UnsupportedFormatError{"FLAC frame declares more than eight channels"}
@@ -1216,14 +1216,14 @@ private impl Codec
                 depth += 1
             }
 
-            try .readSubframe(&reader, .channels[channel].storage(), header.blockSize, depth)
+            try .readSubframe(ref reader, .channels[channel].storage(), header.blockSize, depth)
         }
 
         return header
     }
 
     // Apply stereo decorrelation while interleaving, so the wide scratch is read once.
-    mtd(Assignment: u32, ScaleDown: bool, FullWidth: bool) interleaveStereoPcm16(destination: [*] s16, blockSize, shift: u32)
+    mtd interleaveStereoPcm16!{Assignment: u32, ScaleDown: bool, FullWidth: bool}(destination: [*] s16, blockSize, shift: u32)
     {
         #static if not ScaleDown
         {
@@ -1328,7 +1328,7 @@ private impl Codec
         }
     }
 
-    mtd(ScaleDown: bool) writeStereoPcm16(destination: [*] s16, header: FrameHeader, shift: u32)
+    mtd writeStereoPcm16!{ScaleDown: bool}(destination: [*] s16, header: FrameHeader, shift: u32)
     {
         switch header.channelAssignment
         {
@@ -1341,7 +1341,7 @@ private impl Codec
 
     // Saturate four wide decoded samples to signed 32 bits before the PCM16 pack.
     #[Swag.Inline]
-    func pcmWords(source: const [*] s64)->Math.Simd.S32x4
+    func pcmWords(source: [*] const s64)->Math.Simd.S32x4
     {
         let first  = cast #bit(Math.Simd.U32x4, Math.Simd.load(source))
         let second = cast #bit(Math.Simd.U32x4, Math.Simd.load(source + 2))
@@ -1481,7 +1481,7 @@ private impl Codec
         }
     }
 
-    mtd decodePcm(destination: [*] s16, destinationSize: u64, packet: const [..] u8)->u64 fail
+    mtd decodePcm(destination: [*] s16, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let header   = try .decodeFrame(packet)
         let produced = cast(u64, header.blockSize) * cast(u64, header.channels) * #sizeof(s16)
@@ -1500,7 +1500,7 @@ private impl Codec
     }
 
     // Copies the fragment of a frame that crosses a page boundary.
-    mtd appendOggFrame(part: const [..] u8) fail
+    mtd appendOggFrame(part: [..] const u8) fail
     {
         // STREAMINFO represents native frame sizes with 24 bits.
         if .oggFrame.count + part.count > 0xFF_FFFF
@@ -1512,7 +1512,7 @@ private impl Codec
     }
 
     // An indexed Ogg run can hold many frames, including frames split across pages.
-    mtd decodeOggRun(destination: [*] s16, destinationSize: u64, pages: const [..] u8)->u64 fail
+    mtd decodeOggRun(destination: [*] s16, destinationSize: u64, pages: [..] const u8)->u64 fail
     {
         var offset, produced: u64
         .oggFrame.clear()
@@ -1590,9 +1590,9 @@ impl IPacketCodec for Codec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Flac
 
-    mtd impl initialize(config: const [..] u8, sampleRateHz, channels: u32) fail
+    mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
-        .inOgg = config.count >= 4 and config[until 4] == cast(const [..] u8, "OggS")
+        .inOgg = config.count >= 4 and config[until 4] == cast([..] const u8, "OggS")
         if .inOgg
         {
             let setup = try Ogg.flacSetup(config)
@@ -1616,7 +1616,7 @@ impl IPacketCodec for Codec
 
     mtd impl reset() {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: const [..] u8)->u64 fail
+    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let pcm = cast([*] s16, destination)
         if .inOgg
@@ -1632,7 +1632,7 @@ impl IPacketCodec for Codec
 //
 // A container index needs this before any decoding happens, so it reads the block size out of
 // the frame header rather than decoding the frame.
-internal func packetFrameCount(packet: const [..] u8)->u32 fail
+internal func packetFrameCount(packet: [..] const u8)->u32 fail
 {
     if packet.count < 5
     {

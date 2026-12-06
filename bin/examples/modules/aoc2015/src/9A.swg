@@ -38,7 +38,7 @@ func day9A()
 
     for l in lines
     {
-        discard r.match(l[])
+        discard r.match(deref l)
         if not town.contains(r[1])
         {
             town.add(r[1], town.count)

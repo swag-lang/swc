@@ -20,13 +20,13 @@ alias EraseUpdate = func||(*EraseWidget, f32)
 
 struct EraseAnimation
 {
-    target: *EraseWidget?
-    update: EraseUpdate?
+    target: maybe *EraseWidget
+    update: maybe EraseUpdate
 }
 
 impl EraseAnimation
 {
-    mtd(T is EraseWidget) start(target: *T, update: func||(*T, f32))
+    mtd start!{T is EraseWidget}(target: *T, update: func||(*T, f32))
     {
         .target = target
         .update = cast(EraseUpdate, update)
@@ -43,7 +43,7 @@ var g_EraseSlider: EraseSlider
 #test
 {
     var animation: EraseAnimation
-    animation.start(&g_EraseSlider, func(slider, value) { slider.progress = value })
+    animation.start(ref g_EraseSlider, func(slider, value) { slider.progress = value })
     animation.step(0.25)
     Swag.require(g_EraseSlider.progress == 0.25)
 }
@@ -61,7 +61,7 @@ than its target is rejected, even when both start with the bound.
 
 struct EraseCounter { using widget: EraseWidget; count: s32 }
 
-func(T is EraseWidget) eraseShow(target: *T)->bool
+func eraseShow!{T is EraseWidget}(target: *T)->bool
 {
     target.visible = true
     return target.visible
@@ -71,9 +71,9 @@ func(T is EraseWidget) eraseShow(target: *T)->bool
 {
     var slider:  EraseSlider
     var counter: EraseCounter
-    Swag.require(eraseShow(&slider))
-    Swag.require(eraseShow(&counter))
-    Swag.require(eraseShow(&counter.widget))
+    Swag.require(eraseShow(ref slider))
+    Swag.require(eraseShow(ref counter))
+    Swag.require(eraseShow(ref counter.widget))
 }
 
 /**
@@ -93,14 +93,14 @@ A callback typed with 'T' reaches storage typed with the bound only through an e
 received, never with another object.
 */
 
-func(T is EraseWidget) eraseName(_: *T)->string => #typeof(T).name orelse ""
+func eraseName!{T is EraseWidget}(_: *T)->string => #typeof(T).name orelse ""
 
 #test
 {
     var slider:  EraseSlider
     var counter: EraseCounter
-    Swag.require(eraseName(&slider) == "T")
-    Swag.require(eraseName(&counter) == "T")
+    Swag.require(eraseName(ref slider) == "T")
+    Swag.require(eraseName(ref counter) == "T")
 }
 
 /**
@@ -125,12 +125,12 @@ func eraseHide(widget: *EraseWidget, _: f32)
     var animation: EraseAnimation
     var slider:    EraseSlider
     slider.visible = true
-    animation.start(&slider, &eraseHide)
+    animation.start(ref slider, ref eraseHide)
     animation.step(1)
     Swag.require(not slider.visible)
 }
 
 /**
 An erased parameter belongs to a function. A struct is named by its generic arguments, so it
-cannot hide one: 'struct(T is Bound)' is rejected. The bound itself must be a struct.
+cannot hide one: 'struct Name!{T is Bound}' is rejected. The bound itself must be a struct.
 */

@@ -18,13 +18,13 @@ struct TrayNotice
 
         readonly
         {
-            optionCheck:      *CheckButton?     // Optional preference control, or `null` when no label was given.
+            optionCheck:      maybe *CheckButton     // Optional preference control, or `null` when no label was given.
             late closeButton: *IconButton       // Dismisses this notice without changing the preference.
         }
     }
 
     late dot: *Label
-    timer:    *Timer?
+    timer:    maybe *Timer
 }
 
 impl IWnd for TrayNotice
@@ -36,7 +36,7 @@ impl IWnd for TrayNotice
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
         .sigDismissed.call(me)
     }
 
@@ -61,12 +61,12 @@ impl TrayNotice
     // returned notice is owned by its new surface and becomes invalid after `sigDismissed`.
     // On desktops without icon geometry, the notice stands near the pointer's screen edge.
     #[Swag.Discardable]
-    func open(iconOwner: *Surface, title, message: string, dontShowAgainLabel: string? = null, lifetime: Time.Duration = 10_s)->*TrayNotice?
+    func open(iconOwner: *Surface, title, message: string, dontShowAgainLabel: maybe string = null, lifetime: Time.Duration = 10_s)->maybe *TrayNotice
     {
         Swag.assert(lifetime.seconds > 0, "a tray notice needs a positive lifetime")
 
         var icon: Math.Rectangle
-        let hasIcon = iconOwner.trayIconBounds(&icon)
+        let hasIcon = iconOwner.trayIconBounds(ref icon)
         let anchor  = hasIcon ? Math.Point{icon.horzCenter(), icon.vertCenter()} : Input.mousePosition()
         let work    = Env.monitorForPoint(anchor).physicalWorkArea
         let surface = catch iconOwner.app.createSurface(cast(s32, anchor.x), cast(s32, anchor.y), 420, 180, .ToolWindow | .TopMost)
@@ -76,7 +76,7 @@ impl TrayNotice
 
         surface.minSize = {}
         let theme   = iconOwner.app.theme
-        let metrics = &theme.metrics
+        let metrics = ref theme.metrics
         let scale   = surface.dpiScale
         let shadow  = surface.shadowMargin()
         let inset   = metrics.embInfo_Padding
@@ -179,13 +179,13 @@ impl TrayNotice
     // Dismisses this notice without changing its preference control.
     mtd close()
     {
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
         .surface?.destroy()
     }
 
     private mtd dismissSoon()
     {
-        .stopTimer(&.timer)
+        .stopTimer(ref .timer)
         .timer = .addTimer(1_ms)
     }
 }

@@ -17,13 +17,13 @@ using Core, Pixel, Video, Gui, Viewers
         }
     }
 
-    ThumbnailFraming.labelImage(&image)
+    ThumbnailFraming.labelImage(ref image)
     let path = Testing.tempFilePath("scope-framing-cache-", ".png")
     defer catch File.delete(path)
-    expect ThumbnailCache.write(path, &image)
+    expect ThumbnailCache.write(path, ref image)
     let cached = ThumbnailCache.read(path)
     Swag.require(cached.isValid() and cached.width == 128 and cached.height == 64)
-    let framing = ThumbnailFraming.fromImage(&cached)
+    let framing = ThumbnailFraming.fromImage(ref cached)
     for mode in [Image.SmartCropMode.Attention, .Entropy]
     {
         let crop = framing.crop(128, 64, 1, .Square, mode)
@@ -38,7 +38,7 @@ using Core, Pixel, Video, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, true, films: false, width: 880, height: 560)
+    let window   = boardWindow(ref host, true, films: false, width: 880, height: 560)
     let explorer = unwrap window.explorer
     var image    = Image.create(320, 80, .RGB8)
     image.visitPixels()
@@ -48,26 +48,26 @@ using Core, Pixel, Video, Gui, Viewers
         pix[2] = x < 24 ? 0 : 140
     }
 
-    let texture = host.app.renderer.addImage(&image)
+    let texture = host.app.renderer.addImage(ref image)
     explorer.entries.add({name: "Preview.jpg", path: "Preview.jpg", texture: texture,
-                          framing: ThumbnailFraming.analyze(&image), attempted: true})
+                          framing: ThumbnailFraming.analyze(ref image), attempted: true})
     explorer.forceBoard(true, .Covers)
-    showBoard(&host, window, "Pictures", "Scans")
+    showBoard(ref host, window, "Pictures", "Scans")
     let grid = explorer.grid
     let tile = grid.tileRect(0)
     let left = grid.localToSurface(Math.Point{tile.x + grid.themeMetrics().fileTile_Inset + 3, tile.vertCenter()})
     let x    = cast(s32, left.x)
     let y    = cast(s32, left.y)
 
-    let automatic = host.renderSettled(&host.surfaceWnd)
+    let automatic = host.renderSettled(ref host.surfaceWnd)
     Swag.require(automatic.pixelColor(x, y).r > 200 and automatic.pixelColor(x, y).b < 10)
 
     window.sendCommandEvent(ViewerCommands.ThumbnailCrops[2])
-    let cover = host.renderSettled(&host.surfaceWnd)
+    let cover = host.renderSettled(ref host.surfaceWnd)
     Swag.require(cover.pixelColor(x, y).b > 100 and cover.pixelColor(x, y).r < 10)
 
     window.sendCommandEvent(ViewerCommands.ThumbnailCrops[3])
-    let whole = host.renderSettled(&host.surfaceWnd)
+    let whole = host.renderSettled(ref host.surfaceWnd)
     Swag.require(whole.pixelColor(x, y).r > 200 and whole.pixelColor(x, y).b < 10)
     Swag.require(explorer.entries[0].texture.handle == texture.handle)
 }
@@ -86,7 +86,7 @@ using Core, Pixel, Video, Gui, Viewers
         }
     }
 
-    Film.trimLetterbox(&image)
+    Film.trimLetterbox(ref image)
     Swag.require(image.width == 50 and image.height == 90)
     var candidate: Film.ThumbnailCandidate
     candidate.image = Image.create(120, 90, .RGB8)

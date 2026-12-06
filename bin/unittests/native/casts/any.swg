@@ -40,10 +40,10 @@ alias AnyCastStrictAny = any
 #test
 {
     var a: any   = 42
-    let refValue = assume cast(const *s32, a)
-    let ptrValue = assume cast(const *s32, a)
-    Swag.require(refValue[] == 42)
-    Swag.require(ptrValue[] == 42)
+    let refValue = assume cast(*const s32, a)
+    let ptrValue = assume cast(*const s32, a)
+    Swag.require(deref refValue == 42)
+    Swag.require(deref ptrValue == 42)
 }
 
 struct AnyCastBase
@@ -62,8 +62,8 @@ struct AnyCompareType {}
 #test
 {
     var boxed: any = AnyCastDerived{base: AnyCastBase{value: 9}, extra: 2}
-    let baseRef    = assume cast(const *AnyCastBase, boxed)
-    let basePtr    = assume cast(const *AnyCastBase, boxed)
+    let baseRef    = assume cast(*const AnyCastBase, boxed)
+    let basePtr    = assume cast(*const AnyCastBase, boxed)
     Swag.require(baseRef.value == 9)
     Swag.require(basePtr.value == 9)
 }
@@ -85,7 +85,7 @@ struct AnyCompareType {}
 #test
 {
     var raw: any = 12
-    let boxed    = cast(const *AnyCastStrictAny, (&raw))[]
+    let boxed    = deref cast(*const AnyCastStrictAny, (ref raw))
 
     Swag.require(assume cast(s32, boxed) == 12)
 }
@@ -100,20 +100,20 @@ struct AnyCompareType {}
 #test
 {
     var raw: any = 42
-    let boxed    = cast(const *AnyCastStrictAny, (&raw))[]
-    let refValue = assume cast(const *s32, boxed)
-    let ptrValue = assume cast(const *s32, boxed)
+    let boxed    = deref cast(*const AnyCastStrictAny, (ref raw))
+    let refValue = assume cast(*const s32, boxed)
+    let ptrValue = assume cast(*const s32, boxed)
 
-    Swag.require(refValue[] == 42)
-    Swag.require(ptrValue[] == 42)
+    Swag.require(deref refValue == 42)
+    Swag.require(deref ptrValue == 42)
 }
 
 #test
 {
     var raw: any = AnyCastDerived{base: AnyCastBase{value: 9}, extra: 2}
-    let boxed    = cast(const *AnyCastStrictAny, (&raw))[]
-    let baseRef  = assume cast(const *AnyCastBase, boxed)
-    let basePtr  = assume cast(const *AnyCastBase, boxed)
+    let boxed    = deref cast(*const AnyCastStrictAny, (ref raw))
+    let baseRef  = assume cast(*const AnyCastBase, boxed)
+    let basePtr  = assume cast(*const AnyCastBase, boxed)
 
     Swag.require(baseRef.value == 9)
     Swag.require(basePtr.value == 9)

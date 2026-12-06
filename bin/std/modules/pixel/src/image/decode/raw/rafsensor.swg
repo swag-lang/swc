@@ -11,13 +11,13 @@ private const RafXf10D65 = Math.Matrix3x3{m: [[1.1673, -0.3988, -0.0771],
                                               [-0.1041, 0.2166, 0.5569]]}
 private const RafXf10White = 16_383_u32
 
-internal func hasRafSensorProfile(bytes: const [..] u8)->bool
+internal func hasRafSensorProfile(bytes: [..] const u8)->bool
 {
     const Model = "XF10\0"
     return bytes.count >= 108 and Memory.compare(bytes.buffer + 28, Model.buffer, Model.count) == 0
 }
 
-private func readRafSensorSection(bytes: const [..] u8, header: u32)->ByteRange fail
+private func readRafSensorSection(bytes: [..] const u8, header: u32)->ByteRange fail
 {
     let offset = cast(u64, Tiff.rd32(bytes.buffer + header, false))
     let length = cast(u64, Tiff.rd32(bytes.buffer + header + 4, false))
@@ -29,7 +29,7 @@ private func readRafSensorSection(bytes: const [..] u8, header: u32)->ByteRange 
     return {offset, length}
 }
 
-private func readRafCrop(bytes: const [..] u8, layout: *DngSensorPreview) fail
+private func readRafCrop(bytes: [..] const u8, layout: *DngSensorPreview) fail
 {
     if bytes.count < 4
     {
@@ -128,7 +128,7 @@ private func readRafCrop(bytes: const [..] u8, layout: *DngSensorPreview) fail
     layout.channels = [phase, phase ^ 1, phase ^ 2, phase ^ 3]
 }
 
-private func readRafRawDirectory(reader: const *Reader, root: const *DngSensorIfd)->u32 fail
+private func readRafRawDirectory(reader: *const Reader, root: *const DngSensorIfd)->u32 fail
 {
     for index in root.count
     {
@@ -147,7 +147,7 @@ private func readRafRawDirectory(reader: const *Reader, root: const *DngSensorIf
     fail UnsupportedFormatError{"Fujifilm RAF has no sensor directory"}
 }
 
-private func readRafOrientation(bytes: const [..] u8)->u32
+private func readRafOrientation(bytes: [..] const u8)->u32
 {
     let offset = cast(u64, Tiff.rd32(bytes.buffer + 84, false))
     let length = cast(u64, Tiff.rd32(bytes.buffer + 88, false))
@@ -168,7 +168,7 @@ private func readRafOrientation(bytes: const [..] u8)->u32
     return orientation
 }
 
-private func readRafCalibration(fields: const *DngSensorIfd, layout: *DngSensorPreview) fail
+private func readRafCalibration(fields: *const DngSensorIfd, layout: *DngSensorPreview) fail
 {
     let blacks  = try fields.field(0xF00A)
     let balance = try fields.field(0xF00E)
@@ -211,15 +211,15 @@ private func readRafCalibration(fields: const *DngSensorIfd, layout: *DngSensorP
     layout.toSrgb = cameraXyzToSrgb(cameraToXyz, 1.0)
 }
 
-private func inspectRafSensor(bytes: const [..] u8)->DngSensorPreview fail
+private func inspectRafSensor(bytes: [..] const u8)->DngSensorPreview fail
 {
     let metadata = try readRafSensorSection(bytes, 92)
     let tiff     = try readRafSensorSection(bytes, 100)
     var reader   = Reader{bytes: bytes[tiff.offset until tiff.offset + tiff.length]}
     let image    = try reader.readExifRoot()
-    let root     = try DngSensorIfd.open(&reader, reader.read32(4))
-    let raw      = try readRafRawDirectory(&reader, &root)
-    let fields   = try DngSensorIfd.open(&reader, raw)
+    let root     = try DngSensorIfd.open(ref reader, reader.read32(4))
+    let raw      = try readRafRawDirectory(ref reader, ref root)
+    let fields   = try DngSensorIfd.open(ref reader, raw)
     let width    = try fields.integer(0xF001)
     let height   = try fields.integer(0xF002)
     if not reader.littleEndian or
@@ -242,8 +242,8 @@ private func inspectRafSensor(bytes: const [..] u8)->DngSensorPreview fail
     discard try reader.checkedRange(strip, size)
     var result = DngSensorPreview{rawWidth: width, rawHeight: height, bits: 14, compression: 1,
                                   data: {tiff.offset + strip, size}, rafPacked: true}
-    try readRafCrop(bytes[metadata.offset until metadata.offset + metadata.length], &result)
-    try readRafCalibration(&fields, &result)
+    try readRafCrop(bytes[metadata.offset until metadata.offset + metadata.length], ref result)
+    try readRafCalibration(ref fields, ref result)
     result.orientation = readRafOrientation(bytes)
     if not result.orientation
     {
@@ -258,15 +258,15 @@ private func inspectRafSensor(bytes: const [..] u8)->DngSensorPreview fail
     return #move result
 }
 
-internal func developRafPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developRafPreview(bytes: [..] const u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     let layout = try inspectRafSensor(bytes)
-    return {image: try decodeDngSensorPreview(bytes, &layout, options, rasterSide, progress),
+    return {image: try decodeDngSensorPreview(bytes, ref layout, options, rasterSide, progress),
             orientation: layout.orientation, encodedBytes: layout.data.length, format: .Developed}
 }
 
 #[Swag.Inline]
-internal func(Bits: u32) readRafPacked(source: const [*] u8, bit: u64)->u32
+internal func readRafPacked!{Bits: u32}(source: [*] const u8, bit: u64)->u32
 {
     const Room = 32 - Bits
     const Mask = (1_u32 << Bits) - 1
@@ -283,7 +283,7 @@ internal func(Bits: u32) readRafPacked(source: const [*] u8, bit: u64)->u32
 }
 
 #[Swag.Inline]
-internal func readRaf14BayerPairs(source: const [*] u8, offset: u64)->Math.Simd.U32x4
+internal func readRaf14BayerPairs(source: [*] const u8, offset: u64)->Math.Simd.U32x4
 {
     using Math.Simd
 

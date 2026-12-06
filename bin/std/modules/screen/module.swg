@@ -9,7 +9,7 @@ using Screen
 
 var source = try Source.open(SourceOptions{0, 0, 1920, 1080})
 var frame: Pixel.Image
-discard try source.grabInto(&frame)
+discard try source.grabInto(ref frame)
 ```
 
 A source can report a temporary absence of a newer desktop frame. Its last frame remains

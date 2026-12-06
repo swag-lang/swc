@@ -114,7 +114,7 @@ func tempFilePath(prefix, extension: string)->String
 func textBytes(text: string)->Array!{u8}
 {
     var result: #returntype
-    result.add(cast(const [..] u8, text))
+    result.add(cast([..] const u8, text))
     return result
 }
 
@@ -122,13 +122,13 @@ func textBytes(text: string)->Array!{u8}
 //
 // Slices compare over their content, but bytes and text are different types, so the
 // reinterpretation is spelled once here instead of at every call site.
-func bytesAre(bytes: const [..] u8, text: string)->bool => bytes == cast(const [..] u8, text)
+func bytesAre(bytes: [..] const u8, text: string)->bool => bytes == cast([..] const u8, text)
 
 // Returns an owned snapshot of the image sources successfully decoded by an HTML view.
 //
 // Each source appears once, in first-use order. Failed loads are excluded. The snapshot does
 // not load or paint anything; it lets a test check lazy resource loading without a wall clock.
-func htmlImageSources(view: const *HtmlView)->Array!{String}
+func htmlImageSources(view: *const HtmlView)->Array!{String}
 {
     var result: #returntype
     for entry in view.images.entries where entry.loaded
@@ -151,7 +151,7 @@ func indexedImage(w, h: s32)->Image
         let value = cast(u8, ((1 + x + y * 17) % 251))
         let green = cast(u8, ((cast(u32, value) + 3) % 251))
         let blue  = cast(u8, ((cast(u32, value) + 7) % 251))
-        cast(*u32, pix)[] = Color.fromArgb(255_u8, value, green, blue).argb
+        deref cast(*u32, pix) = Color.fromArgb(255_u8, value, green, blue).argb
     }
 
     return result
@@ -177,7 +177,7 @@ func clearPendingRepaint(surface: *Surface)
 }
 
 // Returns whether `surface` has a repaint pending, and the surface region it covers.
-func pendingRepaint(surface: const *Surface)->{dirty: bool, rect: Math.Rectangle} => {surface.isDirty, surface.dirtyRect}
+func pendingRepaint(surface: *const Surface)->{dirty: bool, rect: Math.Rectangle} => {surface.isDirty, surface.dirtyRect}
 
 // Creates empty lens results for `query` and `prefix`.
 //
@@ -199,21 +199,21 @@ func commandState(id: WndId)->CommandStateEvent
 }
 
 // Asks the action type `T` whether it accepts the command, through its [[Gui.IActionUI]] interface.
-func(T) actionAccept(wnd: *Wnd?, id: WndId)->bool
+func actionAccept!{T}(wnd: maybe *Wnd, id: WndId)->bool
 {
     let act = Swag.makeInterface(null, #typeof(T), IActionUI)
     return act.accept({wnd: wnd, id: id})
 }
 
 // Executes the action type `T` through its [[Gui.IActionUI]] interface, as the command dispatch would.
-func(T) actionExecute(wnd: *Wnd?, id: WndId)->bool
+func actionExecute!{T}(wnd: maybe *Wnd, id: WndId)->bool
 {
     let act = Swag.makeInterface(null, #typeof(T), IActionUI)
     return act.execute({wnd: wnd, id: id})
 }
 
 // Updates the command state of the action type `T` through its [[Gui.IActionUI]] interface.
-func(T) actionUpdate(wnd: *Wnd, id: WndId, evt: *CommandStateEvent)->bool
+func actionUpdate!{T}(wnd: *Wnd, id: WndId, evt: *CommandStateEvent)->bool
 {
     let act = Swag.makeInterface(null, #typeof(T), IActionUI)
     return act.update({wnd: wnd, id: id}, evt)

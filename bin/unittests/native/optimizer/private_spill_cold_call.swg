@@ -169,8 +169,8 @@ func mutableReference(source: [*] u64, rounds, mask, stop: u64)->u64
                     actual[i] = seed + i * 0x17ABCDEF
                 }
                 var expected = actual
-                Swag.require(scan(&actual[0], rounds, mask) == reference(&expected[0], rounds, mask))
-                Swag.require(scanMutable(&actual[0], rounds, mask, rounds / 2) == mutableReference(&expected[0], rounds, mask, rounds / 2))
+                Swag.require(scan(ref actual[0], rounds, mask) == reference(ref expected[0], rounds, mask))
+                Swag.require(scanMutable(ref actual[0], rounds, mask, rounds / 2) == mutableReference(ref expected[0], rounds, mask, rounds / 2))
                 for i in 12
                 {
                     Swag.require(actual[i] == expected[i])

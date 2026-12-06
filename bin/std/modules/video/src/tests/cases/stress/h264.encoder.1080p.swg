@@ -23,7 +23,7 @@ func encoderStressPicture(shiftY: s32, flat: bool)->Nv12Frame fail
 
     let image = Image.create(Width, Height, .RGB8, rgb.toSlice())
     var frame: Nv12Frame
-    try frame.convertFrom(&image)
+    try frame.convertFrom(ref image)
     return frame
 }
 
@@ -45,7 +45,7 @@ func encoderStressTiles(bright: s32, width: s32 = 1920, height: s32 = 1080)->Nv1
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var frame: Nv12Frame
-    try frame.convertFrom(&image)
+    try frame.convertFrom(ref image)
     return frame
 }
 
@@ -70,11 +70,11 @@ func encoderStressSparse(width, height: s32, changed: bool)->Nv12Frame fail
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var frame: Nv12Frame
-    try frame.convertFrom(&image)
+    try frame.convertFrom(ref image)
     return frame
 }
 
-func requireStressPicture(source: const *Nv12Frame, decoded: const *PlanarFrame)
+func requireStressPicture(source: *const Nv12Frame, decoded: *const PlanarFrame)
 {
     Swag.require(decoded.width == source.width and decoded.height == source.height)
     Swag.require(decoded.matrix == .Bt709 and decoded.studioRange)
@@ -152,23 +152,23 @@ private impl Nv12Frame
     var encoder  = expect H264.Encoder.create(1920, 1080, keyInterval: 4)
     var writer   = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
 
-    let key     = expect encoder.encode(&base, 0, 1_500)
+    let key     = expect encoder.encode(ref base, 0, 1_500)
     let keySize = key.bytes.count
     expect writer.addPacket(key)
 
-    let scroll = expect encoder.encode(&scrolled, 1_500, 1_500)
+    let scroll = expect encoder.encode(ref scrolled, 1_500, 1_500)
     Swag.require(scroll.bytes.count < keySize / 4)
     expect writer.addPacket(scroll)
 
-    let still = expect encoder.encode(&scrolled, 3_000, 1_500)
+    let still = expect encoder.encode(ref scrolled, 3_000, 1_500)
     Swag.require(still.bytes.count < keySize / 100)
     expect writer.addPacket(still)
 
-    let changed = expect encoder.encode(&flat, 4_500, 1_500)
+    let changed = expect encoder.encode(ref flat, 4_500, 1_500)
     Swag.require(changed.bytes.count < keySize / 16)
     expect writer.addPacket(changed)
 
-    let flatKey = expect encoder.encode(&flat, 6_000, 1_500)
+    let flatKey = expect encoder.encode(ref flat, 6_000, 1_500)
     Swag.require(flatKey.isKeyFrame and flatKey.bytes.count < keySize / 16)
     expect writer.addPacket(flatKey)
     expect writer.end()
@@ -178,9 +178,9 @@ private impl Nv12Frame
     var decoded: PlanarFrame
     for index in 5_u64
     {
-        expect reader.decodeFramePlanesInto(&decoded, index)
-        let source = index == 0 ? &base : (index < 3 ? &scrolled : &flat)
-        requireStressPicture(source, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
+        let source = index == 0 ? ref base : (index < 3 ? ref scrolled : ref flat)
+        requireStressPicture(source, ref decoded)
     }
 }
 
@@ -195,15 +195,15 @@ private impl Nv12Frame
     let brightest = expect encoderStressTiles(2)
     var encoder   = expect H264.Encoder.create(1920, 1080)
     var writer    = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
-    let key       = expect encoder.encode(&base, 0, 1_500)
+    let key       = expect encoder.encode(ref base, 0, 1_500)
     let keySize   = key.bytes.count
     expect writer.addPacket(key)
 
-    let faded = expect encoder.encode(&brighter, 1_500, 1_500)
+    let faded = expect encoder.encode(ref brighter, 1_500, 1_500)
     Swag.require(faded.bytes.count < keySize / 6)
     expect writer.addPacket(faded)
 
-    let fadedAgain = expect encoder.encode(&brightest, 3_000, 1_500)
+    let fadedAgain = expect encoder.encode(ref brightest, 3_000, 1_500)
     Swag.require(fadedAgain.bytes.count < keySize / 6)
     expect writer.addPacket(fadedAgain)
     expect writer.end()
@@ -212,9 +212,9 @@ private impl Nv12Frame
     var decoded: PlanarFrame
     for index in 3_u64
     {
-        expect reader.decodeFramePlanesInto(&decoded, index)
-        let source = index == 0 ? &base : (index == 1 ? &brighter : &brightest)
-        requireStressPicture(source, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
+        let source = index == 0 ? ref base : (index == 1 ? ref brighter : ref brightest)
+        requireStressPicture(source, ref decoded)
     }
 }
 
@@ -232,14 +232,14 @@ private impl Nv12Frame
         let changed = expect encoderStressSparse(width, height, true)
         var encoder = expect H264.Encoder.create(width, height)
         var writer  = expect Mp4.FragmentedWriter.create(path, width, height, 90_000, encoder.decoderConfig())
-        let key     = expect encoder.encode(&base, 0, 1_500)
+        let key     = expect encoder.encode(ref base, 0, 1_500)
         let keySize = key.bytes.count
         expect writer.addPacket(key)
 
-        let sparse = expect encoder.encode(&changed, 1_500, 1_500)
+        let sparse = expect encoder.encode(ref changed, 1_500, 1_500)
         Swag.require(sparse.bytes.count < keySize / 16)
         expect writer.addPacket(sparse)
-        let back = expect encoder.encode(&base, 3_000, 1_500)
+        let back = expect encoder.encode(ref base, 3_000, 1_500)
         Swag.require(back.bytes.count < keySize / 16)
         expect writer.addPacket(back)
         expect writer.end()
@@ -248,8 +248,8 @@ private impl Nv12Frame
         var decoded: PlanarFrame
         for index in 3_u64
         {
-            expect reader.decodeFramePlanesInto(&decoded, index)
-            requireStressPicture(index == 1 ? &changed : &base, &decoded)
+            expect reader.decodeFramePlanesInto(ref decoded, index)
+            requireStressPicture(index == 1 ? ref changed : ref base, ref decoded)
         }
     }
 }
@@ -265,14 +265,14 @@ private impl Nv12Frame
     tinted.stressTint(1, -1)
     var encoder = expect H264.Encoder.create(1920, 1080)
     var writer  = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 1_500)
+    let key     = expect encoder.encode(ref base, 0, 1_500)
     let keySize = key.bytes.count
     expect writer.addPacket(key)
 
-    let tint = expect encoder.encode(&tinted, 1_500, 1_500)
+    let tint = expect encoder.encode(ref tinted, 1_500, 1_500)
     Swag.require(tint.bytes.count < keySize / 20)
     expect writer.addPacket(tint)
-    let back = expect encoder.encode(&base, 3_000, 1_500)
+    let back = expect encoder.encode(ref base, 3_000, 1_500)
     Swag.require(back.bytes.count < keySize / 20)
     expect writer.addPacket(back)
     expect writer.end()
@@ -281,8 +281,8 @@ private impl Nv12Frame
     var decoded: PlanarFrame
     for index in 3_u64
     {
-        expect reader.decodeFramePlanesInto(&decoded, index)
-        requireStressPicture(index == 1 ? &tinted : &base, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
+        requireStressPicture(index == 1 ? ref tinted : ref base, ref decoded)
     }
 }
 
@@ -297,14 +297,14 @@ private impl Nv12Frame
     changed.stressSparseChroma(2)
     var encoder = expect H264.Encoder.create(1920, 1080)
     var writer  = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 1_500)
+    let key     = expect encoder.encode(ref base, 0, 1_500)
     let keySize = key.bytes.count
     expect writer.addPacket(key)
 
-    let ac = expect encoder.encode(&changed, 1_500, 1_500)
+    let ac = expect encoder.encode(ref changed, 1_500, 1_500)
     Swag.require(ac.bytes.count < keySize / 10)
     expect writer.addPacket(ac)
-    let back = expect encoder.encode(&base, 3_000, 1_500)
+    let back = expect encoder.encode(ref base, 3_000, 1_500)
     Swag.require(back.bytes.count < keySize / 10)
     expect writer.addPacket(back)
     expect writer.end()
@@ -313,8 +313,8 @@ private impl Nv12Frame
     var decoded: PlanarFrame
     for index in 3_u64
     {
-        expect reader.decodeFramePlanesInto(&decoded, index)
-        requireStressPicture(index == 1 ? &changed : &base, &decoded)
+        expect reader.decodeFramePlanesInto(ref decoded, index)
+        requireStressPicture(index == 1 ? ref changed : ref base, ref decoded)
     }
 }
 
@@ -329,21 +329,21 @@ private impl Nv12Frame
     changed.stressSparseChroma(2)
     var encoder = expect H264.Encoder.create(3840, 2160)
     var writer  = expect Mp4.FragmentedWriter.create(path, 3840, 2160, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 1_500)
+    let key     = expect encoder.encode(ref base, 0, 1_500)
     let keySize = key.bytes.count
     expect writer.addPacket(key)
 
-    let ac = expect encoder.encode(&changed, 1_500, 1_500)
+    let ac = expect encoder.encode(ref changed, 1_500, 1_500)
     Swag.require(ac.bytes.count < keySize / 10)
     expect writer.addPacket(ac)
     expect writer.end()
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireStressPicture(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireStressPicture(&changed, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireStressPicture(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireStressPicture(ref changed, ref decoded)
 }
 
 // Dense luma/chroma changes measure the fallback cost on a changing 4K picture.
@@ -357,9 +357,9 @@ private impl Nv12Frame
     changed.stressIrregularLumaChroma()
     var encoder = expect H264.Encoder.create(3840, 2160)
     var writer  = expect Mp4.FragmentedWriter.create(path, 3840, 2160, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&base, 0, 1_500)
+    let key     = expect encoder.encode(ref base, 0, 1_500)
     expect writer.addPacket(key)
-    let changedPacket = expect encoder.encode(&changed, 1_500, 1_500)
+    let changedPacket = expect encoder.encode(ref changed, 1_500, 1_500)
     Swag.require(changedPacket.bytes.count > key.bytes.count / 100)
     Swag.require(changedPacket.bytes.count < key.bytes.count * 2)
     expect writer.addPacket(changedPacket)
@@ -367,10 +367,10 @@ private impl Nv12Frame
 
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
-    requireStressPicture(&base, &decoded)
-    expect reader.decodeFramePlanesInto(&decoded, 1)
-    requireStressPicture(&changed, &decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
+    requireStressPicture(ref base, ref decoded)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
+    requireStressPicture(ref changed, ref decoded)
 }
 
 // A scene with moving screen texture and small colour changes exercises the
@@ -405,7 +405,7 @@ private impl Nv12Frame
         }
     }
 
-    mtd qpStressScroll(source: const *Nv12Frame)
+    mtd qpStressScroll(source: *const Nv12Frame)
     {
         let width  = cast(u64, .width)
         let height = cast(u64, .height)
@@ -427,7 +427,7 @@ private struct QpStressQuality
     uvPsnr: f64
 }
 
-func qpStressQuality(reference: const *Nv12Frame, decoded: const *PlanarFrame)->QpStressQuality
+func qpStressQuality(reference: *const Nv12Frame, decoded: *const PlanarFrame)->QpStressQuality
 {
     Swag.require(decoded.width == reference.width and decoded.height == reference.height)
     let y         = reference.luma()
@@ -457,7 +457,7 @@ func runQpStress(width, height: s32) fail
 {
     let base    = try encoderStressTiles(0, width, height)
     var targets = [base, try encoderStressTiles(0, width, height), try encoderStressTiles(0, width, height)]
-    targets[1].qpStressScroll(&base)
+    targets[1].qpStressScroll(ref base)
     targets[2].qpStressTexture()
     var losslessTextureBytes: u64
     var qp28TextureBytes:     u64
@@ -468,9 +468,9 @@ func runQpStress(width, height: s32) fail
         defer discard catch File.delete(path)
         var encoder = try H264.Encoder.create(width, height, 60, qp)
         var writer  = try Mp4.FragmentedWriter.create(path, width, height, 90_000, encoder.decoderConfig())
-        try writer.addPacket(try encoder.encode(&base, 0, 1_500))
+        try writer.addPacket(try encoder.encode(ref base, 0, 1_500))
         var textureBytes: u64
-        for &target, scene in targets
+        for ref target, scene in targets
         {
             let packet = try encoder.encode(target, (scene + 1) * 1_500, 1_500)
             if scene == 2
@@ -484,23 +484,23 @@ func runQpStress(width, height: s32) fail
         try writer.end()
         var reader = try Reader.open(path)
         var decoded: PlanarFrame
-        try reader.decodeFramePlanesInto(&decoded, 0)
+        try reader.decodeFramePlanesInto(ref decoded, 0)
         if qp == 0
         {
-            requireStressPicture(&base, &decoded)
+            requireStressPicture(ref base, ref decoded)
         }
         else
         {
-            let quality = qpStressQuality(&base, &decoded)
+            let quality = qpStressQuality(ref base, ref decoded)
             Swag.require(quality.yPsnr >= 18.0 and quality.uvPsnr >= 18.0)
         }
 
-        for &target, scene in targets
+        for ref target, scene in targets
         {
-            try reader.decodeFramePlanesInto(&decoded, scene + 1)
+            try reader.decodeFramePlanesInto(ref decoded, scene + 1)
             if qp == 0
             {
-                requireStressPicture(target, &decoded)
+                requireStressPicture(target, ref decoded)
                 if scene == 2
                 {
                     losslessTextureBytes = textureBytes
@@ -509,7 +509,7 @@ func runQpStress(width, height: s32) fail
                 continue
             }
 
-            let quality = qpStressQuality(target, &decoded)
+            let quality = qpStressQuality(target, ref decoded)
             Swag.require(quality.yPsnr >= 18.0 and quality.uvPsnr >= 18.0)
             if scene != 2
             {
@@ -559,24 +559,24 @@ func runQpRepeatedInput(width, height: s32) fail
         defer discard catch File.delete(path)
         var encoder = try H264.Encoder.create(width, height, 60, selectedQp)
         var writer  = try Mp4.FragmentedWriter.create(path, width, height, 90_000, encoder.decoderConfig())
-        try writer.addPacket(try encoder.encode(&base, 0, 1_500))
-        try writer.addPacket(try encoder.encode(&source, 1_500, 1_500))
+        try writer.addPacket(try encoder.encode(ref base, 0, 1_500))
+        try writer.addPacket(try encoder.encode(ref source, 1_500, 1_500))
         for frame in 2_u64 until 4
         {
-            try writer.addPacket(try encoder.encode(&source, frame * 1_500, 1_500))
+            try writer.addPacket(try encoder.encode(ref source, frame * 1_500, 1_500))
         }
 
         try writer.end()
 
         var reader = try Reader.open(path)
         var decoded: PlanarFrame
-        try reader.decodeFramePlanesInto(&decoded, 0)
-        let idrQuality = qpStressQuality(&base, &decoded)
+        try reader.decodeFramePlanesInto(ref decoded, 0)
+        let idrQuality = qpStressQuality(ref base, ref decoded)
         Swag.require(idrQuality.yPsnr >= 18.0 and idrQuality.uvPsnr >= 18.0)
         for frame in 1_u64 until 4
         {
-            try reader.decodeFramePlanesInto(&decoded, frame)
-            let quality = qpStressQuality(&source, &decoded)
+            try reader.decodeFramePlanesInto(ref decoded, frame)
+            let quality = qpStressQuality(ref source, ref decoded)
             Swag.require(quality.yPsnr >= 27.0 and quality.uvPsnr >= 30.0)
         }
     }
@@ -613,7 +613,7 @@ private impl Nv12Frame
 }
 
 // Decode one independent 4K picture to verify the output and check its size.
-func qpStressIdrScene(source: const *Nv12Frame, qp: u32)->u64 fail
+func qpStressIdrScene(source: *const Nv12Frame, qp: u32)->u64 fail
 {
     let path = videoTempPath("h264-qp-idr-4k", "mp4")
     defer discard catch File.delete(path)
@@ -626,14 +626,14 @@ func qpStressIdrScene(source: const *Nv12Frame, qp: u32)->u64 fail
 
     var reader = try Reader.open(path)
     var decoded: PlanarFrame
-    try reader.decodeFramePlanesInto(&decoded, 0)
+    try reader.decodeFramePlanesInto(ref decoded, 0)
     if qp == 0
     {
-        requireStressPicture(source, &decoded)
+        requireStressPicture(source, ref decoded)
     }
     else
     {
-        let quality = qpStressQuality(source, &decoded)
+        let quality = qpStressQuality(source, ref decoded)
         Swag.require(quality.yPsnr >= 25.0 and quality.uvPsnr >= 25.0)
     }
 
@@ -656,10 +656,10 @@ func qpStressIdrScene(source: const *Nv12Frame, qp: u32)->u64 fail
     }
 
     let textured          = expect encoderStressTiles(0, 3840, 2160)
-    let flatExact         = expect qpStressIdrScene(&flat, 0)
-    let texturedExact     = expect qpStressIdrScene(&textured, 0)
-    let flatQuantized     = expect qpStressIdrScene(&flat, 36)
-    let texturedQuantized = expect qpStressIdrScene(&textured, 36)
+    let flatExact         = expect qpStressIdrScene(ref flat, 0)
+    let texturedExact     = expect qpStressIdrScene(ref textured, 0)
+    let flatQuantized     = expect qpStressIdrScene(ref flat, 36)
+    let texturedQuantized = expect qpStressIdrScene(ref textured, 36)
     Swag.require(flatQuantized < flatExact * 2)
     Swag.require(texturedQuantized < texturedExact / 4)
 }
@@ -671,7 +671,7 @@ func qpStressCavlcProbe(width, height: s32, qp, mode: u32) fail
     let base    = try encoderStressTiles(0, width, height)
     var source  = try encoderStressTiles(0, width, height)
     var encoder = try H264.Encoder.create(width, height, 60, qp)
-    let key     = try encoder.encode(&base, 0, 1_500)
+    let key     = try encoder.encode(ref base, 0, 1_500)
     if mode == 0
     {
         // Quantized IDR reconstruction can differ from the raw source. Build
@@ -684,7 +684,7 @@ func qpStressCavlcProbe(width, height: s32, qp, mode: u32) fail
         try anchorWriter.end()
         var anchorReader = try Reader.open(anchorPath)
         var anchor: PlanarFrame
-        try anchorReader.decodeFramePlanesInto(&anchor, 0)
+        try anchorReader.decodeFramePlanesInto(ref anchor, 0)
         let yCount = cast(u64, width) * cast(u64, height)
         for index in yCount
         {
@@ -706,23 +706,23 @@ func qpStressCavlcProbe(width, height: s32, qp, mode: u32) fail
     defer discard catch File.delete(path)
     var writer = try Mp4.FragmentedWriter.create(path, width, height, 90_000, encoder.decoderConfig())
     try writer.addPacket(key)
-    let packet   = try encoder.encode(&source, 1_500, 1_500)
+    let packet   = try encoder.encode(ref source, 1_500, 1_500)
     let checksum = Hash.Crc32.compute(packet.bytes)
     try writer.addPacket(packet)
     try writer.end()
 
     var secondEncoder = try H264.Encoder.create(width, height, 60, qp)
-    discard try secondEncoder.encode(&base, 0, 1_500)
-    let secondPacket = try secondEncoder.encode(&source, 1_500, 1_500)
+    discard try secondEncoder.encode(ref base, 0, 1_500)
+    let secondPacket = try secondEncoder.encode(ref source, 1_500, 1_500)
     Swag.require(Hash.Crc32.compute(secondPacket.bytes) == checksum)
 
     var reader = try Reader.open(path)
     var decoded: PlanarFrame
-    try reader.decodeFramePlanesInto(&decoded, 1)
-    let quality = qpStressQuality(&source, &decoded)
+    try reader.decodeFramePlanesInto(ref decoded, 1)
+    let quality = qpStressQuality(ref source, ref decoded)
     if qp == 0
     {
-        requireStressPicture(&source, &decoded)
+        requireStressPicture(ref source, ref decoded)
     }
     else
     {

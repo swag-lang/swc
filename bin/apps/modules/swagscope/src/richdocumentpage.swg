@@ -4,20 +4,20 @@ using Core, Gui
 
 // A formatted document retains its decoded model while a single reading page presents its HTML.
 // Each reader supplies its paper, width and link policy. The host owns the page and its outline.
-struct(T) RichDocumentPage
+struct RichDocumentPage!{T}
 {
     using wnd: Wnd
     document:  T
     load:      Viewer.BackgroundLoad!{T}
     services:  Viewer.HostServices
-    view:      *HtmlView?
-    outline:   *DocumentOutline?
-    openLink:  (func(string))?
+    view:      maybe *HtmlView
+    outline:   maybe *DocumentOutline
+    openLink:  maybe func(string)
 
     late
     {
         status:   *Label
-        styleFor: func(const *T)->HtmlStyle
+        styleFor: func(*const T)->HtmlStyle
     }
 }
 
@@ -31,14 +31,14 @@ impl IWnd for RichDocumentPage
             return
         }
 
-        let failure = .load.finish(&.document)
+        let failure = .load.finish(ref .document)
         if not failure.isEmpty()
         {
             .services.failed(me, failure)
             return
         }
 
-        with .view = HtmlView.createText(me, .document.html, .styleFor(&.document))
+        with .view = HtmlView.createText(me, .document.html, .styleFor(ref .document))
         {
             .dockStyle = .Center
         }
@@ -72,7 +72,7 @@ impl RichDocumentPage
 {
     mtd retire()->bool => .load.retire()
 
-    func create(host: Viewer.Host, id: string, preparing: const *string, styleFor: func(const *T)->HtmlStyle, withOutline = true)->*RichDocumentPage!{T}
+    func create(host: Viewer.Host, id: string, preparing: *const string, styleFor: func(*const T)->HtmlStyle, withOutline = true)->*RichDocumentPage!{T}
     {
         with let result = Wnd.create!{RichDocumentPage!{T}}(host.contentParent(), id)
         {
@@ -81,7 +81,7 @@ impl RichDocumentPage
             .styleFor        = styleFor
         }
 
-        result.status = Viewer.createLoadingLabel(result, preparing[])
+        result.status = Viewer.createLoadingLabel(result, deref preparing)
         result.status.setLocalizedText(preparing)
         host.attachView(result)
         if withOutline
@@ -90,7 +90,7 @@ impl RichDocumentPage
         }
 
         result.applyLayout()
-        result.load.start(host.fileName(), &T.load, result)
+        result.load.start(host.fileName(), ref T.load, result)
         host.setLifecycle(Viewer.loadLifecycle(result))
         return result
     }

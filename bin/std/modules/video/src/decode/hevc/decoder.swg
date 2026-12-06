@@ -51,7 +51,7 @@ struct PuMotion
 // buffer, clause 8.3.4.
 struct RefPicList
 {
-    frames:   [ListCount, MaxRefPics] (*Frame?)
+    frames:   [ListCount, MaxRefPics] maybe *Frame
     poc:      [ListCount, MaxRefPics] s32
     longTerm: [ListCount, MaxRefPics] bool
     count:    [ListCount] u32
@@ -63,7 +63,7 @@ struct RefPicList
 // frame carries an atomic hold that prevents its owner from reusing it during reconstruction.
 struct DpbReference
 {
-    frame:   *Frame?
+    frame:   maybe *Frame
     marking: FrameMarking
 }
 
@@ -78,17 +78,17 @@ struct Decoder
 {
     sps:            [16] Sps
     pps:            [64] Pps
-    activeSps:      const *Sps?
-    activePps:      const *Pps?
+    activeSps:      maybe *const Sps
+    activePps:      maybe *const Pps
     renewablePpsId: u32 = Swag.U32.Max
 
     dpb:            [MaxDpbFrames] Frame
-    current:        *Frame?
+    current:        maybe *Frame
     references:     [MaxDpbFrames] DpbReference
     referenceCount: u32
 
     // The picture the last slice header closed, for a caller that feeds units one at a time.
-    finishedFrame: *Frame?
+    finishedFrame: maybe *Frame
 
     header:            SliceHeader
     previousHeader:    SliceHeader
@@ -109,8 +109,8 @@ struct Decoder
     allowIdentityMatrix: bool     // The HEIF output can interpret GBR planes without YCbCr conversion.
 
     // Private reconstruction scratch and wake events kept by this frame owner.
-    wavefrontWorkers:  [*] Decoder?
-    wavefrontEvents:   [*] Sync.Event?
+    wavefrontWorkers:  maybe [*] Decoder
+    wavefrontEvents:   maybe [*] Sync.Event
     wavefrontRowCount: u32
 
     // Picture order count state, clause 8.3.1.
@@ -184,7 +184,7 @@ impl Decoder
     mtd reset()
     {
         .releaseReferenceState()
-        for &frame in .dpb
+        for ref frame in .dpb
         {
             frame.marking      = .Unused
             frame.outputNeeded = false
@@ -206,7 +206,7 @@ impl Decoder
         for index in previous.referenceCount
         {
             .references[index] = previous.references[index]
-            Atomic.add(&.references[index].frame!.reconstructionHolds, 1)
+            Atomic.add(ref .references[index].frame!.reconstructionHolds, 1)
         }
 
         .referenceCount = previous.referenceCount
@@ -227,7 +227,7 @@ impl Decoder
             let frame = .references[index].frame
             if frame
             {
-                Atomic.add(&frame.reconstructionHolds, ~0_u32)
+                Atomic.add(ref frame.reconstructionHolds, ~0_u32)
             }
 
             .references[index] = {}
@@ -252,24 +252,24 @@ impl Decoder
 
         .references[.referenceCount] = {frame, marking}
         .referenceCount += 1
-        Atomic.add(&frame.reconstructionHolds, 1)
+        Atomic.add(ref frame.reconstructionHolds, 1)
     }
 
     // Returns the sequence parameter set the active picture parameter set names.
-    mtd const sequenceOf(pps: const *Pps)->const *Sps?
+    mtd const sequenceOf(pps: *const Pps)->maybe *const Sps
     {
         if pps.spsId >= 16 or not .sps[pps.spsId].valid
         {
             return null
         }
 
-        return &.sps[pps.spsId]
+        return ref .sps[pps.spsId]
     }
 
     // Reads one parameter set, and activates nothing: activation happens at the first slice.
-    mtd readParameterSet(nalType: u32, payload: const [..] u8) fail
+    mtd readParameterSet(nalType: u32, payload: [..] const u8) fail
     {
-        unescapeRbsp(&.rbsp, payload)
+        unescapeRbsp(ref .rbsp, payload)
         var reader: BitReader
         reader.init(.rbsp.toSlice())
 
@@ -280,13 +280,13 @@ impl Decoder
             // The identifier sits after the profile structure, so the set is parsed into a
             // scratch value and only stored once its identifier is known.
             var parsed: Sps
-            try parsed.read(&reader, allowIdentityMatrix: .allowIdentityMatrix)
+            try parsed.read(ref reader, allowIdentityMatrix: .allowIdentityMatrix)
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)
             let maxSubLayersMinus1 = identifierReader.read(3)
             discard identifierReader.bit()
-            try readProfileTierLevel(&identifierReader, maxSubLayersMinus1)
+            try readProfileTierLevel(ref identifierReader, maxSubLayersMinus1)
             let identifier = identifierReader.ue()
             if identifier >= 16
             {
@@ -313,7 +313,7 @@ impl Decoder
             discard restart.ue()
             if .renewablePpsId == Swag.U32.Max
             {
-                try .pps[identifier].read(&restart, &.sps[sequenceId])
+                try .pps[identifier].read(ref restart, ref .sps[sequenceId])
                 return
             }
 
@@ -325,14 +325,14 @@ impl Decoder
             // Conditional PPS fields must start from their defaults. The set still has the
             // same address, so activation also needs to rebuild the derived geometry.
             var parsed: Pps
-            try parsed.read(&restart, &.sps[sequenceId])
+            try parsed.read(ref restart, ref .sps[sequenceId])
             .pps[identifier] = parsed
             .activePps       = null
         }
     }
 
     // Rebuilds the scan and availability tables of a newly activated picture parameter set.
-    mtd activate(sps: const *Sps, pps: const *Pps) fail
+    mtd activate(sps: *const Sps, pps: *const Pps) fail
     {
         if not .transformMatrixReady
         {
@@ -381,7 +381,7 @@ impl Decoder
     }
 
     // Builds the raster-to-tile scan conversion of clause 6.5.1.
-    private mtd buildTileScan(sps: const *Sps, pps: const *Pps) fail
+    private mtd buildTileScan(sps: *const Sps, pps: *const Pps) fail
     {
         var colWidth, rowHeight: [33] u32
         for index in pps.numTileColumns
@@ -451,7 +451,7 @@ impl Decoder
     }
 
     // Builds the z-scan order array of clause 6.5.2.
-    private mtd buildZScan(sps: const *Sps)
+    private mtd buildZScan(sps: *const Sps)
     {
         let depth = sps.ctbLog2Size - MinBlockLog2
         for y in .gridHeight
@@ -545,7 +545,7 @@ impl Decoder
     }
 
     // Computes the picture order count of the picture starting here, clause 8.3.1.
-    mtd updatePictureOrder(nalType, temporalId, pocLsb: u32, sps: const *Sps)
+    mtd updatePictureOrder(nalType, temporalId, pocLsb: u32, sps: *const Sps)
     {
         // Only a random access point that starts a decode, refreshes the picture buffer,
         // or breaks the link suppresses leading pictures that need older references.
@@ -574,7 +574,7 @@ impl Decoder
         }
     }
 
-    private mtd computePictureOrder(nalType, pocLsb: u32, sps: const *Sps)
+    private mtd computePictureOrder(nalType, pocLsb: u32, sps: *const Sps)
     {
         let maxPocLsb = 1_u32 << sps.log2MaxPocLsb
         if isIrapNal(nalType) and .noRaslOutput
@@ -603,11 +603,11 @@ impl Decoder
     }
 
     // Finds a decoded picture by its order count.
-    mtd findByPoc(poc: s32, shortTerm: bool)->*Frame?
+    mtd findByPoc(poc: s32, shortTerm: bool)->maybe *Frame
     {
         for index in .referenceCount
         {
-            let reference = &.references[index]
+            let reference = ref .references[index]
             let frame     = unwrap reference.frame
             if frame.poc != poc
             {
@@ -626,7 +626,7 @@ impl Decoder
     }
 
     // Finds a long-term picture by the low bits of its order count.
-    mtd findByPocLsb(pocLsb: u32, mask: u32)->*Frame?
+    mtd findByPocLsb(pocLsb: u32, mask: u32)->maybe *Frame
     {
         for index in .referenceCount
         {
@@ -641,11 +641,11 @@ impl Decoder
     }
 
     // Takes a free picture out of the decoded picture buffer.
-    mtd acquireFrame()->*Frame?
+    mtd acquireFrame()->maybe *Frame
     {
-        for &frame in .dpb
+        for ref frame in .dpb
         {
-            if Atomic.get(&frame.reconstructionHolds) == 0 and Atomic.get(&frame.heldByCaller) == 0
+            if Atomic.get(ref frame.reconstructionHolds) == 0 and Atomic.get(ref frame.heldByCaller) == 0
             {
                 return frame
             }
@@ -658,7 +658,7 @@ impl Decoder
     //
     // Every picture the set does not name stops being a reference. The set is stated relative to
     // the current picture's order count, so it has to be resolved after the count is known.
-    mtd applyReferencePictureSet(header: const *SliceHeader, sps: const *Sps) fail
+    mtd applyReferencePictureSet(header: *const SliceHeader, sps: *const Sps) fail
     {
         var stCurrBefore, stCurrAfter, stFoll: [MaxRefPics] s32
         var ltCurr, ltFoll: [MaxRefPics] s32
@@ -721,7 +721,7 @@ impl Decoder
         var keep: [MaxDpbFrames] bool
         for index in .referenceCount
         {
-            let reference = &.references[index]
+            let reference = ref .references[index]
             let frame     = unwrap reference.frame
             if frame == .current
             {
@@ -775,7 +775,7 @@ impl Decoder
             let frame = unwrap .references[index].frame
             if frame != .current and not keep[index]
             {
-                Atomic.add(&frame.reconstructionHolds, ~0_u32)
+                Atomic.add(ref frame.reconstructionHolds, ~0_u32)
                 .referenceCount    -= 1
                 .references[index] = .references[.referenceCount]
                 .references[.referenceCount] = {}
@@ -793,14 +793,14 @@ impl Decoder
     }
 
     // Builds the reference picture lists of clause 8.3.4.
-    private mtd buildLists(header: const *SliceHeader, before, after, longTerm: const [..] s32, lsbMask: u32) fail
+    private mtd buildLists(header: *const SliceHeader, before, after, longTerm: [..] const s32, lsbMask: u32) fail
     {
         if header.sliceType == SliceTypeI
         {
             return
         }
 
-        var temp:      [ListCount, 3 * MaxRefPics] (*Frame?)
+        var temp:      [ListCount, 3 * MaxRefPics] maybe *Frame
         var tempPoc:   [ListCount, 3 * MaxRefPics] s32
         var tempLong:  [ListCount, 3 * MaxRefPics] bool
         var tempCount: [ListCount] u32
@@ -896,9 +896,9 @@ impl Decoder
     }
 
     // Returns the decoded picture closest in order count to `poc`, for a missing reference.
-    private mtd nearestReference(poc: s32)->*Frame?
+    private mtd nearestReference(poc: s32)->maybe *Frame
     {
-        var best: *Frame?
+        var best: maybe *Frame
         var bestDistance = Swag.S32.Max
         for index in .referenceCount
         {

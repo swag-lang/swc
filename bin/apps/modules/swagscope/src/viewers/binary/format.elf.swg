@@ -341,7 +341,7 @@ private func readElfSections(image: *BinaryImage, at, entrySize, count, stringIn
 
 // Reports the section header table from the decoded `sections`, each section as a group spanning
 // the bytes it stores, or a note when the file has no section table.
-private func reportElfSections(image: *BinaryImage, report: *Report, sections: const [..] ElfSection, at, entrySize: u64, is64: bool)
+private func reportElfSections(image: *BinaryImage, report: *Report, sections: [..] const ElfSection, at, entrySize: u64, is64: bool)
 {
     let texts = texts()
     if not at
@@ -386,9 +386,9 @@ private func reportElfSections(image: *BinaryImage, report: *Report, sections: c
 }
 
 // Adds the dynamic section, which is the whole of what a shared library asks of its loader.
-private func reportElfDynamic(image: *BinaryImage, report: *Report, sections: const [..] ElfSection, is64: bool)
+private func reportElfDynamic(image: *BinaryImage, report: *Report, sections: [..] const ElfSection, is64: bool)
 {
-    var dynamic: const *ElfSection?
+    var dynamic: maybe *const ElfSection
     for section in sections where section.kind == 6
     {
         dynamic = section
@@ -468,7 +468,7 @@ private func reportElfDynamic(image: *BinaryImage, report: *Report, sections: co
 }
 
 // Adds the two notes worth naming: the interpreter a program is started by, and the build identity.
-private func reportElfNotes(image: *BinaryImage, report: *Report, sections: const [..] ElfSection)
+private func reportElfNotes(image: *BinaryImage, report: *Report, sections: [..] const ElfSection)
 {
     let texts = texts()
     for section in sections

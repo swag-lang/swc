@@ -15,6 +15,6 @@ using Core, Viewers
 
     source += "</cols>"
     var error: Swag.Error
-    discard catch Xlsx.SheetStyleDefaults.parse(source) as error
+    discard catch Xlsx.SheetStyleDefaults.parse(source) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

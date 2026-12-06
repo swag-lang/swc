@@ -1,23 +1,23 @@
 #global public
 
 #[Swag.NoInline]
-func depReleaseBox(box: *(*s32?))
+func depReleaseBox(box: *maybe *s32)
 {
-    if let item = box[]
+    if let item = deref box
     {
         var request: Swag.AllocatorRequest
         request.address = item
         request.size    = #sizeof(s32)
-        Swag.getContext().allocator!.free(&request)
-        box[] = null
+        Swag.getContext().allocator!.free(ref request)
+        deref box = null
     }
 }
 
 #[Swag.NoInline]
-func depReleaseBoxWrapper(box: *(*s32?)) => depReleaseBox(box)
+func depReleaseBoxWrapper(box: *maybe *s32) => depReleaseBox(box)
 
 #[Swag.NoInline]
-func depReleaseBoxOuter(box: *(*s32?)) => depReleaseBoxWrapper(box)
+func depReleaseBoxOuter(box: *maybe *s32) => depReleaseBoxWrapper(box)
 
 #[Swag.NoInline]
-func depReleaseSecondBox(_: *(*s32?), box: *(*s32?)) => depReleaseBoxOuter(box)
+func depReleaseSecondBox(_: *maybe *s32, box: *maybe *s32) => depReleaseBoxOuter(box)

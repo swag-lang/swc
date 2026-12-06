@@ -2,7 +2,7 @@
 
 struct CallbackDialog
 {
-    sigPressed: (func||(*CallbackDialog, string)->bool)?
+    sigPressed: maybe func||(*CallbackDialog, string)->bool
 }
 
 struct CallbackOwner
@@ -28,7 +28,7 @@ impl CallbackOwner
     mtd bindAndRun()->string
     {
         var dlgStorage: CallbackDialog
-        let dlg = &dlgStorage
+        let dlg = ref dlgStorage
         dlg.sigPressed = mtd|dlg|(dialog, buttonId)     // swc-expected-error {{sema_err_cannot_cast}}
         {
             discard dlg, dialog

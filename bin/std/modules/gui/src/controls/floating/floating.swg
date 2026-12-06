@@ -38,8 +38,8 @@ internal func paintFloatingGround(wnd: *Wnd, painter: *Painter, body: Math.Recta
     // the smaller component-specific corners and an explicitly customized FloatingPanel radius.
     if radius == metrics.corner_Floating
     {
-        theme.drawSubRect(painter, body, &theme.rects.frameWnd_RoundBk, colors.surface)
-        theme.drawSubRect(painter, body, &theme.rects.frameWnd_RoundBorder, colors.line)
+        theme.drawSubRect(painter, body, ref theme.rects.frameWnd_RoundBk, colors.surface)
+        theme.drawSubRect(painter, body, ref theme.rects.frameWnd_RoundBorder, colors.line)
         return
     }
 

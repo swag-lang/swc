@@ -14,7 +14,7 @@ struct HmacSha256
 }
 
 #[Swag.Inline]
-internal func(Words: u64) writeSha2HmacDigest(digest: const [*] u32, output: [*] u8)
+internal func writeSha2HmacDigest!{Words: u64}(digest: [*] const u32, output: [*] u8)
 {
     let destination = cast([*] u32, output)
     Math.Simd.store(destination, Math.nativeToBigEndian(Math.Simd.load(digest)))
@@ -32,7 +32,7 @@ internal func(Words: u64) writeSha2HmacDigest(digest: const [*] u32, output: [*]
 }
 
 #[Swag.Inline]
-internal func(Words: u64) sha2HmacDigestBytes(digest: [Words] u32)->[Words * #sizeof(u32)] u8
+internal func sha2HmacDigestBytes!{Words: u64}(digest: [Words] u32)->[Words * #sizeof(u32)] u8
 {
     var result: #returntype
     writeSha2HmacDigest!{Words}(digest.buffer, result.buffer)
@@ -40,7 +40,7 @@ internal func(Words: u64) sha2HmacDigestBytes(digest: [Words] u32)->[Words * #si
 }
 
 #[Swag.Inline]
-internal func(Mask: u8) xorSha2HmacPad(pad: [*] u8)
+internal func xorSha2HmacPad!{Mask: u8}(pad: [*] u8)
 {
     let mask = Math.Simd.splat(Mask)
     const Width = #sizeof(Math.Simd.U8x16)
@@ -54,7 +54,7 @@ internal func(Mask: u8) xorSha2HmacPad(pad: [*] u8)
 impl HmacSha256
 {
     // Creates an initialized HMAC-SHA-256 sequence for `key`.
-    func create(key: const [..] u8)->HmacSha256
+    func create(key: [..] const u8)->HmacSha256
     {
         var result: #returntype
         result.reset(key)
@@ -62,7 +62,7 @@ impl HmacSha256
     }
 
     // Replaces any previous keyed state and starts a new sequence for `key`.
-    mtd reset(key: const [..] u8)
+    mtd reset(key: [..] const u8)
     {
         if .initialized
         {
@@ -73,12 +73,12 @@ impl HmacSha256
         if key.count > 64
         {
             var hashed = sha2HmacDigestBytes!{8}(Hash.Sha256.compute(key))
-            Swag.memcpy(&pad[0], &hashed[0], #sizeof(hashed))
+            Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
             secureClear(hashed)
         }
         else if key.count
         {
-            Swag.memcpy(&pad[0], key.buffer, key.count)
+            Swag.memcpy(ref pad[0], key.buffer, key.count)
         }
 
         .inner.reset()
@@ -96,7 +96,7 @@ impl HmacSha256
     }
 
     // Includes `data` in the running authentication code.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         Swag.assert(.initialized, "HMAC-SHA-256 needs an initialized sequence")
         .inner.update(data)
@@ -132,7 +132,7 @@ impl HmacSha256
     }
 
     // Computes HMAC-SHA-256 for `data` in one operation.
-    func compute(key, data: const [..] u8)->HmacSha256Digest
+    func compute(key, data: [..] const u8)->HmacSha256Digest
     {
         var hmac = HmacSha256.create(key)
         hmac.update(data)

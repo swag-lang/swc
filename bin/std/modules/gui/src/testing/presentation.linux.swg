@@ -70,7 +70,7 @@ func verifyNativePresentation(surface: *Surface)->bool fail
         fail Errors.InvalidFormatError{Errors.mkString("unsupported X11 presentation pixel layout")}
     }
 
-    let target = surface.hasDisabledTint() ? &surface.presentationTarget : &surface.rt
+    let target = surface.hasDisabledTint() ? ref surface.presentationTarget : ref surface.rt
     surface.app.renderer.setCurrentContext(surface.rc)
     let expected = surface.app.renderer.readRenderTarget(target, 0, 0, width, height)
     if not expected.isValid() or cast(u64, context.xcb_get_image_data_length(reply)) != expected.byteCount

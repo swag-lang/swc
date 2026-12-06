@@ -60,7 +60,7 @@ struct Toast
         }
     }
 
-    timer:      *Timer?            // Pending departure, removed while the pointer is over the pill.
+    timer:      maybe *Timer            // Pending departure, removed while the pointer is over the pill.
     hovered:    bool               // Whether the pointer is over the pill.
     hotAction:  bool               // Whether the pointer is over the action.
     actionRect: Math.Rectangle     // Where the action stands, in local coordinates.
@@ -287,7 +287,7 @@ impl Toast
 {
     // Creates a hidden toast over `parent`, which it stands centred above the foot of.
     #[Swag.Discardable]
-    func create(parent: *Wnd, id: WndId? = null)->*Toast
+    func create(parent: *Wnd, id: maybe WndId = null)->*Toast
     {
         with let result = Wnd.create!{Toast}(parent, null, {}, id)
         {

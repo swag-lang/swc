@@ -29,7 +29,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"SGI - Silicon Graphics RGB", ".sgi;.rgb;.rgba;.bw"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var settings: EncodeOptions
         if options.buffer != null
@@ -39,7 +39,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"SGI encoder options must be Sgi.EncodeOptions"}
             }
 
-            settings = cast(const *EncodeOptions, unwrap options.buffer)[]
+            settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if settings.storage != .Raw and settings.storage != .Rle
@@ -55,12 +55,12 @@ internal impl IImageEncoder for Encoder
         let compressed = settings.storage == .Rle
         switch image.pixelFormat
         {
-        case .Gray8:         try writeImage!{u8, 1}(result, &image, compressed)
-        case .Gray16:        try writeImage!{u16, 1}(result, &image, compressed)
-        case .RGB8, .BGR8:   try writeImage!{u8, 3}(result, &image, compressed)
-        case .RGB16:         try writeImage!{u16, 3}(result, &image, compressed)
-        case .RGBA8, .BGRA8: try writeImage!{u8, 4}(result, &image, compressed)
-        case .RGBA16:        try writeImage!{u16, 4}(result, &image, compressed)
+        case .Gray8:         try writeImage!{u8, 1}(result, ref image, compressed)
+        case .Gray16:        try writeImage!{u16, 1}(result, ref image, compressed)
+        case .RGB8, .BGR8:   try writeImage!{u8, 3}(result, ref image, compressed)
+        case .RGB16:         try writeImage!{u16, 3}(result, ref image, compressed)
+        case .RGBA8, .BGRA8: try writeImage!{u8, 4}(result, ref image, compressed)
+        case .RGBA16:        try writeImage!{u16, 4}(result, ref image, compressed)
         default:             fail UnsupportedFormatError{"SGI encoder supports eight- and sixteen-bit grayscale, RGB, and RGBA images"}
         }
     }
@@ -85,7 +85,7 @@ private func writeHeader(header: [*] u8, width, height: u16, channels, sampleByt
 }
 
 #[Swag.Inline]
-private func(Sample) packetWord(value: u8)->Sample
+private func packetWord!{Sample}(value: u8)->Sample
 {
     #static if #sizeof(Sample) == 1
     {
@@ -98,7 +98,7 @@ private func(Sample) packetWord(value: u8)->Sample
 }
 
 #[Swag.Inline]
-private func(Sample) literalEnd(source: const [*] Sample, first, stop, width: u64)->u64
+private func literalEnd!{Sample}(source: [*] const Sample, first, stop, width: u64)->u64
 {
     const Lanes = 16 / #sizeof(Sample)
     let last   = Math.min(stop, width > 2 ? width - 2 : 0)
@@ -131,7 +131,7 @@ private func(Sample) literalEnd(source: const [*] Sample, first, stop, width: u6
 }
 
 #[Swag.Inline]
-private func(Sample) repeatEnd(source: const [*] Sample, first, stop: u64, sample: Sample)->u64
+private func repeatEnd!{Sample}(source: [*] const Sample, first, stop: u64, sample: Sample)->u64
 {
     const Lanes = 16 / #sizeof(Sample)
     let repeated = Simd.splat(sample)
@@ -156,7 +156,7 @@ private func(Sample) repeatEnd(source: const [*] Sample, first, stop: u64, sampl
     return cursor
 }
 
-private func(Sample) encodeScanline(destination: [*] Sample, source: const [*] Sample, width: u64)->u64
+private func encodeScanline!{Sample}(destination: [*] Sample, source: [*] const Sample, width: u64)->u64
 {
     var output, cursor: u64
     while cursor < width
@@ -190,7 +190,7 @@ private func(Sample) encodeScanline(destination: [*] Sample, source: const [*] S
 }
 
 // A packed input block contributes only the bytes of this channel to the planar block.
-private func(Channels: u64, SampleBytes: u64) gatherMasks()->[Channels][Channels] Simd.U8x16
+private func gatherMasks!{Channels: u64, SampleBytes: u64}()->[Channels][Channels] Simd.U8x16
 {
     var result: #returntype
     for channel in Channels
@@ -211,7 +211,7 @@ private func(Channels: u64, SampleBytes: u64) gatherMasks()->[Channels][Channels
     return result
 }
 
-private func(Sample, Channels: u64) gatherScanline(destination: [*] Sample, source: const [*] Sample, width, component: u64)
+private func gatherScanline!{Sample, Channels: u64}(destination: [*] Sample, source: [*] const Sample, width, component: u64)
 {
     #static if Channels == 1 and #sizeof(Sample) == 1
     {
@@ -235,7 +235,7 @@ private func(Sample, Channels: u64) gatherScanline(destination: [*] Sample, sour
             let masks = Masks[component]
             while width - x >= Lanes
             {
-                let input  = cast(const [*] u8, source + x * Channels)
+                let input  = cast([*] const u8, source + x * Channels)
                 let first  = Simd.shuffle(Simd.load(input), masks[0])
                 let second = Simd.shuffle(Simd.load(input + 16), masks[1])
                 let third  = Simd.shuffle(Simd.load(input + 32), masks[2])
@@ -273,7 +273,7 @@ private func(Sample, Channels: u64) gatherScanline(destination: [*] Sample, sour
     }
 }
 
-private func(Sample, Channels: u64) writeImage(result: *ConcatBuffer, image: const *Image, compressed: bool) fail
+private func writeImage!{Sample, Channels: u64}(result: *ConcatBuffer, image: *const Image, compressed: bool) fail
 {
     const SampleBytes = #sizeof(Sample)
     let width    = cast(u64, image.width)
@@ -283,7 +283,7 @@ private func(Sample, Channels: u64) writeImage(result: *ConcatBuffer, image: con
     let prefix   = HeaderBytes + (compressed ? 8 * rowCount : image.byteCount)
     let header   = result.reserveInPlace(prefix)
     writeHeader(header, cast(u16, width), cast(u16, height), Channels, SampleBytes, compressed)
-    let pixels    = cast(const [*] Sample, image.pixels.storage())
+    let pixels    = cast([*] const Sample, image.pixels.storage())
     let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
 
     if not compressed
@@ -331,7 +331,7 @@ private func(Sample, Channels: u64) writeImage(result: *ConcatBuffer, image: con
             let index = channel * height + row
             offsets[index] = Math.nativeToBigEndian(cast(u32, start))
             lengths[index] = Math.nativeToBigEndian(cast(u32, size))
-            result.addBytes(Swag.makeSlice(cast(const [*] u8, packet), size), contiguous: false)
+            result.addBytes(Swag.makeSlice(cast([*] const u8, packet), size), contiguous: false)
         }
     }
 }

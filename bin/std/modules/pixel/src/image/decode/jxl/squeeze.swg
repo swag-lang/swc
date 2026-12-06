@@ -78,7 +78,7 @@ func readSqueezes(input: *BitInput, width, height, channels: u32)->Array!{Squeez
     return #move result
 }
 
-func describeSqueezed(planes: *Array!{SqueezePlane}, steps: const [..] SqueezeStep, width, height, channels: u32) fail
+func describeSqueezed(planes: *Array!{SqueezePlane}, steps: [..] const SqueezeStep, width, height, channels: u32) fail
 {
     planes.reserve(SqueezePlaneLimit)
     for channels
@@ -106,8 +106,8 @@ func describeSqueezed(planes: *Array!{SqueezePlane}, steps: const [..] SqueezeSt
 
         for i in step.count
         {
-            let mean   = &planes[step.first + i]
-            let detail = &planes[offset + i]
+            let mean   = ref planes[step.first + i]
+            let detail = ref planes[offset + i]
             if not mean.width or not mean.height
             {
                 fail InvalidFormatError{"JPEG XL squeeze targets an empty plane"}
@@ -160,7 +160,7 @@ func squeezeTendency(previous, average, next: s32)->s32
     return previous < next ? -prediction : prediction
 }
 
-func restoreSqueezed(mean: *SqueezePlane, detail: const *SqueezePlane, horizontal: bool) fail
+func restoreSqueezed(mean: *SqueezePlane, detail: *const SqueezePlane, horizontal: bool) fail
 {
     let width  = horizontal ? mean.width + detail.width : mean.width
     let height = horizontal ? mean.height : mean.height + detail.height
@@ -222,32 +222,32 @@ func restoreSqueezed(mean: *SqueezePlane, detail: const *SqueezePlane, horizonta
     mean.verticalShift   -= cast(u32, not horizontal)
 }
 
-func readSqueezed(input: *BitInput, plan: const *ResidualPlan, image: *Image, transforms: const *GroupTransforms, width, height: u32, layout: SampleLayout) fail
+func readSqueezed(input: *BitInput, plan: *const ResidualPlan, image: *Image, transforms: *const GroupTransforms, width, height: u32, layout: SampleLayout) fail
 {
     let steps = transforms.squeezes.toSlice()
     var planes: Array!{SqueezePlane}
-    try describeSqueezed(&planes, steps, width, height, layout.channels)
+    try describeSqueezed(ref planes, steps, width, height, layout.channels)
     var distanceWidth: u32
-    for &plane in planes
+    for ref plane in planes
     {
         distanceWidth = Math.max(distanceWidth, plane.width)
     }
 
     let capacity = width * height * layout.channels
-    var run      = ResidualRun{state: try beginEntropy(input, &plan.coding)}
-    run.init(&plan.coding, capacity, distanceWidth)
-    for &plane, channel in planes where plane.width and plane.height
+    var run      = ResidualRun{state: try beginEntropy(input, ref plan.coding)}
+    run.init(ref plan.coding, capacity, distanceWidth)
+    for ref plane, channel in planes where plane.width and plane.height
     {
         let samples = cast(u64, plane.width) * plane.height
         plane.samples.reserve(samples)
         plane.samples.count = samples
-        var references: [4] (const [*] s32?)
+        var references: [4] maybe [*] const s32
         var before = channel
         var count:      u32
         while before and count < plan.references
         {
             before -= 1
-            let source = &planes[before]
+            let source = ref planes[before]
             if source.width == plane.width and
                source.height == plane.height and
                source.horizontalShift == plane.horizontalShift and
@@ -260,18 +260,18 @@ func readSqueezed(input: *BitInput, plan: const *ResidualPlan, image: *Image, tr
 
         try readPlane(input,
                       plan,
-                      &run,
+                      ref run,
                       plane.samples.toSlice(),
                       plane.width,
                       plane.height,
                       cast(u32, channel),
                       0,
                       capacity,
-                      &transforms.weights,
-                      &references)
+                      ref transforms.weights,
+                      ref references)
     }
 
-    try finishEntropy(run.state, &plan.coding)
+    try finishEntropy(run.state, ref plan.coding)
     try input.align()
     if input.offset >> 3 != input.source.count
     {
@@ -286,7 +286,7 @@ func readSqueezed(input: *BitInput, plan: const *ResidualPlan, image: *Image, tr
         let offset = step.adjacent ? step.first + step.count : cast(u32, planes.count) - step.count
         for i in step.count
         {
-            try restoreSqueezed(&planes[step.first + i], &planes[offset + i], step.horizontal)
+            try restoreSqueezed(ref planes[step.first + i], ref planes[offset + i], step.horizontal)
         }
 
         for i in offset until cast(u32, planes.count) - step.count
@@ -303,14 +303,14 @@ func readSqueezed(input: *BitInput, plan: const *ResidualPlan, image: *Image, tr
         pixels[c] = #move planes[c].samples
     }
 
-    undoColorRange(&pixels, transforms, 0, transforms.colorCount, width * height)
-    clampDisplayPlanes(&pixels, layout)
+    undoColorRange(ref pixels, transforms, 0, transforms.colorCount, width * height)
+    clampDisplayPlanes(ref pixels, layout)
     if layout.wide
     {
-        try writeGroupPixels!{u16}(image, &pixels, {}, 0, 0, width, height, layout, [])
+        try writeGroupPixels!{u16}(image, ref pixels, {}, 0, 0, width, height, layout, [])
     }
     else
     {
-        try writeGroupPixels!{u8}(image, &pixels, {}, 0, 0, width, height, layout, [])
+        try writeGroupPixels!{u8}(image, ref pixels, {}, 0, 0, width, height, layout, [])
     }
 }

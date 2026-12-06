@@ -1,8 +1,8 @@
 #global private
 
-func(U) localStructDefaultType()->bool
+func localStructDefaultType!{U}()->bool
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -12,9 +12,9 @@ func(U) localStructDefaultType()->bool
     return #typeof(data.value) == U and data.value == cast(U, 2)
 }
 
-func(U) localStructExplicitType()->u16
+func localStructExplicitType!{U}()->u16
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -24,9 +24,9 @@ func(U) localStructExplicitType()->u16
     return data.value
 }
 
-func(U) localUnionDefaultType()->bool
+func localUnionDefaultType!{U}()->bool
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32
@@ -37,9 +37,9 @@ func(U) localUnionDefaultType()->bool
     return #typeof(data.value) == U and data.value == cast(U, 3)
 }
 
-func(U) localUnionExplicitType()->u16
+func localUnionExplicitType!{U}()->u16
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32
@@ -50,9 +50,9 @@ func(U) localUnionExplicitType()->u16
     return data.value
 }
 
-func(U) localStructExplicitLiteral()->u16
+func localStructExplicitLiteral!{U}()->u16
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -61,9 +61,9 @@ func(U) localStructExplicitLiteral()->u16
     return data.value
 }
 
-func(U) localStructImplicitLiteral(value: U)->U
+func localStructImplicitLiteral!{U}(value: U)->U
 {
-    struct(T = U) Local
+    struct Local!{T = U}
     {
         value: T
     }
@@ -72,9 +72,9 @@ func(U) localStructImplicitLiteral(value: U)->U
     return data.value
 }
 
-func(U) localUnionExplicitLiteral()->u16
+func localUnionExplicitLiteral!{U}()->u16
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32
@@ -84,9 +84,9 @@ func(U) localUnionExplicitLiteral()->u16
     return data.value
 }
 
-func(U) localUnionImplicitLiteral(value: U)->U
+func localUnionImplicitLiteral!{U}(value: U)->U
 {
-    union(T = U) Local
+    union Local!{T = U}
     {
         value: T
         other: s32
@@ -96,9 +96,9 @@ func(U) localUnionImplicitLiteral(value: U)->U
     return data.value
 }
 
-func(T, V) localStructPartialLiteral(tail: V)->V
+func localStructPartialLiteral!{T, V}(tail: V)->V
 {
-    struct(A, B = string, C = V) Local
+    struct Local!{A, B = string, C = V}
     {
         first:  A
         second: B
@@ -109,9 +109,9 @@ func(T, V) localStructPartialLiteral(tail: V)->V
     return data.third
 }
 
-func(T) localUnionPartialLiteral(value: T)->T
+func localUnionPartialLiteral!{T}(value: T)->T
 {
-    union(N: s32 = 3, U = T) Local
+    union Local!{N: s32 = 3, U = T}
     {
         value: U
         count: s32

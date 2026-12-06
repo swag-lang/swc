@@ -37,7 +37,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.odt"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.odt"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "odt")
     let panel = assume cast(*Odt.Panel, window.currentView)
     Swag.require(panel.view != null and panel.outline!.headings.count == 4)

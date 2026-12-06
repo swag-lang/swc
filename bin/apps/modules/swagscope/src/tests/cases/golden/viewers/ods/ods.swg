@@ -8,12 +8,12 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.ods"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.ods"), false, 1040, 720)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.ods.budget.encre")
+    assertScopeImageGolden(ref image, "viewer.ods.budget.encre")
 }
 
 // A producer-converted monthly budget with cached amounts reads on Papier.
@@ -28,7 +28,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.ods"), true, 560, 400)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.ods"), true, 560, 400)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     let panel = assume cast(*Xlsx.Panel, window.currentView)
@@ -37,5 +37,5 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.ods.reading.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.ods.reading.fr.paper")
 }

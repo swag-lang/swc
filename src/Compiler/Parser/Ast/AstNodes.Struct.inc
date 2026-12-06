@@ -1515,12 +1515,12 @@ struct AstAliasDecl : AstNamedNodeT<AstNodeId::AliasDecl>
 struct AstErrorManagementExpr : AstNodeT<AstNodeId::ErrorManagementExpr>
 {
     AstNodeRef nodeExprRef;
-    AstNodeRef nodeCaptureRef; // 'Swag.Error' owner in 'as owner'
+    AstNodeRef nodeCaptureRef; // 'Swag.Error' owner in 'into owner'
 
     // 'catch e orelse V' value, or 'catch e { H }' handler block, used when 'e' fails.
     AstNodeRef nodeFallbackRef;
 
-    // First 'Swag.err' read in the fallback or handler: the error binding it needs.
+    // The name 'as e' gives the error in the fallback or handler; invalid without a binding.
     TokenRef errNameTokRef;
 
     void collectChildren(SmallVector<AstNodeRef>& out, const Ast&) const { AstNode::collectChildren(out, {nodeCaptureRef, nodeExprRef, nodeFallbackRef}); }
@@ -1856,10 +1856,10 @@ struct AstInfiniteLoopStmt : AstNodeT<AstNodeId::InfiniteLoopStmt>
 struct AstErrorManagementStmt : AstNodeT<AstNodeId::ErrorManagementStmt>
 {
     AstNodeRef nodeBodyRef;
-    AstNodeRef nodeCaptureRef; // 'Swag.Error' owner in 'as owner'
+    AstNodeRef nodeCaptureRef; // 'Swag.Error' owner in 'into owner'
     AstNodeRef nodeHandlerRef; // 'catch e { H }' failure handler; invalid otherwise
 
-    // First 'Swag.err' read in the handler: the error binding it needs.
+    // The name 'as e' gives the error in the handler; invalid without a binding.
     TokenRef errNameTokRef;
 
     void collectChildren(SmallVector<AstNodeRef>& out, const Ast&) const { AstNode::collectChildren(out, {nodeCaptureRef, nodeBodyRef, nodeHandlerRef}); }

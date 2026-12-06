@@ -17,10 +17,10 @@ private const ShiftBytes12  = cast(Math.Simd.U8x16, [0x80_u8, 0x80, 0x80, 0x80, 
 private const CarryBytes6   = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3])
 private const CarryBytes3   = cast(Math.Simd.U8x16, [12_u8, 13, 14, 12, 13, 14, 12, 13, 14, 12, 13, 14, 12, 13, 14, 12])
 
-func countSame24(pixel, source: const [*] u8, pixelCount: u64)->u64
+func countSame24(pixel, source: [*] const u8, pixelCount: u64)->u64
 {
     using Math.Simd
-    let pair    = cast(const *u16, pixel)[]
+    let pair    = deref cast(*const u16, pixel)
     let last    = pixel[2]
     let word    = cast(u32, pair) | (cast(u32, last) << 16)
     let pattern = shuffle(cast #bit(U8x16, splat(word)), RepeatBgr24)
@@ -39,7 +39,7 @@ func countSame24(pixel, source: const [*] u8, pixelCount: u64)->u64
     while x < pixelCount
     {
         let at = source + x * 3
-        if cast(const *u16, at)[] != pair or at[2] != last
+        if deref cast(*const u16, at) != pair or at[2] != last
         {
             break
         }
@@ -50,13 +50,13 @@ func countSame24(pixel, source: const [*] u8, pixelCount: u64)->u64
     return x
 }
 
-func countSame32(pixel, source: const [*] u8, pixelCount: u64)->u64
+func countSame32(pixel, source: [*] const u8, pixelCount: u64)->u64
 {
-    let pattern = Math.Simd.splat(cast(const *u32, pixel)[])
+    let pattern = Math.Simd.splat(deref cast(*const u32, pixel))
     var x       = 0_u64
     while pixelCount - x >= 4
     {
-        if not Math.Simd.allTrue(Math.Simd.load(cast(const [*] u32, source) + x) == pattern)
+        if not Math.Simd.allTrue(Math.Simd.load(cast([*] const u32, source) + x) == pattern)
         {
             break
         }
@@ -66,7 +66,7 @@ func countSame32(pixel, source: const [*] u8, pixelCount: u64)->u64
 
     while x < pixelCount
     {
-        if cast(const [*] u32, source)[x] != cast(const *u32, pixel)[]
+        if cast([*] const u32, source)[x] != deref cast(*const u32, pixel)
         {
             break
         }
@@ -77,7 +77,7 @@ func countSame32(pixel, source: const [*] u8, pixelCount: u64)->u64
     return x
 }
 
-func swapRedBlue24Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func swapRedBlue24Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     var x = 0_u64
     while pixelCount - x >= 6
@@ -101,7 +101,7 @@ func swapRedBlue24Row(source: const [*] u8, destination: [*] u8, pixelCount: u64
 //
 // The two slices must be disjoint, have the same size, and hold complete three-byte pixels.
 // Returns false without writing when any of these conditions fails.
-public func swapRedBlue24Row(source: const [..] u8, destination: [..] u8)->bool
+public func swapRedBlue24Row(source: [..] const u8, destination: [..] u8)->bool
 {
     if source.count != destination.count or
        source.count % 3 or
@@ -114,7 +114,7 @@ public func swapRedBlue24Row(source: const [..] u8, destination: [..] u8)->bool
     return true
 }
 
-func swapRedBlue32Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func swapRedBlue32Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     var x = 0_u64
     while pixelCount - x >= 4
@@ -157,7 +157,7 @@ private const StraightAlpha8Table = #run buildStraightAlpha8Table()
 
 // Copies premultiplied RGBA8 or BGRA8 samples as straight alpha.
 // Source and target may be the same buffer.
-func writeStraightAlpha8(source: const [*] u8, target: [*] u8, count: u64, swapRedBlue: bool)
+func writeStraightAlpha8(source: [*] const u8, target: [*] u8, count: u64, swapRedBlue: bool)
 {
     let blue = swapRedBlue ? 2 : 0
     let red  = 2 - blue
@@ -177,7 +177,7 @@ func writeStraightAlpha8(source: const [*] u8, target: [*] u8, count: u64, swapR
     }
 }
 
-func fillBgr24Row(pixel: const [*] u8, destination: [*] u8, pixelCount: u64)
+func fillBgr24Row(pixel: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     let packed  = cast(u32, pixel[0]) | (cast(u32, pixel[1]) << 8) | (cast(u32, pixel[2]) << 16)
     let pattern = Math.Simd.shuffle(cast #bit(Math.Simd.U8x16, Math.Simd.splat(packed)), RepeatBgr24)
@@ -198,9 +198,9 @@ func fillBgr24Row(pixel: const [*] u8, destination: [*] u8, pixelCount: u64)
     }
 }
 
-func fillBgra32Row(pixel: const [*] u8, destination: [*] u8, pixelCount: u64)
+func fillBgra32Row(pixel: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
-    let pattern = Math.Simd.splat(cast(const *u32, pixel)[])
+    let pattern = Math.Simd.splat(deref cast(*const u32, pixel))
     var x       = 0_u64
     while pixelCount - x >= 4
     {
@@ -210,12 +210,12 @@ func fillBgra32Row(pixel: const [*] u8, destination: [*] u8, pixelCount: u64)
 
     while x < pixelCount
     {
-        cast([*] u32, destination)[x] = cast(const *u32, pixel)[]
+        cast([*] u32, destination)[x] = deref cast(*const u32, pixel)
         x += 1
     }
 }
 
-func reverseBgr24Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func reverseBgr24Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     var x = 0_u64
     while pixelCount - x >= 6
@@ -237,7 +237,7 @@ func reverseBgr24Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
     }
 }
 
-func reverseBgra32Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func reverseBgra32Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     var x = 0_u64
     while pixelCount - x >= 4
@@ -249,7 +249,7 @@ func reverseBgra32Row(source: const [*] u8, destination: [*] u8, pixelCount: u64
 
     while x < pixelCount
     {
-        cast([*] u32, destination)[x] = cast(const [*] u32, source)[pixelCount - x - 1]
+        cast([*] u32, destination)[x] = cast([*] const u32, source)[pixelCount - x - 1]
         x += 1
     }
 }
@@ -271,12 +271,12 @@ public func restoreHorizontalDeltasInPlace(row: [..] u8, bytesPerPixel: u64)->bo
 
 // Restores each byte delta against the corresponding byte of the preceding pixel.
 #[Swag.Inline]
-func restoreHorizontalDeltas(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
+func restoreHorizontalDeltas(source: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
     restoreHorizontalDeltasImpl!{false}(source, destination, count, bytesPerPixel)
 }
 
-private func(const InPlace: bool) restoreHorizontalDeltasImpl(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
+private func restoreHorizontalDeltasImpl!{InPlace: bool}(source: [*] const u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
     var offset = 0_u64
     while offset < bytesPerPixel and offset < count
@@ -307,7 +307,7 @@ private func(const InPlace: bool) restoreHorizontalDeltasImpl(source: const [*] 
             values += Math.Simd.shuffle(values, ShiftBytes2)
             values += Math.Simd.shuffle(values, ShiftBytes4)
             values += Math.Simd.shuffle(values, ShiftBytes8)
-            let carry = cast(const [*] u16, (destination + offset - 2))[0]
+            let carry = cast([*] const u16, (destination + offset - 2))[0]
             values += cast #bit(Math.Simd.U8x16, Math.Simd.splat(carry))
             Math.Simd.store(destination + offset, values)
             offset += 16
@@ -351,7 +351,7 @@ private func(const InPlace: bool) restoreHorizontalDeltasImpl(source: const [*] 
             var values = Math.Simd.load(source + offset)
             values += Math.Simd.shuffle(values, ShiftBytes4)
             values += Math.Simd.shuffle(values, ShiftBytes8)
-            let carry = cast(const [*] u32, (destination + offset - 4))[0]
+            let carry = cast([*] const u32, (destination + offset - 4))[0]
             values += cast #bit(Math.Simd.U8x16, Math.Simd.splat(carry))
             Math.Simd.store(destination + offset, values)
             offset += 16
@@ -384,7 +384,7 @@ private func(const InPlace: bool) restoreHorizontalDeltasImpl(source: const [*] 
             }
             else
             {
-                let prior = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u64, (destination + offset - 6))[0]))
+                let prior = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u64, (destination + offset - 6))[0]))
                 values += Math.Simd.shuffle(prior, CarryBytes6)
                 Math.Simd.store(destination + offset, values)
             }
@@ -397,7 +397,7 @@ private func(const InPlace: bool) restoreHorizontalDeltasImpl(source: const [*] 
         {
             var values = Math.Simd.load(source + offset)
             values += Math.Simd.shuffle(values, ShiftBytes8)
-            let carry = cast(const [*] u64, (destination + offset - 8))[0]
+            let carry = cast([*] const u64, (destination + offset - 8))[0]
             values += cast #bit(Math.Simd.U8x16, Math.Simd.splat(carry))
             Math.Simd.store(destination + offset, values)
             offset += 16
@@ -413,7 +413,7 @@ private func(const InPlace: bool) restoreHorizontalDeltasImpl(source: const [*] 
 
 // Arranges a palette of at most sixteen packed colors into byte lookup tables.
 #[Swag.Inline]
-func smallPaletteTables(packed: const [*] u32, paletteSize: u64)->[4] Math.Simd.U8x16
+func smallPaletteTables(packed: [*] const u32, paletteSize: u64)->[4] Math.Simd.U8x16
 {
     // One byte table per channel, indexed by the low four bits of each source byte.
     var channels: [4 * 16] u8
@@ -429,7 +429,7 @@ func smallPaletteTables(packed: const [*] u32, paletteSize: u64)->[4] Math.Simd.
     var tables: [4] Math.Simd.U8x16
     for channel in 4
     {
-        tables[channel] = Math.Simd.load(&channels[channel * 16])
+        tables[channel] = Math.Simd.load(ref channels[channel * 16])
     }
 
     return tables
@@ -438,7 +438,7 @@ func smallPaletteTables(packed: const [*] u32, paletteSize: u64)->[4] Math.Simd.
 const PaletteDropAlpha = cast(Math.Simd.U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 128, 128, 128, 128])
 
 #[Swag.Inline]
-func(HAS_ALPHA: bool) writeSmallPaletteHalf(target: [*] u8, redGreen, blueAlpha: Math.Simd.U8x16)
+func writeSmallPaletteHalf!{HAS_ALPHA: bool}(target: [*] u8, redGreen, blueAlpha: Math.Simd.U8x16)
 {
     let rg     = cast #bit(Math.Simd.U16x8, redGreen)
     let ba     = cast #bit(Math.Simd.U16x8, blueAlpha)
@@ -457,14 +457,14 @@ func(HAS_ALPHA: bool) writeSmallPaletteHalf(target: [*] u8, redGreen, blueAlpha:
 }
 
 #[Swag.Inline]
-func(HAS_ALPHA: bool) writeSmallPaletteRow(source: const [*] u8, target: [*] u8, width: s32, tables: const [*] Math.Simd.U8x16, combined: *Math.Simd.U8x16)->s32
+func writeSmallPaletteRow!{HAS_ALPHA: bool}(source: [*] const u8, target: [*] u8, width: s32, tables: [*] const Math.Simd.U8x16, combined: *Math.Simd.U8x16)->s32
 {
     const Step = HAS_ALPHA ? 4 : 3
     var x = 0
     while width - x >= 16
     {
         let keys = Math.Simd.load(source + x)
-        combined[] |= keys
+        deref combined |= keys
         let r = Math.Simd.shuffle(tables[0], keys)
         let g = Math.Simd.shuffle(tables[1], keys)
         let b = Math.Simd.shuffle(tables[2], keys)
@@ -479,14 +479,14 @@ func(HAS_ALPHA: bool) writeSmallPaletteRow(source: const [*] u8, target: [*] u8,
 }
 
 #[Inline]
-private func changedByteMask(first, second: const [*] u8, channels: u32)->u32
+private func changedByteMask(first, second: [*] const u8, channels: u32)->u32
 {
     let equal = Math.Simd.load(first) == Math.Simd.load(second)
     return ~Math.Simd.bitmask(equal) & channels
 }
 
 // Finds the first and last changed byte in one packed row, optionally ignoring alpha.
-func changedPackedRow(first, second: const [*] u8, rowBytes: s32, ignoreAlpha: bool)->{ left, right: s32 }
+func changedPackedRow(first, second: [*] const u8, rowBytes: s32, ignoreAlpha: bool)->{ left, right: s32 }
 {
     let channels  = ignoreAlpha ? 0x7777_u32 : 0xFFFF_u32
     let vectorEnd = rowBytes & ~15

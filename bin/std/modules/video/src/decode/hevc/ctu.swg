@@ -97,7 +97,7 @@ impl Decoder
     {
         let sps    = unwrap .activeSps
         let pps    = unwrap .activePps
-        let header = &.header
+        let header = ref .header
         let nCbS   = 1_s32 << log2CbSize
 
         var bypass = false
@@ -142,8 +142,8 @@ impl Decoder
             }
 
             let motion = .deriveMergeMotion(x0, y0, nCbS, x0, y0, nCbS, nCbS, 0, Part2Nx2N, mergeIdx)
-            .storeMotion(x0, y0, nCbS, nCbS, &motion)
-            .interPredict(x0, y0, nCbS, nCbS, &motion)
+            .storeMotion(x0, y0, nCbS, nCbS, ref motion)
+            .interPredict(x0, y0, nCbS, nCbS, ref motion)
             .finishCodingUnit(x0, y0, nCbS)
             return
         }
@@ -433,7 +433,7 @@ impl Decoder
     // whether the coding unit still states a residual flag.
     private mtd predictionUnit(xCb, yCb, nCbS, xPb, yPb, nPbW, nPbH: s32, partIdx, partMode: u32)->bool fail
     {
-        let header = &.header
+        let header = ref .header
 
         let merge = .cabac.decision(CtxMergeFlag) != 0
         if merge
@@ -445,9 +445,9 @@ impl Decoder
             }
 
             let motion = .deriveMergeMotion(xCb, yCb, nCbS, xPb, yPb, nPbW, nPbH, partIdx, partMode, mergeIdx)
-            .storeMotion(xPb, yPb, nPbW, nPbH, &motion)
+            .storeMotion(xPb, yPb, nPbW, nPbH, ref motion)
             .markEdges(xPb, yPb, nPbW, nPbH, EdgePredictionLeft, EdgePredictionTop)
-            .interPredict(xPb, yPb, nPbW, nPbH, &motion)
+            .interPredict(xPb, yPb, nPbW, nPbH, ref motion)
             return true
         }
 
@@ -519,9 +519,9 @@ impl Decoder
             }
         }
 
-        .storeMotion(xPb, yPb, nPbW, nPbH, &motion)
+        .storeMotion(xPb, yPb, nPbW, nPbH, ref motion)
         .markEdges(xPb, yPb, nPbW, nPbH, EdgePredictionLeft, EdgePredictionTop)
-        .interPredict(xPb, yPb, nPbW, nPbH, &motion)
+        .interPredict(xPb, yPb, nPbW, nPbH, ref motion)
         return false
     }
 
@@ -621,7 +621,7 @@ impl Decoder
     }
 
     // Reads one partition mode, clause 9.3.3.7.
-    private mtd readPartMode(isIntra: bool, log2CbSize: u32, sps: const *Sps)->u32
+    private mtd readPartMode(isIntra: bool, log2CbSize: u32, sps: *const Sps)->u32
     {
         if .cabac.decision(CtxPartMode) != 0
         {
@@ -807,16 +807,16 @@ impl Decoder
             block.transformSkip = read.transformSkip
             block.lastX         = read.lastX
             block.lastY         = read.lastY
-            .reconstructResidual(&block)
+            .reconstructResidual(ref block)
         }
 
         if isIntra
         {
-            .addResidual(&block, cbfLuma)
+            .addResidual(ref block, cbfLuma)
         }
         else if cbfLuma
         {
-            .addResidualInPlace(&block)
+            .addResidualInPlace(ref block)
         }
 
         if not hasChroma
@@ -872,16 +872,16 @@ impl Decoder
                     chroma.transformSkip = read.transformSkip
                     chroma.lastX         = read.lastX
                     chroma.lastY         = read.lastY
-                    .reconstructResidual(&chroma)
+                    .reconstructResidual(ref chroma)
                 }
 
                 if isIntra
                 {
-                    .addResidual(&chroma, coded)
+                    .addResidual(ref chroma, coded)
                 }
                 else if coded
                 {
-                    .addResidualInPlace(&chroma)
+                    .addResidualInPlace(ref chroma)
                 }
             }
         }

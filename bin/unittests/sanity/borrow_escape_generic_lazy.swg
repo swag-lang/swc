@@ -7,9 +7,9 @@ interface BorrowLazyWriter
     mtd print(text: string)
 }
 
-struct(T) BorrowLazyBuffer
+struct BorrowLazyBuffer!{T}
 {
-    data: [*] T?
+    data: maybe [*] T
     count, capacity: u64
 }
 
@@ -22,7 +22,7 @@ impl BorrowLazyBuffer
         var request: Swag.AllocatorRequest
         request.address = .data
         request.size    = .capacity * #sizeof(T)
-        Swag.getContext().allocator!.free(&request)
+        Swag.getContext().allocator!.free(ref request)
     }
 
     mtd reserve()
@@ -31,8 +31,8 @@ impl BorrowLazyBuffer
         request.address = .data
         request.size    = (.capacity + 1) * #sizeof(T)
         request.oldSize = .capacity * #sizeof(T)
-        Swag.getContext().allocator!.realloc(&request)
-        .data     = cast([*] T?, request.address)
+        Swag.getContext().allocator!.realloc(ref request)
+        .data     = cast(maybe [*] T, request.address)
         .capacity += 1
     }
 

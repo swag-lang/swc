@@ -56,35 +56,35 @@ private func thumbnailFixture(name: string)->String => scopeTestDataPath(name, #
     var renderer = expect ThumbnailRenderer.create()
     let registry = createViewerPluginRegistry()
 
-    let markdown = expect renderThumbnail(&registry, &renderer, thumbnailFixture("markdown.images.md"))
+    let markdown = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("markdown.images.md"))
     Swag.require(markdown.width == 256 and markdown.height == 320)
 
     let htmlPath   = thumbnailFixture("viewer.html")
-    let html       = expect renderThumbnail(&registry, &renderer, htmlPath)
+    let html       = expect renderThumbnail(ref registry, ref renderer, htmlPath)
     let htmlSource = expect renderer.render(htmlPath, "HTML", true)
     Swag.require(html.isValid() and not Slice.equals(html.pixels.toSlice(), htmlSource.pixels.toSlice()))
 
     let rtfPath   = thumbnailFixture("viewer.rtf")
-    let rtf       = expect renderThumbnail(&registry, &renderer, rtfPath)
+    let rtf       = expect renderThumbnail(ref registry, ref renderer, rtfPath)
     let rtfSource = expect renderer.render(rtfPath, "RTF", true)
     Swag.require(rtf.isValid() and not Slice.equals(rtf.pixels.toSlice(), rtfSource.pixels.toSlice()))
 
-    let pdf = expect renderThumbnail(&registry, &renderer, thumbnailFixture("viewer.pdf"))
+    let pdf = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("viewer.pdf"))
     Swag.require(pdf.isValid())
     let genericPdf = expect renderer.render(thumbnailFixture("viewer.pdf"), "PDF", false)
     Swag.require(not Slice.equals(pdf.pixels.toSlice(), genericPdf.pixels.toSlice()))
 
-    let image = expect renderThumbnail(&registry, &renderer, thumbnailFixture("sample.svg"))
+    let image = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("sample.svg"))
     Swag.require(image.isValid())
 
-    let video = expect renderThumbnail(&registry, &renderer, thumbnailFixture("glint-aac-mjpeg.mp4"))
+    let video = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("glint-aac-mjpeg.mp4"))
     Swag.require(video.isValid())
 
-    let comic = expect renderThumbnail(&registry, &renderer, thumbnailFixture("viewer.comic.cbz"))
+    let comic = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("viewer.comic.cbz"))
     Swag.require(comic.isValid())
     let genericComic = expect renderer.render(thumbnailFixture("viewer.comic.cbz"), "Comic book", false)
     Swag.require(not Slice.equals(comic.pixels.toSlice(), genericComic.pixels.toSlice()))
-    let sound = expect renderThumbnail(&registry, &renderer, thumbnailFixture("pacman_beginning.wav"))
+    let sound = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("pacman_beginning.wav"))
     Swag.require(sound.width == 256 and sound.height == 128)
     Swag.require(sound.pixelColor(0, 0).argb == Color.fromRgb(248, 249, 250).argb)
     var waveform = false
@@ -115,7 +115,7 @@ private func thumbnailFixture(name: string)->String => scopeTestDataPath(name, #
     let registry = createViewerPluginRegistry()
     var service: ThumbnailService
     var checked  = 0_u64
-    for &plugin in registry.plugins where plugin.smokeFixture.count
+    for ref plugin in registry.plugins where plugin.smokeFixture.count
     {
         let file  = thumbnailFixture(plugin.smokeFixture)
         let image = expect service.render(file)

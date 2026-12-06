@@ -92,7 +92,7 @@ The '#main' hook is the entry point for an executable or script. In script mode,
     // Create one application surface and dispatch its events to 'onEvent'.
     // A smoke run exits after a bounded frame count,
     // which keeps automated example tests non-interactive.
-    try runExample(254, 481, title: "Flappy Bird", hook: &onEvent, canSize: false)
+    try runExample(254, 481, title: "Flappy Bird", hook: ref onEvent, canSize: false)
 }
 
 /**
@@ -345,7 +345,7 @@ func input(wnd: *Wnd)
     {
         g_Start        = true
         g_Bird.speed.y = -BirdImpulseY
-        expect Audio.Voice.play(&g_SoundFlap)
+        expect Audio.Voice.play(ref g_SoundFlap)
     }
 }
 
@@ -387,10 +387,10 @@ func move()
         createPipe()
     }
 
-    // '&pipe' binds a mutable reference so updates modify the stored array element.
+    // 'ref pipe' binds a mutable reference so updates modify the stored array element.
     if g_Start
     {
-        for &pipe in g_Pipes
+        for ref pipe in g_Pipes
         {
             pipe.rectUp.x   -= SpeedHorz * g_Dt
             pipe.rectDown.x -= SpeedHorz * g_Dt
@@ -398,14 +398,14 @@ func move()
             // A pipe collision ends the round.
             if birdInRect(pipe.rectUp) or birdInRect(pipe.rectDown)
             {
-                expect Audio.Voice.play(&g_SoundHit)
+                expect Audio.Voice.play(ref g_SoundHit)
                 g_GameOver = true
             }
 
             // Award one point when the bird passes a pipe for the first time.
             if g_Bird.pos.x > pipe.rectUp.right() and not pipe.scored
             {
-                expect Audio.Voice.play(&g_SoundScore)
+                expect Audio.Voice.play(ref g_SoundScore)
                 pipe.scored = true
                 g_Score     += 1
             }
@@ -428,13 +428,13 @@ func move()
     if g_Bird.pos.y + g_BirdTexture[0].height > g_Rect.bottom() - GroundHeight
     {
         g_GameOver = true
-        expect Audio.Voice.play(&g_SoundHit)
+        expect Audio.Voice.play(ref g_SoundHit)
     }
 
     // Play the death cue after either collision path.
     if g_GameOver
     {
-        expect Audio.Voice.play(&g_SoundDie)
+        expect Audio.Voice.play(ref g_SoundDie)
     }
 }
 
@@ -470,7 +470,7 @@ Reset mutable game state for a new round.
 func start()
 {
     // Reinitialize one Bird value to its declared defaults.
-    Swag.init(&g_Bird, 1)
+    Swag.init(ref g_Bird, 1)
 
     g_Bird.pos.x = g_Rect.horzCenter()
     g_Bird.pos.y = g_Rect.vertCenter()

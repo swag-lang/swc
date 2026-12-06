@@ -2,7 +2,7 @@
 
 struct ClearedStoreSlot
 {
-    value: *s32?
+    value: maybe *s32
 }
 
 struct ClearedStoreSignal
@@ -77,21 +77,21 @@ func clearedStoreBeforeFailure(slot: *ClearedStoreSlot, value: *s32) fail
 func clearedStoreCaller(slot: *ClearedStoreSlot, signal: *ClearedStoreSignal)
 {
     var value = 7
-    clearedStoreDirect(slot, &value)
-    clearedStoreForward(slot, &value)
-    clearedStoreDeferred(slot, &value)
-    clearedStoreNestedDeferred(slot, &value)
-    clearedStoreBranches(slot, &value, true)
-    clearedStoreBranches(slot, &value, false)
-    clearedStorePolling(slot, &value, signal)
-    catch clearedStoreBeforeFailure(slot, &value)
+    clearedStoreDirect(slot, ref value)
+    clearedStoreForward(slot, ref value)
+    clearedStoreDeferred(slot, ref value)
+    clearedStoreNestedDeferred(slot, ref value)
+    clearedStoreBranches(slot, ref value, true)
+    clearedStoreBranches(slot, ref value, false)
+    clearedStorePolling(slot, ref value, signal)
+    catch clearedStoreBeforeFailure(slot, ref value)
 }
 
 #test
 {
     var slot:   ClearedStoreSlot
     var signal: ClearedStoreSignal
-    clearedStoreCaller(&slot, &signal)
+    clearedStoreCaller(ref slot, ref signal)
     Swag.require(slot.value == null)
 }
 
@@ -132,13 +132,13 @@ func clearedStoreLoopReturn(slot: *ClearedStoreSlot, value: *s32, early: bool)
 func clearedStoreRejectExits(slot: *ClearedStoreSlot, condition: bool)
 {
     var value = 7
-    clearedStoreEarlyReturn(slot, &value, condition)             // swc-expected-error {{sanity_err_borrow_escape}}
-    catch (clearedStoreEarlyFailure(slot, &value, condition)     // swc-expected-error {{sanity_err_borrow_escape}}
+    clearedStoreEarlyReturn(slot, ref value, condition)             // swc-expected-error {{sanity_err_borrow_escape}}
+    catch (clearedStoreEarlyFailure(slot, ref value, condition)     // swc-expected-error {{sanity_err_borrow_escape}}
            )
-    clearedStoreLoopReturn(slot, &value, condition)     // swc-expected-error {{sanity_err_borrow_escape}}
+    clearedStoreLoopReturn(slot, ref value, condition)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-var clearedStoreSaved: *s32?
+var clearedStoreSaved: maybe *s32
 
 // Clearing the original slot never cancels a copy published elsewhere.
 #[Swag.NoInline]
@@ -152,7 +152,7 @@ func clearedStorePublishedCopy(slot: *ClearedStoreSlot, value: *s32)
 func clearedStoreRejectPublishedCopy(slot: *ClearedStoreSlot)
 {
     var value = 7
-    clearedStorePublishedCopy(slot, &value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    clearedStorePublishedCopy(slot, ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 #[Swag.NoInline, Swag.Safety(.Overflow, true)]
@@ -189,19 +189,19 @@ func clearedStoreWrapped(slot: *ClearedStoreSlot, value: *s32, number: u8)->u8
 func clearedStoreRejectSafetyHook(slot: *ClearedStoreSlot, number: u8)
 {
     var value = 7
-    discard clearedStoreGuardedCall(slot, &value, number)     // swc-expected-error {{sanity_err_borrow_escape}}
-    discard clearedStoreDirectGuard(slot, &value, number)     // swc-expected-error {{sanity_err_borrow_escape}}
+    discard clearedStoreGuardedCall(slot, ref value, number)     // swc-expected-error {{sanity_err_borrow_escape}}
+    discard clearedStoreDirectGuard(slot, ref value, number)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 func clearedStoreAcceptWrap(slot: *ClearedStoreSlot)->u8
 {
     var value = 7
-    return clearedStoreWrapped(slot, &value, 255)
+    return clearedStoreWrapped(slot, ref value, 255)
 }
 
 #test
 {
     var slot: ClearedStoreSlot
-    Swag.require(clearedStoreAcceptWrap(&slot) == 0)
+    Swag.require(clearedStoreAcceptWrap(ref slot) == 0)
     Swag.require(slot.value == null)
 }

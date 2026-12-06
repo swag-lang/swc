@@ -24,7 +24,7 @@ struct WoffTableRecord
 }
 
 // WOFF blocks are four-byte aligned with at most three zero padding bytes.
-func checkWoffPadding(block: const [..] u8, start, end: u64) fail
+func checkWoffPadding(block: [..] const u8, start, end: u64) fail
 {
     if end < start or end - start > 3
     {
@@ -44,7 +44,7 @@ func checkWoffPadding(block: const [..] u8, start, end: u64) fail
 }
 
 // Parses the WOFF1 header and table directory without expanding compressed tables.
-func readWoffDirectory(block: const [..] u8)->{ header: WoffHeader, tables: Array!{WoffTableRecord}, largeCompressedTables: u16 } fail
+func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Array!{WoffTableRecord}, largeCompressedTables: u16 } fail
 {
     var result: #returntype
     if block.count < 44
@@ -225,11 +225,11 @@ private func writeWoffU32(bytes: *Array!{u8}, offset: u64, value: u32)
 }
 
 // The validated directory assigns every table its own destination range.
-private func inflateWoffTables(block: const [..] u8, tables: const [..] WoffTableRecord, destination: [*] u8) fail
+private func inflateWoffTables(block: [..] const u8, tables: [..] const WoffTableRecord, destination: [*] u8) fail
 {
     var errors: Array!{Swag.Error}
     errors.resize(tables.count)
-    parallel for |block, tables, destination, &errors| index in tables.count
+    parallel for |block, tables, destination, ref errors| index in tables.count
     {
         catch
         {
@@ -258,7 +258,7 @@ private func inflateWoffTables(block: const [..] u8, tables: const [..] WoffTabl
             {
                 Memory.clear(output + record.origLength, padding)
             }
-        } as errors[index]
+        } into errors[index]
     }
 
     for error in errors
@@ -268,7 +268,7 @@ private func inflateWoffTables(block: const [..] u8, tables: const [..] WoffTabl
 }
 
 // Rebuilds one WOFF1 font into the sfnt representation shared by the face parser.
-func inflateWoff(block: const [..] u8)->Array!{u8} fail
+func inflateWoff(block: [..] const u8)->Array!{u8} fail
 {
     let directory = try readWoffDirectory(block)
     let header    = directory.header
@@ -276,8 +276,8 @@ func inflateWoff(block: const [..] u8)->Array!{u8} fail
     var result: #returntype
     result.reserve(header.totalSfntSize)
     result.resize(12_u64 + cast(u64, header.numTables) * 16)
-    writeWoffU32(&result, 0, header.flavor)
-    writeWoffU16(&result, 4, header.numTables)
+    writeWoffU32(ref result, 0, header.flavor)
+    writeWoffU16(ref result, 4, header.numTables)
 
     var searchPower   = 1_u32
     var entrySelector = 0_u16
@@ -288,17 +288,17 @@ func inflateWoff(block: const [..] u8)->Array!{u8} fail
     }
 
     let searchRange = searchPower * 16
-    writeWoffU16(&result, 6, cast(u16, searchRange))
-    writeWoffU16(&result, 8, entrySelector)
-    writeWoffU16(&result, 10, cast(u16, cast(u32, header.numTables) * 16 - searchRange))
+    writeWoffU16(ref result, 6, cast(u16, searchRange))
+    writeWoffU16(ref result, 8, entrySelector)
+    writeWoffU16(ref result, 10, cast(u16, cast(u32, header.numTables) * 16 - searchRange))
 
     for record, index in directory.tables
     {
         let directoryOffset = 12_u64 + cast(u64, index) * 16
-        writeWoffU32(&result, directoryOffset, record.tag)
-        writeWoffU32(&result, directoryOffset + 4, record.checksum)
-        writeWoffU32(&result, directoryOffset + 8, cast(u32, record.sfntOffset))
-        writeWoffU32(&result, directoryOffset + 12, record.origLength)
+        writeWoffU32(ref result, directoryOffset, record.tag)
+        writeWoffU32(ref result, directoryOffset + 4, record.checksum)
+        writeWoffU32(ref result, directoryOffset + 8, cast(u32, record.sfntOffset))
+        writeWoffU32(ref result, directoryOffset + 12, record.origLength)
     }
 
     if directory.largeCompressedTables >= 2 and Swag.workerCount() > 1
@@ -318,7 +318,7 @@ func inflateWoff(block: const [..] u8)->Array!{u8} fail
         }
         else
         {
-            try zlib.decompress(&result, bytes, maxOutputSize: record.origLength)
+            try zlib.decompress(ref result, bytes, maxOutputSize: record.origLength)
         }
 
         if result.count - record.sfntOffset != record.origLength

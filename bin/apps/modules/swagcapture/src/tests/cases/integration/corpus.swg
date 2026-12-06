@@ -12,7 +12,7 @@ using Swag, Core
     let folder = Env.variable("SWAG_CAPTURE_CORPUS")
     Swag.require(not folder.isEmpty())
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         main.libWnd.requestClose()

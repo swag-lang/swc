@@ -4,7 +4,7 @@
 using Core
 
 // The reference deliberately reads logical colors, including unassociated translucent pixels.
-func referenceDifference(expected, actual: const *Image, tolerance: u8)->Testing.ImageDifference
+func referenceDifference(expected, actual: *const Image, tolerance: u8)->Testing.ImageDifference
 {
     var result: #returntype
     result.sameSize = expected.width == actual.width and expected.height == actual.height
@@ -44,7 +44,7 @@ func referenceDifference(expected, actual: const *Image, tolerance: u8)->Testing
     return result
 }
 
-func checkDifference(expected, actual: const *Image)
+func checkDifference(expected, actual: *const Image)
 {
     for tolerance in [0_u8, 1_u8, 17_u8, 255_u8]
     {
@@ -90,13 +90,13 @@ func checkDifference(expected, actual: const *Image)
                 expected.convertAlphaTo(association)
             }
 
-            checkDifference(&expected, &expected)
-            checkDifference(&source, &expected)
+            checkDifference(ref expected, ref expected)
+            checkDifference(ref source, ref expected)
             var changed = Image.create(expected.width, expected.height, format, Swag.makeSlice(expected.pixels.storage(), expected.pixels.count), association)
             changed.pixels[17] = 35
             changed.pixels[changed.rowStride + 7] = 71
-            checkDifference(&expected, &changed)
-            checkDifference(&source, &changed)
+            checkDifference(ref expected, ref changed)
+            checkDifference(ref source, ref changed)
         }
     }
 }
@@ -105,7 +105,7 @@ func checkDifference(expected, actual: const *Image)
 {
     let expected = Image.create(3, 2, .RGBA8)
     let actual   = Image.create(2, 3, .BGRA8)
-    checkDifference(&expected, &actual)
+    checkDifference(ref expected, ref actual)
 }
 
 // A text golden cannot be recorded below a path occupied by a file.
@@ -130,7 +130,7 @@ func setGray(image: *Image, x, y: s32, level: u8)
     pixel[3] = 255
 }
 
-func grayAt(image: const *Image, x, y: s32)->u8
+func grayAt(image: *const Image, x, y: s32)->u8
 {
     return image.pixels.storage()[cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * 4]
 }
@@ -155,14 +155,14 @@ func paintGpuScene(shift: s32 = 0, withRule = true)->Image
                 level = 200
             }
 
-            setGray(&result, x, y, level)
+            setGray(ref result, x, y, level)
         }
     }
 
     return result
 }
 
-func gpuDifferences(reference, drawn: const *Image)->u64
+func gpuDifferences(reference, drawn: *const Image)->u64
 {
     return Testing.compareGpuImage(reference, drawn, {maxChannelDelta: 3}).differentPixels
 }
@@ -177,24 +177,24 @@ func gpuDifferences(reference, drawn: const *Image)->u64
     {
         for x in rounded.width
         {
-            setGray(&rounded, x, y, grayAt(&reference, x, y) + 3)
+            setGray(ref rounded, x, y, grayAt(ref reference, x, y) + 3)
         }
     }
 
-    Swag.require(gpuDifferences(&reference, &rounded) == 0)
+    Swag.require(gpuDifferences(ref reference, ref rounded) == 0)
 
     var softened = paintGpuScene()
     for y in 4 until 14
     {
-        setGray(&softened, 7, y, 85)
-        setGray(&softened, 8, y, 145)
+        setGray(ref softened, 7, y, 85)
+        setGray(ref softened, 8, y, 145)
     }
 
-    Swag.require(gpuDifferences(&reference, &softened) == 0)
+    Swag.require(gpuDifferences(ref reference, ref softened) == 0)
 
     var speck = paintGpuScene()
-    setGray(&speck, 2, 2, 255)
-    Swag.require(gpuDifferences(&reference, &speck) == 0)
+    setGray(ref speck, 2, 2, 255)
+    Swag.require(gpuDifferences(ref reference, ref speck) == 0)
 }
 
 // A shape that moved, disappeared or changed color stays a difference on any device.
@@ -203,24 +203,24 @@ func gpuDifferences(reference, drawn: const *Image)->u64
     let reference = paintGpuScene()
 
     let moved = paintGpuScene(shift: 1)
-    Swag.require(gpuDifferences(&reference, &moved) != 0)
+    Swag.require(gpuDifferences(ref reference, ref moved) != 0)
 
     let ruleless = paintGpuScene(withRule: false)
-    Swag.require(gpuDifferences(&reference, &ruleless) != 0)
+    Swag.require(gpuDifferences(ref reference, ref ruleless) != 0)
 
     var tinted = paintGpuScene()
     for y in 2 until 10
     {
         for x in 22 until 30
         {
-            setGray(&tinted, x, y, 36)
+            setGray(ref tinted, x, y, 36)
         }
     }
 
-    Swag.require(gpuDifferences(&reference, &tinted) != 0)
+    Swag.require(gpuDifferences(ref reference, ref tinted) != 0)
 
     let resized = Image.create(16, 24, .RGBA8)
-    Swag.require(not Testing.compareGpuImage(&reference, &resized, {}).sameSize)
+    Swag.require(not Testing.compareGpuImage(ref reference, ref resized, {}).sameSize)
 }
 
 // Where a pixel centre meets a texel boundary each renderer picks a side, which moves one
@@ -230,7 +230,7 @@ func gpuDifferences(reference, drawn: const *Image)->u64
 {
     let reference = paintGpuScene()
 
-    func differences(reference, drawn: const *Image, acceptEdgeChoice: bool)->u64
+    func differences(reference, drawn: *const Image, acceptEdgeChoice: bool)->u64
     {
         return Testing.compareGpuImage(reference, drawn, {maxChannelDelta: 3, acceptEdgeChoice: acceptEdgeChoice}).differentPixels
     }
@@ -239,28 +239,28 @@ func gpuDifferences(reference, drawn: const *Image)->u64
     var grown = paintGpuScene()
     for x in 8 until 20
     {
-        setGray(&grown, x, 14, 200)
+        setGray(ref grown, x, 14, 200)
     }
 
-    Swag.require(differences(&reference, &grown, false) != 0)
-    Swag.require(differences(&reference, &grown, true) == 0)
+    Swag.require(differences(ref reference, ref grown, false) != 0)
+    Swag.require(differences(ref reference, ref grown, true) == 0)
 
     // The box reaches two rows lower.
     var overgrown = paintGpuScene()
     for x in 8 until 20
     {
-        setGray(&overgrown, x, 14, 200)
-        setGray(&overgrown, x, 15, 200)
+        setGray(ref overgrown, x, 14, 200)
+        setGray(ref overgrown, x, 15, 200)
     }
 
-    Swag.require(differences(&reference, &overgrown, true) != 0)
+    Swag.require(differences(ref reference, ref overgrown, true) != 0)
 
     // A one-pixel rule is added to the reference, then lost by the drawn image.
     var ruled = paintGpuScene()
     for x in 4 until 28
     {
-        setGray(&ruled, x, 22, 160)
+        setGray(ref ruled, x, 22, 160)
     }
 
-    Swag.require(differences(&ruled, &reference, true) != 0)
+    Swag.require(differences(ref ruled, ref reference, true) != 0)
 }

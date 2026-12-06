@@ -32,7 +32,7 @@ internal func frameAgeAt(now, capturedAt: u64)->u64
 }
 
 #[Swag.Inline]
-internal func copyFrameBytes(destination: [*] u8, source: const [*] u8, byteCount: u64)
+internal func copyFrameBytes(destination: [*] u8, source: [*] const u8, byteCount: u64)
 {
     if byteCount < 8 * 1_048_576
     {
@@ -64,7 +64,7 @@ internal func targetMatchesImage(target: *Image,
     cast(u64, target.pixels.storage()) == storageAddress
 
 internal func copyCachedFrameIfNeeded(target: *Image,
-                                      sourcePixels: const [*] u8,
+                                      sourcePixels: [*] const u8,
                                       width,
                                       height: s32,
                                       imageAddress,
@@ -83,7 +83,7 @@ internal func copyCachedFrameIfNeeded(target: *Image,
        target.height != height or
        target.pixelFormat != .BGRA8
     {
-        target[] = Image.create(width, height, .BGRA8)
+        deref target = Image.create(width, height, .BGRA8)
     }
 
     copyFrameBytes(target.pixels.storage(), sourcePixels, target.byteCount)
@@ -149,7 +149,7 @@ struct Source
             cursorDC:                                  Win32.HDC
             cursorBitmap:                              Win32.HBITMAP
             cursorOldBitmap:                           Gdi32.HGDIOBJ
-            cursorPixels:                              *void?
+            cursorPixels:                              maybe *void
             cursorRenderedPixels:                      Array!{u8}
             cursorRenderedLeft, cursorRenderedTop:     s32
             cursorRenderedRight, cursorRenderedBottom: s32
@@ -306,17 +306,17 @@ impl Source
         {
             #static if #os == Swag.TargetOs.Windows
             {
-                native[] = try NativeSource.open(options,
+                deref native = try NativeSource.open(options,
                                                  .sources.count ? .sources[0] : null)
             }
             else
             {
-                native[] = try NativeSource.open(options)
+                deref native = try NativeSource.open(options)
             }
-        }
+        } as e
         {
             Memory.delete(native)
-            fail Swag.err
+            fail e
         }
 
         .sources.add(native)
@@ -347,8 +347,8 @@ impl Source
                    native.options.width == .options.width and
                    native.options.height == .options.height
                 {
-                    let captured       = try native.grabInto(&.composed, preserveOnTimeout: not copyUnchanged)
-                    let cached         = &.pictures[0]
+                    let captured       = try native.grabInto(ref .composed, preserveOnTimeout: not copyUnchanged)
+                    let cached         = ref .pictures[0]
                     let hasCachedFrame = cached.width == .options.width and
                                          cached.height == .options.height and
                                          cached.pixelFormat == .BGRA8
@@ -371,7 +371,7 @@ impl Source
 
                         if frameFresh
                         {
-                            Core.swap(cached, &.composed)
+                            Core.swap(cached, ref .composed)
                         }
                         else
                         {
@@ -447,14 +447,14 @@ impl Source
                                         .options.height -
                                         (nativeSource.options.y - .options.y) -
                                         nativeSource.options.height)
-                let changed = try nativeSource.grabInto(&.pictures[index], true)
+                let changed = try nativeSource.grabInto(ref .pictures[index], true)
                 fresh = changed or fresh
                 if not first and not changed
                 {
                     continue
                 }
 
-                let part             = &.pictures[index]
+                let part             = ref .pictures[index]
                 let rowBytes         = cast(u64, part.width) * 4
                 let partComposeStart = Time.monotonicMicroseconds()
                 for row in cast(u64, part.height)
@@ -488,12 +488,12 @@ impl Source
                    target.pixelFormat != .BGRA8 or
                    not target.isValid()
                 {
-                    target[] = Image.create(.options.width, .options.height, .BGRA8)
+                    deref target = Image.create(.options.width, .options.height, .BGRA8)
                 }
 
                 let outputStart  = Time.monotonicMicroseconds()
                 let cursorCopied = copyCachedFrameIfNeeded(target,
-                                                           cast(const [*]u8, unwrap .cursorPixels),
+                                                           cast([*] const u8, unwrap .cursorPixels),
                                                            .options.width,
                                                            .options.height,
                                                            .cursorTargetImage,
@@ -533,7 +533,7 @@ impl Source
            target.pixelFormat != .BGRA8 or
            not target.isValid()
         {
-            target[] = Image.create(.options.width, .options.height, .BGRA8)
+            deref target = Image.create(.options.width, .options.height, .BGRA8)
         }
 
         let composeStart = Time.monotonicMicroseconds()
@@ -667,7 +667,7 @@ impl Source
         {
             for source in .sources
             {
-                try source[].reopen()
+                try (deref source).reopen()
             }
         }
 

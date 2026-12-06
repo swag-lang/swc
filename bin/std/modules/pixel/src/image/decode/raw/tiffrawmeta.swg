@@ -4,7 +4,7 @@
 
 using Core, Core.Errors
 
-internal func readTiffRawText(reader: const *Reader, entry: u64)->string fail
+internal func readTiffRawText(reader: *const Reader, entry: u64)->string fail
 {
     if not entry or reader.read16(entry + 2) != 2
     {
@@ -26,7 +26,7 @@ internal func readTiffRawText(reader: const *Reader, entry: u64)->string fail
     return cast(string, reader.bytes[field.offset until field.offset + length])
 }
 
-internal func readTiffBayerPattern(fields: const *DngSensorIfd)->[4] u8 fail
+internal func readTiffBayerPattern(fields: *const DngSensorIfd)->[4] u8 fail
 {
     let repeat  = try fields.field(33421)
     let pattern = try fields.field(33422)

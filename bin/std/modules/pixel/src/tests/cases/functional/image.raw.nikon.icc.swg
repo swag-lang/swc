@@ -5,7 +5,7 @@ using Swag, Core, Core.Errors
 
 func putIccWord(buffer: [*] u8, offset: u64, value: u32)
 {
-    cast(*u32, buffer + offset)[] = Math.nativeToBigEndian(value)
+    deref cast(*u32, buffer + offset) = Math.nativeToBigEndian(value)
 }
 
 #test
@@ -49,7 +49,7 @@ func putIccWord(buffer: [*] u8, offset: u64, value: u32)
     const Reference: [18] u8 = [0, 0, 0, 255, 255, 255, 211, 144, 134, 0, 81, 216, 0, 255, 0, 129, 129, 129]
     var image = Image.create(6, 1, .RGB8)
     Memory.copy(image.pixels.storage(), Input.buffer, Input.count)
-    Raw.convertTiffPreviewToSrgb(&image, &source)
+    Raw.convertTiffPreviewToSrgb(ref image, ref source)
     for index in Input.count
     {
         Swag.require(Math.abs(cast(s32, image.pixels[index]) - Reference[index]) <= 1)
@@ -57,6 +57,6 @@ func putIccWord(buffer: [*] u8, offset: u64, value: u32)
 
     putIccWord(bytes.buffer, 136, bytes.count - 2)
     var error: Swag.Error
-    discard catch Raw.readTiffPreviewProfile(bytes[until bytes.count]) as error
+    discard catch Raw.readTiffPreviewProfile(bytes[until bytes.count]) into error
     Swag.require(error.value() is InvalidFormatError)
 }

@@ -25,7 +25,7 @@ impl DatagramSocket
         }
 
         let value = enabled ? 1_s32 : 0_s32
-        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_BROADCAST, cast(const *void, &value), #sizeof(s32)) < 0
+        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_BROADCAST, cast(*const void, ref value), #sizeof(s32)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
@@ -41,7 +41,7 @@ impl DatagramSocket
 
         let timeout = Linux.timeval{tv_sec: cast(s64, timeoutMs / 1000),
                                     tv_usec: cast(s64, (timeoutMs % 1000) * 1000)}
-        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_RCVTIMEO, cast(const *void, &timeout), #sizeof(Linux.timeval)) < 0
+        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_RCVTIMEO, cast(*const void, ref timeout), #sizeof(Linux.timeval)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
@@ -83,7 +83,7 @@ impl DatagramSocket
         let handle  = try newDatagramSocket(family)
         let address = nativeSocketAddress(endpoint)
         let length  = cast(u32, endpoint.address.family == .IPv4 ? #sizeof(Linux.sockaddr_in) : #sizeof(Linux.sockaddr_in6))
-        if Linux.bind(handle, cast(const *Linux.sockaddr, cast(const *void, &address)), length) < 0
+        if Linux.bind(handle, cast(*const Linux.sockaddr, cast(*const void, ref address)), length) < 0
         {
             let code = Linux.errno()
             closeNetSocket(cast(u64, handle))
@@ -109,16 +109,16 @@ impl DatagramSocket
 
         var address: NativeSocketAddress
         var size = cast(u32, #sizeof(NativeSocketAddress))
-        if Linux.getsockname(cast(s32, .handle), cast(*Linux.sockaddr, cast(*void, &address)), &size) < 0
+        if Linux.getsockname(cast(s32, .handle), cast(*Linux.sockaddr, cast(*void, ref address)), ref size) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
 
-        return try portableSocketEndpoint(cast(const *Linux.sockaddr, cast(const *void, &address)))
+        return try portableSocketEndpoint(cast(*const Linux.sockaddr, cast(*const void, ref address)))
     }
 
     // Sends one complete datagram. A zero-byte payload is a valid datagram.
-    mtd sendTo(endpoint: SocketEndpoint, bytes: const [..] u8)->u64 fail
+    mtd sendTo(endpoint: SocketEndpoint, bytes: [..] const u8)->u64 fail
     {
         if not .open
         {
@@ -132,7 +132,7 @@ impl DatagramSocket
 
         let address = nativeSocketAddress(endpoint)
         let length  = cast(u32, endpoint.address.family == .IPv4 ? #sizeof(Linux.sockaddr_in) : #sizeof(Linux.sockaddr_in6))
-        let result  = Linux.sendto(cast(s32, .handle), bytes.buffer, bytes.count, 0, cast(const *Linux.sockaddr, cast(const *void, &address)), length)
+        let result  = Linux.sendto(cast(s32, .handle), bytes.buffer, bytes.count, 0, cast(*const Linux.sockaddr, cast(*const void, ref address)), length)
         if result < 0
         {
             fail NetworkError{code: Linux.errno()}
@@ -162,12 +162,12 @@ impl DatagramSocket
                                         buffer.buffer,
                                         buffer.count,
                                         Linux.MSG_TRUNC,
-                                        cast(*Linux.sockaddr, cast(*void, &address)),
-                                        &size)
+                                        cast(*Linux.sockaddr, cast(*void, ref address)),
+                                        ref size)
             if result >= 0
             {
                 let received = cast(u64, result)
-                return {endpoint: try portableSocketEndpoint(cast(const *Linux.sockaddr, cast(const *void, &address))),
+                return {endpoint: try portableSocketEndpoint(cast(*const Linux.sockaddr, cast(*const void, ref address))),
                         count: Math.min(received, buffer.count), truncated: received > buffer.count}
             }
 
@@ -196,7 +196,7 @@ private func setMulticastMembership(handle: u64, group: IpAddress, options: Mult
                                                                  (cast(u32, options.interfaceAddress.bytes[2]) << 8) | options.interfaceAddress.bytes[3])}
         let request = Linux.ip_mreq{imr_multiaddr: groupAddress, imr_interface: interfaceAddress}
         let option  = join ? Linux.IP_ADD_MEMBERSHIP : Linux.IP_DROP_MEMBERSHIP
-        if Linux.setsockopt(cast(s32, handle), Linux.IPPROTO_IP, option, cast(const *void, &request), #sizeof(Linux.ip_mreq)) < 0
+        if Linux.setsockopt(cast(s32, handle), Linux.IPPROTO_IP, option, cast(*const void, ref request), #sizeof(Linux.ip_mreq)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
@@ -214,7 +214,7 @@ private func setMulticastMembership(handle: u64, group: IpAddress, options: Mult
 
         let request = Linux.ipv6_mreq{ipv6mr_multiaddr: address, ipv6mr_interface: options.interfaceIndex}
         let option  = join ? Linux.IPV6_JOIN_GROUP : Linux.IPV6_LEAVE_GROUP
-        if Linux.setsockopt(cast(s32, handle), Linux.IPPROTO_IPV6, option, cast(const *void, &request), #sizeof(Linux.ipv6_mreq)) < 0
+        if Linux.setsockopt(cast(s32, handle), Linux.IPPROTO_IPV6, option, cast(*const void, ref request), #sizeof(Linux.ipv6_mreq)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }

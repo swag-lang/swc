@@ -26,7 +26,7 @@ impl FseTable
         .valid      = true
     }
 
-    mtd build(counts: const [..] s16, log: u32) fail
+    mtd build(counts: [..] const s16, log: u32) fail
     {
         let size = 1_u32 << log
         var sum  = 0_u32
@@ -86,7 +86,7 @@ impl FseTable
 
         for index in size
         {
-            let entry = &.entries[index]
+            let entry = ref .entries[index]
             let state = cast(u32, next[entry.symbol])
             next[entry.symbol] += 1
             let bits = log - (31 - Math.leadingZeros(state))
@@ -98,7 +98,7 @@ impl FseTable
         .valid = true
     }
 
-    mtd read(source: const [..] u8, maxSymbol, maxLog: u32)->u32 fail
+    mtd read(source: [..] const u8, maxSymbol, maxLog: u32)->u32 fail
     {
         var bits = ForwardBits{source: source}
         let log  = (try bits.read(4)) + 5

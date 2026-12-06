@@ -10,7 +10,7 @@ func jitStableWithNullAllocatorContext()->bool
     let prev     = Swag.getContext()
     let expected = Swag.jit()
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.allocator = null
     Swag.setContext(cxt)
 
@@ -26,7 +26,7 @@ func compilerJitStableWithNullAllocatorContext()->bool
 {
     let prev = Swag.getContext()
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.allocator = null
     Swag.setContext(cxt)
 

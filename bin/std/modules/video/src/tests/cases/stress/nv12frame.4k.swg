@@ -12,7 +12,7 @@ using Swag, Core, Pixel
     let image = Image.create(Width, Height, .BGRA8)
     Memory.set(image.pixels.storage(), 127, image.pixels.count)
     var frame: Nv12Frame
-    expect frame.convertFrom(&image)
+    expect frame.convertFrom(ref image)
     Swag.require(frame.luma().count == Width * Height)
     Swag.require(frame.chroma().count == Width * Height / 2)
     Swag.require(frame.luma()[0] == 125 and frame.chroma()[0] == 128 and frame.chroma()[1] == 128)

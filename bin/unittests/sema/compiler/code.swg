@@ -40,13 +40,13 @@ func defaultBeforeStmt(value: s32 = 40, stmt: #code)
 }
 
 #[Swag.Macro]
-func(T) genericCodeValue(expr: #code->T)->T
+func genericCodeValue!{T}(expr: #code->T)->T
 {
     return #inject(expr)
 }
 
 #[Swag.Macro]
-func(T) genericCodeWhen(cond: #code->T, stmt: #code)
+func genericCodeWhen!{T}(cond: #code->T, stmt: #code)
 {
     if #inject(cond)
     {

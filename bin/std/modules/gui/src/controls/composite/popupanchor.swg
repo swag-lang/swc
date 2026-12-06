@@ -2,7 +2,7 @@ using Core, Pixel
 
 // The opener stays on its own surface. A quiet selected ground identifies it without
 // extending its border into the popup or casting a second shadow.
-internal func paintPopupOpener(popup: *Wnd, painter: *Painter, anchorRect: Math.Rectangle, button: *IconButton? = null)
+internal func paintPopupOpener(popup: *Wnd, painter: *Painter, anchorRect: Math.Rectangle, button: maybe *IconButton = null)
 {
     var ground = anchorRect
 
@@ -14,5 +14,5 @@ internal func paintPopupOpener(popup: *Wnd, painter: *Painter, anchorRect: Math.
         ground.y      = anchorRect.vertCenter() - ground.height * 0.5
     }
 
-    popup.theme().drawSubRect(painter, ground, &popup.themeRects().btnIcon_RoundSquareBk, popup.themeColors().menuPopup_Bk)
+    popup.theme().drawSubRect(painter, ground, ref popup.themeRects().btnIcon_RoundSquareBk, popup.themeColors().menuPopup_Bk)
 }

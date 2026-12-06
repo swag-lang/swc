@@ -72,20 +72,20 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
         var encoder: Serialization.Encoder!{Serialization.Write.Json}
         encoder.serializer.options.saveBlanks = blanks
         var buffer: ConcatBuffer
-        expect encoder.writeAll(&buffer, source)
+        expect encoder.writeAll(ref buffer, source)
         let json = buffer.toString()
 
         var decoder: Serialization.Decoder!{Serialization.Read.Json}
         let decoded = expect decoder.readAll!{RoundTripOuter}(json.toSlice())
         defer Memory.delete(decoded)
-        Swag.require(sameRoundTrip(source, decoded[]))
+        Swag.require(sameRoundTrip(source, deref decoded))
     }
 }
 
 // The shortest floating-point wire keeps its notation thresholds and binary precision.
 #test
 {
-    func(Writer, Reader) checkFloatWire(expected: string)
+    func checkFloatWire!{Writer, Reader}(expected: string)
     {
         struct Floats
         {
@@ -103,7 +103,7 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
         var output:  ConcatBuffer
         var encoder: Serialization.Encoder!{Writer}
         output.setBucketSize(11)
-        expect encoder.writeAll(&output, source)
+        expect encoder.writeAll(ref output, source)
         let wire = output.toString()
         Swag.check(wire == expected, wire)
 
@@ -138,15 +138,11 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
 #test
 {
     let source = makeRoundTrip()
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, source)
-    let bytes = buffer.toString()
-
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let decoded = expect decoder.readAll!{RoundTripOuter}(bytes.toSlice())
-    defer Memory.delete(decoded)
-    Swag.require(sameRoundTrip(source, decoded[]))
+    let schema = expect Guid128.parse("4cb44b87-96d2-48dd-9c2c-9dddc72e77bc")
+    let bytes = expect Serialization.TagBin.encodeNamed(ref source, RoundTripOuter, schema)
+    var decoded: RoundTripOuter
+    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref decoded, RoundTripOuter, schema)
+    Swag.require(sameRoundTrip(source, decoded))
 }
 
 enum RoundTripLabel: string
@@ -155,21 +151,20 @@ enum RoundTripLabel: string
     Escaped = "<x>&\" cliché"
 }
 
-#[Serialization.Final]
 struct RoundTripLabelRecord
 {
     label: RoundTripLabel = .Plain
     index: u32
 }
 
-func(Writer, Reader) checkRoundTripStringEnum(expected: string = "")
+func checkRoundTripStringEnum!{Writer, Reader}(expected: string = "")
 {
     let source = RoundTripLabelRecord{label: .Escaped, index: 11}
     var buffer: ConcatBuffer
     var writer: Serialization.Encoder!{Writer}
-    catch writer.writeAll(&buffer, source)
+    catch writer.writeAll(ref buffer, source) as e
     {
-        Swag.check(false, Errors.message(Swag.err))
+        Swag.check(false, Errors.message(e))
         return
     }
 
@@ -180,9 +175,9 @@ func(Writer, Reader) checkRoundTripStringEnum(expected: string = "")
     }
 
     var reader: Serialization.Decoder!{Reader}
-    let decoded = catch reader.readAll!{RoundTripLabelRecord}(wire.toSlice())
+    let decoded = catch reader.readAll!{RoundTripLabelRecord}(wire.toSlice()) as e
     {
-        Swag.check(false, Errors.message(Swag.err))
+        Swag.check(false, Errors.message(e))
         return
     }
 
@@ -203,14 +198,10 @@ func(Writer, Reader) checkRoundTripStringEnum(expected: string = "")
     checkRoundTripStringEnum!{Serialization.Write.Xml, Serialization.Read.Xml}(Expected)
 }
 
-#test
-{
-    checkRoundTripStringEnum!{Serialization.Write.TagBin, Serialization.Read.TagBin}()
-}
 
 const RoundTripF32OverflowMidpoint = "340282356779733661637539395458142568448"
 
-func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)
+func checkRoundTripF32Limit!{S}(token: string, finite: bool, expected: u32)
 {
     var scalarInput, arrayInput: String
     #static if S == Serialization.Read.Json
@@ -228,7 +219,7 @@ func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)
     var scalar:  f32
     expect decoder.start(scalarInput.toSlice())
     var scalarError: Swag.Error
-    catch decoder.readTypedContent(&scalar, f32) as scalarError
+    catch decoder.readTypedContent(ref scalar, f32) into scalarError
     if not scalarError.value()
     {
         expect decoder.end()
@@ -248,7 +239,7 @@ func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)
     values.add(Original)
     expect decoder.start(arrayInput.toSlice())
     var arrayError: Swag.Error
-    catch decoder.readTypedContent(&values, #typeof(values)) as arrayError
+    catch decoder.readTypedContent(ref values, #typeof(values)) into arrayError
     if not arrayError.value()
     {
         expect decoder.end()
@@ -299,7 +290,7 @@ func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)
 // Scalar float fields share exact rounding across short and long decimal spellings.
 #test
 {
-    func(S) checkScalarFloats()
+    func checkScalarFloats!{S}()
     {
         struct Fields
         {
@@ -331,7 +322,7 @@ func(S) checkRoundTripF32Limit(token: string, finite: bool, expected: u32)
         var scalar = -8.25_f32
         expect decoder.start(Invalid)
         var outcome: Swag.Error
-        catch decoder.readTypedContent(&scalar, f32) as outcome
+        catch decoder.readTypedContent(ref scalar, f32) into outcome
         Swag.require(outcome.value() is Errors.SyntaxError and scalar == -8.25)
 
         for sample in Cases
@@ -359,7 +350,7 @@ struct RoundTripF32Fields
 // A permissive array overflow still leaves the following field readable.
 #test
 {
-    func(S) checkRecovery(input: string)
+    func checkRecovery!{S}(input: string)
     {
         var decoder: Serialization.Decoder!{S}
         decoder.flags = .IgnoreStructFieldError
@@ -380,7 +371,7 @@ struct RoundTripF32Fields
 // Both textual decoders report the first malformed sequence and can then read another document.
 #test
 {
-    func(S) checkUtf8Position(prefix, validDocument, message: string)
+    func checkUtf8Position!{S}(prefix, validDocument, message: string)
     {
         struct MalformedUtf8
         {
@@ -396,7 +387,7 @@ struct RoundTripF32Fields
         for suffix in Suffixes
         {
             var input: Array!{u8}
-            input.add(cast(const [..] u8, prefix))
+            input.add(cast([..] const u8, prefix))
             for AsciiCount
             {
                 input.add('a'_u8)
@@ -405,11 +396,11 @@ struct RoundTripF32Fields
             let invalidOffset = input.count
             input.add(suffix.bytes[until suffix.length])
             var outcome: Swag.Error
-            catch decoder.start(input.toSlice()) as outcome
+            catch decoder.start(input.toSlice()) into outcome
             let error = outcome.value()
             Swag.require(error is Errors.SyntaxError)
             Swag.require(Errors.message(error) == message)
-            let position = assume cast(const *Errors.SyntaxError, error)
+            let position = assume cast(*const Errors.SyntaxError, error)
             Swag.check(position.seek == invalidOffset and
                        position.line == 2 and
                        position.col == invalidOffset - 1,
@@ -418,7 +409,7 @@ struct RoundTripF32Fields
 
         var decoded: String
         expect decoder.start(validDocument)
-        expect decoder.readTypedContent(&decoded, String)
+        expect decoder.readTypedContent(ref decoded, String)
         expect decoder.end()
         Swag.require(decoded == "next")
     }

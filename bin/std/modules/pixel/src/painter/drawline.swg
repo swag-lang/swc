@@ -32,7 +32,7 @@ impl Painter
 
         .sharedLinePath.start(startX, startY)
         .sharedLinePath.lineTo(endX, endY)
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 
     // Strokes a quadratic Bézier segment from the start point to the end point.
@@ -48,6 +48,6 @@ impl Painter
 
         .sharedLinePath.start(startX, startY)
         .sharedLinePath.bezierTo(endX, endY, ptX, ptY)
-        .drawPath(&.sharedLinePath, pen)
+        .drawPath(ref .sharedLinePath, pen)
     }
 }

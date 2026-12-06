@@ -10,7 +10,7 @@ func completeBinaryViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWind
     var steps = 0_u32
     while window.activeChoiceIndex < window.instances.count and steps < 10_000
     {
-        let instance = &window.instances[window.activeChoiceIndex]
+        let instance = ref window.instances[window.activeChoiceIndex]
         if not instance.view or not instance.isLoading or not instance.isLoading()
         {
             break
@@ -33,7 +33,7 @@ func completeBinaryViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWind
     var host: Testing.HeadlessHost
     host.setup(1100, 640)
 
-    let view = binaryTestViewer(&host, fileName, 1100, 600)
+    let view = binaryTestViewer(ref host, fileName, 1100, 600)
     Swag.require(view.rowLines.count == view.doc.report.rows.count)
     Swag.require(not view.list.iconMarginFirstCol)
     Swag.require(Utf8.contains(view.details.toSlice(), "PE32+"))
@@ -66,7 +66,7 @@ func completeBinaryViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWind
     revealed = view.revealOffset(FixtureSize + 64)
     Swag.require(not revealed)
     var image = host.render(view)
-    assertScopeImageGolden(&image, "viewer.binary.document")
+    assertScopeImageGolden(ref image, "viewer.binary.document")
     Testing.assertContentFits(view)
 }
 
@@ -81,17 +81,17 @@ func completeBinaryViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWind
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    shipFrame(&host)
+    shipFrame(ref host)
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(fileName)
     }
 
-    completeBinaryViewerWindow(&host, window)
+    completeBinaryViewerWindow(ref host, window)
 
     // The bars are photographed over the structure tree: the report page would show the name of
     // the temporary fixture through their corners.
@@ -114,11 +114,11 @@ func completeBinaryViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWind
     host.settleAnimations(window.searchBar, 4)
     var image = host.render(window)
     image.crop(window.searchBar.surfaceRect())
-    assertScopeImageGolden(&image, "viewer.binary.find-bar")
+    assertScopeImageGolden(ref image, "viewer.binary.find-bar")
 
     image = host.render(window)
     image.crop(window.viewerBar.surfaceRect())
-    assertScopeImageGolden(&image, "viewer.binary.viewer-bar")
+    assertScopeImageGolden(ref image, "viewer.binary.viewer-bar")
 
     window.searchFilterMode = true
     window.updateSearchAvailability()
@@ -131,5 +131,5 @@ func completeBinaryViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWind
     host.settleAnimations(window.searchBar, 4)
     image = host.render(window)
     image.crop(window.searchBar.surfaceRect())
-    assertScopeImageGolden(&image, "viewer.binary.filter-bar")
+    assertScopeImageGolden(ref image, "viewer.binary.filter-bar")
 }

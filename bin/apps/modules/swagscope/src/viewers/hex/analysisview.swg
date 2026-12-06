@@ -115,7 +115,7 @@ impl HistogramView
         return result
     }
 
-    mtd setResult(result: const *AnalysisResult)
+    mtd setResult(result: *const AnalysisResult)
     {
         .histogram = result.histogram
         .total     = result.scanned
@@ -245,7 +245,7 @@ private impl AnalysisView
         let repeatCount = .result.repeatedBlocks.count * 2
         if index < repeatCount
         {
-            let pair   = &.result.repeatedBlocks[index / 2]
+            let pair   = ref .result.repeatedBlocks[index / 2]
             let offset = index % 2 ? pair.repeatedOffset : pair.firstOffset
             let other  = index % 2 ? pair.firstOffset : pair.repeatedOffset
             line.setItem(0, .offsetText(offset))
@@ -260,7 +260,7 @@ private impl AnalysisView
             return
         }
 
-        let value = &.result.strings[stringIndex]
+        let value = ref .result.strings[stringIndex]
         line.setItem(0, .offsetText(value.offset))
         line.setItem(1, .encodingName(value.kind))
         line.setItem(2, value.text)
@@ -273,7 +273,7 @@ private impl AnalysisView
             let repeatCount = .result.repeatedBlocks.count * 2
             if index < repeatCount
             {
-                let pair   = &.result.repeatedBlocks[index / 2]
+                let pair   = ref .result.repeatedBlocks[index / 2]
                 let offset = index % 2 ? pair.repeatedOffset : pair.firstOffset
                 .sigNavigate.call(me, offset, pair.length)
                 return
@@ -285,7 +285,7 @@ private impl AnalysisView
                 return
             }
 
-            let value = &.result.strings[stringIndex]
+            let value = ref .result.strings[stringIndex]
             .sigNavigate.call(me, value.offset, value.length)
             return
         }
@@ -298,7 +298,7 @@ private impl AnalysisView
             return
         }
 
-        let block = &.result.entropyBlocks[index]
+        let block = ref .result.entropyBlocks[index]
         line.setItem(0, .offsetText(block.range.offset))
         line.setItem(1, Format.toString("%{f2}", block.entropy))
     }
@@ -312,7 +312,7 @@ private impl AnalysisView
                 return
             }
 
-            let block = &.result.entropyBlocks[index]
+            let block = ref .result.entropyBlocks[index]
             .sigNavigate.call(me, block.range.offset, block.range.length)
             return
         }
@@ -489,7 +489,7 @@ private impl AnalysisView
             .addColumn(texts().ui_AnalysisOffset, 82)
             .addColumn(texts().ui_AnalysisType, 78)
             .addColumn(texts().ui_AnalysisDetails, 150)
-            .onFillVirtualLine   = &fillAnalysisFindingLine
+            .onFillVirtualLine   = ref fillAnalysisFindingLine
             .sigSelectionChanged += func|view = me|(list) { view.navigateFinding(list) }
         }
     }
@@ -517,7 +517,7 @@ private impl AnalysisView
             .header.updateFlags(remove: .Clickable | .Separators)
             .addColumn(texts().ui_AnalysisOffset, 82)
             .addColumn(texts().ui_AnalysisEntropy, 78)
-            .onFillVirtualLine   = &fillAnalysisEntropyLine
+            .onFillVirtualLine   = ref fillAnalysisEntropyLine
             .sigSelectionChanged += func|view = me|(list) { view.navigateEntropyBlock(list) }
         }
     }
@@ -563,9 +563,9 @@ impl AnalysisView
     // Takes over `result` and shows it, restoring the run action.
     mtd publish(result: *AnalysisResult)
     {
-        .result = #move result[]
+        .result = #move deref result
         .refreshResultText()
-        .histogram.setResult(&.result)
+        .histogram.setResult(ref .result)
         .updateByteDetail(Swag.U32.Max)
         .findingsList.setVirtualCount(cast(u32, .result.strings.count + .result.repeatedBlocks.count * 2))
         .entropyList.setVirtualCount(cast(u32, .result.entropyBlocks.count))
@@ -659,7 +659,7 @@ impl AnalysisView
 }
 
 // Fills one line of the virtual strings list from the panel that owns the list.
-private func fillAnalysisFindingLine(list: *ListCtrl, line: *ListLine?, index: u32)
+private func fillAnalysisFindingLine(list: *ListCtrl, line: maybe *ListLine, index: u32)
 {
     if line
     {
@@ -668,7 +668,7 @@ private func fillAnalysisFindingLine(list: *ListCtrl, line: *ListLine?, index: u
 }
 
 // Fills one line of the virtual entropy list from the panel that owns it.
-private func fillAnalysisEntropyLine(list: *ListCtrl, line: *ListLine?, index: u32)
+private func fillAnalysisEntropyLine(list: *ListCtrl, line: maybe *ListLine, index: u32)
 {
     if line
     {

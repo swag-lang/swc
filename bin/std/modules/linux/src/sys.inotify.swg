@@ -38,6 +38,6 @@ struct inotify_event
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 {
     func inotify_init1(flags: s32)->s32
-    func inotify_add_watch(fd: s32, pathname: const [*] u8, mask: u32)->s32
+    func inotify_add_watch(fd: s32, pathname: [*] const u8, mask: u32)->s32
     func inotify_rm_watch(fd: s32, wd: s32)->s32
 }

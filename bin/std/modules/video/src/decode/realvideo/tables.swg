@@ -5041,7 +5041,7 @@ private func buildCodeTree()->[120194] u16
     return result
 }
 
-private func(N: s32) buildCodeRoots(roots: [N] s32)->[N] s32
+private func buildCodeRoots!{N: s32}(roots: [N] s32)->[N] s32
 {
     var result: #returntype
     for value, index in roots

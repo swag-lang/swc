@@ -21,7 +21,7 @@ using Corpus
 
 struct Bag
 {
-    buffer:   [*] s32?
+    buffer:   maybe [*] s32
     count:    u64
     capacity: u64
 }
@@ -107,7 +107,7 @@ func mutateWhileIterating()->s32
 func pointerToTheBagSurvives()->u64
 {
     var bag: Bag
-    let handle = &bag
+    let handle = ref bag
     handle.add(1)
     handle.add(2)
     return handle.count

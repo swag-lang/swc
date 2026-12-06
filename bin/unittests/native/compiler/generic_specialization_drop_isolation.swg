@@ -68,7 +68,7 @@ struct LeakTrackedValue
 {
     tag:     s32
     storage: [16] u8
-    self:    [*] u8?
+    self:    maybe [*] u8
 }
 
 impl LeakTrackedValue
@@ -79,20 +79,20 @@ impl LeakTrackedValue
         .tag        = tag
         .storage[0] = cast(u8, tag)
         .storage[1] = cast(u8, (tag + 1))
-        .self       = cast([*] u8, &.storage[0])
+        .self       = cast([*] u8, ref .storage[0])
     }
 
     mtd opPostCopy()
     {
         if .self
         {
-            .self = cast([*] u8, &.storage[0])
+            .self = cast([*] u8, ref .storage[0])
         }
     }
 
     mtd const marker()->s32
     {
-        return .tag + cast(s32, .self![]) + cast(s32, .storage[1])
+        return .tag + cast(s32, deref unwrap .self) + cast(s32, .storage[1])
     }
 
     mtd opDrop()
@@ -118,12 +118,12 @@ impl LeakTrackedValue
             Swag.assert(dropAddr == LeakExpectedDropAddr)
             Swag.assert(cast(u64, .self) == LeakExpectedDropSelf)
             Swag.assert(.tag == LeakExpectedDropTag)
-            Swag.assert(.self![] == cast(u8, .tag))
+            Swag.assert(deref unwrap .self == cast(u8, .tag))
         }
     }
 }
 
-struct(K, V) LeakEntry
+struct LeakEntry!{K, V}
 {
     head:  u32
     key:   K
@@ -131,18 +131,18 @@ struct(K, V) LeakEntry
     tail:  u16
 }
 
-struct(K, V) LeakTable
+struct LeakTable!{K, V}
 {
     entries: [2] LeakEntry!{K, V}
     live:    [2] bool
 }
 
-func(K, V) leakDropEntryValue(entry: *LeakEntry!{K, V})
+func leakDropEntryValue!{K, V}(entry: *LeakEntry!{K, V})
 {
-    Swag.drop(&entry.value)
+    Swag.drop(ref entry.value)
 }
 
-func(V) leakDropValuePtr(ptr: *V)
+func leakDropValuePtr!{V}(ptr: *V)
 {
     Swag.drop(ptr)
 }
@@ -162,25 +162,25 @@ impl LeakTable
     #[Swag.NoInline]
     mtd const valueAddr(index: s32)->[*] void
     {
-        return cast([*] void, &.entries[index].value)
+        return cast([*] void, ref .entries[index].value)
     }
 
     #[Swag.NoInline]
     mtd valuePtr(index: s32)->*V
     {
-        return &.entries[index].value
+        return ref .entries[index].value
     }
 
     #[Swag.NoInline]
     mtd entryPtr(index: s32)->*LeakEntry!{K, V}
     {
-        return &.entries[index]
+        return ref .entries[index]
     }
 
     #[Swag.NoInline]
     mtd dropAt(index: s32)
     {
-        Swag.drop(&.entries[index].value)
+        Swag.drop(ref .entries[index].value)
         .live[index] = false
     }
 
@@ -196,21 +196,21 @@ impl LeakTable
     mtd dropViaEntryPtr(index: s32)
     {
         let entry = .entryPtr(index)
-        Swag.drop(&entry.value)
+        Swag.drop(ref entry.value)
         .live[index] = false
     }
 
     #[Swag.NoInline]
     mtd dropViaEntryHelper(index: s32)
     {
-        leakDropEntryValue(&.entries[index])
+        leakDropEntryValue(ref .entries[index])
         .live[index] = false
     }
 
     #[Swag.NoInline]
     mtd dropViaValueHelper(index: s32)
     {
-        leakDropValuePtr(&.entries[index].value)
+        leakDropValuePtr(ref .entries[index].value)
         .live[index] = false
     }
 
@@ -219,17 +219,17 @@ impl LeakTable
     {
         if .live[0]
         {
-            Swag.drop(&.entries[0].value)
+            Swag.drop(ref .entries[0].value)
         }
         if .live[1]
         {
-            Swag.drop(&.entries[1].value)
+            Swag.drop(ref .entries[1].value)
         }
         .live = [false, false]
     }
 }
 
-struct(K, V) LeakBox
+struct LeakBox!{K, V}
 {
     table: LeakTable!{K, V}
 }
@@ -245,18 +245,18 @@ impl LeakBox
     #[Swag.NoInline]
     mtd const valueAddr(index: s32)->[*] void
     {
-        return cast([*] void, &.table.entries[index].value)
+        return cast([*] void, ref .table.entries[index].value)
     }
 
     #[Swag.NoInline]
     mtd dropAt(index: s32)
     {
-        Swag.drop(&.table.entries[index].value)
+        Swag.drop(ref .table.entries[index].value)
         .table.live[index] = false
     }
 }
 
-struct(K, V) LeakGrid
+struct LeakGrid!{K, V}
 {
     tables: [2] LeakTable!{K, V}
 }
@@ -272,13 +272,13 @@ impl LeakGrid
     #[Swag.NoInline]
     mtd const valueAddr(tableIndex: s32, entryIndex: s32)->[*] void
     {
-        return cast([*] void, &.tables[tableIndex].entries[entryIndex].value)
+        return cast([*] void, ref .tables[tableIndex].entries[entryIndex].value)
     }
 
     #[Swag.NoInline]
     mtd dropAt(tableIndex: s32, entryIndex: s32)
     {
-        Swag.drop(&.tables[tableIndex].entries[entryIndex].value)
+        Swag.drop(ref .tables[tableIndex].entries[entryIndex].value)
         .tables[tableIndex].live[entryIndex] = false
     }
 }
@@ -301,7 +301,7 @@ func makeLeakStringGrid()->LeakGrid!{string, LeakTrackedValue}
 #static if true
 {
     // Reproducer: interleaving `LeakTable` specializations with different key layouts can make the
-    // direct `Swag.drop(&.entries[index].value)` path target the wrong address in a later specialization.
+    // direct `Swag.drop(ref .entries[index].value)` path target the wrong address in a later specialization.
     #test
     {
         leakResetDropProbe()
@@ -325,28 +325,28 @@ func makeLeakStringGrid()->LeakGrid!{string, LeakTrackedValue}
         // 'put' copies each value it receives; the caller drops the argument it built.
         leakResetDropProbe()
 
-        leakArmExpectedDrop(byInt.valueAddr(1), cast([*] u8, &byInt.entries[1].value.storage[0]), 22)
+        leakArmExpectedDrop(byInt.valueAddr(1), cast([*] u8, ref byInt.entries[1].value.storage[0]), 22)
         byInt.dropAt(1)
         leakDisarmExpectedDrop()
         Swag.require(LeakDropCount == 1)
         Swag.require(LeakLastDropAddr == cast(u64, byInt.valueAddr(1)))
-        Swag.require(LeakLastDropSelf == cast(u64, &byInt.entries[1].value.storage[0]))
+        Swag.require(LeakLastDropSelf == cast(u64, ref byInt.entries[1].value.storage[0]))
         Swag.require(LeakLastDropTag == 22)
 
-        leakArmExpectedDrop(byString.valueAddr(0), cast([*] u8, &byString.entries[0].value.storage[0]), 11)
+        leakArmExpectedDrop(byString.valueAddr(0), cast([*] u8, ref byString.entries[0].value.storage[0]), 11)
         byString.dropAt(0)
         leakDisarmExpectedDrop()
         Swag.require(LeakDropCount == 2)
         Swag.require(LeakLastDropAddr == cast(u64, byString.valueAddr(0)))
-        Swag.require(LeakLastDropSelf == cast(u64, &byString.entries[0].value.storage[0]))
+        Swag.require(LeakLastDropSelf == cast(u64, ref byString.entries[0].value.storage[0]))
         Swag.require(LeakLastDropTag == 11)
 
-        leakArmExpectedDrop(byWide.valueAddr(1), cast([*] u8, &byWide.entries[1].value.storage[0]), 32)
+        leakArmExpectedDrop(byWide.valueAddr(1), cast([*] u8, ref byWide.entries[1].value.storage[0]), 32)
         byWide.dropAt(1)
         leakDisarmExpectedDrop()
         Swag.require(LeakDropCount == 3)
         Swag.require(LeakLastDropAddr == cast(u64, byWide.valueAddr(1)))
-        Swag.require(LeakLastDropSelf == cast(u64, &byWide.entries[1].value.storage[0]))
+        Swag.require(LeakLastDropSelf == cast(u64, ref byWide.entries[1].value.storage[0]))
         Swag.require(LeakLastDropTag == 32)
     }
 }
@@ -372,25 +372,25 @@ func makeLeakStringGrid()->LeakGrid!{string, LeakTrackedValue}
         byInt.put(1, 2, 42)
         byWide.put(1, makeLeakWideKey(10, 11), 52)
 
-        leakArmExpectedDrop(byWide.valueAddr(0), cast([*] u8, &byWide.entries[0].value.storage[0]), 51)
+        leakArmExpectedDrop(byWide.valueAddr(0), cast([*] u8, ref byWide.entries[0].value.storage[0]), 51)
         byWide.dropViaValuePtr(0)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, byWide.valueAddr(0)))
         Swag.require(LeakLastDropTag == 51)
 
-        leakArmExpectedDrop(byString.valueAddr(1), cast([*] u8, &byString.entries[1].value.storage[0]), 62)
+        leakArmExpectedDrop(byString.valueAddr(1), cast([*] u8, ref byString.entries[1].value.storage[0]), 62)
         byString.dropViaEntryPtr(1)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, byString.valueAddr(1)))
         Swag.require(LeakLastDropTag == 62)
 
-        leakArmExpectedDrop(byInt.valueAddr(0), cast([*] u8, &byInt.entries[0].value.storage[0]), 41)
+        leakArmExpectedDrop(byInt.valueAddr(0), cast([*] u8, ref byInt.entries[0].value.storage[0]), 41)
         byInt.dropViaEntryHelper(0)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, byInt.valueAddr(0)))
         Swag.require(LeakLastDropTag == 41)
 
-        leakArmExpectedDrop(byInt.valueAddr(1), cast([*] u8, &byInt.entries[1].value.storage[0]), 42)
+        leakArmExpectedDrop(byInt.valueAddr(1), cast([*] u8, ref byInt.entries[1].value.storage[0]), 42)
         byInt.dropViaValueHelper(1)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, byInt.valueAddr(1)))
@@ -417,13 +417,13 @@ func makeLeakStringGrid()->LeakGrid!{string, LeakTrackedValue}
         Swag.require(boxedString.table.entries[0].value.marker() == 214)
         Swag.require(boxedInt.table.entries[1].value.marker() == 247)
 
-        leakArmExpectedDrop(boxedInt.valueAddr(0), cast([*] u8, &boxedInt.table.entries[0].value.storage[0]), 81)
+        leakArmExpectedDrop(boxedInt.valueAddr(0), cast([*] u8, ref boxedInt.table.entries[0].value.storage[0]), 81)
         boxedInt.dropAt(0)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, boxedInt.valueAddr(0)))
         Swag.require(LeakLastDropTag == 81)
 
-        leakArmExpectedDrop(boxedString.valueAddr(1), cast([*] u8, &boxedString.table.entries[1].value.storage[0]), 72)
+        leakArmExpectedDrop(boxedString.valueAddr(1), cast([*] u8, ref boxedString.table.entries[1].value.storage[0]), 72)
         boxedString.dropAt(1)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, boxedString.valueAddr(1)))
@@ -446,13 +446,13 @@ func makeLeakStringGrid()->LeakGrid!{string, LeakTrackedValue}
         gridString.put(1, 1, "south", 92)
         gridWide.put(1, 1, makeLeakWideKey(14, 15), 102)
 
-        leakArmExpectedDrop(gridWide.valueAddr(1, 1), cast([*] u8, &gridWide.tables[1].entries[1].value.storage[0]), 102)
+        leakArmExpectedDrop(gridWide.valueAddr(1, 1), cast([*] u8, ref gridWide.tables[1].entries[1].value.storage[0]), 102)
         gridWide.dropAt(1, 1)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, gridWide.valueAddr(1, 1)))
         Swag.require(LeakLastDropTag == 102)
 
-        leakArmExpectedDrop(gridString.valueAddr(0, 0), cast([*] u8, &gridString.tables[0].entries[0].value.storage[0]), 91)
+        leakArmExpectedDrop(gridString.valueAddr(0, 0), cast([*] u8, ref gridString.tables[0].entries[0].value.storage[0]), 91)
         gridString.dropAt(0, 0)
         leakDisarmExpectedDrop()
         Swag.require(LeakLastDropAddr == cast(u64, gridString.valueAddr(0, 0)))

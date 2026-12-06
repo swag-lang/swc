@@ -45,10 +45,10 @@ struct WasapiCapture
 {
     private
     {
-        enumerator:    *IMMDeviceEnumerator?
-        device:        *IMMDevice?
-        client:        *IAudioClient?
-        capture:       *IAudioCaptureClient?
+        enumerator:    maybe *IMMDeviceEnumerator
+        device:        maybe *IMMDevice
+        client:        maybe *IAudioClient
+        capture:       maybe *IAudioCaptureClient
         event:         HANDLE
         format:        WasapiCaptureFormat
         ownerThread:   DWORD
@@ -82,7 +82,7 @@ impl WasapiCapture
         let clsid        = CLSID_MMDeviceEnumerator
         let enumeratorId = IID_IMMDeviceEnumerator
         var raw: LPVOID
-        var hr           = CoCreateInstance(&clsid, null, CLSCTX_INPROC_SERVER, &enumeratorId, &raw)
+        var hr           = CoCreateInstance(ref clsid, null, CLSCTX_INPROC_SERVER, ref enumeratorId, ref raw)
         if hr != S_OK
         {
             fail SystemError{"cannot create audio source device enumerator", errorID: cast(u64, cast #bit (u32, hr))}
@@ -91,7 +91,7 @@ impl WasapiCapture
         result.enumerator = cast(*IMMDeviceEnumerator, unwrap raw)
         let enumerator = result.enumerator
         let flow       = source == .OutputLoopback ? EDATAFLOW_RENDER : EDATAFLOW_CAPTURE
-        hr = enumerator.lpVtbl.GetDefaultAudioEndpoint(enumerator, flow, EROLE_MULTIMEDIA, &result.device)
+        hr = enumerator.lpVtbl.GetDefaultAudioEndpoint(enumerator, flow, EROLE_MULTIMEDIA, ref result.device)
         if hr != S_OK
         {
             fail SystemError{"cannot find a default audio capture endpoint", errorID: cast(u64, cast #bit (u32, hr))}
@@ -100,7 +100,7 @@ impl WasapiCapture
         let device   = unwrap result.device
         let clientId = IID_IAudioClient
         raw = null
-        hr  = device.lpVtbl.Activate(device, &clientId, CLSCTX_INPROC_SERVER, null, &raw)
+        hr  = device.lpVtbl.Activate(device, ref clientId, CLSCTX_INPROC_SERVER, null, ref raw)
         if hr != S_OK
         {
             fail SystemError{"cannot activate audio capture client", errorID: cast(u64, cast #bit (u32, hr))}
@@ -109,7 +109,7 @@ impl WasapiCapture
         result.client = cast(*IAudioClient, unwrap raw)
         let client = result.client
         raw = null
-        hr  = client.lpVtbl.GetMixFormat(client, &raw)
+        hr  = client.lpVtbl.GetMixFormat(client, ref raw)
         if hr != S_OK
         {
             fail SystemError{"cannot read audio source mix format", errorID: cast(u64, cast #bit (u32, hr))}
@@ -136,7 +136,7 @@ impl WasapiCapture
 
         let captureId = IID_IAudioCaptureClient
         raw = null
-        hr  = client.lpVtbl.GetService(client, &captureId, &raw)
+        hr  = client.lpVtbl.GetService(client, ref captureId, ref raw)
         if hr != S_OK
         {
             fail SystemError{"cannot obtain audio source capture service", errorID: cast(u64, cast #bit (u32, hr))}
@@ -185,7 +185,7 @@ impl WasapiCapture
 
         let capture = unwrap .capture
         var available: UINT
-        var hr      = capture.lpVtbl.GetNextPacketSize(capture, &available)
+        var hr      = capture.lpVtbl.GetNextPacketSize(capture, ref available)
         if hr != S_OK
         {
             fail SystemError{"cannot inspect audio source packet", errorID: cast(u64, cast #bit (u32, hr))}
@@ -201,7 +201,7 @@ impl WasapiCapture
         var devicePosition: u64
         var timestamp:      u64
         var data:           LPVOID
-        hr = capture.lpVtbl.GetBuffer(capture, &data, &frames, &flags, &devicePosition, &timestamp)
+        hr = capture.lpVtbl.GetBuffer(capture, ref data, ref frames, ref flags, ref devicePosition, ref timestamp)
         if hr != S_OK
         {
             fail SystemError{"cannot read audio source packet", errorID: cast(u64, cast #bit (u32, hr))}
@@ -214,7 +214,7 @@ impl WasapiCapture
         }
 
         .pendingFrames = frames
-        packet[]       = WasapiCapturePacket{data, frames, flags, devicePosition, timestamp}
+        deref packet       = WasapiCapturePacket{data, frames, flags, devicePosition, timestamp}
         return true
     }
 
@@ -300,8 +300,8 @@ func wasapiCaptureNow100ns()->u64 fail
 {
     var counter:   LARGE_INTEGER
     var frequency: LARGE_INTEGER
-    QueryPerformanceCounter(&counter)
-    QueryPerformanceFrequency(&frequency)
+    QueryPerformanceCounter(ref counter)
+    QueryPerformanceFrequency(ref frequency)
     if counter < 0 or frequency <= 0
     {
         fail SystemError{"cannot read the audio source monotonic clock"}

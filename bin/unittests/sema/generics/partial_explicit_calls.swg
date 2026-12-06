@@ -1,13 +1,13 @@
 #global private
 
-func(T, U) freeAccepts(first: T, second: U)->bool
+func freeAccepts!{T, U}(first: T, second: U)->bool
 {
     return #typeof(first) == T and #typeof(second) == U
 }
 
 func concreteLocalStructPartialTypeAnnotation()->bool
 {
-    struct(T, U = string, V = f32) Local
+    struct Local!{T, U = string, V = f32}
     {
         first:  T
         second: U
@@ -18,9 +18,9 @@ func concreteLocalStructPartialTypeAnnotation()->bool
     return #typeof(data.first) == bool and #typeof(data.second) == string and #typeof(data.third) == f32
 }
 
-func(A, B) localStructPartialTypeAnnotation()->bool
+func localStructPartialTypeAnnotation!{A, B}()->bool
 {
-    struct(T, U = string, V = B) Local
+    struct Local!{T, U = string, V = B}
     {
         first:  T
         second: U
@@ -35,7 +35,7 @@ struct SimpleMethodProbe {}
 
 impl SimpleMethodProbe
 {
-    mtd(T, U) accepts(first: T, second: U)->bool
+    mtd accepts!{T, U}(first: T, second: U)->bool
     {
         return #typeof(first) == T and #typeof(second) == U
     }

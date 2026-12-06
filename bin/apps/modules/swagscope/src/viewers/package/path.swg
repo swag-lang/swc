@@ -65,7 +65,7 @@ func resolvePath(baseDirectory: string, reference: string)->String
             result += '/'_u8
         }
 
-        result += part[]
+        result += deref part
     }
 
     return result

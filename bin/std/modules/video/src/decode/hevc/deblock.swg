@@ -14,11 +14,11 @@ using Core
 // consecutive samples of the same row: one load holds all four, and the whole segment filters
 // in lanes. The load reads eight, which the padding of every plane keeps inside the row.
 #[Swag.Inline]
-private func lineQuad(line: const [*] u16, offset: s64)->Simd.S16x8 => cast #bit(Simd.S16x8, Simd.load(&line[offset]))
+private func lineQuad(line: [*] const u16, offset: s64)->Simd.S16x8 => cast #bit(Simd.S16x8, Simd.load(ref line[offset]))
 
 // Writes back the four lines the quad above holds.
 #[Swag.Inline]
-private func storeQuad(line: [*] u16, offset: s64, value: Simd.S16x8) { cast([*] u64, &line[offset])[0] = cast #bit(Simd.U64x2, value)[0] }
+private func storeQuad(line: [*] u16, offset: s64, value: Simd.S16x8) { cast([*] u64, ref line[offset])[0] = cast #bit(Simd.U64x2, value)[0] }
 
 // The normative chroma delta is common to both edge orientations.
 #[Swag.Inline]
@@ -33,18 +33,18 @@ private func chromaDeblockDelta(p1, p0, q0, q1: Simd.S16x8, bound: Simd.S16x8)->
 #[Swag.Inline]
 func filterChromaPair(line: [*] u16, stride: s64, tc, maximum: s32)
 {
-    let p0    = cast #bit(Simd.S16x8, Simd.splat(cast(const [*] u32, &line[-stride])[0]))
-    let p1    = cast #bit(Simd.S16x8, Simd.splat(cast(const [*] u32, &line[-2 * stride])[0]))
-    let q0    = cast #bit(Simd.S16x8, Simd.splat(cast(const [*] u32, &line[0])[0]))
-    let q1    = cast #bit(Simd.S16x8, Simd.splat(cast(const [*] u32, &line[stride])[0]))
+    let p0    = cast #bit(Simd.S16x8, Simd.splat(cast([*] const u32, ref line[-stride])[0]))
+    let p1    = cast #bit(Simd.S16x8, Simd.splat(cast([*] const u32, ref line[-2 * stride])[0]))
+    let q0    = cast #bit(Simd.S16x8, Simd.splat(cast([*] const u32, ref line[0])[0]))
+    let q1    = cast #bit(Simd.S16x8, Simd.splat(cast([*] const u32, ref line[stride])[0]))
     let zero  = Simd.splat(0_s16)
     let bound = Simd.splat(cast(s16, tc))
     let max   = Simd.splat(cast(s16, maximum))
     let delta = chromaDeblockDelta(p1, p0, q0, q1, bound)
     let p     = Math.max(Math.min(p0 + delta, max), zero)
     let q     = Math.max(Math.min(q0 - delta, max), zero)
-    cast([*] u32, &line[-stride])[0] = cast #bit(Simd.U32x4, p)[0]
-    cast([*] u32, &line[0])[0]       = cast #bit(Simd.U32x4, q)[0]
+    cast([*] u32, ref line[-stride])[0] = cast #bit(Simd.U32x4, p)[0]
+    cast([*] u32, ref line[0])[0]       = cast #bit(Simd.U32x4, q)[0]
 }
 
 // Filters the two rows of a vertical chroma edge. Each row supplies p1, p0,
@@ -53,8 +53,8 @@ func filterChromaPair(line: [*] u16, stride: s64, tc, maximum: s32)
 #[Swag.Inline]
 func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
 {
-    let row0   = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, line - 2)[0]))
-    let row1   = cast #bit(Simd.U16x8, Simd.splat(cast(const [*] u64, line + stride - 2)[0]))
+    let row0   = cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, line - 2)[0]))
+    let row1   = cast #bit(Simd.U16x8, Simd.splat(cast([*] const u64, line + stride - 2)[0]))
     let pairs  = Simd.interleaveLow(row0, row1)
     let p1     = cast #bit(Simd.S16x8, pairs)
     let p0     = cast #bit(Simd.S16x8, Simd.align(pairs, pairs, 4))
@@ -95,7 +95,7 @@ const EdgePredictionTop  = 8_u8
 
 // The chroma threshold is shared by both edge directions.
 #[Swag.Inline]
-private func chromaDeblockTc(sps: const *Sps, pps: const *Pps, slice: const *SliceDeblock, qpP, qpQ: s32, component, bitDepth: u32)->s32
+private func chromaDeblockTc(sps: *const Sps, pps: *const Pps, slice: *const SliceDeblock, qpP, qpQ: s32, component, bitDepth: u32)->s32
 {
     let offset  = component == 1 ? pps.cbQpOffset : pps.crQpOffset
     let average = ((qpP + qpQ + 1) >> 1) + offset
@@ -176,7 +176,7 @@ impl Decoder
         if laneCount > 1
         {
             var context = DeblockContext{me, vertical, stepX, stepY, bandCount, laneCount}
-            parallel for |&context| parIndex in cast(u64, laneCount)
+            parallel for |ref context| parIndex in cast(u64, laneCount)
             {
                 let index = cast(u32, parIndex)
                 let width = context.decoder.activeSps!.width
@@ -249,7 +249,7 @@ impl Decoder
 
         let qpP   = cast(s32, .qpY[.blockIndex(xP, yP)])
         let qpQ   = cast(s32, .qpY[index])
-        let slice = &.sliceParams[cast(u64, .ctbSliceIndex[.ctbAddressRs(x, y)])]
+        let slice = ref .sliceParams[cast(u64, .ctbSliceIndex[.ctbAddressRs(x, y)])]
         .filterLumaEdge(x, y, vertical, strength, qpP, qpQ, slice)
 
         // Chroma edges are eight samples apart in the chroma grid and require an
@@ -293,7 +293,7 @@ impl Decoder
             return false
         }
 
-        let slice = &.sliceParams[cast(u64, .ctbSliceIndex[current])]
+        let slice = ref .sliceParams[cast(u64, .ctbSliceIndex[current])]
         return slice.loopFilterAcrossSlices or .ctbSliceAddr[current] == .ctbSliceAddr[neighbour]
     }
 
@@ -319,7 +319,7 @@ impl Decoder
 
     // Reports whether two prediction blocks differ enough for the edge between them to be
     // filtered, clause 8.7.2.4.
-    private mtd const motionDiffers(left, right: const *PuMotion)->bool
+    private mtd const motionDiffers(left, right: *const PuMotion)->bool
     {
         var leftPoc, rightPoc: [2] s32
         var leftCount, rightCount = 0_u32
@@ -385,7 +385,7 @@ impl Decoder
     }
 
     // Reports whether two motion vectors differ by a whole sample or more.
-    private mtd const motionFar(left: const *PuMotion, leftList: u32, right: const *PuMotion, rightList: u32)->bool
+    private mtd const motionFar(left: *const PuMotion, leftList: u32, right: *const PuMotion, rightList: u32)->bool
     {
         let dx = Math.abs(cast(s32, left.mv[leftList, 0]) - cast(s32, right.mv[rightList, 0]))
         let dy = Math.abs(cast(s32, left.mv[leftList, 1]) - cast(s32, right.mv[rightList, 1]))
@@ -397,7 +397,7 @@ impl Decoder
     // The segment is addressed by two steps rather than by a coordinate pair: one that walks the
     // four lines of the edge and one that crosses it. Both directions then read and write through
     // the same offsets, and the whole filter costs no address arithmetic beyond an index.
-    private mtd filterLumaEdge(x, y: s32, vertical: bool, strength: u32, qpP, qpQ: s32, slice: const *SliceDeblock)
+    private mtd filterLumaEdge(x, y: s32, vertical: bool, strength: u32, qpP, qpQ: s32, slice: *const SliceDeblock)
     {
         if slice.disabled
         {
@@ -491,16 +491,16 @@ impl Decoder
         let a2    = Simd.interleaveHigh(r0, r1)
         let a3    = Simd.interleaveHigh(r2, r3)
         var columns: [40] u16
-        Simd.store(&columns[0], cast #bit(Simd.U16x8, Simd.interleaveLow(cast #bit(Simd.U32x4, a0), cast #bit(Simd.U32x4, a1))))
-        Simd.store(&columns[8], cast #bit(Simd.U16x8, Simd.interleaveHigh(cast #bit(Simd.U32x4, a0), cast #bit(Simd.U32x4, a1))))
-        Simd.store(&columns[16], cast #bit(Simd.U16x8, Simd.interleaveLow(cast #bit(Simd.U32x4, a2), cast #bit(Simd.U32x4, a3))))
-        Simd.store(&columns[24], cast #bit(Simd.U16x8, Simd.interleaveHigh(cast #bit(Simd.U32x4, a2), cast #bit(Simd.U32x4, a3))))
-        .filterLumaQuad(&columns[16], 4, strong, filterP, filterQ, tc, maximum)
+        Simd.store(ref columns[0], cast #bit(Simd.U16x8, Simd.interleaveLow(cast #bit(Simd.U32x4, a0), cast #bit(Simd.U32x4, a1))))
+        Simd.store(ref columns[8], cast #bit(Simd.U16x8, Simd.interleaveHigh(cast #bit(Simd.U32x4, a0), cast #bit(Simd.U32x4, a1))))
+        Simd.store(ref columns[16], cast #bit(Simd.U16x8, Simd.interleaveLow(cast #bit(Simd.U32x4, a2), cast #bit(Simd.U32x4, a3))))
+        Simd.store(ref columns[24], cast #bit(Simd.U16x8, Simd.interleaveHigh(cast #bit(Simd.U32x4, a2), cast #bit(Simd.U32x4, a3))))
+        .filterLumaQuad(ref columns[16], 4, strong, filterP, filterQ, tc, maximum)
 
-        let b0 = Simd.load(&columns[0])
-        let b1 = Simd.load(&columns[8])
-        let b2 = Simd.load(&columns[16])
-        let b3 = Simd.load(&columns[24])
+        let b0 = Simd.load(ref columns[0])
+        let b1 = Simd.load(ref columns[8])
+        let b2 = Simd.load(ref columns[16])
+        let b3 = Simd.load(ref columns[24])
         let c0 = cast #bit(Simd.U16x8, Simd.interleaveLow(cast #bit(Simd.U64x2, b0), cast #bit(Simd.U64x2, b1)))
         let c1 = cast #bit(Simd.U16x8, Simd.interleaveHigh(cast #bit(Simd.U64x2, b0), cast #bit(Simd.U64x2, b1)))
         let c2 = cast #bit(Simd.U16x8, Simd.interleaveLow(cast #bit(Simd.U64x2, b2), cast #bit(Simd.U64x2, b3)))
@@ -608,7 +608,7 @@ impl Decoder
     }
 
     // Filters the rows of one vertical chroma edge, clause 8.7.2.5.5.
-    private mtd filterChromaEdgeVertical(x, y: s32, qpP, qpQ: s32, component: u32, slice: const *SliceDeblock)
+    private mtd filterChromaEdgeVertical(x, y: s32, qpP, qpQ: s32, component: u32, slice: *const SliceDeblock)
     {
         if slice.disabled
         {
@@ -641,7 +641,7 @@ impl Decoder
     }
 
     // Filters the columns of one horizontal chroma edge.
-    private mtd filterChromaEdgeHorizontal(x, y: s32, qpP, qpQ: s32, component: u32, slice: const *SliceDeblock)
+    private mtd filterChromaEdgeHorizontal(x, y: s32, qpP, qpQ: s32, component: u32, slice: *const SliceDeblock)
     {
         if slice.disabled
         {

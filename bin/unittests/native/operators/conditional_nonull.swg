@@ -5,7 +5,7 @@ struct NativeConditionalNonNullItem
     value: u32
 }
 
-struct(T) NativeConditionalIndex
+struct NativeConditionalIndex!{T}
 {
     values: [1] T
 }
@@ -15,21 +15,21 @@ impl NativeConditionalIndex
     #[Swag.Inline]
     mtd opIndexPtr(index: u64)->*T
     {
-        return &.values[index]
+        return ref .values[index]
     }
 }
 
-func nativeConditionalMaybe(p: *NativeConditionalNonNullItem)->*NativeConditionalNonNullItem? => p
+func nativeConditionalMaybe(p: *NativeConditionalNonNullItem)->maybe *NativeConditionalNonNullItem => p
 
 func nativeConditionalNonNullBranches(flag: bool)->bool
 {
     var first   = NativeConditionalNonNullItem{value: 11}
     var second  = NativeConditionalNonNullItem{value: 22}
-    var indexed = NativeConditionalIndex!{*NativeConditionalNonNullItem}{values: [&first]}
+    var indexed = NativeConditionalIndex!{*NativeConditionalNonNullItem}{values: [ref first]}
 
-    let legacy:   *NativeConditionalNonNullItem  = &first
-    let nullable: *NativeConditionalNonNullItem? = nativeConditionalMaybe(&first)
-    let required: *NativeConditionalNonNullItem  = &second
+    let legacy:   *NativeConditionalNonNullItem  = ref first
+    let nullable: maybe *NativeConditionalNonNullItem = nativeConditionalMaybe(ref first)
+    let required: *NativeConditionalNonNullItem  = ref second
 
     let indexedNullLast       = flag ? indexed[0] : null
     let indexedNullFirst      = flag ? null : indexed[0]
@@ -41,38 +41,38 @@ func nativeConditionalNonNullBranches(flag: bool)->bool
     let nullableRequiredLast  = flag ? required : nullable
     let requiredOnly          = flag ? required : required
 
-    #assert(#typeof(indexedNullLast) == *NativeConditionalNonNullItem?)
-    #assert(#typeof(indexedNullFirst) == *NativeConditionalNonNullItem?)
-    #assert(#typeof(requiredNullLast) == *NativeConditionalNonNullItem?)
-    #assert(#typeof(requiredNullFirst) == *NativeConditionalNonNullItem?)
+    #assert(#typeof(indexedNullLast) == maybe *NativeConditionalNonNullItem)
+    #assert(#typeof(indexedNullFirst) == maybe *NativeConditionalNonNullItem)
+    #assert(#typeof(requiredNullLast) == maybe *NativeConditionalNonNullItem)
+    #assert(#typeof(requiredNullFirst) == maybe *NativeConditionalNonNullItem)
     #assert(#typeof(legacyRequiredFirst) == *NativeConditionalNonNullItem)
     #assert(#typeof(legacyRequiredLast) == *NativeConditionalNonNullItem)
-    #assert(#typeof(nullableRequiredFirst) == *NativeConditionalNonNullItem?)
-    #assert(#typeof(nullableRequiredLast) == *NativeConditionalNonNullItem?)
+    #assert(#typeof(nullableRequiredFirst) == maybe *NativeConditionalNonNullItem)
+    #assert(#typeof(nullableRequiredLast) == maybe *NativeConditionalNonNullItem)
     #assert(#typeof(requiredOnly) == *NativeConditionalNonNullItem)
 
     if flag
     {
-        return indexedNullLast == &first and
+        return indexedNullLast == ref first and
                indexedNullFirst == null and
-               requiredNullLast == &second and
+               requiredNullLast == ref second and
                requiredNullFirst == null and
-               legacyRequiredFirst == &first and
-               legacyRequiredLast == &second and
-               nullableRequiredFirst == &first and
-               nullableRequiredLast == &second and
-               requiredOnly == &second
+               legacyRequiredFirst == ref first and
+               legacyRequiredLast == ref second and
+               nullableRequiredFirst == ref first and
+               nullableRequiredLast == ref second and
+               requiredOnly == ref second
     }
 
     return indexedNullLast == null and
-           indexedNullFirst == &first and
+           indexedNullFirst == ref first and
            requiredNullLast == null and
-           requiredNullFirst == &second and
-           legacyRequiredFirst == &second and
-           legacyRequiredLast == &first and
-           nullableRequiredFirst == &second and
-           nullableRequiredLast == &first and
-           requiredOnly == &second
+           requiredNullFirst == ref second and
+           legacyRequiredFirst == ref second and
+           legacyRequiredLast == ref first and
+           nullableRequiredFirst == ref second and
+           nullableRequiredLast == ref first and
+           requiredOnly == ref second
 }
 
 #test

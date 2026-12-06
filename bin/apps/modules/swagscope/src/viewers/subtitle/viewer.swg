@@ -11,10 +11,10 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "subtitle"
         .staticName   = "Subtitles"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Subtitle)
-        .create       = &createViewer
+        .create       = ref createViewer
         .textual      = true
         .smokeFixture = "viewer.srt"
         .addSelectors(".srt;.vtt;.ass;.ssa;.lrc;.sub")
@@ -57,7 +57,7 @@ struct CueOverlapGroup
 }
 
 // Collects overlap groups in one pass; cues in a group are connected by strict time overlap.
-private func collectCueOverlapGroups(track: const *Subtitle.Track)->Array!{CueOverlapGroup}
+private func collectCueOverlapGroups(track: *const Subtitle.Track)->Array!{CueOverlapGroup}
 {
     var result: Array!{CueOverlapGroup}
     var group:  CueOverlapGroup
@@ -227,7 +227,7 @@ impl CueSheet
         .layoutWidth = .clientRect().width
         var y = .panel.stripInset() + .themeMetrics().floating_Inset
         .rows.resize(.panel.track!.cueCount())
-        for &row, index in .rows
+        for ref row, index in .rows
         {
             row.lines.clear()
             row.top     = y
@@ -238,7 +238,7 @@ impl CueSheet
                 continue
             }
 
-            .wrapCue(index, words, &row.lines)
+            .wrapCue(index, words, ref row.lines)
             row.top    = y
             row.height = Math.max(TimesHeight, .wordsOrigin.y + cast(f32, row.lines.count) * WordsLeading) + 2 * RowPadding
             y          += row.height
@@ -252,14 +252,14 @@ impl CueSheet
     mtd rowRect(index: u64)->Math.Rectangle
     {
         let column = .column()
-        let row    = &.rows[index]
+        let row    = ref .rows[index]
         return Math.Rectangle{column.x, row.top, column.width, row.height}
     }
 
     // Returns the cue whose row holds the point `pt` of the list, or `Swag.U64.Max`.
     mtd cueAt(pt: Math.Point)->u64
     {
-        for &row, index in .rows where pt.y >= row.top and pt.y < row.top + row.height
+        for ref row, index in .rows where pt.y >= row.top and pt.y < row.top + row.height
         {
             if row.visible
             {
@@ -278,7 +278,7 @@ impl CueSheet
             return
         }
 
-        let row    = &.rows[index]
+        let row    = ref .rows[index]
         let top    = .scrollPos.y + .panel.stripInset()
         let bottom = .scrollPos.y + .clientRect().height - BottomRoom
         if row.top < top
@@ -303,7 +303,7 @@ impl CueSheet
         let font   = .wordsFont()
         let column = .column()
         let words  = .panel.track!.cueContent(match.cue)
-        let row    = &.rows[match.cue]
+        let row    = ref .rows[match.cue]
         for line, index in row.lines where match.offset >= line.start and match.offset <= line.end
         {
             let x     = column.x + .wordsOrigin.x + Painter.measureString(words[line.start until match.offset], font).width
@@ -376,7 +376,7 @@ impl IWnd for CueSheet
         while first < last
         {
             let middle = first + (last - first) / 2
-            let row    = &.rows[middle]
+            let row    = ref .rows[middle]
             if row.top + row.height < band.y
             {
                 first = middle + 1
@@ -554,7 +554,7 @@ impl IWnd for CueRhythm
         }
 
         // Accent strips group cue intervals that overlap, including connected chains of overlaps.
-        for &group in panel.overlapGroups
+        for ref group in panel.overlapGroups
         {
             if group.end <= start or group.start >= start + Span
             {
@@ -602,7 +602,7 @@ struct Panel
         timeButton: *IconButton
     }
 
-    track:              *Subtitle.Track?
+    track:              maybe *Subtitle.Track
     fileName:           String
     services:           Viewer.HostServices
     currentCue:         u64 = Swag.U64.Max
@@ -866,9 +866,9 @@ impl Panel
         }
 
         var text: String
-        catch { text = try .normalizedTranscript() }
+        catch { text = try .normalizedTranscript() } as e
         {
-            .services.failed(me, Viewer.failureText(Swag.err))
+            .services.failed(me, Viewer.failureText(e))
             return
         }
 
@@ -910,9 +910,9 @@ impl Panel
             return
         }
 
-        catch .exportNormalizedTranscriptTo(dialog.selectedPath())
+        catch .exportNormalizedTranscriptTo(dialog.selectedPath()) as e
         {
-            .services.failed(me, Viewer.failureText(Swag.err))
+            .services.failed(me, Viewer.failureText(e))
         }
     }
 
@@ -966,7 +966,7 @@ impl Panel
         var matcher = catch Viewer.createNameMatcher(text, options) { return; }
         for index in .track!.cueCount()
         {
-            Viewer.collectTextMatches(.track.cueContent(index), &matcher, index, 0, 0, result)
+            Viewer.collectTextMatches(.track.cueContent(index), ref matcher, index, 0, 0, result)
         }
     }
 
@@ -1001,7 +1001,7 @@ impl Panel
         rect.offset(-.sheet.scrollPos.x, -.sheet.scrollPos.y)
         let origin = .sheet.localToSurface(Math.Point{})
         rect.offset(origin.x, origin.y)
-        result[] = rect
+        deref result = rect
         return true
     }
 
@@ -1164,7 +1164,7 @@ impl Panel
 
         var parseErrorOutcome: Swag.Error
         var cue: #decltype(expect StrConv.toU64(dialog.text()))
-        catch { cue = try StrConv.toU64(dialog.text()) } as parseErrorOutcome
+        catch { cue = try StrConv.toU64(dialog.text()) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError == null and cue and cue <= count
         {
@@ -1333,8 +1333,8 @@ func createViewer(host: Viewer.Host)
 
         host.setSearch(Viewer.searchApi(view))
         host.setLensSource(func|view|(entries) { view.describeLens(entries) })
-    }
+    } as e
     {
-        host.reject(Viewer.failureText(Swag.err))
+        host.reject(Viewer.failureText(e))
     }
 }

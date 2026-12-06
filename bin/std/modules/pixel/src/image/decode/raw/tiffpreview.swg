@@ -15,7 +15,7 @@ internal struct TiffRgbPreview
     profile:       TiffPreviewProfile
 }
 
-internal func inspectReducedTiffRgbPreview(reader: const *Reader, fields: const *Directory, directory: u32, orientation: u32)->TiffRgbPreview fail
+internal func inspectReducedTiffRgbPreview(reader: *const Reader, fields: *const Directory, directory: u32, orientation: u32)->TiffRgbPreview fail
 {
     if try reader.scalar(fields.subfileType) != 1 or
        (fields.dngPreviewColorSpace and try reader.scalar(fields.dngPreviewColorSpace) != 2)
@@ -26,7 +26,7 @@ internal func inspectReducedTiffRgbPreview(reader: const *Reader, fields: const 
     return try inspectTiffRgbPreview(reader, fields, directory, orientation)
 }
 
-internal func inspectTiffRgbPreview(reader: const *Reader, fields: const *Directory, directory: u32, orientation: u32)->TiffRgbPreview fail
+internal func inspectTiffRgbPreview(reader: *const Reader, fields: *const Directory, directory: u32, orientation: u32)->TiffRgbPreview fail
 {
     if not fields.stripOffsets or
        not fields.stripLengths or
@@ -121,7 +121,7 @@ internal func inspectTiffRgbPreview(reader: const *Reader, fields: const *Direct
     return {width, height, directory, orientation, encoded, profile}
 }
 
-internal func decodeTiffRgbPreview(bytes: const [..] u8, candidate: TiffRgbPreview, options: DecodeOptions)->Image fail
+internal func decodeTiffRgbPreview(bytes: [..] const u8, candidate: TiffRgbPreview, options: DecodeOptions)->Image fail
 {
     var decoder: Tiff.Decoder
     var result = try decoder.decodePage(bytes, options, candidate.directory, applyOrientation: false)
@@ -132,7 +132,7 @@ internal func decodeTiffRgbPreview(bytes: const [..] u8, candidate: TiffRgbPrevi
             fail UnsupportedFormatError{"camera RAW ICC conversion needs an RGB8 preview"}
         }
 
-        convertTiffPreviewToSrgb(&result, &candidate.profile)
+        convertTiffPreviewToSrgb(ref result, ref candidate.profile)
         var index = result.metadata.count
         while index
         {

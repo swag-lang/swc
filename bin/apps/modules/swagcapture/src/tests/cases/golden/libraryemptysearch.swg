@@ -8,7 +8,7 @@ using Swag, Core, Pixel
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         main.libWnd.requestClose()
@@ -31,5 +31,5 @@ using Swag, Core, Pixel
     main.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(main)
-    Pixel.Testing.assertImageGolden(&image, "library.empty-search.paper")
+    Pixel.Testing.assertImageGolden(ref image, "library.empty-search.paper")
 }

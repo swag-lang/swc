@@ -13,14 +13,14 @@ func assertSceneParity(scene: RenderParityScene, name: string, width, height: s3
     var window = expect Env.createWindow({identifier: name, title: "Pixel renderer parity", width: width, height: height})
     expect window.showOffScreen()
     var ogl: RenderOgl
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(window.nativeRenderHandle(), width, height)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var cpu:       RenderCpu
-    let reference: IRenderer = &cpu
+    let reference: IRenderer = ref cpu
     reference.init()
 
     let expected = scene(reference)
@@ -34,5 +34,5 @@ func assertSceneParity(scene: RenderParityScene, name: string, width, height: s3
         }
     }
 
-    Testing.assertRenderersAgree(&expected, &actual, name, options, loc)
+    Testing.assertRenderersAgree(ref expected, ref actual, name, options, loc)
 }

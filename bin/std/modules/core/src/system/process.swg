@@ -4,7 +4,7 @@
 using Core.Errors
 
 // Opaque platform handle of a process or of one of its pipes.
-alias ProcessHandle = const *void?
+alias ProcessHandle = maybe *const void
 
 // Selects how one standard stream of a child process is connected.
 enum StreamRedirection
@@ -47,7 +47,7 @@ impl ProcessEnvironment
     // Returns the value bound to `name`, or `null` when the environment does not hold it.
     //
     // The result is borrowed from this value and stays valid until the binding changes.
-    mtd const value(name: string)->string?
+    mtd const value(name: string)->maybe string
     {
         let entry = .variables.tryFind(ProcessEnvironment.storedName(name))
         if not entry
@@ -147,10 +147,10 @@ struct StartInfo
     public
     {
         fileName:         string                           // Executable to start, as a full path or a name to look up.
-        arguments:        const [..] string?               // Argument values after argv[0]; null or an empty slice supplies none.
-        nativeArguments:  string?                          // Windows-only verbatim argument text for a program with its own command-line grammar.
-        workingDirectory: string?                          // Directory the child starts in, or null to inherit the current one.
-        environment:      const *ProcessEnvironment?       // Environment the child starts with, or null to inherit the current one. Borrowed for the call only.
+        arguments:        maybe [..] const string               // Argument values after argv[0]; null or an empty slice supplies none.
+        nativeArguments:  maybe string                          // Windows-only verbatim argument text for a program with its own command-line grammar.
+        workingDirectory: maybe string                          // Directory the child starts in, or null to inherit the current one.
+        environment:      maybe *const ProcessEnvironment       // Environment the child starts with, or null to inherit the current one. Borrowed for the call only.
         standardInput:    StreamRedirection = .Inherit     // How the child reads standard input.
         standardOutput:   StreamRedirection = .Inherit     // How the child writes standard output.
         standardError:    StreamRedirection = .Inherit     // How the child writes standard error.
@@ -246,7 +246,7 @@ struct Process
 func startProcess(fileName: string)->Process fail => try startProcess(StartInfo{fileName: fileName})
 
 // Starts a process with separate argument values, inheriting streams, directory and environment.
-func startProcess(fileName: string, arguments: const [..] string)->Process fail
+func startProcess(fileName: string, arguments: [..] const string)->Process fail
 {
     return try startProcess(StartInfo{fileName: fileName, arguments: arguments})
 }
@@ -280,7 +280,7 @@ func runProcess(fileName: string)->Process fail
 }
 
 // Runs a process with separate argument values and captures both output streams.
-func runProcess(fileName: string, arguments: const [..] string)->Process fail
+func runProcess(fileName: string, arguments: [..] const string)->Process fail
 {
     with var info = StartInfo{fileName: fileName, arguments: arguments}
     {
@@ -319,16 +319,16 @@ impl Process
     // EOF or a native pipe-read failure closes that stream; already captured text is retained.
     mtd readAvailable()
     {
-        .drainPipeNative(&.outputPipe, &.output, 65536)
-        .drainPipeNative(&.errorPipe, &.error, 65536)
+        .drainPipeNative(ref .outputPipe, ref .output, 65536)
+        .drainPipeNative(ref .errorPipe, ref .error, 65536)
     }
 
     internal mtd captureExitOutput()
     {
         // Each native drain snapshots availability; inherited pipes in grandchildren do not
         // make a process wait promise EOF or wait for those grandchildren to terminate.
-        .drainPipeNative(&.outputPipe, &.output, Swag.U64.Max)
-        .drainPipeNative(&.errorPipe, &.error, Swag.U64.Max)
+        .drainPipeNative(ref .outputPipe, ref .output, Swag.U64.Max)
+        .drainPipeNative(ref .errorPipe, ref .error, Swag.U64.Max)
     }
 
     // Waits for the child, draining both captured streams while it runs, and returns its status.

@@ -47,7 +47,7 @@ func itfReadBase(base: *ItfBase)->s32 => base.x
 #test
 {
     var square: ItfSquare
-    let shape = cast(IItfShape, &square)
+    let shape = cast(IItfShape, ref square)
     Swag.require(shape.area() == 9)
     Swag.require(shape.x == 4)
     Swag.require(shape.twice() == 8)
@@ -60,9 +60,9 @@ func itfReadBase(base: *ItfBase)->s32 => base.x
 #test
 {
     var arrow: ItfArrow
-    let shape = cast(IItfShape, &arrow)
+    let shape = cast(IItfShape, ref arrow)
     let base:  *ItfBase = shape
-    Swag.require(base == &arrow.square.base)
+    Swag.require(base == ref arrow.square.base)
 
     shape.x = 7
     Swag.require(arrow.x == 7)

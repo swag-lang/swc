@@ -70,25 +70,25 @@ You can use '#ast' inside struct or enum definitions to generate members dynamic
 */
 #test
 {
-    struct(T) MyStruct
+    struct MyStruct!{T}
     {
         #ast
         {
             return #stringof("x, y: ", #typeof(T).name)
         }
 
-        z: string?
+        z: maybe string
     }
 
     let v: MyStruct!{bool}
     #assert(#typeof(v.x) == bool)
     #assert(#typeof(v.y) == bool)
-    #assert(#typeof(v.z) == string?)
+    #assert(#typeof(v.z) == maybe string)
 
     let v1: MyStruct!{f64}
     #assert(#typeof(v1.x) == f64)
     #assert(#typeof(v1.y) == f64)
-    #assert(#typeof(v1.z) == string?)
+    #assert(#typeof(v1.z) == maybe string)
 }
 
 /**
@@ -113,7 +113,7 @@ You can use '#ast' inside struct or enum definitions to generate members dynamic
             len = append(buf, len, "x: f32 = 1\n")
             len = append(buf, len, "y: f32 = 2\n")
             len = append(buf, len, "z: f32 = 3\n")
-            return cast(string, Swag.makeSlice(&buf[0], cast(u64, len)))
+            return cast(string, Swag.makeSlice(ref buf[0], cast(u64, len)))
         }
     }
 
@@ -129,7 +129,7 @@ Example from Core — dynamically generates a struct with all fields of another
 struct replaced by bools.
 
 ```swag
-struct(T) IsSet
+struct IsSet!{T}
 {
     #ast
     {

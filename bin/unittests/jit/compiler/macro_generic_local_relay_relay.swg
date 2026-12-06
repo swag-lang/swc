@@ -16,7 +16,7 @@ func inlineRelay(value: s32)->s32
     return macTwice(value) + mixTwiceDefault(value)
 }
 
-func(T) genericRelay(value: T)->s32
+func genericRelay!{T}(value: T)->s32
 {
     let v = cast(s32, value)
     return macTwice(v) + mixTwiceDefault(v)

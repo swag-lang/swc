@@ -16,7 +16,7 @@ using Core, Core.Math, Pixel, Gui.Print
     document.image.fill(Color.fromArgb(Argb.Red))
 
     let printable = Sheet{size: {220, 300}, imageable: {24, 6, 190, 288}}
-    var layout    = expect prepare(&document, printable, setup)
+    var layout    = expect prepare(ref document, printable, setup)
     Swag.require(layout.content == Rectangle{24, 18, 178, 264})
     Swag.require(layout.fitsPrinter({{220.1, 300}, printable.imageable}))
     Swag.require(not layout.fitsPrinter({printable.size, {30, 6, 184, 288}}))
@@ -47,7 +47,7 @@ using Core, Core.Math, Pixel, Gui.Print
     defer host.shutdown()
 
     var previewed = false
-    host.app.sigFrame += func|host = &host, &previewed|(app)
+    host.app.sigFrame += func|host = ref host, ref previewed|(app)
     {
         if app.modalSurfaces.isEmpty()
         {
@@ -80,7 +80,7 @@ using Core, Core.Math, Pixel, Gui.Print
     document.name  = "Capture"
     document.image = Image.create(36, 20, .RGB8)
     let devices: [1] Printer = [{name: "Offline Printer", id: "swag-testing-nonexistent-printer", isDefault: true}]
-    PrintDlg.showDocument(&host.surface, &document, "", devices)
+    PrintDlg.showDocument(ref host.surface, ref document, "", devices)
     Swag.require(previewed)
 }
 
@@ -93,7 +93,7 @@ using Core, Core.Math, Pixel, Gui.Print
 
     var entered: Swag.AtomicFlag
     var quiet = false
-    host.app.sigFrame += func|host = &host, &entered, &quiet|(app)
+    host.app.sigFrame += func|host = ref host, ref entered, ref quiet|(app)
     {
         if entered.isRaised()
         {
@@ -107,7 +107,7 @@ using Core, Core.Math, Pixel, Gui.Print
         Swag.drainWork()
     }
 
-    let ready = expect PrintDlg.runWork(&host.surface, strings().print_Preparing, func|&entered|()->bool fail
+    let ready = expect PrintDlg.runWork(ref host.surface, strings().print_Preparing, func|ref entered|()->bool fail
     {
         for 2000
         {
@@ -133,7 +133,7 @@ using Core, Core.Math, Pixel, Gui.Print
     defer host.shutdown()
 
     var clicked = false
-    host.app.sigFrame += func|host = &host, &clicked|(app)
+    host.app.sigFrame += func|host = ref host, ref clicked|(app)
     {
         if not clicked and not app.modalSurfaces.isEmpty()
         {
@@ -144,7 +144,7 @@ using Core, Core.Math, Pixel, Gui.Print
     }
 
     var failure: Swag.Error
-    discard catch PrintDlg.runWork(&host.surface, strings().print_Preparing, func()->bool fail
+    discard catch PrintDlg.runWork(ref host.surface, strings().print_Preparing, func()->bool fail
     {
         for 2000
         {
@@ -157,7 +157,7 @@ using Core, Core.Math, Pixel, Gui.Print
         }
 
         return false
-    }) as failure
+    }) into failure
     Swag.require(clicked)
     if failure.value() is PrintError as reason
     {
@@ -180,14 +180,14 @@ using Core, Core.Math, Pixel, Gui.Print
     }
 
     let size   = Point{180, 110}
-    let layout = expect prepare(&document, {size, {0, 0, size.x, size.y}}, {margin: 12})
+    let layout = expect prepare(ref document, {size, {0, 0, size.x, size.y}}, {margin: 12})
     Swag.require(layout.pageCount > 3)
     Swag.require(layout.rows[0] == TextRow{0, 9})
     Swag.require(layout.rows[1] == TextRow{11, 11})
     let range = expect PrintDlg.parseRange(" 2 - 3 ", layout.pageCount)
     Swag.require(range.first == 1 and range.end == 3)
     var rejected: Swag.Error
-    discard catch PrintDlg.parseRange("3-2", layout.pageCount) as rejected
+    discard catch PrintDlg.parseRange("3-2", layout.pageCount) into rejected
     Swag.require(rejected.value() is PrintError)
 
     let folder = Testing.tempFilePath("gui-print-range-", "")
@@ -203,7 +203,7 @@ using Core, Core.Math, Pixel, Gui.Print
 
     fileName += ".pdf"
     let target = Path.combine(folder, fileName)
-    expect savePdf(&layout, {first: range.first, end: range.end}, target)
+    expect savePdf(ref layout, {first: range.first, end: range.end}, target)
     var reader = expect Pdf.Reader.open(target)
     Swag.require(reader.pageCount() == 2)
     Swag.require((expect reader.pageSize(0)) == size)
@@ -261,7 +261,7 @@ using Core, Core.Math, Pixel, Gui.Print
     }
 
     let devices: Array!{Printer}
-    PrintDlg.showDocument(&host.surface, &document, "", devices.toSlice())
+    PrintDlg.showDocument(ref host.surface, ref document, "", devices.toSlice())
     host.pump()
     Swag.require(host.autoHandled, host.autoFailure)
     var reader = expect Pdf.Reader.open(target)
@@ -294,13 +294,13 @@ using Core, Core.Math, Pixel, Gui.Print
     document.kind = .Pdf
     document.pdf  = #move expect Pdf.Reader.open(source)
     let size   = Point{160, 140}
-    let layout = expect prepare(&document, {size, {0, 0, size.x, size.y}}, {margin: 12})
+    let layout = expect prepare(ref document, {size, {0, 0, size.x, size.y}}, {margin: 12})
     Swag.require(layout.pageCount == 3)
 
     let preview = expect layout.render(1, 72)
     Swag.require(preview.pixelColor(80, 70).g == 128)
 
-    expect savePdf(&layout, {first: 1, end: 3}, target)
+    expect savePdf(ref layout, {first: 1, end: 3}, target)
     var reader = expect Pdf.Reader.open(target)
     Swag.require(reader.pageCount() == 2)
 
@@ -312,7 +312,7 @@ using Core, Core.Math, Pixel, Gui.Print
     Swag.require(lastPixels.pixelColor(80, 70).b == 255 and lastPixels.pixelColor(80, 70).r == 0)
 
     var failure: Swag.Error
-    discard catch {try savePdf(&layout, {first: 3, end: 4}, target)} as failure
+    discard catch {try savePdf(ref layout, {first: 3, end: 4}, target)} into failure
     Swag.require(failure.value() is PrintError)
     let preserved = expect Pdf.Reader.open(target)
     Swag.require(preserved.pageCount() == 2)

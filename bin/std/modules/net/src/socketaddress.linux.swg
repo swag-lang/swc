@@ -41,11 +41,11 @@ internal func nativeSocketAddress(endpoint: SocketEndpoint)->NativeSocketAddress
     return result
 }
 
-internal func portableSocketEndpoint(address: const *sockaddr)->SocketEndpoint fail
+internal func portableSocketEndpoint(address: *const sockaddr)->SocketEndpoint fail
 {
     if address.sa_family == cast(u16, AF_INET)
     {
-        let ipv4 = cast(const *sockaddr_in, cast(const *void, address))
+        let ipv4 = cast(*const sockaddr_in, cast(*const void, address))
         let bits = ntohl(ipv4.sin_addr.s_addr)
         let ip   = IpAddress.ipv4([cast(u8, bits >> 24), cast(u8, (bits >> 16) & 0xFF),
                                    cast(u8, (bits >> 8) & 0xFF), cast(u8, bits & 0xFF)])
@@ -54,7 +54,7 @@ internal func portableSocketEndpoint(address: const *sockaddr)->SocketEndpoint f
 
     if address.sa_family == cast(u16, AF_INET6)
     {
-        let ipv6 = cast(const *sockaddr_in6, cast(const *void, address))
+        let ipv6 = cast(*const sockaddr_in6, cast(*const void, address))
         var octets: [16] u8
         for i in octets.count
         {

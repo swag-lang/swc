@@ -32,19 +32,19 @@ struct CaseJob
     Swag.require(branches == 15)
 }
 
-alias MaybeCaseText = string?
+alias MaybeCaseText = maybe string
 
 #[Swag.NoInline]
 func caseText(trace: *s32, present: bool)->MaybeCaseText
 {
-    trace[] = trace[] * 10 + 1
+    deref trace = deref trace * 10 + 1
     return present ? "" : null
 }
 
 #[Swag.NoInline]
 func caseGuard(trace: *s32, passed: bool)->bool
 {
-    trace[] = trace[] * 10 + 2
+    deref trace = deref trace * 10 + 2
     return passed
 }
 
@@ -63,25 +63,25 @@ func matchCaseText(trace: *s32, present, passed: bool)->bool
 #test
 {
     var trace = 0
-    Swag.require(matchCaseText(&trace, true, true))
+    Swag.require(matchCaseText(ref trace, true, true))
     Swag.require(trace == 12)
 
     trace = 0
-    Swag.require(not matchCaseText(&trace, true, false))
+    Swag.require(not matchCaseText(ref trace, true, false))
     Swag.require(trace == 12)
 
     trace = 0
-    Swag.require(not matchCaseText(&trace, false, true))
+    Swag.require(not matchCaseText(ref trace, false, true))
     Swag.require(trace == 1)
 
     trace = 0
     switch
     {
-    case var text = caseText(&trace, false) where caseGuard(&trace, text.count == 0):
+    case var text = caseText(ref trace, false) where caseGuard(ref trace, text.count == 0):
         Swag.require(false)
-    case const text: string? = null where caseGuard(&trace, true):
+    case const text: maybe string = null where caseGuard(ref trace, true):
         Swag.require(false)
-    case const text: string? = "text" where caseGuard(&trace, text[0] == 't'):
+    case const text: maybe string = "text" where caseGuard(ref trace, text[0] == 't'):
         Swag.require(text.count == 4)
     default:
         Swag.require(false)
@@ -92,7 +92,7 @@ func matchCaseText(trace: *s32, present, passed: bool)->bool
 #[Swag.NoInline]
 func caseZero(trace: *s32)->s32
 {
-    trace[] = trace[] * 10 + 1
+    deref trace = deref trace * 10 + 1
     return 0
 }
 
@@ -129,11 +129,11 @@ func returnFromGuardedIfBinding(value: s32)->s32
 #test
 {
     var trace = 0
-    Swag.require(fallthroughIntoBinding(&trace, true) == 0)
+    Swag.require(fallthroughIntoBinding(ref trace, true) == 0)
     Swag.require(trace == 12)
 
     trace = 0
-    Swag.require(fallthroughIntoBinding(&trace, false) == 1)
+    Swag.require(fallthroughIntoBinding(ref trace, false) == 1)
     Swag.require(trace == 12)
 
     Swag.require(returnFromGuardedBinding(0) == 0)
@@ -144,7 +144,7 @@ func returnFromGuardedIfBinding(value: s32)->s32
 
 struct ObservedBinding
 {
-    drops: *s32?
+    drops: maybe *s32
 }
 
 impl ObservedBinding
@@ -153,7 +153,7 @@ impl ObservedBinding
     {
         if .drops
         {
-            .drops[] += 1
+            deref .drops += 1
         }
     }
 }
@@ -161,20 +161,20 @@ impl ObservedBinding
 #[Swag.NoInline]
 func guardWhileBindingAlive(drops: *s32, passed: bool)->bool
 {
-    Swag.require(drops[] == 0)
+    Swag.require(deref drops == 0)
     return passed
 }
 
 func checkIfBindingLifetime(passed: bool)
 {
     var drops = 0
-    if let binding = ObservedBinding{&drops} where guardWhileBindingAlive(&drops, passed)
+    if let binding = ObservedBinding{ref drops} where guardWhileBindingAlive(ref drops, passed)
     {
-        Swag.require(passed and binding.drops == &drops and drops == 0)
+        Swag.require(passed and binding.drops == ref drops and drops == 0)
     }
     else
     {
-        Swag.require(not passed and binding.drops == &drops and drops == 0)
+        Swag.require(not passed and binding.drops == ref drops and drops == 0)
     }
     Swag.require(drops == 1)
 }
@@ -188,7 +188,7 @@ func checkIfBindingLifetime(passed: bool)
 #[Swag.NoInline]
 func nextObservedBinding(drops, previousDrops: *s32)->ObservedBinding
 {
-    Swag.require(previousDrops[] == 1 and drops[] == 0)
+    Swag.require(deref previousDrops == 1 and deref drops == 0)
     return ObservedBinding{drops}
 }
 
@@ -199,16 +199,16 @@ func nextObservedBinding(drops, previousDrops: *s32)->ObservedBinding
     var lastDrops     = 0
     switch
     {
-    case let binding = ObservedBinding{&rejectedDrops} where guardWhileBindingAlive(&rejectedDrops, false):
+    case let binding = ObservedBinding{ref rejectedDrops} where guardWhileBindingAlive(ref rejectedDrops, false):
         discard binding
         Swag.require(false)
 
-    case let binding = nextObservedBinding(&selectedDrops, &rejectedDrops) where guardWhileBindingAlive(&selectedDrops, true):
-        Swag.require(binding.drops == &selectedDrops and selectedDrops == 0)
+    case let binding = nextObservedBinding(ref selectedDrops, ref rejectedDrops) where guardWhileBindingAlive(ref selectedDrops, true):
+        Swag.require(binding.drops == ref selectedDrops and selectedDrops == 0)
         fallthrough
 
-    case let binding = nextObservedBinding(&lastDrops, &selectedDrops) where guardWhileBindingAlive(&lastDrops, true):
-        Swag.require(binding.drops == &lastDrops and lastDrops == 0)
+    case let binding = nextObservedBinding(ref lastDrops, ref selectedDrops) where guardWhileBindingAlive(ref lastDrops, true):
+        Swag.require(binding.drops == ref lastDrops and lastDrops == 0)
     }
     Swag.require(rejectedDrops == 1 and selectedDrops == 1 and lastDrops == 1)
 }

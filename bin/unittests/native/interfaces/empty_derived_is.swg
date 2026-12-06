@@ -7,7 +7,7 @@ interface IEvt {}
 
 struct EvtBase
 {
-    type: typeinfo?
+    type: maybe typeinfo
     tag:  s32
 }
 
@@ -61,7 +61,7 @@ func classify(evt: IEvt)->s32
     var c = CreateEvt{}
     var r = ResizeEvt{}
 
-    Swag.require(classify(&d) == 1)
-    Swag.require(classify(&c) == 2)
-    Swag.require(classify(&r) == 3)
+    Swag.require(classify(ref d) == 1)
+    Swag.require(classify(ref c) == 2)
+    Swag.require(classify(ref r) == 3)
 }

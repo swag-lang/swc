@@ -10,21 +10,21 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer MarkdownText.g_ViewerSettings = previous
     MarkdownText.g_ViewerSettings = {themeIndex: 5}
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("comprehensive.md"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.md"), false)
     let view   = assume cast(*Markdown.View, window.currentView)
     let paper  = view.themeColors().view_Bk
     let ink    = ThemeColors.encrePalette().ground
     Swag.require(paper != ink)
-    var frame = host.renderSettled(&host.surfaceWnd)
+    var frame = host.renderSettled(ref host.surfaceWnd)
     Swag.require(frame.pixelColor(60, 8) == ink)
     Swag.require(view.themeColors().view_Bk == paper)
 
     window.applyTheme(cast(u32, AppearanceTheme.Document))
-    frame = host.renderSettled(&host.surfaceWnd)
+    frame = host.renderSettled(ref host.surfaceWnd)
     Swag.require(frame.pixelColor(60, 8) == paper)
 
     window.applyTheme(cast(u32, AppearanceTheme.Dark))
-    frame = host.renderSettled(&host.surfaceWnd)
+    frame = host.renderSettled(ref host.surfaceWnd)
     Swag.require(frame.pixelColor(60, 8) == ink)
 }
 
@@ -54,9 +54,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(markdownFixturePath(), remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     let actions = unwrap window.currentActions
     Swag.require(actions.parent == window.readingLine and actions.isLocallyVisible())
@@ -85,19 +85,19 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     expect File.writeAllText(path, source)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.txt"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.txt"), false)
     defer host.shutdown()
     let previous = window.currentView
     window.queueFile(path)
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(window.activeChoiceIndex < window.instances.count)
-    let instance = &window.instances[window.activeChoiceIndex]
+    let instance = ref window.instances[window.activeChoiceIndex]
     let markdown = assume cast(*Markdown.View, instance.view)
     Swag.require(markdown.readingOffset() == Swag.U64.Max)
     Swag.require(window.currentView == previous and window.outgoingView == previous)
     host.fireTimers()
     Swag.require(window.currentView == previous)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(markdown.readingOffset() != Swag.U64.Max)
     if window.loadingTimer
     {
@@ -118,7 +118,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     host.setup(640, 360)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
-    var first         = openTestViewer(MarkdownText.viewerPlugin(), &host.root, markdownFixturePath(), commandParent: &host.root)
+    var first         = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, markdownFixturePath(), commandParent: ref host.root)
     let firstOptions  = assume cast(*IconButton, first.actions!.children[0])
     let firstZoom     = assume cast(*MarkdownText.ZoomButton, first.info!.children[0])
     let firstMarkdown = assume cast(*Markdown.View, first.view)
@@ -126,7 +126,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     Swag.require(first.info.preferredSize.x == Viewer.ZoomSlotWidth)
 
     var options: OptionSheet.Page
-    MarkdownText.describeOptions(&options, firstMarkdown, firstZoom)
+    MarkdownText.describeOptions(ref options, firstMarkdown, firstZoom)
     Swag.require(options.rows[0].value == MarkdownText.texts().ui_Wide and options.rows[1].value == "Night")
 
     host.activateOptionRowWhenShown(MarkdownText.texts().ui_Width)
@@ -137,16 +137,16 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     Swag.require(host.autoHandled and not firstMarkdown.hasFocus())
     Swag.require(MarkdownText.g_ViewerSettings.widthIndex == 0 and MarkdownText.g_ViewerSettings.themeIndex == 5)
 
-    var second = openTestViewer(MarkdownText.viewerPlugin(), &host.root, markdownWhiteyFixturePath(), commandParent: &host.root)
+    var second = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, markdownWhiteyFixturePath(), commandParent: ref host.root)
     var secondOptions: OptionSheet.Page
-    MarkdownText.describeOptions(&secondOptions, assume cast(*Markdown.View, second.view), assume cast(*MarkdownText.ZoomButton, second.info!.children[0]))
+    MarkdownText.describeOptions(ref secondOptions, assume cast(*Markdown.View, second.view), assume cast(*MarkdownText.ZoomButton, second.info!.children[0]))
     Swag.require(secondOptions.rows[0].value == MarkdownText.texts().ui_Narrow and secondOptions.rows[1].value == "Whitey")
 
     let oldWidth = String.from(MarkdownText.texts().ui_Narrow)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     var translated: OptionSheet.Page
-    MarkdownText.describeOptions(&translated, firstMarkdown, firstZoom)
+    MarkdownText.describeOptions(ref translated, firstMarkdown, firstZoom)
     Swag.require(translated.rows[0].value == MarkdownText.texts().ui_Narrow and translated.rows[0].value.text != oldWidth)
     Swag.require(firstOptions.toolTip == "Options")
     Swag.require(firstZoom.toolTip == MarkdownText.texts().ui_ZoomMenu)
@@ -163,7 +163,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     host.setup(640, 360)
 
     let fileName = Gui.Testing.tempFilePath("scope-markdown-missing-", ".md")
-    var result   = openTestViewer(MarkdownText.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result   = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view == null and result.commands == null)
     Swag.require(not result.failureReason.isEmpty())
 }
@@ -184,10 +184,10 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     var host: Testing.HeadlessHost
     host.setup(960, 680)
 
-    let infoBar = Wnd.create!{Wnd}(&host.root, {0, 0, 0, 40})
+    let infoBar = Wnd.create!{Wnd}(ref host.root, {0, 0, 0, 40})
     infoBar.dockStyle = .Bottom
 
-    var result = openTestViewer(MarkdownText.viewerPlugin(), &host.root, fileName, commandParent: &host.root, infoParent: infoBar)
+    var result = openTestViewer(MarkdownText.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, infoParent: infoBar)
     let wnd    = result.view
     Swag.require(wnd != null)
     Swag.require(result.actions != null)
@@ -245,7 +245,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    with let view = Markdown.View.createFile(&host.root, fileName)
+    with let view = Markdown.View.createFile(ref host.root, fileName)
     {
         .resize(960, 680)
         .applyLayout()
@@ -259,7 +259,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
     for 4_000 where view.hasUnloadedSource() and not found
     {
         host.fireTimers()
-        found = view.searchMatchRect(&bounds)
+        found = view.searchMatchRect(ref bounds)
     }
 
     Swag.require(found and not bounds.isEmpty())
@@ -271,10 +271,10 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
         host.fireTimers()
     }
 
-    Swag.require(view.searchMatchRect(&bounds))
+    Swag.require(view.searchMatchRect(ref bounds))
     Swag.require(Math.abs(bounds.y - revealedBounds.y) < 1)
     view.clearSearchHighlight()
-    Swag.require(not view.searchMatchRect(&bounds))
+    Swag.require(not view.searchMatchRect(ref bounds))
 }
 
 // Exercises every shipped appearance headlessly, including page color, typography, reading
@@ -288,7 +288,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
 
     for themeIndex in backgrounds.count
     {
-        let view = Markdown.View.createText(&host.root, source)
+        let view = Markdown.View.createText(ref host.root, source)
         view.resize(960, 680)
         MarkdownText.applyViewerStyle(view, themeIndex, 1)
         view.applyLayout()

@@ -7,7 +7,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.geometry.xlsx"))
-    let sheet    = &workbook.sheets[0]
+    let sheet    = ref workbook.sheets[0]
     Swag.require(sheet.rowCount == 12 and sheet.columns.count == 4 and sheet.merges.count == 2)
     Swag.require(sheet.columns[0].width == 201 and sheet.columns[1].width == 117 and sheet.columns[2].hidden)
     Swag.require(Math.abs(sheet.rows[0].height - 136.0 / 3) < 0.01 and sheet.rows[4].hidden)
@@ -21,7 +21,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     grid.selectAddress({2, 1})
@@ -32,14 +32,14 @@ using Core, Gui, Gui.Testing, Viewers
     picture.clear()
     Clipboard.addImage(picture)
     var copy = KeyEvent{kind: .Pressed, key: .C, modifiers: .Control}
-    grid.sendEvent(&copy)
+    grid.sendEvent(ref copy)
     Swag.require(Clipboard.getString() == "$1,100.00" and not Clipboard.hasImage())
     var right = KeyEvent{kind: .Pressed, key: .Right}
-    grid.sendEvent(&right)
+    grid.sendEvent(ref right)
     Swag.require(grid.selected.label() == "D3")
     var down = KeyEvent{kind: .Pressed, key: .Down}
-    grid.sendEvent(&down)
-    grid.sendEvent(&down)
+    grid.sendEvent(ref down)
+    grid.sendEvent(ref down)
     Swag.require(grid.selected.label() == "D6")
     grid.selectAddress({7, 2})
     Swag.require(grid.selected.label() == "A7" and grid.selectedText() == "Bring receipts to the next meeting.")
@@ -63,7 +63,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(workbook.sheets[0].frozenRows == 2 and workbook.sheets[0].frozenColumns == 1)
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(&host, path, false)
+    let window  = framedViewerWindow(ref host, path, false)
     let panel   = assume cast(*Xlsx.Panel, window.currentView)
     let grid    = unwrap panel.grid
     let frozenY = grid.cellRect({0, 0}, {0, 0}).y
@@ -90,7 +90,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.geometry.xlsx"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), true)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     panel.grid!.selectAddress({3, 3})
     panel.setHiddenRanges(true)
@@ -116,7 +116,7 @@ using Core, Gui, Gui.Testing, Viewers
         let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
         defer discard catch File.delete(path)
         var error: Swag.Error
-        discard catch Xlsx.Workbook.load(path) as error
+        discard catch Xlsx.Workbook.load(path) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
@@ -124,7 +124,7 @@ using Core, Gui, Gui.Testing, Viewers
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var error: Swag.Error
-    discard catch Xlsx.Workbook.load(path) as error
+    discard catch Xlsx.Workbook.load(path) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -135,7 +135,7 @@ using Core, Gui, Gui.Testing, Viewers
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, path, false)
+    let window = framedViewerWindow(ref host, path, false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     discard host.render(window)
@@ -147,7 +147,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     let price  = grid.localToSurface(grid.cellRect({2, 1}, {2, 1}).center())

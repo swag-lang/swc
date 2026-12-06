@@ -24,10 +24,10 @@ using Core, Pixel, Pdf
     Swag.require(Utf8.indexOf(cast(string, bytes.toSlice()), " /Im2 ") == Swag.U64.Max)
     let decoded = expect Document.decode(bytes.toSlice())
     Swag.require(decoded.pages.count == 2)
-    for &page, pageIndex in decoded.pages
+    for ref page, pageIndex in decoded.pages
     {
         Swag.require(page.items.count == 3)
-        for &item, itemIndex in page.items
+        for ref item, itemIndex in page.items
         {
             let image = unwrap item.imageValue()
             let color = (pageIndex + itemIndex) % 2 == 0 ? Color.fromRgb(255, 0, 0) : Color.fromRgb(0, 0, 255)

@@ -4,7 +4,7 @@
 using Core, Core.Math
 
 // Returns the radius of every arc the path holds, in the order the path builds them.
-func arcRadii(path: const *LinePath)->Array!{f32}
+func arcRadii(path: *const LinePath)->Array!{f32}
 {
     var result: #returntype
     for element in path.elements where element.type == .Arc
@@ -21,7 +21,7 @@ func arcRadii(path: const *LinePath)->Array!{f32}
     var path: LinePath
     path.setRoundRectRaw(0, 0, 200, 120, 4, 8, 12, 16)
 
-    let radii = arcRadii(&path)
+    let radii = arcRadii(ref path)
     Swag.require(radii.count == 4)
     Swag.require(radii[0] == 4 and radii[1] == 8 and radii[2] == 12 and radii[3] == 16)
 
@@ -36,7 +36,7 @@ func arcRadii(path: const *LinePath)->Array!{f32}
     var path: LinePath
     path.setRoundRectRaw(0, 0, 200, 120, 0, 10, 0, 0)
 
-    let radii = arcRadii(&path)
+    let radii = arcRadii(ref path)
     Swag.require(radii.count == 1 and radii[0] == 10)
     Swag.require(path.startPoint.x == 0 and path.startPoint.y == 0)
 }
@@ -50,7 +50,7 @@ func arcRadii(path: const *LinePath)->Array!{f32}
 
     // The short sides are 40 long and carry 30 + 30, so the factor is 40 / 60 and every radius
     // lands on 20.
-    let radii = arcRadii(&path)
+    let radii = arcRadii(ref path)
     Swag.require(radii.count == 4)
     for radius in radii
     {
@@ -66,13 +66,13 @@ func arcRadii(path: const *LinePath)->Array!{f32}
 
     // The top side carries 80 + 20 against 100, so nothing scales; the left side carries 80 + 0
     // against 100 and does not either.
-    var radii = arcRadii(&path)
+    var radii = arcRadii(ref path)
     Swag.require(radii.count == 2)
     Swag.require(Math.abs(radii[0] - 80) <= 0.001 and Math.abs(radii[1] - 20) <= 0.001)
 
     // Widening the top corners past the side scales both, keeping their 4:1 proportion.
     path.setRoundRectRaw(0, 0, 100, 400, 160, 40, 0, 0)
-    radii = arcRadii(&path)
+    radii = arcRadii(ref path)
     Swag.require(radii.count == 2)
     Swag.require(Math.abs(radii[0] - 80) <= 0.001 and Math.abs(radii[1] - 20) <= 0.001)
 }
@@ -83,7 +83,7 @@ func arcRadii(path: const *LinePath)->Array!{f32}
     var path: LinePath
     path.setRoundRectRaw(0, 0, 200, 120, -5, 10, 0, 0)
 
-    let radii = arcRadii(&path)
+    let radii = arcRadii(ref path)
     Swag.require(radii.count == 1 and radii[0] == 10)
     Swag.require(path.startPoint.y == 0)
 }

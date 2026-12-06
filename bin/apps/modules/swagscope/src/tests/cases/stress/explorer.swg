@@ -8,7 +8,7 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
     for index in 20_000

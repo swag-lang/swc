@@ -12,7 +12,7 @@ func assertSha1Digest(digest: Hash.Sha1.Digest, e0, e1, e2, e3, e4: u32)
     Swag.require(digest[4] == e4)
 }
 
-func assertSha1(buffer: const [..] u8, e0, e1, e2, e3, e4: u32)
+func assertSha1(buffer: [..] const u8, e0, e1, e2, e3, e4: u32)
 {
     assertSha1Digest(Hash.Sha1.compute(buffer), e0, e1, e2, e3, e4)
 

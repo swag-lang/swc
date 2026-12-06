@@ -11,8 +11,8 @@ private const ThumbnailTextLines  = 18
 struct ThumbnailRenderer
 {
     canvas:    ImageCanvas
-    bodyFont:  *Font?
-    titleFont: *Font?
+    bodyFont:  maybe *Font
+    titleFont: maybe *Font
 }
 
 impl ThumbnailRenderer
@@ -43,7 +43,7 @@ impl ThumbnailRenderer
         }
         else
         {
-            let painter = &.canvas.painter
+            let painter = ref .canvas.painter
             let info    = try File.info(path)
             var name    = String.from(Path.fileName(path) orelse path)
             name.replace('<', "‹")
@@ -55,7 +55,7 @@ impl ThumbnailRenderer
             format.minLineHeight = .bodyFont.height + 3
             format.maxLines      = 5
             format.flags         = .WordWrap | .Clip
-            painter.drawRichString({18, 50, 220, 120}, &content, format)
+            painter.drawRichString({18, 50, 220, 120}, ref content, format)
         }
 
         return try .canvas.toImage()
@@ -71,7 +71,7 @@ impl ThumbnailRenderer
 
     private mtd prepareCard(viewerName: string)
     {
-        let painter = &.canvas.painter
+        let painter = ref .canvas.painter
         .canvas.clear(Color.fromRgb(238, 239, 240))
         painter.fillRect({8, 8, 240, 304}, Color.fromRgb(255, 255, 255))
         painter.fillRect({8, 8, 240, 3}, Color.fromRgb(53, 122, 186))
@@ -96,7 +96,7 @@ impl ThumbnailRenderer
         format.minLineHeight = .bodyFont.height + 3
         format.maxLines      = ThumbnailTextLines
         format.flags         = .WordWrap | .Clip
-        .canvas.painter.drawRichString({18, 48, 220, 250}, &content, format)
+        .canvas.painter.drawRichString({18, 48, 220, 250}, ref content, format)
     }
 
     mtd readText(path: string)->String fail

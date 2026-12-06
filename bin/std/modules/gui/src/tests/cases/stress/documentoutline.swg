@@ -22,10 +22,10 @@ using Core, Pixel
         source += "A closing paragraph after the last heading.\n\n"
     }
 
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     for 64 where view.isLoading()

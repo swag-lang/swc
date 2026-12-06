@@ -20,25 +20,25 @@ using Swag, Core
     let drawing = expect Svg.Drawing.parse(Source)
 
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var target = renderer.createRenderTarget(120, 72)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
 
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
     painter.clear(Color.fromArgb(Argb.White))
     painter.setBlendingMode(.Alpha)
     painter.setAntialiased(true)
-    drawing.paint(&painter, 0, 0)
+    drawing.paint(ref painter, 0, 0)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    let image = renderer.readRenderTarget(&target, 0, 0, 120, 72)
-    Testing.assertImageGolden(&image, "svg.document.paint")
+    let image = renderer.readRenderTarget(ref target, 0, 0, 120, 72)
+    Testing.assertImageGolden(ref image, "svg.document.paint")
 }

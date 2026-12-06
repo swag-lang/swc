@@ -13,7 +13,7 @@ func rotateByteLeft1(x: u8)->u8 => cast #wrap (u8, ((x << 1) | (x >> 7)))
 #[Swag.Optimize(true), Swag.NoInline]
 func rotateByteRight3(x: u8)->u8 => cast #wrap (u8, ((x >> 3) | (x << 5)))
 #[Swag.Optimize(true), Swag.NoInline]
-func swapWordAt(p: const [*] u16, i: u64)->u32 => cast(u32, swapWord(p[i])) + 1
+func swapWordAt(p: [*] const u16, i: u64)->u32 => cast(u32, swapWord(p[i])) + 1
 
 func slowRotate(x: u64, bits, count: u32)->u64
 {
@@ -43,7 +43,7 @@ func slowRotate(x: u64, bits, count: u32)->u64
         Swag.require(cast(u64, rotateByteRight3(x)) == slowRotate(cast(u64, x), 8, 5))
     }
     var words: [3] u16 = [0x1234, 0xFF00, 0x00FF]
-    Swag.require(swapWordAt(&words[0], 0) == 0x3413)
-    Swag.require(swapWordAt(&words[0], 1) == 0x0100)
-    Swag.require(swapWordAt(&words[0], 2) == 0xFF01)
+    Swag.require(swapWordAt(ref words[0], 0) == 0x3413)
+    Swag.require(swapWordAt(ref words[0], 1) == 0x0100)
+    Swag.require(swapWordAt(ref words[0], 2) == 0xFF01)
 }

@@ -51,11 +51,11 @@ using Swag
     let invalid = Time.DateTime{}
     var format  = Globalization.DateTimeFormatInfo{}
 
-    let rejectedDate = Swag.catchPanic(func|invalid, &format|()
+    let rejectedDate = Swag.catchPanic(func|invalid, ref format|()
     {
         discard format.formatDate(invalid)
     })
-    let rejectedTime = Swag.catchPanic(func|invalid, &format|()
+    let rejectedTime = Swag.catchPanic(func|invalid, ref format|()
     {
         discard format.formatTime(invalid)
     })

@@ -3,7 +3,7 @@ using Swag
 
 namespace GenericCloneCodegenSupport
 {
-    func helperFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null)
+    func helperFree(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null)
     {
         if not buffer
         {
@@ -15,10 +15,10 @@ namespace GenericCloneCodegenSupport
         req.address = buffer
 
         let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-        talloc.free(&req)
+        talloc.free(ref req)
     }
 
-    func helperRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null)->[*] void?
+    func helperRealloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null)->maybe [*] void
     {
         var req: AllocatorRequest
         req.address = buffer
@@ -26,14 +26,14 @@ namespace GenericCloneCodegenSupport
         req.oldSize = oldSize
 
         let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-        talloc.realloc(&req)
+        talloc.realloc(ref req)
         return req.address
     }
 
-    struct(T) BufferBox
+    struct BufferBox!{T}
     {
-        allocator: IAllocator?
-        buffer:    [*] T?
+        allocator: maybe IAllocator
+        buffer:    maybe [*] T
         count:     u64
         capacity:  u64
     }
@@ -47,7 +47,7 @@ namespace GenericCloneCodegenSupport
                 return
             }
 
-            .buffer   = cast([*] T?, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
+            .buffer   = cast(maybe [*] T, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
             .capacity = newCapacity
         }
 
@@ -71,7 +71,7 @@ namespace GenericCloneCodegenSupport
         }
     }
 
-    struct(T) PtrBox
+    struct PtrBox!{T}
     {
         values: BufferBox!{*T}
     }
@@ -81,7 +81,7 @@ namespace GenericCloneCodegenSupport
         mtd addNew(value: T)
         {
             let ptr = cast(*T, unwrap testAlloc(#sizeof(T)))
-            ptr[] = value
+            deref ptr = value
             .values.add(ptr)
         }
 
@@ -95,17 +95,17 @@ namespace GenericCloneCodegenSupport
         }
     }
 
-    struct(T) OwnedPtrVisitBox
+    struct OwnedPtrVisitBox!{T}
     {
-        first:  *T?
-        second: *T?
+        first:  maybe *T
+        second: maybe *T
         count:  u64
     }
 
     impl OwnedPtrVisitBox
     {
         #[Swag.Macro]
-        mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+        mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
             where not ptr
         {
 
@@ -123,7 +123,7 @@ namespace GenericCloneCodegenSupport
         mtd addNew(value: T)
         {
             let ptr = cast(*T, unwrap testAlloc(#sizeof(T)))
-            ptr[] = value
+            deref ptr = value
             if .count == 0
             {
                 .first = ptr
@@ -170,8 +170,8 @@ namespace GenericCloneCodegenSupport
     box.addNew(9)
 
     let values = box.values.toSlice()
-    Swag.require(values[0][] == 7)
-    Swag.require(values[1][] == 9)
+    Swag.require(deref values[0] == 7)
+    Swag.require(deref values[1] == 9)
 
     box.clear()
     box.values.free()
@@ -183,8 +183,8 @@ namespace GenericCloneCodegenSupport
     values.addNew(3)
     values.addNew(5)
 
-    Swag.require(values.first![] == 3)
-    Swag.require(values.second![] == 5)
+    Swag.require(deref unwrap values.first == 3)
+    Swag.require(deref unwrap values.second == 5)
 
     values.clearOwned()
     Swag.require(values.count == 0)

@@ -16,13 +16,13 @@ func editExplorerLocation(journey: *ScopeJourney)
     let explorer = unwrap journey.window.explorer
     journey.waitFor("first folder", func|explorer, first = first.toString()|()->bool => not explorer.load.started and Path.equals(explorer.listing.path, first))
 
-    var input   = Testing.DesktopInput.create(&journey.app, journey.surface)
+    var input   = Testing.DesktopInput.create(ref journey.app, journey.surface)
     let address = explorer.address
     let crumb   = address.breadcrumb
     let point   = crumb.localToSurface(crumb.items.backPtr().bodyRect.center())
     input.moveTo(crumb, point)
     var screen = point
-    journey.surface.surfaceToScreen(&screen)
+    journey.surface.surfaceToScreen(ref screen)
     input.clickDesktopPoint(screen)
     Swag.require(address.edit.isLocallyVisible() and Path.equals(address.edit.text(), first))
     let selection = address.edit.selection()
@@ -30,7 +30,7 @@ func editExplorerLocation(journey: *ScopeJourney)
 
     address.edit.setText("../Next folder")
     var outside = explorer.grid.surfaceRect().center()
-    journey.surface.surfaceToScreen(&outside)
+    journey.surface.surfaceToScreen(ref outside)
     input.clickDesktopPoint(outside)
     Swag.require(not address.edit.isLocallyVisible() and Path.equals(explorer.listing.path, first))
 
@@ -52,5 +52,5 @@ func editExplorerLocation(journey: *ScopeJourney)
 {
     var journey: ScopeJourney
     journey.setup()
-    editExplorerLocation(&journey)
+    editExplorerLocation(ref journey)
 }

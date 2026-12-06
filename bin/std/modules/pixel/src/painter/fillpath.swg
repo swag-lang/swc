@@ -83,10 +83,10 @@ internal func fillRegions(pathList: *LinePathList, contours: *Array!{u64}, regio
 // irrelevant to the region; when that contour runs anticlockwise its directions point inward, and
 // both the solid's inset and the antialiasing band would place the edge a band outside the
 // contour, as hard as the solid.
-private func regionOutward(paths: const [..] *LinePath, contours: const [..] u64, ruled: bool)->f32 => ruled and contours.count == 1 and not paths[contours[0]].polygon.isClockwise ? -1.0_f32 : 1.0_f32
+private func regionOutward(paths: [..] const (*LinePath), contours: [..] const u64, ruled: bool)->f32 => ruled and contours.count == 1 and not paths[contours[0]].polygon.isClockwise ? -1.0_f32 : 1.0_f32
 
 // Reuses the path's cached miter directions when a convex fill needs an inset vertex.
-private func offsetLinePathPoint(path: *LinePath, directions: const [..] Vector2, index: u64, offset: f32)->Vector2
+private func offsetLinePathPoint(path: *LinePath, directions: [..] const Vector2, index: u64, offset: f32)->Vector2
 {
     let point = path.polygon.points[index]
     if Math.isZeroEpsilon(offset)
@@ -106,7 +106,7 @@ private func offsetLinePathPoint(path: *LinePath, directions: const [..] Vector2
 // otherwise — keeps a zero direction and stays where it is. `directions` is the caller's own
 // table: a page of vector glyphs tessellates thousands of regions, and a fresh table for each of
 // them is a page's worth of allocation for nothing.
-private func buildTriangleOffsets(directions: *HashTable!{u64, Vector2}, p: *LinePath, paths: const [..] *LinePath, contours: const [..] u64, outward: f32)
+private func buildTriangleOffsets(directions: *HashTable!{u64, Vector2}, p: *LinePath, paths: [..] const (*LinePath), contours: [..] const u64, outward: f32)
 {
     p.clearTriangleInsetCache()
     p.triangleOffsets.clear()
@@ -171,7 +171,7 @@ private struct FillCrossing
     edge: u64
 }
 
-private func pointOnFillEdge(edge: const *FillEdge, y: f32)->FillVertex
+private func pointOnFillEdge(edge: *const FillEdge, y: f32)->FillVertex
 {
     if y == edge.first.position.y
     {
@@ -204,13 +204,13 @@ private func appendFillTriangle(path: *LinePath, a, b, c: FillVertex)
 
 private func closeFillInterval(path: *LinePath, edges: [..] FillEdge, index: u64, upper: f32)
 {
-    let left = &edges[index]
+    let left = ref edges[index]
     if not left.pairedWith
     {
         return
     }
 
-    let right = &edges[left.pairedWith - 1]
+    let right = ref edges[left.pairedWith - 1]
     let lower = left.openedAt
     left.pairedWith = 0
     if upper <= lower
@@ -236,7 +236,7 @@ private func closeFillInterval(path: *LinePath, edges: [..] FillEdge, index: u64
 // Decomposes a normalized region into horizontal trapezoids when the constrained sweep
 // cannot follow an edge. A slab contains no contour endpoints, so intersections stay in
 // left-to-right order and successive pairs enclose its filled intervals.
-internal func tessellateFillSlabs(path: *LinePath, paths: const [..] *LinePath, contours: const [..] u64, outward: f32)
+internal func tessellateFillSlabs(path: *LinePath, paths: [..] const (*LinePath), contours: [..] const u64, outward: f32)
 {
     var edges:   Array!{FillEdge}
     var heights: Array!{f32}
@@ -281,7 +281,7 @@ internal func tessellateFillSlabs(path: *LinePath, paths: const [..] *LinePath, 
         return a.x < b.x ? -1 : (a.x > b.x ? 1 : 0)
     }
 
-    edges.sort(&byStart)
+    edges.sort(ref byStart)
     heights.sort()
     let spans    = edges.toSlice()
     var active: Array!{FillCrossing}
@@ -316,15 +316,15 @@ internal func tessellateFillSlabs(path: *LinePath, paths: const [..] *LinePath, 
             nextEdge += 1
         }
 
-        for &crossing in active
+        for ref crossing in active
         {
-            let edge = &edges[crossing.edge]
+            let edge = ref edges[crossing.edge]
             let lo   = edge.first.position
             let hi   = edge.last.position
             crossing.x = lo.x + (cast(f64, hi.x) - lo.x) * ((mid - lo.y) / (cast(f64, hi.y) - lo.y))
         }
 
-        active.sort(&byCrossing)
+        active.sort(ref byCrossing)
 
         // Keep an interval open while its two boundary edges remain paired. Vertex
         // events on unrelated contours do not need to split it into more triangles.
@@ -333,7 +333,7 @@ internal func tessellateFillSlabs(path: *LinePath, paths: const [..] *LinePath, 
             let leftIndex  = active[interval * 2].edge
             let rightIndex = active[interval * 2 + 1].edge
             closeFillInterval(path, spans, rightIndex, lower)
-            let left = &spans[leftIndex]
+            let left = ref spans[leftIndex]
             if left.pairedWith == rightIndex + 1
             {
                 continue
@@ -362,7 +362,7 @@ internal func tessellateFillSlabs(path: *LinePath, paths: const [..] *LinePath, 
 //
 // The tessellation is kept on the last contour of the region rather than on the list, because
 // that is where a fill looks for it, and it is left keyed to the contours it was built from.
-private func buildRegionTessellation(tess: *Poly2Tri.Tessellate, directions: *HashTable!{u64, Vector2}, flush: *LinePath, paths: const [..] *LinePath, contours: const [..] u64, ruled: bool)
+private func buildRegionTessellation(tess: *Poly2Tri.Tessellate, directions: *HashTable!{u64, Vector2}, flush: *LinePath, paths: [..] const (*LinePath), contours: [..] const u64, ruled: bool)
 {
     tess.triangulate()
     let fallback = tess.sweepFailed()
@@ -394,7 +394,7 @@ public impl Painter
     // clean outward ramp survives the maximum.
     private mtd fillContourAA(contour: *LinePath, color: Color, innerOff: f32, outerOff: f32)
     {
-        let polygon = &contour.polygon
+        let polygon = ref contour.polygon
         let count   = polygon.points.count - 1
         if count < 2
         {
@@ -431,7 +431,7 @@ public impl Painter
         .pushFringeQuad(previousInner, previousOuter, firstInner, firstOuter, argb)
     }
 
-    private mtd fillPathTriangulated(t: *Poly2Tri.Tessellate?, p: *LinePath, bvMin, bvMax: Vector2, brush: Brush, paths: const [..] *LinePath, island: const [..] u64, ruled: bool)
+    private mtd fillPathTriangulated(t: maybe *Poly2Tri.Tessellate, p: *LinePath, bvMin, bvMax: Vector2, brush: Brush, paths: [..] const (*LinePath), island: [..] const u64, ruled: bool)
     {
         .setTexture0(bvMin, bvMax, brush)
         .resetTextureFont()
@@ -441,7 +441,7 @@ public impl Painter
         // Triangulation
         if p.triangles.vertices.isEmpty()
         {
-            buildRegionTessellation(unwrap t, &.sharedDirections, p, paths, island, ruled)
+            buildRegionTessellation(unwrap t, ref .sharedDirections, p, paths, island, ruled)
         }
 
         // The solid stops half a band short of the contour and the band, centered on the
@@ -520,7 +520,7 @@ public impl Painter
             return
         }
 
-        let polygon = &path.polygon
+        let polygon = ref path.polygon
 
         // Convex shape : faster
         if polygon.isConvex
@@ -540,7 +540,7 @@ public impl Painter
                 so = polygon.isClockwise ? -aa : aa
             }
 
-            var insetDirections: const [..] Vector2 = []
+            var insetDirections: [..] const Vector2 = []
             if not Math.isZeroEpsilon(so)
             {
                 insetDirections = path.offsetDirections()
@@ -598,12 +598,12 @@ public impl Painter
                     .tess.addPolyLine(path.polygon)
                 }
 
-                .fillPathTriangulated(build ? &.tess : null, path, path.minBounds, path.maxBounds, brush, paths, contours, true)
+                .fillPathTriangulated(build ? ref .tess : null, path, path.minBounds, path.maxBounds, brush, paths, contours, true)
             }
             else
             {
                 var res = path.polygon.cleanedPaths()
-                .fillPath(&res, brush)
+                .fillPath(ref res, brush)
             }
         }
     }
@@ -696,7 +696,7 @@ public impl Painter
     // is enabled. The paths are copied into the recording and may change after this call.
     // Returns false with the region unchanged when the path list is empty or this drawing
     // state needs a polygon fallback.
-    mtd trySetClippingPathIntersection(paths: const [..] ClippingPath)->bool
+    mtd trySetClippingPathIntersection(paths: [..] const ClippingPath)->bool
     {
         if not paths.count or
            not .useScanlineFills or
@@ -768,7 +768,7 @@ public impl Painter
     // which decides how a lone contour that runs anticlockwise is read.
     private mtd fillPreparedPathList(pathList: *LinePathList, brush: Brush, ruled: bool)
     {
-        fillRegions(pathList, &.sharedContours, &.sharedRegions)
+        fillRegions(pathList, ref .sharedContours, ref .sharedRegions)
 
         for region in .sharedRegions
         {
@@ -788,7 +788,7 @@ public impl Painter
                 }
             }
 
-            .fillPathTriangulated(build ? &.tess : null, flush, pathList.minBounds, pathList.maxBounds, brush, pathList.paths.toSlice(), contours, ruled)
+            .fillPathTriangulated(build ? ref .tess : null, flush, pathList.minBounds, pathList.maxBounds, brush, pathList.paths.toSlice(), contours, ruled)
         }
     }
 
@@ -846,7 +846,7 @@ public impl Painter
         }
 
         path.close()
-        .fillPath(&path, brush)
+        .fillPath(ref path, brush)
     }
 }
 
@@ -915,7 +915,7 @@ public impl FillPreparer
     // Triangulates every region of an already flattened and normalized list.
     private mtd prepareRegions(pathList: *LinePathList, ruled: bool)
     {
-        fillRegions(pathList, &.contours, &.regions)
+        fillRegions(pathList, ref .contours, ref .regions)
         for region in .regions where pathList.paths[region.flush].triangles.vertices.isEmpty()
         {
             let contours = .contours.toSlice()[region.first until region.first + region.count]
@@ -924,7 +924,7 @@ public impl FillPreparer
                 .tess.addPolyLine(pathList.paths[index].polygon)
             }
 
-            buildRegionTessellation(&.tess, &.directions, pathList.paths[region.flush], pathList.paths.toSlice(), contours, ruled)
+            buildRegionTessellation(ref .tess, ref .directions, pathList.paths[region.flush], pathList.paths.toSlice(), contours, ruled)
         }
     }
 }

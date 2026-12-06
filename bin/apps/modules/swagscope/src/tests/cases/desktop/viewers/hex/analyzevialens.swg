@@ -29,7 +29,7 @@ using Core, Gui, Pixel, Viewers
     journey.waitFor("hexadecimal analysis ready", func|hex|()->bool => hex.analysisButton.isEnabled())
     Swag.require(not hex.analysisView.isVisible())
 
-    var input = Testing.DesktopInput.create(&journey.app, journey.surface)
+    var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
 
     // "Analyze the" identifies the toggle even after the checksum commands appear.
     let analysisQuery = [Input.Key.A, .N, .A, .L, .Y, .Z, .E, .Space, .T, .H, .E]

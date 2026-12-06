@@ -14,7 +14,7 @@ func switchSafetyEnabled()->bool
 
 #test
 {
-    const cfg      = #run Swag.compiler().getBuildCfg()![]
+    const cfg      = #run deref unwrap Swag.compiler().getBuildCfg()
     const expected = cfg.safetyGuards & Swag.SafetyWhat.Switch ? true : false
     #assert(#safety(Swag.SafetyWhat.Switch) == expected)
 }
@@ -140,7 +140,7 @@ func switchSafetyEnabled()->bool
     {
         var color = Color.Red
         var bits  = 9_s32
-        Swag.memcpy(&color, &bits, #sizeof(Color))
+        Swag.memcpy(ref color, ref bits, #sizeof(Color))
         return color
     }
 

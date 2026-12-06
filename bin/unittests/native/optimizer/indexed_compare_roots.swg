@@ -7,7 +7,7 @@
 
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
-func matchLength(data: const [*] u8, a, b, limit: s64)->s64
+func matchLength(data: [*] const u8, a, b, limit: s64)->s64
 {
     var l = 0_s64
     while l < limit and data[a + l] == data[b + l]
@@ -20,7 +20,7 @@ func matchLength(data: const [*] u8, a, b, limit: s64)->s64
 // The candidate changes on every outer trip and is fixed for the inner loop.
 #[Swag.NoInline]
 #[Swag.Optimize(true)]
-func bestMatch(data: const [*] u8, cands: const [*] s64, count: s64, at, limit: s64)->s64
+func bestMatch(data: [*] const u8, cands: [*] const s64, count: s64, at, limit: s64)->s64
 {
     var best = 0_s64
     for k in count
@@ -48,7 +48,7 @@ func bestMatch(data: const [*] u8, cands: const [*] s64, count: s64, at, limit: 
     {
         bytes[i] = text[i]
     }
-    let data = cast(const [*] u8, &bytes[0])
+    let data = cast([*] const u8, ref bytes[0])
     Swag.require(matchLength(data, 0, 3, 6) == 5)
     Swag.require(matchLength(data, 0, 9, 10) == 8)
     Swag.require(matchLength(data, 9, 21, 12) == 9)
@@ -57,7 +57,7 @@ func bestMatch(data: const [*] u8, cands: const [*] s64, count: s64, at, limit: 
     Swag.require(matchLength(data, 21, 24, 9) == 9)
 
     let cands: [5] s64 = [0, 3, 9, 12, 18]
-    Swag.require(bestMatch(data, &cands[0], 5, 24, 9) == 9)
-    Swag.require(bestMatch(data, &cands[0], 2, 27, 6) == 6)
-    Swag.require(bestMatch(data, &cands[0], 0, 27, 6) == 0)
+    Swag.require(bestMatch(data, ref cands[0], 5, 24, 9) == 9)
+    Swag.require(bestMatch(data, ref cands[0], 2, 27, 6) == 6)
+    Swag.require(bestMatch(data, ref cands[0], 0, 27, 6) == 0)
 }

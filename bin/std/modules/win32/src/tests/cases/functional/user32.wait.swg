@@ -9,9 +9,9 @@ using Swag
     Swag.require(timer != null)
     defer CloseHandle(timer)
     let dueTime: LARGE_INTEGER = -10000
-    let armed = SetWaitableTimer(timer, &dueTime, 0, null, null, FALSE)
+    let armed = SetWaitableTimer(timer, ref dueTime, 0, null, null, FALSE)
     Swag.require(armed != 0)
-    let ready = expect MsgWaitForMultipleObjectsEx(1, &timer, 1000, 0, 0)
+    let ready = expect MsgWaitForMultipleObjectsEx(1, ref timer, 1000, 0, 0)
     Swag.require(ready == WAIT_OBJECT_0)
 }
 
@@ -19,17 +19,17 @@ using Swag
 {
     let event = expect CreateEventW(null, TRUE, TRUE, null)
     defer CloseHandle(event)
-    let ready = expect MsgWaitForMultipleObjectsEx(1, &event, 0, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+    let ready = expect MsgWaitForMultipleObjectsEx(1, ref event, 0, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
     Swag.require(ready == WAIT_OBJECT_0)
     expect ResetEvent(event)
-    let timeout = expect MsgWaitForMultipleObjectsEx(1, &event, 0, 0, 0)
+    let timeout = expect MsgWaitForMultipleObjectsEx(1, ref event, 0, 0, 0)
     Swag.require(timeout == WAIT_TIMEOUT)
     let empty = expect MsgWaitForMultipleObjectsEx(0, null, 0, 0, 0)
     Swag.require(empty == WAIT_TIMEOUT)
 
     let invalid = INVALID_HANDLE_VALUE
     var errorOutcome: Swag.Error
-    discard catch MsgWaitForMultipleObjectsEx(1, &invalid, 0, 0, 0) as errorOutcome
+    discard catch MsgWaitForMultipleObjectsEx(1, ref invalid, 0, 0, 0) into errorOutcome
     let error = errorOutcome.value()
     Swag.require((error is SystemError))
 }
@@ -37,10 +37,10 @@ using Swag
 #test
 {
     var animations: BOOL
-    expect SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0)
+    expect SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ref animations, 0)
     Swag.require(animations == TRUE or animations == FALSE)
     var errorOutcome: Swag.Error
-    catch SystemParametersInfoW(U32.Max, 0, null, 0) as errorOutcome
+    catch SystemParametersInfoW(U32.Max, 0, null, 0) into errorOutcome
     let error = errorOutcome.value()
     Swag.require((error is SystemError))
     Swag.require(#sizeof(DWM_BLURBEHIND) == 24)

@@ -15,13 +15,13 @@ struct RuntimeBinaryBox
 impl RuntimeBinaryBox
 {
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) const opBinary(other: RuntimeBinaryBox)->RuntimeBinaryBox
+    mtd const opBinary!{op: Swag.Operator}(other: RuntimeBinaryBox)->RuntimeBinaryBox
     {
         return {a: .a + other.a, b: .b + other.b, c: .c + other.c, d: .d + other.d}
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) const opBinary(value: u64)->RuntimeBinaryBox
+    mtd const opBinary!{op: Swag.Operator}(value: u64)->RuntimeBinaryBox
     {
         return {a: .a << value, b: .b << value, c: .c << value, d: .d << value}
     }

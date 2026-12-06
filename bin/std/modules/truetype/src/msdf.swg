@@ -156,24 +156,24 @@ func msdfFlattenCubic(segs: *Array!{MsdfSeg}, x0, y0, x1, y1, x2, y2, x3, y3, to
 // msdfgen's "switchColor": deterministically pick the next edge color.
 func msdfSwitchColor(color: *u8, seed: *u64, banned: u8 = MSDF_BLACK)
 {
-    let combined = color[] & banned
+    let combined = deref color & banned
     if combined == MSDF_RED or combined == MSDF_GREEN or combined == MSDF_BLUE
     {
-        color[] = combined ^ MSDF_WHITE
+        deref color = combined ^ MSDF_WHITE
         return
     }
 
-    if color[] == MSDF_BLACK or color[] == MSDF_WHITE
+    if deref color == MSDF_BLACK or deref color == MSDF_WHITE
     {
         let start: [3] u8 = [MSDF_CYAN, MSDF_MAGENTA, MSDF_YELLOW]
-        color[] = start[seed[] % 3]
-        seed[]  /= 3
+        deref color = start[deref seed % 3]
+        deref seed  /= 3
         return
     }
 
-    let shifted = cast(u32, color[]) << (1 + (seed[] & 1))
-    color[] = cast(u8, ((shifted | (shifted >> 3)) & MSDF_WHITE))
-    seed[]  >>= 1
+    let shifted = cast(u32, deref color) << (1 + (deref seed & 1))
+    deref color = cast(u8, ((shifted | (shifted >> 3)) & MSDF_WHITE))
+    deref seed  >>= 1
 }
 
 func msdfIsCorner(ax, ay, bx, by, crossThreshold: f64)->bool
@@ -195,7 +195,7 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
     var pdy  = ebuf[first + count - 1].edy1
     for i in count
     {
-        let e = &ebuf[first + i]
+        let e = ref ebuf[first + i]
         if msdfIsCorner(pdx, pdy, e.sdx0, e.sdy0, crossThreshold)
         {
             corners.add(i)
@@ -222,7 +222,7 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
     if corners.count == 1
     {
         var color = MSDF_WHITE
-        msdfSwitchColor(&color, seed)
+        msdfSwitchColor(ref color, seed)
         for i in count
         {
             ebuf[first + i].color = color
@@ -235,7 +235,7 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
     var spline      = 0_u32
     let start       = corners[0]
     var color       = MSDF_WHITE
-    msdfSwitchColor(&color, seed)
+    msdfSwitchColor(ref color, seed)
     let initialColor = color
 
     for i in count
@@ -245,7 +245,7 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
         {
             spline += 1
             let banned = spline == cornerCount - 1 ? initialColor : MSDF_BLACK
-            msdfSwitchColor(&color, seed, banned)
+            msdfSwitchColor(ref color, seed, banned)
         }
 
         ebuf[first + index].color = color
@@ -256,7 +256,7 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
 //
 // `segs` receives every segment of the outline, whose nonzero winding is the glyph's fill.
 // `edges` receives the boundary of that fill, which is what distances are measured to.
-func buildMsdfSegments(outline: const *Outline, segs, edges: *Array!{MsdfSeg})
+func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
 {
     let commands  = buildOutlineCommands(outline)
     let tolerance = 0.20 / OVERSAMPLE
@@ -402,7 +402,7 @@ func buildMsdfSegments(outline: const *Outline, segs, edges: *Array!{MsdfSeg})
             continue
         }
 
-        msdfColorContour(&elements, first, count, &seed)
+        msdfColorContour(ref elements, first, count, ref seed)
     }
 
     if not segs.count
@@ -477,10 +477,10 @@ const MsdfSideProbe: f64 = 0.0001
 
 // Winding number of the outline around a point, counted over a ray cast to the right with the
 // same half-open rule as a sample row.
-func msdfWindingAt(segs: const [..] MsdfSeg, px, py: f64)->s32
+func msdfWindingAt(segs: [..] const MsdfSeg, px, py: f64)->s32
 {
     var winding = 0_s32
-    for &s in segs where py >= s.minY and py < s.maxY
+    for ref s in segs where py >= s.minY and py < s.maxY
     {
         if s.x0 + s.abx * (py - s.y0) / s.aby > px
         {
@@ -494,7 +494,7 @@ func msdfWindingAt(segs: const [..] MsdfSeg, px, py: f64)->s32
 // Which side of a line the fill of `segs` lies on: 1 on its right, which is the side its
 // signed distance counts as positive, -1 on its left, and 0 when the fill lies on both sides
 // or on neither, so that the line is no boundary.
-func msdfFillSide(segs: const [..] MsdfSeg, x0, y0, x1, y1: f64)->s32
+func msdfFillSide(segs: [..] const MsdfSeg, x0, y0, x1, y1: f64)->s32
 {
     let dx      = x1 - x0
     let dy      = y1 - y0
@@ -514,7 +514,7 @@ func msdfFillSide(segs: const [..] MsdfSeg, x0, y0, x1, y1: f64)->s32
 }
 
 // Cuts `s` at a point already known to lie on its line, when the point falls inside it.
-func msdfCutAt(s: const *MsdfSeg, index: u32, x, y: f64, cuts: *Array!{MsdfCut})
+func msdfCutAt(s: *const MsdfSeg, index: u32, x, y: f64, cuts: *Array!{MsdfCut})
 {
     let t = ((x - s.x0) * s.abx + (y - s.y0) * s.aby) / s.ab2
     if t > MsdfCutMargin and t < 1 - MsdfCutMargin
@@ -524,7 +524,7 @@ func msdfCutAt(s: const *MsdfSeg, index: u32, x, y: f64, cuts: *Array!{MsdfCut})
 }
 
 // Records the cuts two segments make in each other.
-func msdfCutPair(a, b: const *MsdfSeg, ia, ib: u32, cuts: *Array!{MsdfCut})
+func msdfCutPair(a, b: *const MsdfSeg, ia, ib: u32, cuts: *Array!{MsdfCut})
 {
     let qpx   = b.x0 - a.x0
     let qpy   = b.y0 - a.y0
@@ -592,11 +592,11 @@ func msdfCutPair(a, b: const *MsdfSeg, ia, ib: u32, cuts: *Array!{MsdfCut})
 // side of it, turned so that the fill lies on its right.
 //
 // A clean outline is its own boundary, and `edges` then receives `segs` unchanged.
-func msdfResolveBoundary(segs: const [..] MsdfSeg, contourStarts: const [..] u32, edges: *Array!{MsdfSeg})
+func msdfResolveBoundary(segs: [..] const MsdfSeg, contourStarts: [..] const u32, edges: *Array!{MsdfSeg})
 {
     var sweep: Array!{MsdfSweep}
     sweep.reserve(segs.count)
-    for &s, i in segs
+    for ref s, i in segs
     {
         sweep.add(MsdfSweep{s.minY, cast(u32, i)})
     }
@@ -606,10 +606,10 @@ func msdfResolveBoundary(segs: const [..] MsdfSeg, contourStarts: const [..] u32
     var cuts: Array!{MsdfCut}
     for i in sweep.count
     {
-        let a = &segs[sweep[i].seg]
+        let a = ref segs[sweep[i].seg]
         for j in i + 1 until sweep.count
         {
-            let b = &segs[sweep[j].seg]
+            let b = ref segs[sweep[j].seg]
             if b.minY > a.maxY
             {
                 break
@@ -620,7 +620,7 @@ func msdfResolveBoundary(segs: const [..] MsdfSeg, contourStarts: const [..] u32
                 continue
             }
 
-            msdfCutPair(a, b, sweep[i].seg, sweep[j].seg, &cuts)
+            msdfCutPair(a, b, sweep[i].seg, sweep[j].seg, ref cuts)
         }
     }
 
@@ -645,7 +645,7 @@ func msdfResolveBoundary(segs: const [..] MsdfSeg, contourStarts: const [..] u32
                 longest = k
             }
 
-            let s = &segs[longest]
+            let s = ref segs[longest]
             let contourSide = msdfFillSide(segs, s.x0, s.y0, s.x0 + s.abx, s.y0 + s.aby)
             if contourSide == 0 or (side != 0 and contourSide != side)
             {
@@ -666,7 +666,7 @@ func msdfResolveBoundary(segs: const [..] MsdfSeg, contourStarts: const [..] u32
     cuts.sort(func||(l, r) => l.seg == r.seg ? l.t <=> r.t : l.seg <=> r.seg)
 
     var nextCut = 0_u64
-    for &s, i in segs
+    for ref s, i in segs
     {
         var x0   = s.x0
         var y0   = s.y0
@@ -707,7 +707,7 @@ func msdfResolveBoundary(segs: const [..] MsdfSeg, contourStarts: const [..] u32
 }
 
 // Signed distance from a point to a directed segment (msdfgen LinearEdge::signedDistance).
-func msdfSegSignedDistance(s: const *MsdfSeg, px, py: f64)->{ sd: f64, dt: f64, param: f64 }
+func msdfSegSignedDistance(s: *const MsdfSeg, px, py: f64)->{ sd: f64, dt: f64, param: f64 }
 {
     let aqx = px - s.x0
     let aqy = py - s.y0
@@ -753,7 +753,7 @@ func msdfSegSignedDistance(s: const *MsdfSeg, px, py: f64)->{ sd: f64, dt: f64, 
 
 // Extend a segment's true distance to a pseudo-distance past its endpoints, so the
 // field stays linear beyond the segment (this is what keeps corners sharp).
-func msdfSegPseudoDistance(s: const *MsdfSeg, px, py, param, curSigned: f64)->f64
+func msdfSegPseudoDistance(s: *const MsdfSeg, px, py, param, curSigned: f64)->f64
 {
     if s.len <= 0
     {
@@ -881,7 +881,7 @@ impl MsdfBest
     }
 
     // Measures one segment and keeps it wherever it wins.
-    mtd fold(s: const *MsdfSeg, index: s32, px, py: f64)
+    mtd fold(s: *const MsdfSeg, index: s32, px, py: f64)
     {
         let {sd, dt, param} = msdfSegSignedDistance(s, px, py)
         let a = Math.abs(sd)
@@ -930,7 +930,7 @@ impl MsdfBest
 // unsigned distance to the nearest segment.
 //
 // `seed` carries the previous sample's winners in and this sample's winners out.
-func msdfChannelDistances(segs: const [..] MsdfSeg, px, py: f64, seed: *MsdfSeed)->{ r, g, b, trueDist: f64 }
+func msdfChannelDistances(segs: [..] const MsdfSeg, px, py: f64, seed: *MsdfSeed)->{ r, g, b, trueDist: f64 }
 {
     var best: MsdfBest
     best.start()
@@ -941,25 +941,25 @@ func msdfChannelDistances(segs: const [..] MsdfSeg, px, py: f64, seed: *MsdfSeed
     let nearest = seed.nearest
     if r >= 0
     {
-        best.fold(&segs[r], r, px, py)
+        best.fold(ref segs[r], r, px, py)
     }
 
     if g >= 0 and g != r
     {
-        best.fold(&segs[g], g, px, py)
+        best.fold(ref segs[g], g, px, py)
     }
 
     if b >= 0 and b != r and b != g
     {
-        best.fold(&segs[b], b, px, py)
+        best.fold(ref segs[b], b, px, py)
     }
 
     if nearest >= 0 and nearest != r and nearest != g and nearest != b
     {
-        best.fold(&segs[nearest], nearest, px, py)
+        best.fold(ref segs[nearest], nearest, px, py)
     }
 
-    for &s, i in segs
+    for ref s, i in segs
     {
         // The distance to the segment's bounding box bounds its real distance from below,
         // for a handful of comparisons and no square root. A segment that cannot reach the
@@ -990,7 +990,7 @@ func msdfChannelDistances(segs: const [..] MsdfSeg, px, py: f64, seed: *MsdfSeed
         d[ch] = best.signed[ch]
         if best.idx[ch] >= 0
         {
-            d[ch] = msdfSegPseudoDistance(&segs[best.idx[ch]], px, py, best.param[ch], best.signed[ch])
+            d[ch] = msdfSegPseudoDistance(ref segs[best.idx[ch]], px, py, best.param[ch], best.signed[ch])
         }
     }
 
@@ -1006,8 +1006,8 @@ func msdfMedian(a, b, c: f64)->f64 => Math.max(Math.min(a, b), Math.min(Math.max
 
 struct MsdfRowCtx
 {
-    segs:           const *Array!{MsdfSeg}     // The whole outline, which decides inside from outside.
-    edges:          const *Array!{MsdfSeg}     // Its boundary, which distances are measured to.
+    segs:           *const Array!{MsdfSeg}     // The whole outline, which decides inside from outside.
+    edges:          *const Array!{MsdfSeg}     // Its boundary, which distances are measured to.
     channels:       [*] f32
     rowVotes:       [*] s64
     crossings:      [*] MsdfCrossing     // Per-row scratch, one span of 'crossingStride' entries per row.
@@ -1022,10 +1022,10 @@ struct MsdfRowCtx
 // A segment crosses the row when the row falls in its half-open vertical span. A horizontal
 // segment spans nothing and therefore never crosses, which is what keeps the winding well
 // defined on a sample that lands exactly on a vertex.
-func msdfRowCrossings(segs: const [..] MsdfSeg, out: [*] MsdfCrossing, sampleY: f64)->u32
+func msdfRowCrossings(segs: [..] const MsdfSeg, out: [*] MsdfCrossing, sampleY: f64)->u32
 {
     var count = 0_u32
-    for &s in segs
+    for ref s in segs
     {
         if sampleY < s.minY or sampleY >= s.maxY
         {
@@ -1091,7 +1091,7 @@ func msdfProcessRow(c: *MsdfRowCtx, py: u32)
         // The RGB median keeps sharp corners for the glyph face, but its sub-edge field has
         // corner-ray artifacts; the true SDF is smooth there, so outer effects (glow,
         // outline outer edge, soft shadow) sample it instead.
-        let {r, g, b, trueDist} = msdfChannelDistances(edgesS, sampleX, sampleY, &seed)
+        let {r, g, b, trueDist} = msdfChannelDistances(edgesS, sampleX, sampleY, ref seed)
         let trueSd = inside ? trueDist : -trueDist
 
         let idx = (cast(u64, py) * cast(u64, c.width) + cast(u64, px)) * 4
@@ -1145,7 +1145,7 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
     safeSpread = Math.min(safeSpread, 64)
 
     let padding = cast(s32, safeSpread)
-    let bounds  = computeOutlineBounds(&safeSlot.outline)
+    let bounds  = computeOutlineBounds(ref safeSlot.outline)
     let left    = Math.floorS32(bounds.minX / 64.0) - padding
     let right   = Math.ceilS32(bounds.maxX / 64.0) + padding
     let bottom  = Math.floorS32(bounds.minY / 64.0) - padding
@@ -1158,7 +1158,7 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
     }
 
     var segs, edges: Array!{MsdfSeg}
-    buildMsdfSegments(&safeSlot.outline, &segs, &edges)
+    buildMsdfSegments(ref safeSlot.outline, ref segs, ref edges)
     if edges.isEmpty()
     {
         return
@@ -1186,8 +1186,8 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
     let rowVotesBuffer = rowVotes.storage()
 
     var ctx = MsdfRowCtx{
-        segs: &segs,
-        edges: &edges,
+        segs: ref segs,
+        edges: ref edges,
         channels: channelsBuffer,
         rowVotes: rowVotesBuffer,
         crossings: crossings.storage(),
@@ -1198,16 +1198,16 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 
     if rows >= 2 and samples >= MsdfParallelMinSamples and Swag.workerCount() > 1
     {
-        parallel for |&ctx| py in rows
+        parallel for |ref ctx| py in rows
         {
-            msdfProcessRow(&ctx, cast(u32, py))
+            msdfProcessRow(ref ctx, cast(u32, py))
         }
     }
     else
     {
         for py in rows
         {
-            msdfProcessRow(&ctx, cast(u32, py))
+            msdfProcessRow(ref ctx, cast(u32, py))
         }
     }
 

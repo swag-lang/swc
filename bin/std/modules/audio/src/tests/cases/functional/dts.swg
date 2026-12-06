@@ -187,7 +187,7 @@ private func dtsScalarPacket(huffman = false, frameBytes = 32_u32, predictorHist
     return bits.bytes
 }
 
-private func dtsTonePower(samples: const [*] s16, firstFrame, frameCount, channels, channel: u64, frequency: f64)->f64
+private func dtsTonePower(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, frequency: f64)->f64
 {
     var real, imaginary: f64
     for frame in frameCount
@@ -201,7 +201,7 @@ private func dtsTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     return real * real + imaginary * imaginary
 }
 
-private func dtsTonePowerAtRate(samples: const [*] s16, firstFrame, frameCount, channels, channel: u64, frequency, sampleRate: f64)->f64
+private func dtsTonePowerAtRate(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, frequency, sampleRate: f64)->f64
 {
     var real, imaginary: f64
     for frame in frameCount
@@ -215,7 +215,7 @@ private func dtsTonePowerAtRate(samples: const [*] s16, firstFrame, frameCount, 
     return real * real + imaginary * imaginary
 }
 
-private func dtsToneRms(samples: const [*] s16, firstFrame, frameCount, channels, channel: u64)->f64
+private func dtsToneRms(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64)->f64
 {
     var power: f64
     for frame in frameCount
@@ -241,13 +241,13 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
 
     // The streaming buffer targets 100 ms. Nine complete 512-frame core packets fit.
     Swag.require(decoded.size == 9 * 512 * 6 * #sizeof(s16))
-    let samples = cast(const [*] s16, unwrap decoded.buffer)
+    let samples = cast([*] const s16, unwrap decoded.buffer)
     const Frequencies: [6] f64 = [300, 400, 500, 60, 700, 800]
     for channel in 6
     {
@@ -285,8 +285,8 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     {
         bands[band * Stride]       = 1.0
         pairedBands[band * Stride] = cast(Math.Simd.F64x2, [1.0_f64, -2.0])
-        Dts.synthesisDct(cast(const [*] f64, &bands[0]), Stride, &transformed)
-        Dts.synthesisDct(cast(const [*] Math.Simd.F64x2, &pairedBands[0]), Stride, &pairedOutput)
+        Dts.synthesisDct(cast([*] const f64, ref bands[0]), Stride, ref transformed)
+        Dts.synthesisDct(cast([*] const Math.Simd.F64x2, ref pairedBands[0]), Stride, ref pairedOutput)
         for output in 32
         {
             let angle    = Math.ConstF64.Pi * (cast(f64, band) + 0.5) * (cast(f64, output) + 0.5) / 32.0
@@ -342,16 +342,16 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let coreVoice = expect Voice.create(&core)
+    let coreVoice = expect Voice.create(ref core)
     defer coreVoice.destroy()
-    let extendedVoice = expect Voice.create(&extended)
+    let extendedVoice = expect Voice.create(ref extended)
     defer extendedVoice.destroy()
     let coreDecoded     = expect coreVoice.readBuffer()
     let extendedDecoded = expect extendedVoice.readBuffer()
 
     Swag.require(coreDecoded.size == cast(u64, info.frames) * info.channels * #sizeof(s16))
     Swag.require(extendedDecoded.size == coreDecoded.size)
-    Swag.require(Slice.equals(Swag.makeSlice(cast(const [*] u8, unwrap coreDecoded.buffer), coreDecoded.size), Swag.makeSlice(cast(const [*] u8, unwrap extendedDecoded.buffer), extendedDecoded.size)))
+    Swag.require(Slice.equals(Swag.makeSlice(cast([*] const u8, unwrap coreDecoded.buffer), coreDecoded.size), Swag.makeSlice(cast([*] const u8, unwrap extendedDecoded.buffer), extendedDecoded.size)))
 }
 
 // The packet may carry extensions, but a truncated core header cannot borrow from them.
@@ -371,7 +371,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     {
         Swag.require(false)
         return false
-    }) as error
+    }) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -390,7 +390,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     var sound = expect SoundFile.openPacketStream(path, .Dts, info.sampleRate, info.channels, info.frames, packets, config.toSlice(), {speakerMask: info.speakerMask})
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == cast(u64, info.frames) * #sizeof(s16))
@@ -411,10 +411,10 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 
         let packets = [SoundPacket{0, cast(u32, bytes.count), info.frames}]
         let sound   = expect SoundFile.openPacketStream(path, .Dts, info.sampleRate, info.channels, info.frames, packets, [], {speakerMask: info.speakerMask})
-        let voice   = expect Voice.create(&sound)
+        let voice   = expect Voice.create(ref sound)
         defer voice.destroy()
         let decoded = expect voice.readBuffer()
-        let samples = Swag.makeSlice(cast(const [*] s16, unwrap decoded.buffer), decoded.size / #sizeof(s16))
+        let samples = Swag.makeSlice(cast([*] const s16, unwrap decoded.buffer), decoded.size / #sizeof(s16))
         var nonZero: u64
         for sample in samples where sample
         {
@@ -465,7 +465,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     Swag.require(swapped14.frameBytes == packedInfo.frameBytes and swapped14.speakerMask == packedInfo.speakerMask)
 
     var errOutcome: Swag.Error
-    discard catch Dts.frameInfo(bytes.toSlice()[0 until 8]) as errOutcome
+    discard catch Dts.frameInfo(bytes.toSlice()[0 until 8]) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -474,7 +474,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
 {
     let sound = expect SoundFile.load(path, preloadData: false)
     var result: #returntype
-    expect sound.decodePcm16(func|&result|(part)
+    expect sound.decodePcm16(func|ref result|(part)
     {
         result.add(part)
         return true
@@ -506,7 +506,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     let reference = expect File.readAllBytes(audioGetTestDataPath("dts-stereo-44100.pcm").toString())
     Swag.require(decoded.count == Frames * Channels)
     Swag.require(reference.count == decoded.count * #sizeof(s16))
-    let wanted = cast(const [*] s16, reference.storage())
+    let wanted = cast([*] const s16, reference.storage())
     for index in decoded.count
     {
         Swag.require(Math.abs(cast(s32, decoded[index]) - cast(s32, wanted[index])) <= 1)
@@ -545,7 +545,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     let reference = expect File.readAllBytes(audioGetTestDataPath("dts-5.0-24000.pcm").toString())
     Swag.require(decoded.count == Frames * Channels)
     Swag.require(reference.count == decoded.count * #sizeof(s16))
-    let wanted = cast(const [*] s16, reference.storage())
+    let wanted = cast([*] const s16, reference.storage())
     var maximumDelta: s32
     for index in decoded.count
     {
@@ -687,14 +687,14 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
     var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) as error
+    discard catch SoundFile.load(path.toString()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
 // The packed LFE filter preserves the scalar tap sum, clipping, and interleaved channel gaps.
 #test
 {
-    func(Factor: u32, Taps: u32) compareLfe(coefficients: const [..] f64)
+    func compareLfe!{Factor: u32, Taps: u32}(coefficients: [..] const f64)
     {
         const SampleCount = 3
         const Stride      = 2
@@ -703,7 +703,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
             -13_000_000.0, 25_700_000.0, 2_100_000.0, -37_000_000.0,
             -36_000_000.0, 30_000_000.0, 21_000_000.0]
         var result: [Factor * SampleCount * Stride] s16
-        Dts.synthesisLfe!{Factor, Taps}(&result[1], Stride, &history[0], SampleCount)
+        Dts.synthesisLfe!{Factor, Taps}(ref result[1], Stride, ref history[0], SampleCount)
         for sample in SampleCount
         {
             for phase in Factor / 2

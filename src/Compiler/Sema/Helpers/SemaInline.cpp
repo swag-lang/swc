@@ -24,6 +24,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
+#include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Compiler/SourceFile.h"
 #include "Main/Command/CommandLine.h"
@@ -604,7 +605,7 @@ namespace
             {
                 const auto&   unary = sourceNode.cast<AstUnaryExpr>();
                 const TokenId op    = sema.token(sourceNode.codeRef()).id;
-                if (op == TokenId::SymAmpersand)
+                if (op == TokenId::KwdRef)
                     return unary.nodeExprRef;
 
                 if ((op == TokenId::ModifierMove || op == TokenId::ModifierFwd) && unary.nodeExprRef.isValid())
@@ -625,7 +626,7 @@ namespace
 
         const auto&   unary = node.cast<AstUnaryExpr>();
         const TokenId op    = sema.token(node.codeRef()).id;
-        if (op == TokenId::SymAmpersand)
+        if (op == TokenId::KwdRef)
             return unary.nodeExprRef;
 
         if ((op != TokenId::ModifierMove && op != TokenId::ModifierFwd) || unary.nodeExprRef.isInvalid())
@@ -1320,7 +1321,7 @@ namespace
                     const auto*    member     = parent.safeCast<AstMemberAccessExpr>();
                     const bool     memberBase = member && member->nodeLeftRef == nodeRef;
                     countOf                   = parent.is(AstNodeId::CountOfExpr) || (memberBase && member->projectionId == TokenId::IntrinsicCountOf);
-                    use.address |= parent.is(AstNodeId::UnaryExpr) && parent.codeRef().isValid() && sema.token(parent.codeRef()).id == TokenId::SymAmpersand;
+                    use.address |= parent.is(AstNodeId::UnaryExpr) && parent.codeRef().isValid() && sema.token(parent.codeRef()).id == TokenId::KwdRef;
                     use.indexOrFor |= parent.is(AstNodeId::IndexExpr);
                     use.pointerLevel |= !memberBase;
                 }
@@ -1331,7 +1332,7 @@ namespace
         const auto* assignStmt      = node.safeCast<AstAssignStmt>();
         const auto* foreachStmt     = node.safeCast<AstForeachStmt>();
         const auto* unary           = node.safeCast<AstUnaryExpr>();
-        const bool  takesAddress    = unary && sema.token(node.codeRef()).id == TokenId::SymAmpersand;
+        const bool  takesAddress    = unary && sema.token(node.codeRef()).id == TokenId::KwdRef;
         const auto* member          = node.safeCast<AstMemberAccessExpr>();
         const auto* intrinsic       = node.safeCast<AstIntrinsicCall>();
         const bool  memberBuffer    = member && inlineMemberProjectsBuffer(sema, sourceAst, *member);
@@ -2002,8 +2003,13 @@ namespace
         const bool      valueAggregate = valueType.isStructOrAggregateStruct() || valueType.isStringOrSlice() || valueType.isInterface() || valueType.isAny() || valueType.isLambdaClosure();
         if (context.isOrdinaryInline && valueAggregate)
         {
-            const auto abi    = ABITypeNormalize::normalize(sema.ctx(), CallConv::get(context.fn->callConvKind()), paramType, ABITypeNormalize::Usage::Argument);
-            mat.borrowedValue = abi.isIndirect && context.fn->callConvKind() == CallConvKind::Swag;
+            const auto abi = ABITypeNormalize::normalize(sema.ctx(), CallConv::get(context.fn->callConvKind()), paramType, ABITypeNormalize::Usage::Argument);
+
+            // A value the language refuses to copy has no local copy to make: the body reads the
+            // caller's storage through the same address home an indirect argument gets, whatever
+            // register image the ABI would pass it in.
+            const bool cannotCopy = !TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), param.typeRef()).canCopy;
+            mat.borrowedValue     = (abi.isIndirect || cannotCopy) && context.fn->callConvKind() == CallConvKind::Swag;
         }
         if (mat.borrowedValue)
             mat.homesAddress = true;

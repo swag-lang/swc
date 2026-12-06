@@ -60,7 +60,7 @@ impl Recorder
     let firstMenu   = hud.screenChoices.menu
     let menuSurface = unwrap firstMenu.surface
     Swag.require(menuSurface != surface and firstMenu.items.count == 3 and firstMenu.items[0]!.checked)
-    Swag.require(menuSurface.app == &f.gui.app and
+    Swag.require(menuSurface.app == ref f.gui.app and
                  menuSurface.position.width >= firstMenu.position.width and
                  menuSurface.position.height >= firstMenu.position.height)
 
@@ -68,7 +68,7 @@ impl Recorder
     Swag.require(firstMenu.mouseCapture() == firstMenu)
     var point = firstMenu.localToSurface(Math.Point{firstMenu.clientRect().horzCenter(),
                                                     firstMenu.items[1]!.pos + firstMenu.items[1]!.size * 0.5})
-    menuSurface.surfaceToScreen(&point)
+    menuSurface.surfaceToScreen(ref point)
     f.gui.click(point)
     Swag.require(firstMenu.isModalEnded())
     f.gui.fireTimer(hud.screenChoices.watch)
@@ -91,7 +91,7 @@ impl Recorder
     Swag.require(secondMenu.mouseCapture() == secondMenu)
     point = secondMenu.localToSurface(Math.Point{secondMenu.clientRect().horzCenter(),
                                                  secondMenu.items[2]!.pos + secondMenu.items[2]!.size * 0.5})
-    secondMenu.surface!.surfaceToScreen(&point)
+    secondMenu.surface!.surfaceToScreen(ref point)
     f.gui.click(point)
     Swag.require(secondMenu.isModalEnded())
     f.gui.fireTimer(hud.screenChoices.watch)
@@ -107,9 +107,9 @@ impl Recorder
     Swag.require(keyboardChoices != null and not keyboardChoices.menu.isModalEnded(),
                  "the keyboard interaction needs a newly opened screen menu")
     var home = KeyEvent{kind: .Pressed, key: .Home}
-    keyboardChoices.sendEvent(&home)
+    keyboardChoices.sendEvent(ref home)
     var enter = KeyEvent{kind: .Pressed, key: .Return}
-    keyboardChoices.sendEvent(&enter)
+    keyboardChoices.sendEvent(ref enter)
     Swag.require(home.accepted and enter.accepted and hud.screenChoices == null)
     Swag.require(recorder.screenIndex == 0 and recorder.area == f.main.monitors[0].physicalBounds)
 }

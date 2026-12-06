@@ -40,7 +40,7 @@ func runTextInputPeer(script, mode, saved: string)
     var presses, releases: Array!{Input.Key}
     var letterPressModifiers, letterCharacterModifiers: Array!{Input.KeyModifiers}
     var layoutChanges:     u32
-    surface.wnd.view.hookOnEvent = func|&characters, &presses, &releases, &letterPressModifiers, &letterCharacterModifiers, &layoutChanges|(_, event)->bool
+    surface.wnd.view.hookOnEvent = func|ref characters, ref presses, ref releases, ref letterPressModifiers, ref letterCharacterModifiers, ref layoutChanges|(_, event)->bool
     {
         if event is NotifyEvent as notice where notice.kind == .KeyboardLayoutChanged
         {

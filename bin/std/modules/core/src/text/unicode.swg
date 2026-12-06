@@ -212,7 +212,7 @@ public
 //
 // `dest` must hold at least one rune per rune of `src`; `src.count` runes always suffice. Each
 // byte of an invalid sequence decodes to [[Core.Utf8.RuneError]].
-public func fromUtf8(dest: [..] rune, src: const [..] u8)->u32
+public func fromUtf8(dest: [..] rune, src: [..] const u8)->u32
 {
     var count     = 0_u32
     var srcPtr    = src.buffer
@@ -224,7 +224,7 @@ public func fromUtf8(dest: [..] rune, src: const [..] u8)->u32
     {
         Swag.assert(count != dest.count, "destination buffer is too small")
 
-        destPtr[]      = c
+        deref destPtr      = c
         destPtr, count += 1
 
         srcPtr    += eat
@@ -236,7 +236,7 @@ public func fromUtf8(dest: [..] rune, src: const [..] u8)->u32
 }
 
 // Returns the runes decoded from the UTF-8 bytes of `src`.
-public func fromUtf8(src: const [..] u8)->Array!{rune}
+public func fromUtf8(src: [..] const u8)->Array!{rune}
 {
     var result: #returntype
     result.reserve(src.count)
@@ -247,18 +247,18 @@ public func fromUtf8(src: const [..] u8)->Array!{rune}
 // Replaces each rune of `buffer` with its [[Core.Unicode.toUpper]] mapping.
 public func makeUpper(buffer: [..] rune)
 {
-    for &c in buffer
+    for ref c in buffer
     {
-        c[] = toUpper(c[])
+        deref c = toUpper(deref c)
     }
 }
 
 // Replaces each rune of `buffer` with its [[Core.Unicode.toLower]] mapping.
 public func makeLower(buffer: [..] rune)
 {
-    for &c in buffer
+    for ref c in buffer
     {
-        c[] = toLower(c[])
+        deref c = toLower(deref c)
     }
 }
 
@@ -266,7 +266,7 @@ public func makeLower(buffer: [..] rune)
 //
 // When `len` is not 0, only the first `len` runes count, and a sequence shorter than `len` sorts
 // first. `ignoreCase` compares the [[Core.Unicode.toLower]] mappings.
-func compare(src, dst: const [..] rune, ignoreCase = false, len: u64 = 0)->s32
+func compare(src, dst: [..] const rune, ignoreCase = false, len: u64 = 0)->s32
 {
     let length      = src.count
     let otherLength = dst.count
@@ -351,13 +351,13 @@ struct CaseFoldExpansion
     count:   u8
 }
 
-func isInTable(ranges: const [..] Range, r: rune)->bool
+func isInTable(ranges: [..] const Range, r: rune)->bool
 {
     // linear search for a small array or a latin1 character
     const LinearLimit = 18
     if ranges.count <= LinearLimit or r <= 255
     {
-        for &range in ranges
+        for ref range in ranges
         {
             if r < range.lo
             {
@@ -379,7 +379,7 @@ func isInTable(ranges: const [..] Range, r: rune)->bool
     while lo < hi
     {
         let m     = lo + (hi - lo) / 2
-        let range = &ranges[m]
+        let range = ref ranges[m]
         if range.lo <= r and r <= range.hi
         {
             return range.stride == 1 or (r - range.lo) % range.stride == 0
@@ -398,7 +398,7 @@ func isInTable(ranges: const [..] Range, r: rune)->bool
     return false
 }
 
-func caseChangeTo(wCase: WantedCase, r: rune, caseRange: const [..] CaseRange)->{ mappedRune: rune, foundMapping: bool }
+func caseChangeTo(wCase: WantedCase, r: rune, caseRange: [..] const CaseRange)->{ mappedRune: rune, foundMapping: bool }
 {
     var result: #returntype
 
@@ -448,7 +448,7 @@ internal func appendCaseFold(result: *String, value: rune, turkic: bool)
     while low < high
     {
         let middle = low + (high - low) / 2
-        let entry  = &TableCaseFold[middle]
+        let entry  = ref TableCaseFold[middle]
         if value < entry.first
         {
             high = middle
@@ -477,7 +477,7 @@ internal func appendCaseFold(result: *String, value: rune, turkic: bool)
             return
         }
 
-        let sequence = &TableCaseFoldExpansions[cast(u64, expansion)]
+        let sequence = ref TableCaseFoldExpansions[cast(u64, expansion)]
         for index in sequence.count
         {
             result.append(sequence.mapping[index])

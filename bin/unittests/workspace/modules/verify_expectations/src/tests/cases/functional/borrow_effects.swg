@@ -38,20 +38,20 @@ func clearAfterImportedReader(holder: *DepBorrowContainer, value: *s32)
 {
     var counter = 0
     holder.slot = value
-    discard depBorrowSummaryRead(&counter)
+    discard depBorrowSummaryRead(ref counter)
     holder.slot = null
 }
 
 func callImportedReaderWithLocal(holder: *DepBorrowContainer)
 {
     var value = 7
-    clearAfterImportedReader(holder, &value)
+    clearAfterImportedReader(holder, ref value)
 }
 
 #test
 {
     var holder: DepBorrowContainer
-    callImportedReaderWithLocal(&holder)
+    callImportedReaderWithLocal(ref holder)
     Swag.require(holder.slot == null)
 }
 
@@ -59,7 +59,7 @@ func callImportedReaderWithLocal(holder: *DepBorrowContainer)
 func importedAnnotatedStore()
 {
     var value = 7
-    depBorrowAnnotatedStash(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    depBorrowAnnotatedStash(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 #[Swag.NoInline]
@@ -75,7 +75,7 @@ func importedAnnotatedObserver(holder: *DepBorrowContainer)
 {
     depBorrowSetObservedOwner(holder)
     var value = 7
-    clearAfterImportedObserver(holder, &value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    clearAfterImportedObserver(holder, ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 #[Swag.NoInline]
@@ -89,5 +89,5 @@ func clearAfterLegacyObserver(holder: *DepBorrowContainer, value: *s32)
 func importedLegacyObserver(holder: *DepBorrowContainer)
 {
     var value = 7
-    clearAfterLegacyObserver(holder, &value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    clearAfterLegacyObserver(holder, ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }

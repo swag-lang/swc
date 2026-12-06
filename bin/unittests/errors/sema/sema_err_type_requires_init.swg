@@ -5,7 +5,7 @@ struct NonNullRequiresInitItem
     value: s32
 }
 
-struct(T) NonNullRequiresInitGenericBox
+struct NonNullRequiresInitGenericBox!{T}
 {
     value: T
 }
@@ -55,7 +55,7 @@ func nonNullRequiresInitRetval()->*NonNullRequiresInitItem
 
 func nonNullRequiresInitFallible()->*NonNullRequiresInitItem fail
 {
-    return &NonNullRequiresInitFallibleItem
+    return ref NonNullRequiresInitFallibleItem
 }
 
 #test
@@ -67,7 +67,7 @@ func nonNullRequiresInitFallible()->*NonNullRequiresInitItem fail
 // 'orelse' supplies the replacement, so the result type needs no default.
 #test
 {
-    let value = catch nonNullRequiresInitFallible() orelse &NonNullRequiresInitFallibleItem
+    let value = catch nonNullRequiresInitFallible() orelse ref NonNullRequiresInitFallibleItem
     #assert(#typeof(value) == *NonNullRequiresInitItem)
 }
 
@@ -97,29 +97,29 @@ func nonNullRequiresInitFallible()->*NonNullRequiresInitItem fail
 #test
 {
     var item = NonNullRequiresInitItem{value: 1}
-    let values: [2] NonNullRequiresInitHolder = [{required: &item}]     // swc-expected-error {{sema_err_type_requires_init}}
+    let values: [2] NonNullRequiresInitHolder = [{required: ref item}]     // swc-expected-error {{sema_err_type_requires_init}}
 }
 
 #test
 {
     var item = NonNullRequiresInitItem{value: 1}
     let values: [2, 2] NonNullRequiresInitHolder = [
-        [{required: &item}, {required: &item}],
-        [{required: &item}]     // swc-expected-error {{sema_err_type_requires_init}}
+        [{required: ref item}, {required: ref item}],
+        [{required: ref item}]     // swc-expected-error {{sema_err_type_requires_init}}
         ]
 }
 
 #test
 {
     var item = NonNullRequiresInitItem{value: 1}
-    var ptr: *NonNullRequiresInitItem = &item
-    Swag.init(&ptr)     // swc-expected-error {{sema_err_type_requires_init}}
+    var ptr: *NonNullRequiresInitItem = ref item
+    Swag.init(ref ptr)     // swc-expected-error {{sema_err_type_requires_init}}
 }
 
 #test
 {
     var item  = NonNullRequiresInitItem{value: 1}
-    var value = NonNullRequiresInitHolder{required: &item}
+    var value = NonNullRequiresInitHolder{required: ref item}
     Swag.init(value)     // swc-expected-error {{sema_err_type_requires_init}}
 }
 

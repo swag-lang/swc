@@ -7,7 +7,7 @@ using Swag
 // The queue owns its elements. Growth or rebalancing can invalidate every pointer
 // and iterator borrowed from it. Indexed access is constant time but is intended for inspection;
 // use [[Deque.pushFront]], [[Deque.pushBack]], [[Deque.popFront]], and [[Deque.popBack]] for queue work.
-struct(T) Deque
+struct Deque!{T}
 {
     private
     {
@@ -62,29 +62,29 @@ impl Deque
         Debug.safetyBoundCheck(index < .count, "index out of range")
         if index < .frontItems.count
         {
-            return &.frontItems[.frontItems.count - index - 1]
+            return ref .frontItems[.frontItems.count - index - 1]
         }
 
-        return &.backItems[index - .frontItems.count]
+        return ref .backItems[index - .frontItems.count]
     }
 
     // Returns the address of the element at logical `index` from the front.
-    mtd const opIndexPtr(index: u64)->const *T
+    mtd const opIndexPtr(index: u64)->*const T
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         if index < .frontItems.count
         {
-            return &.frontItems[.frontItems.count - index - 1]
+            return ref .frontItems[.frontItems.count - index - 1]
         }
 
-        return &.backItems[index - .frontItems.count]
+        return ref .backItems[index - .frontItems.count]
     }
 
     // Assigns a copy of `value` to the element at logical `index` from the front.
     mtd opIndexSet(index: u64, value: T)
         where Reflection.canCopy(T)
     {
-        .opIndexPtr(index)[] = value
+        deref .opIndexPtr(index) = value
     }
 
     // Adds `value` at the front of the queue.
@@ -176,7 +176,7 @@ impl Deque
     // Borrows the front element for reading without copying it or changing the queue.
     //
     // Asserts if the queue is empty. Mutation of the queue can invalidate the pointer.
-    mtd const frontPtr()->const *T
+    mtd const frontPtr()->*const T
     {
         Swag.assert(.count > 0, "deque is empty")
         return .opIndexPtr(0)
@@ -186,7 +186,7 @@ impl Deque
     mtd const front()->T
     {
         Swag.assert(.count > 0, "deque is empty")
-        let result: #returntype = .opIndexPtr(0)[]
+        let result: #returntype = deref .opIndexPtr(0)
         return result
     }
 
@@ -202,7 +202,7 @@ impl Deque
     // Borrows the back element for reading without copying it or changing the queue.
     //
     // Asserts if the queue is empty. Mutation of the queue can invalidate the pointer.
-    mtd const backPtr()->const *T
+    mtd const backPtr()->*const T
     {
         Swag.assert(.count > 0, "deque is empty")
         return .opIndexPtr(.count - 1)
@@ -212,7 +212,7 @@ impl Deque
     mtd const back()->T
     {
         Swag.assert(.count > 0, "deque is empty")
-        let result: #returntype = .opIndexPtr(.count - 1)[]
+        let result: #returntype = deref .opIndexPtr(.count - 1)
         return result
     }
 
@@ -252,7 +252,7 @@ impl Deque
 
     // Iterates elements in logical order from front to back.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         scope(Up)
         for itemIndex in .count
@@ -280,7 +280,7 @@ impl Deque
                 else if Reflection.isStruct(T)
                 {
                     #inject(stmt,
-                            item = cast(const *T, itemPtr),
+                            item = cast(*const T, itemPtr),
                             index = itemIndex,
                             break = break to Up,
                             continue = break to Down)
@@ -299,12 +299,12 @@ impl Deque
 
     // Iterates elements in logical order from front to back through const borrows.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         scope(Up)
         for itemIndex in .count
         {
-            var itemPtr: const [*] T
+            var itemPtr: [*] const T
             if itemIndex < .frontItems.count
             {
                 itemPtr = .frontItems.storage() + .frontItems.count - itemIndex - 1
@@ -319,7 +319,7 @@ impl Deque
                 #static if ptr
                 {
                     #inject(stmt,
-                            item = cast(const *T, itemPtr),
+                            item = cast(*const T, itemPtr),
                             index = itemIndex,
                             break = break to Up,
                             continue = break to Down)
@@ -327,7 +327,7 @@ impl Deque
                 else if Reflection.isStruct(T)
                 {
                     #inject(stmt,
-                            item = cast(const *T, itemPtr),
+                            item = cast(*const T, itemPtr),
                             index = itemIndex,
                             break = break to Up,
                             continue = break to Down)

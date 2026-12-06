@@ -63,8 +63,8 @@ using Core, Gui, Pixel, Video
     var left, right: Array!{u8}
     for index in [60_u64, 60_000, 215_968]
     {
-        let original = expect originalPackets.readPacket(index, &left)
-        let copied   = expect cutPackets.readPacket(index - 31, &right)
+        let original = expect originalPackets.readPacket(index, ref left)
+        let copied   = expect cutPackets.readPacket(index - 31, ref right)
         Swag.require(Slice.equals(original.bytes, copied.bytes), "long export must copy its compressed interior")
     }
 

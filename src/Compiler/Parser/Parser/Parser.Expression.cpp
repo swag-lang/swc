@@ -158,6 +158,17 @@ bool Parser::isSwagErrAhead(AstNodeRef leftRef) const
     return curToken_ + 2 > lastToken_ || curToken_[2].id != TokenId::SymLeftParen;
 }
 
+// 'into' follows a 'catch' operand on its own line only as the retention keyword. It stays an
+// ordinary identifier everywhere else.
+bool Parser::isCatchIntoAhead() const
+{
+    if (!is(TokenId::Identifier) || tok().flags.has(TokenFlagsE::EolBefore))
+        return false;
+
+    const SourceView& srcView = ast_->srcView();
+    return curToken_->string(srcView) == "into";
+}
+
 AstNodeRef Parser::parseBlockHeaderExpression()
 {
     const PushBlockHeader header(this);
@@ -487,17 +498,20 @@ AstNodeRef Parser::parseGenericArgumentSuffix(AstNodeRef nodeRef)
     return nodeParent;
 }
 
-// A dynamic type target, a type name or an expression yielding typeinfo, made nullable by a
-// following '?'.
+// A dynamic type target: a type name or an expression yielding typeinfo, made nullable by a
+// leading 'maybe'. The old '?' suffix still parses so that it can be reported.
 AstNodeRef Parser::parseDynamicTypeTarget()
 {
-    AstNodeRef typeRef = parsePostFixExpression();
+    const TokenRef startRef = ref();
+    AstNodeRef     typeRef  = parsePostFixExpression();
     if (is(TokenId::SymQuestion) && !tok().flags.has(TokenFlagsE::BlankBefore))
     {
-        auto [qualifiedRef, qualified] = ast_->makeNode<AstNodeId::QualifiedType>(consume());
+        const TokenRef questionRef     = consume();
+        auto [qualifiedRef, qualified] = ast_->makeNode<AstNodeId::QualifiedType>(questionRef);
         qualified->nodeTypeRef         = typeRef;
         qualified->addFlag(AstQualifiedTypeFlagsE::Nullable);
         typeRef = qualifiedRef;
+        reportNullableSuffix(startRef, questionRef);
     }
 
     return typeRef;
@@ -700,14 +714,13 @@ AstNodeRef Parser::parsePostFixExpression()
             continue;
         }
 
-        // 'Swag.err' reads the error of the enclosing 'catch' handler or replacement. It is a
-        // name that handler binds, not a member of the 'Swag' namespace.
+        // 'Swag.err' no longer exists: a 'catch' names its error with 'as'. Keep parsing the
+        // read so that the rest of the handler is still checked.
         if (is(TokenId::SymDot) && !tok().flags.has(TokenFlagsE::EolBefore) && isSwagErrAhead(nodeRef))
         {
             consume();
+            raiseError(DiagnosticId::parser_err_swag_err_removed, ref());
             nodeRef = parseIdentifier();
-            if (catchErrTokRef_.isInvalid())
-                catchErrTokRef_ = ast_->node(nodeRef).tokRef();
             continue;
         }
 
@@ -918,6 +931,7 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::IntrinsicVecMaddUBS:
         case TokenId::IntrinsicVecSad:
         case TokenId::IntrinsicVecMulHi:
+        case TokenId::IntrinsicVecMulRoundQ15:
         case TokenId::IntrinsicVecGather:
         case TokenId::IntrinsicVecPerm:
         case TokenId::IntrinsicVecRotateRight:
@@ -1030,17 +1044,24 @@ AstNodeRef Parser::parsePrimaryExpression()
 
         case TokenId::Identifier:
         {
-            AstNodeRef nodeRef = parseIdentifierWithGenericArguments();
+            // A type value written with the 'maybe' prefix, most visibly on the right of
+            // '#typeof(x) == maybe T'.
+            if (isMaybeType(true))
+                return parseType();
 
-            // A named type used as a type-value in an expression (most visibly on the right of
-            // '#typeof(x) == T?') still owns its postfix nullability. The suffix is deliberately
-            // adjacent, so ordinary ternaries retain their spaced spelling.
+            const TokenRef startRef = ref();
+            AstNodeRef     nodeRef  = parseIdentifierWithGenericArguments();
+
+            // The old '?' suffix on a type value still parses so that it can be reported. It is
+            // deliberately adjacent, so ordinary ternaries retain their spaced spelling.
             if (is(TokenId::SymQuestion) && !tok().flags.has(TokenFlagsE::BlankBefore))
             {
-                auto [nullableRef, nullablePtr] = ast_->makeNode<AstNodeId::QualifiedType>(consume());
+                const TokenRef questionRef      = consume();
+                auto [nullableRef, nullablePtr] = ast_->makeNode<AstNodeId::QualifiedType>(questionRef);
                 nullablePtr->nodeTypeRef        = nodeRef;
                 nullablePtr->addFlag(AstQualifiedTypeFlagsE::Nullable);
                 nodeRef = nullableRef;
+                reportNullableSuffix(startRef, questionRef);
             }
 
             return nodeRef;
@@ -1158,12 +1179,20 @@ AstNodeRef Parser::parsePrefixExpr()
 
         case TokenId::ModifierCopy:
         case TokenId::ModifierMove:
-        case TokenId::SymAmpersand:
+        case TokenId::KwdRef:
+        case TokenId::KwdDeref:
         {
             const auto [nodeParen, nodePtr] = ast_->makeNode<AstNodeId::UnaryExpr>(consume());
             nodePtr->nodeExprRef            = parsePrefixExpr();
             return nodeParen;
         }
+
+        case TokenId::SymAmpersand:
+            // '&' is the binary bit-AND only. Taking an address is 'ref'; report it and
+            // parse the operand alone, so one message is enough for the whole site.
+            raiseError(DiagnosticId::parser_err_prefix_ampersand, ref());
+            consume();
+            return parsePrefixExpr();
 
         case TokenId::ModifierFwd:
         {
@@ -1231,14 +1260,34 @@ AstNodeRef Parser::parseInitializerList(AstNodeRef nodeWhat)
     return nodeRef;
 }
 
-// After a 'catch' operand and its optional 'as owner': 'orelse V' replaces the result, and a
-// block handles the failure. In a control-statement header, the
-// '{' that follows opens the statement body. A 'Swag.err' read inside binds the error.
-void Parser::parseCatchHandlerOrFallback(AstNodeRef& outHandlerRef, TokenRef& outErrTokRef, bool statement)
+// After a 'catch' operand: 'as e' names the error inside the handler or replacement, and
+// 'into owner' retains it in an existing 'Swag.Error'. A name followed by a member access or an
+// index is the former retention spelling: report it, and parse it as the owner to recover.
+void Parser::parseCatchBinding(TokenRef& outErrNameTokRef, AstNodeRef& outCaptureRef)
 {
-    const TokenRef outerErrTokRef = catchErrTokRef_;
-    catchErrTokRef_               = TokenRef::invalid();
+    if (consumeIf(TokenId::KwdAs).isValid())
+    {
+        if (is(TokenId::Identifier) && !nextIsAny(TokenId::SymDot, TokenId::SymQuestionDot, TokenId::SymLeftBracket, TokenId::SymLeftParen))
+            outErrNameTokRef = consume();
+        else
+        {
+            raiseError(DiagnosticId::parser_err_catch_as_owner, ref());
+            outCaptureRef = parsePrefixExpr();
+        }
+    }
 
+    if (outCaptureRef.isInvalid() && isCatchIntoAhead())
+    {
+        consume();
+        outCaptureRef = parsePrefixExpr();
+    }
+}
+
+// After a 'catch' operand and its optional binding: 'orelse V' replaces the result, and a
+// block handles the failure. In a control-statement header, the '{' that follows opens the
+// statement body.
+void Parser::parseCatchHandlerOrFallback(AstNodeRef& outHandlerRef, bool statement)
+{
     if (is(TokenId::KwdElse))
     {
         const Diagnostic diag = reportError(DiagnosticId::parser_err_catch_else, ref());
@@ -1262,10 +1311,6 @@ void Parser::parseCatchHandlerOrFallback(AstNodeRef& outHandlerRef, TokenRef& ou
     {
         outHandlerRef = parseCompound<AstNodeId::EmbeddedBlock>(TokenId::SymLeftCurly);
     }
-
-    outErrTokRef = catchErrTokRef_;
-    if (outerErrTokRef.isValid())
-        catchErrTokRef_ = outerErrTokRef;
 }
 
 AstNodeRef Parser::parseErrorManagementExpr()
@@ -1279,9 +1324,8 @@ AstNodeRef Parser::parseErrorManagementExpr()
 
     if (ast_->srcView().token(opTokRef).id == TokenId::KwdCatch)
     {
-        if (consumeIf(TokenId::KwdAs).isValid())
-            nodePtr->nodeCaptureRef = parsePrefixExpr();
-        parseCatchHandlerOrFallback(nodePtr->nodeFallbackRef, nodePtr->errNameTokRef, false);
+        parseCatchBinding(nodePtr->errNameTokRef, nodePtr->nodeCaptureRef);
+        parseCatchHandlerOrFallback(nodePtr->nodeFallbackRef, false);
     }
 
     return nodeRef;
@@ -1291,14 +1335,13 @@ AstNodeRef Parser::parseArraySlicingIndex(AstNodeRef nodeRef)
 {
     const TokenRef openRef = consumeAssert(TokenId::SymLeftBracket);
 
-    // 'expr[]' opens the pointed box: the whole-value read/write place, the postfix
-    // spelling of the dereference.
+    // 'expr[]' was the postfix dereference; it is 'deref expr' now. Report it at the brackets
+    // and keep the operand, so one message is enough for the whole site.
     if (is(TokenId::SymRightBracket))
     {
+        raiseError(DiagnosticId::parser_err_postfix_deref, openRef);
         consume();
-        const auto [nodeParent, nodePtr] = ast_->makeNode<AstNodeId::UnaryExpr>(openRef);
-        nodePtr->nodeExprRef             = nodeRef;
-        return nodeParent;
+        return nodeRef;
     }
 
     const TokenRef tokStart = ref();

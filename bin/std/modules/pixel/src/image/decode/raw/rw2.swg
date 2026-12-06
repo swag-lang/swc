@@ -14,12 +14,12 @@ internal struct Rw2Root
     orientation, directory: u32
 }
 
-internal func hasRw2Magic(bytes: const [..] u8)->bool =>
+internal func hasRw2Magic(bytes: [..] const u8)->bool =>
     bytes.count >= Rw2HeaderSize and
     Tiff.rd32(bytes.buffer, true) == 0x00554949 and
     Memory.compare(bytes.buffer + 8, Rw2Magic.buffer, Rw2Magic.count) == 0
 
-internal func readRw2Root(bytes: const [..] u8)->Rw2Root fail
+internal func readRw2Root(bytes: [..] const u8)->Rw2Root fail
 {
     if not hasRw2Magic(bytes)
     {
@@ -67,7 +67,7 @@ internal func readRw2Root(bytes: const [..] u8)->Rw2Root fail
     return result
 }
 
-private func rw2JpegLength(bytes: const [..] u8)->u64
+private func rw2JpegLength(bytes: [..] const u8)->u64
 {
     if bytes.count < 2
     {
@@ -90,7 +90,7 @@ private func rw2JpegLength(bytes: const [..] u8)->u64
     return 0
 }
 
-private func readRw2Jpeg(bytes: const [..] u8, entry: u64, orientation: u32)->Candidate fail
+private func readRw2Jpeg(bytes: [..] const u8, entry: u64, orientation: u32)->Candidate fail
 {
     let field = bytes.buffer + entry
     let declaredLength = cast(u64, Tiff.rd32(field + 4, true))
@@ -131,7 +131,7 @@ private func readRw2Jpeg(bytes: const [..] u8, entry: u64, orientation: u32)->Ca
     return {{offset, length}, jpeg, orientation}
 }
 
-internal func findRw2Preview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+internal func findRw2Preview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
     let root      = try readRw2Root(bytes)
     var selected: Candidate

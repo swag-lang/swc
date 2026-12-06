@@ -10,11 +10,11 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let roll = Midi.RollView.create(&host.root, #move document)
+    let roll = Midi.RollView.create(ref host.root, #move document)
     host.root.applyLayout()
     roll.refreshLayout()
     roll.applyPitchZoom(2)
     roll.scroll.setScrollPos(0, 120)
-    let image = host.renderSettled(&host.root)
-    assertScopeImageGolden(&image, "viewer.midi.vertical-zoom")
+    let image = host.renderSettled(ref host.root)
+    assertScopeImageGolden(ref image, "viewer.midi.vertical-zoom")
 }

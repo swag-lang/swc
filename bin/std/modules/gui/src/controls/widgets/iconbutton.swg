@@ -69,7 +69,7 @@ struct IconButton
         sigPopupClosed:    SigArray!{func||(*Wnd)}     // Emitted before the owned popup is destroyed.
         sigPopupRequested: SigArray!{func||(*Wnd)}     // Emitted when activation requests popup creation.
         sigCheckedChanged: SigArray!{func||(*Wnd)}     // Emitted after user activation changes checked state.
-        iconPainter:       (func||(*IconButton, *PaintContext, Math.Rectangle, PaintItemFlags))?     // Custom icon painter, or null for `icon`.
+        iconPainter:       maybe func||(*IconButton, *PaintContext, Math.Rectangle, PaintItemFlags)     // Custom icon painter, or null for `icon`.
 
         readonly
         {
@@ -89,7 +89,7 @@ struct IconButton
 
     // The popup this button owns while it is open, and the background animation.
     aniBk: BlendColor     // Color animation of the background.
-    popup: *Wnd?          // Popup currently shown by this button.
+    popup: maybe *Wnd          // Popup currently shown by this button.
 }
 
 // Returns the chevron a given arrow placement points with.
@@ -148,7 +148,7 @@ impl IWnd for IconButton
             .name.compute()
             var format: RichStringFormat
             format.font = .font()
-            Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &.name, format, .deviceScale())
+            Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref .name, format, .deviceScale())
 
             let labelWidth  = .name.boundRect.width
             let labelHeight = .name.boundRect.height
@@ -260,7 +260,7 @@ impl IWnd for IconButton
         let metrics = .themeMetrics()
         var icon    = .icon
 
-        var subRectBk:    *ThemeImageRect?
+        var subRectBk:    maybe *ThemeImageRect
         var colorBk:      Color
         var colorIcon:    Color
         var colorText:    Color
@@ -268,9 +268,9 @@ impl IWnd for IconButton
 
         switch .form
         {
-        case .Rectangle:        subRectBk = &rects.btnIcon_SquareBk
-        case .Circle:           subRectBk = &rects.btnIcon_RoundBk
-        case .RoundedRectangle: subRectBk = &rects.btnIcon_RoundSquareBk
+        case .Rectangle:        subRectBk = ref rects.btnIcon_SquareBk
+        case .Circle:           subRectBk = ref rects.btnIcon_RoundBk
+        case .RoundedRectangle: subRectBk = ref rects.btnIcon_RoundSquareBk
         }
 
         // The form is the shape, so the focus ring follows it and a circular tool is never
@@ -382,7 +382,7 @@ impl IWnd for IconButton
         {
             if .form == .RoundedRectangle
             {
-                theme.drawSubRect(bc.painter, clientRect, &rects.btnIcon_CheckedRing, colorChecked)
+                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedRing, colorChecked)
             }
             else
             {
@@ -396,29 +396,29 @@ impl IWnd for IconButton
             switch .checkIndicator
             {
             case .Bottom:
-                theme.drawSubRect(bc.painter, clientRect, &rects.btnIcon_CheckedBottom, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
+                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedBottom, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
 
             case .Top:
-                theme.drawSubRect(bc.painter, clientRect, &rects.btnIcon_CheckedTop, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
+                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedTop, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
 
             case .Left:
-                theme.drawSubRect(bc.painter, clientRect, &rects.btnIcon_CheckedLeft, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
+                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedLeft, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
 
             case .Right:
-                theme.drawSubRect(bc.painter, clientRect, &rects.btnIcon_CheckedRight, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
+                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedRight, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
 
             case .Full:
                 switch .form
                 {
-                case .Rectangle: subRectBk = &rects.btnIcon_CheckedSquare
-                case .Circle:    subRectBk = &rects.btnIcon_CheckedRound
-                default:         subRectBk = &rects.btnIcon_CheckedRoundSquare
+                case .Rectangle: subRectBk = ref rects.btnIcon_CheckedSquare
+                case .Circle:    subRectBk = ref rects.btnIcon_CheckedRound
+                default:         subRectBk = ref rects.btnIcon_CheckedRoundSquare
                 }
 
                 theme.drawSubRect(bc.painter, clientRect, subRectBk, colorChecked)
                 if .form != .Circle and not bc.isDisabled
                 {
-                    theme.drawSubRect(bc.painter, clientRect, &rects.btnIcon_CheckedRing, colors.btnIcon_CheckedRing)
+                    theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedRing, colors.btnIcon_CheckedRing)
                 }
 
                 .focusRingRadius = subRectBk.radius
@@ -544,7 +544,7 @@ impl IWnd for IconButton
         if not .name.isEmpty() and not .flags.has(.IconOnly)
         {
             var sf: RichStringFormat
-            theme.setTextColors(&sf, colorText)
+            theme.setTextColors(ref sf, colorText)
             sf.font = .font()
             sf.horzAlignment = .Center
             sf.vertAlignment = .Center
@@ -557,7 +557,7 @@ impl IWnd for IconButton
                     sf.horzAlignment = .Center
                 }
 
-                drawAccessKeyText(bc.painter, pos, &.name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
+                drawAccessKeyText(bc.painter, pos, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
                 pos.moveLeft(.name.boundRect.width + metrics.btnIcon_SpacingTextH)
 
                 if not icon.isValid()
@@ -610,12 +610,12 @@ impl IWnd for IconButton
                     posText.moveLeft(icon.sizeX + metrics.btnIcon_SpacingTextH)
                 }
 
-                drawAccessKeyText(bc.painter, posText, &.name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
+                drawAccessKeyText(bc.painter, posText, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
                 pos.width = icon.sizeX
 
             case .Top:
                 sf.vertAlignment = .Top
-                drawAccessKeyText(bc.painter, pos, &.name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
+                drawAccessKeyText(bc.painter, pos, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
                 pos.moveTop(sf.font.regular!.height + metrics.btnIcon_SpacingTextV)
 
                 if not icon.isValid()
@@ -637,7 +637,7 @@ impl IWnd for IconButton
 
             case .Bottom:
                 sf.vertAlignment = .Bottom
-                drawAccessKeyText(bc.painter, pos, &.name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
+                drawAccessKeyText(bc.painter, pos, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
 
                 pos.height -= sf.font.regular!.height + metrics.btnIcon_SpacingTextV
                 if not icon.isValid()
@@ -910,14 +910,14 @@ impl IconButton
         if showsText
         {
             var format: RichStringFormat
-            theme.setTextColors(&format, color)
+            theme.setTextColors(ref format, color)
             format.font          = .font()
             format.horzAlignment = .Left
             format.vertAlignment = .Center
             format.flags         = .Clip
             drawAccessKeyText(painter,
                               Math.Rectangle{x, rect.y, textWidth, rect.height},
-                              &.name,
+                              ref .name,
                               format,
                               me.accessKey,
                               .surface?.accessKeysVisible orelse false)
@@ -1005,7 +1005,7 @@ impl IconButton
     }
 
     // Installs a custom icon painter, or restores descriptor painting when null.
-    mtd setIconPainter(painter: (func||(*IconButton, *PaintContext, Math.Rectangle, PaintItemFlags))?)
+    mtd setIconPainter(painter: maybe func||(*IconButton, *PaintContext, Math.Rectangle, PaintItemFlags))
     {
         .iconPainter = painter
         .invalidate()
@@ -1029,7 +1029,7 @@ impl IconButton
 
     // Creates an icon button with optional command identifier and interaction flags.
     #[Swag.Discardable]
-    func create(parent: *Wnd, icon: Icon, position: Math.Rectangle = {}, id: WndId? = null, flags = IconButtonFlags.None)->*IconButton
+    func create(parent: *Wnd, icon: Icon, position: Math.Rectangle = {}, id: maybe WndId = null, flags = IconButtonFlags.None)->*IconButton
     {
         Swag.assert(parent != null)
         var pos = position
@@ -1063,7 +1063,7 @@ impl IconButton
     // at once. A `heading` names what the page or the column shows, in the text ink and bold. Write
     // its words with [[Gui.IconButton.setQuietText]], which fits the control to them.
     #[Swag.Discardable]
-    func createQuiet(parent: *Wnd, id: WndId? = null, menu = true, heading = false)->*IconButton
+    func createQuiet(parent: *Wnd, id: maybe WndId = null, menu = true, heading = false)->*IconButton
     {
         Swag.assert(parent != null)
         let metrics     = parent.themeMetrics()

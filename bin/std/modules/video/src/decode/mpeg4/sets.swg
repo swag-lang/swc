@@ -28,14 +28,14 @@ const CodeVop                    = 0xB6_u32
 // the bit reader works straight over the bytes of the plane.
 struct BitReader
 {
-    data:   const [*] u8?
+    data:   maybe [*] const u8
     bitEnd: u64
     bitPos: u64
 }
 
 impl BitReader
 {
-    func create(payload: const [..] u8)->BitReader => BitReader{payload.buffer, payload.count * 8, 0}
+    func create(payload: [..] const u8)->BitReader => BitReader{payload.buffer, payload.count * 8, 0}
 
     // Reads `count` bits. Past the end every bit reads as zero, and `overran` says so.
     mtd read(count: u32)->u32
@@ -45,7 +45,7 @@ impl BitReader
         if count and count <= 24 and byte + 4 <= (.bitEnd >> 3)
         {
             let data  = unwrap .data + byte
-            let word  = Swag.byteSwap(cast(const [*] u32, data)[0])
+            let word  = Swag.byteSwap(cast([*] const u32, data)[0])
             let shift = cast(u32, at & 7)
             .bitPos += count
             return (word << shift) >> (32 - count)
@@ -86,7 +86,7 @@ impl BitReader
     mtd const overran()->bool => .bitPos > .bitEnd
 
     // Walks one variable length code through its tree and returns the entry it reaches.
-    mtd decode(tree: const [..] s16)->s32
+    mtd decode(tree: [..] const s16)->s32
     {
         var node = 0_s32
         for 24_u32
@@ -171,14 +171,14 @@ impl Layer
             }
 
             last  = value
-            target[][cast(u64, ScanZigzag[index])] = cast(u8, value)
+            (deref target)[cast(u64, ScanZigzag[index])] = cast(u8, value)
             index += 1
         }
 
         // Everything the stream did not state repeats the last weight it did.
         while index < 64
         {
-            target[][cast(u64, ScanZigzag[index])] = cast(u8, last)
+            (deref target)[cast(u64, ScanZigzag[index])] = cast(u8, last)
             index += 1
         }
     }
@@ -298,12 +298,12 @@ impl Layer
         {
             if reader.bit() != 0
             {
-                .readMatrix(reader, &.intraMatrix)
+                .readMatrix(reader, ref .intraMatrix)
             }
 
             if reader.bit() != 0
             {
-                .readMatrix(reader, &.interMatrix)
+                .readMatrix(reader, ref .interMatrix)
             }
         }
 
@@ -351,9 +351,9 @@ struct PlaneHeader
 }
 
 // Reads a video object plane header, clause 6.2.5.
-func readPlaneHeader(layer: const *Layer, reader: *BitReader, header: *PlaneHeader) fail
+func readPlaneHeader(layer: *const Layer, reader: *BitReader, header: *PlaneHeader) fail
 {
-    header[] = {}
+    deref header = {}
     header.codingType = reader.read(2)
 
     // The time base advances by one for every set bit before the zero that closes it.
@@ -422,7 +422,7 @@ func readPlaneHeader(layer: const *Layer, reader: *BitReader, header: *PlaneHead
 // Finds the start of the next complete four-byte start code at or after `at`.
 //
 // Returns the size of `bytes` when none is left.
-func nextStartCode(bytes: const [..] u8, at: u64)->u64
+func nextStartCode(bytes: [..] const u8, at: u64)->u64
 {
     if at >= bytes.count or bytes.count - at < 4
     {

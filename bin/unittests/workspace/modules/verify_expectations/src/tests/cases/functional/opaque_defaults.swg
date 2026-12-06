@@ -69,8 +69,8 @@ var opaqueArrayGlobal:  [2] StaticApi.OpaqueDefaultText
     Swag.require(nested.isDefault())
     text.change()
     nested.change()
-    Swag.init(&text)
-    Swag.init(&nested)
+    Swag.init(ref text)
+    Swag.init(ref nested)
     Swag.require(text.isDefault())
     Swag.require(nested.isDefault())
 }
@@ -93,15 +93,15 @@ var opaqueArrayGlobal:  [2] StaticApi.OpaqueDefaultText
     array[1].change()
     value  = {}
     nested = {}
-    Swag.init(&array)
+    Swag.init(ref array)
     Swag.require(value.isDefault())
     Swag.require(nested.isDefault())
     Swag.require(array[0].isDefault())
     Swag.require(array[1].isDefault())
     value.change()
     nested.change()
-    Swag.init(&value)
-    Swag.init(&nested)
+    Swag.init(ref value)
+    Swag.init(ref nested)
     Swag.require(value.isDefault())
     Swag.require(nested.isDefault())
 }
@@ -139,7 +139,7 @@ var opaqueArrayGlobal:  [2] StaticApi.OpaqueDefaultText
     var value: RuntimeDefaultUnion
     Swag.require(value.value.isDefault())
     value.value.change()
-    Swag.init(&value)
+    Swag.init(ref value)
     Swag.require(value.value.isDefault())
 }
 

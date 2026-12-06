@@ -30,7 +30,7 @@ impl Decoder
 {
     // One restart interval can straddle rows. The smallest independently
     // decodable row span is the first common multiple of both boundaries.
-    mtd restartPlan(bytes: const [..] u8, lanes: s32)->Array!{RestartChunk}
+    mtd restartPlan(bytes: [..] const u8, lanes: s32)->Array!{RestartChunk}
     {
         let quantum = .restartInterval / gcd(.restartInterval, .mcusPerRow)
         let units   = (.mcusPerCol + quantum - 1) / quantum
@@ -108,7 +108,7 @@ impl Decoder
         }
     }
 
-    mtd decodeParallelRestarts(image: *Image, bytes: const [..] u8)->bool fail
+    mtd decodeParallelRestarts(image: *Image, bytes: [..] const u8)->bool fail
     {
         if .progressiveFlag or
            not .restartInterval or
@@ -137,7 +137,7 @@ impl Decoder
         var group: Swag.TaskGroup
         for chunk in plan.toSlice()[1 to]
         {
-            group.spawn(func|bytes, &options, image, chunk|() fail
+            group.spawn(func|bytes, ref options, image, chunk|() fail
             {
                 var decoder: Decoder
                 try decoder.init(bytes, options)

@@ -42,12 +42,12 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.docx.tw
 
 private var g_Texts: Texts
 
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.docx")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.docx")
 }
 
 #run

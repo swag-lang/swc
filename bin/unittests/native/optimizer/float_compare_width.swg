@@ -25,7 +25,7 @@ func maxOf(a, b: f32)->f32 => a > b ? a : b
 #[Swag.Optimize(true), Swag.NoInline]
 func clampOf(x, lo, hi: f32)->f32 => x < lo ? lo : (x > hi ? hi : x)
 #[Swag.Optimize(true), Swag.NoInline]
-func countBelow(p: const [*] f32, n: u64, limit: f32)->u32
+func countBelow(p: [*] const f32, n: u64, limit: f32)->u32
 {
     var count = 0_u32
     for i in n
@@ -83,7 +83,7 @@ func wideOrder(a, b: f32)->s32 => cast(f64, a) <=> cast(f64, b)
         }
     }
 
-    Swag.require(countBelow(&values[0], 12, 0.5) == 7)
+    Swag.require(countBelow(ref values[0], 12, 0.5) == 7)
 
     Swag.require(unsignedGreater(3_000_000_000, 1.0))
     Swag.require(not unsignedGreater(1, 3_000_000_000.0))

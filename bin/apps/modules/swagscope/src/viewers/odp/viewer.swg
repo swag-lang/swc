@@ -10,10 +10,10 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "odp"
         .staticName   = "OpenDocument Presentation"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Odp)
-        .create       = func(host) { Pptx.createPresentationViewer(host, &load) }
+        .create       = func(host) { Pptx.createPresentationViewer(host, ref load) }
         .smokeFixture = "viewer.odp"
         .addSelectors(".odp")
     }

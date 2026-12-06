@@ -14,10 +14,10 @@ struct Box
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func inside(b: const *Box, px, py: s32)->bool => px >= b.x and py >= b.y and px < b.x + b.w and py < b.y + b.h
+func inside(b: *const Box, px, py: s32)->bool => px >= b.x and py >= b.y and px < b.x + b.w and py < b.y + b.h
 
 #[Swag.Optimize(true), Swag.NoInline]
-func outside(b: const *Box, px, py: s32)->bool => px < b.x or py < b.y or px >= b.x + b.w or py >= b.y + b.h
+func outside(b: *const Box, px, py: s32)->bool => px < b.x or py < b.y or px >= b.x + b.w or py >= b.y + b.h
 
 #[Swag.Optimize(true), Swag.NoInline]
 func mixed(a, b, c, d: u32)->bool => (a < b and b < c) or (c < d and a != 0)
@@ -25,7 +25,7 @@ func mixed(a, b, c, d: u32)->bool => (a < b and b < c) or (c < d and a != 0)
 #[Swag.NoInline]
 func record(slot: *bool, value: bool)
 {
-    slot[] = value
+    deref slot = value
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
@@ -50,8 +50,8 @@ func stored(slot: *bool, a, b, c: s64)->s64
         for py in ys
         {
             let wanted = px >= 10 and px < 15 and py >= 20 and py < 26
-            Swag.require(inside(&b, px, py) == wanted)
-            Swag.require(outside(&b, px, py) == not wanted)
+            Swag.require(inside(ref b, px, py) == wanted)
+            Swag.require(outside(ref b, px, py) == not wanted)
         }
     }
 
@@ -61,8 +61,8 @@ func stored(slot: *bool, a, b, c: s64)->s64
     Swag.require(mixed(5, 0, 3, 4))
 
     var slot = false
-    Swag.require(stored(&slot, 1, 2, 3) == 6 and slot)
-    Swag.require(stored(&slot, 1, 0, 3) == -1 and not slot)
-    Swag.require(stored(&slot, 1, 2, -3) == -1 and not slot)
-    Swag.require(stored(&slot, -1, 2, 3) == -1 and not slot)
+    Swag.require(stored(ref slot, 1, 2, 3) == 6 and slot)
+    Swag.require(stored(ref slot, 1, 0, 3) == -1 and not slot)
+    Swag.require(stored(ref slot, 1, 2, -3) == -1 and not slot)
+    Swag.require(stored(ref slot, -1, 2, 3) == -1 and not slot)
 }

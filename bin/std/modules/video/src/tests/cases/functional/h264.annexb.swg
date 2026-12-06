@@ -12,7 +12,7 @@ func annexPacket(source: *ByteSource)->Array!{u8} fail
     return result
 }
 
-func appendAnnexPacket(result: *Array!{u8}, packet: const [..] u8, startCode: const [..] u8)
+func appendAnnexPacket(result: *Array!{u8}, packet: [..] const u8, startCode: [..] const u8)
 {
     var offset = 0_u64
     while offset < packet.count
@@ -29,20 +29,20 @@ func appendAnnexPacket(result: *Array!{u8}, packet: const [..] u8, startCode: co
 #test
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-baseline.packets").toString())
-    let config = expect annexPacket(&source)
-    let packet = expect annexPacket(&source)
+    let config = expect annexPacket(ref source)
+    let packet = expect annexPacket(ref source)
 
     let spsSize  = Math.make16(config[6], config[7])
     let ppsCount = 8 + spsSize
     let ppsSize  = Math.make16(config[ppsCount + 1], config[ppsCount + 2])
     const Start: [4] u8 = [0, 0, 0, 1]
-    let delimiter = Swag.makeSlice(&Start[0], Start.count)
+    let delimiter = Swag.makeSlice(ref Start[0], Start.count)
     var annex: Array!{u8}
     annex.add(delimiter)
     annex.add(config.toSlice()[8 until 8 + spsSize])
     annex.add(delimiter)
     annex.add(config.toSlice()[ppsCount + 3 until ppsCount + 3 + ppsSize])
-    appendAnnexPacket(&annex, packet.toSlice(), delimiter)
+    appendAnnexPacket(ref annex, packet.toSlice(), delimiter)
 
     let converted = expect H264.AnnexBAccessUnit.parse(annex.toSlice())
     Swag.require(converted.hasPicture and converted.isKeyFrame)
@@ -68,12 +68,12 @@ func appendAnnexPacket(result: *Array!{u8}, packet: const [..] u8, startCode: co
 #test
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-baseline.packets").toString())
-    discard expect annexPacket(&source)
-    discard expect annexPacket(&source)
-    let packet = expect annexPacket(&source)
+    discard expect annexPacket(ref source)
+    discard expect annexPacket(ref source)
+    let packet = expect annexPacket(ref source)
     const Start: [3] u8 = [0, 0, 1]
     var annex: Array!{u8}
-    appendAnnexPacket(&annex, packet.toSlice(), Swag.makeSlice(&Start[0], Start.count))
+    appendAnnexPacket(ref annex, packet.toSlice(), Swag.makeSlice(ref Start[0], Start.count))
     annex.add(0_u8)
     annex.add(0_u8)
 
@@ -90,7 +90,7 @@ func appendAnnexPacket(result: *Array!{u8}, packet: const [..] u8, startCode: co
     const Partitions: [15] u8 = [0, 0, 1, 0x02, 0x80,
                                  0, 0, 1, 0x03, 0x80,
                                  0, 0, 1, 0x04, 0x80]
-    let converted = expect H264.AnnexBAccessUnit.parse(Swag.makeSlice(&Partitions[0], Partitions.count))
+    let converted = expect H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref Partitions[0], Partitions.count))
     Swag.require(converted.hasPicture and not converted.isKeyFrame)
 }
 
@@ -102,13 +102,13 @@ func appendAnnexPacket(result: *Array!{u8}, packet: const [..] u8, startCode: co
     const NoPps:   [8] u8 = [0, 0, 1, 0x67, 0x42, 0, 10, 0]
     const BadNal:  [4] u8 = [0, 0, 1, 0x80]
     var rejected: Swag.Error
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(&NoStart[0], NoStart.count)) as rejected
+    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref NoStart[0], NoStart.count)) into rejected
     Swag.require((rejected.value() is InvalidFormatError))
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(&Empty[0], Empty.count)) as rejected
+    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref Empty[0], Empty.count)) into rejected
     Swag.require((rejected.value() is InvalidFormatError))
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(&NoPps[0], NoPps.count)) as rejected
+    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref NoPps[0], NoPps.count)) into rejected
     Swag.require((rejected.value() is InvalidFormatError))
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(&BadNal[0], BadNal.count)) as rejected
+    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref BadNal[0], BadNal.count)) into rejected
     Swag.require((rejected.value() is InvalidFormatError))
 }
 
@@ -117,7 +117,7 @@ func appendAnnexPacket(result: *Array!{u8}, packet: const [..] u8, startCode: co
 {
     const Headers: [13] u8 = [0, 0, 1, 0x67, 0x42, 0, 10,
                               0, 0, 1, 0x68, 0xCE, 1]
-    let converted = expect H264.AnnexBAccessUnit.parse(Swag.makeSlice(&Headers[0], Headers.count))
+    let converted = expect H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref Headers[0], Headers.count))
     Swag.require(not converted.hasPicture and not converted.isKeyFrame)
     Swag.require(converted.decoderConfig.count == 18)
     Swag.require(converted.decoderConfig[0] == 1 and converted.decoderConfig[1] == 0x42)

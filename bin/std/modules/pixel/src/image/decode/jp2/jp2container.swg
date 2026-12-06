@@ -17,7 +17,7 @@ private const MappingBox         = 0x636D_6170_u32
 
 internal struct Cursor
 {
-    bytes:  const [..] u8
+    bytes:  [..] const u8
     offset: u64
 }
 
@@ -25,7 +25,7 @@ internal impl Cursor
 {
     mtd const remaining()->u64 => .bytes.count - .offset
 
-    mtd take(count: u64)->const [..] u8 fail
+    mtd take(count: u64)->[..] const u8 fail
     {
         if count > .remaining()
         {
@@ -77,7 +77,7 @@ internal impl Cursor
         return 0xFF00 | cast(u16, code)
     }
 
-    mtd segment()->const [..] u8 fail
+    mtd segment()->[..] const u8 fail
     {
         let length = try .word()
         if length < 2
@@ -150,7 +150,7 @@ internal struct Progression
 internal struct PocHeader
 {
     offset:  u64
-    records: const [..] u8
+    records: [..] const u8
 }
 
 private const PacketOrders: [5] PacketOrder = [.LRCP, .RLCP, .RPCL, .PCRL, .CPRL]
@@ -176,7 +176,7 @@ internal func readProgression(input: *Cursor)->Progression fail
     return {firstResolution, endResolution, firstComponent, endComponent, endLayer, PacketOrders[order]}
 }
 
-private func checkProgressionRecords(records: const [..] u8) fail
+private func checkProgressionRecords(records: [..] const u8) fail
 {
     // The supported component count uses the one-byte component form from T.800 A.6.6.
     if not records.count or records.count % 7
@@ -187,7 +187,7 @@ private func checkProgressionRecords(records: const [..] u8) fail
     var input = Cursor{records}
     while input.remaining()
     {
-        discard try readProgression(&input)
+        discard try readProgression(ref input)
     }
 }
 
@@ -212,10 +212,10 @@ internal struct Palette
 
 internal struct Stream
 {
-    bytes:            const [..] u8
+    bytes:            [..] const u8
     geometry:         Geometry
     coding:           Coding
-    quantization:     [5] const [..] u8
+    quantization:     [5] [..] const u8
     waveletOverrides: u32
     roiShifts:        [5] u32
     channels:         [5] u32
@@ -224,14 +224,14 @@ internal struct Stream
     palette:          Palette
     sycc:             bool
     tilesOffset:      u64
-    progression:      const [..] u8 = ""
-    icc:              const [..] u8
+    progression:      [..] const u8 = ""
+    icc:              [..] const u8
 }
 
 private struct Box
 {
     kind: u32
-    body: const [..] u8
+    body: [..] const u8
 }
 
 private impl Box
@@ -271,10 +271,10 @@ private struct Header
     paletteColumns: [5] u32 = [DirectChannel, DirectChannel, DirectChannel, DirectChannel, DirectChannel]
     palette:        Palette
     hasAlpha:       bool
-    icc:            const [..] u8
+    icc:            [..] const u8
 }
 
-private func readDefinitions(box: const [..] u8, header: *Header) fail
+private func readDefinitions(box: [..] const u8, header: *Header) fail
 {
     var input = Cursor{box}
     let count = cast(u32, (try input.word()))
@@ -340,7 +340,7 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
     header.channels = mapping
 }
 
-private func readPalette(bytes: const [..] u8)->Palette fail
+private func readPalette(bytes: [..] const u8)->Palette fail
 {
     var input   = Cursor{bytes}
     let entries = cast(u32, (try input.word()))
@@ -397,7 +397,7 @@ private func readPalette(bytes: const [..] u8)->Palette fail
     return #move result
 }
 
-private func readMappings(bytes: const [..] u8, header: *Header) fail
+private func readMappings(bytes: [..] const u8, header: *Header) fail
 {
     if bytes.count % 4 or bytes.count < 4
     {
@@ -429,14 +429,14 @@ private func readMappings(bytes: const [..] u8, header: *Header) fail
     }
 }
 
-private func readImageHeader(bytes: const [..] u8, width: u32 = 0, height: u32 = 0, count: u32 = 0)->Header fail
+private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 = 0, count: u32 = 0)->Header fail
 {
     var input  = Cursor{bytes}
     var header = Header{width, height, count, icc: ""}
-    var definitions, mappings: const [..] u8?
+    var definitions, mappings: maybe [..] const u8
     while input.remaining()
     {
-        let box = try Box.read(&input)
+        let box = try Box.read(ref input)
         if not header.count and box.kind != HeaderBox
         {
             fail InvalidFormatError{"JPEG 2000 image header must precede its properties"}
@@ -526,12 +526,12 @@ private func readImageHeader(bytes: const [..] u8, width: u32 = 0, height: u32 =
 
     if let mapping = mappings
     {
-        try readMappings(mapping, &header)
+        try readMappings(mapping, ref header)
     }
 
     if let definition = definitions
     {
-        try readDefinitions(definition, &header)
+        try readDefinitions(definition, ref header)
     }
 
     return #move header
@@ -539,7 +539,7 @@ private func readImageHeader(bytes: const [..] u8, width: u32 = 0, height: u32 =
 
 private func divideCeiling(value, divisor: u32)->u32 => value / divisor + cast(u32, value % divisor != 0)
 
-private func readSize(bytes: const [..] u8)->Geometry fail
+private func readSize(bytes: [..] const u8)->Geometry fail
 {
     var input = Cursor{bytes}
     var result: Geometry
@@ -645,7 +645,7 @@ private func readCodingParameters(input: *Cursor, result: *Coding, explicit: boo
     }
 }
 
-private func readCoding(bytes: const [..] u8)->Coding fail
+private func readCoding(bytes: [..] const u8)->Coding fail
 {
     var input  = Cursor{bytes}
     let flags  = try input.byte()
@@ -664,11 +664,11 @@ private func readCoding(bytes: const [..] u8)->Coding fail
 
     var result = Coding{order: PacketOrders[order], layers: layers,
                         multipleComponent: mct != 0, sop: (flags & 2) != 0, eph: (flags & 4) != 0}
-    try readCodingParameters(&input, &result, (flags & 1) != 0)
+    try readCodingParameters(ref input, ref result, (flags & 1) != 0)
     return result
 }
 
-private func readComponentWavelet(bytes: const [..] u8, coding: const *Coding)->bool fail
+private func readComponentWavelet(bytes: [..] const u8, coding: *const Coding)->bool fail
 {
     var input = Cursor{bytes}
     let flags = try input.byte()
@@ -678,7 +678,7 @@ private func readComponentWavelet(bytes: const [..] u8, coding: const *Coding)->
     }
 
     var result: Coding
-    try readCodingParameters(&input, &result, (flags & 1) != 0)
+    try readCodingParameters(ref input, ref result, (flags & 1) != 0)
     if result.levels != coding.levels or
        result.blockX != coding.blockX or
        result.blockY != coding.blockY or
@@ -691,9 +691,9 @@ private func readComponentWavelet(bytes: const [..] u8, coding: const *Coding)->
     return result.reversible
 }
 
-private func checkComponentSampling(stream: const *Stream) fail
+private func checkComponentSampling(stream: *const Stream) fail
 {
-    let geometry = &stream.geometry
+    let geometry = ref stream.geometry
     if not stream.sycc
     {
         for c in geometry.count
@@ -738,7 +738,7 @@ private func checkComponentSampling(stream: const *Stream) fail
 }
 
 // Only raw codestreams let the caller supply the interpretation of independent samples.
-internal func rawSubsampling(bytes: const [..] u8)->bool fail
+internal func rawSubsampling(bytes: [..] const u8)->bool fail
 {
     if bytes.count < 2 or bytes[0] != 0xFF or bytes[1] != 0x4F
     {
@@ -766,11 +766,11 @@ internal func rawSubsampling(bytes: const [..] u8)->bool fail
 internal struct EmbeddedHeader
 {
     width, height: u32
-    boxes:         const [..] u8
+    boxes:         [..] const u8
     sycc:          bool
 }
 
-internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = false, embedded: const *EmbeddedHeader? = null, directComponents = 0_u32)->Stream fail
+internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = false, embedded: maybe *const EmbeddedHeader = null, directComponents = 0_u32)->Stream fail
 {
     if options.maxInputBytes and input.count > options.maxInputBytes
     {
@@ -786,7 +786,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
         var boxes = Cursor{input, Signature.count}
         while boxes.remaining()
         {
-            let box = try Box.read(&boxes)
+            let box = try Box.read(ref boxes)
             if box.kind == ImageBox
             {
                 if header.count
@@ -844,9 +844,9 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
         }
     }
 
-    var defaultQuant:    const [..] u8     = ""
-    var quantization:    [5] const [..] u8 = ["", "", "", "", ""]
-    var componentCoding: [5] const [..] u8 = ["", "", "", "", ""]
+    var defaultQuant:    [..] const u8     = ""
+    var quantization:    [5] [..] const u8 = ["", "", "", "", ""]
+    var componentCoding: [5] [..] const u8 = ["", "", "", "", ""]
     var roiShifts:       [5] u32
     var roiSeen:         u32
     while true
@@ -956,7 +956,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
     result.sycc = header.color == 18
     for c in count where componentCoding[c].count
     {
-        let reversible = try readComponentWavelet(componentCoding[c], &result.coding)
+        let reversible = try readComponentWavelet(componentCoding[c], ref result.coding)
         if reversible != result.coding.reversible
         {
             result.waveletOverrides |= 1_u32 << c
@@ -983,7 +983,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
 
         for c in count
         {
-            let geometry = &result.geometry
+            let geometry = ref result.geometry
             let bounds   = geometry.componentBounds(geometry.canvas, c)
             if geometry.precisions[c] != 8 or
                geometry.signedSamples[c] or
@@ -1054,18 +1054,18 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
     }
 
     result.icc = header.icc
-    try checkComponentSampling(&result)
+    try checkComponentSampling(ref result)
     return #move result
 }
 
 internal struct TilePart
 {
     index, number, total: u32
-    data:        const [..] u8
-    progression: const [..] u8 = ""
+    data:        [..] const u8
+    progression: [..] const u8 = ""
 }
 
-internal func readTilePart(input: *Cursor, stream: const *Stream)->TilePart fail
+internal func readTilePart(input: *Cursor, stream: *const Stream)->TilePart fail
 {
     if (try input.marker()) != 0xFF90
     {
@@ -1103,7 +1103,7 @@ internal func readTilePart(input: *Cursor, stream: const *Stream)->TilePart fail
     }
 
     var tile = Cursor{try input.take(size - 12)}
-    var progression: const [..] u8 = ""
+    var progression: [..] const u8 = ""
     while true
     {
         let marker = try tile.marker()

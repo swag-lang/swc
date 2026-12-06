@@ -21,14 +21,14 @@ using Core
         let source = picture.convertedTo(format)
         var cpu: RenderCpu
         cpu.begin(77, 61)
-        let renderer: IRenderer = &cpu
-        var texture = cpu.addBorrowedImage(&source)
+        let renderer: IRenderer = ref cpu
+        var texture = cpu.addBorrowedImage(ref source)
         defer renderer.end()
-        defer renderer.removeTexture(&texture)
+        defer renderer.removeTexture(ref texture)
         var outputs: [2] Image
         for index in outputs.count
         {
-            var painter = Painter.createScanline(&cpu)
+            var painter = Painter.createScanline(ref cpu)
             painter.begin()
             painter.setColorMaskFull()
             painter.clear(background)
@@ -42,7 +42,7 @@ using Core
 
             // Keep the command stream identical while selecting the general sampler.
             painter.useScanlineFills = index == 0
-            expect renderer.draw(&painter)
+            expect renderer.draw(ref painter)
             outputs[index] = cpu.surfaceImage()
         }
 
@@ -58,16 +58,16 @@ using Core
     let source = Image.create(4, 3, .Gray8, Samples)
     var cpu: RenderCpu
     cpu.begin(31, 43)
-    let renderer: IRenderer = &cpu
-    var texture = cpu.addBorrowedImage(&source)
+    let renderer: IRenderer = ref cpu
+    var texture = cpu.addBorrowedImage(ref source)
     defer renderer.end()
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     for position in [0.25_f32, 0.505859375_f32]
     {
         var outputs: [2] Image
         for index in outputs.count
         {
-            var painter = Painter.createScanline(&cpu)
+            var painter = Painter.createScanline(ref cpu)
             painter.begin()
             painter.clear(Color.fromArgb(Argb.White))
             painter.setColorMaskColor()
@@ -78,7 +78,7 @@ using Core
             painter.popClippingRect()
             painter.end()
             painter.useScanlineFills = index == 0
-            expect renderer.draw(&painter)
+            expect renderer.draw(ref painter)
             outputs[index] = cpu.surfaceImage()
         }
 
@@ -94,14 +94,14 @@ using Core
     let white  = Color.fromArgb(Argb.White)
     var cpu: RenderCpu
     cpu.begin(351, 281)
-    let renderer: IRenderer = &cpu
-    var texture = cpu.addBorrowedImage(&source)
+    let renderer: IRenderer = ref cpu
+    var texture = cpu.addBorrowedImage(ref source)
     defer renderer.end()
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var outputs: [2] Image
     for index in outputs.count
     {
-        var painter = Painter.createScanline(&cpu)
+        var painter = Painter.createScanline(ref cpu)
         painter.begin()
         painter.clear(white)
         painter.setColorMaskColor()
@@ -110,7 +110,7 @@ using Core
         painter.drawTexture({0, 0, 312, 252}, texture)
         painter.end()
         painter.useScanlineFills = index == 0
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         outputs[index] = cpu.surfaceImage()
     }
 

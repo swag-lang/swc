@@ -449,7 +449,7 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
     mac.update("discarded prefix")
 
     var shortResetOutcome: Swag.Error
-    discard catch mac.reset(secondKey.toSlice()[until 31]) as shortResetOutcome
+    discard catch mac.reset(secondKey.toSlice()[until 31]) into shortResetOutcome
     Swag.require(shortResetOutcome.value() is Errors.BadParameterError)
 
     mac.update(" + kept suffix")

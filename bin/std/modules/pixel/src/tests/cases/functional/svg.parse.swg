@@ -67,11 +67,11 @@ using Swag, Core
     const Deferred = "<?xml version='1.0'?><svg width='120' height='60'><image width='120' height='60' href='unavailable.png'/></svg>"
     Swag.require((expect Svg.parseImageSize(Deferred)) == Math.Vector2{120, 60})
     var contentErrorOutcome: Swag.Error
-    discard catch Svg.Drawing.parse(Deferred) as contentErrorOutcome
+    discard catch Svg.Drawing.parse(Deferred) into contentErrorOutcome
     let contentError = contentErrorOutcome.value()
     Swag.require(contentError != null)
     var sizeErrorOutcome: Swag.Error
-    discard catch Svg.parseImageSize("<svg/>") as sizeErrorOutcome
+    discard catch Svg.parseImageSize("<svg/>") into sizeErrorOutcome
     let sizeError = sizeErrorOutcome.value()
     Swag.require(sizeError != null)
 }
@@ -172,8 +172,8 @@ using Swag, Core
                     "<svg width='16' height='10' viewBox='0 0 16 1e400'/>"]
     {
         var sizeError, drawingError: Swag.Error
-        discard catch Svg.parseImageSize(invalid) as sizeError
-        discard catch Svg.Drawing.parse(invalid) as drawingError
+        discard catch Svg.parseImageSize(invalid) into sizeError
+        discard catch Svg.Drawing.parse(invalid) into drawingError
         Swag.require(sizeError.value() is Swag.SystemError)
         Swag.require(drawingError.value() is Swag.SystemError)
     }
@@ -398,7 +398,7 @@ private const ManyStopSvg = """\
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = &allocator
+    let backing: Swag.IAllocator = ref allocator
     Memory.withAllocator(backing)
     {
         var copied: Svg.Drawing
@@ -469,7 +469,7 @@ private const ManyStopSvg = """\
 
     let drawing = expect Svg.Drawing.parse(Source)
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     cpu.begin(68, 68)
     defer renderer.end()
 

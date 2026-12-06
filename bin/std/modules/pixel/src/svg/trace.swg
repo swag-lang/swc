@@ -65,7 +65,7 @@ private struct TraceColorStats
 // let doc   = Svg.trace(&image)
 // try doc.save("icon.svg")
 // ```
-func trace(image: const *Image, options: TraceOptions = {})->Document
+func trace(image: *const Image, options: TraceOptions = {})->Document
 {
     Swag.assert(image != null and image.isValid())
 
@@ -135,7 +135,7 @@ func trace(image: const *Image, options: TraceOptions = {})->Document
 // Membership of a pixel in the traced color class, as a coverage value: the class
 // alpha where the pixel matches, zero where it belongs to another color, and the
 // inverted neighborhood for the outer transparent boundary.
-private func coverage(image: const *Image, key: u32, threshold: u8, x, y: s32)->f32
+private func coverage(image: *const Image, key: u32, threshold: u8, x, y: s32)->f32
 {
     if x < 0 or y < 0 or x >= image.width or y >= image.height
     {
@@ -163,7 +163,7 @@ private func coverage(image: const *Image, key: u32, threshold: u8, x, y: s32)->
 //
 // Cell corners sit on pixel centers; edge crossings interpolate the coverage so
 // the contour follows the antialiased boundary with sub-pixel precision.
-private func traceClass(image: const *Image, key: u32, options: TraceOptions, bounds: TraceBounds)->LinePathList
+private func traceClass(image: *const Image, key: u32, options: TraceOptions, bounds: TraceBounds)->LinePathList
 {
     var result: #returntype
     if bounds.left > bounds.right
@@ -188,7 +188,7 @@ private func traceClass(image: const *Image, key: u32, options: TraceOptions, bo
         }
     }
 
-    func at(grid: *Array!{f32}, gw: s32, x, y: s32)->f32 => grid[][cast(u64, y) * cast(u64, gw) + cast(u64, x)]
+    func at(grid: *Array!{f32}, gw: s32, x, y: s32)->f32 => (deref grid)[cast(u64, y) * cast(u64, gw) + cast(u64, x)]
 
     // One flag per cell edge crossing, so each contour is walked exactly once.
     // Index: cell (x, y) with 2 horizontal-crossing slots (top edge) per cell.
@@ -202,8 +202,8 @@ private func traceClass(image: const *Image, key: u32, options: TraceOptions, bo
     {
         for cx in gw - 1
         {
-            let a = at(&grid, gw, cx, cy)
-            let b = at(&grid, gw, cx + 1, cy)
+            let a = at(ref grid, gw, cx, cy)
+            let b = at(ref grid, gw, cx + 1, cy)
             if (a >= thr) == (b >= thr)
             {
                 continue
@@ -216,7 +216,7 @@ private func traceClass(image: const *Image, key: u32, options: TraceOptions, bo
 
             // Trace one closed contour starting at this top-edge crossing.
             visited[cast(u64, cy) * cast(u64, gw) + cast(u64, cx)] = true
-            var path: *LinePath?
+            var path: maybe *LinePath
 
             var x      = cx
             var y      = cy
@@ -229,10 +229,10 @@ private func traceClass(image: const *Image, key: u32, options: TraceOptions, bo
             {
                 guard -= 1
 
-                let c00 = at(&grid, gw, x, y)
-                let c10 = at(&grid, gw, x + 1, y)
-                let c01 = at(&grid, gw, x, y + 1)
-                let c11 = at(&grid, gw, x + 1, y + 1)
+                let c00 = at(ref grid, gw, x, y)
+                let c10 = at(ref grid, gw, x + 1, y)
+                let c01 = at(ref grid, gw, x, y + 1)
+                let c11 = at(ref grid, gw, x + 1, y + 1)
 
                 var config = 0
                 if c00 >= thr

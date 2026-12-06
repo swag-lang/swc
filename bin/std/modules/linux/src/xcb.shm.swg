@@ -7,7 +7,7 @@ struct xcb_iovec_t
 {
     public
     {
-        base:   *void?
+        base:   maybe *void
         length: u64
     }
 }
@@ -17,7 +17,7 @@ struct xcb_protocol_request_t
     public
     {
         count:  u64
-        ext:    *xcb_extension_t?
+        ext:    maybe *xcb_extension_t
         opcode: u8
         isvoid: u8
     }
@@ -84,10 +84,10 @@ struct xcb_shm_get_image_reply_t
 }
 
 #[Swag.CallingConvention(.C)]
-alias xcb_send_request_fn   = func(*void, s32, *xcb_iovec_t, const *xcb_protocol_request_t)->u32
+alias xcb_send_request_fn   = func(*void, s32, *xcb_iovec_t, *const xcb_protocol_request_t)->u32
 
 #[Swag.CallingConvention(.C)]
-alias xcb_wait_for_reply_fn = func(*void, u32, *(*xcb_generic_error_t?)?)->*xcb_get_image_reply_t?
+alias xcb_wait_for_reply_fn = func(*void, u32, maybe *maybe *xcb_generic_error_t)->maybe *xcb_get_image_reply_t
 
 #assert(#sizeof(xcb_iovec_t) == 16)
 #assert(#sizeof(xcb_protocol_request_t) == 24)

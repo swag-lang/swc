@@ -7,11 +7,11 @@
     Swag.require(allocator.detectLeaks == #hastag("Swag.AllocatorDiagnostics"))
     allocator.configure(false, false, false, false, false)
 
-    let itf     = Swag.makeInterface(&allocator, #typeof(allocator), Swag.IAllocator)
+    let itf     = Swag.makeInterface(ref allocator, #typeof(allocator), Swag.IAllocator)
     var request = Swag.AllocatorRequest{size: 128}
-    itf.alloc(&request)
+    itf.alloc(ref request)
     Swag.require(request.address != null)
-    itf.free(&request)
+    itf.free(ref request)
     Swag.require(allocator.stats().countAlloc == 0)
 }
 

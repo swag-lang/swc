@@ -23,7 +23,7 @@ func exrAddText(result: *ConcatBuffer, value: string)
     result.addNative(0_u8)
 }
 
-func exrAddAttribute(result: *ConcatBuffer, name, type: string, payload: const [..] u8)
+func exrAddAttribute(result: *ConcatBuffer, name, type: string, payload: [..] const u8)
 {
     exrAddText(result, name)
     exrAddText(result, type)
@@ -31,98 +31,98 @@ func exrAddAttribute(result: *ConcatBuffer, name, type: string, payload: const [
     result.addBytes(payload)
 }
 
-func exrZipFixture(width: u32, packed: const [..] u8, extraName = "", rowsPerBlock = 1_u32, blocks = 1_u32, alternate: const [..] u8? = null, compressionMode = 0_u8)->ConcatBuffer
+func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlock = 1_u32, blocks = 1_u32, alternate: maybe [..] const u8 = null, compressionMode = 0_u8)->ConcatBuffer
 {
     var channels: ConcatBuffer
-    exrAddText(&channels, "Y")
-    exrAddU32(&channels, 1)     // HALF channel.
-    exrAddU32(&channels, 0)
-    exrAddU32(&channels, 1)
-    exrAddU32(&channels, 1)
+    exrAddText(ref channels, "Y")
+    exrAddU32(ref channels, 1)     // HALF channel.
+    exrAddU32(ref channels, 0)
+    exrAddU32(ref channels, 1)
+    exrAddU32(ref channels, 1)
     channels.addNative(0_u8)
 
     let inferred = rowsPerBlock == 32 ? 4_u8 : (rowsPerBlock == 16 ? 3_u8 : 2_u8)
     var compression: [1] u8 = [compressionMode ? compressionMode : inferred]
     var dataWindow:  ConcatBuffer
-    exrAddU32(&dataWindow, 0)
-    exrAddU32(&dataWindow, 0)
-    exrAddU32(&dataWindow, width - 1)
-    exrAddU32(&dataWindow, blocks * rowsPerBlock - 1)
+    exrAddU32(ref dataWindow, 0)
+    exrAddU32(ref dataWindow, 0)
+    exrAddU32(ref dataWindow, width - 1)
+    exrAddU32(ref dataWindow, blocks * rowsPerBlock - 1)
 
     var header: ConcatBuffer
-    exrAddAttribute(&header, "channels", "chlist", unwrap channels.toSlice())
-    exrAddAttribute(&header, "compression", "compression", compression)
-    exrAddAttribute(&header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    exrAddAttribute(ref header, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(ref header, "compression", "compression", compression)
+    exrAddAttribute(ref header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
     if extraName.count
     {
-        exrAddAttribute(&header, extraName, "string", "ignored")
+        exrAddAttribute(ref header, extraName, "string", "ignored")
     }
 
     header.addNative(0_u8)
 
     var result: ConcatBuffer
-    exrAddU32(&result, Exr.Magic)
-    exrAddU32(&result, 2)
+    exrAddU32(ref result, Exr.Magic)
+    exrAddU32(ref result, 2)
     result.addBytes(unwrap header.toSlice())
     var chunkOffset = result.count() + cast(u64, blocks) * 8
     for block in blocks
     {
         let stream = (block & 1) and alternate ? alternate : packed
-        exrAddU64(&result, chunkOffset)
+        exrAddU64(ref result, chunkOffset)
         chunkOffset += stream.count + 8
     }
 
     for block in blocks
     {
         let stream = (block & 1) and alternate ? alternate : packed
-        exrAddU32(&result, block * rowsPerBlock)
-        exrAddU32(&result, cast(u32, stream.count))
+        exrAddU32(ref result, block * rowsPerBlock)
+        exrAddU32(ref result, cast(u32, stream.count))
         result.addBytes(stream)
     }
 
     return result
 }
 
-func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: const [..] u16, xMin = 0_s32, yMin = 0_s32, mode = 0_u8, tableOffset: *u64? = null)->ConcatBuffer
+func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] const u16, xMin = 0_s32, yMin = 0_s32, mode = 0_u8, tableOffset: maybe *u64 = null)->ConcatBuffer
 {
     let tilesX = (width + tileWidth - 1) / tileWidth
     let tilesY = (height + tileHeight - 1) / tileHeight
     let count  = tilesX * tilesY
 
     var channels: ConcatBuffer
-    exrAddText(&channels, "Y")
-    exrAddU32(&channels, 1)     // HALF channel.
-    exrAddU32(&channels, 0)
-    exrAddU32(&channels, 1)
-    exrAddU32(&channels, 1)
+    exrAddText(ref channels, "Y")
+    exrAddU32(ref channels, 1)     // HALF channel.
+    exrAddU32(ref channels, 0)
+    exrAddU32(ref channels, 1)
+    exrAddU32(ref channels, 1)
     channels.addNative(0_u8)
 
     var compression: [1] u8 = [0]
     var dataWindow:  ConcatBuffer
-    exrAddU32(&dataWindow, cast #bit(u32, xMin))
-    exrAddU32(&dataWindow, cast #bit(u32, yMin))
-    exrAddU32(&dataWindow, cast #bit(u32, xMin + cast(s32, width) - 1))
-    exrAddU32(&dataWindow, cast #bit(u32, yMin + cast(s32, height) - 1))
+    exrAddU32(ref dataWindow, cast #bit(u32, xMin))
+    exrAddU32(ref dataWindow, cast #bit(u32, yMin))
+    exrAddU32(ref dataWindow, cast #bit(u32, xMin + cast(s32, width) - 1))
+    exrAddU32(ref dataWindow, cast #bit(u32, yMin + cast(s32, height) - 1))
 
     var tileDescription: ConcatBuffer
-    exrAddU32(&tileDescription, tileWidth)
-    exrAddU32(&tileDescription, tileHeight)
+    exrAddU32(ref tileDescription, tileWidth)
+    exrAddU32(ref tileDescription, tileHeight)
     tileDescription.addNative(mode)
 
     var header: ConcatBuffer
-    exrAddAttribute(&header, "channels", "chlist", unwrap channels.toSlice())
-    exrAddAttribute(&header, "compression", "compression", compression)
-    exrAddAttribute(&header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
-    exrAddAttribute(&header, "tiles", "tiledesc", unwrap tileDescription.toSlice())
+    exrAddAttribute(ref header, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(ref header, "compression", "compression", compression)
+    exrAddAttribute(ref header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    exrAddAttribute(ref header, "tiles", "tiledesc", unwrap tileDescription.toSlice())
     header.addNative(0_u8)
 
     var result: ConcatBuffer
-    exrAddU32(&result, Exr.Magic)
-    exrAddU32(&result, 2 | 0x200)     // Tiled version flag.
+    exrAddU32(ref result, Exr.Magic)
+    exrAddU32(ref result, 2 | 0x200)     // Tiled version flag.
     result.addBytes(unwrap header.toSlice())
     if let table = tableOffset
     {
-        table[] = result.count()
+        deref table = result.count()
     }
 
     var chunkOffset = result.count() + cast(u64, count) * 8
@@ -143,7 +143,7 @@ func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: const [
                 }
             }
 
-            exrAddU64(&result, chunkOffset)
+            exrAddU64(ref result, chunkOffset)
             chunkOffset += 20 + chunk.count()
         }
     }
@@ -165,11 +165,11 @@ func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: const [
                 }
             }
 
-            exrAddU32(&result, tileX)
-            exrAddU32(&result, tileY)
-            exrAddU32(&result, 0)     // Level X.
-            exrAddU32(&result, 0)     // Level Y.
-            exrAddU32(&result, cast(u32, chunk.count()))
+            exrAddU32(ref result, tileX)
+            exrAddU32(ref result, tileY)
+            exrAddU32(ref result, 0)     // Level X.
+            exrAddU32(ref result, 0)     // Level Y.
+            exrAddU32(ref result, cast(u32, chunk.count()))
             result.addBytes(unwrap chunk.toSlice())
         }
     }
@@ -177,7 +177,7 @@ func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: const [
     return result
 }
 
-func exrTiledRgbHalfFixture(width, height, tileWidth, tileHeight: u32, samples: const [..] u16, xMin = 0_s32, yMin = 0_s32)->ConcatBuffer
+func exrTiledRgbHalfFixture(width, height, tileWidth, tileHeight: u32, samples: [..] const u16, xMin = 0_s32, yMin = 0_s32)->ConcatBuffer
 {
     let tilesX = (width + tileWidth - 1) / tileWidth
     let tilesY = (height + tileHeight - 1) / tileHeight
@@ -186,37 +186,37 @@ func exrTiledRgbHalfFixture(width, height, tileWidth, tileHeight: u32, samples: 
     var channels: ConcatBuffer
     for name in ["B", "G", "R"]
     {
-        exrAddText(&channels, name)
-        exrAddU32(&channels, 1)     // HALF channel.
-        exrAddU32(&channels, 0)
-        exrAddU32(&channels, 1)
-        exrAddU32(&channels, 1)
+        exrAddText(ref channels, name)
+        exrAddU32(ref channels, 1)     // HALF channel.
+        exrAddU32(ref channels, 0)
+        exrAddU32(ref channels, 1)
+        exrAddU32(ref channels, 1)
     }
 
     channels.addNative(0_u8)
 
     var compression: [1] u8 = [0]
     var dataWindow:  ConcatBuffer
-    exrAddU32(&dataWindow, cast #bit(u32, xMin))
-    exrAddU32(&dataWindow, cast #bit(u32, yMin))
-    exrAddU32(&dataWindow, cast #bit(u32, xMin + cast(s32, width) - 1))
-    exrAddU32(&dataWindow, cast #bit(u32, yMin + cast(s32, height) - 1))
+    exrAddU32(ref dataWindow, cast #bit(u32, xMin))
+    exrAddU32(ref dataWindow, cast #bit(u32, yMin))
+    exrAddU32(ref dataWindow, cast #bit(u32, xMin + cast(s32, width) - 1))
+    exrAddU32(ref dataWindow, cast #bit(u32, yMin + cast(s32, height) - 1))
 
     var tileDescription: ConcatBuffer
-    exrAddU32(&tileDescription, tileWidth)
-    exrAddU32(&tileDescription, tileHeight)
+    exrAddU32(ref tileDescription, tileWidth)
+    exrAddU32(ref tileDescription, tileHeight)
     tileDescription.addNative(0_u8)
 
     var header: ConcatBuffer
-    exrAddAttribute(&header, "channels", "chlist", unwrap channels.toSlice())
-    exrAddAttribute(&header, "compression", "compression", compression)
-    exrAddAttribute(&header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
-    exrAddAttribute(&header, "tiles", "tiledesc", unwrap tileDescription.toSlice())
+    exrAddAttribute(ref header, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(ref header, "compression", "compression", compression)
+    exrAddAttribute(ref header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    exrAddAttribute(ref header, "tiles", "tiledesc", unwrap tileDescription.toSlice())
     header.addNative(0_u8)
 
     var result: ConcatBuffer
-    exrAddU32(&result, Exr.Magic)
-    exrAddU32(&result, 2 | 0x200)
+    exrAddU32(ref result, Exr.Magic)
+    exrAddU32(ref result, 2 | 0x200)
     result.addBytes(unwrap header.toSlice())
     var chunkOffset = result.count() + cast(u64, count) * 8
     for tileY in tilesY
@@ -225,7 +225,7 @@ func exrTiledRgbHalfFixture(width, height, tileWidth, tileHeight: u32, samples: 
         {
             let tileW = Math.min(tileWidth, width - tileX * tileWidth)
             let tileH = Math.min(tileHeight, height - tileY * tileHeight)
-            exrAddU64(&result, chunkOffset)
+            exrAddU64(ref result, chunkOffset)
             chunkOffset += 20 + cast(u64, tileW) * tileH * 6
         }
     }
@@ -250,11 +250,11 @@ func exrTiledRgbHalfFixture(width, height, tileWidth, tileHeight: u32, samples: 
                 }
             }
 
-            exrAddU32(&result, tileX)
-            exrAddU32(&result, tileY)
-            exrAddU32(&result, 0)
-            exrAddU32(&result, 0)
-            exrAddU32(&result, cast(u32, chunk.count()))
+            exrAddU32(ref result, tileX)
+            exrAddU32(ref result, tileY)
+            exrAddU32(ref result, 0)
+            exrAddU32(ref result, 0)
+            exrAddU32(ref result, cast(u32, chunk.count()))
             result.addBytes(unwrap chunk.toSlice())
         }
     }
@@ -267,46 +267,46 @@ func exrMixedRgbYFixture()->ConcatBuffer
     var channels: ConcatBuffer
     for name in ["B", "G", "R", "Y"]
     {
-        exrAddText(&channels, name)
-        exrAddU32(&channels, 1)     // HALF channel.
-        exrAddU32(&channels, 0)
-        exrAddU32(&channels, 1)
-        exrAddU32(&channels, 1)
+        exrAddText(ref channels, name)
+        exrAddU32(ref channels, 1)     // HALF channel.
+        exrAddU32(ref channels, 0)
+        exrAddU32(ref channels, 1)
+        exrAddU32(ref channels, 1)
     }
 
     channels.addNative(0_u8)
 
     var compression: [1] u8 = [0]     // No compression.
     var dataWindow:  ConcatBuffer
-    exrAddU32(&dataWindow, 0)
-    exrAddU32(&dataWindow, 0)
-    exrAddU32(&dataWindow, 0)
-    exrAddU32(&dataWindow, 0)
+    exrAddU32(ref dataWindow, 0)
+    exrAddU32(ref dataWindow, 0)
+    exrAddU32(ref dataWindow, 0)
+    exrAddU32(ref dataWindow, 0)
 
     var header: ConcatBuffer
-    exrAddAttribute(&header, "channels", "chlist", unwrap channels.toSlice())
-    exrAddAttribute(&header, "compression", "compression", compression)
-    exrAddAttribute(&header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    exrAddAttribute(ref header, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(ref header, "compression", "compression", compression)
+    exrAddAttribute(ref header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
     header.addNative(0_u8)
 
     var result: ConcatBuffer
-    exrAddU32(&result, Exr.Magic)
-    exrAddU32(&result, 2)
+    exrAddU32(ref result, Exr.Magic)
+    exrAddU32(ref result, 2)
     result.addBytes(unwrap header.toSlice())
     return result
 }
 
-func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBuffer
+func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBuffer
 {
     var channels: ConcatBuffer
     var samples:  ConcatBuffer
     for name in names
     {
-        exrAddText(&channels, name)
-        exrAddU32(&channels, name == "A" or name == "B" ? 1 : 2)
-        exrAddU32(&channels, 0)
-        exrAddU32(&channels, 1)
-        exrAddU32(&channels, 1)
+        exrAddText(ref channels, name)
+        exrAddU32(ref channels, name == "A" or name == "B" ? 1 : 2)
+        exrAddU32(ref channels, 0)
+        exrAddU32(ref channels, 1)
+        exrAddU32(ref channels, 1)
 
         for width
         {
@@ -319,10 +319,10 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
                 samples.addNative(0x0001_u16)     // Smallest half subnormal.
 
             case "G":
-                exrAddU32(&samples, 0x80000000)     // Float -0.0.
+                exrAddU32(ref samples, 0x80000000)     // Float -0.0.
 
             case "R", "Y":
-                exrAddU32(&samples, 0x3F800000)     // Float 1.0.
+                exrAddU32(ref samples, 0x3F800000)     // Float 1.0.
             }
         }
     }
@@ -331,31 +331,31 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 
     var compression: [1] u8 = [0]     // No compression.
     var dataWindow:  ConcatBuffer
-    exrAddU32(&dataWindow, 0)
-    exrAddU32(&dataWindow, 0)
-    exrAddU32(&dataWindow, width - 1)
-    exrAddU32(&dataWindow, 0)
+    exrAddU32(ref dataWindow, 0)
+    exrAddU32(ref dataWindow, 0)
+    exrAddU32(ref dataWindow, width - 1)
+    exrAddU32(ref dataWindow, 0)
 
     var header: ConcatBuffer
-    exrAddAttribute(&header, "channels", "chlist", unwrap channels.toSlice())
-    exrAddAttribute(&header, "compression", "compression", compression)
-    exrAddAttribute(&header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
+    exrAddAttribute(ref header, "channels", "chlist", unwrap channels.toSlice())
+    exrAddAttribute(ref header, "compression", "compression", compression)
+    exrAddAttribute(ref header, "dataWindow", "box2i", unwrap dataWindow.toSlice())
     header.addNative(0_u8)
 
     var result: ConcatBuffer
-    exrAddU32(&result, Exr.Magic)
-    exrAddU32(&result, 2)
+    exrAddU32(ref result, Exr.Magic)
+    exrAddU32(ref result, 2)
     result.addBytes(unwrap header.toSlice())
     let tableEnd    = result.count() + 8
     let chunkOffset = tableEnd + (tableEnd & 1 ? 0 : 1)
-    exrAddU64(&result, chunkOffset)
+    exrAddU64(ref result, chunkOffset)
     while result.count() < chunkOffset
     {
         result.addNative(0_u8)
     }
 
-    exrAddU32(&result, 0)     // First scanline.
-    exrAddU32(&result, cast(u32, samples.count()))
+    exrAddU32(ref result, 0)     // First scanline.
+    exrAddU32(ref result, cast(u32, samples.count()))
     result.addBytes(unwrap samples.toSlice())
     return result
 }
@@ -369,7 +369,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let bytes = exrTiledFixture(5, 3, 3, 2, Expected, xMin: -5, yMin: 7)
     let image = expect Image.decode("tiled.exr", nnBytes(bytes.toSlice()))
     assertImage(image, 5, 3, .GrayF16)
-    Swag.require(Memory.compare(&Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
+    Swag.require(Memory.compare(ref Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
 }
 
 // RGB channel planes and edge-tile source strides use tile width, not the full image width.
@@ -383,7 +383,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let bytes = exrTiledRgbHalfFixture(5, 2, 3, 1, Expected, xMin: 13, yMin: -4)
     let image = expect Image.decode("tiled-rgb.exr", nnBytes(bytes.toSlice()))
     assertImage(image, 5, 2, .RGBF16)
-    Swag.require(Memory.compare(&Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
+    Swag.require(Memory.compare(ref Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
 }
 
 // Mipmap and ripmap streams remain explicit unsupported features rather than being read as base-level tiles.
@@ -396,7 +396,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     {
         let bytes = exrTiledFixture(5, 3, 3, 2, Samples, mode: mode)
         var outcome: Swag.Error
-        discard catch Image.decode("unsupported-level.exr", nnBytes(bytes.toSlice())) as outcome
+        discard catch Image.decode("unsupported-level.exr", nnBytes(bytes.toSlice())) into outcome
         Swag.require(outcome.value() is Errors.UnsupportedFormatError)
     }
 }
@@ -408,19 +408,19 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
                                0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
                                0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
     var tableOffset: u64
-    var duplicate = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: &tableOffset).moveToArray()
+    var duplicate = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: ref tableOffset).moveToArray()
     let second    = Exr.readU64(duplicate.storage() + tableOffset + 8)
     let secondHdr = cast([*] u32, duplicate.storage() + second)
     secondHdr[0] = 0
     secondHdr[1] = 0
     var outcome: Swag.Error
-    discard catch Image.decode("duplicate-tile.exr", duplicate.toSlice()) as outcome
+    discard catch Image.decode("duplicate-tile.exr", duplicate.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 
-    var outside = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: &tableOffset).moveToArray()
+    var outside = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: ref tableOffset).moveToArray()
     let first   = Exr.readU64(outside.storage() + tableOffset)
     cast([*] u32, outside.storage() + first)[0] = 2
-    discard catch Image.decode("outside-tile.exr", outside.toSlice()) as outcome
+    discard catch Image.decode("outside-tile.exr", outside.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -431,7 +431,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     source.pixels.count = 0
 
     var error: Swag.Error
-    discard catch source.encodeToBytes("truncated.exr") as error
+    discard catch source.encodeToBytes("truncated.exr") into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -465,7 +465,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("duplicate-channel.exr", bytes) } as errorOutcome
+    catch { image = try Image.decode("duplicate-channel.exr", bytes) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -491,7 +491,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
             assertImage(decoded, width, 2, format)
 
             // Preserve finite samples, signed zero, infinity, and each NaN's sign.
-            let decodedSamples = cast(const [*] u16, decoded.pixels.storage())
+            let decodedSamples = cast([*] const u16, decoded.pixels.storage())
             for i in source.byteCount / 2
             {
                 Swag.require(decodedSamples[i] == Expected[i % Expected.count])
@@ -548,7 +548,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
         let encoded = expect source.encode("gray-half.exr")
         let decoded = expect Image.decode("gray-half.exr", nnBytes(encoded.toSlice()))
         assertImage(decoded, 9, 3, format)
-        let restored = cast(const [*] u16, decoded.pixels.storage())
+        let restored = cast([*] const u16, decoded.pixels.storage())
         for index in decoded.byteCount / 2
         {
             Swag.require(restored[index] == Expected[index % Expected.count])
@@ -641,7 +641,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     }
 
     var restored: Array!{u8}
-    Exr.undoZipPredictor(packed, &restored)
+    Exr.undoZipPredictor(packed, ref restored)
     Swag.require(restored.count == original.count)
     Swag.require(Memory.compare(original.buffer, restored.storage(), original.count) == 0)
 }
@@ -656,7 +656,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     {
         let decoded = expect Image.load(getTestDataPath(fixture.name))
         assertImage(decoded, fixture.width, fixture.height, .RGBAF16)
-        let samples = cast(const [*] u16, decoded.pixels.storage())
+        let samples = cast([*] const u16, decoded.pixels.storage())
         for y in decoded.height
         {
             for x in decoded.width
@@ -676,7 +676,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 {
     let image = expect Image.load(getTestDataPath("exr-piz-half.exr"))
     assertImage(image, 17, 33, .GrayAlphaF16)
-    let samples = cast(const [*] u16, image.pixels.storage())
+    let samples = cast([*] const u16, image.pixels.storage())
     for y in image.height
     {
         for x in image.width
@@ -693,7 +693,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 {
     let image = expect Image.load(getTestDataPath("exr-piz-mixed.exr"))
     assertImage(image, 31, 35, .GrayAlphaF32)
-    let samples = cast(const [*] u32, image.pixels.storage())
+    let samples = cast([*] const u32, image.pixels.storage())
     for y in image.height
     {
         for x in image.width
@@ -710,7 +710,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 {
     let image = expect Image.load(getTestDataPath("exr-piz-long-code.exr"))
     assertImage(image, 58, 1, .GrayF16)
-    let samples = cast(const [*] u16, image.pixels.storage())
+    let samples = cast([*] const u16, image.pixels.storage())
     for x in image.width
     {
         Swag.require(samples[x] == (x == 7 ? 57 : (x == 8 ? 13 : 0)))
@@ -722,16 +722,16 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     // The packed Huffman table leaves only two bits for its second six-bit length.
     var packed: ConcatBuffer
     packed.addBytes([0xFF_u8, 0x1F, 0, 0])     // Empty range bitmap.
-    exrAddU32(&packed, 22)     // Huffman block size.
-    exrAddU32(&packed, 0)      // First symbol.
-    exrAddU32(&packed, 1)      // Repeat symbol.
-    exrAddU32(&packed, 1)      // Table byte count.
-    exrAddU32(&packed, 8)      // Payload bit count.
-    exrAddU32(&packed, 0)      // Reserved.
+    exrAddU32(ref packed, 22)     // Huffman block size.
+    exrAddU32(ref packed, 0)      // First symbol.
+    exrAddU32(ref packed, 1)      // Repeat symbol.
+    exrAddU32(ref packed, 1)      // Table byte count.
+    exrAddU32(ref packed, 8)      // Payload bit count.
+    exrAddU32(ref packed, 0)      // Reserved.
     packed.addBytes([4_u8, 0])
     let bytes = exrZipFixture(1, nnBytes(packed.toSlice()), rowsPerBlock: 32)
     var outcome: Swag.Error
-    discard catch Image.decode("truncated-piz.exr", nnBytes(bytes.toSlice())) as outcome
+    discard catch Image.decode("truncated-piz.exr", nnBytes(bytes.toSlice())) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -749,7 +749,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let input = exrZipFixture(128, Encoded, blocks: 2, alternate: stored, compressionMode: Exr.RleCompression)
     let image = expect Image.decode("rle.exr", nnBytes(input.toSlice()))
     assertImage(image, 128, 2, .GrayF16)
-    let samples = cast(const [*] u16, image.pixels.storage())
+    let samples = cast([*] const u16, image.pixels.storage())
     for x in 128
     {
         Swag.require(samples[x] == 0x4000)
@@ -764,7 +764,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     {
         let input = exrZipFixture(4, packed, compressionMode: Exr.RleCompression)
         var outcome: Swag.Error
-        discard catch Image.decode("invalid-rle.exr", nnBytes(input.toSlice())) as outcome
+        discard catch Image.decode("invalid-rle.exr", nnBytes(input.toSlice())) into outcome
         Swag.require(outcome.value() is Errors.InvalidFormatError)
     }
 }
@@ -785,7 +785,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 
     let image = expect Image.decode("reordered-offsets.exr", bytes.toSlice())
     assertImage(image, 1, cast(s32, Blocks), .GrayF16)
-    let samples = cast(const [*] u16, image.pixels.storage())
+    let samples = cast([*] const u16, image.pixels.storage())
     for x in Blocks
     {
         Swag.require(samples[x] == (x & 1 ? 0x3C00 : 0x4000))
@@ -793,7 +793,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 
     offsets[3] = offsets[1]
     var outcome: Swag.Error
-    discard catch Image.decode("duplicate-offset.exr", bytes.toSlice()) as outcome
+    discard catch Image.decode("duplicate-offset.exr", bytes.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -801,7 +801,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 {
     const Invalid: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     var errorOutcome: Swag.Error
-    discard catch Image.decode("bad.exr", Invalid) as errorOutcome
+    discard catch Image.decode("bad.exr", Invalid) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null)
 }
@@ -812,7 +812,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let bytes = exrZipFixture(4, InvalidZlib)
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid.zip.exr", nnBytes(bytes.toSlice())) } as errorOutcome
+    catch { image = try Image.decode("invalid.zip.exr", nnBytes(bytes.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -825,7 +825,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     Swag.require(packed.count < 32)
     let bytes = exrZipFixture(16, packed.toSlice())
     var errorOutcome: Swag.Error
-    discard catch Image.decode("oversized-zips.exr", nnBytes(bytes.toSlice())) as errorOutcome
+    discard catch Image.decode("oversized-zips.exr", nnBytes(bytes.toSlice())) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.UnsupportedFormatError)
 }
 
@@ -847,7 +847,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let oversizedName = cast(string, name[0 until name.count])
     let rejected      = exrZipFixture(1, RawHalf, extraName: oversizedName)
     var errorOutcome: Swag.Error
-    discard catch Image.decode("oversized-header.exr", nnBytes(rejected.toSlice())) as errorOutcome
+    discard catch Image.decode("oversized-header.exr", nnBytes(rejected.toSlice())) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -922,10 +922,10 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
         Memory.copy(bytes.buffer + firstChunk - 8, bytes.buffer + table, 8)
         bytes[firstChunk + 8] = 0xFF
         var errorOutcome: Swag.Error
-        discard catch Image.decode("invalid-parallel-zip-blocks.exr", bytes) as errorOutcome
+        discard catch Image.decode("invalid-parallel-zip-blocks.exr", bytes) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error is Errors.InvalidFormatError)
-        let detail = assume cast(const *Errors.InvalidFormatError, error)
+        let detail = assume cast(*const Errors.InvalidFormatError, error)
         Swag.require(detail.message == "invalid compression method")
     }
 }
@@ -936,7 +936,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let bytes = exrMixedRgbYFixture()
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("mixed-rgb-y.exr", nnBytes(bytes.toSlice())) } as errorOutcome
+    catch { image = try Image.decode("mixed-rgb-y.exr", nnBytes(bytes.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() is Errors.UnsupportedFormatError)
 }
 
@@ -946,7 +946,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let bytes   = exrUnalignedFloatFixture(["Y"])
     let decoded = expect Image.decode("unaligned-float.exr", nnBytes(bytes.toSlice()))
     Swag.require(decoded.pixelFormat == .GrayF32)
-    Swag.require(cast(const *f32, decoded.pixels.storage())[] == 1.0)
+    Swag.require(deref cast(*const f32, decoded.pixels.storage()) == 1.0)
 }
 
 #test
@@ -956,7 +956,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
         let bytes   = exrUnalignedFloatFixture(["A", "B", "G", "R"], width)
         let decoded = expect Image.decode("unaligned-mixed.exr", nnBytes(bytes.toSlice()))
         assertImage(decoded, cast(s32, width), 1, .RGBAF32)
-        let samples = cast(const [*] u32, decoded.pixels.storage())
+        let samples = cast([*] const u32, decoded.pixels.storage())
         for pixel in width
         {
             Swag.require(samples[pixel * 4] == 0x3F800000)
@@ -977,7 +977,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
             source[lane] = cast(u16, block * 4 + lane)
         }
 
-        let wide = cast #bit(Math.Simd.U32x4, Exr.widenHalfSamples(cast(const [*] u8, source.buffer)))
+        let wide = cast #bit(Math.Simd.U32x4, Exr.widenHalfSamples(cast([*] const u8, source.buffer)))
         for lane in 4_u64
         {
             Swag.require(wide[lane] == cast #bit(u32, halfToFloat(source[lane])))
@@ -999,12 +999,12 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 
     var outcome: Swag.Error
     options.maxPixels = 1
-    discard catch Image.decode("pixel-limit.exr", bytes, options) as outcome
+    discard catch Image.decode("pixel-limit.exr", bytes, options) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
 
     options.maxPixels       = 2
     options.maxDecodedBytes = 3
-    discard catch Image.decode("byte-limit.exr", bytes, options) as outcome
+    discard catch Image.decode("byte-limit.exr", bytes, options) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
 }
 
@@ -1025,7 +1025,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let input = exrZipFixture(Width, packed.toSlice(), blocks: 3)
     let image = expect Image.decode("repeated-zips.exr", nnBytes(input.toSlice()))
     assertImage(image, cast(s32, Width), 3, .GrayF16)
-    let pixels = cast(const [*] u16, image.pixels.storage())
+    let pixels = cast([*] const u16, image.pixels.storage())
     for sample in 3 * Width
     {
         Swag.require(pixels[sample] == 0x3C00)
@@ -1157,7 +1157,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let input  = exrZipFixture(Width, first.toSlice(), blocks: Rows, alternate: second.toSlice())
     let output = expect Image.decode("alternating.exr", nnBytes(input.toSlice()))
     assertImage(output, cast(s32, Width), cast(s32, Rows), .GrayF16)
-    let pixels = cast(const [*] u16, output.pixels.storage())
+    let pixels = cast([*] const u16, output.pixels.storage())
     for row in Rows
     {
         let expected = (Rows - row - 1) & 1 ? 0x4000_u16 : 0x3C00_u16
@@ -1183,7 +1183,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     const Checksum: [4] u8 = [0x20, 0x69, 0x00, 0x71]
 
     var packed: [2] Array!{u8}
-    for &block, index in packed
+    for ref block, index in packed
     {
         var prefix: [Width] u8
         for i in 1 until prefix.count
@@ -1206,7 +1206,7 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
     let bytes  = input.toArray()
     let output = expect Image.decode("zip-trailer.exr", bytes.toSlice())
     assertImage(output, cast(s32, Width), 4, .GrayF16)
-    let samples = cast(const [*] u16, output.pixels.storage())
+    let samples = cast([*] const u16, output.pixels.storage())
     for row in 4_u64
     {
         Swag.require(samples[row * Width + 45] == (row & 1))

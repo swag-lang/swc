@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
 
-internal func setSessionStartupNative(id, displayName: string, enabled: bool, arguments: const [..] string)->bool fail
+internal func setSessionStartupNative(id, displayName: string, enabled: bool, arguments: [..] const string)->bool fail
 {
     var root = variable("XDG_CONFIG_HOME")
     if root.isEmpty() or not Path.isRooted(root)

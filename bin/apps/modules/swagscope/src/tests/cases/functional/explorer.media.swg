@@ -8,8 +8,8 @@ using Core, Gui, Pixel, Audio
 {
     var host: Testing.HeadlessHost
     host.setup(880, 420)
-    registerAppStrings(&host.app.resources)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     let explorer = Explorer.create(window.documentPanel, window)
@@ -18,13 +18,13 @@ using Core, Gui, Pixel, Audio
     explorer.entries.add({name: "Film.mkv", path: "C:/films/Film.mkv", size: 10, creationStamp: 1, modifiedStamp: 2})
     explorer.entries.add({name: "Music.mp3", path: "C:/music/Music.mp3", size: 20, creationStamp: 3, modifiedStamp: 4})
     let id = "48140466-cff6-3222-bd55-63c27e43190d"
-    setMusicChoice(&window.musicChoices, &explorer.entries[1], id)
+    setMusicChoice(ref window.musicChoices, ref explorer.entries[1], id)
     explorer.hide()
     let generation = explorer.generation
     explorer.selected = 1
     host.clickModalButtonWhenShown(Dialog.BtnOk)
     explorer.chooseMusic()
-    Swag.require(host.autoHandled and musicChoiceId(window.musicChoices.toSlice(), &explorer.entries[1]) == id)
+    Swag.require(host.autoHandled and musicChoiceId(window.musicChoices.toSlice(), ref explorer.entries[1]) == id)
     Swag.require(explorer.generation > generation)
 }
 
@@ -33,8 +33,8 @@ using Core, Gui, Pixel, Audio
 {
     var host: Testing.HeadlessHost
     host.setup(880, 420)
-    registerAppStrings(&host.app.resources)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     let explorer = Explorer.create(window.documentPanel, window)
@@ -62,7 +62,7 @@ using Core, Gui, Pixel, Audio
         }
 
         host.notify(.ThemeChanged)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.onlineMovies = false
         window.onlineMusic  = false
         let explorer = Explorer.create(window.documentPanel, window)
@@ -91,7 +91,7 @@ using Core, Gui, Pixel, Audio
 {
     var host: Testing.HeadlessHost
     host.setup(880, 420)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
@@ -116,7 +116,7 @@ using Core, Gui, Pixel, Audio
 {
     var host: Testing.HeadlessHost
     host.setup(880, 420)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
@@ -154,13 +154,13 @@ using Core, Gui, Pixel, Audio
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let video  = Path.combine(Path.combine(testSourceRoot(#curlocation), "datas"), "glint-aac-mjpeg.mp4")
     window.openExplorer(unwrap Path.directoryName(video))
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     var selected = Swag.U64.Max
-    for &entry, index in explorer.entries where entry.name == "glint-aac-mjpeg.mp4"
+    for ref entry, index in explorer.entries where entry.name == "glint-aac-mjpeg.mp4"
     {
         selected = index
         entry.movie.title    = "Glint"
@@ -179,7 +179,7 @@ using Core, Gui, Pixel, Audio
     window.infoSheet.selectPage(0)
 
     explorer.activate(selected)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.infoSheet.isLocallyVisible() and window.infoSheet.pageIndex == 0)
     Swag.require(Utf8.contains(window.infoSheet.text(), "A short film"))
     window.infoSheet.selectPage(1)

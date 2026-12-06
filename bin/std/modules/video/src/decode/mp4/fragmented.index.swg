@@ -95,7 +95,7 @@ impl FragmentedIndex
         }
 
         try result.source.seek(result.randomAccessOffset)
-        let randomAccess = try readBox(&result.source, size)
+        let randomAccess = try readBox(ref result.source, size)
         if randomAccess.kind != FragmentRandomAccessId or randomAccess.end != size
         {
             fail InvalidFormatError{"fragmented MP4 random-access box is invalid"}
@@ -104,7 +104,7 @@ impl FragmentedIndex
         var found = false
         while result.source.position() < size - 16
         {
-            let child = try readBox(&result.source, size)
+            let child = try readBox(ref result.source, size)
             if child.end > size - 16
             {
                 fail InvalidFormatError{"fragmented MP4 random-access child overlaps its footer"}
@@ -195,14 +195,14 @@ impl FragmentedIndex
         }
 
         try .source.seek(result.moofOffset)
-        let fragmentBox = try readBox(&.source, .randomAccessOffset)
+        let fragmentBox = try readBox(ref .source, .randomAccessOffset)
         if fragmentBox.kind != FragmentId
         {
             fail InvalidFormatError{"fragmented MP4 random-access entry does not point to a fragment"}
         }
 
         var layout: Layout
-        let fragment = try layout.parseFragment(&.source, result.moofOffset, fragmentBox.end)
+        let fragment = try layout.parseFragment(ref .source, result.moofOffset, fragmentBox.end)
         if fragment.trackId != .trackId or result.sampleNumber > fragment.samples.count
         {
             fail InvalidFormatError{"fragmented MP4 random-access entry does not name its indexed track sample"}
@@ -220,7 +220,7 @@ impl FragmentedIndex
         }
 
         try .source.seek(fragmentBox.end)
-        let mediaData = try readBox(&.source, .randomAccessOffset)
+        let mediaData = try readBox(ref .source, .randomAccessOffset)
         if mediaData.kind != MediaDataId or
            sample.offset < mediaData.data or
            sample.offset > mediaData.end or
@@ -264,7 +264,7 @@ impl FragmentedIndex
             return false
         }
 
-        point[] = try .point(low - 1)
+        deref point = try .point(low - 1)
         return true
     }
 
@@ -295,7 +295,7 @@ impl FragmentedIndex
             return false
         }
 
-        point[] = try .point(low)
+        deref point = try .point(low)
         return true
     }
 

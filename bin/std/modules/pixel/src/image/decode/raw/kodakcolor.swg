@@ -38,7 +38,7 @@ private struct KodakColorTransform
 #[Swag.Inline]
 private func kodakCode(input: f32)->u16 => cast(u16, Math.clamp(input, 0.0, 65535.0))
 
-private func prepareKodakColor(reader: const *Reader, calibration: const *KodakCalibration, layout: KodakPreviewLayout)->KodakColorTransform
+private func prepareKodakColor(reader: *const Reader, calibration: *const KodakCalibration, layout: KodakPreviewLayout)->KodakColorTransform
 {
     let source  = calibration.expansion
     let white   = source.count ? Math.max(reader.valueAt(source, source.count - 1), 1_u32) : 4095_u32
@@ -65,7 +65,7 @@ private func prepareKodakColor(reader: const *Reader, calibration: const *KodakC
 private impl KodakColorTransform
 {
     #[Swag.Inline]
-    mtd(Compressed: bool) const write(target: [*] u16, red, green, blue: u32)
+    mtd const write!{Compressed: bool}(target: [*] u16, red, green, blue: u32)
     {
         var converted: Math.Simd.F32x4
         #static if Compressed
@@ -87,7 +87,7 @@ private impl KodakColorTransform
         target[2] = kodakCode(converted[2])
     }
 
-    mtd const writeRgb(target: [*] u16, width: u32, values: const [*] s16, absolute: bool) fail
+    mtd const writeRgb(target: [*] u16, width: u32, values: [*] const s16, absolute: bool) fail
     {
         var red, green, blue: s32
         if absolute
@@ -117,7 +117,7 @@ private impl KodakColorTransform
         }
     }
 
-    mtd const writeYcbcr(top, bottom: [*] u16, width: u32, values: const [*] s16) fail
+    mtd const writeYcbcr(top, bottom: [*] u16, width: u32, values: [*] const s16) fail
     {
         var upperY, lowerY, cb, cr: s32
         for cell in width / 2
@@ -155,10 +155,10 @@ private impl KodakColorTransform
 
 private struct KodakRows
 {
-    source:  const [..] u8
-    index:   const [..] u8
-    preview: const *KodakPreview
-    color:   const *KodakColorTransform
+    source:  [..] const u8
+    index:   [..] const u8
+    preview: *const KodakPreview
+    color:   *const KodakColorTransform
     linear:  [*] u16
 }
 
@@ -241,7 +241,7 @@ private impl KodakRows
     }
 }
 
-private func renderKodakDisplay(source: const [..] u16, target: [*] u8)
+private func renderKodakDisplay(source: [..] const u16, target: [*] u8)
 {
     var histogram: [3][8192] u32
     let pixels = source.count / 3
@@ -288,7 +288,7 @@ private func renderKodakDisplay(source: const [..] u16, target: [*] u8)
     }
 }
 
-internal func decodeKodakPreview(bytes: const [..] u8, preview: const *KodakPreview, calibration: const *KodakCalibration, options: DecodeOptions)->Image fail
+internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPreview, calibration: *const KodakCalibration, options: DecodeOptions)->Image fail
 {
     let width  = cast(s32, preview.width)
     let height = cast(s32, preview.height)
@@ -310,10 +310,10 @@ internal func decodeKodakPreview(bytes: const [..] u8, preview: const *KodakPrev
     let linear = cast([*] u16, Memory.alloc(pixels * 6))
     defer Memory.free(linear, pixels * 6)
     let reader       = Reader{bytes, littleEndian: preview.littleEndian}
-    let color        = prepareKodakColor(&reader, calibration, preview.layout)
+    let color        = prepareKodakColor(ref reader, calibration, preview.layout)
     let source       = try reader.checkedRange(preview.data.offset, preview.data.length)
     let index        = try reader.checkedRange(preview.blockEnds.offset, cast(u64, preview.blockEnds.count) * 4)
-    var rows         = KodakRows{source, index, preview, &color, linear}
+    var rows         = KodakRows{source, index, preview, ref color, linear}
     let ycbcr        = preview.layout == .YcbcrCompressed
     let rowsPerBlock = ycbcr ? 2_u32 : 1_u32
     let blockWidth   = ycbcr ? 128_u32 : 256_u32
@@ -325,13 +325,13 @@ internal func decodeKodakPreview(bytes: const [..] u8, preview: const *KodakPrev
         const MaxBatches = 8_u32
         let batches = Math.min(Math.min(cast(u32, workers), MaxBatches), bandCount)
         var errors: [MaxBatches] Swag.Error
-        parallel for |&rows, bandCount, blocksPerRow, rowsPerBlock, batches, &errors| batch in batches
+        parallel for |ref rows, bandCount, blocksPerRow, rowsPerBlock, batches, ref errors| batch in batches
         {
             let start = cast(u32, (cast(u64, batch) * bandCount) / batches)
             let end   = cast(u32, ((cast(u64, batch) + 1) * bandCount) / batches)
-            catch rows.decode(start, end, blocksPerRow, rowsPerBlock)
+            catch rows.decode(start, end, blocksPerRow, rowsPerBlock) as e
             {
-                errors[batch].capture(Swag.err)
+                errors[batch].capture(e)
             }
         }
 

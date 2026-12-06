@@ -83,7 +83,7 @@ internal struct NativeSurface
 
     presentationDC:     HDC
     presentationBitmap: HBITMAP
-    presentationPixels: *u8?
+    presentationPixels: maybe *u8
     presentationWidth:  s32
     presentationHeight: s32
     presentedTinted:    bool
@@ -177,7 +177,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
     }
 
     // Get 'Surface' pointer
-    let surface = cast(*Surface?, cast #bit (u64, GetWindowLongPtrW(hWnd, GWLP_USERDATA)))
+    let surface = cast(maybe *Surface, cast #bit (u64, GetWindowLongPtrW(hWnd, GWLP_USERDATA)))
     if surface
     {
         if g_TaskbarCreated != 0 and msg == g_TaskbarCreated
@@ -217,7 +217,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             evt.kind      = .CustomMessage
             evt.messageId = msg - WM_APP
             evt.param     = lParam
-            surface.wnd.view.sendEvent(&evt)
+            surface.wnd.view.sendEvent(ref evt)
             return TRUE
         }
 
@@ -320,7 +320,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
         case WM_NCCALCSIZE:
             if wParam and surface.inDiscretePlacement
             {
-                let params = cast(const *NCCALCSIZE_PARAMS, cast #bit (u64, lParam))
+                let params = cast(*const NCCALCSIZE_PARAMS, cast #bit (u64, lParam))
                 surface.presentDiscretePlacement(params.rgrc[0])
             }
 
@@ -328,7 +328,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
 
         case WM_NCHITTEST:
             var pt = Math.Point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}
-            surface.screenToSurface(&pt)
+            surface.screenToSurface(ref pt)
 
             if surface.wnd.hitTestCaptionButton(pt)
             {
@@ -360,13 +360,13 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
 
         case WM_PAINT:
             var ps: PAINTSTRUCT
-            discard BeginPaint(hWnd, &ps)
+            discard BeginPaint(hWnd, ref ps)
             if not surface.initializing and not surface.inDiscretePlacement
             {
                 surface.invalidatePhysicalRect(Math.Rectangle{cast(f32, ps.rcPaint.left), cast(f32, ps.rcPaint.top), cast(f32, (ps.rcPaint.right - ps.rcPaint.left)), cast(f32, (ps.rcPaint.bottom - ps.rcPaint.top))})
             }
 
-            EndPaint(hWnd, &ps)
+            EndPaint(hWnd, ref ps)
 
             // Publish from the application clock, including its timer inside USER32's
             // sizing loop. Several native size messages can share one paint and transfer.
@@ -380,7 +380,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             if wParam == HTCAPTION
             {
                 var pt = Math.Point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}
-                surface.screenToSurface(&pt)
+                surface.screenToSurface(ref pt)
                 if surface.wnd.editCaptionPath(pt)
                 {
                     return 0
@@ -397,7 +397,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             if wParam == HTCAPTION
             {
                 var pt = Math.Point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}
-                surface.screenToSurface(&pt)
+                surface.screenToSurface(ref pt)
                 surface.wnd.notifyCaptionPress(pt)
             }
 
@@ -483,7 +483,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             if hm != null
             {
                 var info: MONITORINFO
-                catch GetMonitorInfoA(hm, &info)
+                catch GetMonitorInfoA(hm, ref info)
                 let sdw = cast(s32, (surface.shadowMargin() * surface.dpiScale))
 
                 mm.ptMaxPosition.x = (info.rcWork.left - info.rcMonitor.left) - sdw
@@ -512,7 +512,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
 
             // An interactive move adopts the suggested physical rectangle. The next
             // resize or frame lays out the tree at that committed size and scale.
-            let suggested = cast(const *RECT, cast #bit (u64, lParam))
+            let suggested = cast(*const RECT, cast #bit (u64, lParam))
             catch SetWindowPos(hWnd, null, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, SWP_NOZORDER | SWP_NOACTIVATE)
             return 0
 
@@ -627,9 +627,9 @@ private impl Surface
 
             var wc: WNDCLASSW
             wc.hInstance     = GetModuleHandleW(null)
-            wc.cbWndExtra    = #sizeof(*void?)
+            wc.cbWndExtra    = #sizeof(maybe *void)
             wc.style         = CS_DBLCLKS
-            wc.lpfnWndProc   = cast(const *void?, &winProc)
+            wc.lpfnWndProc   = cast(maybe *const void, ref winProc)
             wc.hCursor       = LoadCursorA(null, MAKEINTRESOURCEA(IDC_ARROW))
             wc.hIcon         = hIcon
             wc.lpszClassName = className
@@ -654,7 +654,7 @@ private impl Surface
         }
 
         // Create window
-        result.hWnd = cast(const *void?, CreateWindowExW(winFlagsEx, className, surfaceName, winFlags, x, y, width, height, null, null, GetModuleHandleW(null), result))
+        result.hWnd = cast(maybe *const void, CreateWindowExW(winFlagsEx, className, surfaceName, winFlags, x, y, width, height, null, null, GetModuleHandleW(null), result))
         if not result.hWnd
         {
             try failWinError(GetLastError())
@@ -778,7 +778,7 @@ impl Surface
 
         // Query the committed drawable once, even if several WM_SIZE messages arrived.
         var client: RECT
-        if not GetClientRect(.hWnd, &client) or client.right <= 0 or client.bottom <= 0
+        if not GetClientRect(.hWnd, ref client) or client.right <= 0 or client.bottom <= 0
         {
             return
         }
@@ -801,7 +801,7 @@ impl Surface
     {
         var result: #returntype
         result.length = #sizeof(result)
-        discard GetWindowPlacement(.hWnd, &result)
+        discard GetWindowPlacement(.hWnd, ref result)
         result.flags   = 0
         result.showCmd = showCmd
         result.rcNormalPosition = RECT{cast(s32, pos.x), cast(s32, pos.y), cast(s32, pos.right()), cast(s32, pos.bottom())}
@@ -810,7 +810,7 @@ impl Surface
             let point   = POINT{cast(s32, pos.x), cast(s32, pos.y)}
             let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST)
             var info: MONITORINFO
-            catch GetMonitorInfoA(monitor, &info)
+            catch GetMonitorInfoA(monitor, ref info)
             let dx = info.rcWork.left - info.rcMonitor.left
             let dy = info.rcWork.top - info.rcMonitor.top
             result.rcNormalPosition.left   -= dx
@@ -822,7 +822,7 @@ impl Surface
         return result
     }
 
-    internal mtd const nativeRenderHandle()->const *void? => cast(const *void?, .hWnd)
+    internal mtd const nativeRenderHandle()->maybe *const void => cast(maybe *const void, .hWnd)
 
     // Returns the Win32 window handle owned by this surface.
     mtd const win32Handle()->HWND => .hWnd
@@ -860,8 +860,8 @@ impl Surface
         info.bmiHeader.biPlanes      = 1
         info.bmiHeader.biBitCount    = 32
         info.bmiHeader.biCompression = BI_RGB
-        var pixels: *u8?
-        let bitmap = try CreateDIBSection(null, &info, cast(UINT, DIB_RGB_COLORS), &pixels, null, 0)
+        var pixels: maybe *u8
+        let bitmap = try CreateDIBSection(null, ref info, cast(UINT, DIB_RGB_COLORS), ref pixels, null, 0)
         if not SelectObject(dc, cast(HGDIOBJ, bitmap))
         {
             let error = GetLastError()
@@ -877,7 +877,7 @@ impl Surface
         .presentationHeight = height
     }
 
-    internal mtd presentNativeTarget(target: const *Pixel.RenderTarget, paintedRect: Math.Rectangle, tinted: bool)->bool fail
+    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget, paintedRect: Math.Rectangle, tinted: bool)->bool fail
     {
         let size   = SIZE{.rc.width, .rc.height}
         let bounds = Math.Rectangle{0, 0, cast(f32, size.cx), cast(f32, size.cy)}
@@ -908,15 +908,15 @@ impl Surface
         let source = POINT{}
         let blend  = BLENDFUNCTION{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA}
         var update = UPDATELAYEREDWINDOWINFO{cbSize: cast(u32, #sizeof(UPDATELAYEREDWINDOWINFO)),
-                                             psize: &size, hdcSrc: .presentationDC, pptSrc: &source,
-                                             pblend: &blend, dwFlags: ULW_ALPHA | ULW_EX_NORESIZE, prcDirty: &dirty}
+                                             psize: ref size, hdcSrc: .presentationDC, pptSrc: ref source,
+                                             pblend: ref blend, dwFlags: ULW_ALPHA | ULW_EX_NORESIZE, prcDirty: ref dirty}
         if .presentingPlacement
         {
-            update.pptDst  = &.placementOrigin
+            update.pptDst  = ref .placementOrigin
             update.dwFlags = ULW_ALPHA
         }
 
-        if not UpdateLayeredWindowIndirect(.hWnd, &update)
+        if not UpdateLayeredWindowIndirect(.hWnd, ref update)
         {
             return false
         }
@@ -925,15 +925,15 @@ impl Surface
         return true
     }
 
-    private mtd readPresentationPixels(target: const *Pixel.RenderTarget, dirty: RECT)->bool
+    private mtd readPresentationPixels(target: *const Pixel.RenderTarget, dirty: RECT)->bool
     {
         var framebuffer, buffer, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &framebuffer)
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer)
-        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels)
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, ref framebuffer)
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref buffer)
+        glGetIntegerv(GL_PACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_PACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_PACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_PACK_SKIP_PIXELS, ref skipPixels)
         defer
         {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, cast(GLuint, framebuffer))
@@ -969,17 +969,17 @@ impl Surface
         // displaced frame during maximize and restore; an immediate placement keeps every frame
         // internally consistent.
         var transitionsForcedDisabled = TRUE
-        discard DwmSetWindowAttribute(.hWnd, DWMWA_TRANSITIONS_FORCEDISABLED, cast(LPCVOID, &transitionsForcedDisabled), #sizeof(transitionsForcedDisabled))
+        discard DwmSetWindowAttribute(.hWnd, DWMWA_TRANSITIONS_FORCEDISABLED, cast(LPCVOID, ref transitionsForcedDisabled), #sizeof(transitionsForcedDisabled))
 
         // The corner belongs to the theme, which stamps it into the alpha channel the compositor
         // reads. Letting the platform round the window rectangle on top of that cut the corner
         // twice: the transparent margin the drop shadow is cast into is part of that rectangle,
         // so the system arc sliced through the shadow instead of following the body.
         var cornerPreference = DWMWCP_DONOTROUND
-        discard DwmSetWindowAttribute(.hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, cast(LPCVOID, &cornerPreference), #sizeof(cornerPreference))
+        discard DwmSetWindowAttribute(.hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, cast(LPCVOID, ref cornerPreference), #sizeof(cornerPreference))
 
         var borderColor = DWMWA_COLOR_NONE
-        discard DwmSetWindowAttribute(.hWnd, DWMWA_BORDER_COLOR, cast(LPCVOID, &borderColor), #sizeof(borderColor))
+        discard DwmSetWindowAttribute(.hWnd, DWMWA_BORDER_COLOR, cast(LPCVOID, ref borderColor), #sizeof(borderColor))
     }
 
     // Shows `icon` for this surface in the notification area, with an optional tooltip.
@@ -991,7 +991,7 @@ impl Surface
     //
     // NIM_SETVERSION selects the Shell's current callback format. If it is unavailable, the
     // window procedure continues to recognize the version 0 mouse notifications.
-    mtd setTrayIcon(icon: Pixel.Image, tip: string? = null)
+    mtd setTrayIcon(icon: Pixel.Image, tip: maybe string = null)
     {
         if not .app.renderer.needsNativeWindow()
         {
@@ -1028,10 +1028,10 @@ impl Surface
         {
             tnid.uFlags |= NIF_TIP
             let count = Math.min(tipText.count, #sizeof(tnid.szTip) - 1)
-            Memory.copy(&tnid.szTip[0], unwrap tipText.buffer, count)
+            Memory.copy(ref tnid.szTip[0], unwrap tipText.buffer, count)
         }
 
-        catch Shell_NotifyIconA(NIM_ADD, &tnid)
+        catch Shell_NotifyIconA(NIM_ADD, ref tnid)
         {
             catch DestroyIcon(.trayIcon)
             .trayIcon = null
@@ -1039,7 +1039,7 @@ impl Surface
         }
 
         tnid.uVersion = TrayIconVersion4
-        catch Shell_NotifyIconA(NIM_SETVERSION, &tnid)
+        catch Shell_NotifyIconA(NIM_SETVERSION, ref tnid)
         {
             return
         }
@@ -1079,9 +1079,9 @@ impl Surface
             }
         }
 
-        fill(&tnid.szInfoTitle[0], #sizeof(tnid.szInfoTitle), title)
-        fill(&tnid.szInfo[0], #sizeof(tnid.szInfo), message)
-        catch Shell_NotifyIconW(NIM_MODIFY, &tnid)
+        fill(ref tnid.szInfoTitle[0], #sizeof(tnid.szInfoTitle), title)
+        fill(ref tnid.szInfo[0], #sizeof(tnid.szInfo), message)
+        catch Shell_NotifyIconW(NIM_MODIFY, ref tnid)
     }
 
     // Returns the visible Shell icon bounds for desktop input tests.
@@ -1095,7 +1095,7 @@ impl Surface
         var identifier = NOTIFYICONIDENTIFIER{cbSize: cast(DWORD, #sizeof(NOTIFYICONIDENTIFIER)),
                                               hWnd: .hWnd,
                                               uID: TrayIconID}
-        return Shell_NotifyIconGetRect(&identifier, rect) == S_OK
+        return Shell_NotifyIconGetRect(ref identifier, rect) == S_OK
     }
 
     // Reports whether the native notification-area registration succeeded.
@@ -1117,7 +1117,7 @@ impl Surface
             tnid.cbSize = #sizeof(NOTIFYICONDATAA)
             tnid.hWnd   = .hWnd
             tnid.uID    = TrayIconID
-            catch Shell_NotifyIconA(NIM_DELETE, &tnid)
+            catch Shell_NotifyIconA(NIM_DELETE, ref tnid)
         }
 
         catch DestroyIcon(.trayIcon)
@@ -1533,7 +1533,7 @@ impl Surface
         // still normal would move it there before USER32 applies the maximized state.
         ShowWindow(.hWnd, SW_SHOWMAXIMIZED)
         var placement = .nativePlacement(.restoredPosition, SW_SHOWMAXIMIZED)
-        catch SetWindowPlacement(.hWnd, &placement)
+        catch SetWindowPlacement(.hWnd, ref placement)
     }
 
     // Leaves a maximized or minimized state and places the surface, in one native transaction.
@@ -1565,7 +1565,7 @@ impl Surface
         defer .finishDiscretePlacement()
         .invalidate()
         var placement = .nativePlacement(clampPos, SW_SHOWNORMAL)
-        catch SetWindowPlacement(.hWnd, &placement)
+        catch SetWindowPlacement(.hWnd, ref placement)
     }
 
     // Restores a minimized or maximized surface to its normal bounds.
@@ -1615,7 +1615,7 @@ impl Surface
         }
 
         var wpt = POINT{cast(s32, pt.x), cast(s32, pt.y)}
-        ScreenToClient(.hWnd, &wpt)
+        ScreenToClient(.hWnd, ref wpt)
         pt.x = wpt.x / .dpiScale
         pt.y = wpt.y / .dpiScale
     }
@@ -1631,7 +1631,7 @@ impl Surface
         }
 
         var wpt = POINT{cast(s32, (pt.x * .dpiScale)), cast(s32, (pt.y * .dpiScale))}
-        ClientToScreen(.hWnd, &wpt)
+        ClientToScreen(.hWnd, ref wpt)
         pt.x = wpt.x
         pt.y = wpt.y
     }

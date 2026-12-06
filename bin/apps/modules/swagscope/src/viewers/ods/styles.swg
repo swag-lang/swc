@@ -14,7 +14,7 @@ private struct Delta
 
 private impl Delta
 {
-    mtd overlay(other: const *Delta)
+    mtd overlay(other: *const Delta)
     {
         if other.mask & 1
         {
@@ -27,7 +27,7 @@ private impl Delta
         }
 
         .mask |= other.mask
-        .look.alignment.apply(&other.look.alignment)
+        .look.alignment.apply(ref other.look.alignment)
         .look.limited = .look.limited or other.look.limited
         if other.width >= 0
         {
@@ -117,7 +117,7 @@ private func edge(value: string)->Xlsx.CellEdge
     return result
 }
 
-private func readDelta(result: *Delta, token: const *Package.Token)
+private func readDelta(result: *Delta, token: *const Package.Token)
 {
     if let value = token.attribute("background-color")
     {
@@ -230,7 +230,7 @@ impl Styles
         var current: Named
         var inStyle   = false
         var isDefault = false
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -252,7 +252,7 @@ impl Styles
                 }
                 else if inStyle
                 {
-                    readDelta(&current.delta, &token)
+                    readDelta(ref current.delta, ref token)
                 }
             }
 
@@ -264,7 +264,7 @@ impl Styles
                     {
                         if let entry = .defaults.tryFind(current.family)
                         {
-                            entry.value.overlay(&current.delta)
+                            entry.value.overlay(ref current.delta)
                         }
                         else
                         {
@@ -346,7 +346,7 @@ impl Styles
 
         for offset in chain.count
         {
-            result.overlay(&.names[chain[chain.count - offset - 1]].delta)
+            result.overlay(ref .names[chain[chain.count - offset - 1]].delta)
         }
 
         return result
@@ -371,7 +371,7 @@ impl Styles
         let properties = .typography.lookup(name, .Cell)
         var run: Docx.RunFormat
         run.size = 22
-        properties.applyRun(&run)
+        properties.applyRun(ref run)
         result.font.size      = cast(f32, run.size) / 2
         result.font.bold      = run.bold == .On
         result.font.italic    = run.italic == .On

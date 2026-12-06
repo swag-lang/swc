@@ -55,7 +55,7 @@ using Core
     {
         var lines = try File.readAllLines(dataPath)
         var r: Parser.RegExp
-        for &l in lines
+        for ref l in lines
         {
             l.replace("as", "_as")
             l.replace("is", "_is")
@@ -64,13 +64,13 @@ using Core
             l.replace("in", "_in")
 
             result += "internal const "
-            if try r.match(#raw "(\w+) -> (\w+)", l[])
+            if try r.match(#raw "(\w+) -> (\w+)", deref l)
             {
                 result += r[2]
                 result += " = "
                 result += r[1]
             }
-            else if try r.match(#raw "(\w+) (\w+) (\w+) -> (\w+)", l[])
+            else if try r.match(#raw "(\w+) (\w+) (\w+) -> (\w+)", deref l)
             {
                 result += r[4]
                 result += " = "
@@ -80,7 +80,7 @@ using Core
                 result += " "
                 result += r[3]
             }
-            else if try r.match(#raw "NOT (\w+) -> (\w+)", l[])
+            else if try r.match(#raw "NOT (\w+) -> (\w+)", deref l)
             {
                 result += r[2]
                 result += " = ~"

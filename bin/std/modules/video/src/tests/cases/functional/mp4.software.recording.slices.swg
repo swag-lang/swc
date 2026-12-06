@@ -50,7 +50,7 @@ private func slicedRecordingPicture(shift: u64)->Image
         for frame in 4_u64
         {
             let image = slicedRecordingPicture(frame)
-            expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+            expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
         }
 
         expect recorder.repeatLastFrame(expect pacer.slotAt(4))
@@ -66,10 +66,10 @@ private func slicedRecordingPicture(shift: u64)->Image
         var previousLuma: Array!{u8}
         for frame in 5_u64
         {
-            expect reader.decodeFramePlanesInto(&decoded, frame)
+            expect reader.decodeFramePlanesInto(ref decoded, frame)
             let image = slicedRecordingPicture(Math.min(frame, 3_u64))
             var expected: Nv12Frame
-            expect expected.convertFrom(&image)
+            expect expected.convertFrom(ref image)
             if qp == 0
             {
                 Swag.require(Slice.equals(decoded.luma.toSlice(), expected.luma()))
@@ -108,11 +108,11 @@ private func slicedRecordingPicture(shift: u64)->Image
     let path = videoTempPath("mp4-software-slice-invalid", "mp4")
     defer discard catch File.delete(path)
     var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.createVideoOnly(path, 64, 64, 90_000, sliceCount: 0) as rejected
+    discard catch Mp4.SoftwareRecording.createVideoOnly(path, 64, 64, 90_000, sliceCount: 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.create(path, 64, 64, 90_000, 48_000, 1, sliceCount: 5) as rejected
+    discard catch Mp4.SoftwareRecording.create(path, 64, 64, 90_000, 48_000, 1, sliceCount: 5) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 64, 64, 90_000, [], sliceCount: 9) as rejected
+    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 64, 64, 90_000, [], sliceCount: 9) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(not File.exists(path))
 }

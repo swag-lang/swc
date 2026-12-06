@@ -23,15 +23,15 @@ const FilterWidth      = 260.0
 const RingsWidth       = 130.0
 
 var app:        Application
-var g_Surface:  *Surface?
-var g_View:     *Wnd?
-var g_Title:    *Label?
-var g_SubTitle: *Label?
-var g_Footer:   *Label?
-var g_Filter:   *EditBox?
-var g_Rings:    *CheckButton?
-var g_Sheet:    *SheetWnd?
-var g_Widgets:  *WidgetWall?
+var g_Surface:  maybe *Surface
+var g_View:     maybe *Wnd
+var g_Title:    maybe *Label
+var g_SubTitle: maybe *Label
+var g_Footer:   maybe *Label
+var g_Filter:   maybe *EditBox
+var g_Rings:    maybe *CheckButton
+var g_Sheet:    maybe *SheetWnd
+var g_Widgets:  maybe *WidgetWall
 
 var g_ThemeButtons: Array!{*PushButton}
 var g_PageButtons:  Array!{*PushButton}
@@ -452,7 +452,7 @@ func createRootView()
     layoutRootView()
     view.registerKeyShortcut(.None, .F1, "next-page")
     view.registerKeyShortcut(.None, .F2, "next-palette")
-    view.hookOnEvent = &onRootEvent
+    view.hookOnEvent = ref onRootEvent
 }
 
 #main
@@ -469,7 +469,7 @@ func createRootView()
     createRootView()
     showPage(g_Page)
 
-    app.sigFrame += &onFrame
+    app.sigFrame += ref onFrame
     if Env.isSmokeRun()
     {
         app.maxRunFrame = cast(u32, (MaxPages * ThemeVariantCount * TestFramesPerPage + 10))

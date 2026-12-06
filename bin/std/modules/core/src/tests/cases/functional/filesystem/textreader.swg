@@ -30,7 +30,7 @@ using Swag
     expect reader.open(fileName)
     defer reader.close()
     var line = String.from("stale")
-    Swag.require(not (expect reader.readLine(&line)))
+    Swag.require(not (expect reader.readLine(ref line)))
     Swag.require(line.isEmpty())
     Swag.require(expect reader.readToEnd().isEmpty())
 }
@@ -52,7 +52,7 @@ using Swag
     var scratch: ScratchAllocator
     scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: IAllocator = &scratch
+    let allocator: IAllocator = ref scratch
     scope
     {
         let storage = Memory.alloc(ScratchSize, allocator)
@@ -142,9 +142,9 @@ using Swag
 
     var longLine: Array!{u8}
     longLine.resize(ByteSink.WindowSize + 11)
-    for &value, index in longLine
+    for ref value, index in longLine
     {
-        value[] = cast(u8, ('a'_u64 + index % 26))
+        deref value = cast(u8, ('a'_u64 + index % 26))
     }
 
     longLine[ByteSink.WindowSize - 1] = '\r'
@@ -205,7 +205,7 @@ using Swag
     const Malformed: [8] u8 = [0xEF, 0xBB, 0xBF, 'o', 'k', '\r', '\n', 0xC3]
     discard expect File.writeAllBytes(fileName, Malformed)
     var outcome: Swag.Error
-    discard catch File.readAllText(fileName, normalizeEol: true) as outcome
+    discard catch File.readAllText(fileName, normalizeEol: true) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -222,13 +222,13 @@ using Swag
     var reader: File.TextReader
     var line:   String
     expect reader.open(first)
-    Swag.require(expect reader.readLine(&line))
+    Swag.require(expect reader.readLine(ref line))
     Swag.require(line == "first")
     reader.close()
 
     expect reader.open(second)
     defer reader.close()
-    Swag.require(expect reader.readLine(&line))
+    Swag.require(expect reader.readLine(ref line))
     Swag.require(line == "second")
 }
 
@@ -245,7 +245,7 @@ using Swag
 
     var line:      String
     var lineError: Swag.Error
-    discard catch reader.readLine(&line) as lineError
+    discard catch reader.readLine(ref line) into lineError
     Swag.require(lineError.value() is Errors.InvalidFormatError)
 
     reader.close()
@@ -253,7 +253,7 @@ using Swag
     expect reader.open(fileName)
 
     var textError: Swag.Error
-    discard catch reader.readToEnd() as textError
+    discard catch reader.readToEnd() into textError
     Swag.require(textError.value() is Errors.InvalidFormatError)
 }
 
@@ -294,15 +294,15 @@ using Swag
         let expected = String.join(Ascii[until length - Tail.count], Tail)
         for Endings.count
         {
-            Swag.require(expect reader.readLine(&line) and Slice.equals(line.toSlice(), Ascii[until length]))
+            Swag.require(expect reader.readLine(ref line) and Slice.equals(line.toSlice(), Ascii[until length]))
             var outcome: Swag.Error
-            discard catch reader.readLine(&line) as outcome
+            discard catch reader.readLine(ref line) into outcome
             Swag.require(outcome.value() is Errors.InvalidFormatError)
-            Swag.require(expect reader.readLine(&line) and Slice.equals(line.toSlice(), expected.toSlice()))
+            Swag.require(expect reader.readLine(ref line) and Slice.equals(line.toSlice(), expected.toSlice()))
         }
     }
 
-    Swag.require(not (expect reader.readLine(&line)) and line.isEmpty())
+    Swag.require(not (expect reader.readLine(ref line)) and line.isEmpty())
 }
 
 // An empty file has no line, and both reader operations return empty results at end of file.
@@ -317,7 +317,7 @@ using Swag
     defer reader.close()
 
     var line = String.from("stale")
-    Swag.require(not (expect reader.readLine(&line)))
+    Swag.require(not (expect reader.readLine(ref line)))
     Swag.require(line.isEmpty())
     Swag.require(expect reader.readToEnd().isEmpty())
 }
@@ -334,7 +334,7 @@ using Swag
     defer reader.close()
 
     var line: String
-    Swag.require(expect reader.readLine(&line) and line == "first")
+    Swag.require(expect reader.readLine(ref line) and line == "first")
     Swag.require(expect reader.readToEnd() == "second\nthird")
 }
 
@@ -355,7 +355,7 @@ using Swag
     payload[Window - 1] = '\r'
     payload[Window]     = '\n'
     Memory.copy(payload.buffer + TailStart, TailPrefix.buffer, TailPrefix.count)
-    let pattern = cast(const [..] u8, "x9Z\r\nq")
+    let pattern = cast([..] const u8, "x9Z\r\nq")
     for index in RuneStart - TailStart - TailPrefix.count
     {
         payload[TailStart + TailPrefix.count + index] = pattern[index % pattern.count]
@@ -370,7 +370,7 @@ using Swag
     expect reader.open(fileName)
     defer reader.close()
     var line: String
-    Swag.require(expect reader.readLine(&line))
+    Swag.require(expect reader.readLine(ref line))
     Swag.require(Slice.equals(line.toSlice(), payload[Bom.count until Window - 1]))
     let tail = expect reader.readToEnd()
     Swag.require(Slice.equals(tail.toSlice(), payload[TailStart to]))
@@ -380,7 +380,7 @@ using Swag
     {
         Swag.require(expect reader.readToEnd().isEmpty())
         line = "stale"
-        Swag.require(not (expect reader.readLine(&line)))
+        Swag.require(not (expect reader.readLine(ref line)))
         Swag.require(line.isEmpty())
     }
 
@@ -389,9 +389,9 @@ using Swag
     payload[2 * Window] = 'A'
     discard expect File.writeAllBytes(fileName, payload)
     expect reader.open(fileName)
-    Swag.require(expect reader.readLine(&line))
+    Swag.require(expect reader.readLine(ref line))
     var outcome: Swag.Error
-    discard catch reader.readToEnd() as outcome
+    discard catch reader.readToEnd() into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 }
 
@@ -417,10 +417,10 @@ using Swag
     defer reader.close()
 
     var line: String
-    Swag.require(expect reader.readLine(&line))
+    Swag.require(expect reader.readLine(ref line))
     Swag.require(line.length == 64 * 1024 - 1)
     Swag.require(line[0] == 'a' and line[line.length - 1] == 'a')
-    Swag.require(expect reader.readLine(&line) and line == "tail")
-    let hasMoreLines = expect reader.readLine(&line)
+    Swag.require(expect reader.readLine(ref line) and line == "tail")
+    let hasMoreLines = expect reader.readLine(ref line)
     Swag.require(not hasMoreLines)
 }

@@ -29,7 +29,7 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
 
 #test
 {
-    let key  = cast(const [..] u8, "key")
+    let key  = cast([..] const u8, "key")
     let text = "The quick brown fox jumps over the lazy dog"
     let expected: [32] u8 = [
         0xF7, 0xBC, 0x83, 0xF4, 0x30, 0x53, 0x84, 0x24,
@@ -37,12 +37,12 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
         0xEF, 0x4D, 0x59, 0xA1, 0x49, 0x46, 0x17, 0x59,
         0x97, 0x47, 0x9D, 0xBC, 0x2D, 0x1A, 0x3C, 0xD8]
 
-    let actual = Crypto.HmacSha256.compute(key, cast(const [..] u8, text))
+    let actual = Crypto.HmacSha256.compute(key, cast([..] const u8, text))
     Swag.require(Slice.equals(actual, expected))
 
     var incremental = Crypto.HmacSha256.create(key)
-    incremental.update(cast(const [..] u8, text[until 12]))
-    incremental.update(cast(const [..] u8, text[12 to]))
+    incremental.update(cast([..] const u8, text[until 12]))
+    incremental.update(cast([..] const u8, text[12 to]))
     let split = incremental.finalize()
     Swag.require(Slice.equals(split, expected))
     Swag.require(not incremental.initialized)
@@ -52,7 +52,7 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
 {
     var key: [131] u8
     Memory.set(key.buffer, 0xAA_u8, key.count)
-    let data = cast(const [..] u8, "Test Using Larger Than Block-Size Key - Hash Key First")
+    let data = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
     const expected: [32] u8 = [
         0x60, 0xE4, 0x31, 0x59, 0x1E, 0xE0, 0xB6, 0x7F,
         0x0D, 0x8A, 0x26, 0xAA, 0xCB, 0xF5, 0xB7, 0x7F,
@@ -64,8 +64,8 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
 
 #test
 {
-    let password = cast(const [..] u8, "password")
-    let salt     = cast(const [..] u8, "salt")
+    let password = cast([..] const u8, "password")
+    let salt     = cast([..] const u8, "salt")
     let expected: [64] u8 = [
         0xAE, 0x4D, 0x0C, 0x95, 0xAF, 0x6B, 0x46, 0xD3,
         0x2D, 0x0A, 0xDF, 0xF9, 0x28, 0xF0, 0x6D, 0xD0,
@@ -82,7 +82,7 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
 
     var overlapping: [64] u8
     Memory.copy(overlapping.buffer, password.buffer, password.count)
-    let overlappingPassword = cast(const [..] u8, overlapping[until 8])
+    let overlappingPassword = cast([..] const u8, overlapping[until 8])
     expect Crypto.pbkdf2HmacSha256(overlappingPassword, salt, 2, overlapping)
     Swag.require(Slice.equals(overlapping, expected))
 
@@ -110,14 +110,14 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
     }
 
     var errOutcome: Swag.Error
-    discard catch Crypto.pbkdf2HmacSha256(password, salt, 0, partial) as errOutcome
+    discard catch Crypto.pbkdf2HmacSha256(password, salt, 0, partial) into errOutcome
     let err = errOutcome.value()
     Swag.require((err is Errors.BadParameterError))
 }
 
 #test
 {
-    let empty         = cast(const [..] u8, "")
+    let empty         = cast([..] const u8, "")
     let one:   [1] u8 = [1]
     let other: [1] u8 = [2]
     Swag.require(Crypto.constantTimeEqual(empty, empty))
@@ -153,8 +153,8 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
 
 #test
 {
-    let password    = cast(const [..] u8, "password")
-    let salt        = cast(const [..] u8, "salt")
+    let password    = cast([..] const u8, "password")
+    let salt        = cast([..] const u8, "salt")
     let expected224 = pbkdf2HexBytes("93200ffa96c5776d38fa10abdf8f5bfc0054b9718513df472d2331d2d1e66a3f97b510224f700ce72581ffb10a1c99ec99a8cc1b951851a71f30d9265fccf912")
     let expected384 = pbkdf2HexBytes("54f775c6d790f21930459162fc535dbf04a939185127016a04176a0730c6f1f4fb48832ad1261baadd2cedd50814b1c806ad1bbf43ebdc9d047904bf7ceafe1e")
     let expected512 = pbkdf2HexBytes("e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53cf76cab2868a39b9f7840edce4fef5a82be67335c77a6068e04112754f27ccf4e")
@@ -170,8 +170,8 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
     Swag.require(Crypto.constantTimeEqual(output512, expected512.toSlice()))
 
     var overlapping: [64] u8
-    Swag.memcpy(&overlapping[0], password.buffer, password.count)
-    expect Crypto.pbkdf2HmacSha224(cast(const [..] u8, overlapping[until 8]), salt, 2, overlapping)
+    Swag.memcpy(ref overlapping[0], password.buffer, password.count)
+    expect Crypto.pbkdf2HmacSha224(cast([..] const u8, overlapping[until 8]), salt, 2, overlapping)
     Swag.require(Crypto.constantTimeEqual(overlapping, expected224.toSlice()))
 
     var empty: [1] u8

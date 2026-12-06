@@ -83,7 +83,7 @@ using Swag
     Swag.require(spans[1].start == 7 and spans[1].length == 5)
 
     var invalidPatternError: Swag.Error
-    discard catch Text.NameMatcher.create("[", {regularExpression: true}) as invalidPatternError
+    discard catch Text.NameMatcher.create("[", {regularExpression: true}) into invalidPatternError
     Swag.require(invalidPatternError.value() != null)
 
     let zeroWidth = expect Text.NameMatcher.create(#raw "a*", {regularExpression: true})
@@ -109,7 +109,7 @@ using Swag
 #test
 {
     var expression = expect Parser.RegExp.create(#raw "item[0-9]+")
-    let matcher    = expect Text.NameMatcher.create(#raw "item[0-9]+", {regularExpression: true}, &expression)
+    let matcher    = expect Text.NameMatcher.create(#raw "item[0-9]+", {regularExpression: true}, ref expression)
     Swag.require(matcher.isMatch("item42"))
     Swag.require(not matcher.isMatch("other42"))
 }
@@ -123,6 +123,6 @@ using Swag
     Swag.require(Text.compareNames("item2", "item10", {natural: false}) > 0)
     Swag.require(Text.compareNames("item02", "item2") < 0)
 
-    let compareLength = func(left, right: const [..] u8)->s32 => left.count <=> right.count
+    let compareLength = func(left, right: [..] const u8)->s32 => left.count <=> right.count
     Swag.require(Text.compareNames("z", "aa", {compare: compareLength}) < 0)
 }

@@ -38,7 +38,7 @@ impl SceneSoundAlignment
             input.path     = view.path
             if player.film and player.film.audio
             {
-                input.sound = player.film.audio[]
+                input.sound = deref player.film.audio
             }
             else if player.sound
             {
@@ -63,7 +63,7 @@ impl SceneSoundAlignment
 
     private mtd calculate() fail
     {
-        let active = &.inputs[.leader]
+        let active = ref .inputs[.leader]
         let left   = try .envelope(active)
         if left.count < SampleRate
         {
@@ -71,7 +71,7 @@ impl SceneSoundAlignment
         }
 
         .offsets.resize(.inputs.count)
-        for &input, index in .inputs where index != .leader
+        for ref input, index in .inputs where index != .leader
         {
             if Swag.isCancelled()
             {
@@ -91,10 +91,10 @@ impl SceneSoundAlignment
         }
     }
 
-    private mtd envelope(input: const *AlignmentInput)->Array!{f32} fail
+    private mtd envelope(input: *const AlignmentInput)->Array!{f32} fail
     {
         var result: #returntype
-        let sound    = &input.sound
+        let sound    = ref input.sound
         let rate     = cast(u64, sound.sampleRateHz())
         let channels = sound.numChannels()
         let first    = cast(u64, Math.max(0, input.position - sound.timelineStartSeconds()) * cast(f64, rate))
@@ -107,22 +107,22 @@ impl SceneSoundAlignment
         var accumulator: f64
         var next:        u64
         var seen:        u64
-        try sound.decodePcm16(first, count, func|result = &result, rate, channels, accumulator = &accumulator, next = &next, seen = &seen|(samples)->bool
+        try sound.decodePcm16(first, count, func|result = ref result, rate, channels, accumulator = ref accumulator, next = ref next, seen = ref seen|(samples)->bool
         {
             for index in samples.count / channels
             {
                 for channel in channels
                 {
                     let sample = cast(f64, samples[index * channels + channel]) / 32768
-                    accumulator[] += sample * sample
+                    deref accumulator += sample * sample
                 }
 
-                seen[] += 1
-                if seen[] * SampleRate >= (next[] + 1) * rate
+                deref seen += 1
+                if deref seen * SampleRate >= (deref next + 1) * rate
                 {
-                    result.add(cast(f32, Math.sqrt(accumulator[])))
-                    accumulator[] = 0
-                    next[]        += 1
+                    result.add(cast(f32, Math.sqrt(deref accumulator)))
+                    deref accumulator = 0
+                    deref next        += 1
                 }
             }
 
@@ -132,7 +132,7 @@ impl SceneSoundAlignment
     }
 }
 
-func estimateSoundOffset(first, second: const [..] f32, maximumLag: s32)->{samples: s32, reliable: bool}
+func estimateSoundOffset(first, second: [..] const f32, maximumLag: s32)->{samples: s32, reliable: bool}
 {
     var best: f64 = -2.0
     var lag       = 0_s32
@@ -170,7 +170,7 @@ func estimateSoundOffset(first, second: const [..] f32, maximumLag: s32)->{sampl
     return {samples: lag, reliable: best > 0.65}
 }
 
-private func normalizedSoundCorrelation(first, second: const [..] f32, lag: s32, stride: u64)->f64
+private func normalizedSoundCorrelation(first, second: [..] const f32, lag: s32, stride: u64)->f64
 {
     let a = lag < 0 ? cast(u64, -lag) : 0
     let b = lag > 0 ? cast(u64, lag) : 0
@@ -220,7 +220,7 @@ impl ViewerWorkspace
             return
         }
 
-        SceneSoundAlignment.start(&.alignSound, me, scene)
+        SceneSoundAlignment.start(ref .alignSound, me, scene)
         if not .alignSound.started
         {
             .reportAlignmentFailure()
@@ -252,7 +252,7 @@ impl ViewerWorkspace
             return true
         }
 
-        for &view, index in scene.views
+        for ref view, index in scene.views
         {
             view.offset = .alignSound.offsets[index]
         }

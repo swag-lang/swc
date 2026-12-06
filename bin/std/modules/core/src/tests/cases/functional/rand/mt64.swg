@@ -71,7 +71,7 @@ using Swag
 
 #test
 {
-    const seed: const [..] u64 = [0x12345_u64, 0x23456_u64, 0x34567_u64, 0x45678_u64]
+    const seed: [..] const u64 = [0x12345_u64, 0x23456_u64, 0x34567_u64, 0x45678_u64]
     var rng: Random.MersenneTwister64
     rng.seedU64(seed)
 

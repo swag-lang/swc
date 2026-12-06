@@ -80,7 +80,7 @@ impl IWnd for ColorPopover
 impl ColorPopover
 {
     // Paints a swatch of `color` in `rect`, the checkerboard showing through a translucent one.
-    func paintSwatch(painter: *Painter, rect: Math.Rectangle, color: Color, metrics: const *ThemeMetrics, colors: const *ThemeColors)
+    func paintSwatch(painter: *Painter, rect: Math.Rectangle, color: Color, metrics: *const ThemeMetrics, colors: *const ThemeColors)
     {
         painter.setParams(.Antialiased)
         if not color.isOpaque()
@@ -204,7 +204,7 @@ impl ColorPopover
 
         SectionLabel.create(me, texts.ui_RecentColors, Math.Rectangle{x: PopoverPadding, y: y, width: 200, height: PopoverLabelRow})
         y += PopoverLabelRow
-        for color, i in .recent[]
+        for color, i in deref .recent
         {
             if i == PopoverColumns
             {
@@ -319,7 +319,7 @@ impl ColorPopover
     // Takes `color` as a choice of the reader: it joins the recent colours, then applies.
     mtd choose(color: Color)
     {
-        for c, i in .recent[] where sameHue(c, color)
+        for c, i in deref .recent where sameHue(c, color)
         {
             .recent.removeAtOrdered(i)
             break

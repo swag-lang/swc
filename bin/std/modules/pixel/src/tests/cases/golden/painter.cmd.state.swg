@@ -13,7 +13,7 @@ using Swag, Core
     var painter: Painter
     painter.begin()
     painter.end()
-    Testing.assertGolden(&painter, "state.empty")
+    Testing.assertGolden(ref painter, "state.empty")
 }
 
 #[Swag.TestTag("golden")]
@@ -23,7 +23,7 @@ using Swag, Core
     painter.begin()
     painter.clear(Color.fromArgb(Argb.CornflowerBlue))
     painter.end()
-    Testing.assertGolden(&painter, "state.clear")
+    Testing.assertGolden(ref painter, "state.clear")
 }
 
 #[Swag.TestTag("golden")]
@@ -36,7 +36,7 @@ using Swag, Core
     painter.rotateTransform(90.0_deg)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "state.transform.composed")
+    Testing.assertGolden(ref painter, "state.transform.composed")
 }
 
 // A push/pop pair must restore the exact previous transform, so the last Transform command has
@@ -50,7 +50,7 @@ using Swag, Core
     painter.translateTransform(5, 7)
     painter.popTransform()
     painter.end()
-    Testing.assertGolden(&painter, "state.transform.pushpop")
+    Testing.assertGolden(ref painter, "state.transform.pushpop")
 }
 
 // A translation of zero must not emit anything: the painter filters it out, and losing that
@@ -62,7 +62,7 @@ using Swag, Core
     painter.begin()
     painter.translateTransform(0, 0)
     painter.end()
-    Testing.assertGolden(&painter, "state.transform.identity.noop")
+    Testing.assertGolden(ref painter, "state.transform.identity.noop")
 }
 
 #[Swag.TestTag("golden")]
@@ -74,7 +74,7 @@ using Swag, Core
     painter.fillRect(0, 0, 200, 200, Color.fromArgb(Argb.Red))
     painter.resetClippingRect()
     painter.end()
-    Testing.assertGolden(&painter, "state.clip.rect")
+    Testing.assertGolden(ref painter, "state.clip.rect")
 }
 
 // Nested clips intersect; popping restores the enclosing rectangle.
@@ -90,7 +90,7 @@ using Swag, Core
     painter.fillRect(0, 0, 200, 200, Color.fromArgb(Argb.Green))
     painter.popClippingRect()
     painter.end()
-    Testing.assertGolden(&painter, "state.clip.nested")
+    Testing.assertGolden(ref painter, "state.clip.nested")
 }
 
 // Setting the same clipping rectangle twice must emit a single command.
@@ -102,7 +102,7 @@ using Swag, Core
     painter.setClippingRect(10, 10, 100, 50)
     painter.setClippingRect(10, 10, 100, 50)
     painter.end()
-    Testing.assertGolden(&painter, "state.clip.redundant")
+    Testing.assertGolden(ref painter, "state.clip.redundant")
 }
 
 #[Swag.TestTag("golden")]
@@ -116,7 +116,7 @@ using Swag, Core
     painter.endClippingRegion()
     painter.resetClippingRegion()
     painter.end()
-    Testing.assertGolden(&painter, "state.clip.region")
+    Testing.assertGolden(ref painter, "state.clip.region")
 }
 
 #[Swag.TestTag("golden")]
@@ -129,7 +129,7 @@ using Swag, Core
     painter.setBlendingMode(.Copy)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Green))
     painter.end()
-    Testing.assertGolden(&painter, "state.blending")
+    Testing.assertGolden(ref painter, "state.blending")
 }
 
 #[Swag.TestTag("golden")]
@@ -141,7 +141,7 @@ using Swag, Core
     painter.setColorMaskAlpha()
     painter.setColorMaskColor()
     painter.end()
-    Testing.assertGolden(&painter, "state.colormask")
+    Testing.assertGolden(ref painter, "state.colormask")
 }
 
 // pushState/popState restores transform, blending and color mask together.
@@ -156,5 +156,5 @@ using Swag, Core
     painter.translateTransform(3, 4)
     painter.popState()
     painter.end()
-    Testing.assertGolden(&painter, "state.pushpop")
+    Testing.assertGolden(ref painter, "state.pushpop")
 }

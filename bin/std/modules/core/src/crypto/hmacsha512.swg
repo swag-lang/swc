@@ -8,7 +8,7 @@ alias HmacSha512Digest = [64] u8
 alias HmacSha384Digest = [48] u8
 
 #[Swag.Inline]
-internal func(Words: u64) writeSha512HmacDigest(digest: const [*] u64, output: [*] u8)
+internal func writeSha512HmacDigest!{Words: u64}(digest: [*] const u64, output: [*] u8)
 {
     let destination = cast([*] u64, output)
     for pair in Words / 2
@@ -19,7 +19,7 @@ internal func(Words: u64) writeSha512HmacDigest(digest: const [*] u64, output: [
 }
 
 #[Swag.Inline]
-private func(Words: u64) sha512DigestBytes(digest: [Words] u64)->[Words * #sizeof(u64)] u8
+private func sha512DigestBytes!{Words: u64}(digest: [Words] u64)->[Words * #sizeof(u64)] u8
 {
     var result: #returntype
     writeSha512HmacDigest!{Words}(digest.buffer, result.buffer)
@@ -27,7 +27,7 @@ private func(Words: u64) sha512DigestBytes(digest: [Words] u64)->[Words * #sizeo
 }
 
 #[Swag.Inline]
-private func(Mask: u8) xorSha512HmacPad(pad: [*] u8)
+private func xorSha512HmacPad!{Mask: u8}(pad: [*] u8)
 {
     let mask = Math.Simd.splat(Mask)
     const Width = #sizeof(Math.Simd.U8x16)
@@ -50,7 +50,7 @@ public struct HmacSha512
 public impl HmacSha512
 {
     // Creates an initialized HMAC-SHA-512 sequence for `key`.
-    func create(key: const [..] u8)->HmacSha512
+    func create(key: [..] const u8)->HmacSha512
     {
         var result: #returntype
         result.reset(key)
@@ -58,7 +58,7 @@ public impl HmacSha512
     }
 
     // Replaces any previous keyed state and starts a new sequence for `key`.
-    mtd reset(key: const [..] u8)
+    mtd reset(key: [..] const u8)
     {
         if .initialized
         {
@@ -69,12 +69,12 @@ public impl HmacSha512
         if key.count > Hash.Sha512BlockSize
         {
             var hashed = sha512DigestBytes(Hash.Sha512.compute(key))
-            Swag.memcpy(&pad[0], &hashed[0], #sizeof(hashed))
+            Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
             secureClear(hashed)
         }
         else if key.count
         {
-            Swag.memcpy(&pad[0], key.buffer, key.count)
+            Swag.memcpy(ref pad[0], key.buffer, key.count)
         }
 
         .inner.reset()
@@ -91,7 +91,7 @@ public impl HmacSha512
     }
 
     // Includes `data` in the running authentication code.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         Swag.assert(.initialized, "HMAC-SHA-512 needs an initialized sequence")
         .inner.update(data)
@@ -116,7 +116,7 @@ public impl HmacSha512
     }
 
     // Computes HMAC-SHA-512 for `data` in one operation.
-    func compute(key, data: const [..] u8)->HmacSha512Digest
+    func compute(key, data: [..] const u8)->HmacSha512Digest
     {
         var hmac = HmacSha512.create(key)
         hmac.update(data)
@@ -145,7 +145,7 @@ public struct HmacSha384
 public impl HmacSha384
 {
     // Creates an initialized HMAC-SHA-384 sequence for `key`.
-    func create(key: const [..] u8)->HmacSha384
+    func create(key: [..] const u8)->HmacSha384
     {
         var result: #returntype
         result.reset(key)
@@ -153,7 +153,7 @@ public impl HmacSha384
     }
 
     // Replaces any previous keyed state and starts a new sequence for `key`.
-    mtd reset(key: const [..] u8)
+    mtd reset(key: [..] const u8)
     {
         if .initialized
         {
@@ -164,12 +164,12 @@ public impl HmacSha384
         if key.count > Hash.Sha512BlockSize
         {
             var hashed = sha512DigestBytes(Hash.Sha384.compute(key))
-            Swag.memcpy(&pad[0], &hashed[0], #sizeof(hashed))
+            Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
             secureClear(hashed)
         }
         else if key.count
         {
-            Swag.memcpy(&pad[0], key.buffer, key.count)
+            Swag.memcpy(ref pad[0], key.buffer, key.count)
         }
 
         .inner.reset()
@@ -186,7 +186,7 @@ public impl HmacSha384
     }
 
     // Includes `data` in the running authentication code.
-    mtd update(data: const [..] u8)
+    mtd update(data: [..] const u8)
     {
         Swag.assert(.initialized, "HMAC-SHA-384 needs an initialized sequence")
         .inner.update(data)
@@ -211,7 +211,7 @@ public impl HmacSha384
     }
 
     // Computes HMAC-SHA-384 for `data` in one operation.
-    func compute(key, data: const [..] u8)->HmacSha384Digest
+    func compute(key, data: [..] const u8)->HmacSha384Digest
     {
         var hmac = HmacSha384.create(key)
         hmac.update(data)

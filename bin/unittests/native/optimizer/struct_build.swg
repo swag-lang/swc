@@ -57,7 +57,7 @@ func touch(q: *Quad)
 func escaped(p, q: s16)->s32
 {
     var v = Quad{p, q}
-    touch(&v)
+    touch(ref v)
     let copy = v
     return cast(s32, copy.p) * 100 + cast(s32, copy.q)
 }

@@ -2,7 +2,7 @@ using Core, Core.Math, Pixel
 
 internal impl Properties
 {
-    mtd constructVector(value: Swag.TypeValue, typeStruct: const *Swag.TypeInfoStruct, data: [*] u8?, parentItem: *PropertiesItem)->*PropertiesItem
+    mtd constructVector(value: Swag.TypeValue, typeStruct: *const Swag.TypeInfoStruct, data: maybe [*] u8, parentItem: *PropertiesItem)->*PropertiesItem
     {
         // Custom struct editors keep the container row separator-less, like the inline-struct
         // path in addValue does (the registry path bypasses that, so replicate it here).
@@ -58,7 +58,7 @@ internal impl Properties
 
             item.sigRefresh += func|prop = me, ed, dataField, fieldOffset|(item)
             {
-                ed.setText(Format.toString("%", dataField[]))
+                ed.setText(Format.toString("%", deref dataField))
                 prop.setEditMixedSub(item, ed, fieldOffset, #sizeof(f32))
             }
         }
@@ -75,7 +75,7 @@ internal struct VectorEditor {}
 
 internal impl IPropertyEditor for VectorEditor
 {
-    mtd impl canEdit(type: typeinfo?)->bool
+    mtd impl canEdit(type: maybe typeinfo)->bool
     {
         return type == Math.Vector2 or
                type == Math.Vector3 or
@@ -84,7 +84,7 @@ internal impl IPropertyEditor for VectorEditor
                type == Math.Rectangle
     }
 
-    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: [*] u8?, parent: *PropertiesItem?)->*PropertiesItem => list.constructVector(value, assume cast(const *Swag.TypeInfoStruct, value.pointedType), data, unwrap parent)
+    mtd impl construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem => list.constructVector(value, assume cast(*const Swag.TypeInfoStruct, value.pointedType), data, unwrap parent)
 }
 
 #init

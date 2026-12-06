@@ -313,11 +313,6 @@ IdentifierRef SemaHelpers::resolveIdentifier(Sema& sema, const SourceCodeRef& co
     if (Token::isCompilerUniq(tok.id))
         return resolveUniqIdentifier(sema, tok.id);
 
-    // The parser reduces 'Swag.err' to its 'err' token. The name stays out of reach of any
-    // 'err' the program declares, and only a 'catch' handler binds it.
-    if (codeRef.tokRef.get() >= 2 && (&tok)[-1].id == TokenId::SymDot && (&tok)[-2].string(srcView) == "Swag" && tok.string(srcView) == "err")
-        return sema.idMgr().addIdentifier("Swag.err");
-
     return sema.idMgr().addIdentifier(sema.ctx(), codeRef);
 }
 

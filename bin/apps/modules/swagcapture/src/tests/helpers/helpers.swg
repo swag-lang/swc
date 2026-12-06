@@ -67,7 +67,7 @@ impl HeadlessFixture
         g_CaptureAnchored = false
 
         .gui.setup(width, height)
-        .gui.bindApplication(&g_App)
+        .gui.bindApplication(ref g_App)
 
         // Same string wiring as `main`: the table, its embedded translations, and the resolver
         // the generated property rows go through. Registering again is a no-op.
@@ -75,17 +75,17 @@ impl HeadlessFixture
         // Both bundles get them. The host owns its own application, and that is the one a
         // language switch travels through; the module global gets them too, because the code
         // under test reads `g_App` directly.
-        registerAppStrings(&g_App.resources)
-        registerAppStrings(&.gui.app.resources)
+        registerAppStrings(ref g_App.resources)
+        registerAppStrings(ref .gui.app.resources)
 
-        .main  = Wnd.create!{MainWnd}(&.gui.root, Math.Rectangle{x: 0, y: 0, width: width, height: height})
+        .main  = Wnd.create!{MainWnd}(ref .gui.root, Math.Rectangle{x: 0, y: 0, width: width, height: height})
         g_Main = .main
         let renderer = .gui.app.renderer
         .main.icons.setup(renderer, captureIcons())
         .main.appIcon.set(renderer.addImage(Image.create(512, 512, .RGBA8)))
-        .main.mdlFavorite  = &.main.mdlFormShape
-        .main.mdlHighlight = &.main.mdlFormShape
-        .main.mdlPixSel    = &.main.mdlFormShape
+        .main.mdlFavorite  = ref .main.mdlFormShape
+        .main.mdlHighlight = ref .main.mdlFormShape
+        .main.mdlPixSel    = ref .main.mdlFormShape
         .main.editWnd      = EditWnd.create(.main, .main)
         .main.editWnd.setPosition(Math.Rectangle{x: 0, y: 0, width: width, height: height})
         .main.editWnd.editView.setPosition(Math.Rectangle{x: 0, y: 0, width: width, height: height})
@@ -108,7 +108,7 @@ impl HeadlessFixture
     mtd registerHeadlessCommands()
     {
         testRegisterHeadlessCommands(.main)
-        .main.appearanceButton = AppearanceButton.create(&.gui.surface, "capture.appearance")
+        .main.appearanceButton = AppearanceButton.create(ref .gui.surface, "capture.appearance")
         .main.createLens()
     }
 
@@ -149,8 +149,8 @@ impl HeadlessFixture
 
         // bindApplication lends the headless renderer and style to the global app.
         // Release those borrowed references before a native journey uses g_App.
-        Swag.drop(&g_App, 1)
-        Swag.init(&g_App, 1)
+        Swag.drop(ref g_App, 1)
+        Swag.init(ref g_App, 1)
     }
 }
 
@@ -176,8 +176,8 @@ func testPrepareRecentLibrary(main: *MainWnd)
 {
     // Each scenario owns the callbacks it registers. Drop previous closures before their
     // captured windows disappear, then restore a pristine library value.
-    Swag.drop(&g_Library, 1)
-    Swag.init(&g_Library, 1)
+    Swag.drop(ref g_Library, 1)
+    Swag.init(ref g_Library, 1)
 
     expect Library.init()
     g_Library.loaded = true
@@ -334,7 +334,7 @@ func testPrimeGizmo(form: IForm, z: f32 = 1)
 {
     var painter: Painter
     painter.begin(layoutOnly: true)
-    form.paintGizmo(&painter, z, .Selected)
+    form.paintGizmo(ref painter, z, .Selected)
     painter.end()
 }
 
@@ -344,7 +344,7 @@ func testPrimeCaptureGizmo(capture: *Capture)
 
     var painter: Painter
     painter.begin(layoutOnly: true)
-    capture.gizmo.paint(&painter, false, Argb.White)
+    capture.gizmo.paint(ref painter, false, Argb.White)
     painter.end()
 }
 
@@ -533,10 +533,10 @@ func testOpenResidentPanel(host: *Gui.Testing.HeadlessHost, main: *MainWnd, plac
     return panel
 }
 
-func testSamePixels(a, b: const *Image)->bool => a.byteCount == b.byteCount and Memory.compare(a.pixels.storage(), b.pixels.storage(), a.byteCount) == 0
+func testSamePixels(a, b: *const Image)->bool => a.byteCount == b.byteCount and Memory.compare(a.pixels.storage(), b.pixels.storage(), a.byteCount) == 0
 
 // Writes `pictures` to the frame file `path`, `step` microseconds apart.
-func testWriteFrames(path: string, pictures: const [..] Image, step: u64) fail
+func testWriteFrames(path: string, pictures: [..] const Image, step: u64) fail
 {
     var writer = try Frames.Writer.create(path, 64, 48, .BGRA8)
     for picture, i in pictures

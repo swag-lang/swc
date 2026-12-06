@@ -87,7 +87,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
                 if j == 0 and yi != g_RD[i].lastYI
                 {
                     g_RD[i].lastYI = yi
-                    Memory.copyOverlapping(&g_RD[i].c[1], &g_RD[i].c[0], (cast(u64, g_RD[i].length) - 1) * #sizeof(rune))
+                    Memory.copyOverlapping(ref g_RD[i].c[1], ref g_RD[i].c[0], (cast(u64, g_RD[i].length) - 1) * #sizeof(rune))
                     g_RD[i].c[0] = cast(rune, g_Rng.nextS32(FirstRune, LastRune))
                 }
 
@@ -126,5 +126,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(800, 630, title: "Matrix", hook: &onEvent)
+    try runExample(800, 630, title: "Matrix", hook: ref onEvent)
 }

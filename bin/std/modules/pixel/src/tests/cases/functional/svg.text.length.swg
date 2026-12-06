@@ -11,7 +11,7 @@ private func rasterTextLengthFixture()->Image
     return drawing.rasterize(190, 150, 1)
 }
 
-private func measureTextLengthInk(image: const *Image, top: s32)->{width, widestGlyph: s32}
+private func measureTextLengthInk(image: *const Image, top: s32)->{width, widestGlyph: s32}
 {
     var first   = image.width
     var last    = -1_s32
@@ -46,8 +46,8 @@ private func measureTextLengthInk(image: const *Image, top: s32)->{width, widest
 #test
 {
     let image    = rasterTextLengthFixture()
-    let original = measureTextLengthInk(&image, 0)
-    let spaced   = measureTextLengthInk(&image, 30)
+    let original = measureTextLengthInk(ref image, 0)
+    let spaced   = measureTextLengthInk(ref image, 30)
     Swag.require(original.width > 0 and original.width < 25)
     Swag.require(spaced.width > 80 and spaced.width < 115)
     Swag.require(Math.abs(spaced.widestGlyph - original.widestGlyph) <= 1)
@@ -57,8 +57,8 @@ private func measureTextLengthInk(image: const *Image, top: s32)->{width, widest
 #test
 {
     let image    = rasterTextLengthFixture()
-    let original = measureTextLengthInk(&image, 0)
-    let scaled   = measureTextLengthInk(&image, 60)
+    let original = measureTextLengthInk(ref image, 0)
+    let scaled   = measureTextLengthInk(ref image, 60)
     Swag.require(original.widestGlyph > 0)
     Swag.require(scaled.width > 60 and scaled.width < 100)
     Swag.require(scaled.widestGlyph >= 2 * original.widestGlyph)
@@ -68,9 +68,9 @@ private func measureTextLengthInk(image: const *Image, top: s32)->{width, widest
 #test
 {
     let image  = rasterTextLengthFixture()
-    let scaled = measureTextLengthInk(&image, 60)
-    let span   = measureTextLengthInk(&image, 90)
-    let split  = measureTextLengthInk(&image, 120)
+    let scaled = measureTextLengthInk(ref image, 60)
+    let span   = measureTextLengthInk(ref image, 90)
+    let split  = measureTextLengthInk(ref image, 120)
     Swag.require(span.width == scaled.width and span.widestGlyph == scaled.widestGlyph)
     Swag.require(split.width > 0 and split.width < 25)
 }

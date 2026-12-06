@@ -6,15 +6,15 @@ struct EnumerationOptions
 {
     public
     {
-        matchExtension: string?            // Extension an entry must have, dot included (e.g. ".txt")
-        matchFileName:  string?            // Exact file name an entry must have
+        matchExtension: maybe string            // Extension an entry must have, dot included (e.g. ".txt")
+        matchFileName:  maybe string            // Exact file name an entry must have
         skipAttributes         = File.FileAttributes.None     // Entries carrying any of these attributes are skipped
         recurse                = false     // Whether to enumerate subdirectories without following reparse points
         wantFiles              = true      // Whether to return files
         wantDirectories        = true      // Whether to return directories
         wantSpecialDirectories = false     // Whether to return the "." and ".." entries
 
-        filter: (func(File.FileInfo)->bool)?     // Keeps only the entries for which it returns true
+        filter: maybe func(File.FileInfo)->bool     // Keeps only the entries for which it returns true
     }
 }
 
@@ -49,11 +49,11 @@ func create(dirName: string, recurse = false) fail
     }
 
     // Another process may create the same directory between the check and the call.
-    catch createNative(dirName)
+    catch createNative(dirName) as e
     {
         if not exists(dirName)
         {
-            fail Swag.err
+            fail e
         }
     }
 }
@@ -130,7 +130,7 @@ func delete(dirName: string, recurse = false) fail
 // A missing directory or a native enumeration failure reports an error.
 //
 // When both `matchExtension` and `matchFileName` are set, an entry matching either one is kept.
-func enumerate(dirName: string?, options: EnumerationOptions)->Array!{File.FileInfo} fail
+func enumerate(dirName: maybe string, options: EnumerationOptions)->Array!{File.FileInfo} fail
 {
     var result: #returntype
     if dirName == null
@@ -154,7 +154,7 @@ func enumerate(dirName: string?, options: EnumerationOptions)->Array!{File.FileI
         }
 
         var entries = try enumerateOneNative(toScan)
-        for &entry in entries
+        for ref entry in entries
         {
             let fileName = Path.fileName(entry.fullName) orelse ""
             let special  = fileName == "." or fileName == ".."
@@ -203,7 +203,7 @@ func enumerate(dirName: string?, options: EnumerationOptions)->Array!{File.FileI
                 continue
             }
 
-            result.add(#move entry[])
+            result.add(#move deref entry)
         }
     }
 
@@ -211,7 +211,7 @@ func enumerate(dirName: string?, options: EnumerationOptions)->Array!{File.FileI
 }
 
 // Returns the files of `dirName`, optionally restricted to one extension and extended to its subdirectories.
-func enumerateFiles(dirName: string, matchExtension: string? = null, recurse = false)->Array!{File.FileInfo} fail
+func enumerateFiles(dirName: string, matchExtension: maybe string = null, recurse = false)->Array!{File.FileInfo} fail
 {
     return try enumerate(dirName, {matchExtension: matchExtension, wantDirectories: false, recurse: recurse})
 }
@@ -234,7 +234,7 @@ func enumerateFilePaths(dirName: string)->Array!{String} fail
         var result: #returntype
         var files = try enumerateFiles(dirName)
         result.reserve(files.count)
-        for &file in files
+        for ref file in files
         {
             result.add(#move file.fullName)
         }
@@ -244,7 +244,7 @@ func enumerateFilePaths(dirName: string)->Array!{String} fail
 }
 
 // Returns the subdirectories of `dirName`, optionally restricted to one extension and extended to their own subdirectories.
-func enumerateDirectories(dirName: string, matchExtension: string? = null, recurse = false)->Array!{File.FileInfo} fail
+func enumerateDirectories(dirName: string, matchExtension: maybe string = null, recurse = false)->Array!{File.FileInfo} fail
 {
     return try enumerate(dirName, {matchExtension: matchExtension, wantFiles: false, recurse: recurse})
 }

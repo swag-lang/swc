@@ -3,10 +3,10 @@
 struct FloatPair { x: f32; y: f32 }
 
 #[Swag.NoInline]
-func loadPair(value: const *FloatPair)->FloatPair => value[]
+func loadPair(value: *const FloatPair)->FloatPair => deref value
 
 #[Swag.NoInline]
-func loadArray(value: const *[4] f32)->[4] f32 => value[]
+func loadArray(value: *const ([4] f32))->[4] f32 => deref value
 
 #test
 {
@@ -18,10 +18,10 @@ func loadArray(value: const *[4] f32)->[4] f32 => value[]
     #assert(unordered != unordered)
 
     var values = [positive, negative, unordered]
-    Swag.require(loadPair(&values[0]) == loadPair(&values[1]))
-    Swag.require(loadPair(&values[2]) != loadPair(&values[2]))
-    Swag.require((loadPair(&values[0]), ) == (loadPair(&values[1]),))
-    Swag.require({point: loadPair(&values[2])} != {point: loadPair(&values[2])})
+    Swag.require(loadPair(ref values[0]) == loadPair(ref values[1]))
+    Swag.require(loadPair(ref values[2]) != loadPair(ref values[2]))
+    Swag.require((loadPair(ref values[0]), ) == (loadPair(ref values[1]),))
+    Swag.require({point: loadPair(ref values[2])} != {point: loadPair(ref values[2])})
 }
 
 #test
@@ -34,6 +34,6 @@ func loadArray(value: const *[4] f32)->[4] f32 => value[]
     #assert(unordered != unordered)
 
     var values = [positive, negative, unordered]
-    Swag.require(loadArray(&values[0]) == loadArray(&values[1]))
-    Swag.require(loadArray(&values[2]) != loadArray(&values[2]))
+    Swag.require(loadArray(ref values[0]) == loadArray(ref values[1]))
+    Swag.require(loadArray(ref values[2]) != loadArray(ref values[2]))
 }

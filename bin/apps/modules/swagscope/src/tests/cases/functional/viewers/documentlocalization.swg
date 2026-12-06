@@ -9,9 +9,9 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(560, 400)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    Docx.registerTexts(&host.app)
-    Rtf.registerTexts(&host.app)
-    Pptx.registerTexts(&host.app)
+    Docx.registerTexts(ref host.app)
+    Rtf.registerTexts(ref host.app)
+    Pptx.registerTexts(ref host.app)
     expect host.app.setLanguage("fr")
     Swag.require(Docx.texts().ui_Name == "Document Word")
     Swag.require(Docx.texts().ui_OneTable == " · 1 tableau")

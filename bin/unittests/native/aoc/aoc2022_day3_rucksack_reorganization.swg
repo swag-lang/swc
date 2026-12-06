@@ -41,7 +41,7 @@ struct RucksackReport
 
 interface ILineScorer
 {
-    mtd score(line: const [..] u8)->u32
+    mtd score(line: [..] const u8)->u32
 }
 
 interface IGroupScorer
@@ -97,7 +97,7 @@ func priorityFromMask(mask: u64)->u32
     return 0
 }
 
-func buildMask(line: const [..] u8)->u64
+func buildMask(line: [..] const u8)->u64
 {
     var result: u64
 
@@ -111,7 +111,7 @@ func buildMask(line: const [..] u8)->u64
     return result
 }
 
-func duplicateMask(line: const [..] u8)->u64
+func duplicateMask(line: [..] const u8)->u64
 {
     Swag.assert((line.count & 1_u64) == 0_u64)
 
@@ -121,12 +121,12 @@ func duplicateMask(line: const [..] u8)->u64
     return leftMask & rightMask
 }
 
-func badgeMask(first, second, third: const [..] u8)->u64
+func badgeMask(first, second, third: [..] const u8)->u64
 {
     return buildMask(first) & buildMask(second) & buildMask(third)
 }
 
-func solveClean(bytes: const [..] u8)->RucksackReport
+func solveClean(bytes: [..] const u8)->RucksackReport
 {
     var result:     RucksackReport
     var lineStart:  u64
@@ -167,7 +167,7 @@ func solveClean(bytes: const [..] u8)->RucksackReport
     return result
 }
 
-func(T) fill(values: [..] T, value: T)
+func fill!{T}(values: [..] T, value: T)
 {
     for index in values.count
     {
@@ -207,7 +207,7 @@ func nextGroupState(state: GroupState)->GroupState
 
 impl ILineScorer for DuplicateScorer
 {
-    mtd impl score(line: const [..] u8)->u32
+    mtd impl score(line: [..] const u8)->u32
     {
         return priorityFromMask(duplicateMask(line))
     }
@@ -233,7 +233,7 @@ func declareFeatureState()
 }
 
 #[Swag.Macro]
-func forEachLine(bytes: const [..] u8, stmt: #code(line))
+func forEachLine(bytes: [..] const u8, stmt: #code(line))
 {
     var lineStart: u64
     for index in bytes.count
@@ -257,7 +257,7 @@ func forEachLine(bytes: const [..] u8, stmt: #code(line))
     }
 }
 
-func solveWithLanguageFeatures(bytes: const [..] u8)->RucksackReport
+func solveWithLanguageFeatures(bytes: [..] const u8)->RucksackReport
 {
     declareFeatureState()
     fill!{u64}(featureMasks, 0_u64)
@@ -293,16 +293,16 @@ func solveWithLanguageFeatures(bytes: const [..] u8)->RucksackReport
     return result
 }
 
-const SampleFeatureReport:   RucksackReport = #run solveWithLanguageFeatures(cast(const [..] u8, SampleInput))
-const CoverageFeatureReport: RucksackReport = #run solveWithLanguageFeatures(cast(const [..] u8, CoverageInput))
-const EdgeFeatureReport:     RucksackReport = #run solveWithLanguageFeatures(cast(const [..] u8, EdgeInput))
+const SampleFeatureReport:   RucksackReport = #run solveWithLanguageFeatures(cast([..] const u8, SampleInput))
+const CoverageFeatureReport: RucksackReport = #run solveWithLanguageFeatures(cast([..] const u8, CoverageInput))
+const EdgeFeatureReport:     RucksackReport = #run solveWithLanguageFeatures(cast([..] const u8, EdgeInput))
 
 #assert(#sizeof(GroupState) == 1)
 #assert(#sizeof(RucksackReport) != 0)
 
 #test
 {
-    let sampleBytes    = cast(const [..] u8, SampleInput)
+    let sampleBytes    = cast([..] const u8, SampleInput)
     let sampleClean    = solveClean(sampleBytes)
     let sampleFeatures = solveWithLanguageFeatures(sampleBytes)
 
@@ -320,7 +320,7 @@ const EdgeFeatureReport:     RucksackReport = #run solveWithLanguageFeatures(cas
 
 #test
 {
-    let coverageBytes    = cast(const [..] u8, CoverageInput)
+    let coverageBytes    = cast([..] const u8, CoverageInput)
     let coverageClean    = solveClean(coverageBytes)
     let coverageFeatures = solveWithLanguageFeatures(coverageBytes)
 
@@ -336,7 +336,7 @@ const EdgeFeatureReport:     RucksackReport = #run solveWithLanguageFeatures(cas
 
 #test
 {
-    let edgeBytes    = cast(const [..] u8, EdgeInput)
+    let edgeBytes    = cast([..] const u8, EdgeInput)
     let edgeClean    = solveClean(edgeBytes)
     let edgeFeatures = solveWithLanguageFeatures(edgeBytes)
 
@@ -349,9 +349,9 @@ const EdgeFeatureReport:     RucksackReport = #run solveWithLanguageFeatures(cas
     Swag.require(edgeFeatures.misplacedPrioritySum == edgeClean.misplacedPrioritySum)
     Swag.require(edgeFeatures.badgePrioritySum == edgeClean.badgePrioritySum)
 
-    let first  = cast(const [..] u8, "vJrwpWtwJgWrhcsFMMfFFhFp")
-    let second = cast(const [..] u8, "jqHRNqRjqzjGDLGLrsFMfFZSrLrFZsSL")
-    let third  = cast(const [..] u8, "PmmdzqPrVvPwwTWBwg")
+    let first  = cast([..] const u8, "vJrwpWtwJgWrhcsFMMfFFhFp")
+    let second = cast([..] const u8, "jqHRNqRjqzjGDLGLrsFMfFZSrLrFZsSL")
+    let third  = cast([..] const u8, "PmmdzqPrVvPwwTWBwg")
 
     Swag.require(priorityOf('a') == 1)
     Swag.require(priorityOf('z') == 26)

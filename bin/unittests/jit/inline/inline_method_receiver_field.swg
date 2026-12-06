@@ -21,7 +21,7 @@ impl InlineFieldHolder
     mtd total()->s32 => value + .fetch()
 }
 
-struct(T) InlineFieldBox
+struct InlineFieldBox!{T}
 {
     item: T
 }

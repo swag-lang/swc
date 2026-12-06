@@ -80,7 +80,7 @@ struct Masks
 // Decodes Windows BMP/DIB images, including palettes, bitfields, and RLE data.
 internal struct Decoder {}
 
-func checkBuffer(ptr, last: const [*] u8, size: u64) fail
+func checkBuffer(ptr, last: [*] const u8, size: u64) fail
 {
     if ptr > last or size > cast(u64, last - ptr)
     {
@@ -174,13 +174,13 @@ struct Layout
     height:           s32
     format:           PixelFormat
     masks:            Masks
-    palette:          const [*] u8
+    palette:          [*] const u8
     paletteEntrySize: u32
     paletteCount:     u32
-    data, last:       const [*] u8
+    data, last:       [*] const u8
 }
 
-func readLayout(buffer: const [..] u8)->Layout fail
+func readLayout(buffer: [..] const u8)->Layout fail
 {
     var dataof  = buffer.buffer
     let countof = buffer.count
@@ -196,7 +196,7 @@ func readLayout(buffer: const [..] u8)->Layout fail
     var bfOffBits:     u32
     if countof >= #sizeof(FileHeader)
     {
-        let fh = cast(const *FileHeader, dataof)
+        let fh = cast(*const FileHeader, dataof)
         if fh.bfType == BMP_SIGNATURE
         {
             hasFileHeader = true
@@ -221,7 +221,7 @@ func readLayout(buffer: const [..] u8)->Layout fail
 
     try checkBuffer(dataof, last, #sizeof(u32))
     let headerStart = dataof
-    let size        = cast(const *u32, dataof)[]
+    let size        = deref cast(*const u32, dataof)
     if size < #sizeof(CoreHeader)
     {
         fail UnsupportedFormatError{"unsupported BMP header"}
@@ -233,7 +233,7 @@ func readLayout(buffer: const [..] u8)->Layout fail
     if size == #sizeof(CoreHeader)
     {
         try checkBuffer(dataof, last, #sizeof(CoreHeader))
-        let ch = cast(const *CoreHeader, dataof)
+        let ch = cast(*const CoreHeader, dataof)
         dataof += #sizeof(CoreHeader)
         paletteEntrySize = 3
 
@@ -253,7 +253,7 @@ func readLayout(buffer: const [..] u8)->Layout fail
 
         try checkBuffer(dataof, last, size)
 
-        Memory.copy(&bh, dataof, #sizeof(Header))
+        Memory.copy(ref bh, dataof, #sizeof(Header))
         dataof = headerStart + size
     }
 
@@ -276,20 +276,20 @@ func readLayout(buffer: const [..] u8)->Layout fail
         let maskPtr = headerStart + #sizeof(Header)
         if size >= 52
         {
-            masks.r = readMask(cast(const *u32, maskPtr)[])
-            masks.g = readMask(cast(const *u32, (maskPtr + 4))[])
-            masks.b = readMask(cast(const *u32, (maskPtr + 8))[])
+            masks.r = readMask(deref cast(*const u32, maskPtr))
+            masks.g = readMask(deref cast(*const u32, (maskPtr + 4)))
+            masks.b = readMask(deref cast(*const u32, (maskPtr + 8)))
             if size >= 56
             {
-                masks.a = readMask(cast(const *u32, (maskPtr + 12))[])
+                masks.a = readMask(deref cast(*const u32, (maskPtr + 12)))
             }
         }
         else if size == #sizeof(Header)
         {
             try checkBuffer(dataof, last, 12)
-            masks.r = readMask(cast(const *u32, dataof)[])
-            masks.g = readMask(cast(const *u32, (dataof + 4))[])
-            masks.b = readMask(cast(const *u32, (dataof + 8))[])
+            masks.r = readMask(deref cast(*const u32, dataof))
+            masks.g = readMask(deref cast(*const u32, (dataof + 4)))
+            masks.b = readMask(deref cast(*const u32, (dataof + 8)))
             dataof  += 12
         }
         else
@@ -379,10 +379,10 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"BMP - Windows Bitmap", ".bmp;.dib"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let layout  = try readLayout(buffer)
-        let bh      = &layout.header
+        let bh      = ref layout.header
         let topDown = bh.biHeight < 0
         var result: #returntype
         result.init(bh.biWidth, layout.height, layout.format)
@@ -404,34 +404,34 @@ internal impl IImageDecoder for Decoder
         if bh.biCompression == BI_RLE8
         {
             result.clear()
-            try decodeRle8(&result, dataof, last, palette, paletteEntrySize, paletteCount)
+            try decodeRle8(ref result, dataof, last, palette, paletteEntrySize, paletteCount)
         }
         else if bh.biCompression == BI_RLE4
         {
             result.clear()
-            try decodeRle4(&result, dataof, last, palette, paletteEntrySize, paletteCount)
+            try decodeRle4(ref result, dataof, last, palette, paletteEntrySize, paletteCount)
         }
         else
         {
             switch bh.biBitCount
             {
             case 1, 4, 8:
-                try decodePackedPalette(&result, dataof, last, palette, paletteEntrySize, paletteCount, bh.biBitCount, topDown)
+                try decodePackedPalette(ref result, dataof, last, palette, paletteEntrySize, paletteCount, bh.biBitCount, topDown)
 
             case 16:
-                try decode16(&result, dataof, last, layout.masks, topDown)
+                try decode16(ref result, dataof, last, layout.masks, topDown)
 
             case 24:
-                try decodeUncompressedDirect(&result, dataof, last, bh.biBitCount, topDown)
+                try decodeUncompressedDirect(ref result, dataof, last, bh.biBitCount, topDown)
 
             case 32:
                 if bh.biCompression == BI_BITFIELDS
                 {
-                    try decode32(&result, dataof, last, layout.masks, topDown)
+                    try decode32(ref result, dataof, last, layout.masks, topDown)
                 }
                 else
                 {
-                    try decodeUncompressedDirect(&result, dataof, last, bh.biBitCount, topDown)
+                    try decodeUncompressedDirect(ref result, dataof, last, bh.biBitCount, topDown)
                 }
             }
         }
@@ -442,7 +442,7 @@ internal impl IImageDecoder for Decoder
 
 internal impl IImageRegionDecoder for Decoder
 {
-    mtd const impl supportsRegion(buffer: const [..] u8, _: u32)->bool
+    mtd const impl supportsRegion(buffer: [..] const u8, _: u32)->bool
     {
         var layout: Layout
         catch { layout = try readLayout(buffer) }
@@ -453,7 +453,7 @@ internal impl IImageRegionDecoder for Decoder
         return layout.header.biCompression == BI_RGB or layout.header.biCompression == BI_BITFIELDS
     }
 
-    mtd const impl decodeRegion(buffer: const [..] u8, _: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+    mtd const impl decodeRegion(buffer: [..] const u8, _: u32, region: ImageRegion, options: DecodeOptions)->Image fail
     {
         let layout = try readLayout(buffer)
         let stride = rowStride(layout.header.biWidth, layout.header.biBitCount)
@@ -469,7 +469,7 @@ internal impl IImageRegionDecoder for Decoder
             let storedY = layout.header.biHeight < 0 ? sourceY : layout.height - 1 - sourceY
             let source  = layout.data + stride * cast(u64, storedY)
             let target  = result.pixels.storage() + cast(u64, height - 1 - y) * cast(u64, result.rowStride)
-            try decodeRegionRow(&layout, region, source, target, width)
+            try decodeRegionRow(ref layout, region, source, target, width)
         }
 
         return result

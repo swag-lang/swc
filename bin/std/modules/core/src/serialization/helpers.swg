@@ -1,17 +1,5 @@
 #global namespace Serialization
 
-// Version and shaped section prefix before a struct's field bytes.
-internal struct TagBinStructPrefix
-{
-    signature: Write.TagBinSignature
-    version:   u32
-    fat:       Write.TagBinSignature
-    shape:     u32
-    fatSeek:   u64
-}
-
-#assert(#sizeof(TagBinStructPrefix) == 24)
-
 #[Swag.Inline]
 internal func jsonEscapeMask(block: Simd.U8x16)->u32
 {
@@ -33,7 +21,7 @@ internal func jsonEscapeMask(block: #simd [32] u8)->u32
 internal func jsonNeedsEscape(byte: u8)->bool => byte < 0x20 or byte == '"' or byte == '\\'
 
 // Returns the run of JSON string bytes that can be copied verbatim.
-internal func jsonPlainByteCount(bytes: const [..] u8)->u64
+internal func jsonPlainByteCount(bytes: [..] const u8)->u64
 {
     if bytes.count and jsonNeedsEscape(bytes[0])
     {
@@ -58,7 +46,7 @@ internal func jsonPlainByteCount(bytes: const [..] u8)->u64
 
     while bytes.count - length >= WideSize
     {
-        let block   = cast(const [*] WideBlock, bytes.buffer + length)[0]
+        let block   = cast([*] const WideBlock, bytes.buffer + length)[0]
         let special = jsonEscapeMask(block)
         if special
         {
@@ -155,7 +143,7 @@ internal func xmlIsName(value: string)->bool
 }
 
 // Checks an XML character boundary in bytes already known to be well-formed UTF-8.
-private func xmlForbiddenAt(bytes: const [..] u8, offset: u64)->bool
+private func xmlForbiddenAt(bytes: [..] const u8, offset: u64)->bool
 {
     let byte = bytes[offset]
     if byte < 0x20
@@ -170,7 +158,7 @@ private func xmlForbiddenAt(bytes: const [..] u8, offset: u64)->bool
 }
 
 // Returns the first raw XML 1.0 forbidden character, or the end of validated UTF-8.
-internal func xmlForbiddenByteOffset(bytes: const [..] u8)->u64
+internal func xmlForbiddenByteOffset(bytes: [..] const u8)->u64
 {
     const VectorSize = #sizeof(Simd.U8x16)
     var offset = 0_u64
@@ -213,7 +201,7 @@ internal func decimalMagnitude(value: s64)->u64
 internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
 {
     var buffer: [20] u8
-    let end   = cast([*] u8, &buffer[0]) + buffer.count
+    let end   = cast([*] u8, ref buffer[0]) + buffer.count
     let start = StrConv.writeAsciiDecimal(end, value, negative)
     output.addBytes(Swag.makeSlice(start, cast(u64, end - start)))
 }
@@ -223,7 +211,7 @@ internal func appendDecimal(output: *ConcatBuffer, value: s64)
     appendDecimal(output, decimalMagnitude(value), value < 0)
 }
 
-private func(T) writeDecimalValue(end: [*] u8, value: T)->[*] u8
+private func writeDecimalValue!{T}(end: [*] u8, value: T)->[*] u8
 {
     #static if T == s8 or T == s16 or T == s32 or T == s64
     {
@@ -237,12 +225,12 @@ private func(T) writeDecimalValue(end: [*] u8, value: T)->[*] u8
 }
 
 // Appends integers or Booleans separated by a byte or a bounded byte sequence.
-internal func(T, Delimiter) appendPrimitiveSequence(output: *ConcatBuffer, data: const [*] T, count: u64, delimiter: Delimiter)
+internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data: [*] const T, count: u64, delimiter: Delimiter)
 {
     var block: [1024] u8
     const MaxValueSize = T == bool ? 5 : 20
     var digits: [20] u8
-    let end           = cast([*] u8, &digits[0]) + digits.count
+    let end           = cast([*] u8, ref digits[0]) + digits.count
     var length        = 0_u64
     var delimiterSize = 1_u64
     #static if Delimiter != u8
@@ -267,7 +255,7 @@ internal func(T, Delimiter) appendPrimitiveSequence(output: *ConcatBuffer, data:
             }
             else
             {
-                Memory.copy(&block[length], delimiter.buffer, delimiterSize)
+                Memory.copy(ref block[length], delimiter.buffer, delimiterSize)
             }
 
             length += delimiterSize
@@ -276,14 +264,14 @@ internal func(T, Delimiter) appendPrimitiveSequence(output: *ConcatBuffer, data:
         #static if T == bool
         {
             let text = data[index] ? "true" : "false"
-            Memory.copy(&block[length], text.buffer, text.count)
+            Memory.copy(ref block[length], text.buffer, text.count)
             length += text.count
         }
         else
         {
             let start = writeDecimalValue(end, data[index])
             let size  = cast(u64, end - start)
-            Memory.copy(&block[length], start, size)
+            Memory.copy(ref block[length], start, size)
             length += size
         }
     }
@@ -297,14 +285,14 @@ internal func(T, Delimiter) appendPrimitiveSequence(output: *ConcatBuffer, data:
 #[Swag.Inline]
 internal func isAsciiBlank(value: u8)->bool => value == ' ' or value == '\t' or value == '\n' or value == '\r'
 
-private func skipLongAsciiBlanks(start, end: const [*] u8)->const [*] u8
+private func skipLongAsciiBlanks(start, end: [*] const u8)->[*] const u8
 {
     const VectorSize = #sizeof(Math.Simd.U8x16)
     let spaces   = Math.Simd.splat(' '_u8)
     let tabs     = Math.Simd.splat('\t'_u8)
     let newlines = Math.Simd.splat('\n'_u8)
     let returns  = Math.Simd.splat('\r'_u8)
-    var blankCursor: const [*] u8 = start
+    var blankCursor: [*] const u8 = start
     while end - blankCursor >= VectorSize
     {
         let blankVector = Math.Simd.load(blankCursor)
@@ -318,7 +306,7 @@ private func skipLongAsciiBlanks(start, end: const [*] u8)->const [*] u8
         blankCursor += VectorSize
     }
 
-    while blankCursor < end and isAsciiBlank(blankCursor[])
+    while blankCursor < end and isAsciiBlank(deref blankCursor)
     {
         blankCursor += 1
     }
@@ -327,12 +315,12 @@ private func skipLongAsciiBlanks(start, end: const [*] u8)->const [*] u8
 }
 
 #[Swag.Inline]
-internal func skipAsciiBlanks(start, end: const [*] u8)->const [*] u8
+internal func skipAsciiBlanks(start, end: [*] const u8)->[*] const u8
 {
     var blankEnd = start
     while blankEnd < end
     {
-        let blank = blankEnd[]
+        let blank = deref blankEnd
         if blank != ' ' and blank != '\t' and blank != '\n' and blank != '\r'
         {
             break
@@ -341,70 +329,70 @@ internal func skipAsciiBlanks(start, end: const [*] u8)->const [*] u8
         blankEnd += 1
         if blankEnd - start == 8 and end - blankEnd >= 16
         {
-            let longBlankStart = assume cast(const [*] u8, blankEnd)
+            let longBlankStart = assume cast([*] const u8, blankEnd)
             return skipLongAsciiBlanks(longBlankStart, end)
         }
     }
 
-    return assume cast(const [*] u8, blankEnd)
+    return assume cast([*] const u8, blankEnd)
 }
 
 internal struct DecimalFloatSpan
 {
-    end:   const [*] u8?
+    end:   maybe [*] const u8
     value: f64
 }
 
 // Parses a bounded, canonical decimal with up to 19 significand digits and three exponent digits.
-internal func scanDecimalFloat(start, end: const [*] u8)->DecimalFloatSpan
+internal func scanDecimalFloat(start, end: [*] const u8)->DecimalFloatSpan
 {
     const MaxDigits = 19
     const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
                                    1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
     var cursor   = start
-    let negative = cursor < end and cursor[] == '-'
+    let negative = cursor < end and deref cursor == '-'
     if negative
     {
         cursor += 1
     }
 
-    if cursor == end or not Latin1.isDigit(cursor[])
+    if cursor == end or not Latin1.isDigit(deref cursor)
     {
         return {}
     }
 
     let integerStart = cursor
-    var mantissa     = cast(u64, cursor[] - '0'_u8)
+    var mantissa     = cast(u64, deref cursor - '0'_u8)
     cursor += 1
-    if not mantissa and cursor < end and Latin1.isDigit(cursor[])
+    if not mantissa and cursor < end and Latin1.isDigit(deref cursor)
     {
         return {}
     }
 
-    while cursor < end and Latin1.isDigit(cursor[])
+    while cursor < end and Latin1.isDigit(deref cursor)
     {
         if cursor - integerStart == MaxDigits
         {
             return {}
         }
 
-        mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+        mantissa = mantissa * 10 + cast(u64, deref cursor - '0'_u8)
         cursor   += 1
     }
 
     var fraction = 0_u64
-    if cursor < end and cursor[] == '.'
+    if cursor < end and deref cursor == '.'
     {
         cursor += 1
         let fractionStart = cursor
-        while cursor < end and Latin1.isDigit(cursor[])
+        while cursor < end and Latin1.isDigit(deref cursor)
         {
             if cursor - integerStart == MaxDigits + 1
             {
                 return {}
             }
 
-            mantissa = mantissa * 10 + cast(u64, cursor[] - '0'_u8)
+            mantissa = mantissa * 10 + cast(u64, deref cursor - '0'_u8)
             cursor   += 1
         }
 
@@ -416,26 +404,26 @@ internal func scanDecimalFloat(start, end: const [*] u8)->DecimalFloatSpan
     }
 
     var exponent    = -cast(s64, fraction)
-    let hasExponent = cursor < end and (cursor[] == 'e' or cursor[] == 'E')
+    let hasExponent = cursor < end and (deref cursor == 'e' or deref cursor == 'E')
     if hasExponent
     {
         cursor += 1
-        let negativeExponent = cursor < end and cursor[] == '-'
-        if negativeExponent or (cursor < end and cursor[] == '+')
+        let negativeExponent = cursor < end and deref cursor == '-'
+        if negativeExponent or (cursor < end and deref cursor == '+')
         {
             cursor += 1
         }
 
         let exponentStart = cursor
         var power         = 0_s64
-        while cursor < end and Latin1.isDigit(cursor[])
+        while cursor < end and Latin1.isDigit(deref cursor)
         {
             if cursor - exponentStart == 3
             {
                 return {}
             }
 
-            power  = power * 10 + cast(s64, cursor[] - '0'_u8)
+            power  = power * 10 + cast(s64, deref cursor - '0'_u8)
             cursor += 1
         }
 
@@ -464,7 +452,7 @@ internal func scanDecimalFloat(start, end: const [*] u8)->DecimalFloatSpan
 
 internal struct DecimalIntegerSpan
 {
-    end:      const [*] u8?
+    end:      maybe [*] const u8
     value:    u64
     negative: bool
 }
@@ -485,10 +473,10 @@ internal func decimalNonDigitMask(word: u64)->u64
 
 // Reads up to eight digits after the caller has checked the first byte and the load bound.
 #[Swag.Inline, Swag.Safety(.Overflow, false)]
-private func readDecimalPrefix8(source: const [*] u8)->DecimalDigitPrefix
+private func readDecimalPrefix8(source: [*] const u8)->DecimalDigitPrefix
 {
     var word: u64
-    Memory.copy(&word, source, #sizeof(u64))
+    Memory.copy(ref word, source, #sizeof(u64))
     const Zeros = 0x3030_3030_3030_3030_u64
     let nonDigits = decimalNonDigitMask(word)
     let digits    = Swag.trailingZeros(nonDigits) / 8
@@ -500,10 +488,10 @@ private func readDecimalPrefix8(source: const [*] u8)->DecimalDigitPrefix
 
 // Scans a bounded decimal integer with an optional minus and no leading zeros.
 #[Swag.Inline]
-internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negativeMax: u64, jsonSyntax: bool)->DecimalIntegerSpan
+internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negativeMax: u64, jsonSyntax: bool)->DecimalIntegerSpan
 {
     var decimalEnd = start
-    let hasMinus   = decimalEnd < end and decimalEnd[] == '-'
+    let hasMinus   = decimalEnd < end and deref decimalEnd == '-'
     if hasMinus
     {
         if not negativeMax
@@ -514,12 +502,12 @@ internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negative
         decimalEnd += 1
     }
 
-    if decimalEnd == end or not Latin1.isDigit(decimalEnd[])
+    if decimalEnd == end or not Latin1.isDigit(deref decimalEnd)
     {
         return {}
     }
 
-    let firstDigit = decimalEnd[]
+    let firstDigit = deref decimalEnd
     var magnitude  = cast(u64, firstDigit - '0'_u8)
     decimalEnd += 1
     if firstDigit != '0'
@@ -533,7 +521,7 @@ internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negative
                Latin1.isDigit(first[2]) and
                Latin1.isDigit(first[3])
             {
-                let packed = readDecimalPrefix8(assume cast(const [*] u8, first))
+                let packed = readDecimalPrefix8(assume cast([*] const u8, first))
                 if packed.value > maximum
                 {
                     return {}
@@ -541,9 +529,9 @@ internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negative
 
                 magnitude  = packed.value
                 decimalEnd += packed.digits - 1
-                if packed.digits == 8 and end - decimalEnd >= 8 and Latin1.isDigit(decimalEnd[])
+                if packed.digits == 8 and end - decimalEnd >= 8 and Latin1.isDigit(deref decimalEnd)
                 {
-                    let following = readDecimalPrefix8(assume cast(const [*] u8, decimalEnd))
+                    let following = readDecimalPrefix8(assume cast([*] const u8, decimalEnd))
                     if following.digits == 8 and maximum >= 100_000_000
                     {
                         if magnitude > maximum / 100_000_000
@@ -566,9 +554,9 @@ internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negative
 
         let quotient = maximum / 10
         let residual = maximum - quotient * 10
-        while decimalEnd < end and Latin1.isDigit(decimalEnd[])
+        while decimalEnd < end and Latin1.isDigit(deref decimalEnd)
         {
-            let digit = cast(u64, decimalEnd[] - '0'_u8)
+            let digit = cast(u64, deref decimalEnd - '0'_u8)
             if magnitude > quotient or (magnitude == quotient and digit > residual)
             {
                 return {}
@@ -578,14 +566,14 @@ internal func scanDecimalInteger(start, end: const [*] u8, positiveMax, negative
             decimalEnd += 1
         }
     }
-    else if decimalEnd < end and Latin1.isDigit(decimalEnd[])
+    else if decimalEnd < end and Latin1.isDigit(deref decimalEnd)
     {
         return {}
     }
 
     if jsonSyntax and
        decimalEnd < end and
-       (decimalEnd[] == '.' or decimalEnd[] == 'e' or decimalEnd[] == 'E')
+       (deref decimalEnd == '.' or deref decimalEnd == 'e' or deref decimalEnd == 'E')
     {
         return {}
     }
@@ -625,7 +613,7 @@ internal func wireFieldKey(val: Swag.TypeValue)->string
     // accepts `typeinfo` can select the enclosing struct and leak a type-level
     // attribute onto every field.
     let keyType = #typeof(Serialization.Key)
-    for &attribute in val.attributes
+    for ref attribute in val.attributes
     {
         if not attribute.type
         {
@@ -647,26 +635,8 @@ internal func wireFieldKey(val: Swag.TypeValue)->string
     return val.name orelse ""
 }
 
-// Returns the canonical schema of a root type, or an empty schema when the type does
-// not opt into document identity checks.
-internal func wireSchema(type: typeinfo?)->string
-{
-    if not type
-    {
-        return ""
-    }
-
-    let schema = Reflection.attributeValue(type, Serialization.Schema, "name")
-    if schema == null
-    {
-        return ""
-    }
-
-    return assume cast (string, schema)
-}
-
 // Returns the explicit stable key of a struct type.
-internal func wireTypeKey(type: typeinfo?)->string
+internal func wireTypeKey(type: maybe typeinfo)->string
 {
     if not type
     {
@@ -680,152 +650,4 @@ internal func wireTypeKey(type: typeinfo?)->string
     }
 
     return assume cast (string, key)
-}
-
-internal func getTypeInfoCrc(type: typeinfo?)->u32
-{
-    if not type
-    {
-        return 0
-    }
-
-    if type.crc
-    {
-        return type.crc
-    }
-
-    if type.fullname != null and type.fullname != ""
-    {
-        return Hash.Crc32.compute(type.fullname)
-    }
-
-    if type.name == null
-    {
-        return 0
-    }
-
-    return Hash.Crc32.compute(type.name)
-}
-
-// Returns the wire identity of a statically declared field type.
-//
-// The identity is chosen so the stream survives the type changes the format supports:
-//
-// - An enum is identified by its underlying type. Renaming an enum costs nothing, and
-//   changing its underlying type becomes an ordinary native conversion instead of a
-//   silently misread payload.
-// - A named struct is identified by the crc of its full name. A renamed struct can still
-//   be decoded through its statically requested type because structured payloads are
-//   self-framed. Dynamic interface objects use [[wireTypeKey]] instead.
-// - Everything else keeps the canonical runtime crc of the type.
-internal func wireTypeCrc(type: typeinfo?)->u32
-{
-    if not type
-    {
-        return 0
-    }
-
-    let resolved = Reflection.resolveAliases(type)
-    if Reflection.isEnum(resolved)
-    {
-        return wireTypeCrc(Reflection.enumUnderlyingType(resolved))
-    }
-
-    if Reflection.isStruct(resolved) and not Reflection.isTuple(resolved)
-    {
-        if resolved.fullname != null and resolved.fullname != ""
-        {
-            return Hash.Crc32.compute(resolved.fullname)
-        }
-
-        if resolved.name != null and resolved.name != ""
-        {
-            return Hash.Crc32.compute(resolved.name)
-        }
-    }
-
-    return getTypeInfoCrc(resolved)
-}
-
-// Raw sequence elements must be self-contained even across process lifetimes.
-internal func hasRawSequenceLayout(type: typeinfo)->bool
-{
-    let resolved = Reflection.resolveAliases(type)
-    if Reflection.isNative(resolved)
-    {
-        return Reflection.isInteger(resolved) or
-               Reflection.isFloat(resolved) or
-               Reflection.isBool(resolved) or
-               Reflection.isRune(resolved)
-    }
-
-    if Reflection.isEnum(resolved)
-    {
-        return hasRawSequenceLayout(Reflection.enumUnderlyingType(resolved))
-    }
-
-    if Reflection.isStruct(resolved)
-    {
-        let shape = assume cast(const *Swag.TypeInfoStruct, resolved)
-        for &field in shape.fields
-        {
-            if not field.pointedType or not hasRawSequenceLayout(field.pointedType)
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    if Reflection.isStaticArray(resolved)
-    {
-        let array = assume cast(const *Swag.TypeInfoArray, resolved)
-        return not array.count or hasRawSequenceLayout(array.pointedType)
-    }
-
-    return false
-}
-
-// Returns whether values of `type` serialize as a raw copy of their bytes, with their size in bytes.
-//
-// Integers, floats, Booleans, runes, and enums backed by those types do. A plain-data struct
-// marked [[Core.Serialization.Final]] also qualifies when its fields have a self-contained byte layout.
-public func isPodFinal(type: typeinfo?)->{ raw: bool, sizeof: u64 }
-{
-    if type
-    {
-        if Reflection.isInteger(type) or
-           Reflection.isFloat(type) or
-           Reflection.isBool(type) or
-           Reflection.isRune(type)
-        {
-            return {raw: true, sizeof: type.sizeof}
-        }
-
-        if Reflection.isEnum(type) and Reflection.isPod(type)
-        {
-            let enumType = assume cast(const *TypeInfoEnum, type)
-            let rawType  = enumType.rawType
-            if Reflection.isInteger(rawType) or
-               Reflection.isFloat(rawType) or
-               Reflection.isBool(rawType) or
-               Reflection.isRune(rawType)
-            {
-                return {raw: true, sizeof: type.sizeof}
-            }
-        }
-
-        if not Reflection.isPod(type)
-        {
-            return {raw: false, sizeof: 0}
-        }
-
-        if Reflection.hasAttribute(type, Serialization.Final) and hasRawSequenceLayout(type)
-        {
-            return {raw: true, sizeof: type.sizeof}
-        }
-    }
-
-    return {raw: false, sizeof: 0}
 }

@@ -164,7 +164,7 @@ internal impl MappedRegion
         }
     }
 
-    func releasePagesNative(bytes: const [..] u8)
+    func releasePagesNative(bytes: [..] const u8)
     {
         let pageSize = cast(u64, Linux.getpagesize())
         let address  = cast(u64, bytes.buffer)

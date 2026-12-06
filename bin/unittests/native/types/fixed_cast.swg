@@ -18,7 +18,7 @@ struct CastWide
 
 func castVariadicValue(x: ...)
 {
-    let refValue  = assume cast(const *CastTriple, x[0])
+    let refValue  = assume cast(*const CastTriple, x[0])
     var copyValue = assume cast(CastTriple, x[0])
     copyValue.x = 100
     Swag.assert(refValue.x == 456)
@@ -48,7 +48,7 @@ func castVariadicValue(x: ...)
     var value: CastTriple
     var boxed: any = value
     var copyValue  = assume cast(CastTriple, boxed)
-    let refValue   = assume cast(const *CastTriple, boxed)
+    let refValue   = assume cast(*const CastTriple, boxed)
     copyValue.y = 99
     Swag.require(copyValue.x == 456)
     Swag.require(copyValue.y == 99)

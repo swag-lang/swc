@@ -15,7 +15,7 @@ struct JitNonNullForwardHolder
 }
 
 alias JitNonNullPointerAlias = *JitNonNullItem
-alias JitConstPointerAlias   = const *JitNonNullItem
+alias JitConstPointerAlias   = *const JitNonNullItem
 
 const JIT_NONULL_POINTER_DEFAULT_TEXT = "fallback"
 
@@ -24,7 +24,7 @@ struct JitNonNullStringDefault
     value: string = "fallback"
 }
 
-struct(T) JitNonNullGenericBox
+struct JitNonNullGenericBox!{T}
 {
     value: T
 }
@@ -51,8 +51,8 @@ const JIT_NONULL_PARTIAL_ARRAY:     [2] JitNonNullStringDefault = [JitNonNullStr
 struct JitNonNullHolder
 {
     required: *JitNonNullItem
-    optional: *JitNonNullItem?
-    legacy:   *JitNonNullItem?
+    optional: maybe *JitNonNullItem
+    legacy:   maybe *JitNonNullItem
     count:    s32 = 7
 }
 
@@ -60,7 +60,7 @@ alias JitNonNullHolderAlias = JitNonNullHolder
 
 struct JitNonNullPointerDefault
 {
-    required: const [*] u8 = JIT_NONULL_POINTER_DEFAULT_TEXT.buffer
+    required: [*] const u8 = JIT_NONULL_POINTER_DEFAULT_TEXT.buffer
 }
 
 struct JitNonNullMoveDefault
@@ -117,35 +117,35 @@ func jitNonNullConstruction()->bool
     var blockStorage:   [2] JitNonNullItem = [JitNonNullItem{value: 31}, JitNonNullItem{value: 32}]
     var cstringStorage: [4] u8 = ['a'_u8, 'b'_u8, 'c'_u8, 0]
 
-    let direct:                    *JitNonNullItem              = &first
-    let block:                     [*] JitNonNullItem           = cast([*] JitNonNullItem, &blockStorage[0])
+    let direct:                    *JitNonNullItem              = ref first
+    let block:                     [*] JitNonNullItem           = cast([*] JitNonNullItem, ref blockStorage[0])
     let slice:                     [..] JitNonNullItem          = blockStorage
     let text:                      string                       = "nonull"
-    let ctext:                     cstring                      = cast(cstring, &cstringStorage[0])
+    let ctext:                     cstring                      = cast(cstring, ref cstringStorage[0])
     let boxed:                     any                          = 123
     let reflectedType:             typeinfo                     = JitNonNullItem
-    var nullableValuePointer:      *JitNonNullItem?             = null
-    var nullableBlockPointer:      [*] JitNonNullItem?          = null
-    var nullableSlice:             [..] JitNonNullItem?         = null
-    var nullableString:            string?                      = null
-    var nullableCString:           cstring?                     = null
-    var nullableTypeInfo:          typeinfo?                    = null
+    var nullableValuePointer:      maybe *JitNonNullItem             = null
+    var nullableBlockPointer:      maybe [*] JitNonNullItem          = null
+    var nullableSlice:             maybe [..] JitNonNullItem         = null
+    var nullableString:            maybe string                      = null
+    var nullableCString:           maybe cstring                     = null
+    var nullableTypeInfo:          maybe typeinfo                    = null
     let boxedNullableValuePointer: any                          = nullableValuePointer
     let boxedNullableBlockPointer: any                          = nullableBlockPointer
     let boxedNullableSlice:        any                          = nullableSlice
     let boxedNullableString:       any                          = nullableString
     let boxedNullableCString:      any                          = nullableCString
     let boxedNullableTypeInfo:     any                          = nullableTypeInfo
-    let aliasReadOnly:             const JitNonNullPointerAlias = &first
-    let aliasRequired:             JitConstPointerAlias         = &first
-    let legacySource:              *JitNonNullItem              = &first
+    let aliasReadOnly:             const JitNonNullPointerAlias = ref first
+    let aliasRequired:             JitConstPointerAlias         = ref first
+    let legacySource:              *JitNonNullItem              = ref first
     let migrated:                  *JitNonNullItem              = migrateJitLegacyPointer(legacySource)
-    var widened:                   *JitNonNullItem?             = migrated
+    var widened:                   maybe *JitNonNullItem             = migrated
     widened = null     // the qualifier is real: null flows into it
     widened = migrated
 
-    #assert(#typeof(aliasReadOnly) == const *JitNonNullItem)
-    #assert(#typeof(aliasRequired) == const *JitNonNullItem)
+    #assert(#typeof(aliasReadOnly) == *const JitNonNullItem)
+    #assert(#typeof(aliasRequired) == *const JitNonNullItem)
     #assert(#typeof(direct) == *JitNonNullItem)
     #assert(#typeof(block) == [*] JitNonNullItem)
     #assert(#typeof(slice) == [..] JitNonNullItem)
@@ -172,13 +172,13 @@ func jitNonNullConstruction()->bool
     Swag.assert(aliasRequiredType.flags & Swag.TypeInfoFlags.Const)
     Swag.assert(aliasRequiredType.flags & Swag.TypeInfoFlags.RequiresExplicitInit)
 
-    let holderType           = cast(const *Swag.TypeInfoStruct, #typeof(JitNonNullHolder))
+    let holderType           = cast(*const Swag.TypeInfoStruct, #typeof(JitNonNullHolder))
     let nestedType           = #typeof(JitNonNullNested)
     let holderArrayType      = #typeof([2] JitNonNullHolder)
     let pointerArrayType     = #typeof([2] *JitNonNullItem)
     let defaultContainerType = #typeof(JitNonNullDefaultContainer)
-    let genericRequiredType  = cast(const *Swag.TypeInfoStruct, #typeof(JitNonNullGenericBox!{*JitNonNullItem}))
-    let genericDefaultType   = cast(const *Swag.TypeInfoStruct, #typeof(JitNonNullGenericBox!{JitNonNullStringDefault}))
+    let genericRequiredType  = cast(*const Swag.TypeInfoStruct, #typeof(JitNonNullGenericBox!{*JitNonNullItem}))
+    let genericDefaultType   = cast(*const Swag.TypeInfoStruct, #typeof(JitNonNullGenericBox!{JitNonNullStringDefault}))
     if holderType.opInit != null or not (holderType.flags & Swag.TypeInfoFlags.RequiresExplicitInit)
     {
         return false
@@ -207,19 +207,19 @@ func jitNonNullConstruction()->bool
     }
 
     let holder                           = JitNonNullHolder{required: direct}
-    var moveSource                       = JitNonNullHolder{required: &first}
+    var moveSource                       = JitNonNullHolder{required: ref first}
     let moveTarget                       = #move moveSource
     let blockHolder                      = JitNonNullBlockHolder{required: block}
-    let contextual: JitNonNullHolder     = JitNonNullHolder{required: &second, count: 9}
-    let nested                           = JitNonNullNested{holder: JitNonNullHolder{required: &first}}
+    let contextual: JitNonNullHolder     = JitNonNullHolder{required: ref second, count: 9}
+    let nested                           = JitNonNullNested{holder: JitNonNullHolder{required: ref first}}
     let array:      [2] JitNonNullHolder = [
-        JitNonNullHolder{required: &first},
-        JitNonNullHolder{required: &second, count: 8}
+        JitNonNullHolder{required: ref first},
+        JitNonNullHolder{required: ref second, count: 8}
         ]
-    let genericRequired: JitNonNullGenericBox!{*JitNonNullItem} = {value: &first}
+    let genericRequired: JitNonNullGenericBox!{*JitNonNullItem} = {value: ref first}
     var genericDefault:  JitNonNullGenericBox!{JitNonNullStringDefault}
-    let pointerArray:    [2] *JitNonNullItem   = [&first, &second]
-    let aliasedHolder:   JitNonNullHolderAlias = {required: &first}
+    let pointerArray:    [2] *JitNonNullItem   = [ref first, ref second]
+    let aliasedHolder:   JitNonNullHolderAlias = {required: ref first}
     let pointerDefault                         = JitNonNullPointerDefault{}
     var moveDefaultSource                      = JitNonNullMoveDefault{required: "explicit"}
     let moveDefaultTarget                      = #move moveDefaultSource
@@ -243,15 +243,15 @@ func jitNonNullConstruction()->bool
     #assert(#typeof(pointerArray[0]) == *JitNonNullItem)
     #assert(#typeof(aliasedHolder) == JitNonNullHolder)
     #assert(#typeof(aliasedHolder.required) == *JitNonNullItem)
-    #assert(#typeof(pointerDefault.required) == const [*] u8)
+    #assert(#typeof(pointerDefault.required) == [*] const u8)
     #assert(#typeof(moveDefaultSource.required) == string)
     #assert(#typeof(moveDefaultTarget.required) == string)
 
-    if holder.required != &first or holder.required.value != 11
+    if holder.required != ref first or holder.required.value != 11
     {
         return false
     }
-    if moveTarget.required != &first
+    if moveTarget.required != ref first
     {
         return false
     }
@@ -263,31 +263,31 @@ func jitNonNullConstruction()->bool
     {
         return false
     }
-    if contextual.required != &second or contextual.count != 9
+    if contextual.required != ref second or contextual.count != 9
     {
         return false
     }
-    if nested.holder.required != &first or nested.holder.optional != null or nested.holder.count != 7
+    if nested.holder.required != ref first or nested.holder.optional != null or nested.holder.count != 7
     {
         return false
     }
-    if array[0].required != &first or array[0].count != 7
+    if array[0].required != ref first or array[0].count != 7
     {
         return false
     }
-    if array[1].required != &second or array[1].count != 8
+    if array[1].required != ref second or array[1].count != 8
     {
         return false
     }
-    if migrated != &first or widened != &first
+    if migrated != ref first or widened != ref first
     {
         return false
     }
-    if genericRequired.value != &first or genericDefault.value.value != "fallback"
+    if genericRequired.value != ref first or genericDefault.value.value != "fallback"
     {
         return false
     }
-    if families.valuePointer != &first or families.blockPointer[1].value != 32
+    if families.valuePointer != ref first or families.blockPointer[1].value != 32
     {
         return false
     }
@@ -312,7 +312,7 @@ func jitNonNullConstruction()->bool
     {
         return false
     }
-    if pointerArray[0] != &first or pointerArray[1] != &second or aliasedHolder.required != &first
+    if pointerArray[0] != ref first or pointerArray[1] != ref second or aliasedHolder.required != ref first
     {
         return false
     }
@@ -343,8 +343,8 @@ func jitNonNullConstruction()->bool
     Swag.assert(JIT_NONULL_PARTIAL_ARRAY[1].value == "fallback")
 
     var mutable = holder
-    Swag.init(mutable)(&second)
-    if mutable.required != &second or
+    Swag.init(mutable)(ref second)
+    if mutable.required != ref second or
        mutable.optional != null or
        mutable.legacy != null or
        mutable.count != 7
@@ -353,14 +353,14 @@ func jitNonNullConstruction()->bool
     }
 
     // Non-null values are initialized explicitly; no uninitialized escape exists.
-    var initializedPointer: *JitNonNullItem = &second
-    var initializedHolder = JitNonNullRequiredHolder{required: &second}
+    var initializedPointer: *JitNonNullItem = ref second
+    var initializedHolder = JitNonNullRequiredHolder{required: ref second}
     #assert(#typeof(initializedPointer) == *JitNonNullItem)
     #assert(#typeof(initializedHolder.required) == *JitNonNullItem)
 
     // Only explicitly nullable pointers keep a null default; bare pointers have no implicit default.
-    var nullablePointer: *JitNonNullItem?
-    var legacyHolder:    struct {ptr: *JitNonNullItem?}
+    var nullablePointer: maybe *JitNonNullItem
+    var legacyHolder:    struct {ptr: maybe *JitNonNullItem}
     if nullablePointer != null or legacyHolder.ptr != null
     {
         return false

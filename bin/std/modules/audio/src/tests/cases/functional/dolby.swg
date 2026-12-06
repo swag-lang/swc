@@ -6,7 +6,7 @@ private func ac3TestAppendBits(bytes: *Array!{u8}, bitCount: *u64, value: u32, c
 {
     for bit in count
     {
-        if not (bitCount[] & 7)
+        if not (deref bitCount & 7)
         {
             bytes.add(0)
         }
@@ -14,10 +14,10 @@ private func ac3TestAppendBits(bytes: *Array!{u8}, bitCount: *u64, value: u32, c
         let shift = count - bit - 1
         if (value >> shift) & 1
         {
-            bytes[bitCount[] >> 3] |= cast(u8, 1_u32 << (7 - cast(u32, bitCount[] & 7)))
+            bytes[deref bitCount >> 3] |= cast(u8, 1_u32 << (7 - cast(u32, deref bitCount & 7)))
         }
 
-        bitCount[] += 1
+        deref bitCount += 1
     }
 }
 
@@ -25,59 +25,59 @@ private func ac3TestFrameWithBandwidth(bandwidth, exponentStrategy: u32, invalid
 {
     var frame: Array!{u8}
     var bits = 0_u64
-    ac3TestAppendBits(&frame, &bits, 0x0B77, 16)     // Sync word.
-    ac3TestAppendBits(&frame, &bits, 0, 16)          // CRC.
-    ac3TestAppendBits(&frame, &bits, 0, 2)           // 48 kHz.
-    ac3TestAppendBits(&frame, &bits, 0, 6)           // 32 kbps, 128-byte frame.
-    ac3TestAppendBits(&frame, &bits, 8, 5)           // AC-3 bit-stream id.
-    ac3TestAppendBits(&frame, &bits, 0, 3)           // Bit-stream mode.
-    ac3TestAppendBits(&frame, &bits, 1, 3)           // Mono.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No LFE.
-    ac3TestAppendBits(&frame, &bits, 0, 5)           // Dialnorm.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No compression word.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No language code.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No audio production info.
-    ac3TestAppendBits(&frame, &bits, 0, 2)           // Copyright and original bits.
-    ac3TestAppendBits(&frame, &bits, 0, 3)           // No extended BSI or additional bytes.
+    ac3TestAppendBits(ref frame, ref bits, 0x0B77, 16)     // Sync word.
+    ac3TestAppendBits(ref frame, ref bits, 0, 16)          // CRC.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)           // 48 kHz.
+    ac3TestAppendBits(ref frame, ref bits, 0, 6)           // 32 kbps, 128-byte frame.
+    ac3TestAppendBits(ref frame, ref bits, 8, 5)           // AC-3 bit-stream id.
+    ac3TestAppendBits(ref frame, ref bits, 0, 3)           // Bit-stream mode.
+    ac3TestAppendBits(ref frame, ref bits, 1, 3)           // Mono.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No LFE.
+    ac3TestAppendBits(ref frame, ref bits, 0, 5)           // Dialnorm.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No compression word.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No language code.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No audio production info.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)           // Copyright and original bits.
+    ac3TestAppendBits(ref frame, ref bits, 0, 3)           // No extended BSI or additional bytes.
 
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // Block switching.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // Dither.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No dynamic range word.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No coupling.
-    ac3TestAppendBits(&frame, &bits, exponentStrategy, 2)
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // Block switching.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // Dither.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No dynamic range word.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No coupling.
+    ac3TestAppendBits(ref frame, ref bits, exponentStrategy, 2)
     if exponentStrategy
     {
-        ac3TestAppendBits(&frame, &bits, bandwidth, 6)
-        ac3TestAppendBits(&frame, &bits, absoluteExponent, 4)     // Absolute exponent.
+        ac3TestAppendBits(ref frame, ref bits, bandwidth, 6)
+        ac3TestAppendBits(ref frame, ref bits, absoluteExponent, 4)     // Absolute exponent.
         let end    = 37 + 3 * cast(s32, (bandwidth + 12))
         let groups = cast(u32, ((end - 1 + 2) / 3))
         for groups
         {
-            ac3TestAppendBits(&frame, &bits, groupCode, 7)
+            ac3TestAppendBits(ref frame, ref bits, groupCode, 7)
         }
 
-        ac3TestAppendBits(&frame, &bits, 0, 2)     // Gain range.
+        ac3TestAppendBits(ref frame, ref bits, 0, 2)     // Gain range.
     }
 
-    ac3TestAppendBits(&frame, &bits, 1, 1)      // First block has allocation parameters.
-    ac3TestAppendBits(&frame, &bits, 0, 11)     // Allocation parameters.
-    ac3TestAppendBits(&frame, &bits, 1, 1)      // SNR offsets present.
-    ac3TestAppendBits(&frame, &bits, 15, 6)     // Coarse SNR: zero bit allocation.
-    ac3TestAppendBits(&frame, &bits, 0, 7)      // Fine SNR and fast gain.
-    ac3TestAppendBits(&frame, &bits, invalidDelta ? 1 : 0, 1)
+    ac3TestAppendBits(ref frame, ref bits, 1, 1)      // First block has allocation parameters.
+    ac3TestAppendBits(ref frame, ref bits, 0, 11)     // Allocation parameters.
+    ac3TestAppendBits(ref frame, ref bits, 1, 1)      // SNR offsets present.
+    ac3TestAppendBits(ref frame, ref bits, 15, 6)     // Coarse SNR: zero bit allocation.
+    ac3TestAppendBits(ref frame, ref bits, 0, 7)      // Fine SNR and fast gain.
+    ac3TestAppendBits(ref frame, ref bits, invalidDelta ? 1 : 0, 1)
     if invalidDelta
     {
-        ac3TestAppendBits(&frame, &bits, 1, 2)     // New delta allocation.
-        ac3TestAppendBits(&frame, &bits, 1, 2)     // Two segments.
-        ac3TestAppendBits(&frame, &bits, 31, 5)
-        ac3TestAppendBits(&frame, &bits, 15, 4)
-        ac3TestAppendBits(&frame, &bits, 0, 3)
-        ac3TestAppendBits(&frame, &bits, 31, 5)
-        ac3TestAppendBits(&frame, &bits, 1, 4)
-        ac3TestAppendBits(&frame, &bits, 0, 3)
+        ac3TestAppendBits(ref frame, ref bits, 1, 2)     // New delta allocation.
+        ac3TestAppendBits(ref frame, ref bits, 1, 2)     // Two segments.
+        ac3TestAppendBits(ref frame, ref bits, 31, 5)
+        ac3TestAppendBits(ref frame, ref bits, 15, 4)
+        ac3TestAppendBits(ref frame, ref bits, 0, 3)
+        ac3TestAppendBits(ref frame, ref bits, 31, 5)
+        ac3TestAppendBits(ref frame, ref bits, 1, 4)
+        ac3TestAppendBits(ref frame, ref bits, 0, 3)
     }
 
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No skip field.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No skip field.
 
     while frame.count < 128
     {
@@ -123,7 +123,7 @@ private func ac3TestPackets(path: string)->Array!{SoundPacket} fail
     return result
 }
 
-private func dolbyTonePower(samples: const [*] s16, firstFrame, frameCount, channels, channel: u64, frequency: f64, sampleRate = 48_000.0_f64)->f64
+private func dolbyTonePower(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, frequency: f64, sampleRate = 48_000.0_f64)->f64
 {
     var real, imaginary: f64
     for frame in frameCount
@@ -165,22 +165,22 @@ private func eac3TestPackets(path: string)->Array!{SoundPacket} fail
     return result
 }
 
-private func dolbyRequireInvalidFile(path: String, bytes: const [..] u8)
+private func dolbyRequireInvalidFile(path: String, bytes: [..] const u8)
 {
     discard expect File.writeAllBytes(path.toString(), bytes)
     var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) as error
+    discard catch SoundFile.load(path.toString()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
-private func dolbyRequireDecodeFormatError(path: string, encoding: SoundFileEncoding, frameFrames: u32, bytes: const [..] u8, expectedMessage: string)
+private func dolbyRequireDecodeFormatError(path: string, encoding: SoundFileEncoding, frameFrames: u32, bytes: [..] const u8, expectedMessage: string)
 {
     discard expect File.writeAllBytes(path, bytes)
     let packets: [1] SoundPacket = [SoundPacket{0, cast(u32, bytes.count), frameFrames}]
     var config:  Array!{u8}
     var sound = expect SoundFile.openPacketStream(path, encoding, 48_000, 1, frameFrames, packets, config.toSlice())
     var error:   Swag.Error
-    discard catch sound.decodePcm16(func(_)->bool => true) as error
+    discard catch sound.decodePcm16(func(_)->bool => true) into error
     Swag.require(error.value() is InvalidFormatError)
     Swag.require(Errors.message(error.value()) == expectedMessage)
 }
@@ -189,74 +189,74 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 {
     var frame: Array!{u8}
     var bits = 0_u64
-    ac3TestAppendBits(&frame, &bits, 0x0B77, 16)     // Sync word.
-    ac3TestAppendBits(&frame, &bits, 0, 2)           // Independent substream.
-    ac3TestAppendBits(&frame, &bits, 0, 3)           // Substream id.
-    ac3TestAppendBits(&frame, &bits, 255, 11)        // 512-byte frame.
-    ac3TestAppendBits(&frame, &bits, 0, 2)           // 48 kHz.
-    ac3TestAppendBits(&frame, &bits, 3, 2)           // Six blocks.
-    ac3TestAppendBits(&frame, &bits, 1, 3)           // Mono.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No LFE.
-    ac3TestAppendBits(&frame, &bits, 16, 5)          // E-AC-3 bit-stream id.
-    ac3TestAppendBits(&frame, &bits, 0, 5)           // Dialnorm.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No compression word.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No mixing metadata.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No information metadata.
-    ac3TestAppendBits(&frame, &bits, 0, 1)           // No additional BSI bytes.
+    ac3TestAppendBits(ref frame, ref bits, 0x0B77, 16)     // Sync word.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)           // Independent substream.
+    ac3TestAppendBits(ref frame, ref bits, 0, 3)           // Substream id.
+    ac3TestAppendBits(ref frame, ref bits, 255, 11)        // 512-byte frame.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)           // 48 kHz.
+    ac3TestAppendBits(ref frame, ref bits, 3, 2)           // Six blocks.
+    ac3TestAppendBits(ref frame, ref bits, 1, 3)           // Mono.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No LFE.
+    ac3TestAppendBits(ref frame, ref bits, 16, 5)          // E-AC-3 bit-stream id.
+    ac3TestAppendBits(ref frame, ref bits, 0, 5)           // Dialnorm.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No compression word.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No mixing metadata.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No information metadata.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No additional BSI bytes.
 
-    ac3TestAppendBits(&frame, &bits, 1, 1)     // Six-block exponent strategy.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No adaptive hybrid transform.
-    ac3TestAppendBits(&frame, &bits, 0, 2)     // SNR strategy zero.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No transient pre-noise processing.
-    ac3TestAppendBits(&frame, &bits, 1, 1)     // Read per-block block-switch flags.
-    ac3TestAppendBits(&frame, &bits, 1, 1)     // Read per-block dither flags.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // Reuse allocation defaults.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No fast gain codes.
-    ac3TestAppendBits(&frame, &bits, invalidDelta ? 1 : 0, 1)
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No skipped data.
-    ac3TestAppendBits(&frame, &bits, 0, 1)     // No spectral-extension attenuation.
+    ac3TestAppendBits(ref frame, ref bits, 1, 1)     // Six-block exponent strategy.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No adaptive hybrid transform.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)     // SNR strategy zero.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No transient pre-noise processing.
+    ac3TestAppendBits(ref frame, ref bits, 1, 1)     // Read per-block block-switch flags.
+    ac3TestAppendBits(ref frame, ref bits, 1, 1)     // Read per-block dither flags.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // Reuse allocation defaults.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No fast gain codes.
+    ac3TestAppendBits(ref frame, ref bits, invalidDelta ? 1 : 0, 1)
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No skipped data.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No spectral-extension attenuation.
     for block in 6
     {
-        ac3TestAppendBits(&frame, &bits, block == 0 ? 1 : 0, 2)
+        ac3TestAppendBits(ref frame, ref bits, block == 0 ? 1 : 0, 2)
     }     // Decode exponents in block zero only.
-    ac3TestAppendBits(&frame, &bits, 0, 5)      // Converter strategy.
-    ac3TestAppendBits(&frame, &bits, 15, 6)     // Zero bit-allocation SNR offset.
-    ac3TestAppendBits(&frame, &bits, 0, 4)      // Fine SNR.
-    ac3TestAppendBits(&frame, &bits, 0, 1)      // No block start information.
+    ac3TestAppendBits(ref frame, ref bits, 0, 5)      // Converter strategy.
+    ac3TestAppendBits(ref frame, ref bits, 15, 6)     // Zero bit-allocation SNR offset.
+    ac3TestAppendBits(ref frame, ref bits, 0, 4)      // Fine SNR.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)      // No block start information.
 
     for block in 6
     {
-        ac3TestAppendBits(&frame, &bits, 0, 1)     // No block switching.
-        ac3TestAppendBits(&frame, &bits, 0, 1)     // No dither.
-        ac3TestAppendBits(&frame, &bits, 0, 1)     // No dynamic range word.
-        ac3TestAppendBits(&frame, &bits, 0, 1)     // Keep spectral extension off.
+        ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No block switching.
+        ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No dither.
+        ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No dynamic range word.
+        ac3TestAppendBits(ref frame, ref bits, 0, 1)     // Keep spectral extension off.
         if not block
         {
-            ac3TestAppendBits(&frame, &bits, bandwidth, 6)
-            ac3TestAppendBits(&frame, &bits, 24, 4)     // Minimize mantissas if validation is missing.
+            ac3TestAppendBits(ref frame, ref bits, bandwidth, 6)
+            ac3TestAppendBits(ref frame, ref bits, 24, 4)     // Minimize mantissas if validation is missing.
             let end    = 37 + 3 * cast(s32, (bandwidth + 12))
             let groups = cast(u32, ((end + 1) / 3))
             for groups
             {
-                ac3TestAppendBits(&frame, &bits, 62, 7)
+                ac3TestAppendBits(ref frame, ref bits, 62, 7)
             }     // Keep each exponent unchanged.
-            ac3TestAppendBits(&frame, &bits, 0, 2)     // Gain range.
+            ac3TestAppendBits(ref frame, ref bits, 0, 2)     // Gain range.
         }
 
-        ac3TestAppendBits(&frame, &bits, 0, 1)     // No block start information.
+        ac3TestAppendBits(ref frame, ref bits, 0, 1)     // No block start information.
         if invalidDelta
         {
-            ac3TestAppendBits(&frame, &bits, block == 0 ? 1 : 0, 1)
+            ac3TestAppendBits(ref frame, ref bits, block == 0 ? 1 : 0, 1)
             if not block
             {
-                ac3TestAppendBits(&frame, &bits, 1, 2)     // New delta allocation.
-                ac3TestAppendBits(&frame, &bits, 1, 3)     // Two segments.
-                ac3TestAppendBits(&frame, &bits, 31, 5)
-                ac3TestAppendBits(&frame, &bits, 15, 4)
-                ac3TestAppendBits(&frame, &bits, 0, 3)
-                ac3TestAppendBits(&frame, &bits, 31, 5)
-                ac3TestAppendBits(&frame, &bits, 1, 4)
-                ac3TestAppendBits(&frame, &bits, 0, 3)
+                ac3TestAppendBits(ref frame, ref bits, 1, 2)     // New delta allocation.
+                ac3TestAppendBits(ref frame, ref bits, 1, 3)     // Two segments.
+                ac3TestAppendBits(ref frame, ref bits, 31, 5)
+                ac3TestAppendBits(ref frame, ref bits, 15, 4)
+                ac3TestAppendBits(ref frame, ref bits, 0, 3)
+                ac3TestAppendBits(ref frame, ref bits, 31, 5)
+                ac3TestAppendBits(ref frame, ref bits, 1, 4)
+                ac3TestAppendBits(ref frame, ref bits, 0, 3)
             }
         }
     }
@@ -322,7 +322,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 
     var truncatedFrame = fixture
     let frame = ac3TestFrameWithBandwidth(0, 1, false)
-    truncatedFrame.add(Swag.makeSlice(&frame[0], 8))
+    truncatedFrame.add(Swag.makeSlice(ref frame[0], 8))
     dolbyRequireInvalidFile(testPath, truncatedFrame.toSlice())
 
     var changedShape = fixture
@@ -345,7 +345,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 
     var truncatedFrame = fixture
     let frame = eac3TestChannelBandwidthFrame(0, false)
-    truncatedFrame.add(Swag.makeSlice(&frame[0], 8))
+    truncatedFrame.add(Swag.makeSlice(ref frame[0], 8))
     dolbyRequireInvalidFile(testPath, truncatedFrame.toSlice())
 
     var changedShape = fixture
@@ -400,7 +400,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
         discard expect File.writeAllBytes(path, frame)
 
         var error: Swag.Error
-        discard catch SoundFile.load(path.toString()) as error
+        discard catch SoundFile.load(path.toString()) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }
@@ -420,7 +420,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     discard expect File.writeAllBytes(path, frame)
 
     var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) as error
+    discard catch SoundFile.load(path.toString()) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -436,7 +436,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
         packet[3] = 3     // Eight-byte sync frame.
         packet[4] = cast(u8, 0xC4 | (reduced << 4))     // fscod 3 and fscod2.
 
-        let header = Swag.makeSlice(&packet[0], packet.count)
+        let header = Swag.makeSlice(ref packet[0], packet.count)
         let info   = expect Dolby.eac3FrameInfo(header)
         let fscod  = cast(u32, packet[4] >> 6)
         let fscod2 = cast(u32, (packet[4] >> 4) & 3)
@@ -464,10 +464,10 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
                                                       48_000,
                                                       1,
                                                       1536,
-                                                      Swag.makeSlice(&packets[0], packets.count),
+                                                      Swag.makeSlice(ref packets[0], packets.count),
                                                       config.toSlice())
         var error: Swag.Error
-        discard catch sound.decodePcm16(func(_)->bool => true) as error
+        discard catch sound.decodePcm16(func(_)->bool => true) into error
         Swag.require(error.value() is InvalidFormatError)
         Swag.require(Errors.message(error.value()) == "E-AC-3 channel bandwidth code is reserved")
     }
@@ -489,7 +489,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
         var config: Array!{u8}
         var sound = expect SoundFile.openPacketStream(path.toString(), .Ac3, 48_000, 1, 1536, packets.toSlice(), config.toSlice())
         var error:  Swag.Error
-        discard catch sound.decodePcm16(func(_)->bool => true) as error
+        discard catch sound.decodePcm16(func(_)->bool => true) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }
@@ -534,13 +534,13 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
 
     // The streaming buffer targets 100 ms. Three complete 32 ms AC-3 sync frames fit.
     Swag.require(decoded.size == 3 * 1536 * 6 * #sizeof(s16))
-    let samples = cast(const [*] s16, unwrap decoded.buffer)
+    let samples = cast([*] const s16, unwrap decoded.buffer)
     const Frequencies: [6] f64 = [300, 400, 500, 600, 700, 800]
     for channel in 6
     {
@@ -567,11 +567,11 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 3 * 1536 * 2 * #sizeof(s16))
-    let samples = cast(const [*] s16, unwrap decoded.buffer)
+    let samples = cast([*] const s16, unwrap decoded.buffer)
     Swag.require(dolbyTonePower(samples, 2048, 2048, 2, 0, 440) > 8.0 * dolbyTonePower(samples, 2048, 2048, 2, 0, 660))
     Swag.require(dolbyTonePower(samples, 2048, 2048, 2, 1, 660) > 8.0 * dolbyTonePower(samples, 2048, 2048, 2, 1, 440))
 }
@@ -583,7 +583,7 @@ private func decodeDolbyFixture(fixture: string, encoding: SoundFileEncoding, ra
     Swag.require(sound.sampleRateHz() == rate and sound.packetCount() == packets)
     Swag.require(sound.sampleFrameCount() == packets * 1536)
     var samples: #returntype
-    expect sound.decodePcm16(func|&samples|(part)
+    expect sound.decodePcm16(func|ref samples|(part)
     {
         samples.add(part)
         return true
@@ -592,11 +592,11 @@ private func decodeDolbyFixture(fixture: string, encoding: SoundFileEncoding, ra
     return samples
 }
 
-private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolerance: f64)
+private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolerance: f64)
 {
     let reference = expect File.readAllBytes(audioGetTestDataPath(fixture).toString())
     Swag.require(reference.count == samples.count * #sizeof(s16))
-    let wanted = cast(const [*] s16, reference.storage())
+    let wanted = cast([*] const s16, reference.storage())
     var energy = 0.0_f64
     for index in samples.count
     {
@@ -732,7 +732,7 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 
     Swag.require(expectedFrames == 18 * SamplesPerBlock and sound.sampleFrameCount() == expectedFrames)
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|&decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -744,7 +744,7 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
     // FFmpeg decode; a frame-count-only check would miss a lost or stale IMDCT overlap.
     let reference = expect File.readAllBytes(audioGetTestDataPath("eac3-mixed-blocks-48000.pcm").toString())
     Swag.require(reference.count == expectedFrames * #sizeof(s16))
-    let wanted   = cast(const [*] s16, reference.storage())
+    let wanted   = cast([*] const s16, reference.storage())
     var boundary = cast(u64, BlockCounts[0]) * SamplesPerBlock
     for index in 1 until BlockCounts.count
     {
@@ -789,11 +789,11 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&sound)
+    let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 3 * 1536 * 6 * #sizeof(s16))
-    let samples = cast(const [*] s16, unwrap decoded.buffer)
+    let samples = cast([*] const s16, unwrap decoded.buffer)
     const Frequencies: [6] f64 = [300, 400, 500, 600, 700, 800]
     for channel in 6
     {
@@ -865,26 +865,26 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
                     spectrum[channel, bin] = cast(f64, centered) / 16_384.0
                 }
 
-                baseline[channel].process(&spectrum[channel, 0], shortBlock, &expected[channel], 2)
+                baseline[channel].process(ref spectrum[channel, 0], shortBlock, ref expected[channel], 2)
             }
 
             if shortBlock
             {
-                stereo.restore(&mixed)
+                stereo.restore(ref mixed)
                 for channel in 2
                 {
-                    mixed[channel].process(&spectrum[channel, 0], true, &actual[channel], 2)
+                    mixed[channel].process(ref spectrum[channel, 0], true, ref actual[channel], 2)
                 }
             }
             else
             {
                 if fused
                 {
-                    stereo.processFused(&mixed, &spectrum, &actual[0])
+                    stereo.processFused(ref mixed, ref spectrum, ref actual[0])
                 }
                 else
                 {
-                    stereo.process(&mixed, &spectrum, &actual[0])
+                    stereo.process(ref mixed, ref spectrum, ref actual[0])
                 }
             }
 
@@ -923,10 +923,10 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
                 spectrum[source, bin] = cast(f64, centered) / 16_384.0
             }
 
-            baseline[source].process(&spectrum[source, 0], useShort, &expected[output], 6)
+            baseline[source].process(ref spectrum[source, 0], useShort, ref expected[output], 6)
         }
 
-        surround.process(&mixed, &spectrum, &shortWindow, &actual[0])
+        surround.process(ref mixed, ref spectrum, ref shortWindow, ref actual[0])
 
         for sample in actual.count
         {
@@ -946,8 +946,8 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
         {
             for width in 17
             {
-                var unsigned = Dolby.BitReader.create(&bytes[0], size)
-                var signed   = Dolby.BitReader.create(&bytes[0], size)
+                var unsigned = Dolby.BitReader.create(ref bytes[0], size)
+                var signed   = Dolby.BitReader.create(ref bytes[0], size)
                 unsigned.skip(start)
                 signed.skip(start)
 
@@ -975,7 +975,7 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 
                 if width == 1
                 {
-                    var flag = Dolby.BitReader.create(&bytes[0], size)
+                    var flag = Dolby.BitReader.create(ref bytes[0], size)
                     flag.skip(start)
                     Swag.require(flag.readBit() == wanted)
                     Swag.require(flag.overrun == (start >= end))

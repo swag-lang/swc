@@ -19,8 +19,8 @@ namespace WinFsp
     #[Swag.NoCopy]
     struct WinFspMount
     {
-        fileSystem:   *FspFileSystem?
-        context:      *NativeMountContext?
+        fileSystem:   maybe *FspFileSystem
+        context:      maybe *NativeMountContext
         holdsRuntime: bool     // Whether this mount counts towards `g_WinFsp.mountCount`.
     }
 
@@ -37,10 +37,10 @@ namespace WinFsp
             .holdsRuntime       = true
             g_WinFsp.mountCount += 1
 
-            discard catch registerPortableWinFsp()
+            discard catch registerPortableWinFsp() as e
             {
                 .stop()
-                fail Swag.err
+                fail e
             }
 
             traceWinFspStage("portable driver registration complete")
@@ -56,7 +56,7 @@ namespace WinFsp
             .context        = Memory.new!{NativeMountContext}()
             .context.volume = volume
             let sddl = Utf16.toZeroTerminated("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;WD)")
-            if not ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.buffer, SddlRevisionOne, &.context.defaultSecurity, null)
+            if not ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.buffer, SddlRevisionOne, ref .context.defaultSecurity, null)
             {
                 .stop()
                 fail volumeError(.DriverUnavailable, GetLastError())
@@ -109,7 +109,7 @@ namespace WinFsp
             let deviceName = Utf16.toZeroTerminated(WinFspNetName)
             let fsCreate   = g_WinFsp.fsCreate
             traceWinFspStage("calling FspFileSystemCreate")
-            let createStatus = fsCreate(deviceName.buffer, &params, &g_FspInterface, &.fileSystem)
+            let createStatus = fsCreate(deviceName.buffer, ref params, ref g_FspInterface, ref .fileSystem)
             traceWinFspStage(Format.toString("FspFileSystemCreate returned %{X}", statusBits(createStatus)))
             if createStatus != StatusSuccess
             {

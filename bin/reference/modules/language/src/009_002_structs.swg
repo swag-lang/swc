@@ -3,11 +3,12 @@
 /**
 # Generic Structs
 
-A generic struct uses the same parameter syntax as a generic function. Each
-specialization is a distinct type with its own layout.
+A generic struct lists its parameters the same way a generic function does, in braces
+after '!' right after the struct name. Each specialization is a distinct type with its own
+layout.
 */
 
-struct(var T) GenericBox
+struct GenericBox!{T}
 {
     value: T
 }
@@ -30,7 +31,7 @@ struct(var T) GenericBox
 Compile-time values can determine field types and array dimensions.
 */
 
-struct(var T, const Count: s32) GenericBuffer
+struct GenericBuffer!{T, Count: s32}
     where Count > 0
 {
     values: [Count] T
@@ -58,7 +59,7 @@ impl GenericBox
         return .value
     }
 
-    func(var U) pair(const me, other: U)->{first: T, second: U}
+    func pair!{U}(const me, other: U)->{first: T, second: U}
     {
         return {first: me.value, second: other}
     }
@@ -79,7 +80,7 @@ impl GenericBox
 Use a default when one specialization is the natural choice:
 */
 
-struct(var T = s32) GenericCounter
+struct GenericCounter!{T = s32}
 {
     value: T
 }

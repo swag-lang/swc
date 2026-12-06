@@ -4,7 +4,7 @@
 // Generic Vec3 with arithmetic + scalar overload
 // ============================================================================
 
-struct(T) GenVec3
+struct GenVec3!{T}
 {
     x: T
     y: T
@@ -13,7 +13,7 @@ struct(T) GenVec3
 
 impl GenVec3
 {
-    func(op: Swag.Operator) opBinary(const me, other: GenVec3!{T})->GenVec3!{T}
+    func opBinary!{op: Swag.Operator}(const me, other: GenVec3!{T})->GenVec3!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -33,7 +33,7 @@ impl GenVec3
         }
     }
 
-    func(op: Swag.Operator) opBinary(const me, scalar: T)->GenVec3!{T}
+    func opBinary!{op: Swag.Operator}(const me, scalar: T)->GenVec3!{T}
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op

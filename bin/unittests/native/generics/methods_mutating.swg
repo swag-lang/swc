@@ -1,7 +1,7 @@
 #global private
 
 // Mutable container with full mutation API
-struct(T) MutBox
+struct MutBox!{T}
 {
     value: T
 }
@@ -14,7 +14,7 @@ impl MutBox
 }
 
 // Counter with generic step
-struct(T) StepCounter
+struct StepCounter!{T}
 {
     current: T
     step:    T
@@ -35,7 +35,7 @@ impl StepCounter
 }
 
 // Generic accumulator: method calls another method
-struct(T) Accum
+struct Accum!{T}
 {
     total: T
     count: s32
@@ -61,12 +61,12 @@ impl Accum
 }
 
 // Generic with method returning new generic struct instance
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(A, B) Pair
+struct Pair!{A, B}
 {
     first:  A
     second: B
@@ -76,14 +76,14 @@ impl Box
 {
     mtd const get()->T => .value
 
-    func(var U) zipWith(const me, other: Box!{U})->Pair!{T, U}
+    func zipWith!{U}(const me, other: Box!{U})->Pair!{T, U}
     {
         return {first: me.value, second: other.value}
     }
 }
 
 // Range struct with iteration-style methods
-struct(T) Range
+struct Range!{T}
 {
     lo: T
     hi: T
@@ -112,7 +112,7 @@ impl Range
 }
 
 // Method with const param on generic struct
-struct(T, N: s32) FixedVec
+struct FixedVec!{T, N: s32}
 {
     data: [N] T
     len:  s32
@@ -144,7 +144,7 @@ impl FixedVec
 }
 
 // Generic struct with copy/move overloads gated by a where-constraint
-struct(T) CopyGate
+struct CopyGate!{T}
 {
     values: [2] T
     count:  s32

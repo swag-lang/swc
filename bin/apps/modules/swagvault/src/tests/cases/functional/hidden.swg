@@ -35,11 +35,11 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
     var byte: [1] u8 = [42]
     expect protected.file.writeAllAt(first - 1, byte)
     var collisionOutcome: Swag.Error
-    discard catch protected.file.writeAllAt(first, byte) as collisionOutcome
+    discard catch protected.file.writeAllAt(first, byte) into collisionOutcome
     let collision = collisionOutcome.value()
     Swag.require(collision != null and protected.file.protectionTriggered)
     var laterOutcome: Swag.Error
-    discard catch protected.requireWritable() as laterOutcome
+    discard catch protected.requireWritable() into laterOutcome
     let later = laterOutcome.value()
     Swag.require(later != null)
     protected.close()
@@ -54,11 +54,11 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
 
     // An existing alternate slot also needs a working locator before old access is revoked.
     let alternate = expect reopened.addPassword("replacement hidden access")
-    expect HiddenLocator.erase(&reopened.file.stream, alternate)
+    expect HiddenLocator.erase(ref reopened.file.stream, alternate)
     expect reopened.changePassword(InnerPassword, "replacement hidden access")
     reopened.close()
     var revokedOutcome: Swag.Error
-    discard catch Volume.open(path, InnerPassword) as revokedOutcome
+    discard catch Volume.open(path, InnerPassword) into revokedOutcome
     let revoked = revokedOutcome.value()
     Swag.require(revoked != null)
     var changed = expect Volume.open(path, "replacement hidden access", true)
@@ -82,49 +82,49 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
     var outer = expect Volume.create(path, "outer", DataOffset + 256 * BlockRecordSize)
     outer.close()
     var sameOutcome: Swag.Error
-    discard catch Volume.createHidden(path, "outer", "outer", MinimumSize) as sameOutcome
+    discard catch Volume.createHidden(path, "outer", "outer", MinimumSize) into sameOutcome
     let same = sameOutcome.value()
     Swag.require(same != null)
     var emptyOutcome: Swag.Error
-    discard catch Volume.createHidden(path, "outer", "", MinimumSize) as emptyOutcome
+    discard catch Volume.createHidden(path, "outer", "", MinimumSize) into emptyOutcome
     let empty = emptyOutcome.value()
     Swag.require(empty != null)
     var fullOutcome: Swag.Error
-    discard catch Volume.createHidden(path, "outer", "hidden", DataOffset + 256 * BlockRecordSize) as fullOutcome
+    discard catch Volume.createHidden(path, "outer", "hidden", DataOffset + 256 * BlockRecordSize) into fullOutcome
     let full = fullOutcome.value()
     Swag.require(full != null)
     var overflowOutcome: Swag.Error
-    discard catch Volume.createHidden(path, "outer", "hidden", Swag.U64.Max) as overflowOutcome
+    discard catch Volume.createHidden(path, "outer", "hidden", Swag.U64.Max) into overflowOutcome
     let overflow = overflowOutcome.value()
     Swag.require(overflow != null)
     var canceled: VolumeProgress
     canceled.begin(0)
     canceled.cancel()
     var cancellationOutcome: Swag.Error
-    discard catch Volume.createHidden(path, "outer", "hidden", MinimumSize, &canceled) as cancellationOutcome
+    discard catch Volume.createHidden(path, "outer", "hidden", MinimumSize, ref canceled) into cancellationOutcome
     let cancellation = cancellationOutcome.value()
     Swag.require(cancellation != null)
     var hidden = expect Volume.createHidden(path, "outer", "hidden", MinimumSize)
     var growOutcome: Swag.Error
-    discard catch hidden.grow(MinimumSize * 2) as growOutcome
+    discard catch hidden.grow(MinimumSize * 2) into growOutcome
     let grow = growOutcome.value()
     Swag.require(grow != null)
     var boundsOutcome: Swag.Error
-    discard catch hidden.file.writeAllAt(hidden.file.limit, "x") as boundsOutcome
+    discard catch hidden.file.writeAllAt(hidden.file.limit, "x") into boundsOutcome
     let bounds = boundsOutcome.value()
     Swag.require(bounds != null)
     hidden.close()
     var wrongOutcome: Swag.Error
-    discard catch Volume.open(path, "outer", protectionPassword: "incorrect") as wrongOutcome
+    discard catch Volume.open(path, "outer", protectionPassword: "incorrect") into wrongOutcome
     let wrong = wrongOutcome.value()
     Swag.require(wrong != null)
     var protected = expect Volume.open(path, "outer", protectionPassword: "hidden")
     var shrinkOutcome: Swag.Error
-    discard catch protected.shrink(MinimumSize) as shrinkOutcome
+    discard catch protected.shrink(MinimumSize) into shrinkOutcome
     let shrink = shrinkOutcome.value()
     Swag.require(shrink != null)
     var camouflageOutcome: Swag.Error
-    discard catch protected.reapplyCamouflage() as camouflageOutcome
+    discard catch protected.reapplyCamouflage() into camouflageOutcome
     let camouflage = camouflageOutcome.value()
     Swag.require(camouflage != null)
     protected.close()
@@ -154,7 +154,7 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
 
     // These writes reached the hidden header: without the option, they deliberately succeed.
     var overwrittenOutcome: Swag.Error
-    discard catch Volume.open(path, "hidden") as overwrittenOutcome
+    discard catch Volume.open(path, "hidden") into overwrittenOutcome
     let overwritten = overwrittenOutcome.value()
     Swag.require(overwritten != null)
     var reopened = expect Volume.open(path, "outer", true)
@@ -177,7 +177,7 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
     var outer      = expect Volume.create(path, "outer", DataOffset + 256 * BlockRecordSize)
     outer.close()
     var reserveOutcome: Swag.Error
-    discard catch Volume.createHidden(path, "outer", credential.toSlice(), MinimumSize, outerReserve: 256 * BlockSize) as reserveOutcome
+    discard catch Volume.createHidden(path, "outer", credential.toSlice(), MinimumSize, outerReserve: 256 * BlockSize) into reserveOutcome
     let reserve = reserveOutcome.value()
     Swag.require(reserve != null)
     var hidden       = expect Volume.createHidden(path, "outer", credential.toSlice(), MinimumSize)
@@ -186,7 +186,7 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
     Swag.require(bytesWritten == 6)
     hidden.close()
     var missingKeyOutcome: Swag.Error
-    discard catch Volume.open(path, "hidden password") as missingKeyOutcome
+    discard catch Volume.open(path, "hidden password") into missingKeyOutcome
     let missingKey = missingKeyOutcome.value()
     Swag.require(missingKey != null)
     var protected = expect Volume.open(path, "outer", protectionPassword: credential.toSlice())
@@ -218,7 +218,7 @@ func hiddenTestPath()->String => Path.combine(Env.getSpecialDirectory(.Temp), Fo
     expect File.writeAllBytes(keyPath, "changed key-file bytes")
     var changed = expect access.derive()
     var wrongKeyOutcome: Swag.Error
-    discard catch Volume.open(path, "outer", protectionPassword: changed.toSlice()) as wrongKeyOutcome
+    discard catch Volume.open(path, "outer", protectionPassword: changed.toSlice()) into wrongKeyOutcome
     let wrongKey = wrongKeyOutcome.value()
     Swag.require(wrongKey != null)
 }

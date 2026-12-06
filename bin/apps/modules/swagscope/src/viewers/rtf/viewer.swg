@@ -24,12 +24,12 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "rtf"
         .staticName   = "Rich text document"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Rtf)
-        .create       = &createViewer
+        .create       = ref createViewer
         .probe        = func(content: Viewer.ProbeContent)->bool => content.opensWith("{\\rtf")
-        .thumbnail    = &loadThumbnail
+        .thumbnail    = ref loadThumbnail
         .textual      = true
         .smokeFixture = "viewer.rtf"
         .addSelectors(".rtf")
@@ -44,7 +44,7 @@ func createViewer(host: Viewer.Host)
 {
     discard Panel.create(host,
                          "scope.rtf",
-                         &texts().ui_Preparing,
+                         ref texts().ui_Preparing,
                          func(doc)->HtmlStyle
                          {
                              var style = HtmlStyle.theme()

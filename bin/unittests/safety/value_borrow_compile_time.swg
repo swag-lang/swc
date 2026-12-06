@@ -19,7 +19,7 @@ func readInline(value: Value, other: u64)->u64 => value.first + other
             return 1
         }
         var value: Value = Value{first: 11}
-        discard read(value, write(&value))
+        discard read(value, write(ref value))
         return 0
     }
 }
@@ -35,7 +35,7 @@ func readInline(value: Value, other: u64)->u64 => value.first + other
             return 1
         }
         var value: Value = Value{first: 13}
-        discard readInline(value, write(&value))
+        discard readInline(value, write(ref value))
         return 0
     }
 }

@@ -133,7 +133,7 @@ private const ArchiveExtensions  = [".zip", ".7z", ".rar", ".tar", ".gz", ".bz2"
 private const DocumentExtensions = [".pdf", ".epub", ".djvu", ".xps"]
 
 // Reports whether `ext` is one of `list`, without case.
-private func isExtensionOf(ext: string, list: const [..] string)->bool
+private func isExtensionOf(ext: string, list: [..] const string)->bool
 {
     for candidate in list
     {

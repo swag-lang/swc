@@ -33,7 +33,7 @@ func drawTextFlowCard(painter: *Pixel.Painter, rect: Math.Rectangle)
         .palette[1]    = Argb.Crimson
     }
 
-    painter.drawRichString(insetRect(left, 16, 14, 16, 14), &story, storyFmt)
+    painter.drawRichString(insetRect(left, 16, 14, 16, 14), ref story, storyFmt)
 
     var labels = RichString.fromMarkup("<u>Centered panel</u>\n<span class=\"p1\">palette run</span>\n<a><b>styled URL</b></a>\ntab\tstop")
     with var labelFmt: RichStringFormat
@@ -52,7 +52,7 @@ func drawTextFlowCard(painter: *Pixel.Painter, rect: Math.Rectangle)
         .letterSpacing = 0.4
     }
 
-    painter.drawRichString(insetRect(right, 12, 12, 12, 12), &labels, labelFmt)
+    painter.drawRichString(insetRect(right, 12, 12, 12, 12), ref labels, labelFmt)
 }
 
 func drawPaintedGlyphCard(painter: *Pixel.Painter, rect: Math.Rectangle)
@@ -151,7 +151,7 @@ func drawBaselineCard(painter: *Pixel.Painter, rect: Math.Rectangle)
     fmt.minLineHeight = 18
     fmt.maxLines      = 2
     fmt.letterSpacing = 0.3
-    painter.drawRichString(Math.Rectangle{sample.x + 24, sample.bottom() - 54, sample.width - 48, 46}, &paragraph, fmt)
+    painter.drawRichString(Math.Rectangle{sample.x + 24, sample.bottom() - 54, sample.width - 48, 46}, ref paragraph, fmt)
 }
 
 func drawOutlineTextCard(painter: *Pixel.Painter, rect: Math.Rectangle)
@@ -179,12 +179,12 @@ func drawOutlineTextCard(painter: *Pixel.Painter, rect: Math.Rectangle)
                                           Argb.DeepSkyBlue,
                                           Argb.Goldenrod)
     fill.addGradientStop(0.56, Argb.Crimson)
-    painter.fillPath(&g_OutlineText, fill)
+    painter.fillPath(ref g_OutlineText, fill)
 
     var pen = Pen.createSolid(Argb.White, 5)
     pen.brush     = Brush.createTexture(g_FillTexture)
     pen.joinStyle = .Round
-    painter.drawPath(&g_OutlineText, pen, .Merge)
+    painter.drawPath(ref g_OutlineText, pen, .Merge)
 
     painter.popTransform()
     painter.popClippingRect()

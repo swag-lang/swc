@@ -82,7 +82,7 @@ impl MappedFile
         ownsTemporary = true
 
         var buffer: [64 * 1024] u8
-        let extent    = try beginSnapshotCopyNative(&source, &result.stream, maxBytes)
+        let extent    = try beginSnapshotCopyNative(ref source, ref result.stream, maxBytes)
         var remaining = extent.remaining
         while remaining
         {
@@ -204,8 +204,8 @@ struct MappedRegion
 
     internal
     {
-        view:       [*] u8?
-        nativeView: *void?
+        view:       maybe [*] u8
+        nativeView: maybe *void
         mapHandle:  FileHandle
         fileHandle: FileHandle
         valid:      bool
@@ -232,7 +232,7 @@ impl MappedRegion
     mtd const isOpen()->bool => .valid
 
     // Returns a read-only view of the mapped bytes.
-    mtd const bytes()->const [..] u8
+    mtd const bytes()->[..] const u8
     {
         Swag.assert(.isOpen())
         return Swag.makeSlice(.view, .length)
@@ -274,7 +274,7 @@ impl MappedRegion
     // range, mapped or not, does nothing for an empty one, and never fails. The pages are the
     // whole ones containing `bytes`; a range that shares a page with data still in use keeps
     // that page resident only until its next access.
-    func releasePages(bytes: const [..] u8)
+    func releasePages(bytes: [..] const u8)
     {
         if not bytes.count
         {

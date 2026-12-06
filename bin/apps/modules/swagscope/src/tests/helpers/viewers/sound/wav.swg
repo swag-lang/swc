@@ -41,14 +41,14 @@ func testSilentWav(seconds: u32)->Array!{u8}
         bytes[36 + index] = Data[index]
     }
 
-    testWavU32(&bytes, 4, cast(u32, 36 + payload))
-    testWavU32(&bytes, 16, 16)
-    testWavU16(&bytes, 20, 1)
-    testWavU16(&bytes, 22, 1)
-    testWavU32(&bytes, 24, cast(u32, SampleRate))
-    testWavU32(&bytes, 28, cast(u32, SampleRate * 2))
-    testWavU16(&bytes, 32, 2)
-    testWavU16(&bytes, 34, 16)
-    testWavU32(&bytes, 40, cast(u32, payload))
+    testWavU32(ref bytes, 4, cast(u32, 36 + payload))
+    testWavU32(ref bytes, 16, 16)
+    testWavU16(ref bytes, 20, 1)
+    testWavU16(ref bytes, 22, 1)
+    testWavU32(ref bytes, 24, cast(u32, SampleRate))
+    testWavU32(ref bytes, 28, cast(u32, SampleRate * 2))
+    testWavU16(ref bytes, 32, 2)
+    testWavU16(ref bytes, 34, 16)
+    testWavU32(ref bytes, 40, cast(u32, payload))
     return bytes
 }

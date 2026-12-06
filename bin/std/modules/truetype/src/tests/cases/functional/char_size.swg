@@ -43,22 +43,22 @@ using Swag, Core
     defer face.destroy()
 
     var outcome: Swag.Error
-    discard catch face.setCharSize(0, 0, 72, 72) as outcome
+    discard catch face.setCharSize(0, 0, 72, 72) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
-    discard catch face.setCharSize(-64, 12 * 64, 72, 72) as outcome
+    discard catch face.setCharSize(-64, 12 * 64, 72, 72) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
-    discard catch face.setCharSize(12 * 64, 12 * 64, 0, 72) as outcome
+    discard catch face.setCharSize(12 * 64, 12 * 64, 0, 72) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
-    discard catch face.setCharSize(1, 1, 1, 1) as outcome
+    discard catch face.setCharSize(1, 1, 1, 1) into outcome
     Swag.require(outcome.value() != null)
 
     outcome = {}
-    discard catch face.setCharSize(12 * 64, 12 * 64, 1000000, 72) as outcome
+    discard catch face.setCharSize(12 * 64, 12 * 64, 1000000, 72) into outcome
     Swag.require(outcome.value() != null)
 }

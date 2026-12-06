@@ -7,7 +7,7 @@
 namespace __LinuxRT
 {
     #[Swag.CallingConvention(.C)]
-    alias ThreadCleanup = func(*void?)
+    alias ThreadCleanup = func(maybe *void)
 
     struct Timespec
     {
@@ -27,13 +27,13 @@ namespace __LinuxRT
 
     #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
     {
-        func pthread_key_create(key: *u32, cleanup: ThreadCleanup?)->s32
+        func pthread_key_create(key: *u32, cleanup: maybe ThreadCleanup)->s32
         func pthread_key_delete(key: u32)->s32
-        func pthread_getspecific(key: u32)->*void?
-        func pthread_setspecific(key: u32, value: const *void?)->s32
+        func pthread_getspecific(key: u32)->maybe *void
+        func pthread_setspecific(key: u32, value: maybe *const void)->s32
         func gettid()->s32
         func clock_gettime(clock: s32, value: *Timespec)->s32
-        func nanosleep(duration: const *Timespec, remaining: *Timespec?)->s32
+        func nanosleep(duration: *const Timespec, remaining: maybe *Timespec)->s32
         func sched_yield()->s32
         func __errno_location()->*s32
 
@@ -41,8 +41,8 @@ namespace __LinuxRT
     }
 
     #[Swag.Inline]
-    func futex(address: *u32, operation: s32, value: u32, timeout: const *Timespec? = null)->s64
-        => syscall(FutexSyscall, address, operation, value, timeout, cast(*u32?, null), 0_u32)
+    func futex(address: *u32, operation: s32, value: u32, timeout: maybe *const Timespec = null)->s64
+        => syscall(FutexSyscall, address, operation, value, timeout, cast(maybe *u32, null), 0_u32)
 }
 
 // Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.
@@ -51,7 +51,7 @@ const AllocatorHostCommitGranularity = 4096_u64
 func __hostTlsAlloc()->u64
 {
     var key: u32
-    return __LinuxRT.pthread_key_create(&key, null) == 0 ? cast(u64, key) : Swag.U64.Max
+    return __LinuxRT.pthread_key_create(ref key, null) == 0 ? cast(u64, key) : Swag.U64.Max
 }
 
 func __hostTlsFree(id: u64)
@@ -60,8 +60,8 @@ func __hostTlsFree(id: u64)
 }
 
 #[Swag.Inline]
-func __hostTlsGet(id: u64)->*void? => __LinuxRT.pthread_getspecific(cast(u32, id))
-func __hostTlsSet(id: u64, value: *void?)->bool => __LinuxRT.pthread_setspecific(cast(u32, id), value) == 0
+func __hostTlsGet(id: u64)->maybe *void => __LinuxRT.pthread_getspecific(cast(u32, id))
+func __hostTlsSet(id: u64, value: maybe *void)->bool => __LinuxRT.pthread_setspecific(cast(u32, id), value) == 0
 
 // Returns the distance from the thread pointer to the value of slot `id`, or 1 when the slot has
 // no fixed place there. glibc keeps the values of its first 32 keys inside the thread descriptor,
@@ -80,19 +80,19 @@ func __hostTlsThreadOffset(id: u64)->u64
     }
 
     let key        = cast(u32, id)
-    let descriptor = cast(const [*] u64, __LinuxRT.pthread_self())
+    let descriptor = cast([*] const u64, __LinuxRT.pthread_self())
     let saved      = __LinuxRT.pthread_getspecific(key)
     var probes: [2] u64
 
-    discard __LinuxRT.pthread_setspecific(key, &probes[0])
+    discard __LinuxRT.pthread_setspecific(key, ref probes[0])
     var index = 1_u64
-    while index < WindowWords and descriptor[index] != cast(u64, &probes[0])
+    while index < WindowWords and descriptor[index] != cast(u64, ref probes[0])
     {
         index += 1
     }
 
-    discard __LinuxRT.pthread_setspecific(key, &probes[1])
-    let follows = index < WindowWords and descriptor[index] == cast(u64, &probes[1])
+    discard __LinuxRT.pthread_setspecific(key, ref probes[1])
+    let follows = index < WindowWords and descriptor[index] == cast(u64, ref probes[1])
     discard __LinuxRT.pthread_setspecific(key, saved)
     if not follows or descriptor[index] != cast(u64, saved)
     {
@@ -103,10 +103,10 @@ func __hostTlsThreadOffset(id: u64)->u64
 }
 
 // Destructor-bearing keys use zero for failure and key + 1 for a live slot.
-func __hostThreadStorageAlloc(cleanup: __LinuxRT.ThreadCleanup?)->u64
+func __hostThreadStorageAlloc(cleanup: maybe __LinuxRT.ThreadCleanup)->u64
 {
     var key: u32
-    return __LinuxRT.pthread_key_create(&key, cleanup) == 0 ? cast(u64, key) + 1 : 0
+    return __LinuxRT.pthread_key_create(ref key, cleanup) == 0 ? cast(u64, key) + 1 : 0
 }
 
 func __hostThreadStorageFree(id: u64)
@@ -117,14 +117,14 @@ func __hostThreadStorageFree(id: u64)
     }
 }
 
-func __hostThreadStorageGet(id: u64)->*void? => id ? __LinuxRT.pthread_getspecific(cast(u32, (id - 1))) : null
-func __hostThreadStorageSet(id: u64, value: *void?)->bool => id != 0 and __LinuxRT.pthread_setspecific(cast(u32, (id - 1)), value) == 0
+func __hostThreadStorageGet(id: u64)->maybe *void => id ? __LinuxRT.pthread_getspecific(cast(u32, (id - 1))) : null
+func __hostThreadStorageSet(id: u64, value: maybe *void)->bool => id != 0 and __LinuxRT.pthread_setspecific(cast(u32, (id - 1)), value) == 0
 func __hostCurrentThreadId()->u64 => cast(u64, __LinuxRT.gettid())
 
 func __hostMonotonicTicks()->u64
 {
     var value: __LinuxRT.Timespec
-    discard __LinuxRT.clock_gettime(__LinuxRT.ClockMonotonic, &value)
+    discard __LinuxRT.clock_gettime(__LinuxRT.ClockMonotonic, ref value)
     return cast(u64, value.seconds) * 1_000_000_000_u64 + cast(u64, value.nanoseconds)
 }
 
@@ -138,9 +138,9 @@ func __hostThreadYield()
 func __hostThreadSleep(milliseconds: u32)
 {
     var duration = __LinuxRT.Timespec{seconds: cast(s64, milliseconds / 1000), nanoseconds: cast(s64, milliseconds % 1000) * 1_000_000}
-    while __LinuxRT.nanosleep(&duration, &duration) != 0
+    while __LinuxRT.nanosleep(ref duration, ref duration) != 0
     {
-        if __LinuxRT.__errno_location()[] != __LinuxRT.Interrupted
+        if deref __LinuxRT.__errno_location() != __LinuxRT.Interrupted
         {
             return
         }
@@ -162,7 +162,7 @@ private func __linuxWake(address: *u32, count: u32)
 // mapping misses a thread asleep through another, which then sleeps with the lock free. The
 // shared operations are keyed by the page itself.
 #[Swag.Safety(.ValueBorrow, false)]
-func __linuxLockProcessWide(lock: *(*void?))
+func __linuxLockProcessWide(lock: *maybe *void)
 {
     let state = cast(*u32, lock)
     while not __hostTryLockExclusive(lock)
@@ -176,7 +176,7 @@ func __linuxLockProcessWide(lock: *(*void?))
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __linuxUnlockProcessWide(lock: *(*void?))
+func __linuxUnlockProcessWide(lock: *maybe *void)
 {
     let state = cast(*u32, lock)
     Swag.atomicStore(state, 0)
@@ -184,10 +184,10 @@ func __linuxUnlockProcessWide(lock: *(*void?))
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostTryLockExclusive(lock: *(*void?))->bool => Swag.atomicCompareExchange(cast(*u32, lock), 0, LinuxWriter) == 0
+func __hostTryLockExclusive(lock: *maybe *void)->bool => Swag.atomicCompareExchange(cast(*u32, lock), 0, LinuxWriter) == 0
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostLockExclusive(lock: *(*void?))
+func __hostLockExclusive(lock: *maybe *void)
 {
     let state = cast(*u32, lock)
     while not __hostTryLockExclusive(lock)
@@ -201,7 +201,7 @@ func __hostLockExclusive(lock: *(*void?))
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostUnlockExclusive(lock: *(*void?))
+func __hostUnlockExclusive(lock: *maybe *void)
 {
     let state = cast(*u32, lock)
     Swag.atomicStore(state, 0)
@@ -209,7 +209,7 @@ func __hostUnlockExclusive(lock: *(*void?))
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostTryLockShared(lock: *(*void?))->bool
+func __hostTryLockShared(lock: *maybe *void)->bool
 {
     let state    = cast(*u32, lock)
     var observed = Swag.atomicLoad(state)
@@ -231,7 +231,7 @@ func __hostTryLockShared(lock: *(*void?))->bool
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostLockShared(lock: *(*void?))
+func __hostLockShared(lock: *maybe *void)
 {
     let state = cast(*u32, lock)
     while not __hostTryLockShared(lock)
@@ -245,7 +245,7 @@ func __hostLockShared(lock: *(*void?))
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostUnlockShared(lock: *(*void?))
+func __hostUnlockShared(lock: *maybe *void)
 {
     let state    = cast(*u32, lock)
     let previous = Swag.atomicAdd(state, Swag.U32.Max)
@@ -255,13 +255,13 @@ func __hostUnlockShared(lock: *(*void?))
     }
 }
 
-func __hostConditionInit(condition: *(*void?))
+func __hostConditionInit(condition: *maybe *void)
 {
-    condition[] = null
+    deref condition = null
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostConditionWake(condition: *(*void?))
+func __hostConditionWake(condition: *maybe *void)
 {
     let sequence = cast(*u32, condition)
     discard Swag.atomicAdd(sequence, 1)
@@ -269,7 +269,7 @@ func __hostConditionWake(condition: *(*void?))
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostConditionWakeAll(condition: *(*void?))
+func __hostConditionWakeAll(condition: *maybe *void)
 {
     let sequence = cast(*u32, condition)
     discard Swag.atomicAdd(sequence, 1)
@@ -279,7 +279,7 @@ func __hostConditionWakeAll(condition: *(*void?))
 // Snapshot while holding the mutex. FUTEX_WAIT checks that value atomically before sleeping,
 // so a wake racing with the unlock cannot disappear between the two operations.
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostConditionWait(condition: *(*void?), lock: *(*void?), milliseconds: u32)->bool
+func __hostConditionWait(condition: *maybe *void, lock: *maybe *void, milliseconds: u32)->bool
 {
     let sequence = cast(*u32, condition)
     let observed = Swag.atomicLoad(sequence)
@@ -291,7 +291,7 @@ func __hostConditionWait(condition: *(*void?), lock: *(*void?), milliseconds: u3
     for
     {
         var duration: __LinuxRT.Timespec
-        var timeout:  const *__LinuxRT.Timespec?
+        var timeout:  maybe *const __LinuxRT.Timespec
         if finite
         {
             let now = __hostMonotonicTicks()
@@ -303,7 +303,7 @@ func __hostConditionWait(condition: *(*void?), lock: *(*void?), milliseconds: u3
             let remaining = deadline - now
             duration.seconds     = cast(s64, remaining / 1_000_000_000)
             duration.nanoseconds = cast(s64, remaining % 1_000_000_000)
-            timeout = &duration
+            timeout = ref duration
         }
 
         let result = __LinuxRT.futex(sequence, __LinuxRT.FutexWaitPrivate, observed, timeout)
@@ -312,7 +312,7 @@ func __hostConditionWait(condition: *(*void?), lock: *(*void?), milliseconds: u3
             return true
         }
 
-        let error = __LinuxRT.__errno_location()[]
+        let error = deref __LinuxRT.__errno_location()
         if error != __LinuxRT.Interrupted
         {
             return error == __LinuxRT.WouldBlock
@@ -323,14 +323,14 @@ func __hostConditionWait(condition: *(*void?), lock: *(*void?), milliseconds: u3
 #[Swag.NoDoc]
 struct MutexRW
 {
-    v: *void?
+    v: maybe *void
 }
 
 #[Swag.NoDoc]
 impl MutexRW
 {
-    mtd lock()   => __hostLockExclusive(&.v)
-    mtd unlock() => __hostUnlockExclusive(&.v)
+    mtd lock()   => __hostLockExclusive(ref .v)
+    mtd unlock() => __hostUnlockExclusive(ref .v)
 }
 
 // HOSTED MATH

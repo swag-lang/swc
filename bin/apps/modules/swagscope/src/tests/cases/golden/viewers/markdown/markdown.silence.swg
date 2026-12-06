@@ -15,7 +15,7 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
 
     var host: HeadlessHost
     host.setup(1280, 560)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
     if light
     {
@@ -23,14 +23,14 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
     }
 
     host.notify(.ThemeChanged)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     if appearance != 0
     {
         window.applyTheme(cast(u32, AppearanceTheme.Document))
     }
 
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let zoom = assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])
     Swag.require(not zoom.outline!.load.started)
     host.surface.setTitle("Reading quietly.md")
@@ -41,11 +41,11 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
     Swag.require(window.documentHost.padding.y == 0)
     Swag.require(view.padding.y == window.stripInset())
     Swag.require(window.readingLine.isLocallyVisible() and not window.viewerBar.isLocallyVisible())
-    var image  = host.render(&host.surfaceWnd)
+    var image  = host.render(ref host.surfaceWnd)
     let ground = view.themeColors().view_Bk
     Swag.require(image.pixelColor(10, 10) == ground)
     Swag.require(image.pixelColor(10, 100) == ground)
-    assertScopeImageGolden(&image, golden)
+    assertScopeImageGolden(ref image, golden)
 
     let viewport = host.surface.position
     window.setFullScreen(true)
@@ -60,7 +60,7 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
         Swag.require(host.surfaceWnd.themeColors().wnd_Bk == ground)
         zoom.outline.toggle.setChecked(true)
         zoom.outline.toggle.sigCheckedChanged.call(zoom.outline.toggle)
-        completeViewerBackgroundLoad(&host, &zoom.outline.load)
+        completeViewerBackgroundLoad(ref host, ref zoom.outline.load)
         Swag.require(zoom.outline.loaded and zoom.outline.headings.count == 2)
         window.applyLayout()
         host.settleAnimations(window)
@@ -69,9 +69,9 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
         Swag.require(zoom.outline.filterBox.themeColors().edit_Text == colors.label_Text)
         Swag.require(zoom.outline.filterBox.themeColors().edit_FocusBk == colors.edit_Bk)
         host.surface.setTitle("Reading quietly.md")
-        var outlineImage  = host.render(&host.surfaceWnd)
+        var outlineImage  = host.render(ref host.surfaceWnd)
         let outlineGolden = Format.toString("%.outline", golden)
-        assertScopeImageGolden(&outlineImage, outlineGolden.toString())
+        assertScopeImageGolden(ref outlineImage, outlineGolden.toString())
     }
 }
 
@@ -87,7 +87,7 @@ func assertMarkdownPlanAppearance(light: bool, readerTheme: u32, title, source, 
 
     var host: HeadlessHost
     host.setup(1280, 720)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
     if light
     {
@@ -96,17 +96,17 @@ func assertMarkdownPlanAppearance(light: bool, readerTheme: u32, title, source, 
 
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.applyTheme(cast(u32, light ? AppearanceTheme.Light : AppearanceTheme.Dark))
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
 
     let view    = assume cast(*Markdown.View, window.currentView)
     let zoom    = assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])
     let outline = unwrap zoom.outline
     outline.toggle.setChecked(true)
     outline.toggle.sigCheckedChanged.call(outline.toggle)
-    completeViewerBackgroundLoad(&host, &outline.load)
+    completeViewerBackgroundLoad(ref host, ref outline.load)
     window.applyLayout()
     host.settleAnimations(window)
 
@@ -128,7 +128,7 @@ func assertMarkdownPlanAppearance(light: bool, readerTheme: u32, title, source, 
         Swag.require(image.pixelColor(cast(s32, seam) + offset, cast(s32, body.vertCenter())) == colors.view_Bk)
     }
 
-    assertScopeImageGolden(&image, golden)
+    assertScopeImageGolden(ref image, golden)
 }
 
 #[Swag.TestTag("golden")]

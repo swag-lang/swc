@@ -7,7 +7,7 @@ const Width  = 107_u32
 const Height = 73_u32
 const Count  = 9_u64
 
-func referenceSample(bytes: const [*] u8, index: u64, bitDepth: u32)->u16
+func referenceSample(bytes: [*] const u8, index: u64, bitDepth: u32)->u16
 {
     if bitDepth == 8
     {
@@ -17,7 +17,7 @@ func referenceSample(bytes: const [*] u8, index: u64, bitDepth: u32)->u16
     return cast(u16, bytes[2 * index]) | (cast(u16, bytes[2 * index + 1]) << 8)
 }
 
-func verifyNative(picture: *Hevc.Frame, expected: const [..] u8, rank: u64, bitDepth: u32)
+func verifyNative(picture: *Hevc.Frame, expected: [..] const u8, rank: u64, bitDepth: u32)
 {
     Swag.require(rank < Count and picture.visibleWidth == Width and picture.visibleHeight == Height)
     Swag.require(picture.bitDepth == bitDepth)
@@ -41,7 +41,7 @@ func verifyNative(picture: *Hevc.Frame, expected: const [..] u8, rank: u64, bitD
     picture.outputNeeded = false
 }
 
-func checkNative(stem: string, expected: const [..] u8, bitDepth: u32)
+func checkNative(stem: string, expected: [..] const u8, bitDepth: u32)
 {
     let bytes        = expect File.readAllBytes(videoFixturePath(Format.toString("%.hevc", stem).toString()))
     var source       = ByteSource.openMemory(bytes.toSlice())
@@ -49,8 +49,8 @@ func checkNative(stem: string, expected: const [..] u8, bitDepth: u32)
     var decoder: Hevc.Decoder
     var unit:    AnnexBNal
     var count, epoch = 0_u64
-    expect scanner.open(&source)
-    while expect scanner.next(&source, &unit)
+    expect scanner.open(ref source)
+    while expect scanner.next(ref source, ref unit)
     {
         let started = expect decoder.readNalUnit(bytes.toSlice()[unit.payload until unit.payload + unit.size])
         if started and decoder.finishedFrame
@@ -73,7 +73,7 @@ func checkNative(stem: string, expected: const [..] u8, bitDepth: u32)
     Swag.require(count + 1 == Count)
 }
 
-func verifyPlanar(picture: const *PlanarFrame, expected: const [..] u8, rank: u64, bitDepth: u32, studio: bool)
+func verifyPlanar(picture: *const PlanarFrame, expected: [..] const u8, rank: u64, bitDepth: u32, studio: bool)
 {
     Swag.require(picture.width == Width and picture.height == Height and picture.isValid())
     Swag.require(picture.chromaShift == 1 and not picture.fullHeightChroma and picture.studioRange == studio)
@@ -109,15 +109,15 @@ func checkFixture(stem: string, bitDepth: u32, studio: bool)
         var picture: PlanarFrame
         for rank in Count
         {
-            expect reader.decodeFramePlanesInto(&picture, rank)
-            verifyPlanar(&picture, expected.toSlice(), rank, bitDepth, studio)
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            verifyPlanar(ref picture, expected.toSlice(), rank, bitDepth, studio)
         }
 
         Swag.require(reader.frameCount() == Count and reader.syncFrameAt(1) == 6)
         for rank in [1_u64, 6, 8, 0, 5]
         {
-            expect reader.decodeFramePlanesInto(&picture, rank)
-            verifyPlanar(&picture, expected.toSlice(), rank, bitDepth, studio)
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            verifyPlanar(ref picture, expected.toSlice(), rank, bitDepth, studio)
         }
     }
 }
@@ -143,9 +143,9 @@ func checkFixture(stem: string, bitDepth: u32, studio: bool)
     var source = ByteSource.openMemory(bytes.toSlice())
     var scanner:  AnnexBScanner
     var unit:     AnnexBNal
-    var sequence: const [..] u8 = bytes.toSlice()[until 0]
-    expect scanner.open(&source)
-    while expect scanner.next(&source, &unit)
+    var sequence: [..] const u8 = bytes.toSlice()[until 0]
+    expect scanner.open(ref source)
+    while expect scanner.next(ref source, ref unit)
     {
         if ((bytes[unit.payload] >> 1) & 0x3F) == Hevc.NalSps
         {

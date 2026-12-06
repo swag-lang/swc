@@ -8,7 +8,7 @@ using Swag, Core
     var text = RichString.fromMarkup("<a>First <b>action</b></a> then <a>Second action</a>.")
     text.compute()
     var starts: Array!{u64}
-    for &chunk in text.chunks where chunk.isUrl and not starts.contains(chunk.urlStart)
+    for ref chunk in text.chunks where chunk.isUrl and not starts.contains(chunk.urlStart)
     {
         starts.add(chunk.urlStart)
     }
@@ -25,7 +25,7 @@ using Swag, Core
 #test
 {
     var cache: FontCache
-    let font = makeTextTestFont(&cache, 16, .Bitmap)
+    let font = makeTextTestFont(ref cache, 16, .Bitmap)
     for enabled in [true, false]
     {
         var text = RichString.fromMarkup("Wait <a>15\u00A0minutes</a>.")
@@ -39,8 +39,8 @@ using Swag, Core
         format.urlUnderlineOpacity = 0.35
         var painter: Painter
         painter.begin()
-        painter.drawRichString({0, 0, 240, 40}, &text, format)
+        painter.drawRichString({0, 0, 240, 40}, ref text, format)
         painter.end()
-        Testing.assertGolden(&painter, enabled ? "text.richlink.active" : "text.richlink.disabled")
+        Testing.assertGolden(ref painter, enabled ? "text.richlink.active" : "text.richlink.disabled")
     }
 }

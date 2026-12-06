@@ -1,6 +1,6 @@
 #global private
 
-func(T) arranged(
+func arranged!{T}(
     item00: T, item01: s32, item02: s32, item03: s32, item04: s32,
     item05: s32, item06: s32, item07: s32, item08: s32, item09: s32,
     item10: s32, item11: s32, item12: s32, item13: s32, item14: s32,

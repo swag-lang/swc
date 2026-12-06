@@ -431,7 +431,7 @@ Mark the test with `#[Swag.TestTag("golden")]`:
 
 ```swag
 var host: Testing.HeadlessHost
-let window = testSetupMainWindow(&host)
+let window = testSetupMainWindow(ref host)
 defer host.shutdown()
 
 host.theme.setDark()                               // Encre; a second host shoots setLight() for Papier.
@@ -442,7 +442,7 @@ window.applyLayout()
 host.settleAnimations(window, 6)
 
 var image = host.render(window)
-Pixel.Testing.assertImageGolden(&image, "surface.encre")
+Pixel.Testing.assertImageGolden(ref image, "surface.encre")
 ```
 
 - **Use a fresh host for each golden test.** A render target keeps what the last paint left

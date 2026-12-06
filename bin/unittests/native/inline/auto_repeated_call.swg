@@ -15,7 +15,7 @@ func repeatedCallLoop(values: [*] s32)->s32
     var total = 0
     for index in 4
     {
-        let selected: [*] s32? = index == 0 ? null : values
+        let selected: maybe [*] s32 = index == 0 ? null : values
         total += repeatedCallGuarded(selected)
     }
     return total

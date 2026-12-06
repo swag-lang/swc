@@ -16,16 +16,16 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(fileName)
     var host: HeadlessHost
     host.setup(880, 560)
-    shipFrame(&host)
+    shipFrame(ref host)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     host.theme.setDark()
     host.theme.metrics.surfaceWnd_ShadowSize   = 0
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.readingLine.isLocallyVisible())
     Swag.require(not window.viewerBar.isLocallyVisible())
     let zoom    = assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])
@@ -35,7 +35,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     outline.toggle.sigCheckedChanged.call(outline.toggle)
     if outline.load.isPending()
     {
-        completeViewerBackgroundLoad(&host, &outline.load)
+        completeViewerBackgroundLoad(ref host, ref outline.load)
     }
 
     Swag.require(outline.rows.count == 7 and outline.list.lineCount() == 7)
@@ -78,9 +78,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(outline.surfaceRect().y - window.surfaceRect().y >= window.stripInset() + window.themeMetrics().floating_Inset)
     var image = host.renderSettled(window)
     image.crop(outline.surfaceRect())
-    Pixel.Testing.assertImageGolden(&image, "viewer.outline.markdown")
-    var whole = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&whole, "viewer.outline.markdown.window")
+    Pixel.Testing.assertImageGolden(ref image, "viewer.outline.markdown")
+    var whole = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref whole, "viewer.outline.markdown.window")
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -93,7 +93,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Testing.assertContentFits(outline)
     var french = host.render(window)
     french.crop(outline.surfaceRect())
-    Pixel.Testing.assertImageGolden(&french, "viewer.outline.markdown.fr")
+    Pixel.Testing.assertImageGolden(ref french, "viewer.outline.markdown.fr")
     window.setFullScreen(true)
     Swag.require(not window.currentSidePanelHost!.isVisible())
     Swag.require(not window.outlineCaptionButton.isLocallyVisible())

@@ -3,9 +3,9 @@
 
 #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
 {
-    func CreateThread(lpThreadAttributes: *void?, dwStackSize: u64, lpStartAddress: func(*void?)->u32, lpParameter: *void?, dwCreationFlags: u32, lpThreadId: *u32?)->*void?
-    func WaitForSingleObject(hHandle: *void?, dwMilliseconds: u32)->u32
-    func CloseHandle(hObject: *void?)->s32
+    func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: u64, lpStartAddress: func(maybe *void)->u32, lpParameter: maybe *void, dwCreationFlags: u32, lpThreadId: maybe *u32)->maybe *void
+    func WaitForSingleObject(hHandle: maybe *void, dwMilliseconds: u32)->u32
+    func CloseHandle(hObject: maybe *void)->s32
     func SwitchToThread()->s32
     func Sleep(dwMilliseconds: u32)
 }
@@ -14,7 +14,7 @@
 struct SchedulerProbe
 {
     context:      Swag.Context
-    handle:       *void?
+    handle:       maybe *void
     start:        Swag.AtomicFlag
     ready:        Swag.AtomicFlag
     grow:         Swag.AtomicFlag
@@ -43,14 +43,14 @@ func accumulateParallelProbe(values: *[4] u32)
 {
     parallel for |values| index in 4
     {
-        values[][index] += cast(u32, index) + 1
+        (deref values)[index] += cast(u32, index) + 1
     }
 }
 
-func probeScheduler(param: *void?)->u32
+func probeScheduler(param: maybe *void)->u32
 {
     let probe = cast(*SchedulerProbe, unwrap param)
-    Swag.setContext(&probe.context)
+    Swag.setContext(ref probe.context)
     defer
     {
         probe.context.tempAllocator.release()
@@ -67,7 +67,7 @@ func probeScheduler(param: *void?)->u32
     Swag.setWorkerCount(1)
     probe.initialCount = Swag.workerCount()
     var values: [4] u32
-    accumulateParallelProbe(&values)
+    accumulateParallelProbe(ref values)
     probe.ready.raise()
     while not probe.grow.isRaised()
     {
@@ -90,7 +90,7 @@ func probeScheduler(param: *void?)->u32
         previous      = count
 
         // Reuse a body first called with one worker while other callers grow the pool.
-        accumulateParallelProbe(&values)
+        accumulateParallelProbe(ref values)
 
         for index in 4
         {
@@ -121,12 +121,12 @@ func checkSchedulerPublication()
     var probes: [4] SchedulerProbe
     defer
     {
-        for &probe in probes
+        for ref probe in probes
         {
             probe.start.raise()
             probe.grow.raise()
         }
-        for &probe in probes
+        for ref probe in probes
         {
             probe.join()
         }
@@ -134,18 +134,18 @@ func checkSchedulerPublication()
 
     let allocator = Swag.getContext().allocator
     var created   = true
-    for &probe in probes
+    for ref probe in probes
     {
         probe.context.allocator        = allocator
         probe.context.defaultAllocator = allocator
-        probe.handle = CreateThread(null, 0, &probeScheduler, probe, 0, null)
+        probe.handle = CreateThread(null, 0, ref probeScheduler, probe, 0, null)
         if not probe.handle
         {
             created = false
             break
         }
     }
-    for &probe in probes
+    for ref probe in probes
     {
         probe.start.raise()
     }
@@ -169,11 +169,11 @@ func checkSchedulerPublication()
         Sleep(1)
     }
 
-    for &probe in probes
+    for ref probe in probes
     {
         probe.grow.raise()
     }
-    for &probe in probes
+    for ref probe in probes
     {
         probe.join()
     }

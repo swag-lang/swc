@@ -12,7 +12,7 @@ impl Volume
     // and puts the file back to its previous length.
     //
     // Shrinking is [[Volume.shrink]], which first moves the blocks above the new end.
-    mtd grow(requestedSize: u64, progress: *VolumeProgress? = null) fail
+    mtd grow(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -87,7 +87,7 @@ impl Volume
     // Chooses and authenticates a fresh random physical size while leaving the
     // logical capacity and every live block in place. It can be repeated on an
     // existing volume whenever its current file size has become identifying.
-    mtd reapplyCamouflage(progress: *VolumeProgress? = null) fail
+    mtd reapplyCamouflage(progress: maybe *VolumeProgress = null) fail
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -135,7 +135,7 @@ impl Volume
     }
 
     // Changes the capacity in either direction, through [[Volume.grow]] or [[Volume.shrink]].
-    mtd resize(requestedSize: u64, progress: *VolumeProgress? = null) fail
+    mtd resize(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
     {
         if requestedSize > .containerSize
         {
@@ -170,7 +170,7 @@ impl Volume
 
     // Moves the blocks of `node` stored at or past `limit` into free blocks below it, through the
     // `plain` buffer, and returns the progress total `moved` grown by the bytes it moved.
-    mtd relocateBelow(node: *Node, limit: u64, plain: [..] u8, progress: *VolumeProgress?, moved: u64)->u64 fail
+    mtd relocateBelow(node: *Node, limit: u64, plain: [..] u8, progress: maybe *VolumeProgress, moved: u64)->u64 fail
     {
         var result = moved
         var updated: Array!{BlockMapping}
@@ -214,7 +214,7 @@ impl Volume
         node.blocks.clear()
         for mapping in updated
         {
-            node.appendMapping(mapping[])
+            node.appendMapping(deref mapping)
         }
 
         return result
@@ -224,7 +224,7 @@ impl Volume
     // geometry, then truncates the tail. Until the checkpoint lands, every old mapping and the
     // old file length remain valid; after it lands, an interrupted truncation is completed by
     // [[Volume.open]].
-    mtd shrink(requestedSize: u64, progress: *VolumeProgress? = null) fail
+    mtd shrink(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -279,7 +279,7 @@ impl Volume
         {
             if not committed
             {
-                for &node, index in .nodes
+                for ref node, index in .nodes
                 {
                     node.blocks = #move previousMaps[index].blocks
                 }
@@ -310,7 +310,7 @@ impl Volume
         plain.resize(MaximumIoBatchBlocks * BlockSize)
         defer Core.Crypto.secureClear(plain.toSlice())
 
-        for &node in .nodes
+        for ref node in .nodes
         {
             moved = try .relocateBelow(node, newBlockCount, plain.toSlice(), progress, moved)
         }

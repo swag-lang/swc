@@ -9,7 +9,7 @@ impl DataOfSpecBuffer
 {
     mtd opData()->[*] s32
     {
-        return &.data[0]
+        return ref .data[0]
     }
 }
 
@@ -20,9 +20,9 @@ struct ConstDataOfSpecBuffer
 
 impl ConstDataOfSpecBuffer
 {
-    mtd const opData()->const [*] u8
+    mtd const opData()->[*] const u8
     {
-        return &.data[0]
+        return ref .data[0]
     }
 }
 

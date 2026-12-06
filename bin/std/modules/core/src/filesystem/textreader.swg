@@ -2,9 +2,9 @@
 
 using Core.Errors
 
-private func validateUtf8(value: const *String) fail
+private func validateUtf8(value: *const String) fail
 {
-    if not Utf8.isValid(value[].toSlice())
+    if not Utf8.isValid((deref value).toSlice())
     {
         fail Errors.InvalidFormatError{"file content is not valid UTF-8"}
     }
@@ -127,7 +127,7 @@ public impl TextReader
             while cast(u64, (bufferEnd - cursor)) >= 8
             {
                 var word: u64
-                Memory.copy(cast([*] void, &word), cast(const [*] void, cursor), #sizeof(word))
+                Memory.copy(cast([*] void, ref word), cast([*] const void, cursor), #sizeof(word))
                 const Ones = 0x0101_0101_0101_0101_u64
                 word = Math.nativeToLittleEndian(word)
                 let cr = word ^ 0x0D0D_0D0D_0D0D_0D0D_u64
@@ -149,7 +149,7 @@ public impl TextReader
 
             while cursor != bufferEnd
             {
-                let byte = cursor[]
+                let byte = deref cursor
                 if byte == '\r' or byte == '\n'
                 {
                     break
@@ -160,7 +160,7 @@ public impl TextReader
             }
 
             let segmentBytes = cast(u64, (cursor - segmentBegin))
-            result[] += Swag.makeString(segmentBegin, segmentBytes)
+            deref result += Swag.makeString(segmentBegin, segmentBytes)
 
             // The line continues in the next refill; at end of file it ends here.
             if cursor == bufferEnd
@@ -183,11 +183,11 @@ public impl TextReader
             .byteSeek += segmentBytes + 1
 
             // A '\r' followed by '\n' is one line ending, even when a refill separates them.
-            if cursor[] == '\r'
+            if deref cursor == '\r'
             {
                 if cursor + 1_u64 < bufferEnd
                 {
-                    if (cursor + 1)[] == '\n'
+                    if deref (cursor + 1) == '\n'
                     {
                         .byteSeek += 1
                     }
@@ -234,8 +234,8 @@ public impl TextReader
         }
 
         var result: #returntype
-        try readRemainingFile(&.stream, &result, &result.length, prefix, hint, Swag.U64.Max)
-        try validateUtf8(&result)
+        try readRemainingFile(ref .stream, ref result, ref result.length, prefix, hint, Swag.U64.Max)
+        try validateUtf8(ref result)
         return result
     }
 }

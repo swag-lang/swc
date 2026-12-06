@@ -32,9 +32,9 @@ func runDynamicStructCast()->bool
 {
     var derived = Derived{}
 
-    let derivedPtr = &derived
-    let asMid      = cast(*Mid?, derivedPtr)
-    let asBase     = cast(*Base?, derivedPtr)
+    let derivedPtr = ref derived
+    let asMid      = cast(maybe *Mid, derivedPtr)
+    let asBase     = cast(maybe *Base, derivedPtr)
     if not (derivedPtr is Derived) or not (derivedPtr is Mid) or not (derivedPtr is Base)
     {
         return false
@@ -47,22 +47,22 @@ func runDynamicStructCast()->bool
     {
         return false
     }
-    if asMid != &derived.mid or asBase != &derived.mid.base
+    if asMid != ref derived.mid or asBase != ref derived.mid.base
     {
         return false
     }
 
     var base        = Base{value: 77}
-    var wrapper     = PointerWrapper{base: &base}
-    let wrapperPtr  = &wrapper
-    let wrappedBase = catch cast(*Base?, wrapperPtr) orelse null
-    if not (wrapperPtr is Base) or wrappedBase != &base
+    var wrapper     = PointerWrapper{base: ref base}
+    let wrapperPtr  = ref wrapper
+    let wrappedBase = catch cast(maybe *Base, wrapperPtr) orelse null
+    if not (wrapperPtr is Base) or wrappedBase != ref base
     {
         return false
     }
 
     let itf: INode = derived
-    let itfBase    = catch cast(*Base?, itf) orelse null
+    let itfBase    = catch cast(maybe *Base, itf) orelse null
     if not (itf is Derived) or not (itf is Mid) or not (itf is Base)
     {
         return false
@@ -81,7 +81,7 @@ func runDynamicStructCast()->bool
     }
 
     let dyn: any = derived
-    let dynBase  = catch cast(*Base?, dyn) orelse null
+    let dynBase  = catch cast(maybe *Base, dyn) orelse null
     if not (dyn is Derived) or not (dyn is Base)
     {
         return false
@@ -128,30 +128,30 @@ func runRuntimeTargetCasts()->bool
         return false
     }
 
-    let intView = catch cast(any?, cast(intType, &number)) orelse null
+    let intView = catch cast(maybe any, cast(intType, ref number)) orelse null
     if intView == null
     {
         return false
     }
 
-    let baseView = catch cast(any?, cast(baseType, &derived)) orelse null
+    let baseView = catch cast(maybe any, cast(baseType, ref derived)) orelse null
     if baseView == null
     {
         return false
     }
 
-    let intPtr  = catch cast(*s32?, intView) orelse null
-    let basePtr = catch cast(*Base?, baseView) orelse null
-    if intPtr == null or intPtr != &number or intPtr[] != 45
+    let intPtr  = catch cast(maybe *s32, intView) orelse null
+    let basePtr = catch cast(maybe *Base, baseView) orelse null
+    if intPtr == null or intPtr != ref number or deref intPtr != 45
     {
         return false
     }
     let boolType: typeinfo = bool
-    if &number is boolType
+    if ref number is boolType
     {
         return false
     }
-    if basePtr != &derived.mid.base
+    if basePtr != ref derived.mid.base
     {
         return false
     }

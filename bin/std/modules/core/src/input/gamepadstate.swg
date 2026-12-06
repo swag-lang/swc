@@ -110,7 +110,7 @@ impl GamepadState
     // Releases every button and centers every analog control.
     mtd clear()
     {
-        Memory.clear(&.pressed, #sizeof(.pressed))
-        Memory.clear(&.position, #sizeof(.position))
+        Memory.clear(ref .pressed, #sizeof(.pressed))
+        Memory.clear(ref .position, #sizeof(.position))
     }
 }

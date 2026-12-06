@@ -29,14 +29,14 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.formats.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.formats.xlsx"), false)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
     view.showSheet(1)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.xlsx.dates.encre")
+    assertScopeImageGolden(ref image, "viewer.xlsx.dates.encre")
 }
 
 // Hidden sheet names and navigation fit a small French reading window in Papier.
@@ -44,7 +44,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.xlsx"), true, 560, 400)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.xlsx"), true, 560, 400)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     let view = assume cast(*Xlsx.Panel, window.currentView)
@@ -53,7 +53,7 @@ using Core, Gui, Viewers
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.xlsx.hidden.fr.paper")
+    assertScopeImageGolden(ref image, "viewer.xlsx.hidden.fr.paper")
 }
 
 // Authored widths, row heights and merged reading notes form one worksheet in Encre.
@@ -76,12 +76,12 @@ using Core, Gui, Viewers
 {
     var host: Testing.HeadlessHost
     host.setup(640, 440, dpiScale: 1.5)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(scopeTestDataPath("viewer.styles.xlsx"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let panel = assume cast(*Xlsx.Panel, window.currentView)
     panel.setHiddenRanges(true)
     panel.grid!.selectAddress({11, 3})
@@ -96,7 +96,7 @@ using Core, Gui, Viewers
     let arc   = grid.themeColors().arc
     Swag.require(Math.abs(cast(s32, pixel.r) - arc.r) + Math.abs(cast(s32, pixel.g) - arc.g) + Math.abs(cast(s32, pixel.b) - arc.b) < 20,
                  Format.toString("selection at %,% missing; cell bottom %; viewport height %; grid y %; origin %; scroll span %", point.x, point.y, selected.bottom(), grid.clientRect().height, grid.surfaceRect().y, grid.originY, grid.scroll.scrollSize.y))
-    assertScopeImageGolden(&image, "viewer.xlsx.revealed.hidpi.paper")
+    assertScopeImageGolden(ref image, "viewer.xlsx.revealed.hidpi.paper")
 }
 
 // Authored green headings, filled headers, a wrapped note and total rules retain their workbook colors.
@@ -104,10 +104,10 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.styles.xlsx"), false, 1040, 720)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.styles.xlsx"), false, 1040, 720)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.xlsx.styles.encre")
+    assertScopeImageGolden(ref image, "viewer.xlsx.styles.encre")
 }

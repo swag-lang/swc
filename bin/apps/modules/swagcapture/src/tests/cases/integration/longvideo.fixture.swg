@@ -74,14 +74,14 @@ impl LongVideoFixture
         }
 
         var packet: Array!{u8}
-        discard try audio.push(signal, &packet)
+        discard try audio.push(signal, ref packet)
         var priming: Array!{u8}
         priming.add(packet.toSlice())
-        discard try audio.push(signal, &packet)
+        discard try audio.push(signal, ref packet)
         var tone: Array!{u8}
         tone.add(packet.toSlice())
         var tail: Array!{u8}
-        discard try audio.finish(&tail)
+        discard try audio.finish(ref tail)
 
         let configs:   [1] Mp4.FragmentedAudioConfig = [{cast(u32, AudioRate), 1, audio.decoderConfig()}]
         let options     = Mp4.FragmentedOptions{60, 4 * 1024 * 1024, 100, true}
@@ -97,8 +97,8 @@ impl LongVideoFixture
             for frame in 60_u64
             {
                 let image = picture(minute, frame)
-                try nv12.convertFrom(&image)
-                let encoded = try encoder.encode(&nv12, frame * 3_000, 3_000)
+                try nv12.convertFrom(ref image)
+                let encoded = try encoder.encode(ref nv12, frame * 3_000, 3_000)
                 templates[frame].clear()
                 templates[frame].add(encoded.bytes)
             }

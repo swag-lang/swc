@@ -80,12 +80,12 @@ func day6A1()
     {
         for c, i in l
         {
-            let v = &freq[i, c - 'a']
-            v[] += 1
+            let v = ref freq[i, c - 'a']
+            deref v += 1
 
-            if v[] > best[i]
+            if deref v > best[i]
             {
-                best[i] = v[]
+                best[i] = deref v
                 pwd[i]  = c
             }
         }

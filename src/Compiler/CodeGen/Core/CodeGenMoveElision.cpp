@@ -100,7 +100,7 @@ namespace
                 case AstNodeId::UnaryExpr:
                 {
                     const TokenId tokId = codeGen.token(parent->codeRef()).id;
-                    if (tokId == TokenId::SymAmpersand || tokId == TokenId::ModifierMove || tokId == TokenId::ModifierFwd)
+                    if (tokId == TokenId::KwdRef || tokId == TokenId::ModifierMove || tokId == TokenId::ModifierFwd)
                         return true;
                     if (!crossedMember)
                         return true;
@@ -439,7 +439,7 @@ namespace
         {
             const AstNode* parent = walker.parentNode(up);
             if (!parent || parent->isNot(AstNodeId::MemberAccessExpr))
-                return parent && parent->is(AstNodeId::UnaryExpr) && codeGen.token(parent->codeRef()).id == TokenId::SymAmpersand;
+                return parent && parent->is(AstNodeId::UnaryExpr) && codeGen.token(parent->codeRef()).id == TokenId::KwdRef;
         }
     }
 

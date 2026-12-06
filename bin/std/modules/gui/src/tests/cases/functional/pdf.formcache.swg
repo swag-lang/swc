@@ -10,7 +10,7 @@ using Core, Pixel, Pdf
     const Outer      = "/Type /XObject /Subtype /Form /BBox [0 0 8 8] /Filter /FlateDecode"
     const Marks      = "0 0 2 2 re f"
     var zlib:    Compress.ZLib
-    let encoded  = expect zlib.compress(cast(const [..] u8, Marks))
+    let encoded  = expect zlib.compress(cast([..] const u8, Marks))
     let filtered = Format.toString("% /Filter /FlateDecode", Child)
     var objects: Array!{u8}
     var resources, content: String
@@ -20,11 +20,11 @@ using Core, Pixel, Pdf
         let id = 6 + cast(u32, i)
         if i
         {
-            addStreamObject(&objects, id, filtered.toString(), encoded.toSlice())
+            addStreamObject(ref objects, id, filtered.toString(), encoded.toSlice())
         }
         else
         {
-            addStreamObject(&objects, id, Child, cast(const [..] u8, Marks))
+            addStreamObject(ref objects, id, Child, cast([..] const u8, Marks))
         }
 
         resources.appendFormat(" /Child% % 0 R", i, id)
@@ -33,11 +33,11 @@ using Core, Pixel, Pdf
 
     resources += " >>"
     content   += "4 4 2 2 re f"
-    let form = expect zlib.compress(cast(const [..] u8, content.toString()))
-    addStreamObject(&objects, 5, Outer, form.toSlice())
+    let form = expect zlib.compress(cast([..] const u8, content.toString()))
+    addStreamObject(ref objects, 5, Outer, form.toSlice())
 
     const Placements = "q 1 0 0 rg /Outer Do Q q 0 0 1 rg 1 0 0 1 8 0 cm /Outer Do Q"
-    let bytes    = singlePagePdf(resources.toString(), cast(const [..] u8, Placements), objects.toSlice(), "[0 0 16 8]")
+    let bytes    = singlePagePdf(resources.toString(), cast([..] const u8, Placements), objects.toSlice(), "[0 0 16 8]")
     let document = expect Document.decode(bytes.toSlice())
     var page     = document.pages[0]
     let raster   = expect page.render({})
@@ -67,17 +67,17 @@ using Core, Pixel, Pdf
     var objects: Array!{u8}
     for id in 5 until 8
     {
-        addStreamObject(&objects, id, Form, cast(const [..] u8, Shape))
+        addStreamObject(ref objects, id, Form, cast([..] const u8, Shape))
     }
 
-    addStreamObject(&objects, 8, Form, cast(const [..] u8, Dash))
+    addStreamObject(ref objects, 8, Form, cast([..] const u8, Dash))
 
     var rendered: [2] Image
     for i in rendered.count
     {
         let resources = i == 0 ? "/XObject << /A 5 0 R /B 6 0 R /C 7 0 R /D 8 0 R >>" :
                         "/XObject << /A 5 0 R /B 5 0 R /C 5 0 R /D 8 0 R >>"
-        let bytes    = singlePagePdf(resources, cast(const [..] u8, Content), objects.toSlice())
+        let bytes    = singlePagePdf(resources, cast([..] const u8, Content), objects.toSlice())
         let document = expect Document.decode(bytes.toSlice())
         var page     = document.pages[0]
         Swag.require(page.items.count == 5)
@@ -95,8 +95,8 @@ using Core, Pixel, Pdf
 {
     const Form = "/Type /XObject /Subtype /Form /BBox [0 0 40 30]"
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Form, cast(const [..] u8, "-1 w 0 0 30 20 re S"))
-    let bytes    = singlePagePdf("/XObject << /A 5 0 R >>", cast(const [..] u8, "/A Do"), objects.toSlice())
+    addStreamObject(ref objects, 5, Form, cast([..] const u8, "-1 w 0 0 30 20 re S"))
+    let bytes    = singlePagePdf("/XObject << /A 5 0 R >>", cast([..] const u8, "/A Do"), objects.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-form-syntax-%{X016}.pdf", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes.toSlice())
@@ -105,7 +105,7 @@ using Core, Pixel, Pdf
     for 2
     {
         var error: Swag.Error
-        catch { discard try reader.loadPage(0) } as error
+        catch { discard try reader.loadPage(0) } into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }

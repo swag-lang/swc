@@ -7,7 +7,7 @@ using Swag, Core
 {
     const Ink = 0xFF2468AC_u32
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -21,7 +21,7 @@ using Swag, Core
             Swag.require(drawing.naturalSize() == Math.Vector2{96, 48})
             Swag.require(drawing.width == 48 and drawing.height == 48)
             let image = drawing.rasterize(96, 48, 1)
-            let tiled = drawing.rasterizeWithSampleTileSide(renderer, 96, 48, 2, 34, &cpu)
+            let tiled = drawing.rasterizeWithSampleTileSide(renderer, 96, 48, 2, 34, ref cpu)
             Swag.require(image.isValid() and tiled.isValid())
             for y in 48
             {

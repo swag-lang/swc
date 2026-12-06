@@ -41,7 +41,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => EncodeFormat
 
-    mtd impl encode(buffer: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         let color  = image.pixelFormat == .RGB8
         let gray16 = image.pixelFormat == .Gray16
@@ -59,7 +59,7 @@ internal impl IImageEncoder for Encoder
                 fail UnsupportedFormatError{"AVIF encoder options must be Avif.EncodeOptions"}
             }
 
-            let settings = cast(const *EncodeOptions, options.buffer)
+            let settings = cast(*const EncodeOptions, options.buffer)
             compact   = settings.compact
             grayDepth = settings.grayBitDepth
         }

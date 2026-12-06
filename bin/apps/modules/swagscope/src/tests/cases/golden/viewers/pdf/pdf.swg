@@ -17,15 +17,15 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     host.root.backgroundStyle = .View
     host.root.padding         = {8, 0, 8, 0}
 
-    let document = Wnd.create!{Wnd}(&host.root)
+    let document = Wnd.create!{Wnd}(ref host.root)
     document.hide()
-    let foot   = createTestViewerFoot(&host.root)
+    let foot   = createTestViewerFoot(ref host.root)
     let layout = foot.readings
 
     var result = openTestViewer(PdfDocument.viewerPlugin(), document, fileName, commandParent: foot.commands, infoParent: layout)
     Swag.require(result.view != null and result.info != null)
     let view = assume cast(*PdfDocument.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     layout.details.setText(view.details)
     host.root.applyLayout()
     layout.computeLayout()
@@ -38,8 +38,8 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(view.pageLabel.surfaceRect().right() <= view.exportPageButton.surfaceRect().x)
     Swag.require(view.nextButton.surfaceRect().bottom() <= view.zoomLabel.surfaceRect().y)
 
-    var image = host.render(&host.root)
-    assertScopeImageGolden(&image, "viewer.pdf.info-bar")
+    var image = host.render(ref host.root)
+    assertScopeImageGolden(ref image, "viewer.pdf.info-bar")
 }
 
 // A document is paper standing on the ground of the window; its outline opens only on demand.
@@ -60,25 +60,25 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     var host: HeadlessHost
     host.setup(960, 640)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.theme.setLight()
     host.theme.metrics.surfaceWnd_ShadowSize   = 0
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 640)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*PdfDocument.Panel, window.currentView)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
 
     window.applyLayout()
     host.settleAnimations(window, 4)
 
     Swag.require(not window.currentSidePanelHost!.isLocallyVisible())
     var image = host.render(window)
-    assertScopeImageGolden(&image, "viewer.pdf.page.paper")
+    assertScopeImageGolden(ref image, "viewer.pdf.page.paper")
 }
 
 // The page gallery shares the document canvas. Both the scanned sheet and the text page
@@ -87,18 +87,18 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let workspace = testWorkspace(&host, width: 920, height: 550)
+    let workspace = testWorkspace(ref host, width: 920, height: 550)
     defer host.shutdown()
     let window = workspace.primary
     let path   = isolatedScopeFixture("viewer.mixed-text-scan.pdf")
     defer discardIsolatedScopeFixture(path)
     window.openFile(path, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     view.openPages()
-    settlePdfGallery(&host, view)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.pdf.pages.encre")
+    settlePdfGallery(ref host, view)
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.pdf.pages.encre")
 }
 
 // A compact document with authored bookmarks opens directly to its searchable outline.
@@ -106,14 +106,14 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 820, height: 470)
+    let workspace = testWorkspace(ref host, light: true, width: 820, height: 470)
     defer host.shutdown()
     let window = workspace.primary
     let path   = isolatedScopeFixture("document-outline.pdf")
     defer discardIsolatedScopeFixture(path)
     window.openFile(path, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.sendCommandEvent(ViewerCommands.Outline)
-    let image = host.renderSettled(&host.surfaceWnd)
-    assertScopeImageGolden(&image, "viewer.pdf.bookmarks.paper")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "viewer.pdf.bookmarks.paper")
 }

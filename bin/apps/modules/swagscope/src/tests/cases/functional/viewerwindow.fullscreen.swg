@@ -9,7 +9,7 @@ using Core, Gui
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let button = window.fullScreenCaptionButton
     Swag.require(button.isVisible() and button.focusPolicy == .None)
     Swag.require(button.id == ViewerCommands.FullScreen)
@@ -30,7 +30,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("comprehensive.txt"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("comprehensive.txt"), true)
     let button = window.fullScreenCaptionButton
     Swag.require(button.isVisible())
     host.clickWnd(button)
@@ -43,7 +43,7 @@ using Core, Gui
     window.openExplorer(scopeTestDataDirectory())
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(window.isExploring() and button.isVisible())
     host.clickWnd(button)
     host.pumpPostedEvents()

@@ -441,7 +441,7 @@ var finished: Swag.AtomicValue!{u32}
 var thread: Threading.Thread
 var wake: Sync.Event
 
-func worker(current: const *Threading.Thread)
+func worker(current: *const Threading.Thread)
 {
     wake.wait()
     finished.store(current.requestEnd.isRaised() ? 1 : 2)
@@ -450,7 +450,7 @@ func worker(current: const *Threading.Thread)
 #init
 {
     wake.init(false)
-    expect thread.init(&worker)
+    expect thread.init(ref worker)
     expect thread.start()
     if FailurePhase == 1 {
         Swag.check(false, "init-original")
@@ -681,7 +681,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_LinuxJitTerminationReportsWithoutExiting)
         {
             const std::string name       = std::format("{}_{}", function, indirect ? "indirect" : "direct");
             const fs::path    sourcePath = directory.path() / (name + ".swg");
-            const std::string call       = indirect ? std::format("let stop = &{}\n    stop(67)", function) : std::format("{}(67)", function);
+            const std::string call       = indirect ? std::format("let stop = ref {}\n    stop(67)", function) : std::format("{}(67)", function);
             const std::string source     = std::format(R"(#[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 func {}(status: s32)
 #run
@@ -757,9 +757,9 @@ func failRecoveryPanic() fail
         local.panic = previous.panic
         Swag.setContext(local)
     }
-    catch failRecoveryError()
+    catch failRecoveryError() as e
     {
-        if Swag.err is RecoveryError as value {
+        if e is RecoveryError as value {
             recoveryGeneration = value.generation
         }
         expect failRecoveryPanic()
@@ -800,7 +800,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_ExpectTerminatesWithReturningPanicHook)
 #global private
 
 func failValue()->s32 fail { fail Swag.BaseError{"terminal expect"} }
-func hook(message: string?, location: Swag.SourceCodeLocation)
+func hook(message: maybe string, location: Swag.SourceCodeLocation)
 {
     if message == null or location.lineStart == 0 { return; }
     discard catch failValue() { Swag.print("expect hook observed the error\n") }
@@ -810,7 +810,7 @@ func hook(message: string?, location: Swag.SourceCodeLocation)
 #test
 {
     if Swag.jit() { return; }
-    Swag.getContext().panic = &hook
+    Swag.getContext().panic = ref hook
     discard expect failValue()
     Swag.print("expect resumed after failure\n")
 }

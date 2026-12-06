@@ -16,8 +16,8 @@ struct ResidentPanel
     placement:      ResidentPanelPlacement
     anchor:         Math.Point
     listSize:       Math.Point
-    pictureChoices: *StackLayoutCtrl?
-    watch:          *Gui.Timer?
+    pictureChoices: maybe *StackLayoutCtrl
+    watch:          maybe *Gui.Timer
     floating:       bool     // Whether the panel owns its surface.
     wasActive:      bool     // Whether the detached menu has had desktop focus.
     armed:          bool     // Whether the detached menu has claimed pointer input.
@@ -34,7 +34,7 @@ impl IWnd for ResidentPanel
             return
         }
 
-        if .placement == .AtPointer and PopupMenuSurface.shouldDismiss(me, .menu, &.wasActive, &.armed)
+        if .placement == .AtPointer and PopupMenuSurface.shouldDismiss(me, .menu, ref .wasActive, ref .armed)
         {
             .close()
         }
@@ -99,10 +99,10 @@ impl ResidentPanel
     const ClipboardPreviewHeight     = 56_s32
 
     #[Swag.Discardable]
-    func open(main: *MainWnd, placement: ResidentPanelPlacement)->*ResidentPanel?
+    func open(main: *MainWnd, placement: ResidentPanelPlacement)->maybe *ResidentPanel
     {
         let pointer = Input.mousePosition()
-        var surface: *Surface?
+        var surface: maybe *Surface
         if placement == .AtPointer
         {
             main.closeResidentNotice()
@@ -175,7 +175,7 @@ impl ResidentPanel
 
     mtd close()
     {
-        .stopTimer(&.watch)
+        .stopTimer(ref .watch)
         if .placement == .Centered and .floating
         {
             .main.hubBounds        = .surface!.position
@@ -198,7 +198,7 @@ impl ResidentPanel
     }
 
     // Dispatches after the input event. Options and a failed tray registration keep the window.
-    mtd choose(id: WndId?)
+    mtd choose(id: maybe WndId)
     {
         if id == MoreCaptures or id == BackToCaptures
         {

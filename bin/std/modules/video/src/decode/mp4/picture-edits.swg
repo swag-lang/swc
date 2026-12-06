@@ -18,7 +18,7 @@ private func pictureEditTicks(duration: u64, movieScale, mediaScale: u32, ceil: 
     return cast(s64, whole * mediaScale + part)
 }
 
-private func firstPictureAtOrAfter(times: const [..] s64, tick: s64)->u64
+private func firstPictureAtOrAfter(times: [..] const s64, tick: s64)->u64
 {
     var start: u64
     var end = times.count

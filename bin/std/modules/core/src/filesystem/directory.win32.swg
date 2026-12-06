@@ -8,14 +8,14 @@ using Win32
 internal func createNative(dirName: string) fail
 {
     let winPath = Utf16.toZeroTerminated(dirName)
-    catch CreateDirectoryW(winPath.buffer, null) { try Errors.transformWinErrors(Swag.err, dirName) }
+    catch CreateDirectoryW(winPath.buffer, null) as e { try Errors.transformWinErrors(e, dirName) }
 }
 
 // Removes an empty directory on Windows, failing if it cannot be removed.
 internal func deleteEmptyNative(dirName: string) fail
 {
     let winPath = Utf16.toZeroTerminated(dirName)
-    catch RemoveDirectoryW(winPath.buffer) { try Errors.transformWinErrors(Swag.err, dirName) }
+    catch RemoveDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
 }
 
 // Returns whether `dirName` names an existing directory.
@@ -57,7 +57,7 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
     var result:   #returntype
     var findData: WIN32_FIND_DATAW
     var fileTime: SYSTEMTIME
-    let fileNameBuffer = cast(const [*] u16, findData.cFileName.buffer)
+    let fileNameBuffer = cast([*] const u16, findData.cFileName.buffer)
     var scanPath       = String.from(dirName)
     if scanPath.back() == Path.VolumeSeparator
     {
@@ -69,7 +69,7 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
     let winPath = Utf16.toZeroTerminated(searchPath)
     let handle  = try FindFirstFileExW(winPath.buffer,
                                        .FindExInfoBasic,
-                                       &findData,
+                                       ref findData,
                                        .FindExSearchNameMatch,
                                        null,
                                        FIND_FIRST_EX_LARGE_FETCH)
@@ -96,18 +96,18 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
             .size       = Math.make64(findData.nFileSizeHigh, findData.nFileSizeLow)
         }
 
-        catch FileTimeToSystemTime(&findData.ftCreationTime, &fileTime)
+        catch FileTimeToSystemTime(ref findData.ftCreationTime, ref fileTime)
         info.creationTime.setWallClock(Time.wallClockFields(fileTime))
 
-        catch FileTimeToSystemTime(&findData.ftLastAccessTime, &fileTime)
+        catch FileTimeToSystemTime(ref findData.ftLastAccessTime, ref fileTime)
         info.lastAccessTime.setWallClock(Time.wallClockFields(fileTime))
 
-        catch FileTimeToSystemTime(&findData.ftLastWriteTime, &fileTime)
+        catch FileTimeToSystemTime(ref findData.ftLastWriteTime, ref fileTime)
         info.lastWriteTime.setWallClock(Time.wallClockFields(fileTime))
 
         result.add(#move info)
 
-        let next = try FindNextFileW(handle, &findData)
+        let next = try FindNextFileW(handle, ref findData)
         if not next
         {
             break
@@ -127,7 +127,7 @@ func currentPath()->String fail
     arr16.count = try GetCurrentDirectoryW(length + 1, arr16.buffer)
 
     var result = Utf8.fromUtf16(arr16.toSlice())
-    Path.normalize(&result)
+    Path.normalize(ref result)
     return result
 }
 
@@ -135,7 +135,7 @@ func currentPath()->String fail
 func setCurrentPath(dirName: string) fail
 {
     let winPath = Utf16.toZeroTerminated(dirName)
-    catch SetCurrentDirectoryW(winPath.buffer) { try Errors.transformWinErrors(Swag.err, dirName) }
+    catch SetCurrentDirectoryW(winPath.buffer) as e { try Errors.transformWinErrors(e, dirName) }
 }
 
 // Returns the root of every logical drive, such as `C:\`.
@@ -153,7 +153,7 @@ func drives()->Array!{String} fail
         return result
     }
 
-    var ptr = cast([*] u8, &volumeName[0])
+    var ptr = cast([*] u8, ref volumeName[0])
     while ptr[0]
     {
         let len = cast(cstring, ptr).count
@@ -231,7 +231,7 @@ func freeSpace(dirName: string)->u64 fail
 
     var available: ULARGE_INTEGER
     let winPath = Utf16.toZeroTerminated(directory)
-    catch GetDiskFreeSpaceExW(winPath.buffer, &available, null, null) { try Errors.transformWinErrors(Swag.err, dirName) }
+    catch GetDiskFreeSpaceExW(winPath.buffer, ref available, null, null) as e { try Errors.transformWinErrors(e, dirName) }
     return available
 }
 
@@ -258,18 +258,18 @@ func volumes()->Array!{String} fail
         pathNames.resize(MAX_PATH)
         var requiredLength: DWORD
         var errOutcome:     Swag.Error
-        catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, MAX_PATH, &requiredLength) as errOutcome
+        catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, MAX_PATH, ref requiredLength) into errOutcome
         let err = errOutcome.value()
         var hasPathNames = true
         if err != null
         {
-            let systemError = assume cast(const *Swag.SystemError, err)
+            let systemError = assume cast(*const Swag.SystemError, err)
             if systemError.errorID == ERROR_MORE_DATA and requiredLength > MAX_PATH
             {
                 pathNames.resize(requiredLength)
                 let pathCapacity = requiredLength
                 var retryOutcome: Swag.Error
-                catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, pathCapacity, &requiredLength) as retryOutcome
+                catch GetVolumePathNamesForVolumeNameA(volumeName, unwrap pathNames.buffer, pathCapacity, ref requiredLength) into retryOutcome
                 hasPathNames = retryOutcome.value() == null
             }
             else
@@ -284,7 +284,7 @@ func volumes()->Array!{String} fail
             if length
             {
                 var mountPoint = String.from(Swag.makeString(pathNames.buffer, length))
-                Path.normalize(&mountPoint)
+                Path.normalize(ref mountPoint)
                 result.add(#move mountPoint)
             }
         }

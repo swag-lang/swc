@@ -92,10 +92,10 @@ its pointers can still alias other arguments, and a copy hook can publish an ali
 the new storage. Those writes are checked too. 'Swag.NoCopy' still forbids an explicit copy.
 
 An API that deliberately accepts an alias uses an explicit pointer parameter. For example,
-'array.addBorrowed(&array[0])' saves the element before growing the array, and
-'transform.multiplyBorrowed(&transform)' reads every product before updating the transform.
+'array.addBorrowed(ref array[0])' saves the element before growing the array, and
+'transform.multiplyBorrowed(ref transform)' reads every product before updating the transform.
 These 'Core.Array.addBorrowed' and 'Core.Math.Transform2.multiplyBorrowed' contracts
-accept the alias without introducing an extra argument copy. A 'const *T' restricts writes
+accept the alias without introducing an extra argument copy. A '*const T' restricts writes
 through that pointer; it does not promise that other aliases leave the pointee unchanged.
 */
 #test
@@ -110,7 +110,7 @@ through that pointer; it does not promise that other aliases leave the pointee u
     }
 
     var value: Value = {first: 17}
-    let observed     = readSnapshot(#copy value, &value)
+    let observed     = readSnapshot(#copy value, ref value)
     Swag.require(observed == 17 and value.first == 0)
 }
 
@@ -267,7 +267,7 @@ Indexing a slice is checked for bounds.
 */
 #test
 {
-    let x: const [..] s32 = [0, 1, 2]
+    let x: [..] const s32 = [0, 1, 2]
     var idx = 1
     Swag.require(x[idx] == 1)
     idx += 9
@@ -282,7 +282,7 @@ Slice operations are checked for bounds.
 */
 #test
 {
-    var x: const [..] s32 = [0, 1, 2]
+    var x: [..] const s32 = [0, 1, 2]
     discard x
 
     // var slice = x[1 to 4]   // Would panic: out-of-bounds

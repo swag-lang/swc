@@ -13,7 +13,7 @@ using Swag, Core, Core.Errors, Pixel
     }
 
     var frame: Nv12Frame
-    expect frame.convertFrom(&image)
+    expect frame.convertFrom(ref image)
 
     for qp in [0_u32, 28]
     {
@@ -24,10 +24,10 @@ using Swag, Core, Core.Errors, Pixel
             var encoder = expect H264.Encoder.create(50, 34, keyInterval: 3, quantizationQp: qp, sliceCount: sliceCount)
             var writer  = expect Mp4.FragmentedWriter.create(path, 50, 34, 90_000, encoder.decoderConfig())
             var rejected: Swag.Error
-            discard catch encoder.repeatPrevious(0, 3_000) as rejected
+            discard catch encoder.repeatPrevious(0, 3_000) into rejected
             Swag.require(rejected.value() is BadParameterError)
 
-            expect writer.addPacket(expect encoder.encode(&frame, 0, 3_000))
+            expect writer.addPacket(expect encoder.encode(ref frame, 0, 3_000))
             for index in 1_u64 until 5
             {
                 let packet = expect encoder.repeatPrevious(index * 3_000, 3_000)
@@ -41,16 +41,16 @@ using Swag, Core, Core.Errors, Pixel
             Swag.require(reader.frameCount() == 5)
             var first:   PlanarFrame
             var decoded: PlanarFrame
-            expect reader.decodeFramePlanesInto(&first, 0)
+            expect reader.decodeFramePlanesInto(ref first, 0)
             for index in 1_u64 until 5
             {
-                expect reader.decodeFramePlanesInto(&decoded, index)
+                expect reader.decodeFramePlanesInto(ref decoded, index)
                 Swag.require(Slice.equals(first.luma.toSlice(), decoded.luma.toSlice()))
                 Swag.require(Slice.equals(first.chromaB.toSlice(), decoded.chromaB.toSlice()))
                 Swag.require(Slice.equals(first.chromaR.toSlice(), decoded.chromaR.toSlice()))
             }
 
-            expect reader.decodeFramePlanesInto(&decoded, 4)
+            expect reader.decodeFramePlanesInto(ref decoded, 4)
             Swag.require(Slice.equals(first.luma.toSlice(), decoded.luma.toSlice()))
         }
     }

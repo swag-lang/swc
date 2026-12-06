@@ -38,7 +38,7 @@ impl BlockAllocator
     // The free list is derived rather than stored, which is what keeps a
     // fragmented container from growing its header without bound, and what lets
     // a journal record describe a change without naming a single free extent.
-    mtd rebuild(used: const *BitArray, blockCount: u64)
+    mtd rebuild(used: *const BitArray, blockCount: u64)
     {
         .free.clear()
         .deferredFree.clear()

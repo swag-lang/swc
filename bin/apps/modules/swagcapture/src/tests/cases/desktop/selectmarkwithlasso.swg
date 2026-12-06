@@ -21,7 +21,7 @@ using Core, Gui, Pixel
     input.shortcut(.V, .None)
     journey.waitFor("native Selection shortcut", func|main|()->bool => main.editMode == .Selection)
     let view = main.editWnd.editView
-    input.drag(&view.wnd, journey.surfacePoint({90, 80}), journey.surfacePoint({5, 5}))
+    input.drag(ref view.wnd, journey.surfacePoint({90, 80}), journey.surfacePoint({5, 5}))
     Swag.require(capture.selection.count == 1 and capture.selection[0] == 0)
 
     input.shortcut(.Delete, .None)

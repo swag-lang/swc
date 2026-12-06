@@ -83,9 +83,9 @@ using Swag
 func countedSortCompares(values: [..] s32)->u64
 {
     var compares = 0_u64
-    Slice.sort(values, func|counter = &compares|(x, y: s32)->s32
+    Slice.sort(values, func|counter = ref compares|(x, y: s32)->s32
     {
-        counter[] += 1
+        deref counter += 1
         return x <=> y
     })
 

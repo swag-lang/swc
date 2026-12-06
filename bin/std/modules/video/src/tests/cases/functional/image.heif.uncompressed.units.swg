@@ -36,6 +36,6 @@ using Swag, Core, Core.Errors, Pixel
     }
 
     var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) as error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }

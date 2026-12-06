@@ -21,20 +21,20 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 {
     var result: #returntype
     result.addBytes("8BPS")
-    psdAddU16(&result, 1)
+    psdAddU16(ref result, 1)
     for 6
     {
         result.addNative(0_u8)
     }
 
-    psdAddU16(&result, channels)
-    psdAddU32(&result, height)
-    psdAddU32(&result, width)
-    psdAddU16(&result, depth)
-    psdAddU16(&result, colorMode)
+    psdAddU16(ref result, channels)
+    psdAddU32(ref result, height)
+    psdAddU32(ref result, width)
+    psdAddU16(ref result, depth)
+    psdAddU16(ref result, colorMode)
     for 3
     {
-        psdAddU32(&result, 0)
+        psdAddU32(ref result, 0)
     }
 
     return result
@@ -43,7 +43,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 #test
 {
     var bytes = psdHeader(3, 2, 2, 8, 3)
-    psdAddU16(&bytes, 0)
+    psdAddU16(ref bytes, 0)
     const Planes: [12] u8 = [1, 2, 3, 4, 10, 20, 30, 40, 100, 110, 120, 130]
     bytes.addBytes(Planes)
 
@@ -56,9 +56,9 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 #test
 {
     var bytes = psdHeader(2, 3, 1, 8, 1)
-    psdAddU16(&bytes, 1)
-    psdAddU16(&bytes, 4)
-    psdAddU16(&bytes, 4)
+    psdAddU16(ref bytes, 1)
+    psdAddU16(ref bytes, 4)
+    psdAddU16(ref bytes, 4)
     const Rows: [8] u8 = [2, 10, 20, 30, 2, 40, 50, 60]
     bytes.addBytes(Rows)
 
@@ -74,7 +74,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
     for channels in [3_u16, 4_u16]
     {
         var bytes = psdHeader(channels, 33, 2, 8, 3)
-        psdAddU16(&bytes, 0)
+        psdAddU16(ref bytes, 0)
         for channel in channels
         {
             for index in 66
@@ -106,7 +106,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 #test
 {
     var bytes = psdHeader(5, 1, 2, 8, 3)
-    psdAddU16(&bytes, 0)
+    psdAddU16(ref bytes, 0)
     const Planes: [10] u8 = [1, 2, 10, 20, 30, 40, 50, 60, 90, 100]
     bytes.addBytes(Planes)
 
@@ -117,7 +117,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
     Swag.require(image.pixelColor(0, 1) == Color.fromArgb(60, 2, 20, 40))
 
     var outcome: Swag.Error
-    discard catch Image.decode("truncated-extra.psd", source[until source.count - 1]) as outcome
+    discard catch Image.decode("truncated-extra.psd", source[until source.count - 1]) into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -128,18 +128,18 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
     {
         let format = channels == 2 ? PixelFormat.GrayAlpha16 : (channels == 3 ? PixelFormat.RGB16 : PixelFormat.RGBA16)
         var bytes  = psdHeader(channels, 11, 2, 16, channels == 2 ? 1 : 3)
-        psdAddU16(&bytes, 0)
+        psdAddU16(ref bytes, 0)
         for channel in channels
         {
             for index in 22
             {
-                psdAddU16(&bytes, cast(u16, (0x1234 + channel * 4099 + index * 257)))
+                psdAddU16(ref bytes, cast(u16, (0x1234 + channel * 4099 + index * 257)))
             }
         }
 
         let image = expect Image.decode("raw-words-odd-width.psd", nnBytes(bytes.toSlice()))
         assertImage(image, 11, 2, format)
-        let words = cast(const [*] u16, image.pixels.storage())
+        let words = cast([*] const u16, image.pixels.storage())
         for y in 2
         {
             for x in 11
@@ -157,15 +157,15 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 #test
 {
     var bytes = psdHeader(1, 11, 2, 16, 1)
-    psdAddU16(&bytes, 0)
+    psdAddU16(ref bytes, 0)
     for index in 22
     {
-        psdAddU16(&bytes, cast(u16, (0x1234 + index * 257)))
+        psdAddU16(ref bytes, cast(u16, (0x1234 + index * 257)))
     }
 
     let image = expect Image.decode("gray-odd-width.psd", nnBytes(bytes.toSlice()))
     assertImage(image, 11, 2, .Gray16)
-    let words = cast(const [*] u16, image.pixels.storage())
+    let words = cast([*] const u16, image.pixels.storage())
     for y in 2
     {
         for x in 11
@@ -178,15 +178,15 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 #test
 {
     var bytes = psdHeader(4, 1, 1, 16, 3)
-    psdAddU16(&bytes, 0)
-    psdAddU16(&bytes, 0x1234)
-    psdAddU16(&bytes, 0x5678)
-    psdAddU16(&bytes, 0x9ABC)
-    psdAddU16(&bytes, 0xDEF0)
+    psdAddU16(ref bytes, 0)
+    psdAddU16(ref bytes, 0x1234)
+    psdAddU16(ref bytes, 0x5678)
+    psdAddU16(ref bytes, 0x9ABC)
+    psdAddU16(ref bytes, 0xDEF0)
 
     let image = expect Image.decode("deep.psd", nnBytes(bytes.toSlice()))
     assertImage(image, 1, 1, .RGBA16)
-    let raw = cast(const [*] u16, image.pixels.storage())
+    let raw = cast([*] const u16, image.pixels.storage())
     Swag.require(raw[0] == 0x1234 and raw[1] == 0x5678 and raw[2] == 0x9ABC and raw[3] == 0xDEF0)
 
     var options: DecodeOptions
@@ -206,19 +206,19 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("wide-row.psd", nnBytes(bytes.toSlice()), options) } as errorOutcome
+    catch { image = try Image.decode("wide-row.psd", nnBytes(bytes.toSlice()), options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
 #test
 {
     var bytes = psdHeader(2, 1, 1, 16, 1)
-    psdAddU16(&bytes, 0)
-    psdAddU16(&bytes, 0x2468)
-    psdAddU16(&bytes, 0xBEEF)
+    psdAddU16(ref bytes, 0)
+    psdAddU16(ref bytes, 0x2468)
+    psdAddU16(ref bytes, 0xBEEF)
     let image = expect Image.decode("gray16.psd", nnBytes(bytes.toSlice()))
     assertImage(image, 1, 1, .GrayAlpha16)
-    let raw = cast(const [*] u16, image.pixels.storage())
+    let raw = cast([*] const u16, image.pixels.storage())
     Swag.require(raw[0] == 0x2468 and raw[1] == 0xBEEF)
 }
 
@@ -226,13 +226,13 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
 {
     const Invalid: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     var shortOutcome: Swag.Error
-    discard catch Image.decode("bad.psd", Invalid) as shortOutcome
+    discard catch Image.decode("bad.psd", Invalid) into shortOutcome
     let short = shortOutcome.value()
     Swag.require(short != null)
 
     var unsupported = psdHeader(4, 1, 1, 8, 4)
     var cmykOutcome: Swag.Error
-    discard catch Image.decode("cmyk.psd", nnBytes(unsupported.toSlice())) as cmykOutcome
+    discard catch Image.decode("cmyk.psd", nnBytes(unsupported.toSlice())) into cmykOutcome
     let cmyk = cmykOutcome.value()
     Swag.require((cmyk is UnsupportedFormatError))
 }

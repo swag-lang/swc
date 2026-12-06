@@ -30,9 +30,9 @@ public impl Image
         if .pixelFormat != .BGRA8 and .pixelFormat != .RGBA8
         {
             var context = colorPixelValue(color)
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let replacement = cast(const *PixelValue, unwrap userData)[]
+                let replacement = deref cast(*const PixelValue, unwrap userData)
                 if value.a == 0
                 {
                     value.r = replacement.r
@@ -54,12 +54,12 @@ public impl Image
             replacement = Math.make32(0, color.b, color.g, color.r)
         }
 
-        .visitVectorBytes(&replacement) #code(block, data)
+        .visitVectorBytes(ref replacement) #code(block, data)
         {
             let replacementWord = cast(*u32, unwrap data)
             let pixels          = Math.Simd.load(cast([*] u32, block))
             let replaceMask     = (pixels & Math.Simd.splat(0xFF00_0000_u32)) == Math.Simd.splat(0_u32)
-            let result          = (pixels & ~replaceMask) | (Math.Simd.splat(replacementWord[]) & replaceMask)
+            let result          = (pixels & ~replaceMask) | (Math.Simd.splat(deref replacementWord) & replaceMask)
             Math.Simd.store(cast([*] u32, block), result)
         }
 

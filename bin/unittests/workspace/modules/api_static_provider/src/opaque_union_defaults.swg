@@ -66,7 +66,7 @@ union OpaquePointerUnion
     private
     {
         ignored: u64
-        address: const [*] u8 = OPAQUE_UNION_PROVIDER_TEXT.buffer
+        address: [*] const u8 = OPAQUE_UNION_PROVIDER_TEXT.buffer
     }
 }
 

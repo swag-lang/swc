@@ -4,10 +4,10 @@ struct PatternBorrow { value: s32 = 42 }
 interface IPatternBorrow {}
 impl IPatternBorrow for PatternBorrow {}
 
-func patternBorrowIf()->*PatternBorrow?
+func patternBorrowIf()->maybe *PatternBorrow
 {
     var local: PatternBorrow
-    let view:  IPatternBorrow = &local
+    let view:  IPatternBorrow = ref local
     if view is PatternBorrow as borrowed
     {
         return borrowed     // swc-expected-error {{sanity_err_borrow_escape}}
@@ -15,10 +15,10 @@ func patternBorrowIf()->*PatternBorrow?
     return null
 }
 
-func patternBorrowSwitch()->*PatternBorrow?
+func patternBorrowSwitch()->maybe *PatternBorrow
 {
     var local: PatternBorrow
-    let view:  IPatternBorrow = &local
+    let view:  IPatternBorrow = ref local
     switch view
     {
     case PatternBorrow as borrowed:
@@ -27,7 +27,7 @@ func patternBorrowSwitch()->*PatternBorrow?
     }
 }
 
-func patternBorrowCaller(value: *PatternBorrow)->*PatternBorrow?
+func patternBorrowCaller(value: *PatternBorrow)->maybe *PatternBorrow
 {
     let view: IPatternBorrow = value
     switch view

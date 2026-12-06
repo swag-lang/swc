@@ -32,7 +32,7 @@ func eatCount(str: string, count: u64)->string
 // Returns `str` without its leading Latin-1 white space.
 func eatSpaces(str: string)->string
 {
-    let offset = Latin1.firstNonSpace(cast(const [..] u8, str))
+    let offset = Latin1.firstNonSpace(cast([..] const u8, str))
     return str[offset to]
 }
 
@@ -53,14 +53,14 @@ func splitLines(src: string)->Array!{string}
     var lineEnd       = lineStart
     while consumedBytes < byteCount
     {
-        while consumedBytes < byteCount and lineEnd[] != '\r' and lineEnd[] != '\n'
+        while consumedBytes < byteCount and deref lineEnd != '\r' and deref lineEnd != '\n'
         {
             lineEnd       += 1
             consumedBytes += 1
         }
 
         result.add(Swag.makeString(lineStart, cast(u64, (lineEnd - lineStart))))
-        if consumedBytes < byteCount - 1 and lineEnd[] == '\r' and lineEnd[1] == '\n'
+        if consumedBytes < byteCount - 1 and deref lineEnd == '\r' and lineEnd[1] == '\n'
         {
             lineEnd, consumedBytes += 1
         }
@@ -93,7 +93,7 @@ func split(src: string, separator: u8, maxSplit: u32 = 0, removeEmpty = true)->A
     var result: #returntype
     if not byteCount
     {
-        addSplitPart(&result, src, removeEmpty)
+        addSplitPart(ref result, src, removeEmpty)
         return result
     }
 
@@ -108,7 +108,7 @@ func split(src: string, separator: u8, maxSplit: u32 = 0, removeEmpty = true)->A
             endByte += 1
         }
 
-        addSplitPart(&result, src[startByte until endByte], removeEmpty)
+        addSplitPart(ref result, src[startByte until endByte], removeEmpty)
         if endByte == byteCount
         {
             return result
@@ -118,7 +118,7 @@ func split(src: string, separator: u8, maxSplit: u32 = 0, removeEmpty = true)->A
         splitCount += 1
     }
 
-    addSplitPart(&result, src[startByte until byteCount], removeEmpty)
+    addSplitPart(ref result, src[startByte until byteCount], removeEmpty)
     return result
 }
 
@@ -133,13 +133,13 @@ func split(src: string, separator: string, maxSplit: u32 = 0, removeEmpty = true
     var result: #returntype
     if not byteCount
     {
-        addSplitPart(&result, src, removeEmpty)
+        addSplitPart(ref result, src, removeEmpty)
         return result
     }
 
     if not separatorBytes
     {
-        addSplitPart(&result, src, removeEmpty)
+        addSplitPart(ref result, src, removeEmpty)
         return result
     }
 
@@ -159,7 +159,7 @@ func split(src: string, separator: string, maxSplit: u32 = 0, removeEmpty = true
             endByte += 1
         }
 
-        addSplitPart(&result, src[startByte until endByte], removeEmpty)
+        addSplitPart(ref result, src[startByte until endByte], removeEmpty)
         if endByte == byteCount
         {
             return result
@@ -169,7 +169,7 @@ func split(src: string, separator: string, maxSplit: u32 = 0, removeEmpty = true
         splitCount += 1
     }
 
-    addSplitPart(&result, src[startByte until byteCount], removeEmpty)
+    addSplitPart(ref result, src[startByte until byteCount], removeEmpty)
     return result
 }
 
@@ -180,14 +180,14 @@ func split(src: string, separator: rune, maxSplit: u32 = 0, removeEmpty = true)-
 }
 
 // Splits `src` at each rune that is one of `separators`, like [[Core.Tokenize.split]].
-func splitAny(src: string, separators: const [..] rune, maxSplit: u32 = 0, removeEmpty = true)->Array!{string}
+func splitAny(src: string, separators: [..] const rune, maxSplit: u32 = 0, removeEmpty = true)->Array!{string}
 {
     let byteCount = src.count
 
     var result: #returntype
     if not byteCount
     {
-        addSplitPart(&result, src, removeEmpty)
+        addSplitPart(ref result, src, removeEmpty)
         return result
     }
 
@@ -210,7 +210,7 @@ func splitAny(src: string, separators: const [..] rune, maxSplit: u32 = 0, remov
             endByte += runeBytes
         }
 
-        addSplitPart(&result, src[startByte until endByte], removeEmpty)
+        addSplitPart(ref result, src[startByte until endByte], removeEmpty)
         if endByte == byteCount
         {
             return result
@@ -220,7 +220,7 @@ func splitAny(src: string, separators: const [..] rune, maxSplit: u32 = 0, remov
         splitCount += 1
     }
 
-    addSplitPart(&result, src[startByte until byteCount], removeEmpty)
+    addSplitPart(ref result, src[startByte until byteCount], removeEmpty)
     return result
 }
 
@@ -288,7 +288,7 @@ func sliceToDelimiter(source: string, delimiter: u8, startByteIndex = 0_u64, inc
     var scan = start
     while length
     {
-        if scan[] == delimiter
+        if deref scan == delimiter
         {
             if includeDelimiter
             {

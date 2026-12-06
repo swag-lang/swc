@@ -2,12 +2,12 @@
 
 enum AutoArrayMode { Off, Fast }
 
-struct(T) AutoArrayBag { dummy: u8 }
+struct AutoArrayBag!{T} { dummy: u8 }
 
 impl AutoArrayBag
 {
     mtd add(value: #fwd T) {}
-    mtd add(values: const [..] T?) {}
+    mtd add(values: maybe [..] const T) {}
 }
 
 #test

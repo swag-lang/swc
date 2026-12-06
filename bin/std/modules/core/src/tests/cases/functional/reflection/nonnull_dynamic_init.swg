@@ -40,19 +40,19 @@ func testCoreNonNullDynamicInitialization()->bool
 
     let rejectedNew = Swag.catchPanic(func|requiredType|() { discard Memory.new(requiredType) }).raised
 
-    var resetSentinel: *CoreNonNullDynamicItem = &item
-    let rejectedReset  = Swag.catchPanic(func|&resetSentinel, requiredType|() { Reflection.reset(&resetSentinel, requiredType) }).raised
-    let preservedReset = rejectedReset and resetSentinel == &item
+    var resetSentinel: *CoreNonNullDynamicItem = ref item
+    let rejectedReset  = Swag.catchPanic(func|ref resetSentinel, requiredType|() { Reflection.reset(ref resetSentinel, requiredType) }).raised
+    let preservedReset = rejectedReset and resetSentinel == ref item
 
     var rejectedArray: Array!{*CoreNonNullDynamicItem}
-    let rejectedAppend = Swag.catchPanic(func|&rejectedArray, requiredType|() { discard Reflection.appendDynamicArrayElement(&rejectedArray, requiredType) }).raised
+    let rejectedAppend = Swag.catchPanic(func|ref rejectedArray, requiredType|() { discard Reflection.appendDynamicArrayElement(ref rejectedArray, requiredType) }).raised
     let preservedArray = rejectedAppend and
                          rejectedArray.buffer == null and
                          not rejectedArray.count and
                          not rejectedArray.capacity
 
     let zeroType       = #typeof(CoreNonNullZeroUnion)
-    let zeroStructType = assume cast(const *Swag.TypeInfoStruct, zeroType)
+    let zeroStructType = assume cast(*const Swag.TypeInfoStruct, zeroType)
     if zeroStructType.opInit != null or zeroType.flags & Swag.TypeInfoFlags.RequiresExplicitInit
     {
         return false
@@ -72,11 +72,11 @@ func testCoreNonNullDynamicInitialization()->bool
     let rejectedZeroNew = Swag.catchPanic(func|zeroType|() { discard Memory.new(zeroType) }).raised
 
     var resetZero          = CoreNonNullZeroUnion{bits: 0xFFFF}
-    let rejectedZeroReset  = Swag.catchPanic(func|&resetZero, zeroType|() { Reflection.reset(&resetZero, zeroType) }).raised
+    let rejectedZeroReset  = Swag.catchPanic(func|ref resetZero, zeroType|() { Reflection.reset(ref resetZero, zeroType) }).raised
     let preservedZeroReset = rejectedZeroReset and resetZero.bits == 0xFFFF
 
     var zeroArray: Array!{CoreNonNullZeroUnion}
-    let rejectedZeroAppend = Swag.catchPanic(func|&zeroArray, zeroType|() { discard Reflection.appendDynamicArrayElement(&zeroArray, zeroType) }).raised and
+    let rejectedZeroAppend = Swag.catchPanic(func|ref zeroArray, zeroType|() { discard Reflection.appendDynamicArrayElement(ref zeroArray, zeroType) }).raised and
                              zeroArray.buffer == null and
                              not zeroArray.count and
                              not zeroArray.capacity
@@ -101,16 +101,16 @@ func testCoreNonNullDynamicInitialization()->bool
     }
 
     let allocatedDefaults      = Memory.new(defaultArrayType)
-    let allocatedDefaultValues = cast(*[2] CoreNonNullRuntimeDefault?, allocatedDefaults)
+    let allocatedDefaultValues = cast(maybe *[2] CoreNonNullRuntimeDefault, allocatedDefaults)
     let initializedNewArray    = allocatedDefaultValues != null and
-                                 allocatedDefaultValues[][0].value == "fallback" and
-                                 allocatedDefaultValues[][1].value == "fallback"
-    Memory.free(cast([*] void?, allocatedDefaults), cast(u64, defaultArrayType.sizeof))
+                                 (deref allocatedDefaultValues)[0].value == "fallback" and
+                                 (deref allocatedDefaultValues)[1].value == "fallback"
+    Memory.free(cast(maybe [*] void, allocatedDefaults), cast(u64, defaultArrayType.sizeof))
 
     let allocatedAlias      = Memory.new(defaultAliasType)
-    let allocatedAliasValue = cast(*CoreNonNullRuntimeDefault?, allocatedAlias)
+    let allocatedAliasValue = cast(maybe *CoreNonNullRuntimeDefault, allocatedAlias)
     let initializedNewAlias = allocatedAliasValue != null and allocatedAliasValue.value == "fallback"
-    Memory.free(cast([*] void?, allocatedAlias), cast(u64, defaultAliasType.sizeof))
+    Memory.free(cast(maybe [*] void, allocatedAlias), cast(u64, defaultAliasType.sizeof))
 
     let nestedAliasArrayType = #typeof([3] CoreNonNullRuntimeDefaultPair)
     if not Reflection.canDefaultInit(nestedAliasArrayType)
@@ -119,11 +119,11 @@ func testCoreNonNullDynamicInitialization()->bool
     }
 
     let allocatedNestedAliasArray   = Memory.new(nestedAliasArrayType)
-    let nestedAliasValues           = cast([*] CoreNonNullRuntimeDefault?, allocatedNestedAliasArray)
+    let nestedAliasValues           = cast(maybe [*] CoreNonNullRuntimeDefault, allocatedNestedAliasArray)
     let initializedNestedAliasArray = nestedAliasValues != null and
                                       nestedAliasValues[0].value == "fallback" and
                                       nestedAliasValues[5].value == "fallback"
-    Memory.free(cast([*] void?, allocatedNestedAliasArray), cast(u64, nestedAliasArrayType.sizeof))
+    Memory.free(cast(maybe [*] void, allocatedNestedAliasArray), cast(u64, nestedAliasArrayType.sizeof))
 
     let nestedArrayType = #typeof([3][2] CoreNonNullRuntimeDefault)
     if not Reflection.canDefaultInit(nestedArrayType)
@@ -132,32 +132,32 @@ func testCoreNonNullDynamicInitialization()->bool
     }
 
     let allocatedNestedArray   = Memory.new(nestedArrayType)
-    let nestedValues           = cast([*] CoreNonNullRuntimeDefault?, allocatedNestedArray)
+    let nestedValues           = cast(maybe [*] CoreNonNullRuntimeDefault, allocatedNestedArray)
     let initializedNestedArray = nestedValues != null and
                                  nestedValues[0].value == "fallback" and
                                  nestedValues[5].value == "fallback"
-    Memory.free(cast([*] void?, allocatedNestedArray), cast(u64, nestedArrayType.sizeof))
+    Memory.free(cast(maybe [*] void, allocatedNestedArray), cast(u64, nestedArrayType.sizeof))
 
     var resetDefaults: [2] CoreNonNullRuntimeDefault
     resetDefaults[0].value = "changed-0"
     resetDefaults[1].value = "changed-1"
-    Reflection.reset(&resetDefaults, defaultArrayType)
+    Reflection.reset(ref resetDefaults, defaultArrayType)
     let initializedResetArray = resetDefaults[0].value == "fallback" and resetDefaults[1].value == "fallback"
 
     var resetAlias = CoreNonNullRuntimeDefault{value: "changed"}
-    Reflection.reset(&resetAlias, defaultAliasType)
+    Reflection.reset(ref resetAlias, defaultAliasType)
     let initializedResetAlias = resetAlias.value == "fallback"
 
     var appendedDefaults: Array!{CoreNonNullRuntimeDefaultPair}
-    let appendedDefaultsPtr    = Reflection.appendDynamicArrayElement(&appendedDefaults, defaultArrayType)
-    let appendedDefaultValues  = cast(*[2] CoreNonNullRuntimeDefault?, appendedDefaultsPtr)
+    let appendedDefaultsPtr    = Reflection.appendDynamicArrayElement(ref appendedDefaults, defaultArrayType)
+    let appendedDefaultValues  = cast(maybe *[2] CoreNonNullRuntimeDefault, appendedDefaultsPtr)
     let initializedAppendArray = appendedDefaultValues != null and
-                                 appendedDefaultValues[][0].value == "fallback" and
-                                 appendedDefaultValues[][1].value == "fallback"
+                                 (deref appendedDefaultValues)[0].value == "fallback" and
+                                 (deref appendedDefaultValues)[1].value == "fallback"
 
     var appendedAliases: Array!{CoreNonNullRuntimeDefaultAlias}
-    let appendedAliasPtr       = Reflection.appendDynamicArrayElement(&appendedAliases, defaultAliasType)
-    let appendedAliasValue     = cast(*CoreNonNullRuntimeDefault?, appendedAliasPtr)
+    let appendedAliasPtr       = Reflection.appendDynamicArrayElement(ref appendedAliases, defaultAliasType)
+    let appendedAliasValue     = cast(maybe *CoreNonNullRuntimeDefault, appendedAliasPtr)
     let initializedAppendAlias = appendedAliasValue != null and appendedAliasValue.value == "fallback"
 
     Swag.require(rejectedNew)

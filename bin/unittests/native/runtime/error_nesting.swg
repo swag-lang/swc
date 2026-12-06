@@ -39,7 +39,7 @@ func nestedFailures(levels: u32)->u32 fail
 {
     let depth = Swag.getContext().errorIndex
     var errorOutcome: Swag.Error
-    discard catch nestedFailures(100) as errorOutcome
+    discard catch nestedFailures(100) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null)
     Swag.require(Swag.getContext().errorIndex == depth)

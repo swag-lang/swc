@@ -7,7 +7,7 @@ func rejectsSessionInstanceId(id: string)->bool
 {
     var instance: Env.SessionInstance
     var error:    Swag.Error
-    discard catch instance.acquire(id) as error
+    discard catch instance.acquire(id) into error
     return error.value() is Errors.BadParameterError
 }
 

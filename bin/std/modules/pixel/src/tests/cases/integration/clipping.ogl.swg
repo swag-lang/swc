@@ -11,16 +11,16 @@ using Core, Ogl
     var window = expect Env.createWindow({identifier: "pixel-clip-feedback-test", title: "Pixel clipping test", width: 96, height: 64})
     expect window.showOffScreen()
     var renderer: RenderOgl
-    let gpu:      IRenderer = &renderer
+    let gpu:      IRenderer = ref renderer
     var context = expect gpu.createContext(window.nativeRenderHandle(), 96, 64)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
     var target = gpu.createRenderTarget(96, 64)
-    defer gpu.deleteRenderTarget(&target)
+    defer gpu.deleteRenderTarget(ref target)
     var layer = gpu.createRenderTarget(96, 64)
-    defer gpu.deleteRenderTarget(&layer)
-    gpu.bindRenderTarget(&target)
+    defer gpu.deleteRenderTarget(ref layer)
+    gpu.bindRenderTarget(ref target)
     defer gpu.unbindRenderTarget()
     var painter = Painter.create(gpu)
 
@@ -31,12 +31,12 @@ using Core, Ogl
         painter.startClippingRegion()
         painter.fillRect({8, 8, 32, 24}, Argb.White)
         painter.end()
-        expect gpu.draw(&painter)
+        expect gpu.draw(ref painter)
 
         var attachment, sampled: GLint
-        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &attachment)
+        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, ref attachment)
         glActiveTexture(GL_TEXTURE5)
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &sampled)
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref sampled)
         glActiveTexture(GL_TEXTURE0)
         Swag.require(attachment != 0 and attachment != sampled,
                      "the clipping mask is both a render target and a shader input")
@@ -45,7 +45,7 @@ using Core, Ogl
         painter.endClippingRegion()
         painter.resetClippingRegion()
         painter.end()
-        expect gpu.draw(&painter)
+        expect gpu.draw(ref painter)
     }
 
     // The completed mask becomes readable again and still clips ordinary drawing.
@@ -58,8 +58,8 @@ using Core, Ogl
     painter.fillRect({0, 0, 96, 64}, Argb.Red)
     painter.resetClippingRegion()
     painter.end()
-    expect gpu.draw(&painter)
-    let result = gpu.readRenderTarget(&target, 0, 0, 96, 64)
+    expect gpu.draw(ref painter)
+    let result = gpu.readRenderTarget(ref target, 0, 0, 96, 64)
     Swag.require(result.pixelColor(16, 16) == Color.fromArgb(Argb.Red))
     Swag.require(result.pixelColor(64, 48) == Color.fromArgb(Argb.Black))
 
@@ -70,7 +70,7 @@ using Core, Ogl
     painter.startClippingRegion()
     painter.fillRect({0, 0, 32, 64}, Argb.White)
     painter.endClippingRegion()
-    painter.bindRenderTarget(&layer)
+    painter.bindRenderTarget(ref layer)
     painter.setColorMaskFull()
     painter.clear(Argb.Black)
     painter.startClippingRegion()
@@ -82,8 +82,8 @@ using Core, Ogl
     painter.drawTexture({0, 0, 96, 64}, layer.colorBuffer)
     painter.resetClippingRegion()
     painter.end()
-    expect gpu.draw(&painter)
-    let nested = gpu.readRenderTarget(&target, 0, 0, 96, 64)
+    expect gpu.draw(ref painter)
+    let nested = gpu.readRenderTarget(ref target, 0, 0, 96, 64)
     Swag.require(nested.pixelColor(16, 32) == Color.fromArgb(Argb.Black))
     let outsideParentRegion = nested.pixelColor(64, 32)
     Swag.require(outsideParentRegion == Color.fromArgb(Argb.Black),

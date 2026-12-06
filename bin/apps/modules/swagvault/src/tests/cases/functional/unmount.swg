@@ -3,7 +3,7 @@
 
 using Core, Gui
 
-func releaseAfterNativeClose(thread: const *Threading.Thread)
+func releaseAfterNativeClose(thread: *const Threading.Thread)
 {
     let activity = cast(*MountActivity, unwrap thread.userParam)
     Threading.Thread.sleep(1_ms)
@@ -16,7 +16,7 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
     var activity: MountActivity
     activity.handles = 1
     var worker: Threading.Thread
-    expect worker.init(&releaseAfterNativeClose, &activity)
+    expect worker.init(ref releaseAfterNativeClose, ref activity)
     expect worker.start()
     defer worker.wait()
     expect activity.beginStop(false, 500)
@@ -29,7 +29,7 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
     var activity: MountActivity
     activity.handles = 2
     var error: Swag.Error
-    catch activity.beginStop(false) as error
+    catch activity.beginStop(false) into error
     Swag.require(isBusyError(error.value()))
     Swag.require(not activity.stopping and activity.handles == 2)
     activity.release()
@@ -50,7 +50,7 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
         native.volume               = expect Volume.create(path, "", MinimumSize)
         native.volumeOpen           = true
         native.mount.context        = Memory.new!{WinFsp.NativeMountContext}()
-        native.mount.context.volume = &native.volume
+        native.mount.context.volume = ref native.volume
         native.mount.context.activity.handles = busy ? 1 : 0
         let mount = Memory.new!{MountedVault}()
         mount.handle = native
@@ -72,19 +72,19 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
         mounted.volume               = expect Volume.create(path, "", MinimumSize)
         mounted.volumeOpen           = true
         mounted.mount.context        = Memory.new!{WinFsp.NativeMountContext}()
-        mounted.mount.context.volume = &mounted.volume
+        mounted.mount.context.volume = ref mounted.volume
         var fileSystem: WinFsp.FspFileSystem
         fileSystem.userContext = mounted.mount.context
-        var context: *void?
+        var context: maybe *void
         var info:    WinFsp.FspOpenFileInfo
         let root = Utf16.toZeroTerminated("\\")
-        Swag.require(WinFsp.fspOpen(&fileSystem, root.buffer, 0, 0, &context, &info) == WinFsp.StatusSuccess)
+        Swag.require(WinFsp.fspOpen(ref fileSystem, root.buffer, 0, 0, ref context, ref info) == WinFsp.StatusSuccess)
         var error: Swag.Error
-        catch mounted.close() as error
+        catch mounted.close() into error
         Swag.require(isBusyError(error.value()))
         Swag.require(mounted.volumeOpen and mounted.mount.context != null)
         Swag.require(not mounted.mount.context.activity.stopping)
-        WinFsp.fspClose(&fileSystem, context)
+        WinFsp.fspClose(ref fileSystem, context)
         expect mounted.close()
         Swag.require(not mounted.volumeOpen and mounted.mount.context == null)
         expect mounted.close()
@@ -99,17 +99,17 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
         mounted.volume               = expect Volume.create(path, "", MinimumSize)
         mounted.volumeOpen           = true
         mounted.mount.context        = Memory.new!{WinFsp.NativeMountContext}()
-        mounted.mount.context.volume = &mounted.volume
+        mounted.mount.context.volume = ref mounted.volume
         var fileSystem: WinFsp.FspFileSystem
         fileSystem.userContext = mounted.mount.context
-        var context: *void?
+        var context: maybe *void
         var info:    WinFsp.FspOpenFileInfo
         let root = Utf16.toZeroTerminated("\\")
         let file = Utf16.toZeroTerminated("\\refused")
-        Swag.require(WinFsp.fspOpen(&fileSystem, root.buffer, 0, 0, &context, &info) == WinFsp.StatusSuccess)
+        Swag.require(WinFsp.fspOpen(ref fileSystem, root.buffer, 0, 0, ref context, ref info) == WinFsp.StatusSuccess)
         expect mounted.mount.context.activity.beginStop(true)
-        Swag.require(WinFsp.fspOpen(&fileSystem, root.buffer, 0, 0, &context, &info) == WinFsp.StatusAccessDenied)
-        Swag.require(WinFsp.fspCreate(&fileSystem, file.buffer, 0, 0, 0, null, 0, &context, &info) == WinFsp.StatusAccessDenied)
+        Swag.require(WinFsp.fspOpen(ref fileSystem, root.buffer, 0, 0, ref context, ref info) == WinFsp.StatusAccessDenied)
+        Swag.require(WinFsp.fspCreate(ref fileSystem, file.buffer, 0, 0, 0, null, 0, ref context, ref info) == WinFsp.StatusAccessDenied)
         expect mounted.close(force: true)
         Swag.require(not mounted.volumeOpen and mounted.mount.context == null)
         var reopened = expect Volume.open(path, "")
@@ -126,18 +126,18 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
         mounted.volume               = expect Volume.create(path, "", MinimumSize)
         mounted.volumeOpen           = true
         mounted.mount.context        = Memory.new!{WinFsp.NativeMountContext}()
-        mounted.mount.context.volume = &mounted.volume
+        mounted.mount.context.volume = ref mounted.volume
         var fileSystem: WinFsp.FspFileSystem
         fileSystem.userContext = mounted.mount.context
-        var context: *void?
+        var context: maybe *void
         var info:    WinFsp.FspOpenFileInfo
         let file    = Utf16.toZeroTerminated("\\accepted")
-        let created = WinFsp.fspCreate(&fileSystem, file.buffer, 0, 0, 0, null, 0, &context, &info)
+        let created = WinFsp.fspCreate(ref fileSystem, file.buffer, 0, 0, 0, null, 0, ref context, ref info)
         Swag.require(created == WinFsp.StatusSuccess)
         Swag.require(mounted.mount.context.activity.handles == 1)
 
         let dispatch = WinFsp.makeInterface()
-        (dispatch.dispatcherStopped)(&fileSystem, 0)
+        (dispatch.dispatcherStopped)(ref fileSystem, 0)
         expect mounted.close()
         Swag.require(not mounted.volumeOpen and mounted.mount.context == null)
         var reopened = expect Volume.open(path, "")
@@ -148,14 +148,14 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
     #test
     {
         var host: Testing.HeadlessHost
-        let window = testSetupMainWindow(&host)
+        let window = testSetupMainWindow(ref host)
         let path   = Testing.tempFilePath("vault-resident-busy-", ".bin")
         defer discard catch File.delete(path)
         let native = Memory.new!{WinFsp.MountedVolume}()
         native.volume               = expect Volume.create(path, "", MinimumSize)
         native.volumeOpen           = true
         native.mount.context        = Memory.new!{WinFsp.NativeMountContext}()
-        native.mount.context.volume = &native.volume
+        native.mount.context.volume = ref native.volume
         native.mount.context.activity.handles = 1
         let mount = Memory.new!{MountedVault}()
         mount.handle = native
@@ -171,7 +171,7 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
         Swag.require(window.statusMessage == .AutoUnmountBusy)
         host.clickModalButtonWhenShown(Dialog.BtnCancel)
         var close = SysCommandEvent{kind: .Close}
-        window.sendEvent(&close)
+        window.sendEvent(ref close)
         Swag.require(close.accepted)
         window.operation.task.wait()
         window.finishOperation()
@@ -193,9 +193,9 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
     {
         var host: Testing.HeadlessHost
         host.setup(640, 480)
-        host.bindApplication(&g_App)
-        registerAppStrings(&g_App.resources)
-        registerAppStrings(&host.app.resources)
+        host.bindApplication(ref g_App)
+        registerAppStrings(ref g_App.resources)
+        registerAppStrings(ref host.app.resources)
         Gui.registerLanguage("fr", "Français")
         expect host.app.setLanguage("fr")
         defer expect host.app.setLanguage(ReferenceLanguage)
@@ -212,8 +212,8 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
         window.resident.setEnabled(false)
         host.clickModalButtonWhenShown(Dialog.BtnOk)
         var close = SysCommandEvent{kind: .Close}
-        window.sendEvent(&close)
-        window.sendEvent(&close)
+        window.sendEvent(ref close)
+        window.sendEvent(ref close)
         for 2
         {
             window.operation.task.wait()
@@ -237,7 +237,7 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
     #test
     {
         var host: Testing.HeadlessHost
-        let window = testSetupMainWindow(&host)
+        let window = testSetupMainWindow(ref host)
         let path   = Testing.tempFilePath("vault-unmount-sync-", ".bin")
         defer discard catch File.delete(path)
         let native = addUnmountFixture(window, path, false)
@@ -246,7 +246,7 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
 
         host.clickModalButtonWhenShown(Dialog.BtnOk)
         var close = SysCommandEvent{kind: .Close}
-        window.sendEvent(&close)
+        window.sendEvent(ref close)
         window.operation.task.wait()
         window.finishOperation()
         Swag.require(host.autoHandled and not window.isPendingDestroy)
@@ -270,19 +270,19 @@ func releaseAfterNativeClose(thread: const *Threading.Thread)
         owner.volumeOpen = true
         var file: Linux.fuse_file_info
         file.flags = Linux.O_RDWR
-        Swag.require(Fuse.callbackCreate(&owner, "/file".buffer, 0x180, &file) == 0)
+        Swag.require(Fuse.callbackCreate(ref owner, "/file".buffer, 0x180, ref file) == 0)
         Swag.require(owner.activity.handles == 1)
         var error: Swag.Error
-        catch owner.activity.beginStop(false) as error
+        catch owner.activity.beginStop(false) into error
         Swag.require(isBusyError(error.value()))
-        Swag.require(Fuse.callbackRelease(&owner, &file) == 0 and file.fh == 0)
+        Swag.require(Fuse.callbackRelease(ref owner, ref file) == 0 and file.fh == 0)
         var directory: Linux.fuse_file_info
-        Swag.require(Fuse.callbackOpendir(&owner, "/".buffer, &directory) == 0)
+        Swag.require(Fuse.callbackOpendir(ref owner, "/".buffer, ref directory) == 0)
         Swag.require(owner.activity.handles == 1)
-        Swag.require(Fuse.callbackRelease(&owner, &directory) == 0)
+        Swag.require(Fuse.callbackRelease(ref owner, ref directory) == 0)
         expect owner.activity.beginStop(false)
-        Swag.require(Fuse.callbackOpen(&owner, "/file".buffer, &file) == -Linux.EBUSY)
-        Swag.require(Fuse.callbackCreate(&owner, "/refused".buffer, 0x180, &file) == -Linux.EBUSY)
+        Swag.require(Fuse.callbackOpen(ref owner, "/file".buffer, ref file) == -Linux.EBUSY)
+        Swag.require(Fuse.callbackCreate(ref owner, "/refused".buffer, 0x180, ref file) == -Linux.EBUSY)
         Swag.require(owner.volume.resolve("/refused") == null)
     }
 }

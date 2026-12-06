@@ -6,20 +6,20 @@
 #[Swag.Macro]
 func macTwice(value: s32)->s32
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return twice(value)
 }
 
 #[Swag.Mixin]
 func mixTwice(value: s32)->s32
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return twice(value)
 }
 
 #[Swag.Macro]
 func macTwoInstances(value: s32)->f64
 {
-    func(T) twice(x: T)->T => x + x
+    func twice!{T}(x: T)->T => x + x
     return cast(f64, twice(value)) + twice(0.5)
 }

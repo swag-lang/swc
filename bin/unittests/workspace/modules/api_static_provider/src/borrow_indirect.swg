@@ -2,39 +2,39 @@
 
 struct DepBorrowIndirectValue
 {
-    public item: *s32?
+    public item: maybe *s32
 }
 
 private var indirectGlobal = 37
 private var indirectStored:  DepBorrowIndirectValue
-private var indirectAddress: *DepBorrowIndirectValue?
+private var indirectAddress: maybe *DepBorrowIndirectValue
 
 #[Swag.NoInline]
-func depBorrowIndirectGlobal()->*s32 => &indirectGlobal
+func depBorrowIndirectGlobal()->*s32 => ref indirectGlobal
 
 #[Swag.NoInline]
 func depBorrowIndirectCopyScalar(destination: *s32, source: *s32)
 {
-    destination[] = source[]
+    deref destination = deref source
 }
 
 #[Swag.NoInline]
 func depBorrowIndirectCopy(destination: *DepBorrowIndirectValue, source: *DepBorrowIndirectValue)
 {
-    destination[] = source[]
+    deref destination = deref source
 }
 
 #[Swag.NoInline]
-func depBorrowIndirectRead(source: *DepBorrowIndirectValue)->DepBorrowIndirectValue => source[]
+func depBorrowIndirectRead(source: *DepBorrowIndirectValue)->DepBorrowIndirectValue => deref source
 
 #[Swag.NoInline]
 func depBorrowIndirectStore(source: *DepBorrowIndirectValue)
 {
-    indirectStored = source[]
+    indirectStored = deref source
 }
 
 #[Swag.NoInline]
-func depBorrowIndirectStoredValue()->s32 => indirectStored.item![]
+func depBorrowIndirectStoredValue()->s32 => deref unwrap indirectStored.item
 
 #[Swag.NoInline]
 func depBorrowIndirectKeepAddress(source: *DepBorrowIndirectValue)
@@ -46,5 +46,5 @@ func depBorrowIndirectKeepAddress(source: *DepBorrowIndirectValue)
 #[Swag.NoInline, Swag.BorrowSummary(0, into: 2)]
 func depBorrowIndirectLegacyCopy(destination: *DepBorrowIndirectValue, source: *DepBorrowIndirectValue)
 {
-    destination[] = source[]
+    deref destination = deref source
 }

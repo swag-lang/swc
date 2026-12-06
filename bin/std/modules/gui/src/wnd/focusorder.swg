@@ -47,7 +47,7 @@ impl FocusOrder
     //
     // A window that is not itself a stop answers for the stop that owns it, so a focus sitting
     // on the inner editor of a composite still reports the position of the composite.
-    mtd const indexOf(wnd: *Wnd?)->s64
+    mtd const indexOf(wnd: maybe *Wnd)->s64
     {
         var scan = wnd
         while scan
@@ -79,7 +79,7 @@ impl FocusOrder
     //
     // A `from` that belongs to no stop starts the traversal at the first stop going forward and
     // at the last one going backward, so a surface whose focus was cleared still answers Tab.
-    mtd const next(from: *Wnd?, forward = true)->*Wnd?
+    mtd const next(from: maybe *Wnd, forward = true)->maybe *Wnd
     {
         let count = cast(s64, .stops.count)
         if not count
@@ -101,7 +101,7 @@ impl FocusOrder
     //
     // [[Gui.Wnd.arrowNavigation]] on the parent enables the group. Returns `null` when
     // `from` has no group or the group has fewer than two eligible stops.
-    mtd const nextInGroup(from: *Wnd?, forward = true)->*Wnd?
+    mtd const nextInGroup(from: maybe *Wnd, forward = true)->maybe *Wnd
     {
         let index = .indexOf(from)
         if index < 0
@@ -138,16 +138,16 @@ impl FocusOrder
     }
 
     // Returns the first stop, or `null` when the tree holds none.
-    mtd const first()->*Wnd? => .stops.count ? .stops[0] : null
+    mtd const first()->maybe *Wnd => .stops.count ? .stops[0] : null
 
     // Returns the last stop, or `null` when the tree holds none.
-    mtd const last()->*Wnd? => .stops.count ? .stops.back() : null
+    mtd const last()->maybe *Wnd => .stops.count ? .stops.back() : null
 }
 
 private impl FocusOrder
 {
     // Returns the position of `wnd` in the ring, or `-1` when it is not a stop of it.
-    mtd const rank(wnd: *Wnd?)->s64
+    mtd const rank(wnd: maybe *Wnd)->s64
     {
         for stop, index in .stops where stop == wnd
         {
@@ -348,7 +348,7 @@ private impl FocusOrder
 
     // Only the earliest attached option places the group in the order. Its checked eligible
     // option receives the keyboard. The anchor can be hidden or disabled while the group lasts.
-    func groupRepresentative(anchor: *RadioButton)->*Wnd?
+    func groupRepresentative(anchor: *RadioButton)->maybe *Wnd
     {
         if anchor.isPendingDestroy
         {
@@ -361,7 +361,7 @@ private impl FocusOrder
             return null
         }
 
-        var first, checked: *Wnd?
+        var first, checked: maybe *Wnd
         for sibling in parent.children
         {
             if sibling is RadioButton as radio where radio.groupId == anchor.groupId and radio.isFocusStop() and not radio.isPendingDestroy

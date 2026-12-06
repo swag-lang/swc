@@ -1,8 +1,8 @@
 #global private
 
-func(T, V) localStructPartialLiteral()->V
+func localStructPartialLiteral!{T, V}()->V
 {
-    struct(A, B = string, C = V) Local
+    struct Local!{A, B = string, C = V}
     {
         first:  A
         second: B
@@ -14,9 +14,9 @@ func(T, V) localStructPartialLiteral()->V
     return data.third
 }
 
-func(T) localUnionValueDefaultPartialLiteral()->T
+func localUnionValueDefaultPartialLiteral!{T}()->T
 {
-    union(N: s32 = 3, U = T) Local
+    union Local!{N: s32 = 3, U = T}
     {
         value: U
         count: s32

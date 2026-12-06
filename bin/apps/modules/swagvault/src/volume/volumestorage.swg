@@ -46,7 +46,7 @@ impl VolumeStorage
 
     // Writes `bytes` at `offset` in the range. A write reaching a protected hidden volume trips the
     // protection, which then refuses every write until unmount.
-    mtd writeAllAt(offset: u64, bytes: const [..] u8) fail
+    mtd writeAllAt(offset: u64, bytes: [..] const u8) fail
     {
         let size = try .size()
         if offset > size or bytes.count > size - offset

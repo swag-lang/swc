@@ -15,7 +15,7 @@ func readReference()->Array!{u8} fail
     return try File.readAllBytes(Path.combine(testSourceRoot(#curlocation), "goldens", "synthetic-concatenated.rgb"))
 }
 
-func checkPicture(picture: const *Image, expected: const [..] u8, index: u64)
+func checkPicture(picture: *const Image, expected: [..] const u8, index: u64)
 {
     Swag.require(picture.width == Width and picture.height == Height)
     Swag.require(picture.pixelFormat == .RGB8 and picture.pixels.count == FrameBytes)
@@ -43,20 +43,20 @@ func checkPicture(picture: const *Image, expected: const [..] u8, index: u64)
     let reference = expect readReference()
     Swag.require(reference.count == FrameCount * FrameBytes)
     var picture: Image
-    expect reader.decodeFrameInto(&picture, 0)
+    expect reader.decodeFrameInto(ref picture, 0)
     let storage = picture.pixels.storage()
     for index in FrameCount
     {
         let timestamp = reader.frameTimestamp(index)
         Swag.require(Math.isEqualEpsilon(timestamp, cast(f64, index) * 0.04, 0.000001))
         Swag.require(reader.frameAtTime(timestamp) == index and reader.syncFrameAt(index) == index)
-        expect reader.decodeFrameInto(&picture, index)
+        expect reader.decodeFrameInto(ref picture, index)
         Swag.require(picture.pixels.storage() == storage)
-        checkPicture(&picture, reference.toSlice(), index)
+        checkPicture(ref picture, reference.toSlice(), index)
     }
 
     var error: Swag.Error
-    catch reader.decodeFrameInto(&picture, FrameCount) as error
+    catch reader.decodeFrameInto(ref picture, FrameCount) into error
     Swag.require(error.value() is BadParameterError)
 }
 
@@ -68,12 +68,12 @@ func checkPicture(picture: const *Image, expected: const [..] u8, index: u64)
     var picture: Image
     for index in [4_u64, 0, 2, 1, 3, 3]
     {
-        expect reader.decodeFrameInto(&picture, index)
-        checkPicture(&picture, reference.toSlice(), index)
+        expect reader.decodeFrameInto(ref picture, index)
+        checkPicture(ref picture, reference.toSlice(), index)
     }
 
     let key = expect reader.decodeKeyPicture(0.125)
-    checkPicture(&key, reference.toSlice(), 3)
+    checkPicture(ref key, reference.toSlice(), 3)
 }
 
 #test
@@ -107,18 +107,18 @@ func checkPicture(picture: const *Image, expected: const [..] u8, index: u64)
         var picture: Image
         for index in [4_u64, 0]
         {
-            expect reader.decodeFrameInto(&picture, index)
-            checkPicture(&picture, reference.toSlice(), index)
+            expect reader.decodeFrameInto(ref picture, index)
+            checkPicture(ref picture, reference.toSlice(), index)
         }
     }
 }
 
 #test
 {
-    func reject(bytes: const [..] u8)
+    func reject(bytes: [..] const u8)
     {
         var error: Swag.Error
-        discard catch Reader.openMemory("broken.mjpeg", bytes) as error
+        discard catch Reader.openMemory("broken.mjpeg", bytes) into error
         Swag.require(error.value() is InvalidFormatError)
     }
 
@@ -151,6 +151,6 @@ func checkPicture(picture: const *Image, expected: const [..] u8, index: u64)
     Swag.require(second < input.count - FirstPictureBytes)
     damaged[FirstPictureBytes + second + 8] = cast(u8, Width + 1)
     var error: Swag.Error
-    discard catch Reader.openMemory("variable.mjpeg", damaged.toSlice()) as error
+    discard catch Reader.openMemory("variable.mjpeg", damaged.toSlice()) into error
     Swag.require(error.value() is UnsupportedFormatError)
 }

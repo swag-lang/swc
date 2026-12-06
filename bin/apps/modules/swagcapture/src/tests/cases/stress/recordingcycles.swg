@@ -22,7 +22,7 @@ using Core, Gui
             Swag.require(capture.isTimed() and capture != before and File.exists(capture.file))
             for path in saved
             {
-                Swag.require(path[] != capture.file)
+                Swag.require(deref path != capture.file)
             }
 
             saved.add(String.from(capture.file))
@@ -40,6 +40,6 @@ using Core, Gui
     Swag.require(saved.count == 4 and media.count == 4)
     for path in saved
     {
-        Swag.require(File.exists(path[]))
+        Swag.require(File.exists(deref path))
     }
 }

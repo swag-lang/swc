@@ -3,11 +3,11 @@
 // Definitions only: rejected paths let implicit lifecycle operations retain a local borrow.
 struct ImplicitLifecycleStore
 {
-    callback: (func||())?
+    callback: maybe func||()
 }
 
 var implicitLifecycleOwner: ImplicitLifecycleStore
-var implicitLifecycleSaved: (func||())?
+var implicitLifecycleSaved: maybe func||()
 
 struct ImplicitLifecycleObserver
 {
@@ -39,7 +39,7 @@ func implicitLifecycleStoreThroughCleanup(owner: *ImplicitLifecycleStore, callba
 func implicitLifecycleRejectCleanupObserver()
 {
     var value = 7
-    implicitLifecycleStoreThroughCleanup(&implicitLifecycleOwner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    implicitLifecycleStoreThroughCleanup(ref implicitLifecycleOwner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 struct ImplicitLifecyclePure
@@ -70,7 +70,7 @@ func implicitLifecycleStoreThroughPureCleanup(owner: *ImplicitLifecycleStore, ca
 func implicitLifecycleAcceptPureCleanup(owner: *ImplicitLifecycleStore)
 {
     var value = 7
-    implicitLifecycleStoreThroughPureCleanup(owner, func|&value|() { value = 9 })
+    implicitLifecycleStoreThroughPureCleanup(owner, func|ref value|() { value = 9 })
 }
 
 struct ImplicitLifecycleTransferObserver
@@ -103,7 +103,7 @@ func implicitLifecycleStoreWithoutTransfer(owner: *ImplicitLifecycleStore, callb
 func implicitLifecycleAcceptUnusedTransferHooks()
 {
     var value = 7
-    implicitLifecycleStoreWithoutTransfer(&implicitLifecycleOwner, func|&value|() { value = 9 })
+    implicitLifecycleStoreWithoutTransfer(ref implicitLifecycleOwner, func|ref value|() { value = 9 })
 }
 
 #[Swag.NoInline]
@@ -124,7 +124,7 @@ func implicitLifecycleStoreThroughCopy(owner: *ImplicitLifecycleStore, callback:
 func implicitLifecycleRejectCopyObserver()
 {
     var value = 7
-    implicitLifecycleStoreThroughCopy(&implicitLifecycleOwner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    implicitLifecycleStoreThroughCopy(ref implicitLifecycleOwner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 #[Swag.NoInline]
@@ -145,5 +145,5 @@ func implicitLifecycleStoreThroughMove(owner: *ImplicitLifecycleStore, callback:
 func implicitLifecycleRejectMoveObserver()
 {
     var value = 7
-    implicitLifecycleStoreThroughMove(&implicitLifecycleOwner, func|&value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
+    implicitLifecycleStoreThroughMove(ref implicitLifecycleOwner, func|ref value|() { value = 9 })     // swc-expected-error {{sanity_err_borrow_escape}}
 }

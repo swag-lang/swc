@@ -13,7 +13,7 @@ func fillCity32Pattern(buffer: [..] u8)
     }
 }
 
-func assertCity32(buffer: const [..] u8, expected: u32)
+func assertCity32(buffer: [..] const u8, expected: u32)
 {
     Swag.require(Hash.City32.compute(buffer) == expected)
 }
@@ -44,10 +44,10 @@ func assertCity32(buffer: const [..] u8, expected: u32)
         0x47ABEE44]
 
     var backing: [84] u8
-    let base   = cast(u64, cast(const [*] u8, backing.buffer))
+    let base   = cast(u64, cast([*] const u8, backing.buffer))
     let offset = (1 + 4 - (base & 3)) & 3
     var data   = backing[offset to offset + 80]
-    Swag.require((cast(u64, cast(const [*] u8, data.buffer)) & 3) == 1)
+    Swag.require((cast(u64, cast([*] const u8, data.buffer)) & 3) == 1)
     fillCity32Pattern(data)
 
     for length in expected.count

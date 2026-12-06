@@ -42,7 +42,7 @@ struct ProgressiveHuffmanTable
 impl Encoder
 {
     // Annex K shortens an overlong tree, then assigns canonical codes to the ordered symbols.
-    func(IsAc: bool) buildProgressiveHuffman(table: *ProgressiveHuffmanTable, first: const [*] u32, second: const [*] u32? = null)
+    func buildProgressiveHuffman!{IsAc: bool}(table: *ProgressiveHuffmanTable, first: [*] const u32, second: maybe [*] const u32 = null)
     {
         const Dummy = 256
         var weights: [513] u32
@@ -175,14 +175,14 @@ impl Encoder
         }
     }
 
-    private mtd writeOptimizedHuffmanTable(identifier: u8, table: const *ProgressiveHuffmanTable)
+    private mtd writeOptimizedHuffmanTable(identifier: u8, table: *const ProgressiveHuffmanTable)
     {
         .writeByte(identifier)
         .writeBytes(table.counts)
-        .writeBytes(Swag.makeSlice(cast(const [*] u8, table.values), table.size))
+        .writeBytes(Swag.makeSlice(cast([*] const u8, table.values), table.size))
     }
 
-    mtd writeOptimizedHuffmanTables(lumaDc, lumaAc, chromaDc, chromaAc: const *ProgressiveHuffmanTable, grayscale: bool)
+    mtd writeOptimizedHuffmanTables(lumaDc, lumaAc, chromaDc, chromaAc: *const ProgressiveHuffmanTable, grayscale: bool)
     {
         var size = 2 + 34 + lumaDc.size + lumaAc.size
         if not grayscale
@@ -202,7 +202,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeProgressiveToken(token: u32, codes: const [*] u64)
+    mtd writeProgressiveToken(token: u32, codes: [*] const u64)
     {
         let code = codes[token >> 16]
         let bits = cast(u32, (code & 0xFFFF_FFFF)) | (token & 0xFFFF)

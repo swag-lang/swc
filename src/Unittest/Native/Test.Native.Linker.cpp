@@ -13,7 +13,9 @@
 #include "Backend/Linker/Reader.COFF.h"
 #include "Backend/Linker/Reader.ELF.h"
 #include "Backend/Linker/SymbolTable.ELF.h"
+#include "Backend/Native/NativeNames.h"
 #include "Backend/RuntimeName.h"
+#include "Backend/RuntimeTypeInfo.h"
 #include "Main/ExitCodes.h"
 #include "Main/FileSystem.h"
 #include "Support/Core/ByteView.h"
@@ -140,6 +142,12 @@ namespace
             symbols.emplace(std::string(name, end), ELF::Symbol{.section = bytes.readLe16(entry + 6), .value = bytes.readLe64(entry + 8)});
         }
         return true;
+    }
+
+    // A folded object stays in place, emptied, so the indices of the others do not move.
+    size_t liveObjectCount(const std::vector<CoffObject>& objects)
+    {
+        return static_cast<size_t>(std::ranges::count_if(objects, [](const CoffObject& object) { return !object.sections.empty(); }));
     }
 
     CoffObject makeFoldableFunction(const std::string_view name, const Utf8& target = {})
@@ -472,12 +480,12 @@ func deadReflection()
 #[Swag.NoInline]
 func reflect(type: typeinfo)
 {
-    let info = assume cast(const *Swag.TypeInfoStruct, type)
+    let info = assume cast(*const Swag.TypeInfoStruct, type)
     Swag.assert(info.fields.count == 1)
     Swag.print(type.fullname)
 }
 
-var gCallback = &reflect
+var gCallback = ref reflect
 
 #main
 {
@@ -642,7 +650,7 @@ func tracedFunction()->u32
 
 #main
 {
-    let symbol = Swag.symbolizeStackAddress(cast(*void, &tracedFunction))
+    let symbol = Swag.symbolizeStackAddress(cast(*void, ref tracedFunction))
     Swag.require(symbol.found and symbol.hasLine)
     Swag.require(symbol.name == "StackSymbolTest.tracedFunction")
     Swag.require(symbol.file.count > 0 and symbol.line == 4)
@@ -837,7 +845,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Linker_ParallelBuildsProduceIdenticalArtifacts)
     // Workers reserve global storage, intern strings and discover generic instances in
     // scheduling order. None of that order may reach the artifact: the same sources must build
     // to the same bytes. Without that, two builds of one program measure two different layouts.
-    constexpr std::string_view source = R"(struct(T) Cell
+    constexpr std::string_view source = R"(struct Cell!{T}
 {
     value: T
 }
@@ -851,9 +859,9 @@ var gTotal:  s64
 var gScale = 3_s64
 var gLabel = "determinism"
 
-func(T) typeName(value: T)->string? => #typeof(T).name
+func typeName!{T}(value: T)->maybe string => #typeof(T).name
 
-func(T) accumulate(value: T)
+func accumulate!{T}(value: T)
 {
     let cell: Cell!{T} = {value: value}
     gTotal += cast(s64, cell.doubled()) * gScale
@@ -1076,10 +1084,145 @@ SWC_TEST_BEGIN(PeLinker_FunctionGraphsKeepObservedAddressesDistinct)
     data.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_fn_observed_a"}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_fn_observed_b"}};
     image.sections.push_back(std::move(data));
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, image);
-    if (objects.size() != 4 || aliases.size() != 1 || !aliases.contains("__swc_fn_unobserved") || aliases.contains("__swc_fn_observed_a") || aliases.contains("__swc_fn_observed_b"))
+    PELinker::foldIdenticalContentForTest(objects, aliases, image);
+    if (liveObjectCount(objects) != 4 || aliases.size() != 1 || !aliases.contains("__swc_fn_unobserved") || aliases.contains("__swc_fn_observed_a") || aliases.contains("__swc_fn_observed_b"))
         return Result::Error;
     if (aliases.at("__swc_fn_unobserved") != "__swc_fn_observed_a" && aliases.at("__swc_fn_unobserved") != "__swc_fn_observed_b")
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeLinker_FunctionGraphsFoldObservedCopiesOfOneDeclarationAcrossArtifacts)
+{
+    // Two artifacts compiled the same declaration; a third function of the first artifact
+    // has the same code but another declaration, so its observed address stays its own.
+    constexpr std::string_view first  = "__swc_fn_aaaaaaaa_000001_11111111";
+    constexpr std::string_view second = "__swc_fn_bbbbbbbb_000007_11111111";
+    constexpr std::string_view other  = "__swc_fn_aaaaaaaa_000002_22222222";
+    if (!sameFunctionAcrossArtifacts(first, second) || sameFunctionAcrossArtifacts(first, other) || sameFunctionAcrossArtifacts(first, first) ||
+        sameFunctionAcrossArtifacts("__swc_fn_observed_a", "__swc_fn_observed_b"))
+        return Result::Error;
+
+    std::vector<CoffObject> objects = {makeFoldableFunction(first), makeFoldableFunction(second), makeFoldableFunction(other)};
+    LinkImage               image;
+    LinkSection             data;
+    data.name = ".rdata";
+    data.bytes.resize(24);
+    data.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(first)}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(second)}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(other)}};
+    image.sections.push_back(std::move(data));
+    std::unordered_map<Utf8, Utf8> aliases;
+    PELinker::foldIdenticalContentForTest(objects, aliases, image);
+    if (liveObjectCount(objects) != 2 || aliases.size() != 1 || aliases.contains(Utf8(other)))
+        return Result::Error;
+    const bool firstFolded  = aliases.contains(Utf8(first)) && aliases.at(Utf8(first)).view() == second;
+    const bool secondFolded = aliases.contains(Utf8(second)) && aliases.at(Utf8(second)).view() == first;
+    if (firstFolded == secondFolded)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeLinker_ContentFoldsReachAFixedPointAcrossConstantsAndFunctions)
+{
+    // Each artifact holds a descriptor naming its copy of one declaration, which reads the
+    // artifact's own constant. The constants fold first, then the copies, then the descriptors.
+    // A function of another declaration keeps its address although its code is the same.
+    constexpr std::string_view first  = "__swc_fn_aaaaaaaa_000001_11111111";
+    constexpr std::string_view second = "__swc_fn_bbbbbbbb_000007_11111111";
+    constexpr std::string_view other  = "__swc_fn_aaaaaaaa_000002_22222222";
+    for (const bool reverse : {false, true})
+    {
+        std::vector<CoffObject> objects = {
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_0", 7, Utf8(first)),
+            makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_0", 7, Utf8(second)),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_1", 9, Utf8(other)),
+            makeFoldableFunction(first, "__swc_rdata_aaaaaaaa_2"),
+            makeFoldableFunction(second, "__swc_rdata_bbbbbbbb_2"),
+            makeFoldableFunction(other, "__swc_rdata_aaaaaaaa_3"),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_2", 3),
+            makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_2", 3),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_3", 3),
+        };
+        if (reverse)
+            std::ranges::reverse(objects);
+        std::unordered_map<Utf8, Utf8> aliases;
+        PELinker::foldIdenticalContentForTest(objects, aliases, {});
+        if (liveObjectCount(objects) != 5 || aliases.size() != 4 || aliases.contains(Utf8(other)) || aliases.contains("__swc_rdata_aaaaaaaa_1"))
+            return Result::Error;
+        if (aliases.contains(Utf8(first)) == aliases.contains(Utf8(second)) || aliases.contains("__swc_rdata_aaaaaaaa_0") == aliases.contains("__swc_rdata_bbbbbbbb_0"))
+            return Result::Error;
+        for (const auto& [_, target] : aliases)
+            if (aliases.contains(target) || target.view() == other)
+                return Result::Error;
+    }
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeLinker_KeepsOneDescriptorPerTypeAndDropsWhatItNoLongerReaches)
+{
+    // Two artifacts describe one type and the second view is the most complete. The first
+    // descriptor owns a constant and, through it, a function that nothing else reaches.
+    constexpr std::string_view first    = "__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_00000001";
+    constexpr std::string_view second   = "__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_80000002";
+    constexpr std::string_view other    = "__swc_rdata_type_aaaaaaaa_00000040_00000000000000c3_00000001";
+    constexpr std::string_view function = "__swc_fn_aaaaaaaa_000001_11111111";
+    std::string_view           type;
+    uint32_t                   rank = 0;
+    if (!typeDescriptorIdentity(type, rank, second) || type != "00000000000000a1" || rank != 0x80000002 || typeDescriptorIdentity(type, rank, "__swc_rdata_type_aaaaaaaa_00000000") ||
+        typeDescriptorIdentity(type, rank, "__swc_rdata_type_identity_0e_aaaaaaaa_00000000_00000000000000a1"))
+        return Result::Error;
+
+    for (const bool reverse : {false, true})
+    {
+        std::vector<CoffObject> objects = {
+            makeReadOnlyAllocation(first, 1, "__swc_rdata_aaaaaaaa_1"),
+            makeReadOnlyAllocation(second, 2, "__swc_rdata_bbbbbbbb_1"),
+            makeReadOnlyAllocation(other, 3),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_1", 4, Utf8(function)),
+            makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_1", 5),
+            makeFoldableFunction(function),
+        };
+        if (reverse)
+            std::ranges::reverse(objects);
+        LinkImage   image;
+        LinkSection data;
+        data.name = ".rdata";
+        data.bytes.resize(24);
+        data.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(first)}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(second)}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(other)}};
+        image.sections.push_back(std::move(data));
+        std::unordered_map<Utf8, Utf8> aliases;
+        PELinker::reduceArchiveContentForTest(objects, aliases, image);
+        if (liveObjectCount(objects) != 3 || aliases.size() != 1 || !aliases.contains(Utf8(first)) || aliases.at(Utf8(first)).view() != second)
+            return Result::Error;
+        for (const CoffObject& object : objects)
+            for (const CoffInputSymbol& symbol : object.definedSymbols)
+                if (symbol.name.view() == "__swc_rdata_aaaaaaaa_1" || symbol.name.view() == function)
+                    return Result::Error;
+    }
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeLinker_AnExecutableSharesTheDescriptorsOfItsDependenciesAndKeepsItsOwnContent)
+{
+    // The executable's own objects come first. Its view of the type gives way to the declaring
+    // module's, but nothing of its own is left out for being unreached.
+    constexpr std::string_view own      = "__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_00000001";
+    constexpr std::string_view owner    = "__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_80000002";
+    constexpr std::string_view other    = "__swc_rdata_type_bbbbbbbb_00000040_00000000000000c3_80000001";
+    constexpr std::string_view function = "__swc_fn_bbbbbbbb_000001_11111111";
+    std::vector<CoffObject>    objects  = {
+        makeReadOnlyAllocation(own, 1),
+        makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_1", 4, Utf8(function)),
+        makeFoldableFunction("__swc_fn_aaaaaaaa_000001_22222222", own),
+        makeReadOnlyAllocation(owner, 2, "__swc_rdata_bbbbbbbb_1"),
+        makeReadOnlyAllocation(other, 3),
+        makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_1", 5),
+        makeFoldableFunction(function),
+    };
+    std::unordered_map<Utf8, Utf8> aliases;
+    PELinker::reduceArchiveContentForTest(objects, aliases, {}, 3);
+    if (liveObjectCount(objects) != 5 || aliases.size() != 1 || !aliases.contains(Utf8(own)) || aliases.at(Utf8(own)).view() != owner)
+        return Result::Error;
+    if (!objects[0].sections.empty() || objects[1].sections.empty() || objects[2].sections.empty() || !objects[4].sections.empty())
         return Result::Error;
 }
 SWC_TEST_END()
@@ -1091,8 +1234,8 @@ SWC_TEST_BEGIN(PeLinker_FunctionSelfKeysCannotCollideWithForeignSymbols)
         makeFoldableFunction("__swc_fn_foreign", "$self"),
     };
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, {});
-    if (objects.size() != 2 || !aliases.empty())
+    PELinker::foldIdenticalContentForTest(objects, aliases, {});
+    if (liveObjectCount(objects) != 2 || !aliases.empty())
         return Result::Error;
 }
 SWC_TEST_END()
@@ -1113,8 +1256,8 @@ SWC_TEST_BEGIN(PeLinker_FunctionGraphsKeepOtherStorageAndPublicDefinitions)
     objects[0].definedSymbols.push_back({.name = "mutable", .sectionIndex = 1});
     objects[1].definedSymbols.push_back({.name = "inner_entry", .value = 1});
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, {});
-    if (objects.size() != 4 || !aliases.empty())
+    PELinker::foldIdenticalContentForTest(objects, aliases, {});
+    if (liveObjectCount(objects) != 4 || !aliases.empty())
         return Result::Error;
 }
 SWC_TEST_END()
@@ -1746,6 +1889,107 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_ExecutesProcessEntryAndEagerLibcImports)
     }
 }
 SWC_TEST_END()
+SWC_FILESYSTEM_TEST_BEGIN(ELFImage_KeepsOneDescriptorPerTypeInAnExecutable)
+{
+    // Two modules describe one struct, the second from the more complete view, and a third
+    // descriptor describes another type.
+    const auto makeObject = [](LinkArchiveMember& member, const std::string_view name, ByteArray bytes, std::vector<LinkReloc> relocs) {
+        LinkImage   image;
+        LinkSection section;
+        section.name   = ".rdata";
+        section.flags  = LinkSectionFlagsE::Read;
+        section.bytes  = std::move(bytes);
+        section.relocs = std::move(relocs);
+        image.sections.push_back(std::move(section));
+        image.symbols.push_back({.name = Utf8(name)});
+        Diagnostic diagnostic;
+        return buildElfObject(member.bytes, diagnostic, image);
+    };
+    constexpr size_t fieldCount = offsetof(Runtime::TypeInfoStruct, fields) + sizeof(void*);
+    const auto       descriptor = [](const uint32_t crc, const uint64_t fields) {
+        ByteArray bytes;
+        bytes.resize(sizeof(Runtime::TypeInfoStruct));
+        bytes.writeLe64(offsetof(Runtime::TypeInfo, fullname) + sizeof(void*), 4);
+        bytes.writeLe32(offsetof(Runtime::TypeInfo, sizeofType), 16);
+        bytes.writeLe32(offsetof(Runtime::TypeInfo, crc), crc);
+        bytes[offsetof(Runtime::TypeInfo, kind)] = static_cast<std::byte>(Runtime::TypeInfoKind::Struct);
+        bytes.writeLe64(fieldCount, fields);
+        return bytes;
+    };
+
+    LinkImage   image;
+    LinkSection code;
+    code.name  = ".text";
+    code.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Read | LinkSectionFlagsE::Execute;
+    NativeTest::emit(code.bytes, {0x31, 0xc0, 0xc3});
+    image.sections.push_back(std::move(code));
+    LinkSection roots;
+    roots.name  = ".data";
+    roots.flags = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write;
+    roots.bytes.resize(24);
+    constexpr std::array<std::string_view, 3> types = {"__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_00000001", "__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_80000002", "__swc_rdata_type_cccccccc_00000000_00000000000000c3_00000003"};
+    roots.relocs                                    = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[0])}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[1])}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[2])}};
+    image.sections.push_back(std::move(roots));
+    image.symbols = {{.name = "main"}};
+
+    const LinkerTestDirectory directory("internal_elf_type_descriptors");
+    LinkJob                   job;
+    job.outputPath   = directory.path() / "program";
+    job.elfLibraries = {"c"};
+    job.archiveMembers.resize(10);
+    Diagnostic diagnostic;
+    if (!buildElfObject(job.archiveMembers[0].bytes, diagnostic, image))
+        return Result::Error;
+    size_t next = 1;
+    for (const auto& [scope, crc, fields] : {std::tuple{"aaaaaaaa", 7u, 1ull}, std::tuple{"bbbbbbbb", 7u, 2ull}, std::tuple{"cccccccc", 9u, 3ull}})
+    {
+        const Utf8 type     = types[fields - 1];
+        const Utf8 name     = std::format("__swc_rdata_{}_1", scope);
+        const Utf8 identity = std::format("__swc_rdata_type_identity_0e_{}_2", scope);
+        ByteArray  text;
+        text.append("Type");
+        ByteArray sealed;
+        sealed.resize(sizeof(Runtime::DynamicStructInfo));
+        if (!makeObject(job.archiveMembers[next++], type, descriptor(crc, fields), {{.offset = offsetof(Runtime::TypeInfo, fullname), .kind = LinkRelocKind::Abs64, .symbolName = name}, {.offset = offsetof(Runtime::TypeInfo, dynamicIdentity), .kind = LinkRelocKind::Abs64, .symbolName = identity}}) ||
+            !makeObject(job.archiveMembers[next++], name, std::move(text), {}) ||
+            !makeObject(job.archiveMembers[next++], identity, std::move(sealed), {{.offset = offsetof(Runtime::DynamicStructInfo, runtimeType), .kind = LinkRelocKind::Abs64, .symbolName = type}}))
+            return Result::Error;
+    }
+
+    ByteArray bytes;
+    Utf8      error;
+    if (!buildElfImage(bytes, error, job))
+    {
+        std::println(stderr, "[internal ELF] {}", error);
+        return Result::Error;
+    }
+    // The image is an executable, which the object reader does not take: walk its section
+    // headers to find the roots, then the descriptor the first two now share.
+    const uint64_t headers = bytes.readLe64(40);
+    const uint32_t count   = bytes.readLe16(60);
+    const auto     header  = [&](const uint32_t index) {
+        return headers + uint64_t{index} * bytes.readLe16(58);
+    };
+    const auto fileOffset = [&](const uint64_t address) {
+        for (uint32_t index = 0; index < count; ++index)
+            if (bytes.readLe32(header(index) + 4) == ELF::SHT_PROGBITS && address >= bytes.readLe64(header(index) + 16) && address - bytes.readLe64(header(index) + 16) < bytes.readLe64(header(index) + 32))
+                return bytes.readLe64(header(index) + 24) + address - bytes.readLe64(header(index) + 16);
+        return uint64_t{0};
+    };
+    const uint64_t names = bytes.readLe64(header(bytes.readLe16(62)) + 24);
+    uint64_t       data  = 0;
+    for (uint32_t index = 0; index < count; ++index)
+        if (std::string_view{reinterpret_cast<const char*>(bytes.data()) + names + bytes.readLe32(header(index))} == ".data")
+            data = bytes.readLe64(header(index) + 24);
+    if (!data)
+        return Result::Error;
+    const uint64_t first = bytes.readLe64(data), second = bytes.readLe64(data + 8), other = bytes.readLe64(data + 16);
+    if (!first || first != second || first == other || !fileOffset(first))
+        return Result::Error;
+    if (bytes.readLe64(fileOffset(first) + fieldCount) != 2)
+        return Result::Error;
+}
+SWC_TEST_END()
 SWC_FILESYSTEM_TEST_BEGIN(ELFImage_ReadOnlyFunctionAddressResolvesImportedIfunc)
 {
     const LinkerTestDirectory directory("internal_elf_ifunc_address");
@@ -2163,7 +2407,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Linker_LinuxFunctionCacheReusesAndInvalidatesNativeObj
     let first = cachedLeaf(7)
     let second = cachedLeaf(first)
     Swag.assert(first == {}_u64 and second == {}_u64)
-    let symbol = Swag.symbolizeStackAddress(cast(*void, &cachedLeaf))
+    let symbol = Swag.symbolizeStackAddress(cast(*void, ref cachedLeaf))
     let location = #curlocation
     Swag.require(symbol.hasLine and symbol.file == location.fileName and symbol.line == {})
     Swag.print("cache-ok-{}\n")
@@ -2428,9 +2672,9 @@ func foreignAbs(value: s64)->s64
 alias AbsFunction = func(s64)->s64
 public func localValue(value: u64)->u64 => value + 1
 #[Swag.NoInline]
-public func localPointer()->func(u64)->u64 => &localValue
+public func localPointer()->func(u64)->u64 => ref localValue
 #[Swag.NoInline]
-public func foreignPointer()->AbsFunction => &foreignAbs
+public func foreignPointer()->AbsFunction => ref foreignAbs
 #test
 {
     let local = localPointer()

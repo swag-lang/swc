@@ -17,12 +17,12 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window  = framedViewerWindow(&host, scopeTestDataPath("viewer.navigation.epub"), true)
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let view    = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
-    let session = &window.instances[window.activeChoiceIndex]
+    let session = ref window.instances[window.activeChoiceIndex]
     Swag.require(session.collectMatches != null and session.revealMatch != null and session.searchBounds != null)
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(session.collectMatches, "Paragraph 0.", &matches)
+    collectViewerMatches(session.collectMatches, "Paragraph 0.", ref matches)
 
     Swag.require(matches.count == 2)
     Swag.require(matches[0].major == 0 and matches[1].major == 1)
@@ -31,24 +31,24 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(view.chapter == 1)
 
     matches.clear()
-    collectViewerMatches(session.collectMatches, "chapter: Paragraph 0.", &matches)
+    collectViewerMatches(session.collectMatches, "chapter: Paragraph 0.", ref matches)
     Swag.require(matches.count == 1 and matches[0].major == 1)
     matches.clear()
-    collectViewerMatches(session.collectMatches, "chapitre: Paragraph 0.", &matches)
+    collectViewerMatches(session.collectMatches, "chapitre: Paragraph 0.", ref matches)
     Swag.require(matches.count == 1 and matches[0].major == 1)
     matches.clear()
-    collectViewerMatches(session.collectMatches, "book: Paragraph 0.", &matches)
+    collectViewerMatches(session.collectMatches, "book: Paragraph 0.", ref matches)
     Swag.require(matches.count == 2 and matches[0].major == 0 and matches[1].major == 1)
     matches.clear()
-    collectViewerMatches(session.collectMatches, "livre: Paragraph 0.", &matches)
+    collectViewerMatches(session.collectMatches, "livre: Paragraph 0.", ref matches)
     Swag.require(matches.count == 2 and matches[0].major == 0 and matches[1].major == 1)
 
     var presentation: Viewer.SearchPresentation
-    view.describeSearch(&presentation)
+    view.describeSearch(ref presentation)
     Swag.require(Utf8.contains(presentation.toolTip, "chapter: text") and Utf8.contains(presentation.toolTip, "book: text"))
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
-    view.describeSearch(&presentation)
+    view.describeSearch(ref presentation)
     Swag.require(Utf8.contains(presentation.toolTip, "chapitre: texte") and Utf8.contains(presentation.toolTip, "livre: texte"))
 }
 
@@ -56,7 +56,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.epub"), true)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.epub"), true)
     let view   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.book.chapters.count == 2 and view.chapter == 0)
     Swag.require(view.view != null and view.contents.count == 2)
@@ -87,9 +87,9 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(book.metadata.creators == "Charles Dickens" and book.metadata.language == "en", book.metadata.creators)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
     let view   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
-    let sheet  = InfoSheet.create(&host.root)
+    let sheet  = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "4 chapters") and
@@ -111,12 +111,12 @@ using Core, Gui, Gui.Testing, Viewers
 <item id="p" href="picture.png" media-type="image/png"/>"""
         let package = Format.toString("<package><manifest>%</manifest><spine>%</spine></package>", Manifest, spine)
         let page    = "<html><body>page</body></html>"
-        let bytes   = storedZipBytes([{name: "mimetype", bytes: cast(const [..] u8, "application/epub+zip")},
-                                      {name: "META-INF/container.xml", bytes: cast(const [..] u8, Container)},
+        let bytes   = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
+                                      {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
                                       {name: "book.opf", bytes: package.toSlice()},
-                                      {name: "first.xhtml", bytes: cast(const [..] u8, page)},
-                                      {name: "second.xhtml", bytes: cast(const [..] u8, page)},
-                                      {name: "picture.png", bytes: cast(const [..] u8, page)}])
+                                      {name: "first.xhtml", bytes: cast([..] const u8, page)},
+                                      {name: "second.xhtml", bytes: cast([..] const u8, page)},
+                                      {name: "picture.png", bytes: cast([..] const u8, page)}])
         let fileName = Gui.Testing.tempFilePath("scope-epub-spine-", ".epub")
         defer discard catch File.delete(fileName)
         expect File.writeAllBytes(fileName, bytes.toSlice())
@@ -128,7 +128,7 @@ using Core, Gui, Gui.Testing, Viewers
             Swag.require(book.chapters.count == 2 and
                          book.chapters[0].path == "first.xhtml" and
                          book.chapters[1].path == "first.xhtml")
-        } as loadError
+        } into loadError
         return loadError
     }
 
@@ -141,7 +141,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Epub.Book.load(scopeTestDataPath("viewer.damaged.epub")) as loadError
+    discard catch Epub.Book.load(scopeTestDataPath("viewer.damaged.epub")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 

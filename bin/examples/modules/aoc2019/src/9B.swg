@@ -49,7 +49,7 @@ private func run(op: *Array!{s64}, input: s64)->s64
     }
 
     #[Swag.Mixin]
-    func val(offset: u64)->s64 => valp(offset)[]
+    func val(offset: u64)->s64 => deref valp(offset)
 
     #[Swag.Mixin]
     func parameterAddress(offset, mode: s64)->s64
@@ -81,15 +81,15 @@ private func run(op: *Array!{s64}, input: s64)->s64
         switch inst
         {
         case 1:
-            valp(param2)[] = val(param0) + val(param1)
+            deref valp(param2) = val(param0) + val(param1)
             ip += 4
 
         case 2:
-            valp(param2)[] = val(param0) * val(param1)
+            deref valp(param2) = val(param0) * val(param1)
             ip += 4
 
         case 3:
-            valp(param0)[] = input
+            deref valp(param0) = input
             ip += 2
 
         case 4:
@@ -103,11 +103,11 @@ private func run(op: *Array!{s64}, input: s64)->s64
             ip = not val(param0) ? val(param1) : ip + 3
 
         case 7:
-            valp(param2)[] = val(param0) < val(param1) ? 1 : 0
+            deref valp(param2) = val(param0) < val(param1) ? 1 : 0
             ip += 4
 
         case 8:
-            valp(param2)[] = val(param0) == val(param1) ? 1 : 0
+            deref valp(param2) = val(param0) == val(param1) ? 1 : 0
             ip += 4
 
         case 9:
@@ -130,7 +130,7 @@ func day9B()
         prg.add(expect StrConv.toS64(v))
     }
 
-    let total = run(&prg, 2)
+    let total = run(ref prg, 2)
 
     Swag.assert(total == 50158)
 }

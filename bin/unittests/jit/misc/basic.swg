@@ -42,62 +42,62 @@ struct S
 
 #test
 {
-    const V = #run Swag.compiler()[]     // swc-expected-error {{sema_err_deref_operand_type}}
+    const V = #run deref Swag.compiler()     // swc-expected-error {{sema_err_deref_operand_type}}
 }
 
 #test
 {
-    const V = #run (Swag.compiler().unknownMethod)()[]     // swc-expected-error {{sema_err_unknown_symbol}}
+    const V = #run deref (Swag.compiler().unknownMethod)()     // swc-expected-error {{sema_err_unknown_symbol}}
 }
 
 //#[Swag.PrintMicro("pre-regalloc", "post-emit")]
 #test
 {
-    const Cfg = #run Swag.compiler().getBuildCfg()![]
+    const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
     #assert(#typeof(Cfg) == Swag.Build.Config)
     // const toto = #run Swag.compiler().compileString("toto")
 }
 
 #test
 {
-    const Cfg = #run (Swag.compiler().getBuildCfg)()![]
+    const Cfg = #run deref unwrap (Swag.compiler().getBuildCfg)()
     #assert(#typeof(Cfg) == Swag.Build.Config)
 }
 
 #test
 {
-    const Cfg1 = #run Swag.compiler().getBuildCfg()![]
-    const Cfg2 = #run Swag.compiler().getBuildCfg()![]
+    const Cfg1 = #run deref unwrap Swag.compiler().getBuildCfg()
+    const Cfg2 = #run deref unwrap Swag.compiler().getBuildCfg()
     #assert(#typeof(Cfg1) == Swag.Build.Config)
     #assert(#typeof(Cfg2) == Swag.Build.Config)
 }
 
 #test
 {
-    const Cfg = #run Swag.compiler().getBuildCfg()![]
+    const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
     #assert(#typeof(Cfg) == s32)     // swc-expected-error {{sema_err_compiler_assert}}
 }
 
 #[Swag.PrintMicro(123)]     // swc-expected-error {{sema_err_cannot_cast}}
 #test
 {
-    const Cfg = #run Swag.compiler().getBuildCfg()![]
+    const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
 }
 
 #test
 {
-    const Cfg = #run Swag.compiler().getBuildCfg()![]
+    const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
 }
 
 #test
 {
-    const Cfg = #run Swag.compiler().getBuildCfg()![]
+    const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
 }
 
 #[Swag.PrintAst(1)]     // swc-expected-error {{sema_err_cannot_cast}}
 #test
 {
-    const Cfg = #run Swag.compiler().getBuildCfg()![]
+    const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
 }
 
 #test

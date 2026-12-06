@@ -39,7 +39,7 @@ func day1B()
     var leftIds, rightIds: Array!{s32}
     for line in lines
     {
-        let locationIds = Tokenize.split(line[], ' '_u8)
+        let locationIds = Tokenize.split(deref line, ' '_u8)
         leftIds.add(expect StrConv.toS32(locationIds[0]))
         rightIds.add(expect StrConv.toS32(locationIds[1]))
     }

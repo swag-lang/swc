@@ -41,13 +41,13 @@ using Core
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     defer host.shutdown()
-    let header = Header.create(&host.root, {16, 16, 280, 32})
+    let header = Header.create(ref host.root, {16, 16, 280, 32})
     header.addColumn("Field", 100)
     header.addColumn("Value", 110)
 
     let gap   = header.themeMetrics().header_Separator
     var point = header.localToSurface(Math.Point{header.itemPositionAt(0) + header.itemWidthAt(0) + gap * 0.5, 12})
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.mouseDown(point)
     Swag.require(host.app.mouseCapture() == header)
     let resize = Cursor.from(.ResizeHorizontal)

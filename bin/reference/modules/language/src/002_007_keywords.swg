@@ -40,6 +40,14 @@ true  try  unwrap
 positions. Outside those positions the lexer treats them as ordinary identifiers; they are
 not part of the reserved keyword set above.
 
+'maybe' is recognized only at the start of a type, where it makes the type that follows it
+nullable. It is an ordinary identifier everywhere else.
+
+'ref' takes an address and 'deref' reads or writes through one. Each is a keyword only
+where an operand follows it on the same line after a blank: 'ref value', 'deref ptr',
+'for ref item in items', 'func|ref counter|()'. A name written 'ref' or 'deref' in any other
+position ('let ref = 1', 'ref[i]', 'ref.field', 'deref(p)', 'ref and ok') stays an ordinary identifier.
+
 # Built-In Types
 
 ```swag
@@ -141,7 +149,8 @@ Swag.vecCarrylessMul2XorPair  Swag.vecCarrylessMul2XorQuad  Swag.vecCarrylessPro
 Swag.vecGather
 Swag.vecMultiplyAdd52High  Swag.vecMultiplyAdd52Low
 Swag.vecInterleaveHi  Swag.vecInterleaveLo  Swag.vecMask  Swag.vecMulAddPairs
-Swag.vecMulAddPairsSat  Swag.vecMulHigh  Swag.vecNarrowSatS  Swag.vecNarrowSatU  Swag.vecPermute
+Swag.vecMulAddPairsSat  Swag.vecMulHigh  Swag.vecMulRoundQ15
+Swag.vecNarrowSatS  Swag.vecNarrowSatU  Swag.vecPermute
 Swag.vecReduceAdd  Swag.vecReduceAnd  Swag.vecReduceMax  Swag.vecReduceMin  Swag.vecReduceOr
 Swag.vecReduceXor  Swag.vecSatAdd  Swag.vecSatSub  Swag.vecSelect  Swag.vecShuffle  Swag.vecShuffle2
 Swag.vecSha1NextE  Swag.vecSha1Rounds4  Swag.vecSha1Schedule1  Swag.vecSha1Schedule2

@@ -6,24 +6,24 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     let first  = expect Path.absolute(scopeTestDataPath("comprehensive.txt"))
     let second = expect Path.absolute(scopeTestDataPath("sample.cpp"))
     let third  = expect Path.absolute(scopeTestDataPath("viewer.srt"))
     workspace.openDocument(first)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     host.acceptModalFileDialog(second)
     host.shortcut(.O, .Control)
     Swag.require(host.autoHandled)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 2 and workspace.activeDocument().currentFile == second)
 
     host.acceptModalFileDialog(third)
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.Beside) and host.autoHandled)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     Swag.require(workspace.scenes.count == 2 and scene.layout == .SideBySide and not scene.linked)
     Swag.require(scene.views[0].path == second and scene.views[1].path == third)
@@ -31,7 +31,7 @@ using Core, Gui, Audio
     host.keyPress(.W, .Control)
     host.acceptModalFileDialog(first)
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.CompareWith) and host.autoHandled)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scene() == scene and scene.views[1].path == first and scene.compared and scene.linked)
 
     host.clickModalButtonWhenShown(Dialog.BtnCancel)
@@ -41,14 +41,14 @@ using Core, Gui, Audio
     let files = scopeTestDataPath("sample.cpp;viewer.srt")
     host.acceptModalFileDialog(files)
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.OpenGrid) and host.autoHandled)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let grid = unwrap workspace.scene()
     Swag.require(workspace.scenes.count == 3 and grid.layout == .Grid2)
     Swag.require(grid.views.count == 2 and grid.views[0].path == second and grid.views[1].path == third)
 
     host.acceptModalFileDialog(first)
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.CompareWith) and host.autoHandled)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 4 and workspace.documentCount() == 2)
     Swag.require(workspace.scene()!.compared and workspace.scene()!.views[0].path == second)
     Swag.require(grid.layout == .Grid2 and grid.views[0].path == second and grid.views[1].path == third)
@@ -63,10 +63,10 @@ using Core, Gui, Audio
     for layout in [SceneLayout.Auto, .SideBySide, .Stacked, .Grid2, .Grid3, .Grid4]
     {
         var host: Testing.HeadlessHost
-        let workspace = testWorkspace(&host)
+        let workspace = testWorkspace(ref host)
         defer host.shutdown()
         workspace.openScene([first, other], layout)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
         let scene = unwrap workspace.scene()
         for index in 2
         {
@@ -76,7 +76,7 @@ using Core, Gui, Audio
             let peerPath = String.from(peer.currentFile)
             host.acceptModalFileDialog(replacement)
             host.shortcut(.O, .Control)
-            openViews(&host, workspace)
+            openViews(ref host, workspace)
             Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == scene)
             Swag.require(scene.layout == layout and scene.views.count == 2 and scene.cellOf(index) == index)
             Swag.require(scene.views[index].document == pane and pane.currentFile == replacement)
@@ -87,7 +87,7 @@ using Core, Gui, Audio
         workspace.toggleMaximized()
         host.acceptModalFileDialog(other)
         host.shortcut(.O, .Control)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
         Swag.require(host.autoHandled and scene.maximized and workspace.scene() == scene)
         Swag.require(workspace.activeDocument() == pane and pane.currentFile == other)
         workspace.toggleMaximized()
@@ -99,26 +99,26 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let text  = expect Path.absolute(scopeTestDataPath("comprehensive.txt"))
     let code  = expect Path.absolute(scopeTestDataPath("sample.cpp"))
     let image = expect Path.absolute(scopeTestDataPath("viewer.png"))
     workspace.openScene([text, code], .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     Swag.require(workspace.comparisonVisible())
 
     host.acceptModalFileDialog(image)
     host.shortcut(.O, .Control)
     Swag.require(host.autoHandled and workspace.scene() == scene and not workspace.comparisonVisible())
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(not workspace.comparisonVisible() and workspace.activeDocument().currentFile == image)
     Swag.require(scene.views[1].document!.currentFile == code)
 
     host.acceptModalFileDialog(text)
     host.shortcut(.O, .Control)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(host.autoHandled and workspace.scene() == scene and workspace.comparisonVisible())
 }
 
@@ -133,10 +133,10 @@ using Core, Gui, Audio
     let path        = replacement.toString()
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([first, second, third], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let original = workspace.activeDocument()
     let target   = scene.views[1].document
@@ -144,9 +144,9 @@ using Core, Gui, Audio
     var left  = workspace.localToSurface(workspace.viewRect(scene, 0).center())
     var right = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     var empty = workspace.localToSurface(workspace.viewRect(scene, 3).center())
-    host.surface.surfaceToScreen(&left)
-    host.surface.surfaceToScreen(&right)
-    host.surface.surfaceToScreen(&empty)
+    host.surface.surfaceToScreen(ref left)
+    host.surface.surfaceToScreen(ref right)
+    host.surface.surfaceToScreen(ref empty)
     Swag.require(host.dragFilesOver(left, [path]) == .Copy and workspace.dropView == 0)
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
     Swag.require(workspace.activeDocument() == original)
@@ -158,7 +158,7 @@ using Core, Gui, Audio
     Swag.require(workspace.dropView == Swag.U64.Max and scene.views[1].path == second)
 
     Swag.require(host.dropFiles(right, [path]) == .Copy)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.dropView == Swag.U64.Max)
     Swag.require(workspace.scenes.count == 1 and scene.layout == .Grid2 and scene.views.count == 3)
     Swag.require(scene.views[0].document == original and original.currentFile == first)
@@ -166,18 +166,18 @@ using Core, Gui, Audio
     Swag.require(scene.views[2].path == third)
 
     Swag.require(host.dropFiles(empty, [path]) == .Copy)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scene() == scene and scene.views.count == 4 and scene.active == 3)
     Swag.require(scene.views[3].path == replacement and scene.views[0].document == original)
 
     // Several files still open together in a new scene.
     Swag.require(host.dropFiles(right, [first.toString(), second.toString()]) == .Copy)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 2 and workspace.documentCount() == 2)
     Swag.require(scene.views[1].path == replacement)
 
     Swag.require(host.dropFilesOnWnd(workspace.tabs, [path]) == .Copy)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 3 and workspace.activeDocument().currentFile == replacement)
     Swag.require(not workspace.activeDocument().cellCaption.isVisible())
     Swag.require(not workspace.activeDocument().cellCaption.close.isVisible())
@@ -185,10 +185,10 @@ using Core, Gui, Audio
     let tab    = tabs.itemOf(workspace.active)
     let button = tabs.closeRect(tabs.items[tab].rect)
     var close  = tabs.localToSurface(button.center())
-    host.surface.surfaceToScreen(&close)
+    host.surface.surfaceToScreen(ref close)
     Swag.require(tabs.showsClose(tab))
     var above = tabs.localToSurface(Math.Point{button.horzCenter(), 1})
-    host.surface.surfaceToScreen(&above)
+    host.surface.surfaceToScreen(ref above)
     host.click(above)
     Swag.require(workspace.scenes.count == 3)
     host.click(close)
@@ -201,19 +201,19 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
     let first  = expect Path.absolute(scopeTestDataPath("comprehensive.txt"))
     let second = expect Path.absolute(scopeTestDataPath("sample.cpp"))
     workspace.openScene([first, second], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let arc   = workspace.themeColors().arc
     let size  = workspace.themeMetrics().tabItem_RailSize
     for active in 2
     {
         workspace.selectView(active)
-        let image = host.renderSettled(&host.surfaceWnd)
+        let image = host.renderSettled(ref host.surfaceWnd)
         for view, index in scene.views
         {
             let document = unwrap view.document
@@ -234,7 +234,7 @@ using Core, Gui, Audio
 
     // Leaving the cells for the grid itself takes the mark from every cell.
     workspace.releaseCellFocus()
-    let image = host.renderSettled(&host.surfaceWnd)
+    let image = host.renderSettled(ref host.surfaceWnd)
     for view in scene.views
     {
         let document = unwrap view.document
@@ -250,20 +250,20 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 780, height: 500)
+    let workspace = testWorkspace(ref host, light: true, width: 780, height: 500)
     defer host.shutdown()
     let first = expect Path.absolute(scopeTestDataPath("viewer.png"))
     let other = expect Path.absolute(scopeTestDataPath("sample.cpp"))
     workspace.openScene([first, other], .Grid3)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let original = workspace.activeDocument()
     var corner   = workspace.localToSurface(workspace.gridCellRect(scene, 8).center())
-    host.surface.surfaceToScreen(&corner)
+    host.surface.surfaceToScreen(ref corner)
     host.click(corner)
     Swag.require(workspace.vacancy and workspace.activeDocument() == workspace.vacancy)
     Swag.require(workspace.vacantCell == 8 and scene.views.count == 2)
-    let image = host.renderSettled(&host.surfaceWnd)
+    let image = host.renderSettled(ref host.surfaceWnd)
     let cell  = workspace.vacancy.surfaceRect()
 
     // The chosen hole carries the Arc rule along its own top edge, flush with it and never over it.
@@ -294,7 +294,7 @@ using Core, Gui, Audio
     Swag.require(workspace.vacantCell == 3 and scene.viewInCell(0) == 0)
     host.acceptModalFileDialog(other)
     host.shortcut(.O, .Control)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(not workspace.vacancy and workspace.scenes.count == 1 and scene.views.count == 3)
     Swag.require(scene.cellOf(scene.active) == 3 and workspace.activeDocument().currentFile == other)
     host.click(corner)
@@ -315,7 +315,7 @@ using Core, Gui, Audio
     Swag.require(not workspace.scene() and workspace.primary.home.isLocallyVisible())
     loadViewerState(workspace.primary, saved.toSlice())
     workspace.restoreScenes()
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let restored = unwrap workspace.scene()
     Swag.require(restored.views.count == 4 and restored.cellOf(restored.active) == 8)
     Swag.require(restored.viewInCell(2) == Swag.U64.Max and restored.viewInCell(3) == 2)
@@ -327,19 +327,19 @@ using Core, Gui, Audio
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     let first     = expect Path.absolute(scopeTestDataPath("sample.cpp"))
     let video     = scopeTestDataPath("viewer.avi")
     let subtitles = expect Path.absolute(scopeTestDataPath("viewer.srt"))
     workspace.openScene([first, video], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let film  = assume cast(*Viewers.Film.Panel, scene.views[1].document!.currentView)
     waitForVideoFrame(film)
     Swag.require(host.dropFilesOnWnd(film.imageView, [subtitles.toString()]) == .Copy)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(scene.views[0].path == first and scene.views[1].path == subtitles)
 }
 
@@ -347,23 +347,23 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let left        = expect Path.absolute(scopeTestDataPath("viewer.png"))
     let right       = expect Path.absolute(scopeTestDataPath("viewer.progressive.jpg"))
     let replacement = expect Path.absolute(scopeTestDataPath("title.png"))
     workspace.openScene([left, right], .SideBySide, compare: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene      = unwrap workspace.scene()
     let comparison = unwrap workspace.comparison
     comparison.setPictureMode(.Curtain)
     comparison.separator = 0.72
 
     var point = workspace.localToSurface(Math.Point{workspace.clientRect().width * 0.6, workspace.stripInset() + 120})
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     Swag.require(host.dragFilesOver(point, [replacement.toString()]) == .Copy and workspace.dropView == 0)
     Swag.require(host.dropFiles(point, [replacement.toString()]) == .Copy)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.comparisonVisible() and comparison.mode == .Curtain)
     Swag.require(scene.views[0].path == replacement and scene.views[1].path == right)
 }
@@ -373,11 +373,11 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let files = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")]
     workspace.openScene(files, .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene     = unwrap workspace.scene()
     let original  = workspace.activeDocument()
     let last      = unwrap scene.views[2].document
@@ -385,7 +385,7 @@ using Core, Gui, Audio
     let middle    = unwrap scene.views[1].document
     Swag.require(middle.cellCaption.isVisible() and middle.cellCaption.parent == middle.readingLine)
     var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
-    host.surface.surfaceToScreen(&pointer)
+    host.surface.surfaceToScreen(ref pointer)
     host.moveMouse(pointer)
     Swag.require(middle.cellCaption.isLocallyVisible())
     let closeMiddle = middle.cellCaption.close
@@ -409,7 +409,7 @@ using Core, Gui, Audio
     Swag.require(scene.views.count == 2 and scene.views[1].document == last)
     Swag.require(workspace.activeDocument() == original)
     pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
-    host.surface.surfaceToScreen(&pointer)
+    host.surface.surfaceToScreen(ref pointer)
     host.moveMouse(pointer)
     host.clickWnd(last.cellCaption.close)
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == original)
@@ -427,7 +427,7 @@ using Core, Gui, Audio
     Swag.require(Math.abs(groupCenter - middleX) <= 1)
     Swag.require(tabs.showsClose(0))
     var cross = tabs.localToSurface(tabs.closeRect(tab).center())
-    host.surface.surfaceToScreen(&cross)
+    host.surface.surfaceToScreen(ref cross)
     host.click(cross)
     Swag.require(workspace.scenes.isEmpty() and workspace.primary.home.isLocallyVisible())
     Swag.require(not tabs.isVisible())
@@ -437,10 +437,10 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("viewer.png"), scopeTestDataPath("document-outline.pdf")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene   = unwrap workspace.scene()
     let picture = unwrap scene.views[0].document
     let pdf     = unwrap scene.views[1].document
@@ -492,10 +492,10 @@ using Core, Gui, Audio
     scope
     {
         var host: Testing.HeadlessHost
-        let workspace = testWorkspace(&host)
+        let workspace = testWorkspace(ref host)
         defer host.shutdown()
         workspace.openScene([first, second], .Stacked)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
         workspace.selectView(0)
         let window = workspace.activeDocument()
         for choice, index in window.choices where choice.key == "hex"
@@ -503,7 +503,7 @@ using Core, Gui, Audio
             window.selectViewer(cast(u32, index))
         }
 
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         Swag.require(window.choices[window.activeChoiceIndex].key == "hex")
         let hex = assume cast(*Viewers.Hex.Panel, window.currentView)
         Swag.require(hex.revealOffset(32, 1) and hex.revealOffset(96, 1))
@@ -512,21 +512,21 @@ using Core, Gui, Audio
         window.searchBox.setText("53", notify: false)
         workspace.toggleMaximized()
         workspace.openDocument(third)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
         workspace.selectScene(0)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
         let resumed = workspace.activeDocument()
         host.fireTimer(resumed.fileWatchTimer)
         let reopened = assume cast(*Viewers.Hex.Panel, resumed.currentView)
         Swag.require(reopened.grid.caret == 32)
         Swag.require(reopened.navigateHistory(1) and reopened.grid.caret == 96)
         workspace.selectScene(1)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
         saved = saveViewerState(workspace.primary)
     }
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     loadViewerState(workspace.primary, saved.toSlice())
     workspace.startupFiles.add(first)
@@ -536,11 +536,11 @@ using Core, Gui, Audio
     Swag.require(workspace.scenes.count == 1 and workspace.scene()!.layout == .SideBySide)
     workspace.restoreScan.task.wait()
     host.pump()
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 3 and workspace.active == 2)
     Swag.require(workspace.scene()!.layout == .SideBySide and workspace.documentCount() == 2)
     workspace.selectScene(0)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     Swag.require(scene.layout == .Stacked and scene.maximized and scene.active == 0)
     Swag.require(not scene.views[1].document!.isLocallyVisible())
@@ -552,12 +552,12 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let first = scopeTestDataPath("sample.cpp")
     let files = [first, scopeTestDataPath("comprehensive.txt")]
     workspace.openScene(files, .Stacked)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     let scene = unwrap workspace.scene()
     host.keyPress(.D3, .Control | .Alt)
@@ -571,13 +571,13 @@ using Core, Gui, Audio
     host.keyPress(.Oem5, .Control)
     Swag.require(scene.layout == .SideBySide)
 
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     var divider = workspace.localToSurface(workspace.dividerRect().center())
-    host.surface.surfaceToScreen(&divider)
+    host.surface.surfaceToScreen(ref divider)
     host.drag(divider, divider + Math.Point{120, 0})
     Swag.require(scene.split > 0.55)
     divider = workspace.localToSurface(workspace.dividerRect().center())
-    host.surface.surfaceToScreen(&divider)
+    host.surface.surfaceToScreen(ref divider)
     host.doubleClick(divider)
     Swag.require(scene.split == 0.5)
 
@@ -592,16 +592,16 @@ using Core, Gui, Audio
     let right = unwrap scene.views[1].document
     let third = scopeTestDataPath("viewer.srt")
     workspace.openDocument(third)
-    openViews(&host, workspace)
-    host.paint(&host.surfaceWnd)
+    openViews(ref host, workspace)
+    host.paint(ref host.surfaceWnd)
     let tabs     = workspace.tabs
     var otherTab = tabs.localToSurface(tabs.items[0].rect.center())
-    host.surface.surfaceToScreen(&otherTab)
+    host.surface.surfaceToScreen(ref otherTab)
     host.click(otherTab)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scene() == scene and workspace.activeDocument() != right)
     var lastTab = tabs.localToSurface(tabs.items[1].rect.center())
-    host.surface.surfaceToScreen(&lastTab)
+    host.surface.surfaceToScreen(ref lastTab)
     host.click(lastTab, .Middle)
     Swag.require(workspace.scenes.count == 1 and tabs.isLocallyVisible() and tabs.items.count == 1)
 }
@@ -610,12 +610,12 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("viewer.srt"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([scopeTestDataPath("viewer.png"), scopeTestDataPath("sample.cpp")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let document = workspace.activeDocument()
     document.lens.open("grid")
@@ -647,22 +647,22 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
     let folder = Testing.tempFilePath("scope-focus-folder-", "")
     expect Directory.create(folder)
     defer catch Directory.delete(folder, recurse: true)
     workspace.openScene([scopeTestDataPath("sample.cpp"), folder], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene   = unwrap workspace.scene()
     let code    = unwrap scene.views[0].document
     let listing = unwrap scene.views[1].document
-    completeExplorer(&host, unwrap listing.explorer)
+    completeExplorer(ref host, unwrap listing.explorer)
     workspace.selectView(1)
 
     let strip = host.surfaceWnd.captionContentRect()
     var title = host.surfaceWnd.localToSurface(strip.center())
-    host.surface.surfaceToScreen(&title)
+    host.surface.surfaceToScreen(ref title)
     host.click(title)
     Swag.require(workspace.focusOnGrid and workspace.hasFocus())
     Swag.require(not listing.informationCaptionButton.isEnabled())
@@ -690,7 +690,7 @@ using Core, Gui, Audio
     Swag.require(not workspace.focusOnGrid and workspace.activeDocument() == code)
 
     var hole = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())
-    host.surface.surfaceToScreen(&hole)
+    host.surface.surfaceToScreen(ref hole)
     host.click(hole)
     Swag.require(workspace.vacancy and workspace.vacantCell == 3)
     host.click(title)
@@ -706,11 +706,11 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let files = [scopeTestDataPath("viewer.pdf"), scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt")]
     workspace.openScene(files, .Grid3)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     let scene  = unwrap workspace.scene()
     let corner = workspace.gridCellRect(scene, 8)
@@ -718,14 +718,14 @@ using Core, Gui, Audio
     func screen(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, point: Math.Point)->Math.Point
     {
         var result = workspace.localToSurface(point)
-        host.surface.surfaceToScreen(&result)
+        host.surface.surfaceToScreen(ref result)
         return result
     }
 
-    host.paint(&host.surfaceWnd)
-    let column = screen(&host, workspace, workspace.dividerRect(columns: true).center())
+    host.paint(ref host.surfaceWnd)
+    let column = screen(ref host, workspace, workspace.dividerRect(columns: true).center())
     host.drag(column, column + Math.Point{78, 0})
-    let row = screen(&host, workspace, workspace.dividerRect(columns: false).center())
+    let row = screen(ref host, workspace, workspace.dividerRect(columns: false).center())
     host.drag(row, row + Math.Point{0, 48})
     Swag.require(scene.columnCuts.fraction(1, 3) > 0.37 and scene.rowCuts.fraction(1, 3) > 0.37)
     Swag.require(workspace.gridCellRect(scene, 8) == corner)
@@ -735,7 +735,7 @@ using Core, Gui, Audio
     Swag.require(workspace.activeDocument() == document and scene.cellOf(scene.active) == 1)
     let saved = saveViewerState(workspace.primary)
     loadViewerState(workspace.primary, saved.toSlice())
-    let state = &workspace.restored[0]
+    let state = ref workspace.restored[0]
     Swag.require(state.columnCuts.fraction(1, 3) == scene.columnCuts.fraction(1, 3))
     Swag.require(state.rowCuts.fraction(1, 3) == scene.rowCuts.fraction(1, 3))
     Swag.require(state.views[scene.active].cellPlusOne == 2)
@@ -748,11 +748,11 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let files = [scopeTestDataPath("viewer.pdf"), scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt")]
     workspace.openScene(files, .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     let scene = unwrap workspace.scene()
     Swag.require(scene.layout == .SideBySide and scene.supportsLayout(.Stacked))
@@ -761,11 +761,11 @@ using Core, Gui, Audio
     func screen(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, point: Math.Point)->Math.Point
     {
         var result = workspace.localToSurface(point)
-        host.surface.surfaceToScreen(&result)
+        host.surface.surfaceToScreen(ref result)
         return result
     }
 
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     let body  = workspace.gridBody()
     let first = workspace.gridCellRect(scene, 0)
     let last  = workspace.gridCellRect(scene, 2)
@@ -776,20 +776,20 @@ using Core, Gui, Audio
 
     // The first divider leaves the second one in place.
     let second = workspace.gridCellRect(scene, 1)
-    var drag   = screen(&host, workspace, workspace.dividerRect(columns: true, track: 1).center())
+    var drag   = screen(ref host, workspace, workspace.dividerRect(columns: true, track: 1).center())
     host.drag(drag, drag + Math.Point{60, 0})
     Swag.require(scene.columnCuts.fraction(1, 3) > 0.36 and scene.columnCuts.fraction(2, 3) == 2.0 / 3)
     Swag.require(workspace.gridCellRect(scene, 2) == last and workspace.gridCellRect(scene, 1).x > second.x)
     Swag.require(scene.split == 0.5)
 
-    drag = screen(&host, workspace, workspace.dividerRect(columns: true, track: 2).center())
+    drag = screen(ref host, workspace, workspace.dividerRect(columns: true, track: 2).center())
     host.drag(drag, drag + Math.Point{-40, 0})
     Swag.require(scene.columnCuts.fraction(2, 3) < 0.66 and scene.columnCuts.fraction(1, 3) > 0.36)
 
     // A saved scene keeps its three columns and their cuts.
     let saved = saveViewerState(workspace.primary)
     loadViewerState(workspace.primary, saved.toSlice())
-    let state = &workspace.restored[0]
+    let state = ref workspace.restored[0]
     Swag.require(state.layout == .SideBySide and state.views.count == 3)
     Swag.require(state.columnCuts.fraction(1, 3) == scene.columnCuts.fraction(1, 3))
     Swag.require(state.columnCuts.fraction(2, 3) == scene.columnCuts.fraction(2, 3))
@@ -814,9 +814,9 @@ using Core, Gui, Audio
     // The same three views stack in one column, where the row cuts take over.
     Swag.require(document.runCommand(SceneCommands.Layouts[3]))
     Swag.require(scene.layout == .Stacked and scene.dimensions() == {1, 3} and not scene.usesSplit())
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     Swag.require(workspace.dividerRect(columns: false, track: 2).height > 0 and workspace.dividerRect(columns: true, track: 1).height == 0)
-    drag = screen(&host, workspace, workspace.dividerRect(columns: false, track: 1).center())
+    drag = screen(ref host, workspace, workspace.dividerRect(columns: false, track: 1).center())
     host.drag(drag, drag + Math.Point{0, 40})
     Swag.require(scene.rowCuts.fraction(1, 3) > 0.34 and scene.rowCuts.fraction(2, 3) == 2.0 / 3)
     Swag.require(scene.columnCuts.fraction(1, 3) == 1.0 / 3)
@@ -827,15 +827,15 @@ using Core, Gui, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt")], .Stacked)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     let scene = unwrap workspace.scene()
     Swag.require(scene.layout == .Stacked and scene.dimensions() == {1, 2} and scene.usesSplit())
     workspace.openBeside(scopeTestDataPath("viewer.srt"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(scene.views.count == 3 and scene.layout == .Stacked and scene.dimensions() == {1, 3})
 
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.Layouts[1]))
@@ -857,17 +857,17 @@ using Core, Gui, Audio
         openViews(host, workspace)
         let scene = unwrap workspace.scene()
         var point = workspace.localToSurface(workspace.gridCellRect(scene, cell).center())
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
         host.click(point)
         Swag.require(workspace.vacancy and workspace.vacantCell == cell)
-        discard host.renderSettled(&host.surfaceWnd)
+        discard host.renderSettled(ref host.surfaceWnd)
         return workspace.vacancy.home
     }
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 780, height: 500)
+    let workspace = testWorkspace(ref host, light: true, width: 780, height: 500)
     defer host.shutdown()
-    let home = chooseHole(&host, workspace, .Grid2, 3)
+    let home = chooseHole(ref host, workspace, .Grid2, 3)
     Swag.require(home.isLocallyVisible() and home.isVacant() and home.rows.isEmpty() and home.places.isEmpty())
     Swag.require(home.openButton.isVisible() and home.exploreButton.isVisible())
     Swag.require(not home.resumeButton.isVisible() and not home.clearButton.isVisible())
@@ -879,23 +879,23 @@ using Core, Gui, Audio
     // Return in the hole still asks for a file.
     host.acceptModalFileDialog(scopeTestDataPath("sample.cpp"))
     host.keyPress(.Return)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(not workspace.vacancy and workspace.scene()!.views.count == 2)
 }
 
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true, width: 780, height: 330)
+    let workspace = testWorkspace(ref host, light: true, width: 780, height: 330)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("viewer.png")], .Grid3)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 8).center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.vacancy and workspace.vacantCell == 8)
-    discard host.renderSettled(&host.surfaceWnd)
+    discard host.renderSettled(ref host.surfaceWnd)
     let home  = workspace.vacancy.home
     let place = home.layout()
     Swag.require(not place.invite)

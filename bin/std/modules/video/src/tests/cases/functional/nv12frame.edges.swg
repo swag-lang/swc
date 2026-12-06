@@ -11,13 +11,13 @@ using Swag, Core, Core.Errors, Pixel
                            255, 0, 0, 128, 255, 0, 0, 1,
                            0, 0, 255, 0, 0, 0, 255, 255,
                            0, 0, 255, 128, 0, 0, 255, 1]
-    let image = Image.create(2, 4, .BGRA8, Swag.makeSlice(&Bgra[0], Bgra.count))
+    let image = Image.create(2, 4, .BGRA8, Swag.makeSlice(ref Bgra[0], Bgra.count))
     var frame: Nv12Frame
-    expect frame.convertFrom(&image)
+    expect frame.convertFrom(ref image)
     const Expected: [12] u8 = [63, 63, 63, 63, 32, 32, 32, 32, 102, 240, 240, 118]
     Swag.require(frame.width == 2 and frame.height == 4)
     Swag.require(frame.luma().count == 8 and frame.chroma().count == 4)
-    Swag.require(Memory.compare(frame.bytes.storage(), &Expected[0], Expected.count) == 0)
+    Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 }
 
 // BT.709 studio-range reference values cover the primary colors and neutral white.
@@ -25,24 +25,24 @@ using Swag, Core, Core.Errors, Pixel
 {
     const Rgb: [24] u8 = [0, 255, 0, 0, 255, 0, 255, 255, 255, 255, 255, 255,
                           0, 255, 0, 0, 255, 0, 255, 255, 255, 255, 255, 255]
-    let image = Image.create(4, 2, .RGB8, Swag.makeSlice(&Rgb[0], Rgb.count))
+    let image = Image.create(4, 2, .RGB8, Swag.makeSlice(ref Rgb[0], Rgb.count))
     var frame: Nv12Frame
-    expect frame.convertFrom(&image)
+    expect frame.convertFrom(ref image)
     const Expected: [12] u8 = [173, 173, 235, 235, 173, 173, 235, 235, 42, 26, 128, 128]
-    Swag.require(Memory.compare(frame.bytes.storage(), &Expected[0], Expected.count) == 0)
+    Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 
     // The same colors with opaque and transparent alpha produce identical samples.
     const Rgba: [32] u8 = [0, 255, 0, 0, 0, 255, 0, 255, 255, 255, 255, 0, 255, 255, 255, 255,
                            0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 255, 0]
-    let rgba = Image.create(4, 2, .RGBA8, Swag.makeSlice(&Rgba[0], Rgba.count))
-    expect frame.convertFrom(&rgba)
-    Swag.require(Memory.compare(frame.bytes.storage(), &Expected[0], Expected.count) == 0)
+    let rgba = Image.create(4, 2, .RGBA8, Swag.makeSlice(ref Rgba[0], Rgba.count))
+    expect frame.convertFrom(ref rgba)
+    Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 
     const Bgr: [24] u8 = [0, 255, 0, 0, 255, 0, 255, 255, 255, 255, 255, 255,
                           0, 255, 0, 0, 255, 0, 255, 255, 255, 255, 255, 255]
-    let bgr = Image.create(4, 2, .BGR8, Swag.makeSlice(&Bgr[0], Bgr.count))
-    expect frame.convertFrom(&bgr)
-    Swag.require(Memory.compare(frame.bytes.storage(), &Expected[0], Expected.count) == 0)
+    let bgr = Image.create(4, 2, .BGR8, Swag.makeSlice(ref Bgr[0], Bgr.count))
+    expect frame.convertFrom(ref bgr)
+    Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 }
 
 // Rejected images preserve the prior dimensions, bytes, and plane boundaries.
@@ -50,27 +50,27 @@ using Swag, Core, Core.Errors, Pixel
 {
     const White: [16] u8 = [255, 255, 255, 255, 255, 255, 255, 255,
                             255, 255, 255, 255, 255, 255, 255, 255]
-    let image = Image.create(2, 2, .BGRA8, Swag.makeSlice(&White[0], White.count))
+    let image = Image.create(2, 2, .BGRA8, Swag.makeSlice(ref White[0], White.count))
     var frame: Nv12Frame
-    expect frame.convertFrom(&image)
+    expect frame.convertFrom(ref image)
     const Expected: [6] u8 = [235, 235, 235, 235, 128, 128]
 
     var rejected: Swag.Error
     var empty:    Image
-    discard catch frame.convertFrom(&empty) as rejected
+    discard catch frame.convertFrom(ref empty) into rejected
     Swag.require(rejected.value() is BadParameterError)
     let oddHeight = Image.create(2, 3, .BGRA8)
-    discard catch frame.convertFrom(&oddHeight) as rejected
+    discard catch frame.convertFrom(ref oddHeight) into rejected
     Swag.require(rejected.value() is BadParameterError)
     let oddWidth = Image.create(3, 2, .BGRA8)
-    discard catch frame.convertFrom(&oddWidth) as rejected
+    discard catch frame.convertFrom(ref oddWidth) into rejected
     Swag.require(rejected.value() is BadParameterError)
     let gray = Image.create(2, 2, .Gray8)
-    discard catch frame.convertFrom(&gray) as rejected
+    discard catch frame.convertFrom(ref gray) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     Swag.require(frame.width == 2 and frame.height == 2)
     Swag.require(frame.luma().count == 4 and frame.chroma().count == 2)
-    Swag.require(Memory.compare(frame.bytes.storage(), &Expected[0], Expected.count) == 0)
+    Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 }
 
 // The specialized BGRA8 path must match BGR8 across vector groups and the scalar tail.
@@ -98,8 +98,8 @@ func requireBgraBgrParity(width: s32)
 
     var bgrFrame:  Nv12Frame
     var bgraFrame: Nv12Frame
-    expect bgrFrame.convertFrom(&bgr)
-    expect bgraFrame.convertFrom(&bgra)
+    expect bgrFrame.convertFrom(ref bgr)
+    expect bgraFrame.convertFrom(ref bgra)
     Swag.require(bgrFrame.bytes.count == cast(u64, width) * 6 * 3 / 2)
     Swag.require(bgraFrame.bytes.count == bgrFrame.bytes.count)
     for byte in bgrFrame.bytes.count

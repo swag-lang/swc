@@ -17,10 +17,10 @@ impl City32
     const C2 = 0x1B873593
 
     #[Swag.Inline]
-    func fetch(buf: const [*] u8)->u32 => Math.littleEndianToNative(cast(const [*] u32, buf)[0])
+    func fetch(buf: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, buf)[0])
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    func len0to4(data: const [..] u8, seed: u32)->u32
+    func len0to4(data: [..] const u8, seed: u32)->u32
     {
         var b = seed
         var c = 9_u32
@@ -34,7 +34,7 @@ impl City32
     }
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    func len5to12(data: const [..] u8, seed: u32)->u32
+    func len5to12(data: [..] const u8, seed: u32)->u32
     {
         let s   = data.buffer
         let len = data.count
@@ -49,7 +49,7 @@ impl City32
     }
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    func len13to24(data: const [..] u8, seed: u32)->u32
+    func len13to24(data: [..] const u8, seed: u32)->u32
     {
         let s   = data.buffer
         let len = data.count
@@ -65,7 +65,7 @@ impl City32
 
     // Computes CityHash32 for `buffer`, optionally mixed with `seed`.
     #[Swag.ConstExpr, Swag.Safety(.Overflow, false)]
-    public func compute(buffer: const [..] u8, seed: u32 = 0)->u32
+    public func compute(buffer: [..] const u8, seed: u32 = 0)->u32
     {
         let len = buffer.count
 

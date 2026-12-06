@@ -171,7 +171,7 @@ func storageLoopDefer(count: s64)->StorageTracked
     return result
 }
 
-// A closure that captures the local by address borrows it while it runs, like '&local'.
+// A closure that captures the local by address borrows it while it runs, like 'ref local'.
 func storageRun(fn: func||())
 {
     fn()
@@ -181,7 +181,7 @@ func storageRun(fn: func||())
 func storageCaptured(value: s64)->StorageTracked
 {
     var result: StorageTracked
-    storageRun(func|&result, value|() { result.value = value })
+    storageRun(func|ref result, value|() { result.value = value })
     return result
 }
 
@@ -195,13 +195,13 @@ struct StorageBag
 impl StorageBag
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(me, stmt: #code(item, index: u64))
     {
         #static if ptr
         {
             for idx in 3
             {
-                #inject(stmt, item = &me.values[idx], index = idx)
+                #inject(stmt, item = ref me.values[idx], index = idx)
             }
         }
         else
@@ -298,11 +298,11 @@ struct StorageText
 impl StorageText
 {
     #[Swag.NoInline]
-    mtd const view()->const [..] u8 => buf[0 until len]
+    mtd const view()->[..] const u8 => buf[0 until len]
 }
 
 #[Swag.NoInline]
-func storageText(src: const [..] u8)->StorageText
+func storageText(src: [..] const u8)->StorageText
 {
     var r: #returntype
     for i in src.count
@@ -340,7 +340,7 @@ func storageLiteralReplaced(other: bool)->StorageTracked
 func storageTrimmed()->StorageText
 {
     var result = storageText(" Satie ")
-    let p      = &result
+    let p      = ref result
     return storageText(p.view()[1 until 6])
 }
 

@@ -3,20 +3,20 @@
 struct AA
 {
     x: s32
-    y: *BB?
+    y: maybe *BB
 }
 
 struct BB
 {
     x: s32
-    y: any?
-    z: *void?
+    y: maybe any
+    z: maybe *void
 }
 
-struct CC { a: *CC? }
+struct CC { a: maybe *CC }
 #assert(#sizeof(CC) == 8)
 
-struct LL { p: *LLEnum? }
+struct LL { p: maybe *LLEnum }
 enum LLEnum { LLEnum_A = #sizeof(LL) }
 
 const NC: s32 = 42
@@ -46,7 +46,7 @@ enum NonCyclicEnum
     var b: BB
     a.x = 1
     b.x = 2
-    a.y = &b
+    a.y = ref b
     b.y = null
     b.z = null
     Swag.require(a.y.x == 2)
@@ -55,8 +55,8 @@ enum NonCyclicEnum
 #test
 {
     var c: CC
-    c.a = &c
-    Swag.require(c.a == &c)
+    c.a = ref c
+    Swag.require(c.a == ref c)
 }
 
 #test

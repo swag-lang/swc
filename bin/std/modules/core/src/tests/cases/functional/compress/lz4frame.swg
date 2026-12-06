@@ -22,7 +22,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     for size in LinkedFrame.count
     {
         var error: Swag.Error
-        discard catch Lz4Frame.decompress(LinkedFrame[until size], LinkedText.count) as error
+        discard catch Lz4Frame.decompress(LinkedFrame[until size], LinkedText.count) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -35,7 +35,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     {
         frame[index] ^= 0x80
         var error: Swag.Error
-        discard catch Lz4Frame.decompress(frame.toSlice(), LinkedText.count) as error
+        discard catch Lz4Frame.decompress(frame.toSlice(), LinkedText.count) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
         frame[index] ^= 0x80
     }
@@ -44,7 +44,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     frame[4] = 0x74
     frame[6] = 0xBD
     var historyError: Swag.Error
-    discard catch Lz4Frame.decompress(frame.toSlice(), LinkedText.count) as historyError
+    discard catch Lz4Frame.decompress(frame.toSlice(), LinkedText.count) into historyError
     Swag.require(historyError.value() is Errors.InvalidFormatError)
 }
 
@@ -73,11 +73,11 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     Swag.require(not skipped.count)
 
     var limitError: Swag.Error
-    discard catch Lz4Frame.decompress(LinkedFrame, LinkedText.count - 1) as limitError
+    discard catch Lz4Frame.decompress(LinkedFrame, LinkedText.count - 1) into limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
 
     var overlapError: Swag.Error
-    discard catch Lz4Frame.decompressInto(frames.toSlice(), frames.toSlice()) as overlapError
+    discard catch Lz4Frame.decompressInto(frames.toSlice(), frames.toSlice()) into overlapError
     Swag.require(overlapError.value() is Errors.BadParameterError)
 }
 
@@ -138,7 +138,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(1024 * 1024, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: Swag.IAllocator = &scratch
+    let allocator: Swag.IAllocator = ref scratch
     Memory.withAllocator(allocator)
     {
         let serial = expect Lz4Frame.compress(data.toSlice())
@@ -206,7 +206,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 
     var limitError: Swag.Error
-    discard catch Lz4Frame.decompress(frame.toSlice(), data.count - 1) as limitError
+    discard catch Lz4Frame.decompress(frame.toSlice(), data.count - 1) into limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
 
     // Clear the decoded-size flag, omit its eight bytes, and replace the header checksum.
@@ -215,7 +215,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     withoutSize.add(frame.toSlice()[HeaderSize to])
     let decodedWithoutSize = expect Lz4Frame.decompress(withoutSize.toSlice(), data.count)
     Swag.require(Slice.equals(decodedWithoutSize.toSlice(), data.toSlice()))
-    discard catch Lz4Frame.decompress(withoutSize.toSlice(), data.count - 1) as limitError
+    discard catch Lz4Frame.decompress(withoutSize.toSlice(), data.count - 1) into limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
 
     buffer.resize(data.count + 4096)
@@ -230,7 +230,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 
     frame[frame.count - 1] ^= 0x80
     var checksumError: Swag.Error
-    discard catch Lz4Frame.decompressInto(buffer.toSlice(), frame.toSlice()) as checksumError
+    discard catch Lz4Frame.decompressInto(buffer.toSlice(), frame.toSlice()) into checksumError
     Swag.require(checksumError.value() is Errors.InvalidFormatError)
 }
 
@@ -243,7 +243,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
         0x50, 't', 'a', 'i', 'l', '!', 0, 0, 0, 0]
     const Expected = "abcdefghabcdefgtail!"
     var output: [64] u8
-    Memory.set(&output[0], 0xA7, output.count)
+    Memory.set(ref output[0], 0xA7, output.count)
     let written = expect Lz4Frame.decompressInto(output, Frame)
     Swag.require(written == Expected.count and Slice.equals(output[until written], Expected))
     for value in output[written to]
@@ -287,9 +287,9 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 
     let offset = Header.count + 5 * (Stored.count + BlockBytes + Digest.count) + Stored.count + BlockBytes
     var error: Swag.Error
-    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()[until offset + 3]) as error
+    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()[until offset + 3]) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
     frame[offset] ^= 0x80
-    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()) as error
+    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }

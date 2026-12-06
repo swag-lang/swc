@@ -49,7 +49,7 @@ internal impl Bot
     mtd add(v: s32)
     {
         .val[.count] = v
-        orderMinMax(&.val[0], &.val[1])
+        orderMinMax(ref .val[0], ref .val[1])
         .count += 1
 
         if .count == 2 and .val[0] == 17 and .val[1] == 61
@@ -98,16 +98,16 @@ internal func executeLines(lines: Array!{String})
     {
         switch
         {
-        case r0.match(l[]):
+        case r0.match(deref l):
             let bot = getBot(expect StrConv.toS32(r0[2]))
             bot.add(expect StrConv.toS32(r0[1]))
             bot.execute()
 
-        case r1.match(l[]):
+        case r1.match(deref l):
             let bot = getBot(expect StrConv.toS32(r1[1]))
             if bot.count != 2
             {
-                bot.pending.add(l[])
+                bot.pending.add(deref l)
                 break
             }
 

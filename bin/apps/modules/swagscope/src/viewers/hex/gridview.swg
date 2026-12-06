@@ -158,7 +158,7 @@ func appendDigits(buffer: *Array!{u8}, value: u64, digits: u64)
 func formatDigits(value: u64, digits: u64)->String
 {
     var bytes: Array!{u8}
-    appendDigits(&bytes, value, digits)
+    appendDigits(ref bytes, value, digits)
     return cast(string, bytes.toSlice())
 }
 
@@ -169,7 +169,7 @@ func isPrintable(value: u8)->bool => value >= 32 and value < 127
 //
 // This is what a dump copy produces: at the row width and group size the view is using, what
 // leaves the viewer through the clipboard is laid out as the reader was looking at it.
-func formatDump(bytes: const [..] u8, baseOffset: u64, bytesPerRow: u64, offsetDigits: u64, groupSize = DefaultGroupSize)->String
+func formatDump(bytes: [..] const u8, baseOffset: u64, bytesPerRow: u64, offsetDigits: u64, groupSize = DefaultGroupSize)->String
 {
     var result: #returntype
     if not bytesPerRow
@@ -184,7 +184,7 @@ func formatDump(bytes: const [..] u8, baseOffset: u64, bytesPerRow: u64, offsetD
     while row < bytes.count
     {
         line.clear()
-        appendDigits(&line, baseOffset + row, offsetDigits)
+        appendDigits(ref line, baseOffset + row, offsetDigits)
         line.add(' '_u8)
         line.add(' '_u8)
 
@@ -193,7 +193,7 @@ func formatDump(bytes: const [..] u8, baseOffset: u64, bytesPerRow: u64, offsetD
             let index = row + column
             if index < bytes.count
             {
-                appendDigits(&line, bytes[index], 2)
+                appendDigits(ref line, bytes[index], 2)
             }
             else
             {
@@ -259,7 +259,7 @@ struct GridView
 
     // Accepted results in file order. Painting binary-searches this list for each visible row, so
     // marking a large result set never makes a scroll proportional to matches outside the screen.
-    searchHits: *Array!{Viewer.SearchMatch}?
+    searchHits: maybe *Array!{Viewer.SearchMatch}
 
     bytesPerRow         = 16_u64
     offsetDigits        = 8_u64
@@ -272,7 +272,7 @@ struct GridView
     syncing:   bool     // Guards the position signal our own scrollbar update raises.
 
     selectionPoint: Math.Point     // Last local pointer position of an active drag.
-    selectionTimer: *Timer?        // Repeats autoscroll while the pointer stays outside the viewport.
+    selectionTimer: maybe *Timer        // Repeats autoscroll while the pointer stays outside the viewport.
 
     charWidth:      f32
     rowHeight:      f32
@@ -443,7 +443,7 @@ impl GridView
                                    cast(f32, lastRow - firstRow + 1) * .rowHeight}
         }
 
-        result[] = .localToSurface(local)
+        deref result = .localToSurface(local)
         return not result.isEmpty()
     }
 
@@ -772,7 +772,7 @@ impl GridView
         .invalidate()
     }
 
-    mtd setSearchMatches(matches: *Array!{Viewer.SearchMatch}?)
+    mtd setSearchMatches(matches: maybe *Array!{Viewer.SearchMatch})
     {
         .searchHits = matches
         .invalidate()
@@ -795,7 +795,7 @@ impl GridView
         {
             let step  = count / 2
             let index = first + step
-            let match = &hits[index]
+            let match = ref hits[index]
             let last  = match.offset + Math.min(match.length - 1, Swag.U64.Max - match.offset)
             if last < offset
             {
@@ -840,7 +840,7 @@ impl GridView
     mtd stopSelection()
     {
         .selecting = false
-        .stopTimer(&.selectionTimer)
+        .stopTimer(ref .selectionTimer)
 
         if .mouseCapture() == me
         {
@@ -888,7 +888,7 @@ impl GridView
         }
         else if not above and not below and .selectionTimer
         {
-            .stopTimer(&.selectionTimer)
+            .stopTimer(ref .selectionTimer)
         }
     }
 
@@ -935,7 +935,7 @@ impl GridView
                     text.add(' '_u8)
                 }
 
-                appendDigits(&text, value, 2)
+                appendDigits(ref text, value, 2)
             }
 
             Clipboard.setString(cast(string, text.toSlice()))
@@ -1035,7 +1035,7 @@ impl GridView
         }
 
         let text = formatScalar(.grouping, .scalarAt(offset))
-        buffer.add(cast(const [..] u8, text.toSlice()))
+        buffer.add(cast([..] const u8, text.toSlice()))
     }
 
     // Rebuilds the offset and the two text buffers one row is drawn from.
@@ -1047,7 +1047,7 @@ impl GridView
         .rowOffsetText.clear()
         .rowTextStrong.clear()
         .rowTextFaint.clear()
-        appendDigits(&.rowOffsetText, rowOffset, .offsetDigits)
+        appendDigits(ref .rowOffsetText, rowOffset, .offsetDigits)
 
         for column in .bytesPerRow
         {
@@ -1066,7 +1066,7 @@ impl GridView
             else
             {
                 .rowTextStrong.add(' '_u8)
-                .rowTextFaint.add(cast(const [..] u8, "·"))
+                .rowTextFaint.add(cast([..] const u8, "·"))
             }
         }
     }
@@ -1441,7 +1441,7 @@ impl IWnd for GridView
             var hitIndex = .firstSearchHitAt(rowOffset)
             while hits and hitIndex < hits.count and hits[hitIndex].offset <= rowLast
             {
-                let hit     = &hits[hitIndex]
+                let hit     = ref hits[hitIndex]
                 let hitLast = hit.offset + Math.min(hit.length - 1, Swag.U64.Max - hit.offset)
                 .fillRange(painter, Math.max(hit.offset, rowOffset), Math.min(hitLast, rowLast), originX, y, searchHitBk)
                 hitIndex += 1
@@ -1458,7 +1458,7 @@ impl IWnd for GridView
             }
 
             .buildRow(rowOffset)
-            .drawBuffer(painter, &.rowOffsetText, originX + ViewInset, textTop, font, offsetInk)
+            .drawBuffer(painter, ref .rowOffsetText, originX + ViewInset, textTop, font, offsetInk)
 
             // One cell per value, each at its own place in the row.
             let size   = .valueSize()
@@ -1468,13 +1468,13 @@ impl IWnd for GridView
                 let offset   = rowOffset + column
                 let complete = offset + size <= .doc.fileSize
                 let zero     = .grouping == .Bytes ? .doc.byteAt(offset) == 0 : (complete and .scalarAt(offset) == 0)
-                .writeValueText(&.cellText, offset)
-                .drawBuffer(painter, &.cellText, originX + .hexCellX(column), textTop, font, zero ? faintInk : strongInk)
+                .writeValueText(ref .cellText, offset)
+                .drawBuffer(painter, ref .cellText, originX + .hexCellX(column), textTop, font, zero ? faintInk : strongInk)
                 column += size
             }
 
-            .drawBuffer(painter, &.rowTextStrong, originX + .textColumnLeft(), textTop, font, letterInk)
-            .drawBuffer(painter, &.rowTextFaint, originX + .textColumnLeft(), textTop, font, offsetInk)
+            .drawBuffer(painter, ref .rowTextStrong, originX + .textColumnLeft(), textTop, font, letterInk)
+            .drawBuffer(painter, ref .rowTextFaint, originX + .textColumnLeft(), textTop, font, offsetInk)
 
             // The caret is the one Voltage mark of the grid: its value in the bytes, its character
             // in the text, so one glance says both which byte and which letter it stands on.
@@ -1483,8 +1483,8 @@ impl IWnd for GridView
                 let valueOffset = .groupStart(.caret)
                 let valueX      = originX + .hexCellX(valueOffset % .bytesPerRow)
                 painter.fillRoundRect(Math.Rectangle{valueX - 3, y + 1, .cellWidth() + 6, .rowHeight - 2}, CellCorner, CellCorner, caretBk)
-                .writeValueText(&.cellText, valueOffset)
-                .drawBuffer(painter, &.cellText, valueX, textTop, font, caretInk)
+                .writeValueText(ref .cellText, valueOffset)
+                .drawBuffer(painter, ref .cellText, valueX, textTop, font, caretInk)
 
                 let value = .doc.byteAt(.caret)
                 let textX = originX + .textCellX(.caret % .bytesPerRow)
@@ -1496,10 +1496,10 @@ impl IWnd for GridView
                 }
                 else
                 {
-                    .cellText.add(cast(const [..] u8, "·"))
+                    .cellText.add(cast([..] const u8, "·"))
                 }
 
-                .drawBuffer(painter, &.cellText, textX, textTop, font, caretInk)
+                .drawBuffer(painter, ref .cellText, textX, textTop, font, caretInk)
             }
         }
     }
@@ -1534,7 +1534,7 @@ impl GridView
     // Publishes a document opened outside the GUI thread.
     mtd exchangeDocument(document: *Document)
     {
-        swap(&.doc, document)
+        swap(ref .doc, document)
         .caret  = 0
         .anchor = 0
         .selectionActive = false

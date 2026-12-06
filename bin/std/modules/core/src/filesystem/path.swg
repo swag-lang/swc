@@ -281,7 +281,7 @@ func rootLength(path: string)->u32
 
 // Returns the root prefix of `path`, or null when the path is relative.
 #[ConstExpr]
-func rootName(path: string?)->string?
+func rootName(path: maybe string)->maybe string
 {
     if path == null
     {
@@ -301,7 +301,7 @@ func rootName(path: string?)->string?
 
 // Returns whether `path` starts with a directory separator or a volume prefix such as `C:`.
 #[ConstExpr]
-func isRooted(path: string?)->bool
+func isRooted(path: maybe string)->bool
 {
     if path == null
     {
@@ -324,7 +324,7 @@ func isRooted(path: string?)->bool
 // under it: `directoryName("C:/file")` is `C:/` and `directoryName("/file")` is `/`, while
 // `directoryName("C:/")` is null.
 #[ConstExpr]
-func directoryName(path: string?)->string?
+func directoryName(path: maybe string)->maybe string
 {
     if path == null
     {
@@ -344,7 +344,7 @@ func directoryName(path: string?)->string?
 
 // Returns the file name part of `path`, or null when the path ends with a separator.
 #[ConstExpr]
-func fileName(path: string?)->string?
+func fileName(path: maybe string)->maybe string
 {
     if path == null
     {
@@ -368,7 +368,7 @@ func fileName(path: string?)->string?
 
 // Returns the file name part of `path` without its extension, or null when the path ends with a separator.
 #[ConstExpr]
-func fileNameWithoutExtension(path: string?)->string?
+func fileNameWithoutExtension(path: maybe string)->maybe string
 {
     if path == null
     {
@@ -403,7 +403,7 @@ func fileNameWithoutExtension(path: string?)->string?
 //
 // Returns null when the file name has no extension.
 #[ConstExpr]
-func extension(path: string?)->string?
+func extension(path: maybe string)->maybe string
 {
     if path == null
     {
@@ -432,7 +432,7 @@ func extension(path: string?)->string?
 // Returns the file name extension in Unicode lowercase, including the '.' character.
 //
 // Returns an empty string if no extension was found.
-func lowercaseExtension(path: string?)->String => String.toLower(extension(path), .Unicode)
+func lowercaseExtension(path: maybe string)->String => String.toLower(extension(path), .Unicode)
 
 // Returns whether the path has `expectedExtension` under the target's case policy.
 func hasExtension(path, expectedExtension: string)->bool
@@ -447,12 +447,12 @@ func hasExtension(path, expectedExtension: string)->bool
 
 // Returns whether the file name part of `path` has an extension.
 #[ConstExpr]
-func hasExtension(path: string?)->bool => extension(path) != null
+func hasExtension(path: maybe string)->bool => extension(path) != null
 
 // Joins path segments, inserting a directory separator after a segment that does not end with one.
 //
 // Null and empty segments are skipped.
-func combine(parts: (string?)...)->String
+func combine(parts: maybe string...)->String
 {
     var result: #returntype
     for one in parts

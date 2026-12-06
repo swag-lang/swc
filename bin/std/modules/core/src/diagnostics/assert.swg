@@ -5,7 +5,7 @@
 //
 // When the check is disabled, `expr` is not evaluated.
 #[Swag.Macro]
-func(what: Swag.SafetyWhat) safety(expr: #code->bool, message: string? = null, loc = #callerlocation)
+func safety!{what: Swag.SafetyWhat}(expr: #code->bool, message: maybe string = null, loc = #callerlocation)
 {
     #static if #safety(what)
     {
@@ -18,7 +18,7 @@ func(what: Swag.SafetyWhat) safety(expr: #code->bool, message: string? = null, l
 
 // Checks `expr50` like [[Core.Debug.safety]] under the bound-check safety category.
 #[Swag.Macro]
-func safetyBoundCheck(expr50: #code->bool, message: string? = null, loc = #callerlocation)
+func safetyBoundCheck(expr50: #code->bool, message: maybe string = null, loc = #callerlocation)
 {
     safety!{Swag.SafetyWhat.BoundCheck}(expr50, message, loc)
 }

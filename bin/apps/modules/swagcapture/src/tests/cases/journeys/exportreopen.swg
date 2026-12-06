@@ -20,14 +20,14 @@ using Core, Gui, Pixel
 
     var exported = Path.combine(journey.root, "review.png")
     main.doSaveAsImage(exported)
-    journey.waitFor("PNG exported", func|main, &exported|()->bool => main.imageWriteJob == null and File.exists(exported))
+    journey.waitFor("PNG exported", func|main, ref exported|()->bool => main.imageWriteJob == null and File.exists(exported))
     let image = expect Image.load(exported)
     Swag.require(image.width == 96 and image.height == 64)
     Swag.require(not image.metadata.isEmpty())
 
     journey.openLibrary(2)
     main.loadExternalImage(exported)
-    journey.waitFor("export returns to source", func|main, &path|()->bool
+    journey.waitFor("export returns to source", func|main, ref path|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and opened and opened.file == path and opened.forms.count == 1

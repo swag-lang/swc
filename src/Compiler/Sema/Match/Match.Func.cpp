@@ -450,6 +450,8 @@ namespace
                 valueRef = node.cast<AstParenExpr>().nodeExprRef;
             else if (node.is(AstNodeId::ErrorManagementExpr))
                 valueRef = node.cast<AstErrorManagementExpr>().nodeExprRef;
+            else if (node.is(AstNodeId::CastExpr))
+                valueRef = node.cast<AstCastExpr>().nodeExprRef;
             else
                 break;
         }

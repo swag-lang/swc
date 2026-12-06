@@ -2,66 +2,66 @@
 
 struct BorrowPair
 {
-    first, second: *s32?
+    first, second: maybe *s32
 }
 
 struct BorrowBox { pair: BorrowPair }
 struct BorrowBoxes { left, right: BorrowBox }
 
-func copiedField()->*s32?
+func copiedField()->maybe *s32
 {
     var value    = 1
-    let original = BorrowPair{first: &value}
+    let original = BorrowPair{first: ref value}
     let copied   = original
     return copied.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func assignedField()->*s32?
+func assignedField()->maybe *s32
 {
     var value    = 1
-    let original = BorrowPair{first: &value}
+    let original = BorrowPair{first: ref value}
     var copied   = BorrowPair{}
     copied = original
     return copied.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func copiedNestedField()->*s32?
+func copiedNestedField()->maybe *s32
 {
     var value    = 1
-    let original = BorrowBox{pair: BorrowPair{first: &value}}
+    let original = BorrowBox{pair: BorrowPair{first: ref value}}
     let copied   = original
     return copied.pair.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func copiedSubobject()->*s32?
+func copiedSubobject()->maybe *s32
 {
     var value    = 1
-    let original = BorrowBox{pair: BorrowPair{first: &value}}
+    let original = BorrowBox{pair: BorrowPair{first: ref value}}
     let copied   = original.pair
     return copied.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func assignedSubobject()->*s32?
+func assignedSubobject()->maybe *s32
 {
     var value    = 1
-    let original = BorrowPair{first: &value}
+    let original = BorrowPair{first: ref value}
     var copied   = BorrowBox{}
     copied.pair = original
     return copied.pair.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func literalReadsPreviousField()->*s32?
+func literalReadsPreviousField()->maybe *s32
 {
     var value = 1
-    var pair  = BorrowPair{first: &value}
+    var pair  = BorrowPair{first: ref value}
     pair = BorrowPair{second: pair.first}
     return pair.second     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func literalCopiesSubobject()->*s32?
+func literalCopiesSubobject()->maybe *s32
 {
     var value    = 1
-    let original = BorrowPair{first: &value}
+    let original = BorrowPair{first: ref value}
     let copied   = BorrowBox{pair: original}
     return copied.pair.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
@@ -72,62 +72,62 @@ func copiedOpaqueSubobject(external: *s32)->BorrowPair
 {
     var value    = 1
     var original = BorrowBox{}
-    original.pair        = opaquePair(&value)
+    original.pair        = opaquePair(ref value)
     original.pair.second = external
     let copied = original.pair
     return copied     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func replacingOneSubobjectKeepsOther()->*s32?
+func replacingOneSubobjectKeepsOther()->maybe *s32
 {
     var value = 1
-    var pair  = BorrowPair{second: &value}
+    var pair  = BorrowPair{second: ref value}
     pair.first = null
     return pair.second     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func replacingNestedSubobjectKeepsOther()->*s32?
+func replacingNestedSubobjectKeepsOther()->maybe *s32
 {
     var value = 1
     var boxes = BorrowBoxes{}
-    boxes.right.pair.first = &value
+    boxes.right.pair.first = ref value
     boxes.left = BorrowBox{}
     return boxes.right.pair.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func copiedArrayField()->*s32?
+func copiedArrayField()->maybe *s32
 {
     var value = 1
     var original: [2] BorrowPair = [BorrowPair{}, BorrowPair{}]
-    original[0].first = &value
+    original[0].first = ref value
     let copied = original
     return copied[0].first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func copiedDynamicElement(index: u64, external: *s32)->*s32?
+func copiedDynamicElement(index: u64, external: *s32)->maybe *s32
 {
     var value = 1
     var original: [2] BorrowPair = [BorrowPair{}, BorrowPair{}]
-    original[0].first = &value
+    original[0].first = ref value
     original[1].first = external
     let copied = original[index]
     return copied.first     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
-func copiedDynamicIndependentField(index: u64, external: *s32)->*s32?
+func copiedDynamicIndependentField(index: u64, external: *s32)->maybe *s32
 {
     var value = 1
     var original: [2] BorrowPair = [BorrowPair{}, BorrowPair{}]
-    original[0] = BorrowPair{first: &value, second: external}
+    original[0] = BorrowPair{first: ref value, second: external}
     original[1] = BorrowPair{second: external}
     let copied = original[index]
     return copied.second
 }
 
-func copiedIndependentField(external: *s32)->*s32?
+func copiedIndependentField(external: *s32)->maybe *s32
 {
     var value    = 1
-    let original = BorrowPair{first: &value, second: external}
+    let original = BorrowPair{first: ref value, second: external}
     let copied   = original
     return copied.second
 }
@@ -135,7 +135,7 @@ func copiedIndependentField(external: *s32)->*s32?
 func reboundCopiedField(external: *s32)->BorrowPair
 {
     var value    = 1
-    let original = BorrowPair{first: &value}
+    let original = BorrowPair{first: ref value}
     var copied   = original
     copied.first = external
     return copied
@@ -144,7 +144,7 @@ func reboundCopiedField(external: *s32)->BorrowPair
 func clearedCopiedSubobject()->BorrowBox
 {
     var value    = 1
-    let original = BorrowBox{pair: BorrowPair{first: &value}}
+    let original = BorrowBox{pair: BorrowPair{first: ref value}}
     var copied   = original
     copied.pair = BorrowPair{}
     return copied
@@ -153,10 +153,10 @@ func clearedCopiedSubobject()->BorrowBox
 #test
 {
     var value = 7
-    Swag.require(copiedIndependentField(&value)![] == 7)
-    let rebound = reboundCopiedField(&value)
-    Swag.require(rebound.first![] == 7)
+    Swag.require(deref unwrap copiedIndependentField(ref value) == 7)
+    let rebound = reboundCopiedField(ref value)
+    Swag.require(deref unwrap rebound.first == 7)
     Swag.require(clearedCopiedSubobject().pair.first == null)
-    Swag.require(copiedDynamicIndependentField(0, &value)![] == 7)
-    Swag.require(copiedDynamicIndependentField(1, &value)![] == 7)
+    Swag.require(deref unwrap copiedDynamicIndependentField(0, ref value) == 7)
+    Swag.require(deref unwrap copiedDynamicIndependentField(1, ref value) == 7)
 }

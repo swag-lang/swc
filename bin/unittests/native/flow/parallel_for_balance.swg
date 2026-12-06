@@ -55,7 +55,7 @@ struct BalanceFailure { index: u64 }
     var entered:      Swag.AtomicValue!{u32}
     var left:         Swag.AtomicValue!{u32}
     var errorOutcome: Swag.Error
-    catch parallel for |&visits, &entered, &left| index in visits.count
+    catch parallel for |ref visits, ref entered, ref left| index in visits.count
     {
         entered.add(1)
         defer left.add(1)
@@ -65,10 +65,10 @@ struct BalanceFailure { index: u64 }
         {
             fail BalanceFailure{value}
         }
-    } as errorOutcome
+    } into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null and (error is BalanceFailure))
-    Swag.require(assume cast(const *BalanceFailure, error).index == expectedValue(1796, 4096))
+    Swag.require(assume cast(*const BalanceFailure, error).index == expectedValue(1796, 4096))
     Swag.require(entered.load() == left.load())
     Swag.require(visits[1796].load() == 1)
     for visit in visits

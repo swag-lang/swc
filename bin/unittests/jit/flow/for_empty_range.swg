@@ -125,7 +125,7 @@ func loopUntilUnsigned(low, high: u32)->u32
     #assert(#run loopUntilUnsigned(4, 4) == 0)
 }
 
-func countElements(values: const [..] s32)->s32
+func countElements(values: [..] const s32)->s32
 {
     var acc: s32 = 0
     for i in 0 until cast(s32, values.count)
@@ -138,8 +138,8 @@ func countElements(values: const [..] s32)->s32
 #test
 {
     var storage = [10, 20, 30]
-    let empty:  const [..] s32 = Swag.makeSlice(&storage[0], 0)
-    let filled: const [..] s32 = storage
+    let empty:  [..] const s32 = Swag.makeSlice(ref storage[0], 0)
+    let filled: [..] const s32 = storage
 
     Swag.require(countElements(empty) == 0)
     Swag.require(countElements(filled) == 60)

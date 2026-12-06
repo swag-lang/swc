@@ -9,25 +9,25 @@ struct CompilerAlignedLocal
 #run
 {
     var values: [2]CompilerAlignedLocal
-    Swag.assert(cast(u64, &values) % 64 == 0)
-    Swag.assert(cast(u64, &values[1]) % 64 == 0)
+    Swag.assert(cast(u64, ref values) % 64 == 0)
+    Swag.assert(cast(u64, ref values[1]) % 64 == 0)
 }
 
 #test
 {
     var value: CompilerAlignedLocal
-    Swag.require(cast(u64, &value) % 64 == 0)
+    Swag.require(cast(u64, ref value) % 64 == 0)
 }
 
-const PersistentAlignedWords: const [..]u64 = #run
+const PersistentAlignedWords: [..] const u64 = #run
 {
     var value: CompilerAlignedLocal
-    Swag.assert(cast(u64, &value) % 64 == 0)
-    for &entry, index in value.values
+    Swag.assert(cast(u64, ref value) % 64 == 0)
+    for ref entry, index in value.values
     {
-        entry[] = 31 + index
+        deref entry = 31 + index
     }
-    return cast(const [..]u64, value.values)
+    return cast([..] const u64, value.values)
 }
 
 #test

@@ -27,7 +27,7 @@ struct EntropyState
     value: u32
 }
 
-func beginEntropy(input: *BitInput, coding: const *EntropyCode)->EntropyState fail
+func beginEntropy(input: *BitInput, coding: *const EntropyCode)->EntropyState fail
 {
     if coding.prefix
     {
@@ -43,7 +43,7 @@ func beginEntropy(input: *BitInput, coding: const *EntropyCode)->EntropyState fa
     return {state}
 }
 
-func finishEntropy(state: EntropyState, coding: const *EntropyCode) fail
+func finishEntropy(state: EntropyState, coding: *const EntropyCode) fail
 {
     if not coding.prefix and state.value != AnsMarker
     {
@@ -52,7 +52,7 @@ func finishEntropy(state: EntropyState, coding: const *EntropyCode) fail
 }
 
 #[Swag.Inline]
-func readToken(input: *BitInput, coding: const *EntropyCode, state: *EntropyState, cluster: u32)->u32 fail
+func readToken(input: *BitInput, coding: *const EntropyCode, state: *EntropyState, cluster: u32)->u32 fail
 {
     if coding.prefix
     {
@@ -70,7 +70,7 @@ func readToken(input: *BitInput, coding: const *EntropyCode, state: *EntropyStat
 }
 
 #[Swag.Inline]
-func readValue(input: *BitInput, coding: const *EntropyCode, state: *EntropyState, context: u32)->u32 fail
+func readValue(input: *BitInput, coding: *const EntropyCode, state: *EntropyState, context: u32)->u32 fail
 {
     let cluster = coding.contexts[context]
     return try readInteger(input, try readToken(input, coding, state, cluster), coding.configs[cluster])
@@ -113,7 +113,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
 
             let mtf      = try input.read(1) != 0
             let mapCode  = try readEntropy(input, 1, false, false)
-            var mapState = try beginEntropy(input, &mapCode)
+            var mapState = try beginEntropy(input, ref mapCode)
             var alphabet: [256] u8
             if mtf
             {
@@ -125,7 +125,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
 
             for c in total
             {
-                let index = try readValue(input, &mapCode, &mapState, 0)
+                let index = try readValue(input, ref mapCode, ref mapState, 0)
                 if index > 255
                 {
                     fail InvalidFormatError{"JPEG XL context map index is invalid"}
@@ -148,7 +148,7 @@ func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompre
                 }
             }
 
-            try finishEntropy(mapState, &mapCode)
+            try finishEntropy(mapState, ref mapCode)
         }
     }
 
@@ -217,11 +217,11 @@ struct PredictionNode
 
 const FusedLiteralBits = 11_u32
 
-func makeFusedLiterals(coding: const *EntropyCode)->Array!{Array!{u32}}
+func makeFusedLiterals(coding: *const EntropyCode)->Array!{Array!{u32}}
 {
     var result: Array!{Array!{u32}}
     result.resize(coding.prefixes.count)
-    for &table, cluster in coding.prefixes
+    for ref table, cluster in coding.prefixes
     {
         let config     = coding.configs[cluster]
         let firstExtra = 1_u32 << config.split
@@ -299,7 +299,7 @@ func readGlobalTree(input: *BitInput, large: bool)->ResidualPlan fail
 func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
 {
     let treeCodes = try readEntropy(input, 6, false)
-    var treeState = try beginEntropy(input, &treeCodes)
+    var treeState = try beginEntropy(input, ref treeCodes)
     var result: ResidualPlan
     var todo      = 1_u32
     var leaves: u32
@@ -311,7 +311,7 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
         }
 
         todo -= 1
-        let property = try readValue(input, &treeCodes, &treeState, 1)
+        let property = try readValue(input, ref treeCodes, ref treeState, 1)
         if property
         {
             if property > PropertyCount
@@ -327,17 +327,17 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
                 result.references = Math.max(result.references, (property - 17) / 4 + 1)
             }
 
-            let split = unzigzag(try readValue(input, &treeCodes, &treeState, 0))
+            let split = unzigzag(try readValue(input, ref treeCodes, ref treeState, 0))
             let child = cast(u32, result.nodes.count) + todo + 1
             result.nodes.add({property: property, child: child, split: split})
             todo += 2
             continue
         }
 
-        let predictor = try readValue(input, &treeCodes, &treeState, 2)
-        let offset    = unzigzag(try readValue(input, &treeCodes, &treeState, 3))
-        let shift     = try readValue(input, &treeCodes, &treeState, 4)
-        let extra     = try readValue(input, &treeCodes, &treeState, 5)
+        let predictor = try readValue(input, ref treeCodes, ref treeState, 2)
+        let offset    = unzigzag(try readValue(input, ref treeCodes, ref treeState, 3))
+        let shift     = try readValue(input, ref treeCodes, ref treeState, 4)
+        let extra     = try readValue(input, ref treeCodes, ref treeState, 5)
         if shift >= 31 or extra >= (1_u32 << (31 - shift)) - 1
         {
             fail InvalidFormatError{"JPEG XL prediction multiplier is invalid"}
@@ -356,7 +356,7 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
         leaves += 1
     }
 
-    try finishEntropy(treeState, &treeCodes)
+    try finishEntropy(treeState, ref treeCodes)
     result.coding = try readEntropy(input, leaves, true)
     if large and
        not result.spatial and
@@ -364,20 +364,20 @@ func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
        result.coding.prefix and
        result.coding.prefixes.count <= 8
     {
-        result.fused = makeFusedLiterals(&result.coding)
+        result.fused = makeFusedLiterals(ref result.coding)
     }
 
     return #move result
 }
 
 #[Swag.Inline]
-func predictionFor(plan: const *ResidualPlan, properties: const *[PropertyCount] s32)->const *PredictionNode
+func predictionFor(plan: *const ResidualPlan, properties: *const ([PropertyCount] s32))->*const PredictionNode
 {
-    var node = &plan.nodes[0]
+    var node = ref plan.nodes[0]
     while node.property
     {
-        let value = properties[][node.property - 1]
-        node = &plan.nodes[node.child + cast(u32, value <= node.split)]
+        let value = (deref properties)[node.property - 1]
+        node = ref plan.nodes[node.child + cast(u32, value <= node.split)]
     }
 
     return node
@@ -397,7 +397,7 @@ struct ResidualRun
 
 impl ResidualRun
 {
-    internal mtd init(coding: const *EntropyCode, capacity, distanceWidth: u32)
+    internal mtd init(coding: *const EntropyCode, capacity, distanceWidth: u32)
     {
         if not coding.lzSymbol
         {
@@ -408,7 +408,7 @@ impl ResidualRun
         if coding.prefix
         {
             let distance = coding.contexts[coding.contexts.count - 1]
-            let table    = &coding.prefixes[distance]
+            let table    = ref coding.prefixes[distance]
             let config   = coding.configs[distance]
             .repeatOnly = not table.width and
                           table.lookup[0] == cast(u32, distanceWidth != 0) and
@@ -451,7 +451,7 @@ impl ResidualRun
     }
 
     #[Swag.Inline]
-    internal mtd readUnsigned(input: *BitInput, coding: const *EntropyCode, context, capacity: u32)->u32 fail
+    internal mtd readUnsigned(input: *BitInput, coding: *const EntropyCode, context, capacity: u32)->u32 fail
     {
         if .left
         {
@@ -459,7 +459,7 @@ impl ResidualRun
         }
 
         let cluster = coding.contexts[context]
-        let token   = try readToken(input, coding, &.state, cluster)
+        let token   = try readToken(input, coding, ref .state, cluster)
         if not coding.lzSymbol or token < coding.lzSymbol
         {
             return .emit(try readInteger(input, token, coding.configs[cluster]))
@@ -474,7 +474,7 @@ impl ResidualRun
         var distance = 1_u32
         if not .repeatOnly
         {
-            let code = try readValue(input, coding, &.state, cast(u32, coding.contexts.count - 1))
+            let code = try readValue(input, coding, ref .state, cast(u32, coding.contexts.count - 1))
             if .distanceWidth
             {
                 distance = code < NearbyDistances ? cast(u32, Webp.losslessDistance(cast(s32, .distanceWidth), code + 1)) : code - NearbyDistances + 1
@@ -493,7 +493,7 @@ impl ResidualRun
     }
 
     #[Swag.Inline]
-    internal mtd read(input: *BitInput, coding: const *EntropyCode, context, capacity: u32)->s32 fail
+    internal mtd read(input: *BitInput, coding: *const EntropyCode, context, capacity: u32)->s32 fail
     {
         return unzigzag(try .readUnsigned(input, coding, context, capacity))
     }

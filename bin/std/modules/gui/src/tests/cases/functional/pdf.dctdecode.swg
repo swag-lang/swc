@@ -2,7 +2,7 @@
 
 using Core, Pixel, Pdf
 
-private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: const [..] u8, mask: const [..] u8 = [], maskDecode = "")->Document
+private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: [..] const u8, mask: [..] const u8 = [], maskDecode = "")->Document
 {
     var objects: Array!{u8}
     var definition = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent 8 /Filter /DCTDecode %", width, height, space, decode)
@@ -10,11 +10,11 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
     {
         definition += " /SMask 6 0 R"
         let maskDefinition = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode %", width, height, maskDecode)
-        addStreamObject(&objects, 6, maskDefinition.toString(), mask)
+        addStreamObject(ref objects, 6, maskDefinition.toString(), mask)
     }
 
-    addStreamObject(&objects, 5, definition.toString(), jpeg)
-    return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, "q 10 0 0 10 0 0 cm /Im0 Do Q"), objects.toSlice()).toSlice())
+    addStreamObject(ref objects, 5, definition.toString(), jpeg)
+    return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, "q 10 0 0 10 0 0 cm /Im0 Do Q"), objects.toSlice()).toSlice())
 }
 
 // A grayscale JPEG keeps one byte per sample when the PDF remaps its brightness.
@@ -110,9 +110,9 @@ private func dctDecodeDocument(width, height: s32, space, decode: string, jpeg: 
     }
 
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
-    addStreamObject(&objects, 6, "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", bytes.toSlice())
-    let content  = cast(const [..] u8, "q 7 0 0 5 0 0 cm /Im0 Do Q")
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R", samples)
+    addStreamObject(ref objects, 6, "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", bytes.toSlice())
+    let content  = cast([..] const u8, "q 7 0 0 5 0 0 cm /Im0 Do Q")
     let pdf      = singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice())
     let document = expect Document.decode(pdf.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()

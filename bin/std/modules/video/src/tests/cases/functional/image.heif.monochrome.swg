@@ -3,7 +3,7 @@
 
 using Swag, Core, Pixel
 
-func verifyGray(image: const *Image, x, y, expected: s32)
+func verifyGray(image: *const Image, x, y, expected: s32)
 {
     let pixel = image.pixelColor(x, y)
     Swag.require(pixel.r == expected and pixel.g == expected and pixel.b == expected)
@@ -22,13 +22,13 @@ func verifyGray(image: const *Image, x, y, expected: s32)
         for x in still.width
         {
             let ramp = 3 * x + 4 * y
-            verifyGray(&still, x, y, ramp)
+            verifyGray(ref still, x, y, ramp)
 
             // Main 10 contributes two low bits of rounding, and studio range expands
             // levels 16 through 235 into the display range.
             let limited = Math.max(0, ramp + 1 - 16)
             let display = Math.min(255, (298 * limited + 128) >> 8)
-            verifyGray(&thumbnail, x, y, display)
+            verifyGray(ref thumbnail, x, y, display)
         }
     }
 }
@@ -44,7 +44,7 @@ func verifyGray(image: const *Image, x, y, expected: s32)
         {
             // Each tile starts one sample into the coded picture.
             let sample = 3 * (x % 37 + 1) + 4 * (y + 1)
-            verifyGray(&grid, x, y, x < 37 ? sample : 255 - sample)
+            verifyGray(ref grid, x, y, x < 37 ? sample : 255 - sample)
         }
     }
 }
@@ -66,7 +66,7 @@ func verifyGray(image: const *Image, x, y, expected: s32)
         {
             let index  = 2 * cast(u64, y * still.width + x)
             let sample = cast(s32, frames[index]) | (cast(s32, frames[index + 1]) << 8)
-            verifyGray(&still, x, y, Math.min(255, (sample + 8) >> 4))
+            verifyGray(ref still, x, y, Math.min(255, (sample + 8) >> 4))
         }
     }
 }

@@ -55,9 +55,9 @@ impl PreviewPages
         let image  = #move catch runWork(owner, strings().print_Preparing, func|layout, target|()->Image fail
         {
             return try layout.render(cast(u64, target), PreviewDpi)
-        })
+        }) as e
         {
-            reportError(owner, Swag.err)
+            reportError(owner, e)
             return
         }
 
@@ -80,14 +80,14 @@ func createWorkDialog(from: *Surface, title: string)->*Dialog
     return dlg
 }
 
-internal func(T) runWork(from: *Surface, title: string, work: func||()->T fail)->T fail
+internal func runWork!{T}(from: *Surface, title: string, work: func||()->T fail)->T fail
 {
     var task: Swag.Task!{T}
     task.submit(work)
     if not task.isDone()
     {
         let deadline = Time.monotonicMilliseconds() + ProgressDelayMs
-        let poll: FrameCallback = func|&task, from, deadline|(app)
+        let poll: FrameCallback = func|ref task, from, deadline|(app)
         {
             if not app.surfaces.contains(from) or from.wnd.isPendingDestroy
             {
@@ -122,7 +122,7 @@ internal func(T) runWork(from: *Surface, title: string, work: func||()->T fail)-
         let cancel = unwrap dlg.cancelButton()
 
         // Only the worker may close the box while it owns document or spooler state.
-        dlg.validateResult = func|&task, cancel|(_, result)
+        dlg.validateResult = func|ref task, cancel|(_, result)
         {
             if result == WorkFinished
             {
@@ -134,7 +134,7 @@ internal func(T) runWork(from: *Surface, title: string, work: func||()->T fail)-
             return false
         }
 
-        if dlg.runModal(func|&task, dlg|(_)
+        if dlg.runModal(func|ref task, dlg|(_)
         {
             if task.isDone()
             {
@@ -157,7 +157,7 @@ internal func(T) runWork(from: *Surface, title: string, work: func||()->T fail)-
     return try task.take()
 }
 
-internal func reportError(from: *Surface, error: any?)
+internal func reportError(from: *Surface, error: maybe any)
 {
     let tr      = strings()
     var message = tr.print_Failed
@@ -182,19 +182,19 @@ internal func show(from: *Surface, document: *Document, sourcePath: string)
     let devices = #move catch runWork(from, strings().print_FindingPrinters, func()->Array!{Printer} fail
     {
         return printers()
-    })
+    }) as e
     {
-        reportError(from, Swag.err)
+        reportError(from, e)
         return
     }
 
     showDocument(from, document, sourcePath, devices.toSlice())
 }
 
-internal func showDocument(from: *Surface, document: *Document, sourcePath: string, devices: const [..] Printer)
+internal func showDocument(from: *Surface, document: *Document, sourcePath: string, devices: [..] const Printer)
 {
     var selected: PrintSettings
-    for &device, i in devices where device.isDefault
+    for ref device, i in devices where device.isDefault
     {
         selected.destination = cast(u32, i) + 1
         break
@@ -202,19 +202,19 @@ internal func showDocument(from: *Surface, document: *Document, sourcePath: stri
 
     while true
     {
-        let action = settings(from, document.kind, devices, &selected)
+        let action = settings(from, document.kind, devices, ref selected)
         if action != Dialog.BtnOk and action != PreviewButton
         {
             return
         }
 
-        var printer: const *Printer?
+        var printer: maybe *const Printer
         if selected.destination
         {
-            printer = &devices[selected.destination - 1]
+            printer = ref devices[selected.destination - 1]
         }
 
-        if not runJob(from, document, sourcePath, printer, &selected, action == PreviewButton)
+        if not runJob(from, document, sourcePath, printer, ref selected, action == PreviewButton)
         {
             return
         }
@@ -222,9 +222,9 @@ internal func showDocument(from: *Surface, document: *Document, sourcePath: stri
 }
 
 // Returns true when the workflow should go back to the settings.
-private func runJob(from: *Surface, document: *Document, sourcePath: string, printer: const *Printer?, selected: *PrintSettings, showPreview: bool)->bool
+private func runJob(from: *Surface, document: *Document, sourcePath: string, printer: maybe *const Printer, selected: *PrintSettings, showPreview: bool)->bool
 {
-    let options    = &selected.options
+    let options    = ref selected.options
     let localSheet = pdfSheet(options.setup)
     var sheet      = localSheet
 
@@ -235,9 +235,9 @@ private func runJob(from: *Surface, document: *Document, sourcePath: string, pri
         sheet = catch runWork(from, strings().print_Preparing, func|printer, setup = options.setup|()->Sheet fail
         {
             return try printerSheet(unwrap printer, setup)
-        })
+        }) as e
         {
-            reportError(from, Swag.err)
+            reportError(from, e)
             return false
         }
     }
@@ -254,21 +254,21 @@ private func runJob(from: *Surface, document: *Document, sourcePath: string, pri
             }
 
             return #move result
-        })
+        }) as e
         {
-            if Swag.err is PrintError as failure where failure.kind == .Cancelled
+            if e is PrintError as failure where failure.kind == .Cancelled
             {
                 return false
             }
 
-            reportError(from, Swag.err)
+            reportError(from, e)
             return true
         }
 
-        let plan = &prepared.layout
+        let plan = ref prepared.layout
         if showPreview
         {
-            let answer = preview(from, &prepared, options, &selected.pageRange, printer != null, sheet != localSheet)
+            let answer = preview(from, ref prepared, options, ref selected.pageRange, printer != null, sheet != localSheet)
             if answer != Dialog.BtnOk
             {
                 return answer == BackButton
@@ -281,13 +281,13 @@ private func runJob(from: *Surface, document: *Document, sourcePath: string, pri
 
         if let device = printer
         {
-            let job        = options[]
+            let job        = deref options
             let submission = catch runWork(from, strings().print_Sending, func|device, plan, job|()->Submission fail
             {
                 return try printNative(unwrap device, plan, job)
-            })
+            }) as e
             {
-                reportError(from, Swag.err)
+                reportError(from, e)
                 return false
             }
 
@@ -304,10 +304,10 @@ private func runJob(from: *Surface, document: *Document, sourcePath: string, pri
     }
 }
 
-private func settings(from: *Surface, kind: ContentKind, devices: const [..] Printer, selected: *PrintSettings)->WndId
+private func settings(from: *Surface, kind: ContentKind, devices: [..] const Printer, selected: *PrintSettings)->WndId
 {
     let tr      = strings()
-    let options = &selected.options
+    let options = ref selected.options
     let dlg     = FormDlg.create(from, {title: tr.print_Title, confirmButtonText: selected.destination ? tr.print_Print : tr.print_SavePdf, showCancelButton: false})
     let primary = dlg.buttons[0]
     dlg.addButton(tr.print_Preview, PreviewButton)
@@ -315,7 +315,7 @@ private func settings(from: *Surface, kind: ContentKind, devices: const [..] Pri
 
     let destinations = dlg.form.addChoiceField(tr.print_Destination)
     destinations.addItem(tr.print_SavePdf)
-    for &device in devices
+    for ref device in devices
     {
         destinations.addItem(device.name)
     }
@@ -354,7 +354,7 @@ private func settings(from: *Surface, kind: ContentKind, devices: const [..] Pri
     margin.setUnsignedIntegerRange(0, 75)
     margin.setUnit("mm")
 
-    var placement: *ComboBox?
+    var placement: maybe *ComboBox
     if kind != .Text
     {
         let scale = dlg.form.addChoiceField(tr.print_Placement)
@@ -366,13 +366,13 @@ private func settings(from: *Surface, kind: ContentKind, devices: const [..] Pri
         placement = scale
     }
 
-    var range: *EditBox?
+    var range: maybe *EditBox
     if kind != .Image
     {
         range = dlg.form.addTextField(tr.print_Range, selected.pageRange, placeholder: tr.print_AllPages, help: tr.print_RangeHelp)
     }
 
-    var copies: *EditBox?
+    var copies: maybe *EditBox
     if devices.count
     {
         let field = dlg.form.addTextField(tr.print_Copies, Format.toString("%", options.copies))
@@ -394,7 +394,7 @@ private func settings(from: *Surface, kind: ContentKind, devices: const [..] Pri
             return false
         }
 
-        let options = &selected.options
+        let options = ref selected.options
         selected.destination    = destinations.selectedIndex
         options.setup.paper     = Papers[paper.selectedIndex]
         options.setup.landscape = orientation.selectedIndex != 0
@@ -435,17 +435,17 @@ internal func parseRange(value: string, pageCount: u64)->{first: u64, end: u64} 
     return {first - 1, last}
 }
 
-private func selectPages(owner: *Surface, layout: const *Layout, options: *JobOptions, value: string)->bool
+private func selectPages(owner: *Surface, layout: *const Layout, options: *JobOptions, value: string)->bool
 {
-    let pages = catch parseRange(value, layout.pageCount)
+    let pages = catch parseRange(value, layout.pageCount) as e
     {
-        reportError(owner, Swag.err)
+        reportError(owner, e)
         return false
     }
 
-    let clips = catch layout.clips(pages.first, pages.end)
+    let clips = catch layout.clips(pages.first, pages.end) as e
     {
-        reportError(owner, Swag.err)
+        reportError(owner, e)
         return false
     }
 
@@ -462,7 +462,7 @@ private func selectPages(owner: *Surface, layout: const *Layout, options: *JobOp
 private func preview(from: *Surface, prepared: *PreparedPreview, options: *JobOptions, pageRange: *String, isPrinter, adjusted: bool)->WndId
 {
     let tr       = strings()
-    let layout   = &prepared.layout
+    let layout   = ref prepared.layout
     let dlg      = FormDlg.create(from, {title: tr.print_Preview, confirmButtonText: isPrinter ? tr.print_Print : tr.print_SavePdf})
     let settings = IconButton.createQuiet(dlg, BackButton, menu: false)
     settings.setQuietText(tr.print_Settings)
@@ -481,12 +481,12 @@ private func preview(from: *Surface, prepared: *PreparedPreview, options: *JobOp
     view.padding = {inset, inset, inset, inset}
     view.setImage(prepared.image)
     dlg.form.addField("", view)
-    var range: *EditBox?
+    var range: maybe *EditBox
     var pages: PreviewPages
     if layout.pageCount > 1
     {
-        addPageNavigation(dlg, view, layout, &pages)
-        range = dlg.form.addTextField(tr.print_Range, pageRange[], placeholder: tr.print_AllPages, help: tr.print_RangeHelp)
+        addPageNavigation(dlg, view, layout, ref pages)
+        range = dlg.form.addTextField(tr.print_Range, deref pageRange, placeholder: tr.print_AllPages, help: tr.print_RangeHelp)
     }
 
     dlg.validateResult = func|dlg, layout, options, range, pageRange|(_, id)
@@ -498,7 +498,7 @@ private func preview(from: *Surface, prepared: *PreparedPreview, options: *JobOp
 
         if range
         {
-            pageRange[] = range.text()
+            deref pageRange = range.text()
         }
 
         if id == BackButton
@@ -506,7 +506,7 @@ private func preview(from: *Surface, prepared: *PreparedPreview, options: *JobOp
             return true
         }
 
-        if not selectPages(unwrap dlg.surface, layout, options, pageRange[])
+        if not selectPages(unwrap dlg.surface, layout, options, deref pageRange)
         {
             range?.setFocus()
             return false
@@ -545,7 +545,7 @@ private func addPageNavigation(dlg: *FormDlg, view: *ImageView, layout: *Layout,
     count.preferredSize.x = count.measure({}).preferred.x
     count.setText(Format.toString(tr.print_PreviewPage, 1, layout.pageCount))
 
-    pages[] = {last: cast(s64, layout.pageCount) - 1, layout: layout, view: view, count: count, previous: previous, next: next}
+    deref pages = {last: cast(s64, layout.pageCount) - 1, layout: layout, view: view, count: count, previous: previous, next: next}
     previous.sigPressed += func|pages|(_)
     {
         pages.showPage(pages.page - 1)
@@ -558,7 +558,7 @@ private func addPageNavigation(dlg: *FormDlg, view: *ImageView, layout: *Layout,
 
     nav.hookOnEvent = func|pages|(_, evt)
     {
-        let key = catch cast(*KeyEvent?, evt) orelse null
+        let key = catch cast(maybe *KeyEvent, evt) orelse null
         if not key or key.kind != .Pressed or key.modifiers != .None
         {
             return false
@@ -583,7 +583,7 @@ private func addPageNavigation(dlg: *FormDlg, view: *ImageView, layout: *Layout,
     dlg.form.addField("", nav)
 }
 
-private func exportPdf(from: *Surface, layout: const *Layout, job: const *JobOptions, sourcePath: string)->bool
+private func exportPdf(from: *Surface, layout: *const Layout, job: *const JobOptions, sourcePath: string)->bool
 {
     let tr       = strings()
     let name     = layout.document.name.toString()
@@ -619,19 +619,19 @@ private func exportPdf(from: *Surface, layout: const *Layout, job: const *JobOpt
         }
 
         let fileName = target.toString()
-        let output   = job[]
+        let output   = deref job
         discard catch runWork(from, tr.print_SavingPdf, func|layout, output, fileName|()->bool fail
         {
             try savePdf(layout, output, fileName)
             return true
-        })
+        }) as e
         {
-            if Swag.err is PrintError as error where error.kind == .Cancelled
+            if e is PrintError as error where error.kind == .Cancelled
             {
                 return false
             }
 
-            MessageDlg.error(from, tr.print_PdfSaveFailed, Swag.err)
+            MessageDlg.error(from, tr.print_PdfSaveFailed, e)
             proposed = Path.fileName(target) orelse ""
             continue
         }

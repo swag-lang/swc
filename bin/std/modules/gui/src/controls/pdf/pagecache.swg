@@ -39,7 +39,7 @@ impl PdfResidentPage
             return
         }
 
-        for &item in .page.items where item.kind == .Image or item.hasMask
+        for ref item in .page.items where item.kind == .Image or item.hasMask
         {
             .textures.add({})
         }
@@ -48,16 +48,16 @@ impl PdfResidentPage
     }
 
     // Uploads images and mask coverage only when a visible mark asks for their pixels.
-    mtd textureFor(renderer: IRenderer, item: const *Pdf.Item, index: u64)->Texture
+    mtd textureFor(renderer: IRenderer, item: *const Pdf.Item, index: u64)->Texture
     {
-        let texture = &.textures[index]
+        let texture = ref .textures[index]
         if not texture.isValid()
         {
-            let image = item.kind == .Image ? (unwrap item.imageValue()) : &item.maskImage
-            texture[] = renderer.addImage(image[])
+            let image = item.kind == .Image ? (unwrap item.imageValue()) : ref item.maskImage
+            deref texture = renderer.addImage(deref image)
         }
 
-        return texture[]
+        return deref texture
     }
 
     mtd releaseTextures(renderer: Pixel.IRenderer)
@@ -65,7 +65,7 @@ impl PdfResidentPage
         .tiles.clear()
         if .hasTextures
         {
-            for &texture in .textures
+            for ref texture in .textures
             {
                 renderer.removeTexture(texture)
             }
@@ -83,7 +83,7 @@ impl PdfResidentPage
             return
         }
 
-        .textIndex    = Pdf.TextIndex.build(&.page)
+        .textIndex    = Pdf.TextIndex.build(ref .page)
         .hasTextIndex = true
     }
 
@@ -155,8 +155,8 @@ impl PdfPageCache
         .readerError.clear()
         .readerReady = false
         .clock       = 0
-        Swag.drop(&.reader, 1)
-        Swag.init(&.reader, 1)
+        Swag.drop(ref .reader, 1)
+        Swag.init(ref .reader, 1)
     }
 
     mtd opDrop()
@@ -168,7 +168,7 @@ impl PdfPageCache
 
     // Returns the resident entry for `index` and marks it as the most recently shown, or nothing
     // when that page is not decoded.
-    mtd resident(index: u64)->*PdfResidentPage?
+    mtd resident(index: u64)->maybe *PdfResidentPage
     {
         for page in .pages where page!.index == index
         {
@@ -228,7 +228,7 @@ impl PdfPageCache
     //
     // A page that could not be decoded is published too, carrying the reason: the entry is what
     // stops the view from asking for it again on every frame.
-    mtd adopt()->*PdfResidentPage?
+    mtd adopt()->maybe *PdfResidentPage
     {
         if not .loading or not .task.isDone()
         {
@@ -240,8 +240,8 @@ impl PdfPageCache
 
         let entry = .pages.addNew()
         entry.index = .loadIndex
-        swap(&entry.page, &.loadPage)
-        swap(&entry.failure, &.loadFailure)
+        swap(ref entry.page, ref .loadPage)
+        swap(ref entry.failure, ref .loadFailure)
         entry.fonts.reset(entry.page.fonts.count)
         entry.preparedScale = entry.isDrawable() ? .loadScale : 0
         entry.measure()
@@ -258,7 +258,7 @@ impl PdfPageCache
     {
         let entry = .pages.addNew()
         entry.index = index
-        swap(&entry.page, page)
+        swap(ref entry.page, page)
         entry.fonts.reset(entry.page.fonts.count)
         entry.measure()
         .clock     += 1
@@ -330,8 +330,8 @@ impl PdfPageCache
         .task.wait()
         .loading = false
         .loadFailure.clear()
-        Swag.drop(&.loadPage, 1)
-        Swag.init(&.loadPage, 1)
+        Swag.drop(ref .loadPage, 1)
+        Swag.init(ref .loadPage, 1)
     }
 
     // Runs on the worker: decodes one page and flattens it for the scale that asked for it.
@@ -349,26 +349,26 @@ impl PdfPageCache
                 return
             }
 
-            var opened = catch Pdf.Reader.open(.fileName.toString())
+            var opened = catch Pdf.Reader.open(.fileName.toString()) as e
             {
-                .readerError = Errors.message(Swag.err)
+                .readerError = Errors.message(e)
                 .loadFailure = .readerError
                 return
             }
 
-            swap(&.reader, &opened)
+            swap(ref .reader, ref opened)
             .readerReady = true
         }
 
-        var page = catch .reader.loadPage(.loadIndex)
+        var page = catch .reader.loadPage(.loadIndex) as e
         {
-            .loadFailure = Errors.message(Swag.err)
+            .loadFailure = Errors.message(e)
             return
         }
 
         // The page is this worker's own until it is adopted, so the flattening the first frame
         // needs is built here instead of inside that frame.
         page.prepare(.loadScale)
-        swap(&.loadPage, &page)
+        swap(ref .loadPage, ref page)
     }
 }

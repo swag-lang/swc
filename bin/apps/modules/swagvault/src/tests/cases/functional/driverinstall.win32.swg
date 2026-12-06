@@ -14,7 +14,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     useTestDestination(window)
     window.openVault("/install-driver.vault")
     Swag.require(window.needsDriverChoice())
@@ -28,7 +28,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let path   = Testing.tempFilePath("vault launch driver-", ".container-data")
     defer discard catch File.delete(path)
     var volume = expect Volume.create(path, "", MinimumSize)
@@ -46,7 +46,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     host.clickModalButtonWhenShown(Dialog.BtnNo)
     let mount = window.chooseDriverForMount("/install-driver.vault")
     Swag.require(host.autoHandled and mount and window.preferPortableWinFsp)
@@ -65,7 +65,7 @@ using Core, Gui
         Testing.assertContentFits(action)
         Swag.require(action.firstLinkRect().width > 0)
         var command = CommandStateEvent{id: VaultCommands.InstallWinFsp}
-        let known   = window.computeCommandState(&command)
+        let known   = window.computeCommandState(ref command)
         Swag.require(known and not command.hidden and not command.disabled)
     }
 
@@ -76,7 +76,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     host.clickModalButtonWhenShown(Dialog.BtnOk)
     let path  = "/install-driver.vault"
     let mount = window.chooseDriverForMount(path)
@@ -97,7 +97,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(&host)
+    let window = testSetupMainWindow(ref host)
     let path   = Testing.tempFilePath("vault-missing-for-install-", ".vault")
     window.openVault(path)
     useTestDestination(window)

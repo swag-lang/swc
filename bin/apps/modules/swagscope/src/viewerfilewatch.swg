@@ -27,7 +27,7 @@ impl ViewerFileWatch
     {
         if not .load.started
         {
-            .load.start(fileName, &File.info)
+            .load.start(fileName, ref File.info)
             return false
         }
 
@@ -39,7 +39,7 @@ impl ViewerFileWatch
         let matchesPath = .load.fileName == fileName and not .ignorePending
         .ignorePending = false
         var info: File.FileInfo
-        let error = .load.finish(&info)
+        let error = .load.finish(ref info)
         if not matchesPath or not error.isEmpty()
         {
             .hasCandidate = false

@@ -50,7 +50,7 @@
     stream.close()
     Swag.require(not stream.isOpen())
     var info: Linux.stat
-    let closed     = Linux.fstat(descriptor, &info)
+    let closed     = Linux.fstat(descriptor, ref info)
     let closeError = Linux.errno()
     Swag.require(closed == -1 and closeError == Linux.EBADF)
     stream.close()
@@ -60,10 +60,10 @@
 #test
 {
     var failure: Swag.Error
-    discard catch Errors.failLinuxError(Linux.ENOENT, "missing") as failure
+    discard catch Errors.failLinuxError(Linux.ENOENT, "missing") into failure
     Swag.require((failure.value() is Errors.FileNotFoundError))
-    discard catch Errors.failLinuxError(Linux.EBADF) as failure
-    let nativeError = assume cast(const *Swag.SystemError, failure.value())
+    discard catch Errors.failLinuxError(Linux.EBADF) into failure
+    let nativeError = assume cast(*const Swag.SystemError, failure.value())
     Swag.require(nativeError.errorID == cast(u64, Linux.EBADF))
     Swag.require(Errors.message(failure.value()).count > 0)
 }
@@ -74,19 +74,19 @@
 {
     var closed: File.FileStream
     var error:  Swag.Error
-    discard catch closed.nativeFileDescriptor() as error
+    discard catch closed.nativeFileDescriptor() into error
     Swag.require(error.value() is Errors.BadParameterError)
     let path = CoreTests.makeFilesystemTestPath("linux-borrowed-descriptor")
     defer discard catch File.delete(path)
     var stream     = expect File.open(path, .CreateNew, .ReadWrite, .Read)
     let descriptor = expect stream.nativeFileDescriptor()
     var info: Linux.stat
-    Swag.require(Linux.fstat(descriptor, &info) == 0)
+    Swag.require(Linux.fstat(descriptor, ref info) == 0)
     expect stream.writeAll("owned by stream")
     stream.close()
-    Swag.require(Linux.fstat(descriptor, &info) == -1 and Linux.errno() == Linux.EBADF)
+    Swag.require(Linux.fstat(descriptor, ref info) == -1 and Linux.errno() == Linux.EBADF)
     var live = expect File.openReadLive(path)
-    discard catch live.nativeFileDescriptor() as error
+    discard catch live.nativeFileDescriptor() into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 

@@ -24,10 +24,10 @@ struct CellColors
 
 impl CellColors
 {
-    func parse(source: string, theme: const *Package.OfficeTheme)->CellColors fail
+    func parse(source: string, theme: *const Package.OfficeTheme)->CellColors fail
     {
         var result: #returntype
-        result.theme = theme[]
+        result.theme = deref theme
         for rgb, index in IndexedColors
         {
             result.indexed[index] = 0xFF000000 | rgb
@@ -44,7 +44,7 @@ impl CellColors
         var token: Package.Token
         var inIndexed = false
         var index     = 0_u64
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("indexedColors")
             {
@@ -61,7 +61,7 @@ impl CellColors
                     fail Errors.UnsupportedFormatError{texts().err_TooLarge}
                 }
 
-                let color = result.color(&token)
+                let color = result.color(ref token)
                 result.valid[index] = color.valid
                 if color.valid
                 {
@@ -80,7 +80,7 @@ impl CellColors
         return result
     }
 
-    mtd const color(token: const *Package.Token, fallback = 0xFF000000_u32)->{argb: u32, valid: bool}
+    mtd const color(token: *const Package.Token, fallback = 0xFF000000_u32)->{argb: u32, valid: bool}
     {
         var result: #returntype = {fallback, true}
         if let value = token.attribute("rgb")

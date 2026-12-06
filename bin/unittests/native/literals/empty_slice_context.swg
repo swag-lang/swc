@@ -1,14 +1,14 @@
 #global private
 
-alias EmptySliceAlias = const [..] string
+alias EmptySliceAlias = [..] const string
 
-func emptySliceCount(values: const [..] string)->u64        => values.count
-func emptySliceDefault(values: const [..] string = [])->u64 => values.count
-func emptySliceReturn()->const [..] string => []
+func emptySliceCount(values: [..] const string)->u64        => values.count
+func emptySliceDefault(values: [..] const string = [])->u64 => values.count
+func emptySliceReturn()->[..] const string => []
 
 #test
 {
-    let values: const [..] string = []
+    let values: [..] const string = []
     Swag.require(values.count == 0)
     Swag.require(values != null)
     Swag.require(emptySliceCount([]) == 0)

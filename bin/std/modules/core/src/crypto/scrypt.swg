@@ -15,15 +15,15 @@ private const SalsaShiftThree: SalsaVector = [3, 0, 1, 2]
 #[Swag.Inline]
 private func scryptPack(block: *SalsaBlock)
 {
-    let words = cast([*] u32, &block[][0])
+    let words = cast([*] u32, ref (deref block)[0])
     for word in SalsaChunkSize / #sizeof(u32)
     {
         words[word] = Math.littleEndianToNative(words[word])
     }
 
-    block[][1] = Swag.vecShuffle(block[][1], SalsaShiftOne)
-    block[][2] = Swag.vecShuffle(block[][2], SalsaShiftTwo)
-    block[][3] = Swag.vecShuffle(block[][3], SalsaShiftThree)
+    (deref block)[1] = Swag.vecShuffle((deref block)[1], SalsaShiftOne)
+    (deref block)[2] = Swag.vecShuffle((deref block)[2], SalsaShiftTwo)
+    (deref block)[3] = Swag.vecShuffle((deref block)[3], SalsaShiftThree)
     Math.Simd.transpose4x4(block)
 }
 
@@ -31,10 +31,10 @@ private func scryptPack(block: *SalsaBlock)
 private func scryptUnpack(block: *SalsaBlock)
 {
     Math.Simd.transpose4x4(block)
-    block[][1] = Swag.vecShuffle(block[][1], SalsaShiftThree)
-    block[][2] = Swag.vecShuffle(block[][2], SalsaShiftTwo)
-    block[][3] = Swag.vecShuffle(block[][3], SalsaShiftOne)
-    let words = cast([*] u32, &block[][0])
+    (deref block)[1] = Swag.vecShuffle((deref block)[1], SalsaShiftThree)
+    (deref block)[2] = Swag.vecShuffle((deref block)[2], SalsaShiftTwo)
+    (deref block)[3] = Swag.vecShuffle((deref block)[3], SalsaShiftOne)
+    let words = cast([*] u32, ref (deref block)[0])
     for word in SalsaChunkSize / #sizeof(u32)
     {
         words[word] = Math.nativeToLittleEndian(words[word])
@@ -42,7 +42,7 @@ private func scryptUnpack(block: *SalsaBlock)
 }
 
 #[Swag.Inline]
-private func(Packed: bool, Count: u8) scryptRotate(value: SalsaVector)->SalsaVector
+private func scryptRotate!{Packed: bool, Count: u8}(value: SalsaVector)->SalsaVector
 {
     #static if Packed
     {
@@ -55,21 +55,21 @@ private func(Packed: bool, Count: u8) scryptRotate(value: SalsaVector)->SalsaVec
 }
 
 #[Swag.Inline]
-private func(Packed: bool) scryptSalsaRound(a, b, c, d: *SalsaVector)
+private func scryptSalsaRound!{Packed: bool}(a, b, c, d: *SalsaVector)
 {
-    b[] ^= scryptRotate!{Packed, 7_u8}(a[] + d[])
-    c[] ^= scryptRotate!{Packed, 9_u8}(b[] + a[])
-    d[] ^= scryptRotate!{Packed, 13_u8}(c[] + b[])
-    a[] ^= scryptRotate!{Packed, 18_u8}(d[] + c[])
+    deref b ^= scryptRotate!{Packed, 7_u8}(deref a + deref d)
+    deref c ^= scryptRotate!{Packed, 9_u8}(deref b + deref a)
+    deref d ^= scryptRotate!{Packed, 13_u8}(deref c + deref b)
+    deref a ^= scryptRotate!{Packed, 18_u8}(deref d + deref c)
 }
 
 #[Swag.Inline]
-private func(Packed: bool) scryptSalsa208(target: *SalsaBlock, previous, source: const *SalsaBlock)
+private func scryptSalsa208!{Packed: bool}(target: *SalsaBlock, previous, source: *const SalsaBlock)
 {
-    var a = previous[][0] ^ source[][0]
-    var b = previous[][1] ^ source[][1]
-    var c = previous[][2] ^ source[][2]
-    var d = previous[][3] ^ source[][3]
+    var a = (deref previous)[0] ^ (deref source)[0]
+    var b = (deref previous)[1] ^ (deref source)[1]
+    var c = (deref previous)[2] ^ (deref source)[2]
+    var d = (deref previous)[3] ^ (deref source)[3]
 
     let startA = a
     let startB = b
@@ -81,36 +81,36 @@ private func(Packed: bool) scryptSalsa208(target: *SalsaBlock, previous, source:
         var columnB = Swag.vecShuffle(d, SalsaShiftOne)
         var columnC = Swag.vecShuffle(c, SalsaShiftTwo)
         var columnD = Swag.vecShuffle(b, SalsaShiftThree)
-        scryptSalsaRound!{Packed}(&a, &columnB, &columnC, &columnD)
+        scryptSalsaRound!{Packed}(ref a, ref columnB, ref columnC, ref columnD)
         b = Swag.vecShuffle(columnD, SalsaShiftOne)
         c = Swag.vecShuffle(columnC, SalsaShiftTwo)
         d = Swag.vecShuffle(columnB, SalsaShiftThree)
-        scryptSalsaRound!{Packed}(&a, &b, &c, &d)
+        scryptSalsaRound!{Packed}(ref a, ref b, ref c, ref d)
     }
 
-    target[][0] = startA + a
-    target[][1] = startB + b
-    target[][2] = startC + c
-    target[][3] = startD + d
+    (deref target)[0] = startA + a
+    (deref target)[1] = startB + b
+    (deref target)[2] = startC + c
+    (deref target)[3] = startD + d
 }
 
 #[Swag.Inline]
-private func(Packed: bool) scryptBlockMix(source: const [*] SalsaBlock, target: [*] SalsaBlock, r: u32)
+private func scryptBlockMix!{Packed: bool}(source: [*] const SalsaBlock, target: [*] SalsaBlock, r: u32)
 {
     let blockCount = cast(u64, r) * 2
-    var previous   = &source[blockCount - 1]
+    var previous   = ref source[blockCount - 1]
     for chunk in blockCount
     {
         // BlockMix groups the even chunks before the odd chunks.
-        let result = &target[chunk / 2 + (chunk % 2) * r]
-        scryptSalsa208!{Packed}(result, previous, &source[chunk])
+        let result = ref target[chunk / 2 + (chunk % 2) * r]
+        scryptSalsa208!{Packed}(result, previous, ref source[chunk])
 
         // The output block becomes the input state for the next chunk.
         previous = result
     }
 }
 
-private func(Packed: bool) scryptRomix(block: [..] u8, costN: u32, blockR: u32, blockSize: u64)
+private func scryptRomix!{Packed: bool}(block: [..] u8, costN: u32, blockR: u32, blockSize: u64)
 {
     let vectorSize  = blockSize * costN
     let scratchSize = vectorSize + blockSize
@@ -127,7 +127,7 @@ private func(Packed: bool) scryptRomix(block: [..] u8, costN: u32, blockR: u32, 
     let blocks = cast([*] SalsaBlock, block.buffer)
     for chunk in chunks
     {
-        scryptPack(&blocks[chunk])
+        scryptPack(ref blocks[chunk])
     }
 
     var current = blocks
@@ -147,7 +147,7 @@ private func(Packed: bool) scryptRomix(block: [..] u8, costN: u32, blockR: u32, 
     {
         // N fits in 32 bits, so Integerify needs only the low word.
         let integer  = current[chunks - 1][0][0]
-        let selected = cast(const [*] SalsaVector, storage + (cast(u64, integer & mask) * blockSize))
+        let selected = cast([*] const SalsaVector, storage + (cast(u64, integer & mask) * blockSize))
         let active   = cast([*] SalsaVector, current)
         for group in blockSize / VectorSize
         {
@@ -163,7 +163,7 @@ private func(Packed: bool) scryptRomix(block: [..] u8, costN: u32, blockR: u32, 
     // The two N-step loops leave the final block in the caller's buffer.
     for chunk in chunks
     {
-        scryptUnpack(&blocks[chunk])
+        scryptUnpack(ref blocks[chunk])
     }
 }
 
@@ -185,7 +185,7 @@ private func scryptRomixDispatch(block: [..] u8, costN: u32, blockR: u32, blockS
 // `maxMemoryBytes` bounds the ROMix vectors and working buffers before allocation. The output
 // may be empty. Fails with [[Core.Errors.BadParameterError]] for invalid cost parameters or when
 // the requested working set exceeds the memory bound.
-func scrypt(password, salt: const [..] u8, costN, blockR, parallelP: u32, maxMemoryBytes: u64, destination: [..] u8) fail
+func scrypt(password, salt: [..] const u8, costN, blockR, parallelP: u32, maxMemoryBytes: u64, destination: [..] u8) fail
 {
     if costN < 2 or (costN & (costN - 1)) != 0 or not blockR or not parallelP
     {
@@ -230,13 +230,13 @@ func scrypt(password, salt: const [..] u8, costN, blockR, parallelP: u32, maxMem
     // ROMix lanes are independent; each worker owns its block and its N-block vector.
     if parallelP > 1
     {
-        catch parallel for |&blocks, costN, blockR, blockSize| lane in parallelP
+        catch parallel for |ref blocks, costN, blockR, blockSize| lane in parallelP
         {
             let offset = cast(u64, lane) * blockSize
             scryptRomixDispatch(blocks.toSlice()[offset until offset + blockSize], costN, blockR, blockSize)
-        }
+        } as e
         {
-            fail Swag.err
+            fail e
         }
     }
     else

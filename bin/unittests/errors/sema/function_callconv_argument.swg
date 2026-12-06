@@ -9,5 +9,5 @@ func takesCCallback(callback: CCallback) { discard callback }
 
 #test
 {
-    takesCCallback(cast(CCallback, &swagCallback))     // swc-expected-error {{sema_err_cannot_cast}}
+    takesCCallback(cast(CCallback, ref swagCallback))     // swc-expected-error {{sema_err_cannot_cast}}
 }

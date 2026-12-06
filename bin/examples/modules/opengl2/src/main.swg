@@ -63,24 +63,24 @@ func onResize(_: *Env.Window, width, height: s32)
     defer catch g_Window.close()
     #static if #os == Swag.TargetOs.Linux
     {
-        g_Context = try Ogl.Platform.Xcb.createContext(&g_Window)
+        g_Context = try Ogl.Platform.Xcb.createContext(ref g_Window)
     }
     else
     {
-        g_Context = try Ogl.Platform.Win32.createContext(&g_Window)
+        g_Context = try Ogl.Platform.Win32.createContext(ref g_Window)
     }
 
     defer g_Context.destroy()
     glInitExtensions()
 
     var vertexArray: GLuint
-    glGenVertexArrays(1, &vertexArray)
-    defer glDeleteVertexArrays(1, &vertexArray)
+    glGenVertexArrays(1, ref vertexArray)
+    defer glDeleteVertexArrays(1, ref vertexArray)
     glBindVertexArray(vertexArray)
 
     var vertexBuffer: GLuint
-    glGenBuffers(1, &vertexBuffer)
-    defer glDeleteBuffers(1, &vertexBuffer)
+    glGenBuffers(1, ref vertexBuffer)
+    defer glDeleteBuffers(1, ref vertexBuffer)
     glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer)
     glBufferData(GL_ARRAY_BUFFER, #sizeof(VertexBufferData), VertexBufferData.buffer, GL_STATIC_DRAW)
     glEnableVertexAttribArray(0)
@@ -90,7 +90,7 @@ func onResize(_: *Env.Window, width, height: s32)
     defer glDeleteProgram(program)
     glUseProgram(program)
 
-    g_Window.callbacks.onResize = &onResize
+    g_Window.callbacks.onResize = ref onResize
 
     try g_Window.show()
 

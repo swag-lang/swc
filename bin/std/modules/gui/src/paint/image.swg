@@ -5,7 +5,7 @@ using Pixel
 public struct PaintImage
 {
     // Callback painting one image with the offscreen application and its painter; the only field a caller sets.
-    public paint: (func||(app: *Application, painter: *Painter))?
+    public paint: maybe func||(app: *Application, painter: *Painter)
 
     private
     {
@@ -33,7 +33,7 @@ impl PaintImage
             return false
         }
 
-        let painter = &pt.painter
+        let painter = ref pt.painter
         painter.begin()
         painter.setParams(.Antialiased)
         painter.clear(Argb.Zero)
@@ -79,7 +79,7 @@ impl PaintImage
     public mtd init(w, h: s32)
     {
         Swag.assert(w > 0 and h > 0, "paint image dimensions must be positive")
-        .surface = expect .app.createSurface(0, 0, 1, 1, hook: &onEvent)
+        .surface = expect .app.createSurface(0, 0, 1, 1, hook: ref onEvent)
         .surface.userData = me
         .w       = w
         .h       = h

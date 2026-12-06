@@ -43,8 +43,8 @@ using Core, Pixel, Pdf
     const Dict    = "/Type /XObject /Subtype /Image /Width 17 /Height 19 /ColorSpace [/Lab << /WhitePoint [0.9642 1 0.8249] >>] /BitsPerComponent 8 /Decode [3.75 94.25 80.25 -87.5 -96.75 91.25] /Mask [0 127 0 255 0 255]"
     const Content = "q 17 0 0 19 0 0 cm /Im0 Do Q"
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Dict, samples)
-    let pdf      = singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+    addStreamObject(ref objects, 5, Dict, samples)
+    let pdf      = singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, Content), objects.toSlice())
     let document = expect Document.decode(pdf.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     for i in Width * Height

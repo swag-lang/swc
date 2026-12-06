@@ -10,22 +10,22 @@ func failureAllocator(allocator: *Allocator, electric = false)->IAllocator
 {
     allocator.setup()
     allocator.configure(electric, false, false, false, false)
-    return Swag.makeInterface(allocator, #typeof(allocator[]), IAllocator)
+    return Swag.makeInterface(allocator, #typeof(deref allocator), IAllocator)
 }
 
-func allocOne(itf: IAllocator, size: u64)->*void?
+func allocOne(itf: IAllocator, size: u64)->maybe *void
 {
     var request: AllocatorRequest
     request.size = size
-    itf.alloc(&request)
+    itf.alloc(ref request)
     return request.address
 }
 
-func freeOne(itf: IAllocator, address: *void?)
+func freeOne(itf: IAllocator, address: maybe *void)
 {
     var request: AllocatorRequest
     request.address = address
-    itf.free(&request)
+    itf.free(ref request)
 }
 
 // A page bit marks exactly the pages carrying blocks, an idle bit only a free page, and no bit lies
@@ -35,8 +35,8 @@ func checkSegments(allocator: *Allocator)
     var segment = allocator.firstSegment
     while segment
     {
-        let pageMask = atomicGet(&segment.pageMask)
-        let idleMask = atomicGet(&segment.idleMask)
+        let pageMask = atomicGet(ref segment.pageMask)
+        let idleMask = atomicGet(ref segment.idleMask)
         Swag.assert((pageMask & idleMask) == 0)
         Swag.assert((pageMask & ~segment.usableMask) == 0)
         Swag.assert((idleMask & ~segment.usableMask) == 0)
@@ -74,13 +74,13 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     for after in 0 until 4
     {
         var allocator: Allocator
-        let itf = failureAllocator(&allocator)
+        let itf = failureAllocator(ref allocator)
         allocatorFailOsCommit(after, sticky: true)
         let address = allocOne(itf, 64)
         let refused = g_AllocatorOsFailures.commit.failures
         allocatorClearOsFailures()
 
-        checkSegments(&allocator)
+        checkSegments(ref allocator)
         if refused != 0
         {
             Swag.require(address == null)
@@ -93,7 +93,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
             freeOne(itf, address)
         }
 
-        checkRecovers(&allocator, itf)
+        checkRecovers(ref allocator, itf)
     }
 }
 
@@ -105,12 +105,12 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     for after in 0 until 4
     {
         var allocator: Allocator
-        let itf = failureAllocator(&allocator)
+        let itf = failureAllocator(ref allocator)
         allocatorFailOsCommit(after)
         let address = allocOne(itf, 64)
         allocatorClearOsFailures()
 
-        checkSegments(&allocator)
+        checkSegments(ref allocator)
         if address
         {
             Swag.require(allocator.stats().countAlloc == 1)
@@ -121,7 +121,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
             Swag.require(allocator.stats().countAlloc == 0)
         }
 
-        checkRecovers(&allocator, itf)
+        checkRecovers(ref allocator, itf)
     }
 }
 
@@ -130,14 +130,14 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
 #test
 {
     var allocator: Allocator
-    let itf = failureAllocator(&allocator)
+    let itf = failureAllocator(ref allocator)
     allocatorFailOsReserve()
     Swag.require(allocOne(itf, 64) == null)
     Swag.require(g_AllocatorOsFailures.reserve.failures == 1)
     allocatorClearOsFailures()
     Swag.require(allocator.firstHeap == null)
     Swag.require(allocator.stats().countAlloc == 0)
-    checkRecovers(&allocator, itf)
+    checkRecovers(ref allocator, itf)
 }
 
 // When the current page is exhausted, a refused page commit releases the page bit it had claimed
@@ -145,11 +145,11 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
 #test
 {
     var allocator: Allocator
-    let itf   = failureAllocator(&allocator)
+    let itf   = failureAllocator(ref allocator)
     let first = unwrap allocOne(itf, 64)
     let page  = unwrap allocatorPageOf(cast(u64, first))
     let fill  = cast(u64, page.capacityBytes() / page.blockSize) - 1
-    var held:      [1024] (*void?)
+    var held:      [1024] maybe *void
     Swag.require(fill <= held.count)
     for i in fill
     {
@@ -163,15 +163,15 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     Swag.require(g_AllocatorOsFailures.commit.failures >= 1)
     allocatorClearOsFailures()
     Swag.require(allocator.stats().countPage == 1)
-    Swag.require(Swag.countOnes(atomicGet(&segment.pageMask)) == 1)
-    checkSegments(&allocator)
+    Swag.require(Swag.countOnes(atomicGet(ref segment.pageMask)) == 1)
+    checkSegments(ref allocator)
 
     allocatorFailOsCommit()
     let served = allocOne(itf, 64)
     allocatorClearOsFailures()
     Swag.require(served != null)
     Swag.require(allocatorSegmentOf(unwrap allocatorPageOf(cast(u64, served))) != segment)
-    checkSegments(&allocator)
+    checkSegments(ref allocator)
 
     freeOne(itf, served)
     for i in fill
@@ -179,7 +179,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
         freeOne(itf, held[i])
     }
     freeOne(itf, first)
-    checkRecovers(&allocator, itf)
+    checkRecovers(ref allocator, itf)
 }
 
 // With every arena reported full, a segment needs a new reservation. Refused, no segment comes and
@@ -190,7 +190,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     let owner = defaultAllocator()
 
     // Take every pooled segment of the shape first, so the acquisitions under test must create one.
-    var held: [256] (*AllocatorSegment?)
+    var held: [256] maybe *AllocatorSegment
     let pooled = allocatorPooledSegmentCount(AllocatorSmallUnitShift)
     Swag.require(pooled <= held.count)
     for i in pooled
@@ -200,18 +200,18 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     }
     Swag.require(allocatorPooledSegmentCount(AllocatorSmallUnitShift) == 0)
 
-    let reserves = atomicGet(&g_AllocatorOsReserveCount)
+    let reserves = atomicGet(ref g_AllocatorOsReserveCount)
     allocatorFillArenas()
     allocatorFailOsReserve()
     Swag.require(allocatorAcquireSegment(owner, AllocatorSmallUnitShift) == null)
     Swag.require(g_AllocatorOsFailures.reserve.failures == 1)
-    Swag.require(atomicGet(&g_AllocatorOsReserveCount) == reserves)
+    Swag.require(atomicGet(ref g_AllocatorOsReserveCount) == reserves)
 
     allocatorClearOsFailures()
     allocatorFillArenas()
     let fresh = allocatorAcquireSegment(owner, AllocatorSmallUnitShift)
     Swag.require(fresh != null)
-    Swag.require(atomicGet(&g_AllocatorOsReserveCount) == reserves + 1)
+    Swag.require(atomicGet(ref g_AllocatorOsReserveCount) == reserves + 1)
     allocatorClearOsFailures()
 
     allocatorReleaseSegment(fresh)
@@ -232,7 +232,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
             continue
         }
         var allocator: Allocator
-        let itf    = failureAllocator(&allocator, electric)
+        let itf    = failureAllocator(ref allocator, electric)
         let before = allocator.stats()
 
         allocatorFailOsReserve()
@@ -265,11 +265,11 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
 #test
 {
     var allocator: Allocator
-    let itf = failureAllocator(&allocator)
+    let itf = failureAllocator(ref allocator)
 
     var request: AllocatorRequest
     request.size = 66000
-    itf.alloc(&request)
+    itf.alloc(ref request)
     let original = unwrap request.address
     let bytes    = cast([*] u8, original)
     for i in 66000
@@ -280,7 +280,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     allocatorFailOsCommit()
     request.oldSize = 66000
     request.size    = 72000
-    itf.realloc(&request)
+    itf.realloc(ref request)
     Swag.require(g_AllocatorOsFailures.commit.failures == 1)
     allocatorClearOsFailures()
 
@@ -293,7 +293,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     Swag.require(allocator.stats().countAlloc == 1)
     Swag.require(allocator.cachedBlockCount == 1)
 
-    itf.free(&request)
+    itf.free(ref request)
     allocator.releaseAll()
 }
 
@@ -302,7 +302,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
 #test
 {
     var allocator: Allocator
-    let itf = failureAllocator(&allocator)
+    let itf = failureAllocator(ref allocator)
 
     let first  = unwrap allocOne(itf, 66000)
     let region = allocator.headerOf(cast(u64, first)).allocAddr

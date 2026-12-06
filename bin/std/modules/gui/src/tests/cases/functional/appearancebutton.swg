@@ -10,9 +10,9 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(480, 240)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
-    let button = AppearanceButton.create(&host.surface)
+    let button = AppearanceButton.create(ref host.surface)
     host.surfaceWnd.sendResizeEvent()
 
     let systemGap      = host.theme.metrics.wnd_CaptionButtonGap
@@ -38,14 +38,14 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(640, 400)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
     host.surfaceWnd.sendResizeEvent()
 
-    let button = AppearanceButton.create(&host.surface)
-    button.sigThemeChanged   += func|count = &themeChanges|(_) { count[] += 1 }
-    button.sigAboutRequested += func|count = &aboutRequests|(_) { count[] += 1 }
+    let button = AppearanceButton.create(ref host.surface)
+    button.sigThemeChanged   += func|count = ref themeChanges|(_) { deref count += 1 }
+    button.sigAboutRequested += func|count = ref aboutRequests|(_) { deref count += 1 }
 
-    let lens = Lens.View.create(&host.root)
+    let lens = Lens.View.create(ref host.root)
     button.addToLens(lens)
 
     // A query naming the group lists all of it, with the choice in force checked.
@@ -71,10 +71,10 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(640, 400)
     host.surface.flags = SurfaceFlags.StandardWindow
-    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.create(ref host.root, null)
 
-    let button = AppearanceButton.create(&host.surface)
-    let lens   = Lens.View.create(&host.root)
+    let button = AppearanceButton.create(ref host.surface)
+    let lens   = Lens.View.create(ref host.root)
     button.addToLens(lens)
 
     let menu = lens.createCommandMenu()
@@ -101,12 +101,12 @@ using Swag, Core, Pixel
         host.setup(640, 400)
         host.surface.flags = SurfaceFlags.StandardWindow
         host.app.setAppearance(appearance)
-        host.surfaceWnd.create(&host.root, null)
+        host.surfaceWnd.create(ref host.root, null)
 
-        let button = AppearanceButton.create(&host.surface)
+        let button = AppearanceButton.create(ref host.surface)
         Swag.require(button.appearanceTheme == appearance)
 
-        let lens = Lens.View.create(&host.root)
+        let lens = Lens.View.create(ref host.root)
         button.addToLens(lens)
         lens.open(strings().appearance_Theme)
         let selected = appearance == .Light ? 1 : 2

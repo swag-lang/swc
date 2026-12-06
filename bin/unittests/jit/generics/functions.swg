@@ -1,12 +1,12 @@
 #global private
 
-func(T) echo(value: T)->T                            => value
-func(T) doubleLeftLiteral(value: T)                  => 2 * value
-func(T = s32, V = s32) mixedMultiply(a: T, b: V)     => a * b
-func(T = s32) defaultValue()->T                      => 11
-func(N: s32 = 3) bias(value: s32)->s32               => value + N
-func(T, N: s32) arrayCount(values: [N] T)->s32       => N
-func(T, N: s32 = 2) partialCount(values: [N] T)->s32 => N
+func echo!{T}(value: T)->T                            => value
+func doubleLeftLiteral!{T}(value: T)                  => 2 * value
+func mixedMultiply!{T = s32, V = s32}(a: T, b: V)     => a * b
+func defaultValue!{T = s32}()->T                      => 11
+func bias!{N: s32 = 3}(value: s32)->s32               => value + N
+func arrayCount!{T, N: s32}(values: [N] T)->s32       => N
+func partialCount!{T, N: s32 = 2}(values: [N] T)->s32 => N
 
 #assert(#typeof(defaultValue()) == s32)
 #assert(#typeof(defaultValue!{f64}()) == f64)
@@ -32,8 +32,8 @@ func(T, N: s32 = 2) partialCount(values: [N] T)->s32 => N
 
 #test
 {
-    func(T) localDouble(value: T) => 2 * value
-    func(T = s32, V = s32) localMixedMultiply(a: T, b: V) => a * b
+    func localDouble!{T}(value: T) => 2 * value
+    func localMixedMultiply!{T = s32, V = s32}(a: T, b: V) => a * b
 
     Swag.require(localDouble!{s32}(21) == 42)
     Swag.require(localDouble(2.5_f32) == 5.0_f32)

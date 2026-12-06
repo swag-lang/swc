@@ -13,7 +13,7 @@ func distinctGlobals()->u64 => g_Zero + g_Initialized
 func reloadAfterStore(address: *u64, value: u64)->u64
 {
     let before = g_Zero
-    address[] = value
+    deref address = value
     return before + g_Zero
 }
 
@@ -23,7 +23,7 @@ func reloadAfterStore(address: *u64, value: u64)->u64
     g_Initialized = 11
     Swag.require(repeatedGlobal() == 14)
     Swag.require(distinctGlobals() == 18)
-    Swag.require(reloadAfterStore(&g_Zero, 31) == 38)
-    Swag.require(reloadAfterStore(&g_Initialized, 41) == 62)
+    Swag.require(reloadAfterStore(ref g_Zero, 31) == 38)
+    Swag.require(reloadAfterStore(ref g_Initialized, 41) == 62)
     Swag.require(distinctGlobals() == 72)
 }

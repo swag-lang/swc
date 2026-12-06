@@ -21,7 +21,7 @@ func stopWith(message: string)
 #test
 {
     var ran    = false
-    let caught = Swag.catchPanic(func|&ran|() { ran = true })
+    let caught = Swag.catchPanic(func|ref ran|() { ran = true })
     Swag.require(ran)
     Swag.require(not caught.raised and caught.message() == "")
 }
@@ -30,7 +30,7 @@ func stopWith(message: string)
 #test
 {
     var innerRaised = false
-    let outer       = Swag.catchPanic(func|&innerRaised|() { innerRaised = Swag.catchPanic(func() { stopWith("nested") }).raised })
+    let outer       = Swag.catchPanic(func|ref innerRaised|() { innerRaised = Swag.catchPanic(func() { stopWith("nested") }).raised })
     Swag.require(innerRaised)
     Swag.require(not outer.raised)
 }
@@ -43,7 +43,7 @@ func stopWith(message: string)
     {
         long[i] = 'x'
     }
-    let message = Swag.makeString(&long[0], long.count)
+    let message = Swag.makeString(ref long[0], long.count)
     let caught  = Swag.catchPanic(func|message|() { stopWith(message) })
     Swag.require(caught.raised and caught.message().count == 256)
 }

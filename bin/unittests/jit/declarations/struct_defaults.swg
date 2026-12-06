@@ -35,7 +35,7 @@ struct DefaultOuter
     {
         var value: DefaultOuter
         var boxed: any = value
-        let refValue   = assume cast(const *DefaultOuter, boxed)
+        let refValue   = assume cast(*const DefaultOuter, boxed)
         var copyValue  = assume cast(DefaultOuter, boxed)
         copyValue.tail = 42
         return refValue.text == "jit" and

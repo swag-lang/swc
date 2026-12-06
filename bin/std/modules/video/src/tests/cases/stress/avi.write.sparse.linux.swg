@@ -37,7 +37,7 @@ func appendSparseJunk(writer: *Writer, path: string, end: u64)
         expect writer.addFrame(videoGrayImage(32, 24, shade))
         if rank + 1 < Shades.count
         {
-            appendSparseJunk(&writer, path, encoder.riffStart + encoder.riffLimit - 128)
+            appendSparseJunk(ref writer, path, encoder.riffStart + encoder.riffLimit - 128)
         }
     }
 
@@ -48,8 +48,8 @@ func appendSparseJunk(writer: *Writer, path: string, end: u64)
 
     var direct = expect ByteSource.openFile(path)
     var avi:     Avi.Decoder
-    let decoder: IDecoder = &avi
-    let info   = expect decoder.open(&direct)
+    let decoder: IDecoder = ref avi
+    let info   = expect decoder.open(ref direct)
     Swag.require(info.frameCount == Shades.count)
     Swag.require(avi.frames[0].offset < Swag.U32.Max and avi.frames[5].offset > Swag.U32.Max)
     Swag.require(avi.frames[5].isSync)
@@ -59,7 +59,7 @@ func appendSparseJunk(writer: *Writer, path: string, end: u64)
     var picture: Image
     for rank in [5_u64, 0, 3, 2, 4, 1]
     {
-        expect reader.decodeFrameInto(&picture, rank)
+        expect reader.decodeFrameInto(ref picture, rank)
         videoAssertGray(picture.pixelColor(16, 12), Shades[rank], tolerance: 6)
         Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
     }

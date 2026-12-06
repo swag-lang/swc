@@ -44,7 +44,7 @@ func day7B0()
     var r = expect Parser.RegExp.create(#raw "\d+ \w+ \w+")
     for l in lines
     {
-        let split = Tokenize.split(l[], " bags contain ")
+        let split = Tokenize.split(deref l, " bags contain ")
         for v in r.grepAll(split[1])
         {
             let splitVal = Tokenize.split(v, ' '_u8, 1)
@@ -72,7 +72,7 @@ func day7B0()
         return total
     }
 
-    let total = count(&id, "shiny gold")
+    let total = count(ref id, "shiny gold")
 
     Swag.assert(total == 9339)
 }
@@ -87,7 +87,7 @@ func day7B1()
     var r = expect Parser.RegExp.create(#raw "(\d+) (\w+ \w+)")
     for l in lines
     {
-        let split = Tokenize.split(l[], " bags contain ")
+        let split = Tokenize.split(deref l, " bags contain ")
         for v in r.grepAll(split[1])
         {
             discard r.match(v)
@@ -115,7 +115,7 @@ func day7B1()
         return total
     }
 
-    let total = count(&id, "shiny gold")
+    let total = count(ref id, "shiny gold")
 
     Swag.assert(total == 9339)
 }

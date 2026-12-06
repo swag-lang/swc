@@ -94,7 +94,7 @@ using Core, Viewers
     Swag.require((expect formats.format("12.5", 1)).text == "$12.50")
     Swag.require((expect formats.format("0.25", 2)).text == "25%")
     var error: Swag.Error
-    discard catch formats.format("12.5", 99) as error
+    discard catch formats.format("12.5", 99) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 

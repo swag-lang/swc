@@ -2,7 +2,7 @@
 
 using Swag, Core, Core.Errors
 
-private func rasterFile(width, height, depth, kind: u32, raster: const [..] u8, map: const [..] u8? = null)->Array!{u8}
+private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, map: maybe [..] const u8 = null)->Array!{u8}
 {
     let length         = kind == 0 ? 0_u32 : cast(u32, raster.count)
     let mapCount       = map ? cast(u32, map.count) : 0_u32
@@ -106,13 +106,13 @@ private func rasterFile(width, height, depth, kind: u32, raster: const [..] u8, 
     const Raw: [4] u8 = [10, 20, 30, 0]
     let raw = rasterFile(1, 1, 24, 1, Raw)
     var outcome: Swag.Error
-    catch { discard try Image.decode("limited.ras", raw.toSlice(), DecodeOptions{maxDecodedBytes: 2}) } as outcome
+    catch { discard try Image.decode("limited.ras", raw.toSlice(), DecodeOptions{maxDecodedBytes: 2}) } into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("limited.ras", raw.toSlice(), DecodeOptions{maxInputBytes: 32}) } as outcome
+    catch { discard try Image.decode("limited.ras", raw.toSlice(), DecodeOptions{maxInputBytes: 32}) } into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 
     let truncated = raw.toSlice()[0 until raw.count - 1]
-    catch { discard try Image.decode("truncated.ras", truncated) } as outcome
+    catch { discard try Image.decode("truncated.ras", truncated) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     const Missing: [3] u8 = [1, 0x80, 4]
@@ -120,14 +120,14 @@ private func rasterFile(width, height, depth, kind: u32, raster: const [..] u8, 
     for raster in [Missing, Excess]
     {
         let encoded = rasterFile(3, 1, 8, 2, raster)
-        catch { discard try Image.decode("bad-run.ras", encoded.toSlice()) } as outcome
+        catch { discard try Image.decode("bad-run.ras", encoded.toSlice()) } into outcome
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
     const InvalidIndex: [2] u8 = [1, 0]
     const SingleColor:  [3] u8 = [11, 12, 13]
     let encoded = rasterFile(1, 1, 8, 1, InvalidIndex, SingleColor)
-    catch { discard try Image.decode("bad-index.ras", encoded.toSlice()) } as outcome
+    catch { discard try Image.decode("bad-index.ras", encoded.toSlice()) } into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
 
@@ -177,14 +177,14 @@ private func rasterFile(width, height, depth, kind: u32, raster: const [..] u8, 
 {
     var error: Swag.Error
     let rgba = Image.create(1, 1, .RGBA8, [1_u8, 2, 3, 255])
-    catch { discard try rgba.encodeToBytes("alpha.ras") } as error
+    catch { discard try rgba.encodeToBytes("alpha.ras") } into error
     Swag.require(error.value() is UnsupportedFormatError)
 
     let wide = Image.create(1, 1, .RGB16)
-    catch { discard try wide.encodeToBytes("wide.ras") } as error
+    catch { discard try wide.encodeToBytes("wide.ras") } into error
     Swag.require(error.value() is UnsupportedFormatError)
 
     let gray = Image.create(1, 1, .Gray8, [0_u8])
-    catch { discard try gray.encodeToBytes("rle.ras", Ras.EncodeOptions{rle: true}) } as error
+    catch { discard try gray.encodeToBytes("rle.ras", Ras.EncodeOptions{rle: true}) } into error
     Swag.require(error.value() is UnsupportedFormatError)
 }

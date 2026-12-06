@@ -8,7 +8,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: true, caption: true)
     defer
     {
         main.libWnd.requestClose()
@@ -38,7 +38,7 @@ using Swag, Core
     Swag.require(capture.items[captureDirect - 2]!.separator)
     Swag.require(capture.items[captureDirect - 1]!.id == ActionCapture.Record)
     Swag.require(capture.items[captureDirect]!.separator)
-    var delay: *MenuCtrl?
+    var delay: maybe *MenuCtrl
     for item in capture.items where item and item.name.text == appStrings().act_DelayBefore
     {
         delay = item.popup
@@ -74,7 +74,7 @@ using Swag, Core
     let edit = menu.items[2]!.popup
     Swag.require(edit.items[0]!.id == ActionUndo.DoUndo and edit.items[2]!.separator)
     Swag.require(edit.items[3]!.id == ActionCopyPaste.Copy and edit.items[7]!.separator)
-    var selection: *MenuCtrl?
+    var selection: maybe *MenuCtrl
     for item in edit.items where item and item.name.text == appStrings().lens_Selection
     {
         selection = item.popup
@@ -113,9 +113,9 @@ using Swag, Core
     Swag.require(application.items[3]!.popup.items.count == Gui.languages().count + 1)
 
     var chosen: bool
-    host.app.sigFrame += func|host = &host, chosen = &chosen|(_)
+    host.app.sigFrame += func|host = ref host, chosen = ref chosen|(_)
     {
-        if chosen[]
+        if deref chosen
         {
             return
         }
@@ -123,7 +123,7 @@ using Swag, Core
         Swag.require(host.openPopupSubMenu(appStrings().ui_MenuCapture))
         Swag.require(host.openPopupSubMenu(appStrings().act_DelayBefore))
         Swag.require(host.clickPopupMenuItem(ActionCaptureDelay.Delay3))
-        chosen[] = true
+        deref chosen = true
     }
 
     main.menuLauncher.sigPressed.call(cast(*Button, main.menuLauncher))
@@ -136,7 +136,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true, caption: true)
+    let main = testSetupEditorSurface(ref host, dark: true, caption: true)
     defer
     {
         discard catch main.appearanceButton.setAppearanceLanguage(Gui.ReferenceLanguage)
@@ -146,14 +146,14 @@ using Swag, Core
     }
 
     var selected: bool
-    host.app.sigFrame += func|host = &host, selected = &selected|(_)
+    host.app.sigFrame += func|host = ref host, selected = ref selected|(_)
     {
-        if selected[] or not host.capturedPopupMenu()
+        if deref selected or not host.capturedPopupMenu()
         {
             return
         }
 
-        selected[] = true
+        deref selected = true
         Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
         Swag.require(host.openPopupSubMenu(Gui.strings().appearance_Theme))
         let theme = unwrap host.capturedPopupMenu()
@@ -167,18 +167,18 @@ using Swag, Core
     Swag.require(host.capturedOptionSheet() == null)
 
     selected = false
-    host.app.sigFrame += func|host = &host, selected = &selected|(_)
+    host.app.sigFrame += func|host = ref host, selected = ref selected|(_)
     {
-        if selected[] or not host.capturedPopupMenu()
+        if deref selected or not host.capturedPopupMenu()
         {
             return
         }
 
-        selected[] = true
+        deref selected = true
         Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
         Swag.require(host.openPopupSubMenu(Gui.strings().appearance_Language))
         let languages = unwrap host.capturedPopupMenu()
-        var french: WndId?
+        var french: maybe WndId
         for item in languages.items where item and item.name.text == "Français"
         {
             french = item.id
@@ -198,7 +198,7 @@ using Swag, Core
     var quit = ""
     for section in main.lens.results.sections where section
     {
-        for &entry in section.entries where entry.id == ActionGlobal.Exit
+        for ref entry in section.entries where entry.id == ActionGlobal.Exit
         {
             quit = entry.title
         }
@@ -212,7 +212,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -236,7 +236,7 @@ using Swag, Core
                 continue
             }
 
-            for &entry in section.entries where (entry.id or entry.run) and entry.lead.isEmpty() and not entry.paint
+            for ref entry in section.entries where (entry.id or entry.run) and entry.lead.isEmpty() and not entry.paint
             {
                 Swag.require(entry.glyph.isValid(), entry.title)
                 commands += 1
@@ -252,7 +252,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false)
+    let main = testSetupEditorSurface(ref host, dark: false)
     defer
     {
         main.libWnd.requestClose()
@@ -276,9 +276,9 @@ using Swag, Core
     }
 
     var results: Lens.Results
-    main.libWnd.describeCommands(&results, "", "Trash", [ActionLibTrash.Toggle, ActionLibTrash.Empty, ActionLibTrash.Restore, ActionLibTrash.DeleteForever])
+    main.libWnd.describeCommands(ref results, "", "Trash", [ActionLibTrash.Toggle, ActionLibTrash.Empty, ActionLibTrash.Restore, ActionLibTrash.DeleteForever])
     Swag.require(results.sections.count == 1 and results.sections[0]!.entries.count == 4)
-    for &entry, index in results.sections[0]!.entries
+    for ref entry, index in results.sections[0]!.entries
     {
         Swag.require(entry.glyph.isValid())
         Swag.require(entry.critical == (index == 1 or index == 3))
@@ -296,7 +296,7 @@ using Swag, Core
     Swag.require(not main.lens.rows.isEmpty())
     for section in main.lens.results.sections where section
     {
-        for &entry in section.entries where entry.id == ActionSelection.DeleteSelection or entry.id == ActionFile.DeleteCapture
+        for ref entry in section.entries where entry.id == ActionSelection.DeleteSelection or entry.id == ActionFile.DeleteCapture
         {
             Swag.require(entry.critical and entry.glyph.isValid())
         }
@@ -309,7 +309,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     g_Library.loaded = true
     main.swapLibraryMode()
     defer
@@ -320,9 +320,9 @@ using Swag, Core
     }
 
     var inspected: bool
-    host.app.sigFrame += func|host = &host, inspected = &inspected|(_)
+    host.app.sigFrame += func|host = ref host, inspected = ref inspected|(_)
     {
-        if inspected[]
+        if deref inspected
         {
             return
         }
@@ -340,7 +340,7 @@ using Swag, Core
         }
 
         Swag.require(actions == 5)
-        inspected[] = true
+        deref inspected = true
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -353,7 +353,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false)
+    let main = testSetupEditorSurface(ref host, dark: false)
     defer
     {
         main.libWnd.requestClose()
@@ -365,7 +365,7 @@ using Swag, Core
     var rows: u32
     for section in main.lens.results.sections where section
     {
-        for &entry in section.entries where entry.title == strings().appearance_About
+        for ref entry in section.entries where entry.title == strings().appearance_About
         {
             Swag.require(entry.glyph.isValid())
             rows += 1
@@ -381,7 +381,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: true)
+    let main = testSetupEditorSurface(ref host, dark: true)
     defer
     {
         main.libWnd.requestClose()
@@ -396,7 +396,7 @@ using Swag, Core
     var found: bool
     for section in main.lens.results.sections where section
     {
-        for &entry in section.entries where entry.id == ActionMoveSel.Right
+        for ref entry in section.entries where entry.id == ActionMoveSel.Right
         {
             found = entry.detail == nudge.shortcut and not entry.disabled
         }
@@ -418,7 +418,7 @@ using Swag, Core
     found = false
     for section in main.lens.results.sections where section
     {
-        for &entry in section.entries where entry.id == ActionTimeline.TrimStart
+        for ref entry in section.entries where entry.id == ActionTimeline.TrimStart
         {
             found = entry.detail == Input.formatKeyShortcut(.Shift, .I) and not entry.disabled
         }

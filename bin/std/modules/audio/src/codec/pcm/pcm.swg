@@ -61,13 +61,13 @@ private func float64ToPcm16(bits: u64)->s16
     return cast(s16, cast #wrap(s32, sample))
 }
 
-private func(SampleBytes: s32, SourceEncoding: SoundFileEncoding) convertSamples(destination: [*] void,
-                                                                                 destinationSize: u64,
-                                                                                 source: const [*] void,
-                                                                                 sourceSize: u64)->CodecProgress
+private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding}(destination: [*] void,
+                                                                                  destinationSize: u64,
+                                                                                  source: [*] const void,
+                                                                                  sourceSize: u64)->CodecProgress
 {
     var outputSamples    = cast([*] s16, destination)
-    var sourceBytes      = cast(const [*] u8, source)
+    var sourceBytes      = cast([*] const u8, source)
     let sampleCount      = Math.min(sourceSize / SampleBytes, destinationSize / #sizeof(s16))
     var remainingSamples = sampleCount
 
@@ -100,8 +100,8 @@ private func(SampleBytes: s32, SourceEncoding: SoundFileEncoding) convertSamples
     case .Pcm32:
         while remainingSamples >= 8
         {
-            let low  = Simd.load(cast(const [*] s32, sourceBytes)) >> 16
-            let high = Simd.load(cast(const [*] s32, sourceBytes) + 4) >> 16
+            let low  = Simd.load(cast([*] const s32, sourceBytes)) >> 16
+            let high = Simd.load(cast([*] const s32, sourceBytes) + 4) >> 16
             Simd.store(outputSamples, Simd.packSigned(low, high))
             outputSamples    += 8
             sourceBytes      += 32
@@ -114,8 +114,8 @@ private func(SampleBytes: s32, SourceEncoding: SoundFileEncoding) convertSamples
         {
             let minValue    = Simd.splat(-32768.0_f32)
             let maxValue    = Simd.splat(32767.0_f32)
-            let lowSamples  = Math.min(Math.max(Simd.load(cast(const [*] f32, sourceBytes)) * scale, minValue), maxValue)
-            let highSamples = Math.min(Math.max(Simd.load(cast(const [*] f32, sourceBytes) + 4) * scale, minValue), maxValue)
+            let lowSamples  = Math.min(Math.max(Simd.load(cast([*] const f32, sourceBytes)) * scale, minValue), maxValue)
+            let highSamples = Math.min(Math.max(Simd.load(cast([*] const f32, sourceBytes) + 4) * scale, minValue), maxValue)
             let low         = Simd.truncateToS32(lowSamples)
             let high        = Simd.truncateToS32(highSamples)
             Simd.store(outputSamples, Simd.packSigned(low, high))
@@ -131,11 +131,11 @@ private func(SampleBytes: s32, SourceEncoding: SoundFileEncoding) convertSamples
         let magnitudeMask  = Simd.splat(MagnitudeMask)
         while remainingSamples >= 2
         {
-            let sourceWords = cast(const [*] u64, sourceBytes)
+            let sourceWords = cast([*] const u64, sourceBytes)
             let magnitudes  = Simd.load(sourceWords) & magnitudeMask
             if Simd.countTrue(magnitudes < unityMagnitude) == 2
             {
-                let scaled = Simd.load(cast(const [*] f64, sourceBytes)) * 32768.0_f64
+                let scaled = Simd.load(cast([*] const f64, sourceBytes)) * 32768.0_f64
                 let pair   = cast #bit([2] f64, scaled)
                 outputSamples[0] = cast(s16, cast #wrap(s32, pair[0]))
                 outputSamples[1] = cast(s16, cast #wrap(s32, pair[1]))
@@ -179,17 +179,17 @@ private func(SampleBytes: s32, SourceEncoding: SoundFileEncoding) convertSamples
             outputSamples[0] = cast(s16, (cast #wrap (s32, sample) >> 8))
 
         case .Pcm32:
-            let input = cast(const [*] s32, sourceBytes)
+            let input = cast([*] const s32, sourceBytes)
             outputSamples[0] = cast(s16, (input[0] >> 16))
 
         case .Float32:
-            let input         = cast(const [*] f32, sourceBytes)
+            let input         = cast([*] const f32, sourceBytes)
             let sample        = Math.clamp(input[0] * 32768.0, -32768.0, 32767.0)
             let clampedSample = cast #wrap (s32, sample)
             outputSamples[0] = cast(s16, clampedSample)
 
         case .Float64:
-            outputSamples[0] = float64ToPcm16(cast(const [*] u64, sourceBytes)[0])
+            outputSamples[0] = float64ToPcm16(cast([*] const u64, sourceBytes)[0])
 
         default:
             #assert(false)
@@ -218,9 +218,9 @@ impl ICodec for CodecPcmToPcm16
         }
     }
 
-    mtd impl initialize(_: const [*] void, _: u64)->u64 fail => 0
+    mtd impl initialize(_: [*] const void, _: u64)->u64 fail => 0
 
-    mtd impl decode(destination: [*] void, destinationSize: u64, source: const [*] void, sourceSize: u64)->CodecProgress fail
+    mtd impl decode(destination: [*] void, destinationSize: u64, source: [*] const void, sourceSize: u64)->CodecProgress fail
     {
         if .sourceEncoding == .destinationEncoding
         {

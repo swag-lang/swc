@@ -13,7 +13,7 @@ struct SearchOptions
         matchCase:         bool     // Whether letter case has to match.
         wholeWord:         bool     // Whether word characters may touch either side of a match.
         regularExpression: bool     // Whether the query is a regular expression rather than literal text.
-        expression:        *Parser.RegExp?     // Compiled expression borrowed for one synchronous collection.
+        expression:        maybe *Parser.RegExp     // Compiled expression borrowed for one synchronous collection.
     }
 }
 
@@ -112,7 +112,7 @@ alias PrepareSearch = func||(string, *SearchPlan)->EditBoxCheckResult
 alias CollectFileMatches = func||(string, u64, *Array!{SearchMatch})
 
 // Lets a viewer borrow the host-owned result index while the current query remains active.
-alias UseSearchMatches = func||(*Array!{SearchMatch}?)
+alias UseSearchMatches = func||(maybe *Array!{SearchMatch})
 
 // Configures the optional search behavior of one attached document view.
 //
@@ -123,17 +123,17 @@ struct SearchApi
 {
     public
     {
-        revealMatch:        RevealSearchMatch?             // Makes one host-selected match visible.
-        matchBounds:        SearchMatchBounds?             // Reports the revealed match geometry.
-        clear:              ClearSearch?                   // Removes the current match presentation.
-        collectMatches:     CollectSearchMatches?          // Replaces host file scanning with viewer search.
-        filter:             ApplySearchFilter?             // Reuses the shared query as a viewer-owned visibility filter.
-        describe:           DescribeSearch?                // Supplies localized query presentation.
-        prepare:            PrepareSearch?                 // Validates a streamed-file query before scanning.
-        collectFileMatches: CollectFileMatches?            // Scans one host-owned streamed source window.
-        useMatches:         UseSearchMatches?              // Borrows the active host result index.
-        explainSearch:      ExplainSearch?                 // Says what a complete search could not read, when the viewer knows.
-        fileEncoding:       (func||()->Text.Encoding)?     // Active decoder when the host starts a text search; defaults to UTF-8.
+        revealMatch:        maybe RevealSearchMatch             // Makes one host-selected match visible.
+        matchBounds:        maybe SearchMatchBounds             // Reports the revealed match geometry.
+        clear:              maybe ClearSearch                   // Removes the current match presentation.
+        collectMatches:     maybe CollectSearchMatches          // Replaces host file scanning with viewer search.
+        filter:             maybe ApplySearchFilter             // Reuses the shared query as a viewer-owned visibility filter.
+        describe:           maybe DescribeSearch                // Supplies localized query presentation.
+        prepare:            maybe PrepareSearch                 // Validates a streamed-file query before scanning.
+        collectFileMatches: maybe CollectFileMatches            // Scans one host-owned streamed source window.
+        useMatches:         maybe UseSearchMatches              // Borrows the active host result index.
+        explainSearch:      maybe ExplainSearch                 // Says what a complete search could not read, when the viewer knows.
+        fileEncoding:       maybe func||()->Text.Encoding     // Active decoder when the host starts a text search; defaults to UTF-8.
     }
 }
 
@@ -167,7 +167,7 @@ func collectTextMatches(source, query: string, options: SearchOptions, major, mi
         return
     }
 
-    collectTextMatches(source, &matcher, major, minor, baseOffset, result)
+    collectTextMatches(source, ref matcher, major, minor, baseOffset, result)
 }
 
 // Appends matches from a prepared query without recompiling it for each text field.
@@ -182,11 +182,11 @@ func collectTextMatches(source: string, matcher: *Text.NameMatcher, major, minor
 // Finds matches in decoded text and maps their ordered spans back to the original file bytes.
 internal func collectEncodedMatches(bytes, query: string, encoding: Text.Encoding, options: SearchOptions, baseOffset: u64, result: *Array!{SearchMatch})
 {
-    let text  = Text.decode(cast(const [..] u8, bytes), encoding)
+    let text  = Text.decode(cast([..] const u8, bytes), encoding)
     let first = result.count
     collectTextMatches(text, query, options, 0, 0, 0, result)
     var decoded, source: u64
-    for &match in result.toSlice()[first to]
+    for ref match in result.toSlice()[first to]
     {
         let begin = match.offset
         let end   = begin + match.length
@@ -207,7 +207,7 @@ func patternIsValid(query: string, options: SearchOptions)->bool
     }
 
     var matcherError: Swag.Error
-    discard catch createNameMatcher(query, options) as matcherError
+    discard catch createNameMatcher(query, options) into matcherError
     return matcherError.value() == null
 }
 
@@ -273,7 +273,7 @@ func highlightRichEditMatch(editor: *RichEditCtrl, source: string, start, length
 // that band instead of sitting across it.
 func richEditMatchBounds(editor: *RichEditCtrl, result: *Math.Rectangle)->bool
 {
-    result[] = editor.selectionRect()
+    deref result = editor.selectionRect()
     return not result.isEmpty()
 }
 
@@ -320,7 +320,7 @@ func listCellMatchBounds(list: *ListCtrl, index: u32, column: u32, text: string,
         return false
     }
 
-    result[] = list.listView.localToSurface(local)
+    deref result = list.listView.localToSurface(local)
     return not result.isEmpty()
 }
 
@@ -329,7 +329,7 @@ func listCellMatchBounds(list: *ListCtrl, index: u32, column: u32, text: string,
 // The viewer collects every match at once with `collectMatches`, reveals one with `revealMatch`,
 // reports where the revealed match is drawn with `searchBounds`, and removes that highlight with
 // `clearSearch`. Hooks of its own, such as a filter, are added to the result.
-func(T) searchApi(view: *T)->SearchApi
+func searchApi!{T}(view: *T)->SearchApi
 {
     with var result: #returntype
     {

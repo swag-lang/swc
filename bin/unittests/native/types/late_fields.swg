@@ -23,7 +23,7 @@ func nativeLateLifecycle()->bool
         return false
     }
 
-    box.item = &first
+    box.item = ref first
     box.name = "hello"
     if not (box.item != null) or not (box.name != null)
     {
@@ -49,8 +49,8 @@ func nativeLateAddressOf()->bool
 {
     var it   = NativeLateItem{value: 3}
     var box: NativeLateBox
-    let slot = &box.item
-    slot[] = &it
+    let slot = ref box.item
+    deref slot = ref it
     return (box.item != null) and box.item.value == 3
 }
 
@@ -69,7 +69,7 @@ func nativeLateRelease()->bool
     var first = NativeLateItem{value: 3}
     var box: NativeLateBox
 
-    box.item = &first
+    box.item = ref first
     if box.item == null
     {
         return false
@@ -82,7 +82,7 @@ func nativeLateRelease()->bool
     }
 
     // Refilling after a release works like the first fill.
-    box.item = &first
+    box.item = ref first
     return box.item != null and box.item.value == 3
 }
 

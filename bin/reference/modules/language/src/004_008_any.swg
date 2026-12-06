@@ -14,7 +14,7 @@
 
 #test
 {
-    var a: any?
+    var a: maybe any
 
     // Store an s32 literal value in the 'any'
     a = 6
@@ -33,28 +33,28 @@
 # Working with 'any' and Pointers
 
 Pointer casts borrow the stored value. Constant-backed values such as literals can only
-be borrowed through a const pointer; a mutable pointer cast fails. Use `const *T` to
+be borrowed through a const pointer; a mutable pointer cast fails. Use `*const T` to
 read any stored value, and use `*T` only when the 'any' refers to mutable storage.
-Use `catch cast(const *T?, boxed) orelse null` or `catch cast(*T?, boxed) orelse null`
+Use `catch cast(maybe *const T, boxed) orelse null` or `catch cast(maybe *T, boxed) orelse null`
 when a failed conversion should produce null.
 */
 
 #test
 {
     let a: any = 6
-    Swag.require((catch cast(*s32?, a) orelse null) == null)
-    let ptr = catch cast(const *s32?, a) orelse null
+    Swag.require((catch cast(maybe *s32, a) orelse null) == null)
+    let ptr = catch cast(maybe *const s32, a) orelse null
     Swag.require(ptr != null)
-    Swag.require(ptr[] == 6)
+    Swag.require(deref ptr == 6)
 }
 
 #test
 {
     var value: s32 = 6
     var a:     any = value
-    let ptr        = catch cast(*s32?, a) orelse null
+    let ptr        = catch cast(maybe *s32, a) orelse null
     Swag.require(ptr != null)
-    ptr[] = 7
+    deref ptr = 7
     Swag.require(value == 7)
 }
 
@@ -90,8 +90,8 @@ You can retrieve the stored value directly or through a constant pointer.
     let b = assume cast(s32, a)     // Get the value itself
     Swag.require(b == 42)
 
-    let d = assume cast (const *s32, a)     // Get a constant pointer to the value
-    Swag.require(d[] == 42)
+    let d = assume cast (*const s32, a)     // Get a constant pointer to the value
+    Swag.require(deref d == 42)
 }
 
 /**
@@ -118,14 +118,14 @@ You can create heterogeneous arrays where each element holds a different type.
 /**
 # Nullability of 'any'
 
-An 'any?' value can be null and defaults to that absent state. A bare 'any'
+A 'maybe any' value can be null and defaults to that absent state. A bare 'any'
 requires a value. Prove presence before inspecting or converting a nullable
 value, just as for pointers and other nullable types.
 */
 
 #test
 {
-    var x: any?
+    var x: maybe any
     Swag.require(x == null)
 
     x = 6
@@ -149,7 +149,7 @@ Use `if value is T as name` when the branch also needs to access the value.
 
 #test
 {
-    var x: any?
+    var x: maybe any
     Swag.require(x == null)
 
     x = 6

@@ -52,14 +52,14 @@ impl WorkflowAssignBox
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opAssign(value: s32)
+    mtd opAssign!{op: Swag.Operator}(value: s32)
         where op == .AddAssign
     {
         .setPair(.a + value, .b + value)
     }
 
     #[Swag.NoInline]
-    mtd(op: Swag.Operator) opAssign(other: WorkflowAssignBox)
+    mtd opAssign!{op: Swag.Operator}(other: WorkflowAssignBox)
         where op == .AddAssign
     {
         .setPair(.a + other.a, .b + other.b)

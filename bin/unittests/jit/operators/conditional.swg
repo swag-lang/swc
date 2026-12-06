@@ -125,13 +125,13 @@ struct CondPair
 
 #test
 {
-    func ternaryCondPointer(cond: *void?)->s32
+    func ternaryCondPointer(cond: maybe *void)->s32
     {
         return cond ? 7 : 9
     }
 
     const V0 = #run ternaryCondPointer(cast(*void, 0x1_u64))
-    const V1 = #run ternaryCondPointer(cast(*void?, 0_u64))
+    const V1 = #run ternaryCondPointer(cast(maybe *void, 0_u64))
     #assert(V0 == 7)
     #assert(V1 == 9)
 }
@@ -237,7 +237,7 @@ var g_CondSt: CondSt
     func takeF(x: f32)->f32 { return x }
     func retF(c: bool, i: s32)->f32 { return c ? i : 200 }
 
-    let p: *CondSt? = g_CondTrue ? &g_CondSt : null
+    let p: maybe *CondSt = g_CondTrue ? ref g_CondSt : null
     let f: f32      = p ? p.col : 200
     Swag.require(f == 200.0)
 
@@ -255,7 +255,7 @@ var g_CondSt: CondSt
 // overflow check rejected the negative operand.
 #test
 {
-    func pick(flag: bool, values: const [*] s32, index: u32, other: s32, delta: s32)->u32
+    func pick(flag: bool, values: [*] const s32, index: u32, other: s32, delta: s32)->u32
     {
         var chosen = flag ? values[index] : other
         chosen = Swag.max(0_s32, chosen + delta)
@@ -263,8 +263,8 @@ var g_CondSt: CondSt
     }
 
     var values: [4] s32 = [1008, 1024, 1056, 1072]
-    Swag.require(pick(true, &values[0], 0, 7, -144) == 864)
-    Swag.require(pick(false, &values[0], 0, 7, -144) == 0)
+    Swag.require(pick(true, ref values[0], 0, 7, -144) == 864)
+    Swag.require(pick(false, ref values[0], 0, 7, -144) == 0)
 }
 
 // With no expected type, the false branch names its member against the enum of the true branch.

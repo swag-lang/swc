@@ -45,7 +45,7 @@ internal func normalizedImageExtension(fileName: string, storage: *String)->stri
         let character = extension[i]
         if character >= 128 or (character >= 'A' and character <= 'Z')
         {
-            storage[] = #move String.toLower(extension, .Unicode)
+            deref storage = #move String.toLower(extension, .Unicode)
             return storage.toString()
         }
     }
@@ -68,7 +68,7 @@ impl ImageFormat
         }
 
         var storage: String
-        let ext = normalizedImageExtension(fileName, &storage)
+        let ext = normalizedImageExtension(fileName, ref storage)
         return .matchesLowercaseExtension(ext)
     }
 

@@ -25,7 +25,7 @@ private func layoutCentered(font: *Font, text: string, box: Math.Rectangle)->Ric
     format.font.regular  = font
     format.vertAlignment = .Center
     format.horzAlignment = .Left
-    Painter.computeLayout(box, &result, format, 1)
+    Painter.computeLayout(box, ref result, format, 1)
     return result
 }
 
@@ -33,7 +33,7 @@ private func layoutCentered(font: *Font, text: string, box: Math.Rectangle)->Ric
 #test
 {
     var cache: FontCache
-    let font = makeBaselineTestFont(&cache)
+    let font = makeBaselineTestFont(ref cache)
 
     Swag.require(font.capHeight > 0)
     Swag.require(font.capHeight < font.ascent)
@@ -45,7 +45,7 @@ private func layoutCentered(font: *Font, text: string, box: Math.Rectangle)->Ric
 #test
 {
     var cache: FontCache
-    let font = makeBaselineTestFont(&cache)
+    let font = makeBaselineTestFont(ref cache)
 
     // A line box centered on this point, and the baseline the glyphs then stand on.
     const Center = 50.0_f32
@@ -66,7 +66,7 @@ private func layoutCentered(font: *Font, text: string, box: Math.Rectangle)->Ric
 #test
 {
     var cache: FontCache
-    let font = makeBaselineTestFont(&cache)
+    let font = makeBaselineTestFont(ref cache)
     let box  = Math.Rectangle{0, 0, 400, 40}
 
     let plain    = layoutCentered(font, "Ficher", box)      // No descender, no accent.
@@ -84,7 +84,7 @@ private func layoutCentered(font: *Font, text: string, box: Math.Rectangle)->Ric
 #test
 {
     var cache: FontCache
-    let font = makeBaselineTestFont(&cache)
+    let font = makeBaselineTestFont(ref cache)
     let box  = Math.Rectangle{0, 0, 400, 40}
 
     let text = layoutCentered(font, "acemo", box)

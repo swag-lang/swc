@@ -23,7 +23,7 @@ func audioMakeTestTone()->String
                             Format.toString("faudio-tone-%.wav", Guid64.random()))
     var bytes = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
     bytes.resize(44)
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(4)
     writer.writeLittleEndian(36_u32 + 44100 * 4)
     writer.setPosition(40)
@@ -67,7 +67,7 @@ func audioMeasureDisk()->AudioDiskMeasurement
 {
     let data = expect File.readAllBytes(Env.variable("SDL_DISKAUDIOFILE"))
     Swag.require(data.count > 4096 and data.count % 8 == 0)
-    let samples  = cast(const [*] f32, data.storage())
+    let samples  = cast([*] const f32, data.storage())
     var result: #returntype
     var previous = 0_f32
     for index in data.count / 8
@@ -98,7 +98,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     var file = expect SoundFile.load(path, preloadData: false)
     audioStartDiskEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     discard expect voice.setFrequencyRatio(pitch)
     if routing != 0
     {
@@ -157,7 +157,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     for 3
     {
         audioStartDiskEngine()
-        let voice = expect Voice.create(&file)
+        let voice = expect Voice.create(ref file)
         discard expect voice.play(.Loop)
         audioWaitForFrame(voice, 8000)
         discard expect voice.pause()
@@ -189,7 +189,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     var file = expect SoundFile.load(audioGetTestDataPath("flac-5.1-48000.flac"))
     audioStartDiskEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     Swag.require(voice.requestedEncoding == .Pcm16)
     discard expect voice.play()
     audioWaitForFrame(voice, 18000)
@@ -209,7 +209,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     for 3
     {
         var error: Swag.Error
-        catch g_Driver.create(.FAudio) as error
+        catch g_Driver.create(.FAudio) into error
         Swag.require(error.value() is Swag.SystemError)
         Swag.require(not isEngineCreated())
         Swag.require(activeDriverKind() == .Default)

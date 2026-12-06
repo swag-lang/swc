@@ -18,7 +18,7 @@ impl MediaLibraryFixture
     {
         .watch.start()
         .root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-library-%", Guid64.random()))
-        Path.normalize(&.root)
+        Path.normalize(ref .root)
         let films    = Path.combine(.root, "Films")
         let pictures = Path.combine(.root, "Pictures")
         Directory.create(.root, recurse: true)
@@ -58,7 +58,7 @@ impl MediaLibraryFixture
     {
         let settings = ThumbnailSettings.capture(window)
         let entries  = expect Directory.enumerateFiles(films)
-        for &entry, index in entries
+        for ref entry, index in entries
         {
             // Odd RGB widths expose upload alignment mistakes, with a different color per entry.
             var image = Image.create(37, 53, .RGB8)
@@ -68,7 +68,7 @@ impl MediaLibraryFixture
             title.value = Format.toString("Offline film %", index)
             image.metadata.add(#move title)
             let key = expect ThumbnailCache.key(entry.fullName, settings: settings)
-            expect ThumbnailCache.write(key, &image)
+            expect ThumbnailCache.write(key, ref image)
         }
     }
 
@@ -78,7 +78,7 @@ impl MediaLibraryFixture
     {
         let explorer = unwrap window.explorer
         let settings = ThumbnailSettings.capture(window)
-        for &entry in explorer.entries where entry.texture.isValid()
+        for ref entry in explorer.entries where entry.texture.isValid()
         {
             let key      = ThumbnailCache.key(entry.path, settings: settings)
             let expected = ThumbnailCache.read(key).convertedTo(.RGBA8)
@@ -129,7 +129,7 @@ impl MediaLibraryFixture
                     Console.println("visible=", range.first, "..", range.end)
                     for row in range.first until Math.min(range.end, explorer.shown.count)
                     {
-                        let entry = &explorer.entries[explorer.shown[row]]
+                        let entry = ref explorer.entries[explorer.shown[row]]
                         Console.println("tile=", entry.name, " attempted=", entry.attempted, " texture=", entry.texture.isValid())
                     }
                 }

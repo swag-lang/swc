@@ -32,7 +32,7 @@ using Core
             line.add({cast(f32, index), cast(s32, (i * 83) % 192)})
         }
 
-        scratch.sortLine(&line)
+        scratch.sortLine(ref line)
         for sorted, i in line
         {
             Swag.require(sorted.x == cast(f32, i))
@@ -71,14 +71,14 @@ using Core
             line.add({cast(f32, index / 3), cast(s32, index)})
         }
 
-        scratch.sortLine(&line)
+        scratch.sortLine(ref line)
         for crossing, index in line
         {
             Swag.require(crossing.x == cast(f32, index / 3) and crossing.winding == cast(s32, index))
         }
 
-        swap(&line[count - 1], &line[count - 4])
-        scratch.sortLine(&line)
+        swap(ref line[count - 1], ref line[count - 4])
+        scratch.sortLine(ref line)
         var seen: [127] bool
         for crossing, index in line
         {

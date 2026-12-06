@@ -110,7 +110,7 @@ using StaticApi
 #test
 {
     opaqueLifecycleReset()
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(OpaqueLifecycleOwner))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(OpaqueLifecycleOwner))
     Swag.require(info.opInit != null)
     Swag.require(info.opDrop != null)
     Swag.require(info.opPostCopy != null)
@@ -118,10 +118,10 @@ using StaticApi
     var value: OpaqueLifecycleOwner
     value.arm()
     let drop = info.opDrop
-    drop(&value)
+    drop(ref value)
     Swag.require(opaqueLifecycleDrops() == 1)
     let initialize = info.opInit
-    initialize(&value)
+    initialize(ref value)
     Swag.require(not value.isArmed())
 }
 
@@ -152,5 +152,5 @@ func rejectOpaqueCleanupObservation(holder: *DepBorrowContainer)
 {
     depBorrowSetObservedOwner(holder)
     var value = 7
-    clearAfterOpaqueCleanup(holder, &value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    clearAfterOpaqueCleanup(holder, ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }

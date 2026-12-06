@@ -27,7 +27,7 @@ private func sleep(milliseconds: u32)
     {
         started.reset()
         parked = false
-        SchedulerDll.submitObserved(&task, &started, &parked,
+        SchedulerDll.submitObserved(ref task, ref started, ref parked,
                                     priority: round % 2 == 0 ? Swag.TaskPriority.Background : Swag.TaskPriority.Normal)
         for 1000
         {

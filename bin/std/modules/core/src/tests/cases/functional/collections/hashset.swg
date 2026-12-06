@@ -36,14 +36,14 @@ impl Hash.IHash32 for HashSetCollisionKey
 
 func assertHashSetKeysAreReadOnly(values: *HashSet!{s32})
 {
-    for &key in values[]
+    for ref key in deref values
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
     }
 
-    for &key in values[].reversed()
+    for ref key in (deref values).reversed()
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
     }
 }
 
@@ -117,7 +117,7 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
     values.add(3)
     values.add(1)
 
-    assertHashSetKeysAreReadOnly(&values)
+    assertHashSetKeysAreReadOnly(ref values)
 
     Swag.require(values.count == 2)
     Swag.require(values.contains(1))
@@ -325,8 +325,8 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
     }
 
     let oldAllocator = values.allocator
-    values.allocator = &reject
-    let failed = Swag.catchPanic(func|&values, &replacement|()
+    values.allocator = ref reject
+    let failed = Swag.catchPanic(func|ref values, ref replacement|()
     {
         values.opSet(replacement.toSlice())
     })
@@ -340,16 +340,16 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
 {
     var reject: RejectHashSetGrowthAllocator
     var values: HashSet!{s32}
-    values.allocator = &reject
+    values.allocator = ref reject
 
-    let result = Swag.catchPanic(func|&values|() { values.reserve(0) })
+    let result = Swag.catchPanic(func|ref values|() { values.reserve(0) })
     Swag.require(not result.raised and values.capacity == 0)
 }
 
 #test
 {
     var values: HashSet!{s32}
-    let result = Swag.catchPanic(func|&values|() { values.reserve(Swag.U64.Max) })
+    let result = Swag.catchPanic(func|ref values|() { values.reserve(Swag.U64.Max) })
     Swag.require(result.raised)
     Swag.require(result.message() == "HashSet capacity exceeds addressable memory")
 }
@@ -362,9 +362,9 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
 
     let oldCapacity  = values.capacity
     let oldAllocator = values.allocator
-    values.allocator = &reject
+    values.allocator = ref reject
 
-    let failed = Swag.catchPanic(func|&values, oldCapacity|() { values.reserve(oldCapacity + 1) })
+    let failed = Swag.catchPanic(func|ref values, oldCapacity|() { values.reserve(oldCapacity + 1) })
     values.allocator = oldAllocator
 
     Swag.require(failed.raised)
@@ -382,11 +382,11 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
 
     let oldCapacity  = values.capacity
     let oldAllocator = values.allocator
-    values.allocator = &reject
+    values.allocator = ref reject
 
-    let duplicateFailed = Swag.catchPanic(func|&values|() { discard values.add(7) })
+    let duplicateFailed = Swag.catchPanic(func|ref values|() { discard values.add(7) })
     var toggleResult    = true
-    let toggleFailed    = Swag.catchPanic(func|&values, &toggleResult|() { toggleResult = values.toggle(7) })
+    let toggleFailed    = Swag.catchPanic(func|ref values, ref toggleResult|() { toggleResult = values.toggle(7) })
     values.allocator = oldAllocator
 
     Swag.require(not duplicateFailed.raised and not toggleFailed.raised and not toggleResult)

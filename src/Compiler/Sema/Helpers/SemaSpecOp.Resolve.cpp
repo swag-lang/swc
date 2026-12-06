@@ -875,19 +875,9 @@ namespace
             const SourceView& srcView = sema.srcView(node.srcViewRef());
             for (uint32_t tokIndex = node.tokRef().get(); tokIndex < firstNameRef.get(); ++tokIndex)
             {
-                if (srcView.token(TokenRef{tokIndex}).id == TokenId::SymAmpersand)
+                if (srcView.token(TokenRef{tokIndex}).id == TokenId::KwdRef)
                     return true;
             }
-        }
-
-        const SourceCodeRange codeRange = node.codeRangeWithChildren(sema.ctx(), sema.ast());
-        if (codeRange.srcView && codeRange.len)
-        {
-            const std::string_view code   = codeRange.srcView->codeView(codeRange.offset, codeRange.len);
-            const size_t           inPos  = code.find(" in ");
-            const size_t           ampPos = code.find('&');
-            if (ampPos != std::string_view::npos && (inPos == std::string_view::npos || ampPos < inPos))
-                return true;
         }
 
         return false;
@@ -1504,7 +1494,7 @@ namespace
             if (const auto* memberAccess = parentNode.safeCast<AstMemberAccessExpr>())
                 placeContext = memberAccess->nodeLeftRef == indexExprRef;
             else if (const auto* unaryExpr = parentNode.safeCast<AstUnaryExpr>())
-                placeContext = unaryExpr->nodeExprRef == indexExprRef && sema.token(unaryExpr->codeRef()).id == TokenId::SymAmpersand;
+                placeContext = unaryExpr->nodeExprRef == indexExprRef && sema.token(unaryExpr->codeRef()).id == TokenId::KwdRef;
             else if (const auto* assignStmt = parentNode.safeCast<AstAssignStmt>())
                 placeContext = assignStmt->nodeLeftRef == indexExprRef;
             else if (const auto* parentIndex = parentNode.safeCast<AstIndexExpr>())

@@ -12,7 +12,7 @@ struct SlideGroup
 impl SlideGroup
 {
     // Reads one unrotated group whose children share a bounded uniform scale and translation.
-    func parse(source: string, theme: const *SlideTheme, images: *Package.ImageCatalog? = null, pageWidth = 960.0)->SlideGroup fail
+    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0)->SlideGroup fail
     {
         var result:      #returntype
         var scan              = Package.Scanner.create(source)
@@ -37,7 +37,7 @@ impl SlideGroup
         while true
         {
             let at = scan.offset
-            if not scan.next(&token)
+            if not scan.next(ref token)
             {
                 break
             }
@@ -70,26 +70,26 @@ impl SlideGroup
                 }
                 else if inGroupTransform and token.isElement("off")
                 {
-                    groupBounds.x = SlideGroup.readGroupCoordinate(&token, "x")
-                    groupBounds.y = SlideGroup.readGroupCoordinate(&token, "y")
+                    groupBounds.x = SlideGroup.readGroupCoordinate(ref token, "x")
+                    groupBounds.y = SlideGroup.readGroupCoordinate(ref token, "y")
                     hasOffset     = true
                 }
                 else if inGroupTransform and token.isElement("ext")
                 {
-                    groupBounds.width  = SlideGroup.readGroupCoordinate(&token, "cx")
-                    groupBounds.height = SlideGroup.readGroupCoordinate(&token, "cy")
+                    groupBounds.width  = SlideGroup.readGroupCoordinate(ref token, "cx")
+                    groupBounds.height = SlideGroup.readGroupCoordinate(ref token, "cy")
                     hasExtent          = true
                 }
                 else if inGroupTransform and token.isElement("chOff")
                 {
-                    childOffset.x  = SlideGroup.readGroupCoordinate(&token, "x")
-                    childOffset.y  = SlideGroup.readGroupCoordinate(&token, "y")
+                    childOffset.x  = SlideGroup.readGroupCoordinate(ref token, "x")
+                    childOffset.y  = SlideGroup.readGroupCoordinate(ref token, "y")
                     hasChildOffset = true
                 }
                 else if inGroupTransform and token.isElement("chExt")
                 {
-                    childExtent.x  = SlideGroup.readGroupCoordinate(&token, "cx")
-                    childExtent.y  = SlideGroup.readGroupCoordinate(&token, "cy")
+                    childExtent.x  = SlideGroup.readGroupCoordinate(ref token, "cx")
+                    childExtent.y  = SlideGroup.readGroupCoordinate(ref token, "cy")
                     hasChildExtent = true
                     scaleX         = groupBounds.width / Math.max(childExtent.x, 1)
                     scaleY         = groupBounds.height / Math.max(childExtent.y, 1)
@@ -173,7 +173,7 @@ impl SlideGroup
             return result
         }
 
-        for &shape in result.shapes
+        for ref shape in result.shapes
         {
             if not shape.positioned
             {
@@ -193,7 +193,7 @@ impl SlideGroup
         return result
     }
 
-    private func readGroupCoordinate(token: const *Package.Token, name: string)->f32
+    private func readGroupCoordinate(token: *const Package.Token, name: string)->f32
     {
         let value = catch StrConv.toS64(token.attribute(name) orelse "") orelse 0
         return cast(f32, Math.clamp(value, -100_000_000_s64, 100_000_000_s64)) / 9525

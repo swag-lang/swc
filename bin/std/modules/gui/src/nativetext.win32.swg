@@ -34,7 +34,7 @@ func encodeAnsi(text: string, codePage: u32 = 0)->Array!{u8}
 // Decodes zero-terminated UTF-16 bytes into UTF-8, or returns an empty string when `bytes` holds no terminator.
 //
 // External native strings must carry a terminator within their actual storage extent.
-func decodeUnicode(bytes: const [..] u8)->String
+func decodeUnicode(bytes: [..] const u8)->String
 {
     var result: #returntype
     if bytes.count < 2 or bytes.count % 2
@@ -42,7 +42,7 @@ func decodeUnicode(bytes: const [..] u8)->String
         return result
     }
 
-    let wide  = Swag.makeSlice(cast(const [*] u16, bytes.buffer), bytes.count / 2)
+    let wide  = Swag.makeSlice(cast([*] const u16, bytes.buffer), bytes.count / 2)
     let count = Utf16.lengthUntilZero(wide)
     if count == wide.count
     {
@@ -53,7 +53,7 @@ func decodeUnicode(bytes: const [..] u8)->String
 }
 
 // Decodes zero-terminated ANSI bytes in `codePage` into UTF-8, or returns an empty string when `bytes` holds no terminator.
-func decodeAnsi(bytes: const [..] u8, codePage: u32 = 0)->String
+func decodeAnsi(bytes: [..] const u8, codePage: u32 = 0)->String
 {
     var result: #returntype
     var length = 0_u64

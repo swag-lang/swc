@@ -7,7 +7,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.line-chart.pptx"))
-    let page = &deck.slides[0]
+    let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.title == "Quarterly trend")
     let reading = page.readingHtml()
     Swag.require(Utf8.contains(reading, "Observed"))
@@ -29,7 +29,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.area-chart.pptx"))
-    let page = &deck.slides[0]
+    let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.title == "Quarterly trend")
     Swag.require(Utf8.contains(page.readingHtml(), "Observed") and Utf8.contains(page.readingHtml(), "Q3: 8"))
     Swag.require(Utf8.contains(page.canvasHtml(deck.width, deck.height), "data:image/png;base64,"))

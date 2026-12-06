@@ -13,8 +13,8 @@ func addJpgCard(card: *DecoderCard, source: Image, quality: u8) fail
 func buildJpgPage() fail
 {
     let source = loadSource("fox.jpg")
-    addJpgCard(&g_Cards[PageJpg][0], source, 100)
-    addJpgCard(&g_Cards[PageJpg][1], source, 85)
-    addJpgCard(&g_Cards[PageJpg][2], source, 60)
-    addJpgCard(&g_Cards[PageJpg][3], source, 30)
+    addJpgCard(ref g_Cards[PageJpg][0], source, 100)
+    addJpgCard(ref g_Cards[PageJpg][1], source, 85)
+    addJpgCard(ref g_Cards[PageJpg][2], source, 60)
+    addJpgCard(ref g_Cards[PageJpg][3], source, 30)
 }

@@ -69,7 +69,7 @@ Use 'function' when the local name should differ from the exported symbol. Use
     function: "vendor_open_v2",
     link: "vendor_import",
     callconv: .C)]
-func openVendorHandle(flags: u32)->*void?
+func openVendorHandle(flags: u32)->maybe *void
 ```
 
 The declaration is an ABI contract, not a conversion layer. A mismatched
@@ -92,10 +92,10 @@ their declared types. Function-pointer aliases for these calls also need '.C'.
 
 ```swag
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func snprintf(buffer: [*] u8, size: u64, format: const [*] u8, args: ...)->s32
+func snprintf(buffer: [*] u8, size: u64, format: [*] const u8, args: ...)->s32
 
 var text: [64] u8
-let count = snprintf(&text[0], text.count, "%.2f".buffer, 1.25_f32)
+let count = snprintf(ref text[0], text.count, "%.2f".buffer, 1.25_f32)
 Swag.assert(count == 4)
 ```
 

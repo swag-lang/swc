@@ -26,18 +26,18 @@ using Core, Pixel, Pdf
             var objects: Array!{u8}
             let mask       = stencil ? "Mask" : "SMask"
             let dictionary = Format.toString("% /% 6 0 R %", Properties, mask, decode)
-            addStreamObject(&objects, 5, dictionary.toString(), jpeg.toSlice())
+            addStreamObject(ref objects, 5, dictionary.toString(), jpeg.toSlice())
             if stencil
             {
-                addStreamObject(&objects, 6, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ImageMask true /Decode [1 0]", Stencil)
+                addStreamObject(ref objects, 6, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ImageMask true /Decode [1 0]", Stencil)
             }
             else
             {
-                addStreamObject(&objects, 6, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", Coverage)
+                addStreamObject(ref objects, 6, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", Coverage)
             }
 
             const Content = "q 11 0 0 13 0 0 cm /Image Do Q"
-            let bytes    = singlePagePdf("/XObject << /Image 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+            let bytes    = singlePagePdf("/XObject << /Image 5 0 R >>", cast([..] const u8, Content), objects.toSlice())
             let document = expect Document.decode(bytes.toSlice())
             let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
             for y in Height

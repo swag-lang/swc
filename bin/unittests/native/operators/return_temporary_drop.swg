@@ -133,7 +133,7 @@ func failureResult() fail
 {
     trace = 0
     var errorOutcome: Swag.Error
-    catch failureResult() as errorOutcome
+    catch failureResult() into errorOutcome
     let error = errorOutcome.value()
     if error
     {
@@ -148,7 +148,7 @@ func failureResult() fail
     trace = 0
     failDuringDrop = true
     var errorOutcome: Swag.Error
-    catch failureResult() as errorOutcome
+    catch failureResult() into errorOutcome
     let error = errorOutcome.value()
     failDuringDrop = false
     Swag.require(trace == 6)

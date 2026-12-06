@@ -139,7 +139,7 @@ private impl EndnoteReader
         .finishParagraph()
         if not .skipEndnote
         {
-            for &note in .catalog.notes where note.id == .currentId
+            for ref note in .catalog.notes where note.id == .currentId
             {
                 fail Errors.InvalidFormatError{texts().err_Invalid}
             }
@@ -170,7 +170,7 @@ impl EndnoteCatalog
         var reader: EndnoteReader
         var sawRoot = false
 
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -193,7 +193,7 @@ impl EndnoteCatalog
 
                     let rawId = token.attribute("id") orelse ""
                     var idError: Swag.Error
-                    let id    = catch StrConv.toS32(rawId) as idError orelse 0
+                    let id    = catch StrConv.toS32(rawId) into idError orelse 0
                     if rawId.count == 0 or idError.value() != null
                     {
                         fail Errors.InvalidFormatError{texts().err_Invalid}
@@ -294,11 +294,11 @@ impl EndnoteCatalog
             {
                 if reader.inRun
                 {
-                    Package.appendHtmlEscaped(&reader.run, token.text)
+                    Package.appendHtmlEscaped(ref reader.run, token.text)
                 }
                 else
                 {
-                    Package.appendHtmlEscaped(&reader.paragraph, token.text)
+                    Package.appendHtmlEscaped(ref reader.paragraph, token.text)
                 }
             }
             else if token.kind == .End
@@ -336,7 +336,7 @@ impl EndnoteCatalog
 
     mtd const lookup(id: string)->EndnoteResult
     {
-        for &note in .notes where note.id == id
+        for ref note in .notes where note.id == id
         {
             return EndnoteResult{note.html, true, note.limited}
         }

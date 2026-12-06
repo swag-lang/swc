@@ -47,14 +47,14 @@ using Swag, Core
     let largest = source.getWH(maximum - source.width, maximum - source.height, 0, 0)
     Swag.require(largest.w == maximum and largest.h == maximum)
 
-    let sourcePointer = &source
+    let sourcePointer = ref source
     let rejectedWidth = Swag.catchPanic(func|sourcePointer, maximum|()
     {
-        discard sourcePointer[].getWH(maximum, 0, maximum, 0)
+        discard (deref sourcePointer).getWH(maximum, 0, maximum, 0)
     })
     let rejectedHeight = Swag.catchPanic(func|sourcePointer, maximum|()
     {
-        discard sourcePointer[].getWH(0, maximum, 0, maximum)
+        discard (deref sourcePointer).getWH(0, maximum, 0, maximum)
     })
     Swag.require(rejectedWidth.raised and rejectedHeight.raised)
 }

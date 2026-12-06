@@ -359,6 +359,7 @@ enum class MicroOp : uint8_t
     VecBroadcast64,
     VecRotateRight32,
     VecRotateRight64,
+    VecMulRoundQ15,
 };
 
 inline bool isScalarShiftOp(const MicroOp op)
@@ -417,11 +418,11 @@ inline bool isPackedIntegerSubtractMicroOp(const MicroOp op)
            op == MicroOp::VecSub32 || op == MicroOp::VecSub64;
 }
 
-// These AVX1 binary forms accept one unaligned full-width memory operand.
+// These VEX binary forms accept one unaligned full-width memory operand.
 inline bool isPackedBinaryMemoryMicroOp(const MicroOp op)
 {
     return isPackedFloatBinaryMicroOp(op) || isPackedIntegerAddMicroOp(op) || isPackedIntegerSubtractMicroOp(op) ||
-           op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor;
+           op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor || op == MicroOp::VecMaddS16;
 }
 
 // Map packed FMA to its scalar operation to share operand-role decisions.

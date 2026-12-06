@@ -18,8 +18,8 @@ using Swag, Core
     painter.fillRect(0, 0, cast(f32, Wide), cast(f32, Height), Color.fromArgb(128_u8, 240_u8, 80_u8, 16_u8))
     painter.end()
 
-    let serial    = renderCpu(Narrow, Height, &painter)
-    let wideImage = renderCpu(Wide, Height, &painter)
+    let serial    = renderCpu(Narrow, Height, ref painter)
+    let wideImage = renderCpu(Wide, Height, ref painter)
     let expected  = Color.fromArgb(255_u8, 120_u8, 40_u8, 8_u8)
     assertPixel(serial, 4, 4, expected)
     assertPixel(wideImage, 4, 4, expected)

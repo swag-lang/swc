@@ -9,7 +9,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row    = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row    = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let header = Header.create(row, {0, 0, 0, 24})
     header.addColumn("Name", 120)
     host.pump()
@@ -35,7 +35,7 @@ using Swag, Core
 {
     var host: Testing.HeadlessHost
     host.setup(320, 80)
-    let header = Header.create(&host.root, {10, 10, 300, 24})
+    let header = Header.create(ref host.root, {10, 10, 300, 24})
     Swag.require(header.items.isEmpty())
 
     header.addColumn("Name", 120)
@@ -68,20 +68,20 @@ using Swag, Core
     host.setup(240, 70)
     host.root.backgroundStyle = .Window
 
-    let header = Header.create(&host.root, {10, 10, 200, 24})
+    let header = Header.create(ref host.root, {10, 10, 200, 24})
     header.form = .Transparent
     header.addColumn("Offset", 80)
     header.addColumn("Value", 100)
 
     var evt = MouseEvent{kind: .Move}
     evt.surfacePos = header.localToSurface(Math.Point{92, 10})
-    header.sendEvent(&evt)
+    header.sendEvent(ref evt)
     Swag.require(header.hotSeparator)
 
     header.updateFlags(remove: .Separators)
     Swag.require(not header.flags.has(.Separators))
     Swag.require(not header.hotSeparator)
-    header.sendEvent(&evt)
+    header.sendEvent(ref evt)
     Swag.require(not header.hotSeparator)
     discard host.render()
 }
@@ -95,7 +95,7 @@ using Swag, Core
     host.setup(420, 100)
     host.root.backgroundStyle = .Window
 
-    let page   = Wnd.create!{Wnd}(&host.root, null, {160, 10, 220, 60})
+    let page   = Wnd.create!{Wnd}(ref host.root, null, {160, 10, 220, 60})
     let header = Header.create(page, {0, 10, 180, 24})
     header.form = .Transparent
     header.addColumn("Mounted", 160)

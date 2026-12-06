@@ -5,7 +5,7 @@
 // the spelling reads like a test of emptiness, so every boolean context rejects it. A '?'
 // slice or string keeps all of those spellings: there the test asks a real question.
 
-func boolTestEmptinessNullableString(text: string?)->s32
+func boolTestEmptinessNullableString(text: maybe string)->s32
 {
     if text
     {
@@ -14,7 +14,7 @@ func boolTestEmptinessNullableString(text: string?)->s32
     return 0
 }
 
-func boolTestEmptinessNullableSlice(values: const [..] s32?)->s32
+func boolTestEmptinessNullableSlice(values: maybe [..] const s32)->s32
 {
     while values
     {
@@ -47,7 +47,7 @@ func boolTestEmptinessErrString(text: string)->s32
     return 0
 }
 
-func boolTestEmptinessErrSlice(values: const [..] s32)->s32
+func boolTestEmptinessErrSlice(values: [..] const s32)->s32
 {
     if values     // swc-expected-error {{sema_err_bool_test_not_nullable_emptiness}}
     {
@@ -65,7 +65,7 @@ func boolTestEmptinessErrNot(text: string)->s32
     return 1
 }
 
-func boolTestEmptinessErrLogical(values: const [..] s32)->bool
+func boolTestEmptinessErrLogical(values: [..] const s32)->bool
 {
     return values and values[0] != 0     // swc-expected-error {{sema_err_bool_test_not_nullable_emptiness}}
 }

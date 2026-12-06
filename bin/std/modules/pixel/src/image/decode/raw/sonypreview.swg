@@ -33,7 +33,7 @@ private const SonyR1D65 = Math.Matrix3x3{m: [[0.8512, -0.8042, -0.1821],
                                              [-0.2641, 1.5670, 0.2117],
                                              [-0.0694, 0.2526, 0.7414]]}
 
-internal func hasSonyPreviewProfile(reader: const *Reader, root: const *Directory)->bool fail
+internal func hasSonyPreviewProfile(reader: *const Reader, root: *const Directory)->bool fail
 {
     if not try isSonyArw(reader, root)
     {
@@ -49,7 +49,7 @@ internal func hasSonyPreviewProfile(reader: const *Reader, root: const *Director
            model == "DSLR-A330"
 }
 
-private func applySonyPreviewCalibration(layout: *DngSensorPreview, profile: const *SonyCaptureCalibration, phase: u32, xyzToCamera: Math.Matrix3x3) fail
+private func applySonyPreviewCalibration(layout: *DngSensorPreview, profile: *const SonyCaptureCalibration, phase: u32, xyzToCamera: Math.Matrix3x3) fail
 {
     let white = profile.white
     if white >= 1_u32 << 14
@@ -90,7 +90,7 @@ private func applySonyPreviewCalibration(layout: *DngSensorPreview, profile: con
     layout.toSrgb = cameraXyzToSrgb(cameraToXyz, 1.0)
 }
 
-private func inspectSonyPreview(reader: const *Reader, sensor: const *SonySensorLayout, xyzToCamera: Math.Matrix3x3)->DngSensorPreview fail
+private func inspectSonyPreview(reader: *const Reader, sensor: *const SonySensorLayout, xyzToCamera: Math.Matrix3x3)->DngSensorPreview fail
 {
     if sensor.cfa[0] != 0 or sensor.cfa[1] != 1 or sensor.cfa[2] != 1 or sensor.cfa[3] != 2
     {
@@ -128,11 +128,11 @@ private func inspectSonyPreview(reader: const *Reader, sensor: const *SonySensor
     let balance = try fields.field(0x7313)
     let white   = try fields.integer(50717)
     let profile = try readSonyCalibrationValues(black, balance, white)
-    try applySonyPreviewCalibration(&result, &profile, phase, xyzToCamera)
+    try applySonyPreviewCalibration(ref result, ref profile, phase, xyzToCamera)
     return #move result
 }
 
-private func inspectSonyLegacyPreview(reader: const *Reader, root: const *Directory, sensor: const *SonySensorLayout, r1: bool)->DngSensorPreview fail
+private func inspectSonyLegacyPreview(reader: *const Reader, root: *const Directory, sensor: *const SonySensorLayout, r1: bool)->DngSensorPreview fail
 {
     let border = r1 ? 60_u32 : 32_u32
     if sensor.width < border + 2 or
@@ -161,11 +161,11 @@ private func inspectSonyLegacyPreview(reader: const *Reader, root: const *Direct
                                   orientation: sensor.orientation, littleEndian: not r1, channels}
     let profile = try readSonyPrivateCalibration(reader, root, r1)
     let matrix  = r1 ? SonyR1D65 : SonyA7sD65
-    try applySonyPreviewCalibration(&layout, &profile, 0, matrix)
+    try applySonyPreviewCalibration(ref layout, ref profile, 0, matrix)
     return #move layout
 }
 
-private func inspectSonyA330Preview(reader: const *Reader, root: const *Directory, sensor: const *SonySensorLayout)->DngSensorPreview fail
+private func inspectSonyA330Preview(reader: *const Reader, root: *const Directory, sensor: *const SonySensorLayout)->DngSensorPreview fail
 {
     if not sensor.classic or
        sensor.width != 3880 or
@@ -183,7 +183,7 @@ private func inspectSonyA330Preview(reader: const *Reader, root: const *Director
                                   width: 1939, height: 1300, orientation: sensor.orientation, littleEndian: true,
                                   channels: [0_u32, 1, 2, 3]}
     let profile = try readSonyPrivateCalibration(reader, root, false, 4095)
-    try applySonyPreviewCalibration(&result, &profile, 0, SonyA330D65)
+    try applySonyPreviewCalibration(ref result, ref profile, 0, SonyA330D65)
     return #move result
 }
 
@@ -198,15 +198,15 @@ private func sonyPreviewSampleCount(width, height: u32, maxDecodedBytes: u64)->u
     return count
 }
 
-private func renderSonyPreview(bytes: const [..] u8, sensor: const *SonySensorLayout, crop: const *DngSensorPreview, options: DecodeOptions, step: u32)->Image fail
+private func renderSonyPreview(bytes: [..] const u8, sensor: *const SonySensorLayout, crop: *const DngSensorPreview, options: DecodeOptions, step: u32)->Image fail
 {
-    var layout = crop[]
+    var layout = deref crop
     layout.width  = (layout.width + step - 1) / step
     layout.height = (layout.height + step - 1) / step
     try options.checkImage(cast(s32, layout.width), cast(s32, layout.height), .RGB8)
     if not options.decodePixels
     {
-        return try decodeDngSensorPreview([], &layout, options)
+        return try decodeDngSensorPreview([], ref layout, options)
     }
 
     if step > 1
@@ -230,12 +230,12 @@ private func renderSonyPreview(bytes: const [..] u8, sensor: const *SonySensorLa
         try unpackSonySensor(bytes, sensor, words.storage())
     }
 
-    let samples = Swag.makeSlice(cast(const [*] u8, words.storage()), count * 2)
+    let samples = Swag.makeSlice(cast([*] const u8, words.storage()), count * 2)
     layout.data.length = samples.count
-    return try decodeDngSensorPreview(samples, &layout, options)
+    return try decodeDngSensorPreview(samples, ref layout, options)
 }
 
-private func renderSonyWholeSensorPreview(bytes: const [..] u8, sensor: const *SonySensorLayout, layout: *DngSensorPreview, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Image fail
+private func renderSonyWholeSensorPreview(bytes: [..] const u8, sensor: *const SonySensorLayout, layout: *DngSensorPreview, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Image fail
 {
     var probeOptions = options
     probeOptions.decodePixels = false
@@ -249,17 +249,17 @@ private func renderSonyWholeSensorPreview(bytes: const [..] u8, sensor: const *S
     var words: Array!{u16}
     words.reserve(count)
     try unpackSonySensor(bytes, sensor, words.storage())
-    let samples = Swag.makeSlice(cast(const [*] u8, words.storage()), count * 2)
+    let samples = Swag.makeSlice(cast([*] const u8, words.storage()), count * 2)
     layout.data.length = samples.count
     return try decodeDngSensorPreview(samples, layout, options, rasterSide, progress)
 }
 
-internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developSonyPreview(bytes: [..] const u8, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     var reader = Reader{bytes: bytes}
     let root   = try reader.readExifRoot()
-    let sensor = try inspectSonySensor(&reader, &root)
-    let model  = try readTiffRawText(&reader, root.model)
+    let sensor = try inspectSonySensor(ref reader, ref root)
+    let model  = try readTiffRawText(ref reader, root.model)
     let zvE1   = model == "ZV-E1"
     let tiled  = sensor.tiles.ranges.count != 0
     let r1     = model == "DSC-R1"
@@ -267,11 +267,11 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
     var crop: DngSensorPreview
     if model == "DSLR-A330"
     {
-        crop = try inspectSonyA330Preview(&reader, &root, &sensor)
+        crop = try inspectSonyA330Preview(ref reader, ref root, ref sensor)
     }
     else if r1 or model == "ILCE-7S"
     {
-        crop = try inspectSonyLegacyPreview(&reader, &root, &sensor, r1)
+        crop = try inspectSonyLegacyPreview(ref reader, ref root, ref sensor, r1)
     }
     else
     {
@@ -281,20 +281,20 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
         }
 
         let matrix = zvE1 ? SonyZvE1D65 : a7rIii ? SonyA7rIiiD65 : SonyA7IiiD65
-        crop = try inspectSonyPreview(&reader, &sensor, matrix)
+        crop = try inspectSonyPreview(ref reader, ref sensor, matrix)
     }
 
     if tiled or sensor.classic
     {
         let encodedBytes = tiled ? sensor.tiles.encodedBytes : sensor.data.length
-        return {image: try renderSonyWholeSensorPreview(bytes, &sensor, &crop, options, rasterSide, progress),
+        return {image: try renderSonyWholeSensorPreview(bytes, ref sensor, ref crop, options, rasterSide, progress),
                 orientation: crop.orientation, encodedBytes, format: .Developed}
     }
 
     if sensor.uncompressed
     {
         crop.data = sensor.data
-        return {image: try decodeDngSensorPreview(bytes, &crop, options, rasterSide, progress),
+        return {image: try decodeDngSensorPreview(bytes, ref crop, options, rasterSide, progress),
                 orientation: crop.orientation, encodedBytes: sensor.data.length, format: .Developed}
     }
 
@@ -312,11 +312,11 @@ internal func developSonyPreview(bytes: const [..] u8, options: DecodeOptions, r
         {
             try options.checkImage(cast(s32, crop.width), cast(s32, crop.height), .RGB8)
             discard try sonyPreviewSampleCount(crop.rawWidth, crop.rawHeight, options.maxDecodedBytes)
-            var early = try renderSonyPreview(bytes, &sensor, &crop, options, reduced)
-            publish(&early, crop.orientation)
+            var early = try renderSonyPreview(bytes, ref sensor, ref crop, options, reduced)
+            publish(ref early, crop.orientation)
         }
     }
 
-    return {image: try renderSonyPreview(bytes, &sensor, &crop, options, step),
+    return {image: try renderSonyPreview(bytes, ref sensor, ref crop, options, step),
             orientation: crop.orientation, encodedBytes: sensor.data.length, format: .Developed}
 }

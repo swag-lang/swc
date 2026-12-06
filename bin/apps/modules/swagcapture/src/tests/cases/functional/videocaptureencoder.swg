@@ -10,7 +10,7 @@ using Core, Core.Errors, Pixel, Video
     defer discard catch File.delete(path)
     var recording = expect Mp4.SoftwareRecording.createVideoOnly(path, 32, 64, 90_000, keyInterval: 8, sliceCount: 4)
     var encoder: VideoCaptureEncoder
-    expect encoder.start(&recording)
+    expect encoder.start(ref recording)
     var picture: Image
     for index in 32_u64
     {
@@ -20,14 +20,14 @@ using Core, Core.Errors, Pixel, Video
         }
 
         Memory.set(picture.pixels.storage(), cast(u8, index * 7), picture.byteCount)
-        expect encoder.add(&picture, FrameSlot{index, index * 3_000, 3_000, 0}, false)
+        expect encoder.add(ref picture, FrameSlot{index, index * 3_000, 3_000, 0}, false)
     }
 
     expect encoder.waitIdle()
     Swag.require(recording.videoFrameCount() == 32)
 
     // The final repeat is deliberately queued immediately before shutdown.
-    expect encoder.add(&picture, FrameSlot{32, 96_000, 3_000, 0}, true)
+    expect encoder.add(ref picture, FrameSlot{32, 96_000, 3_000, 0}, true)
     expect encoder.finish()
     encoder.close()
     expect recording.end()
@@ -63,14 +63,14 @@ using Core, Core.Errors, Pixel, Video
     defer discard catch File.delete(path)
     var recording = expect Mp4.SoftwareRecording.createVideoOnly(path, 32, 16, 90_000)
     var encoder: VideoCaptureEncoder
-    expect encoder.start(&recording)
+    expect encoder.start(ref recording)
     var wrong = Image.create(48, 16, .BGRA8)
-    expect encoder.add(&wrong, FrameSlot{0, 0, 3_000, 0}, false)
+    expect encoder.add(ref wrong, FrameSlot{0, 0, 3_000, 0}, false)
     var error: Swag.Error
-    catch encoder.finish() as error
+    catch encoder.finish() into error
     Swag.require(error.value() is BadParameterError)
     Swag.require(not encoder.worker.isValid())
-    catch encoder.add(&wrong, FrameSlot{1, 3_000, 3_000, 0}, false) as error
+    catch encoder.add(ref wrong, FrameSlot{1, 3_000, 3_000, 0}, false) into error
     Swag.require(error.value() is BadParameterError)
 }
 
@@ -83,7 +83,7 @@ using Core, Core.Errors, Pixel, Video
     scope
     {
         var encoder: VideoCaptureEncoder
-        expect encoder.start(&recording)
+        expect encoder.start(ref recording)
     }
 
     Swag.require(recording.videoFrameCount() == 0)

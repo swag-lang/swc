@@ -98,20 +98,20 @@ one after the other, each shown the way a constant prints.
 /**
 # Null Strings
 
-A 'string?' can be 'null' and defaults to that absent state. A bare 'string'
+A 'maybe string' can be 'null' and defaults to that absent state. A bare 'string'
 is non-null and requires an initializer. The empty literal '""' is a present
 string with zero bytes; it is different from an absent string.
 */
 #test
 {
-    var a: string?
+    var a: maybe string
     Swag.require(a == null)
     a = "not null"
     Swag.require(a != null)
     a = null
     Swag.require(a == null)
 
-    let empty: string? = ""
+    let empty: maybe string = ""
     Swag.require(empty != null)
     Swag.require(empty.count == 0)
     Swag.require((empty orelse "fallback") == "")

@@ -30,7 +30,7 @@ internal struct DngSensorPreview
 
 private impl DngSensorPreview
 {
-    mtd readGeometry(sensor: const *DngSensorIfd) fail
+    mtd readGeometry(sensor: *const DngSensorIfd) fail
     {
         .rawWidth  = try sensor.integer(256)
         .rawHeight = try sensor.integer(257)
@@ -117,7 +117,7 @@ private impl DngSensorPreview
         try .readBayerPattern(sensor, relativeX & 1, relativeY & 1)
     }
 
-    mtd readBayerPattern(sensor: const *DngSensorIfd, phaseX, phaseY: u32) fail
+    mtd readBayerPattern(sensor: *const DngSensorIfd, phaseX, phaseY: u32) fail
     {
         let repeatDim = try sensor.field(33421)
         let pattern   = try sensor.field(33422)
@@ -208,7 +208,7 @@ private impl DngSensorPreview
     }
 }
 
-private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensorIfd, layout: *DngSensorPreview)->ByteRange fail
+private func readDngSensorStrips(reader: *const Reader, sensor: *const DngSensorIfd, layout: *DngSensorPreview)->ByteRange fail
 {
     const MaxStrips = 16_384_u32
     let rows = try sensor.integer(278, layout.rawHeight)
@@ -292,7 +292,7 @@ private func readDngSensorStrips(reader: const *Reader, sensor: const *DngSensor
     return {}
 }
 
-internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, sensorDirectory, orientation: u32)->DngSensorPreview fail
+internal func inspectDngSensorPreview(reader: *const Reader, profileDirectory, sensorDirectory, orientation: u32)->DngSensorPreview fail
 {
     let profile = try DngSensorIfd.open(reader, profileDirectory)
     let sensor  = try DngSensorIfd.open(reader, sensorDirectory)
@@ -343,17 +343,17 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
         }
     }
 
-    try result.readGeometry(&sensor)
+    try result.readGeometry(ref sensor)
     result.operations = try readDngStage3Operations(try sensor.field(51022))
     let tileOffsets = try sensor.field(324)
     let tileLengths = try sensor.field(325)
     if tileOffsets.kind or tileLengths.kind
     {
-        result.blocks = try readDngSensorTiles(reader, &sensor, tileOffsets, tileLengths, result.rawWidth, result.rawHeight, result.compression, result.bits)
+        result.blocks = try readDngSensorTiles(reader, ref sensor, tileOffsets, tileLengths, result.rawWidth, result.rawHeight, result.compression, result.bits)
     }
     else
     {
-        result.data = try readDngSensorStrips(reader, &sensor, &result)
+        result.data = try readDngSensorStrips(reader, ref sensor, ref result)
     }
 
     let linearization = try sensor.field(50712)
@@ -367,7 +367,7 @@ internal func inspectDngSensorPreview(reader: const *Reader, profileDirectory, s
         result.linearization = {linearization.data, cast(u64, linearization.count) * 2}
     }
 
-    result.toSrgb = try dngCameraToSrgb(&profile, &result.colorProfile)
+    result.toSrgb = try dngCameraToSrgb(ref profile, ref result.colorProfile)
     return #move result
 }
 
@@ -414,11 +414,11 @@ private struct DngBayerColorCache
 
 private struct DngRaster
 {
-    layout:        const *DngSensorPreview
-    bytes:         const [..] u8
-    words:         const [..] u16?
-    linearization: const [..] u8?
-    byteTable:     const [..] f32 = []
+    layout:        *const DngSensorPreview
+    bytes:         [..] const u8
+    words:         maybe [..] const u16
+    linearization: maybe [..] const u8
+    byteTable:     [..] const f32 = []
 }
 
 private struct DngTileRow
@@ -453,16 +453,16 @@ internal func writeDngDisplayPixel(pixel: [*] u8, red, green, blue: s32)
 }
 
 #[Swag.Inline]
-private func(Bits: u32) dngPackedBayerPairs(source: const [*] u8)->Math.Simd.U32x4
+private func dngPackedBayerPairs!{Bits: u32}(source: [*] const u8)->Math.Simd.U32x4
 {
     using Math.Simd
 
     // Eight samples occupy exactly twelve or fourteen bytes, even at the end of a row.
-    let head = cast(const [*] u64, source)[0]
-    var tail = cast(u64, cast(const [*] u32, source + 8)[0])
+    let head = cast([*] const u64, source)[0]
+    var tail = cast(u64, cast([*] const u32, source + 8)[0])
     #static if Bits == 14
     {
-        tail |= cast(u64, cast(const [*] u16, source + 12)[0]) << 32
+        tail |= cast(u64, cast([*] const u16, source + 12)[0]) << 32
     }
 
     let bytes = cast #bit(U8x16, cast(U64x2, [head, tail]))
@@ -483,12 +483,12 @@ private func(Bits: u32) dngPackedBayerPairs(source: const [*] u8)->Math.Simd.U32
 }
 
 #[Swag.Inline]
-private func dngHalfRatePacked12BayerPairs(source: const [*] u8)->Math.Simd.U32x4
+private func dngHalfRatePacked12BayerPairs(source: [*] const u8)->Math.Simd.U32x4
 {
     using Math.Simd
 
     // Four reduced columns use pairs 1, 3, 5 and 7 from exactly 24 bytes.
-    let words = cast(const [*] u64, source)
+    let words = cast([*] const u64, source)
     let low   = cast #bit(U8x16, cast(U64x2, [words[0], words[1]]))
     let high  = cast #bit(U8x16, cast(U64x2, [words[1], words[2]]))
     const LowPositions  = cast(U8x16, [5_u8, 4, 3, 128, 11, 10, 9, 128, 128, 128, 128, 128, 128, 128, 128, 128])
@@ -501,12 +501,12 @@ private impl DngRaster
     #[Swag.Inline]
     mtd const tileRow(row: u32)->DngTileRow
     {
-        let blocks = &.layout.blocks
+        let blocks = ref .layout.blocks
         return {row / blocks.rows * blocks.tilesAcross, cast(u64, row % blocks.rows) * blocks.tileRowBytes}
     }
 
     #[Swag.Inline]
-    mtd(Storage: DngSampleLayout) const tileSample(row: DngTileRow, tileColumn, column: u32)->u64
+    mtd const tileSample!{Storage: DngSampleLayout}(row: DngTileRow, tileColumn, column: u32)->u64
     {
         let offset = .layout.blocks.ranges[row.firstTile + tileColumn].offset + row.offsetBytes
         #static if Storage == .Packed
@@ -523,7 +523,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool) const readTiledBayer(top, bottom: DngTileRow, x: u32)->Math.Vector3
+    mtd const readTiledBayer!{Storage: DngSampleLayout, Linearize: bool}(top, bottom: DngTileRow, x: u32)->Math.Vector3
     {
         let layout    = .layout
         let width     = layout.blocks.tileWidth
@@ -547,7 +547,7 @@ private impl DngRaster
         return {r, (g1 + g2) * 0.5, b}
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool) const renderTiledRows(destination: *Image, start, end, rasterStep: u32)
+    mtd const renderTiledRows!{Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool}(destination: *Image, start, end, rasterStep: u32)
     {
         let layout    = .layout
         let pixelBase = destination.pixels.storage()
@@ -628,7 +628,7 @@ private impl DngRaster
     }
 
     #[Swag.Inline]
-    mtd(Storage: DngSampleLayout) const rowPosition(row, pitch: u64)->u64
+    mtd const rowPosition!{Storage: DngSampleLayout}(row, pitch: u64)->u64
     {
         #static if Storage != .Reconstructed
         {
@@ -644,7 +644,7 @@ private impl DngRaster
     }
 
     #[Swag.Inline]
-    mtd(Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool) const loadBayerPairs(source, group: u64)->Math.Simd.U32x4
+    mtd const loadBayerPairs!{Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool}(source, group: u64)->Math.Simd.U32x4
     {
         using Math.Simd
         #static if HalfRate
@@ -661,14 +661,14 @@ private impl DngRaster
         }
         else
         {
-            var words: const [*] u16
+            var words: [*] const u16
             #static if Storage == .Reconstructed
             {
                 words = (unwrap .words).buffer + source
             }
             else
             {
-                words = cast(const [*] u16, .bytes.buffer + source)
+                words = cast([*] const u16, .bytes.buffer + source)
             }
 
             var pairs = load(words + group * 8)
@@ -681,7 +681,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, OddRed: bool, PackedBits: u32, HalfRate: bool) const renderGroupedRow(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
+    mtd const renderGroupedRow!{Storage: DngSampleLayout, OddRed: bool, PackedBits: u32, HalfRate: bool}(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
     {
         using Math.Simd
         const FieldBits = PackedBits ? PackedBits : 16
@@ -696,7 +696,7 @@ private impl DngRaster
         let greenRedBlack  = splat(layout.black[redPhase ^ 1])
         let greenBlueBlack = splat(layout.black[bluePhase ^ 1])
         let inverse        = splat(layout.inverseRange)
-        let matrix         = &layout.toSrgb
+        let matrix         = ref layout.toSrgb
         let mask           = splat((1_u32 << FieldBits) - 1)
 
         var target = pixel
@@ -721,7 +721,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool) const renderGroups(pixel: [*] u8, top, bottom: u64, columns: u32)
+    mtd const renderGroups!{Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool}(pixel: [*] u8, top, bottom: u64, columns: u32)
     {
         let redPhase = .layout.channels[0]
         let redLine  = redPhase >> 1 ? bottom : top
@@ -737,7 +737,7 @@ private impl DngRaster
     }
 
     #[Swag.Inline]
-    mtd(Storage: DngSampleLayout, Linearize: bool) const normalized(index: u64, phase: u32, black, inverseRange: f32)->f32
+    mtd const normalized!{Storage: DngSampleLayout, Linearize: bool}(index: u64, phase: u32, black, inverseRange: f32)->f32
     {
         #static if Storage == .Byte and Linearize
         {
@@ -751,8 +751,8 @@ private impl DngRaster
             sample = .bytes[index]
 
         case .WordLittleEndian:
-            let source = cast(const *u16, .bytes.buffer + index)
-            sample = Math.littleEndianToNative(source[])
+            let source = cast(*const u16, .bytes.buffer + index)
+            sample = Math.littleEndianToNative(deref source)
 
         case .WordBigEndian:
             let source = .bytes.buffer + index
@@ -787,7 +787,7 @@ private impl DngRaster
         return Math.saturate((cast(f32, sample) - black) * inverseRange)
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool) const renderRows(destination: *Image, start, end: u32, rasterStep: u32 = 1)
+    mtd const renderRows!{Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool}(destination: *Image, start, end: u32, rasterStep: u32 = 1)
     {
         let layout = .layout
         #static if Storage != .Reconstructed and Storage != .RafWord14
@@ -838,7 +838,7 @@ private impl DngRaster
         let greenBlack2 = layout.black[greenPhase2]
         let blueBlack   = layout.black[bluePhase]
         let inverse     = layout.inverseRange
-        let transform   = &layout.toSrgb
+        let transform   = ref layout.toSrgb
         var cache:      Array!{DngBayerColorCache}
         var cacheShift: u32
         #static if Profiled and Storage == .Byte
@@ -933,7 +933,7 @@ private impl DngRaster
                     cell += cast(u64, width / 2) * 2 * sampleStep
                 }
 
-                var cacheEntry: *DngBayerColorCache?
+                var cacheEntry: maybe *DngBayerColorCache
                 #static if Profiled and Storage == .Byte
                 {
                     if cache.count
@@ -942,13 +942,13 @@ private impl DngRaster
                         var secondGreen = cast(u32, .bytes[cell + greenOffset2])
                         if greenBlack1 == greenBlack2 and firstGreen > secondGreen
                         {
-                            swap(&firstGreen, &secondGreen)
+                            swap(ref firstGreen, ref secondGreen)
                         }
 
                         let key = (cast(u32, .bytes[cell + redOffset]) << 24) | (cast(u32, .bytes[cell + blueOffset]) << 16) |
                                   (firstGreen << 8) | secondGreen
                         let index = (key * #wrap 0x9E3779B1_u32) >> cacheShift
-                        let entry = &cache[index]
+                        let entry = ref cache[index]
                         if entry.packed and entry.key == key
                         {
                             pixel[0]     = cast(u8, entry.packed & 255)
@@ -1029,7 +1029,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool, Profiled: bool) const render(destination: *Image, rasterStep: u32)
+    mtd const render!{Storage: DngSampleLayout, Linearize: bool, Profiled: bool}(destination: *Image, rasterStep: u32)
     {
         const BandRows = 32_u32
         let height = cast(u32, destination.height)
@@ -1068,7 +1068,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout) const develop(destination: *Image, rasterStep: u32 = 1)
+    mtd const develop!{Storage: DngSampleLayout}(destination: *Image, rasterStep: u32 = 1)
     {
         if .layout.colorProfile.hasAdjustments()
         {
@@ -1091,7 +1091,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout, Linearize: bool) const buildStage3(grid: *DngStage3Grid) fail
+    mtd const buildStage3!{Storage: DngSampleLayout, Linearize: bool}(grid: *DngStage3Grid) fail
     {
         let layout = .layout
         var pitch  = cast(u64, layout.rawWidth)
@@ -1150,7 +1150,7 @@ private impl DngRaster
         }
     }
 
-    mtd const renderStage3(grid: const *DngStage3Grid, destination: *Image, rasterStep: u32) fail
+    mtd const renderStage3(grid: *const DngStage3Grid, destination: *Image, rasterStep: u32) fail
     {
         let layout   = .layout
         let rows     = cast(u32, destination.height)
@@ -1178,7 +1178,7 @@ private impl DngRaster
         }
     }
 
-    mtd(Storage: DngSampleLayout) const developStage3(destination: *Image, rasterStep: u32, progress: SensorPreviewProgress, maxDecodedBytes: u64) fail
+    mtd const developStage3!{Storage: DngSampleLayout}(destination: *Image, rasterStep: u32, progress: SensorPreviewProgress, maxDecodedBytes: u64) fail
     {
         let layout = .layout
         var grid: DngStage3Grid
@@ -1197,14 +1197,14 @@ private impl DngRaster
         grid.pixels.resize(count)
         if .linearization
         {
-            try .buildStage3!{Storage, true}(&grid)
+            try .buildStage3!{Storage, true}(ref grid)
         }
         else
         {
-            try .buildStage3!{Storage, false}(&grid)
+            try .buildStage3!{Storage, false}(ref grid)
         }
 
-        try applyDngStage3(&grid, layout.operations.toSlice(), maxDecodedBytes)
+        try applyDngStage3(ref grid, layout.operations.toSlice(), maxDecodedBytes)
 
         let area = cast(u64, layout.width) * layout.height
         if let publish = progress.onReady where progress.side and
@@ -1218,16 +1218,16 @@ private impl DngRaster
                 var preview: Image
                 preview.init(cast(s32, (layout.width + step - 1) / step), cast(s32, (layout.height + step - 1) / step), .RGB8)
                 preview.allocPixels()
-                try .renderStage3(&grid, &preview, step)
-                publish(&preview, layout.orientation ? layout.orientation : 1)
+                try .renderStage3(ref grid, ref preview, step)
+                publish(ref preview, layout.orientation ? layout.orientation : 1)
             }
         }
 
         destination.allocPixels()
-        try .renderStage3(&grid, destination, rasterStep)
+        try .renderStage3(ref grid, destination, rasterStep)
     }
 
-    mtd(Storage: DngSampleLayout) const developPreview(destination: *Image, rasterStep: u32, progress: SensorPreviewProgress, maxDecodedBytes: u64) fail
+    mtd const developPreview!{Storage: DngSampleLayout}(destination: *Image, rasterStep: u32, progress: SensorPreviewProgress, maxDecodedBytes: u64) fail
     {
         let layout = .layout
         if layout.operations.count
@@ -1248,8 +1248,8 @@ private impl DngRaster
                 var preview: Image
                 preview.init(cast(s32, (layout.width + step - 1) / step), cast(s32, (layout.height + step - 1) / step), .RGB8)
                 preview.allocPixels()
-                .develop!{Storage}(&preview, step)
-                publish(&preview, layout.orientation ? layout.orientation : 1)
+                .develop!{Storage}(ref preview, step)
+                publish(ref preview, layout.orientation ? layout.orientation : 1)
             }
         }
 
@@ -1258,7 +1258,7 @@ private impl DngRaster
     }
 }
 
-internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *DngSensorPreview, options: DecodeOptions, rasterSide: u32 = 0, progress: SensorPreviewProgress = {})->Image fail
+internal func decodeDngSensorPreview(bytes: [..] const u8, candidate: *const DngSensorPreview, options: DecodeOptions, rasterSide: u32 = 0, progress: SensorPreviewProgress = {})->Image fail
 {
     let longest    = Math.max(candidate.width, candidate.height)
     let rasterStep = rasterSide ? Math.max(longest / rasterSide, 1_u32) : 1_u32
@@ -1325,33 +1325,33 @@ internal func decodeDngSensorPreview(bytes: const [..] u8, candidate: const *Dng
         }
 
         raster.words = samples.toSlice()
-        try raster.developPreview!{DngSampleLayout.Reconstructed}(&result, rasterStep, progress, options.maxDecodedBytes)
+        try raster.developPreview!{DngSampleLayout.Reconstructed}(ref result, rasterStep, progress, options.maxDecodedBytes)
     }
     else
     {
         if candidate.bits == 8
         {
-            try raster.developPreview!{DngSampleLayout.Byte}(&result, rasterStep, progress, options.maxDecodedBytes)
+            try raster.developPreview!{DngSampleLayout.Byte}(ref result, rasterStep, progress, options.maxDecodedBytes)
         }
         else if candidate.panasonicPacked
         {
-            try raster.developPreview!{DngSampleLayout.PanasonicC7}(&result, rasterStep, progress, options.maxDecodedBytes)
+            try raster.developPreview!{DngSampleLayout.PanasonicC7}(ref result, rasterStep, progress, options.maxDecodedBytes)
         }
         else if candidate.rafPacked
         {
-            try raster.developPreview!{DngSampleLayout.RafWord14}(&result, rasterStep, progress, options.maxDecodedBytes)
+            try raster.developPreview!{DngSampleLayout.RafWord14}(ref result, rasterStep, progress, options.maxDecodedBytes)
         }
         else if candidate.bits != 16
         {
-            try raster.developPreview!{DngSampleLayout.Packed}(&result, rasterStep, progress, options.maxDecodedBytes)
+            try raster.developPreview!{DngSampleLayout.Packed}(ref result, rasterStep, progress, options.maxDecodedBytes)
         }
         else if candidate.littleEndian
         {
-            try raster.developPreview!{DngSampleLayout.WordLittleEndian}(&result, rasterStep, progress, options.maxDecodedBytes)
+            try raster.developPreview!{DngSampleLayout.WordLittleEndian}(ref result, rasterStep, progress, options.maxDecodedBytes)
         }
         else
         {
-            try raster.developPreview!{DngSampleLayout.WordBigEndian}(&result, rasterStep, progress, options.maxDecodedBytes)
+            try raster.developPreview!{DngSampleLayout.WordBigEndian}(ref result, rasterStep, progress, options.maxDecodedBytes)
         }
     }
 

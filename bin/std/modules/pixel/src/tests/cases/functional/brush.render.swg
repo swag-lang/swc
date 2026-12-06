@@ -7,7 +7,7 @@ func renderBrushCpu(width, height: s32, painter: *Painter)->Image
 {
     var renderer: RenderCpu
     renderer.begin(width, height)
-    let render: IRenderer = &renderer
+    let render: IRenderer = ref renderer
     expect render.draw(painter)
     render.end()
     return renderer.surfaceImage()
@@ -28,6 +28,6 @@ func renderBrushCpu(width, height: s32, painter: *Painter)->Image
     painter.fillRect({0, 0, 4, 4}, brush)
     painter.end()
 
-    let image = renderBrushCpu(4, 4, &painter)
+    let image = renderBrushCpu(4, 4, ref painter)
     Swag.require(image.pixelColor(1, 1) == Argb.Red)
 }

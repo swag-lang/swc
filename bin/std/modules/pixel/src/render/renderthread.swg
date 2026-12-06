@@ -44,7 +44,7 @@ struct RenderThread
         thread:              Threading.Thread
         requested:           Sync.Event
         completed:           Sync.Event
-        callback:            (func||())?
+        callback:            maybe func||()
         requestSerial:       u64
         completedSerial:     Swag.AtomicValue!{u64}
         completionStatus:    Sync.EventStatus
@@ -73,7 +73,7 @@ impl RenderThread
         .completedSerial.store(0)
         .requested.init()
         .completed.init(manual: true, initState: true)
-        expect .thread.init(&worker, me)
+        expect .thread.init(ref worker, me)
         expect .thread.start()
     }
 
@@ -150,7 +150,7 @@ impl RenderThread
 
 private impl RenderThread
 {
-    func worker(thread: const *Threading.Thread)
+    func worker(thread: *const Threading.Thread)
     {
         let owner = cast(*RenderThread, unwrap thread.userParam)
         while true
@@ -178,7 +178,7 @@ private impl RenderThread
             // reuse their storage or reset the event for the next request after this signal.
             owner.callback = null
             Memory.releaseTemporaryAllocations()
-            owner.publishCompletion(serial, &owner.completed)
+            owner.publishCompletion(serial, ref owner.completed)
         }
     }
 
@@ -209,7 +209,7 @@ private impl RenderThread
 
     mtd execute(callback: func||())
     {
-        .execute(callback, &.completed)
+        .execute(callback, ref .completed)
     }
 
     mtd execute(callback: func||(), completion: *Sync.Event)
@@ -248,11 +248,11 @@ private impl RenderThread
     {
         var message: String
         var failed = false
-        .execute(func|&callback, &message, &failed|()
+        .execute(func|ref callback, ref message, ref failed|()
         {
-            catch callback()
+            catch callback() as e
             {     // Never transfer a borrowed message or error-allocator pointer between contexts.
-                message = Format.toString("%: %", Swag.kindOf(Swag.err).name orelse "backend", Errors.message(Swag.err))
+                message = Format.toString("%: %", Swag.kindOf(e).name orelse "backend", Errors.message(e))
                 failed  = true
             }
         })
@@ -268,17 +268,17 @@ impl IRenderer for RenderThread
     mtd const impl needsNativeWindow()->bool => .nativeWindow
     mtd impl fontCache()->*FontCache         => .fonts
 
-    mtd impl createContext(renderHandle: const *void?, width, height: s32, shared: *RenderContext? = null)->RenderContext fail
+    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
     {
         var result: #returntype
-        try .executeFallible(func|me, renderHandle, width, height, shared, &result|() fail { result = try me.backend.createContext(renderHandle, width, height, shared) })
+        try .executeFallible(func|me, renderHandle, width, height, shared, ref result|() fail { result = try me.backend.createContext(renderHandle, width, height, shared) })
         return result
     }
 
     mtd impl deleteContext(context: *RenderContext) { .execute(func|me, context|() { me.backend.deleteContext(context) }) }
     mtd impl init() { .execute(func|me|() { me.backend.init() }) }
-    mtd impl setCurrentContext(rc: RenderContext) { .execute(func|me, &rc|() { me.backend.setCurrentContext(rc) }) }
-    mtd impl begin(rc: RenderContext) { .execute(func|me, &rc|() { me.backend.begin(rc) }) }
+    mtd impl setCurrentContext(rc: RenderContext) { .execute(func|me, ref rc|() { me.backend.setCurrentContext(rc) }) }
+    mtd impl begin(rc: RenderContext) { .execute(func|me, ref rc|() { me.backend.begin(rc) }) }
 
     mtd impl end()
     {
@@ -304,11 +304,11 @@ impl IRenderer for RenderThread
     mtd impl targetSize()->{ width, height: s32 }
     {
         var result: #returntype
-        .execute(func|me, &result|() { result = me.backend.targetSize() })
+        .execute(func|me, ref result|() { result = me.backend.targetSize() })
         return result
     }
 
-    mtd impl setScissorRect(rect: Math.Rectangle) { .execute(func|me, &rect|() { me.backend.setScissorRect(rect) }) }
+    mtd impl setScissorRect(rect: Math.Rectangle) { .execute(func|me, ref rect|() { me.backend.setScissorRect(rect) }) }
     mtd impl resetScissorRect() { .execute(func|me|() { me.backend.resetScissorRect() }) }
 
     mtd impl draw(painter: *Painter) fail
@@ -317,19 +317,19 @@ impl IRenderer for RenderThread
         painter.markSubmitted()
     }
 
-    mtd impl bindRenderTarget(target: *RenderTarget, vp: *Math.Rectangle? = null) { .execute(func|me, target, vp|() { me.backend.bindRenderTarget(target, vp) }) }
+    mtd impl bindRenderTarget(target: *RenderTarget, vp: maybe *Math.Rectangle = null) { .execute(func|me, target, vp|() { me.backend.bindRenderTarget(target, vp) }) }
 
-    mtd impl readRenderTarget(target: const *RenderTarget, x, y, width, height: s32)->Image
+    mtd impl readRenderTarget(target: *const RenderTarget, x, y, width, height: s32)->Image
     {
         var result: #returntype
-        .execute(func|me, target, x, y, width, height, &result|() { result = me.backend.readRenderTarget(target, x, y, width, height) })
+        .execute(func|me, target, x, y, width, height, ref result|() { result = me.backend.readRenderTarget(target, x, y, width, height) })
         return result
     }
 
     mtd impl unbindRenderTargetToImage(x, y, width, height: s32)->Image
     {
         var result: #returntype
-        .execute(func|me, x, y, width, height, &result|() { result = me.backend.unbindRenderTargetToImage(x, y, width, height) })
+        .execute(func|me, x, y, width, height, ref result|() { result = me.backend.unbindRenderTargetToImage(x, y, width, height) })
         return result
     }
 
@@ -338,7 +338,7 @@ impl IRenderer for RenderThread
     mtd impl createRenderTarget(width, height: s32)->RenderTarget
     {
         var result: #returntype
-        .execute(func|me, width, height, &result|() { result = me.backend.createRenderTarget(width, height) })
+        .execute(func|me, width, height, ref result|() { result = me.backend.createRenderTarget(width, height) })
         return result
     }
 
@@ -347,59 +347,59 @@ impl IRenderer for RenderThread
     mtd impl addImage(fullName: string)->Texture fail
     {
         var result: #returntype
-        try .executeFallible(func|me, fullName, &result|() fail { result = try me.backend.addImage(fullName) })
+        try .executeFallible(func|me, fullName, ref result|() fail { result = try me.backend.addImage(fullName) })
         return result
     }
 
     mtd impl addImage(image: Image)->Texture
     {
         var result: #returntype
-        .execute(func|me, &image, &result|() { result = me.backend.addImage(image) })
+        .execute(func|me, ref image, ref result|() { result = me.backend.addImage(image) })
         return result
     }
 
-    mtd impl addImage(view: const *YuvPlanarView)->Texture
+    mtd impl addImage(view: *const YuvPlanarView)->Texture
     {
         var result: #returntype
-        .execute(func|me, view, &result|() { result = me.backend.addImage(view) })
+        .execute(func|me, view, ref result|() { result = me.backend.addImage(view) })
         return result
     }
 
-    mtd impl updateTexture(texture: Texture, view: const *YuvPlanarView)->bool
+    mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool
     {
         var result: bool
-        .execute(func|me, &texture, view, &result|() { result = me.backend.updateTexture(texture, view) })
+        .execute(func|me, ref texture, view, ref result|() { result = me.backend.updateTexture(texture, view) })
         return result
     }
 
-    mtd impl updateTexture(texture: Texture, pixels: const *u8)->bool
+    mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool
     {
         var result: bool
-        .execute(func|me, &texture, pixels, &result|() { result = me.backend.updateTexture(texture, pixels) })
+        .execute(func|me, ref texture, pixels, ref result|() { result = me.backend.updateTexture(texture, pixels) })
         return result
     }
 
     mtd impl readTexturePixels(texture: Texture, pixelFormat: PixelFormat)->Array!{u8}
     {
         var result: #returntype
-        .execute(func|me, &texture, pixelFormat, &result|() { result = me.backend.readTexturePixels(texture, pixelFormat) })
+        .execute(func|me, ref texture, pixelFormat, ref result|() { result = me.backend.readTexturePixels(texture, pixelFormat) })
         return result
     }
 
     mtd impl removeTexture(texture: *Texture) { .execute(func|me, texture|() { me.backend.removeTexture(texture) }) }
     mtd impl translateTransform(x, y: f32) { .execute(func|me, x, y|() { me.backend.translateTransform(x, y) }) }
-    mtd impl rotateTransform(angle: Angle) { .execute(func|me, &angle|() { me.backend.rotateTransform(angle) }) }
-    mtd impl rotateTransform(angle: Angle, centerX, centerY: f32) { .execute(func|me, &angle, centerX, centerY|() { me.backend.rotateTransform(angle, centerX, centerY) }) }
+    mtd impl rotateTransform(angle: Angle) { .execute(func|me, ref angle|() { me.backend.rotateTransform(angle) }) }
+    mtd impl rotateTransform(angle: Angle, centerX, centerY: f32) { .execute(func|me, ref angle, centerX, centerY|() { me.backend.rotateTransform(angle, centerX, centerY) }) }
     mtd impl scaleTransform(x, y: f32) { .execute(func|me, x, y|() { me.backend.scaleTransform(x, y) }) }
     mtd impl scaleTransform(scale: f32) { .execute(func|me, scale|() { me.backend.scaleTransform(scale) }) }
     mtd impl resetTransform() { .execute(func|me|() { me.backend.resetTransform() }) }
 
     mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget
     {
-        var result: *RenderTarget?
-        .execute(func|me, width, height, &result|() { result = me.backend.acquireRenderTarget(width, height) })
+        var result: maybe *RenderTarget
+        .execute(func|me, width, height, ref result|() { result = me.backend.acquireRenderTarget(width, height) })
         return unwrap result
     }
 
-    mtd impl releaseRenderTarget(target: *RenderTarget?) { .execute(func|me, target|() { me.backend.releaseRenderTarget(target) }) }
+    mtd impl releaseRenderTarget(target: maybe *RenderTarget) { .execute(func|me, target|() { me.backend.releaseRenderTarget(target) }) }
 }

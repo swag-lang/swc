@@ -64,7 +64,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
             host.notify(.ThemeChanged)
         }
 
-        let parent = makeCatcher(&host.root, {0, 0, 320, 200})
+        let parent = makeCatcher(ref host.root, {0, 0, 320, 200})
         parent.padding = {24, 32, 24, 16}
         let highlight = FileDropHighlight.create(parent, "Drop a file")
         highlight.showTarget(true)
@@ -103,7 +103,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 100, 100})
+    let catcher = makeCatcher(ref host.root, {10, 10, 100, 100})
     let effect  = host.dropFiles({50, 50}, ["c:/tmp/one.txt"])
 
     Swag.require(effect == .Copy)
@@ -118,7 +118,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 80, 80})
+    let catcher = makeCatcher(ref host.root, {10, 10, 80, 80})
 
     discard host.dragFilesOver({50, 50}, ["c:/tmp/one.txt"])
     discard host.dragFilesOver({60, 60}, ["c:/tmp/one.txt"])
@@ -139,7 +139,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 80, 80})
+    let catcher = makeCatcher(ref host.root, {10, 10, 80, 80})
     discard host.dragFilesOver({50, 50}, ["c:/tmp/one.txt"])
     host.cancelDrag()
 
@@ -154,7 +154,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 80, 80})
+    let catcher = makeCatcher(ref host.root, {10, 10, 80, 80})
     discard host.dropFiles({50, 50}, ["c:/tmp/one.txt"])
 
     Swag.require(catcher.drops == 1)
@@ -167,9 +167,9 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 80, 80})
+    let catcher = makeCatcher(ref host.root, {10, 10, 80, 80})
     discard host.dragFilesOver({50, 50}, ["c:/tmp/one.txt"])
-    Swag.require(host.app.dragEnterWnd == cast(*Wnd?, catcher))
+    Swag.require(host.app.dragEnterWnd == cast(maybe *Wnd, catcher))
 
     catcher.destroy()
     host.pump()
@@ -186,7 +186,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let outer = makeCatcher(&host.root, {10, 10, 150, 150})
+    let outer = makeCatcher(ref host.root, {10, 10, 150, 150})
     let inner = makeCatcher(outer, {10, 10, 50, 50})
     inner.claim = false
 
@@ -245,7 +245,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var runs = 0_u32
 
     var data: DragData
-    data.addContent("late.txt", func|&runs|()
+    data.addContent("late.txt", func|ref runs|()
     {
         runs += 1
         return Testing.textBytes("produced")
@@ -309,22 +309,22 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 80, 80})
+    let catcher = makeCatcher(ref host.root, {10, 10, 80, 80})
 
     var empty: DragData
-    var effect = catcher.startDrag(&empty)
+    var effect = catcher.startDrag(ref empty)
     Swag.require(effect == .None)
 
     var data: DragData
     data.setText("nowhere to go")
-    effect = catcher.startDrag(&data)
+    effect = catcher.startDrag(ref data)
     Swag.require(effect == .None)
 
     // A payload carrying nothing but a file of its own is still something to drag, so this one
     // is refused for the missing desktop rather than for an empty payload.
     var carried: DragData
-    carried.addContent("only.txt", cast(const [..] u8, "content"))
-    effect = catcher.startDrag(&carried)
+    carried.addContent("only.txt", cast([..] const u8, "content"))
+    effect = catcher.startDrag(ref carried)
     Swag.require(effect == .None)
 }
 
@@ -334,7 +334,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 20, 20})
+    let catcher = makeCatcher(ref host.root, {10, 10, 20, 20})
     let effect  = host.dropFiles({500, 500}, ["c:/tmp/one.txt"])
 
     Swag.require(effect == .None)
@@ -347,9 +347,9 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(240, 60)
 
-    let edit    = EditBox.create(&host.root, "AC", {0, 0, 240, 26})
+    let edit    = EditBox.create(ref host.root, "AC", {0, 0, 240, 26})
     var changed = 0_u32
-    edit.sigTextChanged += func|&changed|(_)
+    edit.sigTextChanged += func|ref changed|(_)
     {
         changed += 1
     }
@@ -374,7 +374,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(240, 60)
 
-    let edit = EditBox.create(&host.root, "keep", {0, 0, 240, 26})
+    let edit = EditBox.create(ref host.root, "keep", {0, 0, 240, 26})
     edit.updateFlags(.ReadOnly)
 
     let effect = host.dropText(edit.surfaceRect().center(), "no")
@@ -388,7 +388,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(240, 60)
 
-    let edit = EditBox.create(&host.root, "", {0, 0, 240, 26})
+    let edit = EditBox.create(ref host.root, "", {0, 0, 240, 26})
     let pt   = edit.surfaceRect().center()
 
     var effect = host.dropFiles(pt, ["c:/tmp/one.vault"])
@@ -414,7 +414,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.surfaceWnd, {10, 10, 100, 100})
+    let catcher = makeCatcher(ref host.surfaceWnd, {10, 10, 100, 100})
     let effect  = host.dropFiles({50, 50}, ["c:/tmp/one.txt"])
 
     Swag.require(effect == .Copy)
@@ -430,7 +430,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = makeCatcher(&host.root, {10, 10, 100, 100})
+    let catcher = makeCatcher(ref host.root, {10, 10, 100, 100})
     let overlay = Wnd.create!{Wnd}(catcher, {0, 0, 100, 100})
     overlay.disable()
 

@@ -16,7 +16,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(640, 240)
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 240)
     view.applyLayout()
     view.layoutDocument()

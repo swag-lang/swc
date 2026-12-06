@@ -14,7 +14,7 @@ func settledPresentation(app: *Application, surface: *Surface)->Array!{u8}
         app.paintSurfaces()
         if expect Testing.verifyNativePresentation(surface)
         {
-            let image = app.renderer.readRenderTarget(&surface.rt, 0, 0, surface.rc.width, surface.rc.height)
+            let image = app.renderer.readRenderTarget(ref surface.rt, 0, 0, surface.rc.width, surface.rc.height)
             return image.pixels
         }
 
@@ -36,7 +36,7 @@ func settledPresentation(app: *Application, surface: *Surface)->Array!{u8}
     let surface = expect app.createSurface(40, 40, 360, 240, surfaceId: "gui-device-reset-test")
     discard PushButton.create(surface.wnd.view, "Probe", {32, 32, 84, 32})
     surface.show()
-    let before = settledPresentation(&app, surface)
+    let before = settledPresentation(ref app, surface)
 
     surface.invalidate()
     Pixel.Testing.submitDeviceHang()
@@ -51,6 +51,6 @@ func settledPresentation(app: *Application, surface: *Surface)->Array!{u8}
 
     Swag.require(app.rendererOgl.deviceResets == 1, "the device reset was never reported")
     Swag.require(app.theme.res.imgWidgets.isValid(), "the theme atlas was not uploaded again")
-    let after = settledPresentation(&app, surface)
+    let after = settledPresentation(ref app, surface)
     Swag.require(Slice.equals(after.toSlice(), before.toSlice()), "the window came back with different pixels")
 }

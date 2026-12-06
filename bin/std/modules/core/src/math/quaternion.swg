@@ -5,7 +5,6 @@
 //
 // Unit quaternions represent 3D rotations. `multiply` composes rotations so that the returned
 // quaternion applies `other` first and this quaternion second.
-#[Serialization.Final]
 struct Quaternion
 {
     public x, y, z, w: f32     // Vector part (x, y, z) and scalar part (w).
@@ -77,7 +76,7 @@ impl Quaternion
 
     // Multiplies quaternions using the Hamilton product, composing rotations for unit inputs.
     #[Inline]
-    mtd(op: Swag.Operator) const opBinary(other: Quaternion)->Quaternion
+    mtd const opBinary!{op: Swag.Operator}(other: Quaternion)->Quaternion
         where op == .Mul
     {
         return .multiply(other)

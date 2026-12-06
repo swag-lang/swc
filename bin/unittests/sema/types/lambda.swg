@@ -3,11 +3,11 @@
 #assert(#nameof(#type func(s32)) == "func(s32)")
 #assert(#nameof(#type func(s32, bool)) == "func(s32, bool)")
 #assert(#nameof(#type func(s32, bool)->string) == "func(s32, bool)->string")
-#assert(#nameof(#type func(s32, string)->*s32? fail) == "func(s32, string)->*s32? fail")
+#assert(#nameof(#type func(s32, string)->maybe *s32 fail) == "func(s32, string)->maybe *s32 fail")
 #assert(#nameof(#type func||(s32)) == "func||(s32)")
 #assert(#nameof(#type func||(s32, bool)) == "func||(s32, bool)")
 #assert(#nameof(#type func||(s32, bool)->string) == "func||(s32, bool)->string")
-#assert(#nameof(#type func||(s32, string)->*s32? fail) == "func||(s32, string)->*s32? fail")
+#assert(#nameof(#type func||(s32, string)->maybe *s32 fail) == "func||(s32, string)->maybe *s32 fail")
 
 struct RecursiveFuncField
 {
@@ -19,7 +19,7 @@ struct RecursiveClosureField
     cb: func||(RecursiveClosureField)
 }
 
-struct(T) LambdaTypeBox
+struct LambdaTypeBox!{T}
 {
     value: T
 }
@@ -51,11 +51,11 @@ func PtrMatch5(values: ...)->s32
 
 func semaTest001()
 {
-    let p0: func()                  = &PtrMatch0
-    let p1: func(value: s32)        = &PtrMatch1
-    let p2: func(s32, bool)->string = &PtrMatch2
-    let p4: func(s32...)->s32       = &PtrMatch4
-    let p5: func(...)->s32          = &PtrMatch5
+    let p0: func()                  = ref PtrMatch0
+    let p1: func(value: s32)        = ref PtrMatch1
+    let p2: func(s32, bool)->string = ref PtrMatch2
+    let p4: func(s32...)->s32       = ref PtrMatch4
+    let p5: func(...)->s32          = ref PtrMatch5
 
     p0()
     p1(10)

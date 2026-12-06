@@ -136,7 +136,7 @@ impl Query
         // Words given in any order are not followed here, but a typo is corrected in one word of
         // the query alone: every character of every other word is somewhere in the text, and the
         // corrected word has four letters or more, of which one at most is missing.
-        func typoWordsHeld(needle: const [..] FoldedRune, missing: u64)->bool
+        func typoWordsHeld(needle: [..] const FoldedRune, missing: u64)->bool
         {
             var corrected = false
             var begin     = 0_u64
@@ -362,7 +362,7 @@ func match(query: Query, text: string, tolerateTypos = false)->Match
 }
 
 // Words typed in another order still name the same task; each must consume a distinct word.
-private func wordMatch(needle, haystack: const [..] FoldedRune, tolerateTypos = false)->Match
+private func wordMatch(needle, haystack: [..] const FoldedRune, tolerateTypos = false)->Match
 {
     var result: #returntype
     var used:   Array!{u64}
@@ -459,7 +459,7 @@ private func wordMatch(needle, haystack: const [..] FoldedRune, tolerateTypos = 
 }
 
 // Bounded edit distance, including adjacent transposition, without a matrix allocation.
-private func oneEditApart(a, b: const [..] FoldedRune)->bool
+private func oneEditApart(a, b: [..] const FoldedRune)->bool
 {
     if a.count > b.count + 1 or b.count > a.count + 1
     {
@@ -509,7 +509,7 @@ private func oneEditApart(a, b: const [..] FoldedRune)->bool
     return edits + cast(s32, a.count - i + b.count - j) <= 1
 }
 
-private func typoMatch(needle, haystack: const [..] FoldedRune)->Match
+private func typoMatch(needle, haystack: [..] const FoldedRune)->Match
 {
     return wordMatch(needle, haystack, tolerateTypos: true)
 }

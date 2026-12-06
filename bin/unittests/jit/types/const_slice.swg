@@ -1,11 +1,11 @@
 #global private
 
-func pick(values: const [..] s32, idx: s32)->s32
+func pick(values: [..] const s32, idx: s32)->s32
 {
     return values[idx]
 }
 
-func containsRune(values: const [..] rune, what: rune)->bool
+func containsRune(values: [..] const rune, what: rune)->bool
 {
     for value in values where value == what
     {
@@ -21,7 +21,7 @@ func aggregateLiteralRuneSlice(marker: rune)->bool
 
 #test
 {
-    const s: const [..] s32 = [1, 2, 3]
+    const s: [..] const s32 = [1, 2, 3]
     #assert(s[0] == 1)
     #assert(s[2] == 3)
 }
@@ -48,7 +48,7 @@ func aggregateLiteralRuneSlice(marker: rune)->bool
 #test
 {
     const a: [3] s32        = [1, 2, 3]
-    const s: const [..] s32 = a
+    const s: [..] const s32 = a
     #assert(s.count == 3)
     #assert(s[1] == 2)
 }
@@ -61,16 +61,16 @@ func pickRef(values: [..] s32, idx: s32)->s32
 func sliceRefWindow()->u64
 {
     var arr:    [5] s32  = [10, 20, 30, 40, 50]
-    let arrRef: *[5] s32 = &arr
-    let mid = arrRef[][1 to 3]
+    let arrRef: *[5] s32 = ref arr
+    let mid = (deref arrRef)[1 to 3]
     return mid.count + cast(u64, mid[0]) + cast(u64, mid[2])
 }
 
 func textRefWindow()->string
 {
     let text = "string"
-    let textRef: const *string = &text
-    return textRef[][1 to 3]
+    let textRef: *const string = ref text
+    return (deref textRef)[1 to 3]
 }
 
 #test
@@ -79,8 +79,8 @@ func textRefWindow()->string
     {
         var arr:       [3] s32         = [4, 5, 6]
         let values:    [..] s32        = arr
-        let valuesRef: const *[..] s32 = &values
-        return pickRef(valuesRef[], 2)
+        let valuesRef: *const ([..] s32) = ref values
+        return pickRef(deref valuesRef, 2)
     }
 
     const V0 = #run runPickRef()

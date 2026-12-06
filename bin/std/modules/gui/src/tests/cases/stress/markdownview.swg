@@ -16,11 +16,11 @@ using Swag, Core
         source += Format.toString("## Section %\n\nA paragraph gives each source block a stable identity during scrolling.\n\n", index)
     }
 
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     for 64 where view.isLoading()
@@ -119,7 +119,7 @@ using Swag, Core
 
     host.finishAnimations()
     var searchRect: Math.Rectangle
-    let hasSearchRect = view.searchMatchRect(&searchRect)
+    let hasSearchRect = view.searchMatchRect(ref searchRect)
     Swag.require(hasSearchRect and not view.waitingScroll)
     Swag.require(searchRect.y >= 0 and searchRect.bottom() <= viewport.height)
 }
@@ -143,7 +143,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 360)
     view.applyLayout()
 
@@ -204,7 +204,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     Swag.require(view.loadTimer != null)
     view.resize(720, 360)
     view.applyLayout()
@@ -264,7 +264,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 360)
     view.applyLayout()
 
@@ -305,7 +305,7 @@ using Swag, Core
     Swag.require(not view.hasPendingTarget and view.residentStart < firstResidentStart)
     let position = view.scroll.scrollPosition().y
     var visibleBlock: bool
-    for &block in view.blocks
+    for ref block in view.blocks
     {
         if block.wnd.position.bottom() > position and block.wnd.position.y < position + viewport.height
         {
@@ -336,7 +336,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 360)
     view.applyLayout()
     host.fireTimer(view.loadTimer)

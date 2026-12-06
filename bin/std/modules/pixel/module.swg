@@ -27,10 +27,10 @@ create the [[Pixel.Painter]] with that renderer. The painter records commands;
 
 ```swag
 var cpu: RenderCpu
-let renderer: IRenderer = &cpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 var context = try renderer.createContext(null, 320, 180)
-defer renderer.deleteContext(&context)
+defer renderer.deleteContext(ref context)
 
 renderer.init()
 renderer.begin(context)

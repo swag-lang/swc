@@ -2,12 +2,12 @@
 
 using Core, Core.Errors, Pixel, Pdf
 
-private func templateImagePdf(samples: const [..] u8)->Array!{u8}
+private func templateImagePdf(samples: [..] const u8)->Array!{u8}
 {
     const Dictionary = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 23 /Height 23 /BitsPerComponent 1 /Filter /JBIG2Decode"
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, Dictionary, samples)
-    return singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 23 0 0 23 0 0 cm /Im Do Q"), extra.toSlice(), "[0 0 23 23]")
+    addStreamObject(ref extra, 5, Dictionary, samples)
+    return singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, "q 23 0 0 23 0 0 cm /Im Do Q"), extra.toSlice(), "[0 0 23 23]")
 }
 
 // The first arithmetic region from PDF.js bitmap-composite-or-xor-replace, in isolation.
@@ -62,6 +62,6 @@ private func templateImagePdf(samples: const [..] u8)->Array!{u8}
     samples[samples.count - 1] = 0
     let noTerminator = templateImagePdf(samples.toSlice())
     var error: Swag.Error
-    discard catch Document.decode(noTerminator.toSlice()) as error
+    discard catch Document.decode(noTerminator.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
 }

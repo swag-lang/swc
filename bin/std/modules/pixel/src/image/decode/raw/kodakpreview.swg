@@ -30,7 +30,7 @@ internal struct KodakCalibration
     gain:      Math.Vector3 = {1, 1, 1}
 }
 
-internal func readKodakCalibration(reader: *Reader, root: const *Directory)->KodakCalibration fail
+internal func readKodakCalibration(reader: *Reader, root: *const Directory)->KodakCalibration fail
 {
     var result: #returntype
     if root.model and reader.read16(root.model + 2) == 2
@@ -66,7 +66,7 @@ internal func readKodakCalibration(reader: *Reader, root: const *Directory)->Kod
     return result
 }
 
-internal func inspectKodakPreview(reader: const *Reader, fields: const *Directory, orientation: u32)->KodakPreview fail
+internal func inspectKodakPreview(reader: *const Reader, fields: *const Directory, orientation: u32)->KodakPreview fail
 {
     if try reader.scalar(fields.subfileType) != 1 or
        not fields.stripOffsets or

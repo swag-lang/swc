@@ -7,14 +7,14 @@ var g_PerfCounterFreq: u64
 
 #init
 {
-    QueryPerformanceFrequency(cast(*LARGE_INTEGER, &g_PerfCounterFreq))
+    QueryPerformanceFrequency(cast(*LARGE_INTEGER, ref g_PerfCounterFreq))
 }
 
 // Returns the current value of the monotonic high-resolution counter, in ticks of [[Core.Time.monotonicFrequency]].
 public func monotonicTicks()->u64
 {
     var counter: u64
-    QueryPerformanceCounter(cast(*LARGE_INTEGER, &counter))
+    QueryPerformanceCounter(cast(*LARGE_INTEGER, ref counter))
     return counter
 }
 

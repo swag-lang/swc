@@ -1,12 +1,12 @@
 #global private
 
-union(T) ValueOrPtr
+union ValueOrPtr!{T}
 {
     value: T
     ptr:   *T
 }
 
-func(T) takeValue(boxed: ValueOrPtr!{T})->T
+func takeValue!{T}(boxed: ValueOrPtr!{T})->T
 {
     return boxed.value
 }

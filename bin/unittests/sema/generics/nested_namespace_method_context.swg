@@ -11,7 +11,7 @@ namespace Outer
 
     namespace Inner
     {
-        struct(T) Box
+        struct Box!{T}
         {
             item: T
         }
@@ -29,7 +29,7 @@ namespace Outer
 
 namespace First.Second
 {
-    struct(T) Pair
+    struct Pair!{T}
     {
         left, right: T
     }

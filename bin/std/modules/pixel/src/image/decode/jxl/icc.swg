@@ -21,13 +21,13 @@ const IccHeaderPrediction: [128] u8 = [
 
 struct ProfileCursor
 {
-    bytes:  const [..] u8
+    bytes:  [..] const u8
     offset: u64
 }
 
 impl ProfileCursor
 {
-    mtd read(count: u64)->const [..] u8 fail
+    mtd read(count: u64)->[..] const u8 fail
     {
         if count > .bytes.count - .offset
         {
@@ -70,7 +70,7 @@ impl ProfileCursor
 func appendIccWord(output: *Array!{u8}, value: u32)
 {
     let word = Math.nativeToBigEndian(value)
-    output.add(Swag.makeSlice(cast(const [*] u8, &word), 4))
+    output.add(Swag.makeSlice(cast([*] const u8, ref word), 4))
 }
 
 func appendIccTag(output: *Array!{u8}, tag: u32, position, size: u64) fail
@@ -171,7 +171,7 @@ func expandIccDirectory(output: *Array!{u8}, commands, data: *ProfileCursor, exp
     }
 }
 
-func previousIccWord(output: const *Array!{u8}, pos: u64, width: u32)->s64
+func previousIccWord(output: *const Array!{u8}, pos: u64, width: u32)->s64
 {
     var value: u32
     for i in width
@@ -182,7 +182,7 @@ func previousIccWord(output: const *Array!{u8}, pos: u64, width: u32)->s64
     return cast(s64, value)
 }
 
-func appendIccData(output: *Array!{u8}, source: const [..] u8, width, order: u32, stride: u64)
+func appendIccData(output: *Array!{u8}, source: [..] const u8, width, order: u32, stride: u64)
 {
     let start = output.count
     let rows  = (source.count + width - 1) / width
@@ -217,36 +217,36 @@ func prepareIccHeader(size: u32)->[128] u8
     return prediction
 }
 
-func updateIccHeader(prediction: *[128] u8, header: const [*] u8, i: u64)
+func updateIccHeader(prediction: *[128] u8, header: [*] const u8, i: u64)
 {
     switch i
     {
     case 8:
-        Memory.copy(prediction[].buffer + 80, header + 4, 4)
+        Memory.copy((deref prediction).buffer + 80, header + 4, 4)
 
     case 41:
         if header[40] == 'A'
         {
-            Memory.copy(prediction[].buffer + 41, "PPL".buffer, 3)
+            Memory.copy((deref prediction).buffer + 41, "PPL".buffer, 3)
         }
         else if header[40] == 'M'
         {
-            Memory.copy(prediction[].buffer + 41, "SFT".buffer, 3)
+            Memory.copy((deref prediction).buffer + 41, "SFT".buffer, 3)
         }
 
     case 42:
         if header[40] == 'S' and header[41] == 'G'
         {
-            Memory.copy(prediction[].buffer + 42, "I ".buffer, 2)
+            Memory.copy((deref prediction).buffer + 42, "I ".buffer, 2)
         }
         else if header[40] == 'S' and header[41] == 'U'
         {
-            Memory.copy(prediction[].buffer + 42, "NW".buffer, 2)
+            Memory.copy((deref prediction).buffer + 42, "NW".buffer, 2)
         }
     }
 }
 
-func expandIcc(source: const [..] u8)->Array!{u8} fail
+func expandIcc(source: [..] const u8)->Array!{u8} fail
 {
     var data         = ProfileCursor{bytes: source}
     let expected     = cast(u64, try data.variable())
@@ -265,13 +265,13 @@ func expandIcc(source: const [..] u8)->Array!{u8} fail
     var prediction = prepareIccHeader(cast(u32, expected))
     for i in IccHeaderPrediction.count
     {
-        updateIccHeader(&prediction, result.storage(), i)
+        updateIccHeader(ref prediction, result.storage(), i)
         result.add(cast(u8, cast(u32, prediction[i]) + encoded[i]))
     }
 
     if result.count < expected
     {
-        try expandIccDirectory(&result, &commands, &data, expected)
+        try expandIccDirectory(ref result, ref commands, ref data, expected)
     }
 
     while commands.offset < commands.bytes.count
@@ -308,8 +308,8 @@ func expandIcc(source: const [..] u8)->Array!{u8} fail
                 fail InvalidFormatError{"JPEG XL ICC tag content command is invalid"}
             }
 
-            appendIccWord(&result, code == 10 ? IccTypeNames[0] : IccTypeNames[code - 16])
-            appendIccWord(&result, 0)
+            appendIccWord(ref result, code == 10 ? IccTypeNames[0] : IccTypeNames[code - 16])
+            appendIccWord(ref result, 0)
             count = code == 10 ? 12 : 0
         }
 
@@ -325,7 +325,7 @@ func expandIcc(source: const [..] u8)->Array!{u8} fail
         }
         else
         {
-            appendIccData(&result, bytes, width, order, stride)
+            appendIccData(ref result, bytes, width, order, stride)
         }
     }
 
@@ -402,8 +402,8 @@ func readIcc(input: *BitInput, decodeMetadata: bool)->Array!{u8} fail
     }
 
     let coding  = try readEntropy(input, 41, true)
-    var decoder = ResidualRun{state: try beginEntropy(input, &coding)}
-    decoder.init(&coding, cast(u32, size), 0)
+    var decoder = ResidualRun{state: try beginEntropy(input, ref coding)}
+    decoder.init(ref coding, cast(u32, size), 0)
     var encoded: Array!{u8}
     if decodeMetadata
     {
@@ -414,7 +414,7 @@ func readIcc(input: *BitInput, decodeMetadata: bool)->Array!{u8} fail
     for i in size
     {
         let context = i <= 128 ? 0_u32 : 1 + iccByteClass(last, true) + 8 * iccByteClass(earlier, false)
-        let byte    = try decoder.readUnsigned(input, &coding, context, cast(u32, size))
+        let byte    = try decoder.readUnsigned(input, ref coding, context, cast(u32, size))
         if byte > 255
         {
             fail InvalidFormatError{"JPEG XL ICC entropy symbol exceeds one byte"}
@@ -428,6 +428,6 @@ func readIcc(input: *BitInput, decodeMetadata: bool)->Array!{u8} fail
         }
     }
 
-    try finishEntropy(decoder.state, &coding)
+    try finishEntropy(decoder.state, ref coding)
     return decodeMetadata ? try expandIcc(encoded.toSlice()) : {}
 }

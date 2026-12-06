@@ -30,7 +30,7 @@ func compositeColorChanged(_: *ColorPickerCtrl)
 
     var options: FormDlgOptions
     options.title = "Credentials"
-    let dlg      = FormDlg.create(&host.surface, options)
+    let dlg      = FormDlg.create(ref host.surface, options)
     let user     = dlg.form.addTextField("USER", "alice")
     let password = dlg.form.addPasswordField("PASSWORD")
     dlg.form.computeLayout()
@@ -47,13 +47,13 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     Swag.require(dlg.contentView!.position.x == dlg.themeMetrics().dialog_Padding)
 
     var didClose: bool
-    host.app.sigFrame += func|host = &host, didClose = &didClose|(_)
+    host.app.sigFrame += func|host = ref host, didClose = ref didClose|(_)
     {
-        if not didClose[]
+        if not deref didClose
         {
             let modalButtonClicked = host.clickModalButton(Dialog.BtnCancel)
             Swag.require(modalButtonClicked)
-            didClose[] = true
+            deref didClose = true
         }
     }
 
@@ -67,7 +67,7 @@ func compositeColorChanged(_: *ColorPickerCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(260, 60)
-    let ctrl = EditCtrl.create(&host.root, "Name", "Bob", {0, 0, 240, 26})
+    let ctrl = EditCtrl.create(ref host.root, "Name", "Bob", {0, 0, 240, 26})
     Swag.require(ctrl.label.text() == "Name")
     Swag.require(ctrl.edit.text() == "Bob")
     Swag.require(ctrl.label.position.width == ctrl.labelWidth)
@@ -85,20 +85,20 @@ func compositeColorChanged(_: *ColorPickerCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 200)
-    let dlg = Dialog.create(&host.surface, 260, 150, title: "Edit")
+    let dlg = Dialog.create(ref host.surface, 260, 150, title: "Edit")
     dlg.addButton("OK", Dialog.BtnOk, true)
     let ctrl = EditCtrl.create(dlg, "Name", "Bob", {20, 20, 210, 26})
 
     var didSet: bool
-    host.app.sigFrame += func|host = &host, ctrl, didSet = &didSet|(_)
+    host.app.sigFrame += func|host = ref host, ctrl, didSet = ref didSet|(_)
     {
-        if not didSet[]
+        if not deref didSet
         {
             Swag.require(host.setModalEditText("Name", "Alice"))
             Swag.require(ctrl.edit.text() == "Alice")
             let modalButtonClicked = host.clickModalButton(Dialog.BtnOk)
             Swag.require(modalButtonClicked)
-            didSet[] = true
+            deref didSet = true
         }
     }
 
@@ -116,8 +116,8 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     host.setup(320, 60)
     CompositeSliderChangedCount = 0
 
-    let ctrl = SliderCtrl.create(&host.root, "Vol", {0, 0, 300, 30})
-    ctrl.sigChanged += &compositeSliderChanged
+    let ctrl = SliderCtrl.create(ref host.root, "Vol", {0, 0, 300, 30})
+    ctrl.sigChanged += ref compositeSliderChanged
     ctrl.setLayoutMetrics(50, 55, 6)
     ctrl.setAutomaticValueWidth(false)
     Swag.require(ctrl.labelWidth == 50 and ctrl.valueWidth == 55 and ctrl.spacing == 6)
@@ -135,7 +135,7 @@ func compositeColorChanged(_: *ColorPickerCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(320, 60)
-    let ctrl = SliderCtrl.create(&host.root, "N", {0, 0, 300, 30})
+    let ctrl = SliderCtrl.create(ref host.root, "N", {0, 0, 300, 30})
     ctrl.setUnsignedBounds(0, 100)
 
     ctrl.setValue(40)
@@ -149,7 +149,7 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     var host: Testing.HeadlessHost
     host.setup(320, 80)
     defer host.shutdown()
-    let ctrl = SliderCtrl.create(&host.root, "Size", {0, 0, 300, 30})
+    let ctrl = SliderCtrl.create(ref host.root, "Size", {0, 0, 300, 30})
     ctrl.edit.updateFlags(.ReleaseFocusOnEnterOrEscape)
     ctrl.setFloatBounds(1, 100)
     ctrl.setValue(40)
@@ -175,7 +175,7 @@ func compositeColorChanged(_: *ColorPickerCtrl)
 {
     var host: Testing.HeadlessHost
     host.setup(260, 60)
-    let ctrl = ComboCtrl.create(&host.root, "Mode", {0, 0, 240, 26})
+    let ctrl = ComboCtrl.create(ref host.root, "Mode", {0, 0, 240, 26})
     Swag.require(ctrl.label.text() == "Mode")
 
     ctrl.combo.addItem("One")
@@ -197,8 +197,8 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     host.setup(320, 120)
     CompositeInfoDismissedCount = 0
 
-    let bar = InfoBar.create(&host.root, "Saved", .Information, flags: .Bottom)
-    bar.sigDismissed += &compositeInfoDismissed
+    let bar = InfoBar.create(ref host.root, "Saved", .Information, flags: .Bottom)
+    bar.sigDismissed += ref compositeInfoDismissed
     Swag.require(bar.kind == .Information)
     Swag.require(bar.flags.has(.Bottom))
     Swag.require(bar.label.text() == "Saved")
@@ -220,8 +220,8 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     host.setReducedMotion(false)
     CompositeInfoDismissedCount = 0
 
-    let bar = InfoBar.create(&host.root, "Saved", .Information)
-    bar.sigDismissed += &compositeInfoDismissed
+    let bar = InfoBar.create(ref host.root, "Saved", .Information)
+    bar.sigDismissed += ref compositeInfoDismissed
     host.finishAnimations()
     Swag.require(bar.position.height == 40)
 
@@ -243,7 +243,7 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     var host: Testing.HeadlessHost
     host.setup(320, 120)
 
-    let bar = InfoBar.create(&host.root, "A message far longer than the bar it is ever shown in", .Information)
+    let bar = InfoBar.create(ref host.root, "A message far longer than the bar it is ever shown in", .Information)
     host.root.applyLayout()
     discard host.render()
 
@@ -259,8 +259,8 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     host.setup(380, 360)
     CompositeColorChangedCount = 0
 
-    let picker = ColorPickerCtrl.create(&host.root, {0, 0, 340, 330})
-    picker.sigColorChanged += &compositeColorChanged
+    let picker = ColorPickerCtrl.create(ref host.root, {0, 0, 340, 330})
+    picker.sigColorChanged += ref compositeColorChanged
 
     picker.setColor(Argb.Red)
     Swag.require(picker.originalColor == Argb.Red)
@@ -295,9 +295,9 @@ func compositeColorChanged(_: *ColorPickerCtrl)
     host.setup(380, 360)
     CompositeColorChangedCount = 0
 
-    let picker = ColorPickerCtrl.create(&host.root, {0, 0, 340, 330})
+    let picker = ColorPickerCtrl.create(ref host.root, {0, 0, 340, 330})
     picker.setColor(Argb.Red)
-    picker.sigColorChanged += &compositeColorChanged
+    picker.sigColorChanged += ref compositeColorChanged
 
     picker.editR.setText("255", false)
     picker.editR.sigCommitted.call(picker.editR)

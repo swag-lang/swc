@@ -4,7 +4,7 @@
 // Operator & punctuation lexing coverage
 
 // --- Single-character operators & delimiters ---
-( ) [ ] { } ; , ? ~ = < > + - * / & | ^ % . : '\\' '\''
+( ) [ ] { } ; , ? ~ = < > + - * / ref | ^ % . : '\\' '\''
 
 // --- Paired/multi-character operators ---
 == != >= <= && || :: ->

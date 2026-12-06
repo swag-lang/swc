@@ -131,6 +131,11 @@ SWC_TOKEN_DEF(KwdUnwrap, "unwrap", TokenIdKindE::Keyword | TokenIdKindE::Presenc
 SWC_TOKEN_DEF(KwdFail, "fail", TokenIdKindE::Keyword)
 SWC_TOKEN_DEF(KwdDiscard, "discard", TokenIdKindE::Keyword)
 
+// 'ref' and 'deref' are keywords only where an operand follows them; the lexer decides, so
+// the two words stay usable as ordinary names everywhere else.
+SWC_TOKEN_DEF(KwdRef, "ref", TokenIdKindE::Keyword | TokenIdKindE::Contextual)
+SWC_TOKEN_DEF(KwdDeref, "deref", TokenIdKindE::Keyword | TokenIdKindE::Contextual)
+
 // LITERAL KEYWORDS
 
 SWC_TOKEN_DEF(KwdTrue, "true", TokenIdKindE::Keyword)
@@ -434,3 +439,5 @@ SWC_TOKEN_DEF(TypeBool, "bool", TokenIdKindE::Type)
 SWC_TOKEN_DEF(TypeString, "string", TokenIdKindE::Type)
 SWC_TOKEN_DEF(TypeCString, "cstring", TokenIdKindE::Type)
 SWC_TOKEN_DEF(TypeTypeInfo, "typeinfo", TokenIdKindE::Type)
+
+SWC_TOKEN_DEF(IntrinsicVecMulRoundQ15, "Swag.vecMulRoundQ15", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)

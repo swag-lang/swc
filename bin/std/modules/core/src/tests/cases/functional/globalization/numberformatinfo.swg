@@ -36,10 +36,10 @@ using Swag
     Swag.require(en.numberFormat.format(1234.5, 2, grouped: true) == "1,234.50")
     Swag.require(en.numberFormat.format(18446744073709549568.0, 0) == "18446744073709549568")
     var info             = en.numberFormat
-    let infoPointer      = &info
+    let infoPointer      = ref info
     let rejectedOverflow = Swag.catchPanic(func|infoPointer|()
     {
-        discard infoPointer[].format(cast(f64, Swag.U64.Max), 0)
+        discard (deref infoPointer).format(cast(f64, Swag.U64.Max), 0)
     })
     Swag.require(rejectedOverflow.raised and rejectedOverflow.message() == "numeric value is too large at the requested precision")
 

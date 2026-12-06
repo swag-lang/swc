@@ -9,7 +9,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(160, 100)
 
-    let panel  = Wnd.create!{Wnd}(&host.root, {20, 20, 80, 40})
+    let panel  = Wnd.create!{Wnd}(ref host.root, {20, 20, 80, 40})
     let button = PushButton.create(panel, "Go", {0, 4, 80, 32})
     let idle   = host.render()
 
@@ -28,7 +28,7 @@ using Swag, Core, Pixel
     host.setup(240, 160)
     host.app.theme.setLight()
 
-    let panel = Wnd.create!{Wnd}(&host.root, {20, 20, 200, 120})
+    let panel = Wnd.create!{Wnd}(ref host.root, {20, 20, 200, 120})
     let view  = Wnd.create!{Wnd}(panel, {12, 12, 176, 96})
     view.focusPolicy = .Tab
     let idle = host.render()
@@ -53,9 +53,9 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(120, 64)
 
-    let button = PushButton.create(&host.root, "Go", {20, 16, 80, 32})
+    let button = PushButton.create(ref host.root, "Go", {20, 16, 80, 32})
     let idle   = host.render()
-    Pixel.Testing.assertImageGolden(&idle, "focus.ring.absent")
+    Pixel.Testing.assertImageGolden(ref idle, "focus.ring.absent")
 
     // Tab is what turns the ring on, so this goes through the real navigation.
     host.keyPress(.Tab)
@@ -63,7 +63,7 @@ using Swag, Core, Pixel
 
     let ringed = host.render()
     Swag.require(not Slice.equals(ringed.pixels.toSlice(), idle.pixels.toSlice()))
-    Pixel.Testing.assertImageGolden(&ringed, "focus.ring.pushbutton")
+    Pixel.Testing.assertImageGolden(ref ringed, "focus.ring.pushbutton")
 
     // A pointer press clears the keyboard selection, while keeping its own hover state.
     host.clickWnd(button)
@@ -82,7 +82,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(240, 64)
 
-    let bar = Wnd.create!{Wnd}(&host.root, {0, 0, 240, 64})
+    let bar = Wnd.create!{Wnd}(ref host.root, {0, 0, 240, 64})
     bar.arrowNavigation = true
     let ok     = PushButton.create(bar, "Ok", {20, 16, 90, 32}, form: .Default)
     let cancel = PushButton.create(bar, "Cancel", {130, 16, 90, 32})
@@ -93,14 +93,14 @@ using Swag, Core, Pixel
     ok.setFocus()
     host.app.setFocusVisible(true)
     let onDefault = host.renderSettled()
-    Pixel.Testing.assertImageGolden(&onDefault, "focus.default.on.named.action")
+    Pixel.Testing.assertImageGolden(ref onDefault, "focus.default.on.named.action")
 
     // The fill crosses the bar as an animation, so the image is taken once it has arrived.
     host.keyPress(.Right)
     Swag.require(cancel.hasFocus())
     let onOther = host.renderSettled()
     Swag.require(not Slice.equals(onOther.pixels.toSlice(), onDefault.pixels.toSlice()))
-    Pixel.Testing.assertImageGolden(&onOther, "focus.default.follows.keyboard")
+    Pixel.Testing.assertImageGolden(ref onOther, "focus.default.follows.keyboard")
 }
 
 // The same ring on a button filled with the accent, which is the one a box opens on.
@@ -113,7 +113,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(120, 64)
 
-    let button = PushButton.create(&host.root, "Go", {20, 16, 80, 32}, form: .Default)
+    let button = PushButton.create(ref host.root, "Go", {20, 16, 80, 32}, form: .Default)
     let idle   = host.render()
 
     host.keyPress(.Tab)
@@ -121,7 +121,7 @@ using Swag, Core, Pixel
 
     let ringed = host.render()
     Swag.require(not Slice.equals(ringed.pixels.toSlice(), idle.pixels.toSlice()))
-    Pixel.Testing.assertImageGolden(&ringed, "focus.ring.pushbutton.default")
+    Pixel.Testing.assertImageGolden(ref ringed, "focus.ring.pushbutton.default")
 }
 
 // The ring on a switch that is on, which is the state a keyboard most often lands on.
@@ -135,14 +135,14 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(96, 56)
 
-    let toggle = ToggleButton.create(&host.root, {20, 15, 56, 26})
+    let toggle = ToggleButton.create(ref host.root, {20, 15, 56, 26})
     toggle.setChecked(true)
 
     host.keyPress(.Tab)
     Swag.require(toggle.hasVisibleFocus())
 
     let ringed = host.renderSettled()
-    Pixel.Testing.assertImageGolden(&ringed, "focus.ring.toggle.on")
+    Pixel.Testing.assertImageGolden(ref ringed, "focus.ring.toggle.on")
 }
 
 // Access-key mode underlines the chosen caption while preserving the surface's text and palette.
@@ -153,11 +153,11 @@ using Swag, Core, Pixel
     host.setup(300, 64)
     host.theme.setLight()
 
-    let button = PushButton.create(&host.root, "Open", {8, 16, 84, 32})
+    let button = PushButton.create(ref host.root, "Open", {8, 16, 84, 32})
     button.accessKey = 'o'
-    let lastKey = PushButton.create(&host.root, "Close", {108, 16, 84, 32})
+    let lastKey = PushButton.create(ref host.root, "Close", {108, 16, 84, 32})
     lastKey.accessKey = 'e'
-    let iconButton = IconButton.create(&host.root, {}, {208, 16, 84, 32})
+    let iconButton = IconButton.create(ref host.root, {}, {208, 16, 84, 32})
     iconButton.setText("Find")
     iconButton.accessKey = 'f'
     let hidden = host.renderSettled()
@@ -166,6 +166,6 @@ using Swag, Core, Pixel
     Swag.require(host.surface.accessKeysVisible)
     let revealed = host.renderSettled()
     Swag.require(not Slice.equals(revealed.pixels.toSlice(), hidden.pixels.toSlice()))
-    Pixel.Testing.assertImageGolden(&revealed, "focus.access-key.revealed")
+    Pixel.Testing.assertImageGolden(ref revealed, "focus.access-key.revealed")
     host.setKeyState(.LMenu, false)
 }

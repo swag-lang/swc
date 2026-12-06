@@ -35,7 +35,7 @@ using Core, Gui, Pixel
 
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("reopen transformed capture", func|main, &path|()->bool
+    journey.waitFor("reopen transformed capture", func|main, ref path|()->bool
     {
         let capture = main.editWnd.getCapture()
         return not main.libraryMode and

@@ -8,7 +8,7 @@ func heapAlloc(size: u64)->*void
     var req: AllocatorRequest
     req.size = size
     let itf = unwrap Swag.getContext().allocator
-    itf.alloc(&req)
+    itf.alloc(ref req)
     return unwrap req.address
 }
 
@@ -20,7 +20,7 @@ func heapFree(ptr: *void, size: u64)
     req.address = ptr
     req.size    = size
     let itf = unwrap Swag.getContext().allocator
-    itf.free(&req)
+    itf.free(ref req)
 }
 
 struct Node { first, second: s32 }

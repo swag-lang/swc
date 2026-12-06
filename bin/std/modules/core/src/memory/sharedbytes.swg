@@ -2,7 +2,7 @@
 
 private struct SharedByteStorage
 {
-    allocator:  Swag.IAllocator?
+    allocator:  maybe Swag.IAllocator
     references: s64 = 1
     bytes:      Array!{u8}
 }
@@ -15,7 +15,7 @@ private struct SharedByteStorage
 #[Swag.Opaque]
 struct SharedBytes
 {
-    private storage: *SharedByteStorage?
+    private storage: maybe *SharedByteStorage
 }
 
 impl SharedBytes
@@ -43,13 +43,13 @@ impl SharedBytes
     {
         if let storage = .storage
         {
-            Atomic.add(&storage.references, 1)
+            Atomic.add(ref storage.references, 1)
         }
     }
 
     mtd opDrop()
     {
-        if let storage = .storage where Atomic.add(&storage.references, -1) == 1
+        if let storage = .storage where Atomic.add(ref storage.references, -1) == 1
         {
             let allocator = storage.allocator
             Memory.delete(storage, allocator)
@@ -59,5 +59,5 @@ impl SharedBytes
     }
 
     // Returns a read-only view. The view is valid while any owner keeps the bytes alive.
-    mtd const toSlice()->const [..] u8 => .storage ? .storage.bytes.toSlice() : ""
+    mtd const toSlice()->[..] const u8 => .storage ? .storage.bytes.toSlice() : ""
 }

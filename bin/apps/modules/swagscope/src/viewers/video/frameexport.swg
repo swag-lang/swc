@@ -99,10 +99,10 @@ impl Panel
         .frameExporting = false
         let path   = #move .frameExportPath
         let saving = not path.isEmpty()
-        let image  = catch .frameExport.take()
+        let image  = catch .frameExport.take() as e
         {
             let title = saving ? texts().ui_FrameSaveFailed : texts().ui_FrameCopyFailed
-            .showFrameNotice(title, Viewer.failureText(Swag.err), .Failure)
+            .showFrameNotice(title, Viewer.failureText(e), .Failure)
             return
         }
 

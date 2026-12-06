@@ -55,7 +55,7 @@ func day8A()
         nscreen = screen
         switch
         {
-        case expect re.match(#raw "rect (\d+)x(\d+)", l[]):
+        case expect re.match(#raw "rect (\d+)x(\d+)", deref l):
             for x in expect StrConv.toS32(re[1])
             {
                 for y in expect StrConv.toS32(re[2])
@@ -64,7 +64,7 @@ func day8A()
                 }
             }
 
-        case expect re.match(#raw "rotate column x=(\d+) by (\d+)", l[]):
+        case expect re.match(#raw "rotate column x=(\d+) by (\d+)", deref l):
             let x = expect StrConv.toS32(re[1])
             for expect StrConv.toS32(re[2])
             {
@@ -76,7 +76,7 @@ func day8A()
                 nscreen = screen
             }
 
-        case expect re.match(#raw "rotate row y=(\d+) by (\d+)", l[]):
+        case expect re.match(#raw "rotate row y=(\d+) by (\d+)", deref l):
             let y = expect StrConv.toS32(re[1])
             for expect StrConv.toS32(re[2])
             {

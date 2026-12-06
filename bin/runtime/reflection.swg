@@ -97,8 +97,8 @@ namespace Swag
     {
         public
         {
-            obj:    *void?     // Pointer to the associated struct instance
-            itable: const [*] ([*] void?)?     // Pointer to the table: [0] type descriptor, then method pointers
+            obj:    maybe *void     // Pointer to the associated struct instance
+            itable: maybe [*] const maybe [*] void     // Pointer to the table: [0] type descriptor, then method pointers
         }
     }
 
@@ -109,7 +109,7 @@ namespace Swag
     {
         public
         {
-            invoke:  *void?
+            invoke:  maybe *void
             capture: [ClosureCaptureBufferSize] u8
         }
     }
@@ -119,8 +119,8 @@ namespace Swag
     {
         public
         {
-            name:  string?     // Name of the attribute parameter
-            value: any?        // Optional default value
+            name:  maybe string     // Name of the attribute parameter
+            value: maybe any        // Optional default value
         }
     }
 
@@ -129,8 +129,8 @@ namespace Swag
     {
         public
         {
-            type:   const *TypeInfo?
-            params: const [..] AttributeParam?     // Attribute parameters
+            type:   maybe *const TypeInfo
+            params: maybe [..] const AttributeParam     // Attribute parameters
         }
     }
 
@@ -152,10 +152,10 @@ namespace Swag
     {
         public
         {
-            name:        string?                   // Name of the value
-            pointedType: const *TypeInfo?          // Type of the value
-            value:       const *void?              // Pointer to the constant value
-            attributes:  const [..] Attribute?     // Associated attributes
+            name:        maybe string                   // Name of the value
+            pointedType: maybe *const TypeInfo          // Type of the value
+            value:       maybe *const void              // Pointer to the constant value
+            attributes:  maybe [..] const Attribute     // Associated attributes
             offset:      u32                       // Offset, in bytes
             crc:         u32                       // Unique CRC
             flags:       TypeValueFlags            // Associated flags
@@ -172,14 +172,14 @@ namespace Swag
     {
         public
         {
-            fullname:    string?             // The full scoped name of the type
-            name:        string?             // The unscoped name
+            fullname:    maybe string             // The full scoped name of the type
+            name:        maybe string             // The unscoped name
             sizeof:      u32                 // Size in bytes
             crc:         u32                 // Stable type hash; collisions are possible
             flags = TypeInfoFlags.Zero       // Some additional flags
             kind  = TypeInfoKind.Invalid     // The kind of the type
             padding:     [3] u8
-            unqualified: const *TypeInfo?     // Compiler descriptor without outer const/nullability; null for user descriptions
+            unqualified: maybe *const TypeInfo     // Compiler descriptor without outer const/nullability; null for user descriptions
         }
     }
 
@@ -197,7 +197,7 @@ namespace Swag
         public
         {
             using base:  TypeInfo
-            pointedType: const *TypeInfo     // The pointed type
+            pointedType: *const TypeInfo     // The pointed type
         }
     }
 
@@ -206,7 +206,7 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            rawType:    const *TypeInfo     // The underlying type
+            rawType:    *const TypeInfo     // The underlying type
         }
     }
 
@@ -215,7 +215,7 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            rawType:    const *TypeInfo     // The underlying type
+            rawType:    *const TypeInfo     // The underlying type
         }
     }
 
@@ -224,9 +224,9 @@ namespace Swag
     {
         public
         {
-            type:        const *TypeInfo      // Type of the complete object
+            type:        *const TypeInfo      // Type of the complete object
             offset:      u64     // Byte offset of the slot from the complete object
-            runtimeType: const *TypeInfo?     // Sealed self reference for a compiler-emitted type descriptor; otherwise null
+            runtimeType: maybe *const TypeInfo     // Sealed self reference for a compiler-emitted type descriptor; otherwise null
         }
     }
 
@@ -235,19 +235,19 @@ namespace Swag
         public
         {
             using base:   TypeInfo
-            opInit:       (func(*void?))?                   // Initialization hook; null when zero-initialization suffices or explicit initialization is required
-            opDrop:       (func(*void?))?                   // Pointer to the function to drop an instance of that struct
-            opPostCopy:   (func(*void?))?                   // Pointer to the function to call after a copy
-            opPostMove:   (func(*void?))?                   // Pointer to the function to call after a move
-            structName:   string?                           // User name of the struct
-            fromGeneric:  const *TypeInfo?                  // If it comes from a generic instantiation, this is the original generic struct
-            generics:     const [..] TypeValue?             // Generic parameters
-            fields:       const [..] TypeValue?             // All the fields
-            usingFields:  const [..] TypeValue?             // All the fields marked with 'using'
-            methods:      const [..] TypeValue?             // All the methods, if exported
-            interfaces:   const [..] TypeValue?             // All the interfaces
-            attributes:   const [..] Attribute?             // All the attributes
-            dynamicSlots: const [..] DynamicStructInfo?     // Dynamic identity slots; empty for ordinary structs
+            opInit:       maybe func(maybe *void)                   // Initialization hook; null when zero-initialization suffices or explicit initialization is required
+            opDrop:       maybe func(maybe *void)                   // Pointer to the function to drop an instance of that struct
+            opPostCopy:   maybe func(maybe *void)                   // Pointer to the function to call after a copy
+            opPostMove:   maybe func(maybe *void)                   // Pointer to the function to call after a move
+            structName:   maybe string                           // User name of the struct
+            fromGeneric:  maybe *const TypeInfo                  // If it comes from a generic instantiation, this is the original generic struct
+            generics:     maybe [..] const TypeValue             // Generic parameters
+            fields:       maybe [..] const TypeValue             // All the fields
+            usingFields:  maybe [..] const TypeValue             // All the fields marked with 'using'
+            methods:      maybe [..] const TypeValue             // All the methods, if exported
+            interfaces:   maybe [..] const TypeValue             // All the interfaces
+            attributes:   maybe [..] const Attribute             // All the attributes
+            dynamicSlots: maybe [..] const DynamicStructInfo     // Dynamic identity slots; empty for ordinary structs
         }
     }
 
@@ -256,10 +256,10 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            generics:   const [..] TypeValue?     // Generic parameters
-            parameters: const [..] TypeValue?     // Parameters
-            returnType: const *TypeInfo?          // The return type, or 'null'
-            attributes: const [..] Attribute?     // All the attributes
+            generics:   maybe [..] const TypeValue     // Generic parameters
+            parameters: maybe [..] const TypeValue     // Parameters
+            returnType: maybe *const TypeInfo          // The return type, or 'null'
+            attributes: maybe [..] const Attribute     // All the attributes
         }
     }
 
@@ -268,9 +268,9 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            values:     const [..] TypeValue?     // All the values
-            rawType:    const *TypeInfo?          // The underlying enum type
-            attributes: const [..] Attribute?     // All the attributes
+            values:     maybe [..] const TypeValue     // All the values
+            rawType:    maybe *const TypeInfo          // The underlying enum type
+            attributes: maybe [..] const Attribute     // All the attributes
         }
     }
 
@@ -279,8 +279,8 @@ namespace Swag
         public
         {
             using base:  TypeInfo
-            pointedType: const *TypeInfo     // The underlying type
-            finalType:   const *TypeInfo     // If this is an array with multiple dimensions, this will be the final type
+            pointedType: *const TypeInfo     // The underlying type
+            finalType:   *const TypeInfo     // If this is an array with multiple dimensions, this will be the final type
             count:       u64                 // Number of elements in the array
             totalCount:  u64                 // The total number of elements in case this has multiple dimensions
         }
@@ -291,7 +291,7 @@ namespace Swag
         public
         {
             using base:  TypeInfo
-            pointedType: const *TypeInfo     // The underlying type
+            pointedType: *const TypeInfo     // The underlying type
         }
     }
 
@@ -300,7 +300,7 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            laneType:   const *TypeInfo     // The native type of one lane
+            laneType:   *const TypeInfo     // The native type of one lane
             count:      u64     // Number of lanes in the vector
         }
     }
@@ -310,7 +310,7 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            rawType:    const *TypeInfo     // The underlying type
+            rawType:    *const TypeInfo     // The underlying type
         }
     }
 
@@ -319,7 +319,7 @@ namespace Swag
         public
         {
             using base: TypeInfo
-            rawType:    const *TypeInfo
+            rawType:    *const TypeInfo
         }
     }
 

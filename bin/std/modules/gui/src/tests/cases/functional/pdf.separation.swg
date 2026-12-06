@@ -10,9 +10,9 @@ using Core, Pixel, Pdf
     const Dictionary      = "/Type /XObject /Subtype /Image /ColorSpace /Spot /Width 5 /Height 2 /BitsPerComponent 4 /Decode [0.9 0.1] /Mask [3 7]"
     const Content         = "q 5 0 0 2 0 0 cm /Im Do Q"
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Dictionary, Samples)
+    addStreamObject(ref objects, 5, Dictionary, Samples)
     let resources = Format.toString("/XObject << /Im 5 0 R >> /ColorSpace << /Spot [/Separation /SpotGreen /DeviceRGB %] >>", Function)
-    let bytes     = singlePagePdf(resources.toString(), cast(const [..] u8, Content), objects.toSlice(), "[0 0 5 2]")
+    let bytes     = singlePagePdf(resources.toString(), cast([..] const u8, Content), objects.toSlice(), "[0 0 5 2]")
     let document  = expect Document.decode(bytes.toSlice())
     let image     = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelFormat == .RGBA8 and image.width == 5 and image.height == 2)
@@ -39,17 +39,17 @@ using Core, Pixel, Pdf
     for packed in [false, true]
     {
         var objects: Array!{u8}
-        addStreamObject(&objects, 5, Dictionary, Samples)
+        addStreamObject(ref objects, 5, Dictionary, Samples)
         if packed
         {
-            addStreamObject(&objects, 6, Format.toString("% /Filter /FlateDecode", Function).toString(), compressed.toSlice())
+            addStreamObject(ref objects, 6, Format.toString("% /Filter /FlateDecode", Function).toString(), compressed.toSlice())
         }
         else
         {
-            addStreamObject(&objects, 6, Function, Colors)
+            addStreamObject(ref objects, 6, Function, Colors)
         }
 
-        let bytes    = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 5 1]")
+        let bytes    = singlePagePdf(Resources, cast([..] const u8, Content), objects.toSlice(), "[0 0 5 1]")
         let document = expect Document.decode(bytes.toSlice())
         let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
         Swag.require(image.pixelColor(0, 0) == Color.fromRgb(255, 0, 0))
@@ -70,9 +70,9 @@ using Core, Pixel, Pdf
     const Resources  = "/XObject << /Im 5 0 R >> /ColorSpace << /Spot [/Separation /SpotRGB /DeviceRGB 6 0 R] >>"
     const Content    = "q 3 0 0 1 0 0 cm /Im Do Q"
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Dictionary, Samples)
-    addStreamObject(&objects, 6, Function, Colors)
-    let bytes    = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 3 1]")
+    addStreamObject(ref objects, 5, Dictionary, Samples)
+    addStreamObject(ref objects, 6, Function, Colors)
+    let bytes    = singlePagePdf(Resources, cast([..] const u8, Content), objects.toSlice(), "[0 0 3 1]")
     let document = expect Document.decode(bytes.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelColor(0, 0) == Color.fromRgb(191, 64, 38))
@@ -90,20 +90,20 @@ using Core, Pixel, Pdf
     for sampled in [false, true]
     {
         var objects: Array!{u8}
-        addStreamObject(&objects, 5, Dictionary, Samples)
+        addStreamObject(ref objects, 5, Dictionary, Samples)
         if sampled
         {
-            addStreamObject(&objects,
+            addStreamObject(ref objects,
                             6,
                             "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [3] /BitsPerSample 8",
                             [20_u8, 230, 110])
         }
         else
         {
-            addObject(&objects, 6, "<< /FunctionType 2 /Domain [0 1] /N 2 >>")
+            addObject(ref objects, 6, "<< /FunctionType 2 /Domain [0 1] /N 2 >>")
         }
 
-        let bytes            = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 5 1]")
+        let bytes            = singlePagePdf(Resources, cast([..] const u8, Content), objects.toSlice(), "[0 0 5 1]")
         let document         = expect Document.decode(bytes.toSlice())
         let image            = unwrap onlyItem(document.pages[0], .Image).imageValue()
         let expected: [5] u8 = sampled ? [20, 125, 229, 169, 110] : [0, 16, 63, 145, 255]
@@ -124,11 +124,11 @@ using Core, Pixel, Pdf
     const Content    = "q 5 0 0 1 0 0 cm /Im Do Q"
     const Program    = "{dup 1 exch sub exch dup .5 mul .25 add exch .5 mul}"
     var zlib:    Compress.ZLib
-    let compressed = expect zlib.compress(cast(const [..] u8, Program))
+    let compressed = expect zlib.compress(cast([..] const u8, Program))
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Dictionary, Samples)
-    addStreamObject(&objects, 6, Function, compressed.toSlice())
-    let bytes    = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 5 1]")
+    addStreamObject(ref objects, 5, Dictionary, Samples)
+    addStreamObject(ref objects, 6, Function, compressed.toSlice())
+    let bytes    = singlePagePdf(Resources, cast([..] const u8, Content), objects.toSlice(), "[0 0 5 1]")
     let document = expect Document.decode(bytes.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelColor(0, 0) == Color.fromRgb(0, 191, 128))
@@ -150,9 +150,9 @@ using Core, Pixel, Pdf
     {
         let program = valid ? "{ dup mul .25 add }" : "{ pop pop 1 }"
         var objects: Array!{u8}
-        addStreamObject(&objects, 5, Dictionary, Samples)
-        addStreamObject(&objects, 6, Function, cast(const [..] u8, program))
-        let bytes            = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 5 1]")
+        addStreamObject(ref objects, 5, Dictionary, Samples)
+        addStreamObject(ref objects, 6, Function, cast([..] const u8, program))
+        let bytes            = singlePagePdf(Resources, cast([..] const u8, Content), objects.toSlice(), "[0 0 5 1]")
         let document         = expect Document.decode(bytes.toSlice())
         let image            = unwrap onlyItem(document.pages[0], .Image).imageValue()
         let expected: [5] u8 = valid ? [80, 80, 127, 191, 191] : [255, 191, 128, 63, 0]

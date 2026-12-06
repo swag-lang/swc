@@ -34,7 +34,7 @@ func mpeg4AssertStream(name: string, container: string, width, height: s32, fram
     var frame: PlanarFrame
     for index in frameCount
     {
-        expect reader.decodeFramePlanesInto(&frame, index)
+        expect reader.decodeFramePlanesInto(ref frame, index)
         Swag.require(frame.width == width and frame.height == height)
         Swag.require(frame.strideLuma == width and frame.strideChroma == cast(s32, chromaW))
 
@@ -94,7 +94,7 @@ func mpeg4AssertStream(name: string, container: string, width, height: s32, fram
 }
 
 // Finds the VOL marker bit after its shape field, following the optional header fields first.
-func mpeg4VolMarkerBit(bytes: const [..] u8, bodyOffset: u64)->u64
+func mpeg4VolMarkerBit(bytes: [..] const u8, bodyOffset: u64)->u64
 {
     var reader = Mpeg4.BitReader.create(bytes[bodyOffset until bytes.count])
     discard reader.bit()
@@ -135,7 +135,7 @@ func mpeg4VolMarkerBit(bytes: const [..] u8, bodyOffset: u64)->u64
 }
 
 // Finds the first chroma_format bit of the optional VOL control parameters.
-func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
+func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
 {
     var reader = Mpeg4.BitReader.create(bytes[bodyOffset until bytes.count])
     discard reader.bit()
@@ -166,7 +166,7 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
     var bytes: [Length] u8
     for prefix in [0_u64, 1, 15, 16, 17, 31, 32, 60, 63, 64, 76]
     {
-        Memory.set(&bytes[0], 0x55, Length)
+        Memory.set(ref bytes[0], 0x55, Length)
         bytes[prefix]     = 0
         bytes[prefix + 1] = 0
         bytes[prefix + 2] = 1
@@ -217,7 +217,7 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
         var block:   [64] s32
         var samples: [64] s16
         block[0] = dc
-        Mpeg4.inverseTransform(&block, &samples)
+        Mpeg4.inverseTransform(ref block, ref samples)
         let actual = Mpeg4.dcSample(dc)
         for value in samples
         {
@@ -289,7 +289,7 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
                         expected[63] ^= 1
                     }
 
-                    Mpeg4.dequantise(&actual, &layer, quant, intra)
+                    Mpeg4.dequantise(ref actual, ref layer, quant, intra)
                     for index in 64_u64
                     {
                         Swag.require(actual[index] == expected[index])
@@ -371,7 +371,7 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
 
     var invalid:  Mpeg4.Decoder
     var rejected: Swag.Error
-    discard catch invalid.configure(bytes.toSlice()[volStart until volEnd]) as rejected
+    discard catch invalid.configure(bytes.toSlice()[volStart until volEnd]) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -402,7 +402,7 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
 
     var unsupported: Mpeg4.Decoder
     var rejected:    Swag.Error
-    discard catch unsupported.configure(bytes.toSlice()[volStart until volEnd]) as rejected
+    discard catch unsupported.configure(bytes.toSlice()[volStart until volEnd]) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
@@ -421,13 +421,13 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
 
     var header:   Mpeg4.PlaneHeader
     var index  = 0_u64
-    var reader = Mpeg4.BitReader.create(Swag.makeSlice(&ZeroForward[0], ZeroForward.count))
+    var reader = Mpeg4.BitReader.create(Swag.makeSlice(ref ZeroForward[0], ZeroForward.count))
     var rejected: Swag.Error
-    discard catch decoder.readPacketHeader(&reader, &header, &index) as rejected
+    discard catch decoder.readPacketHeader(ref reader, ref header, ref index) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
-    reader = Mpeg4.BitReader.create(Swag.makeSlice(&ZeroBackward[0], ZeroBackward.count))
-    discard catch decoder.readPacketHeader(&reader, &header, &index) as rejected
+    reader = Mpeg4.BitReader.create(Swag.makeSlice(ref ZeroBackward[0], ZeroBackward.count))
+    discard catch decoder.readPacketHeader(ref reader, ref header, ref index) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -442,7 +442,7 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
     var header: Mpeg4.PlaneHeader
     var index  = 0_u64
     var reader = Mpeg4.BitReader.create([0x40_u8, 0, 0x08])
-    expect decoder.readPacketHeader(&reader, &header, &index)
+    expect decoder.readPacketHeader(ref reader, ref header, ref index)
     Swag.require(index == 16_384 and decoder.quant == 1)
 }
 
@@ -455,11 +455,11 @@ func mpeg4VolChromaFormatBit(bytes: const [..] u8, bodyOffset: u64)->u64
 
     var header: Mpeg4.PlaneHeader
     var reader = Mpeg4.BitReader.create([0x14_u8])
-    expect Mpeg4.readPlaneHeader(&layer, &reader, &header)
+    expect Mpeg4.readPlaneHeader(ref layer, ref reader, ref header)
     Swag.require(header.timeIncrement == 0)
 
     reader = Mpeg4.BitReader.create([0x1C_u8])
     var rejected: Swag.Error
-    discard catch Mpeg4.readPlaneHeader(&layer, &reader, &header) as rejected
+    discard catch Mpeg4.readPlaneHeader(ref layer, ref reader, ref header) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }

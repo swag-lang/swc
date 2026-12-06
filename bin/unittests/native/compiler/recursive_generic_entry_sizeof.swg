@@ -1,22 +1,22 @@
 #global internal
 
-struct(T) RecursiveAssocPayload
+struct RecursiveAssocPayload!{T}
 {
-    first:  *T?
-    second: *T?
+    first:  maybe *T
+    second: maybe *T
     count:  u64
 }
 
-struct(K, V) RecursiveAssocEntry
+struct RecursiveAssocEntry!{K, V}
 {
     hash:  u32
     key:   K
     value: V
 }
 
-struct(K, V) RecursiveAssocTable
+struct RecursiveAssocTable!{K, V}
 {
-    table:    [*] RecursiveAssocEntry?
+    table:    maybe [*] RecursiveAssocEntry
     count:    u64
     capacity: u64
     deleted:  u64
@@ -128,14 +128,14 @@ impl RecursiveAssocTable
                 continue
             }
 
-            .emplaceInternal(oldTable[i].hash, &oldTable[i].key, &oldTable[i].value)
+            .emplaceInternal(oldTable[i].hash, ref oldTable[i].key, ref oldTable[i].value)
         }
 
         testFree(oldTable)
     }
 
     #[Discardable]
-    mtd emplaceInternal(hashVal: u32, key: *K, value: *V)->*RecursiveAssocEntry!{K, V}?
+    mtd emplaceInternal(hashVal: u32, key: *K, value: *V)->maybe *RecursiveAssocEntry!{K, V}
     {
         .grow()
 
@@ -143,9 +143,9 @@ impl RecursiveAssocTable
         var index = hashVal % .capacity
         while table[index].hash >= 2
         {
-            if table[index].hash == hashVal and table[index].key == key[]
+            if table[index].hash == hashVal and table[index].key == deref key
             {
-                table[index].value = value[]
+                table[index].value = deref value
                 return .table + index
             }
 
@@ -153,17 +153,17 @@ impl RecursiveAssocTable
         }
 
         table[index].hash  = hashVal
-        table[index].key   = key[]
-        table[index].value = value[]
+        table[index].key   = deref key
+        table[index].value = deref value
         .count += 1
         return .table + index
     }
 
     #[Discardable]
-    mtd add(key: K, value: V)->*RecursiveAssocEntry!{K, V}?
+    mtd add(key: K, value: V)->maybe *RecursiveAssocEntry!{K, V}
     {
         let hashVal = recursiveHash(cast(u32, key))
-        return .emplaceInternal(hashVal, &key, &value)
+        return .emplaceInternal(hashVal, ref key, ref value)
     }
 
     mtd contains(key: K)->bool
@@ -171,7 +171,7 @@ impl RecursiveAssocTable
         return .tryFind(key) != null
     }
 
-    mtd tryFind(key: K)->*RecursiveAssocEntry!{K, V}?
+    mtd tryFind(key: K)->maybe *RecursiveAssocEntry!{K, V}
     {
         if .table == null
         {
@@ -229,8 +229,8 @@ struct RecursiveAssocNode
 {
     var nodeA, nodeB: RecursiveAssocNode
     var assocMap:     RecursiveAssocTable!{u32, RecursiveAssocPayload!{RecursiveAssocNode}}
-    let valueA:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: &nodeA, second: null, count: 1}
-    let valueB:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: null, second: &nodeB, count: 1}
+    let valueA:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: ref nodeA, second: null, count: 1}
+    let valueB:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: null, second: ref nodeB, count: 1}
 
     assocMap.add(10, valueA)
     assocMap.add(20, valueB)
@@ -244,18 +244,18 @@ struct RecursiveAssocNode
     let foundB = unwrap assocMap.tryFind(20)
     Swag.require(foundA.value.count == 1)
     Swag.require(foundB.value.count == 1)
-    Swag.require(foundA.value.first == &nodeA)
+    Swag.require(foundA.value.first == ref nodeA)
     Swag.require(foundA.value.second == null)
     Swag.require(foundB.value.first == null)
-    Swag.require(foundB.value.second == &nodeB)
+    Swag.require(foundB.value.second == ref nodeB)
 }
 
 #test
 {
     var nodeA, nodeB: RecursiveAssocNode
     var assocMap:     RecursiveAssocTable!{u32, RecursiveAssocPayload!{RecursiveAssocNode}}
-    let valueA:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: &nodeA, second: null, count: 1}
-    let valueB:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: null, second: &nodeB, count: 1}
+    let valueA:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: ref nodeA, second: null, count: 1}
+    let valueB:       RecursiveAssocPayload!{RecursiveAssocNode} = {first: null, second: ref nodeB, count: 1}
     assocMap.add(10, valueA)
     assocMap.add(20, valueB)
 
@@ -268,8 +268,8 @@ struct RecursiveAssocNode
     let copyB = unwrap assocCopy.tryFind(20)
     Swag.require(copyA.value.count == 1)
     Swag.require(copyB.value.count == 1)
-    Swag.require(copyA.value.first == &nodeA)
+    Swag.require(copyA.value.first == ref nodeA)
     Swag.require(copyA.value.second == null)
     Swag.require(copyB.value.first == null)
-    Swag.require(copyB.value.second == &nodeB)
+    Swag.require(copyB.value.second == ref nodeB)
 }

@@ -65,7 +65,7 @@ impl UncompressedLayout
     }
 }
 
-func readUncompressedLayout(configuration, definitions: const [..] u8)->UncompressedLayout fail
+func readUncompressedLayout(configuration, definitions: [..] const u8)->UncompressedLayout fail
 {
     if not configuration.count
     {
@@ -248,7 +248,7 @@ private func alignedUncompressedSize(size: u64, alignment: u32)->u64
 
 impl Container
 {
-    mtd const decodeUncompressed(item: const *Item, image: const *Layout, maxDecodedBytes: u64)->Image fail
+    mtd const decodeUncompressed(item: *const Item, image: *const Layout, maxDecodedBytes: u64)->Image fail
     {
         if image.uncompressed.sampleBytes == 2
         {
@@ -258,9 +258,9 @@ impl Container
         return try .decodeUncompressedData!{1}(item, image, maxDecodedBytes)
     }
 
-    private mtd(SampleBytes: u64) const decodeUncompressedData(item: const *Item, raster: const *Layout, maxDecodedBytes: u64)->Image fail
+    private mtd const decodeUncompressedData!{SampleBytes: u64}(item: *const Item, raster: *const Layout, maxDecodedBytes: u64)->Image fail
     {
-        let layout  = &raster.uncompressed
+        let layout  = ref raster.uncompressed
         let width   = raster.width
         let height  = raster.height
         let columns = cast(u64, layout.columns)
@@ -271,9 +271,9 @@ impl Container
         }
 
         var storage: Array!{u8}
-        var input:   const [..] u8 = ""
+        var input:   [..] const u8 = ""
         var origin:  u64
-        let index = &layout.compression.index
+        let index = ref layout.compression.index
         if index.kind == .Legacy and index.count
         {
             let data = try .legacyCompressedData(item, index)
@@ -282,7 +282,7 @@ impl Container
         }
         else
         {
-            input = try .itemBytes(item, &storage)
+            input = try .itemBytes(item, ref storage)
         }
 
         let budget = layout.compression.method ? (maxDecodedBytes ? Math.min(maxDecodedBytes, cast(u64, S64.Max)) : cast(u64, S64.Max)) : input.count
@@ -348,7 +348,7 @@ impl Container
                 fail InvalidFormatError{"HEIF compressed units do not divide the expanded image"}
             }
 
-            try expandUncompressedPayload(&expanded, input, origin, &layout.compression, compressedUnits, size / compressedUnits)
+            try expandUncompressedPayload(ref expanded, input, origin, ref layout.compression, compressedUnits, size / compressedUnits)
             input = expanded.toSlice()
         }
 
@@ -364,7 +364,7 @@ impl Container
         if channels == 2
         {
             let tiling = UncompressedYuvTiles{tileWidth, tileHeight, tileBytes, lineStride, componentStride, planar}
-            return try decodeUncompressedGrayAlpha!{SampleBytes}(input, raster, &tiling)
+            return try decodeUncompressedGrayAlpha!{SampleBytes}(input, raster, ref tiling)
         }
 
         if layout.yuv
@@ -372,11 +372,11 @@ impl Container
             let tiling = UncompressedYuvTiles{tileWidth, tileHeight, tileBytes, lineStride, componentStride, planar}
             #static if SampleBytes == 2
             {
-                return try decodeUncompressedYuv444Words(input, raster, &tiling)
+                return try decodeUncompressedYuv444Words(input, raster, ref tiling)
             }
             else
             {
-                return try decodeUncompressedYuv444(input, raster, &tiling)
+                return try decodeUncompressedYuv444(input, raster, ref tiling)
             }
         }
 
@@ -441,7 +441,7 @@ impl Container
                     {
                         #static if SampleBytes == 2
                         {
-                            copyPackedUncompressedWords(output, sourceRow, rowBytes, layout, &wordOrder, direct, swap)
+                            copyPackedUncompressedWords(output, sourceRow, rowBytes, layout, ref wordOrder, direct, swap)
                         }
                         else
                         {
@@ -456,7 +456,7 @@ impl Container
     }
 }
 
-private func copyPackedUncompressedRow(output: [*] u8, input: const [*] u8, count: u64, layout: const *UncompressedLayout, reverse: bool)
+private func copyPackedUncompressedRow(output: [*] u8, input: [*] const u8, count: u64, layout: *const UncompressedLayout, reverse: bool)
 {
     const Swap = cast(Math.Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
     var index = 0_u64
@@ -480,7 +480,7 @@ private func copyPackedUncompressedRow(output: [*] u8, input: const [*] u8, coun
     }
 }
 
-private func packUncompressedRgba(output: [*] u8, red, green, blue, alpha: const [*] u8, width: u64)
+private func packUncompressedRgba(output: [*] u8, red, green, blue, alpha: [*] const u8, width: u64)
 {
     using Math.Simd
 
@@ -516,7 +516,7 @@ private func packUncompressedRgba(output: [*] u8, red, green, blue, alpha: const
 
 private const SwapWordBytes = cast(Math.Simd.U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
 
-func swapUncompressedWordBytes(output: [*] u8, input: const [*] u8, count: u64)
+func swapUncompressedWordBytes(output: [*] u8, input: [*] const u8, count: u64)
 {
     using Math.Simd
     var index = 0_u64
@@ -540,10 +540,10 @@ private struct PackedWordOrder
     masks: [3, 3, 16] u8
 }
 
-private func preparePackedWordOrder(layout: const *UncompressedLayout, swap: bool)->PackedWordOrder
+private func preparePackedWordOrder(layout: *const UncompressedLayout, swap: bool)->PackedWordOrder
 {
     var result: PackedWordOrder
-    Memory.set(&result.masks[0, 0, 0], 128, #sizeof(result.masks))
+    Memory.set(ref result.masks[0, 0, 0], 128, #sizeof(result.masks))
     let channels = cast(u64, layout.channels)
     let group    = channels == 4 ? 16_u64 : 48_u64
     let first    = swap ? 1_u64 : 0_u64
@@ -559,7 +559,7 @@ private func preparePackedWordOrder(layout: const *UncompressedLayout, swap: boo
     return result
 }
 
-private func copyPackedUncompressedWords(output: [*] u8, input: const [*] u8, count: u64, layout: const *UncompressedLayout, order: const *PackedWordOrder, direct, swap: bool)
+private func copyPackedUncompressedWords(output: [*] u8, input: [*] const u8, count: u64, layout: *const UncompressedLayout, order: *const PackedWordOrder, direct, swap: bool)
 {
     using Math.Simd
     let first  = swap ? 1_u64 : 0_u64
@@ -573,7 +573,7 @@ private func copyPackedUncompressedWords(output: [*] u8, input: const [*] u8, co
 
     if layout.channels == 4
     {
-        let mask = load(&order.masks[0, 0, 0])
+        let mask = load(ref order.masks[0, 0, 0])
         while index + 16 <= count
         {
             store(output + index, shuffle(load(input + index), mask))
@@ -582,13 +582,13 @@ private func copyPackedUncompressedWords(output: [*] u8, input: const [*] u8, co
     }
     else
     {
-        let into0a = load(&order.masks[0, 0, 0])
-        let into0b = load(&order.masks[0, 1, 0])
-        let into1a = load(&order.masks[1, 0, 0])
-        let into1b = load(&order.masks[1, 1, 0])
-        let into1c = load(&order.masks[1, 2, 0])
-        let into2b = load(&order.masks[2, 1, 0])
-        let into2c = load(&order.masks[2, 2, 0])
+        let into0a = load(ref order.masks[0, 0, 0])
+        let into0b = load(ref order.masks[0, 1, 0])
+        let into1a = load(ref order.masks[1, 0, 0])
+        let into1b = load(ref order.masks[1, 1, 0])
+        let into1c = load(ref order.masks[1, 2, 0])
+        let into2b = load(ref order.masks[2, 1, 0])
+        let into2c = load(ref order.masks[2, 2, 0])
         while index + 48 <= count
         {
             let a = load(input + index)
@@ -616,7 +616,7 @@ private func copyPackedUncompressedWords(output: [*] u8, input: const [*] u8, co
     }
 }
 
-private func packPlanarUncompressedWords(output: [*] u8, input: const [*] u8, componentStride, width: u64, layout: const *UncompressedLayout, swap: bool)
+private func packPlanarUncompressedWords(output: [*] u8, input: [*] const u8, componentStride, width: u64, layout: *const UncompressedLayout, swap: bool)
 {
     using Math.Simd
     let channels = cast(u64, layout.channels)

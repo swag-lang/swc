@@ -25,7 +25,7 @@ using Core, Pixel, Gui, Viewers
     let source = Format.toString(Source, scopeTestDataPath("markdown.images.svg"))
     discard expect File.writeAllText(file, source)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, false, 1280, 680)
+    let window = framedViewerWindow(ref host, file, false, 1280, 680)
     host.surface.setTitle("Reading.html")
 
     // The resource URL contains the checkout path; its length is not part of this layout fixture.
@@ -35,5 +35,5 @@ using Core, Pixel, Gui, Viewers
     Swag.require(panel.children.count == 1 and panel.children[0] == cast(*Wnd, panel.view))
     Swag.require(not window.currentSidePanelHost!.isLocallyVisible())
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.html.centered.encre")
+    assertScopeImageGolden(ref image, "viewer.html.centered.encre")
 }

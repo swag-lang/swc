@@ -10,9 +10,9 @@ using Core, Pixel, Pdf
     let key        = plain.pixelColor(7, 7).r
     let dictionary = Format.toString("/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /Alias /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0] /Mask [% %]", key, key)
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, dictionary.toString(), jpeg.toSlice())
+    addStreamObject(ref objects, 5, dictionary.toString(), jpeg.toSlice())
     let resources = "/XObject << /Im 5 0 R >> /ColorSpace << /Alias /GraySamples /GraySamples /DeviceGray >>"
-    let content   = cast(const [..] u8, "q 48 0 0 32 0 0 cm /Im Do Q")
+    let content   = cast([..] const u8, "q 48 0 0 32 0 0 cm /Im Do Q")
     let bytes     = singlePagePdf(resources, content, objects.toSlice())
     let source    = expect Document.decode(bytes.toSlice())
     let item      = source.pages[0].items[0].image
@@ -46,15 +46,15 @@ using Core, Pixel, Pdf
     let rgb      = (expect photo.encode(".jpg")).toArray()
     let plainRgb = expect Image.decode(".jpg", rgb.toSlice())
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /Alias /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0]", gray.toSlice())
-    addStreamObject(&objects, 6, "/Type /XObject /Subtype /Image /Width 32 /Height 16 /ColorSpace /Alias /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0 1 0 1 0]", rgb.toSlice())
-    let grayForm = cast(const [..] u8, "q 48 0 0 32 0 0 cm /Im Do Q")
-    let rgbForm  = cast(const [..] u8, "q 32 0 0 16 0 0 cm /Im Do Q")
-    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >> /ColorSpace << /Alias /DeviceGray >> >>", grayForm)
-    addStreamObject(&objects, 8, "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >> /ColorSpace << /Alias [/CalGray << /WhitePoint [0.9505 1 1.089] >>] >> >>", grayForm)
-    addStreamObject(&objects, 9, "/Type /XObject /Subtype /Form /BBox [0 0 32 16] /Resources << /XObject << /Im 6 0 R >> /ColorSpace << /Alias /DeviceRGB >> >>", rgbForm)
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 48 /Height 32 /ColorSpace /Alias /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0]", gray.toSlice())
+    addStreamObject(ref objects, 6, "/Type /XObject /Subtype /Image /Width 32 /Height 16 /ColorSpace /Alias /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0 1 0 1 0]", rgb.toSlice())
+    let grayForm = cast([..] const u8, "q 48 0 0 32 0 0 cm /Im Do Q")
+    let rgbForm  = cast([..] const u8, "q 32 0 0 16 0 0 cm /Im Do Q")
+    addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >> /ColorSpace << /Alias /DeviceGray >> >>", grayForm)
+    addStreamObject(ref objects, 8, "/Type /XObject /Subtype /Form /BBox [0 0 48 32] /Resources << /XObject << /Im 5 0 R >> /ColorSpace << /Alias [/CalGray << /WhitePoint [0.9505 1 1.089] >>] >> >>", grayForm)
+    addStreamObject(ref objects, 9, "/Type /XObject /Subtype /Form /BBox [0 0 32 16] /Resources << /XObject << /Im 6 0 R >> /ColorSpace << /Alias /DeviceRGB >> >>", rgbForm)
     let resources = "/XObject << /G 7 0 R /C 8 0 R /R 9 0 R >> /ColorSpace << /Alias /DeviceRGB >>"
-    let content   = cast(const [..] u8, "q 1 0 0 1 0 0 cm /G Do Q q 1 0 0 1 48 0 cm /C Do Q q 1 0 0 1 96 0 cm /R Do Q q 1 0 0 1 0 40 cm /G Do Q")
+    let content   = cast([..] const u8, "q 1 0 0 1 0 0 cm /G Do Q q 1 0 0 1 48 0 cm /C Do Q q 1 0 0 1 96 0 cm /R Do Q q 1 0 0 1 0 40 cm /G Do Q")
     let bytes     = singlePagePdf(resources, content, objects.toSlice())
     let document  = expect Document.decode(bytes.toSlice())
     let items     = document.pages[0].items

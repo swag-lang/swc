@@ -18,7 +18,7 @@ func myAlloc(size: u64)->*void
     var req: AllocatorRequest
     req.size = size
     let allocItf = unwrap Swag.getContext().allocator
-    allocItf.alloc(&req)
+    allocItf.alloc(ref req)
     return unwrap req.address
 }
 
@@ -29,12 +29,12 @@ func myFree(ptr: *void, size: u64)
     req.address = ptr
     req.size    = size
     let allocItf = unwrap Swag.getContext().allocator
-    allocItf.free(&req)
+    allocItf.free(ref req)
 }
 
 struct DetachedTable
 {
-    table:    [*] u64?
+    table:    maybe [*] u64
     capacity: u64
 }
 
@@ -69,14 +69,14 @@ impl DetachedTable
     #[Swag.Sanity(.Lifecycle, true)]
     mtd entry(index: u64)->*u64
     {
-        return &.table![index]
+        return ref .table![index]
     }
 
     #[Swag.Sanity(.Lifecycle, true)]
     mtd addEntry(value: u64)->*u64
     {
         .add(value)
-        return &.table![.capacity - 1]
+        return ref .table![.capacity - 1]
     }
 
     mtd opDrop()
@@ -120,7 +120,7 @@ func newOwner()->*DetachedOwner
 #[Swag.Sanity(.Lifecycle, true)]
 func deleteOwner(owner: *DetachedOwner)
 {
-    Swag.drop(&owner.items)
+    Swag.drop(ref owner.items)
     myFree(cast(*void, owner), #sizeof(DetachedOwner))
 }
 
@@ -145,8 +145,8 @@ func deleteOwner(owner: *DetachedOwner)
     let owner = newOwner()
     owner.setState(1)
     var view = owner.items.entry(0)
-    Swag.require(view[] == 1)
+    Swag.require(deref view == 1)
     view = owner.items.addEntry(3)
-    Swag.require(view[] == 3)
+    Swag.require(deref view == 3)
     deleteOwner(owner)
 }

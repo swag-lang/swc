@@ -34,13 +34,13 @@ func catchOwnerEarlyReturn()->u32
 
 func rethrowCatchOwner() fail
 {
-    catch failCatchOwner(80) { fail Swag.err }
+    catch failCatchOwner(80) as e { fail e }
 }
 
 #[Swag.Inline]
 func inlineCatchOwner()->u32
 {
-    catch failCatchOwner(112) { return assume cast(const *CatchOwnerError, Swag.err).generation }
+    catch failCatchOwner(112) as e { return assume cast(*const CatchOwnerError, e).generation }
     return 0
 }
 
@@ -56,7 +56,7 @@ func catchOwnerBoolean()->bool fail
 func conditionalCatchOwner(take: bool)
 {
     var errorOutcome: Swag.Error
-    let result = take and (catch catchOwnerBoolean() as errorOutcome orelse false)
+    let result = take and (catch catchOwnerBoolean() into errorOutcome orelse false)
     let error  = errorOutcome.value()
     Swag.assert(not result)
     Swag.assert((error != null) == take)
@@ -93,7 +93,7 @@ func deferredFailingCatchOwner() fail
 // Count destruction without dereferencing a payload after it might have been released.
 #test
 {
-    for &drops in catchOwnerDrops
+    for ref drops in catchOwnerDrops
     {
         drops.store(0)
     }
@@ -105,18 +105,18 @@ func deferredFailingCatchOwner() fail
     scope
     {
         var firstOutcome: Swag.Error
-        catch failCatchOwner(0) as firstOutcome
+        catch failCatchOwner(0) into firstOutcome
         let first = firstOutcome.value()
         Swag.require(first != null and (first is CatchOwnerError))
-        firstGeneration = assume cast(const *CatchOwnerError, first).generation
+        firstGeneration = assume cast(*const CatchOwnerError, first).generation
         Swag.require(firstGeneration < 16)
         Swag.require(catchOwnerDrops[firstGeneration].load() == 0)
 
         var secondOutcome: Swag.Error
-        catch failCatchOwner(16) as secondOutcome
+        catch failCatchOwner(16) into secondOutcome
         let second = secondOutcome.value()
         Swag.require(second != null and (second is CatchOwnerError))
-        secondGeneration = assume cast(const *CatchOwnerError, second).generation
+        secondGeneration = assume cast(*const CatchOwnerError, second).generation
         Swag.require(secondGeneration == 16 + firstGeneration)
         Swag.require(catchOwnerDrops[firstGeneration].load() == 0)
         Swag.require(catchOwnerDrops[secondGeneration].load() == 0)
@@ -139,7 +139,7 @@ func deferredFailingCatchOwner() fail
     for 3
     {
         var errorOutcome: Swag.Error
-        catch failCatchOwner(64) as errorOutcome
+        catch failCatchOwner(64) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error != null)
     }
@@ -149,10 +149,10 @@ func deferredFailingCatchOwner() fail
     scope
     {
         var errorOutcome: Swag.Error
-        catch rethrowCatchOwner() as errorOutcome
+        catch rethrowCatchOwner() into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error != null and (error is CatchOwnerError))
-        rethrownGeneration = assume cast(const *CatchOwnerError, error).generation
+        rethrownGeneration = assume cast(*const CatchOwnerError, error).generation
         Swag.require(rethrownGeneration >= 80 and rethrownGeneration < 96)
         Swag.require(catchOwnerDrops[rethrownGeneration].load() == 0)
     }
@@ -182,7 +182,7 @@ func deferredFailingCatchOwner() fail
     catch failCatchOwner(144)
     {
         var successOutcome: Swag.Error
-        catch catchOwnerSucceeds() as successOutcome
+        catch catchOwnerSucceeds() into successOutcome
         let success = successOutcome.value()
         Swag.require(success == null)
         Swag.require(catchOwnerDrops[144 + firstGeneration].load() == 0)
@@ -195,7 +195,7 @@ func deferredFailingCatchOwner() fail
         defer
         {
             var cleanupErrorOutcome: Swag.Error
-            catch failCatchOwner(160) as cleanupErrorOutcome
+            catch failCatchOwner(160) into cleanupErrorOutcome
             let cleanupError = cleanupErrorOutcome.value()
             Swag.require(cleanupError != null)
             Swag.require(catchOwnerDrops[160 + firstGeneration].load() == 0)

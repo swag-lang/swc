@@ -4,7 +4,7 @@
 using Swag
 
 #[Swag.Safety(.Overflow, false)]
-func crc64Reference(buffer: const [..] u8, kind: Hash.Crc64Kind)->u64
+func crc64Reference(buffer: [..] const u8, kind: Hash.Crc64Kind)->u64
 {
     var crc: u64
 
@@ -74,7 +74,7 @@ func crc64Reference(buffer: const [..] u8, kind: Hash.Crc64Kind)->u64
     }
 }
 
-func assertCrc64Kind(buffer: const [..] u8, kind: Hash.Crc64Kind)
+func assertCrc64Kind(buffer: [..] const u8, kind: Hash.Crc64Kind)
 {
     let expected = crc64Reference(buffer, kind)
 
@@ -106,7 +106,7 @@ func assertCrc64Kind(buffer: const [..] u8, kind: Hash.Crc64Kind)
     Swag.require(crc.value() == expected)
 }
 
-func assertCrc64(buffer: const [..] u8)
+func assertCrc64(buffer: [..] const u8)
 {
     assertCrc64Kind(buffer, Hash.Crc64Kind.Ecma182)
     assertCrc64Kind(buffer, Hash.Crc64Kind.Iso)

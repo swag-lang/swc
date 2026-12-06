@@ -365,11 +365,11 @@ func binaryStrictPointerDiff(left, right: BinaryStrictS32Ptr)->s64
 #test
 {
     var data: [3] s32 = [10, 20, 30]
-    let base = cast(BinaryStrictS32Ptr, &data[0])
+    let base = cast(BinaryStrictS32Ptr, ref data[0])
     let one  = cast(BinaryStrictS32, 1)
     let next = binaryStrictPointerOffset(base, one)
 
     #assert(#typeof(next) == BinaryStrictS32Ptr)
-    Swag.require(next[] == 20)
+    Swag.require(deref next == 20)
     Swag.require(binaryStrictPointerDiff(next, base) == 1)
 }

@@ -22,8 +22,8 @@ func needsMoreText(editor: *RichEditCtrl, loaded: u64, offsetY: f32)->bool
 // Prevents caret and wrapping corrections during paint from reloading the lines being drawn.
 func paintResidentText(evt: *PaintEvent, repositioning: *bool)
 {
-    let previous = repositioning[]
-    repositioning[] = true
-    defer repositioning[] = previous
+    let previous = deref repositioning
+    deref repositioning = true
+    defer deref repositioning = previous
     evt.target!.processEvent(evt)
 }

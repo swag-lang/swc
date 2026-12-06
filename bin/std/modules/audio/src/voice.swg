@@ -77,17 +77,17 @@ public struct Voice
     internal
     {
         late allocationAllocator: IAllocator     // Allocator that owns this voice and its buffers.
-        handle:          *void?                  // Identity of the voice inside the driver.
-        file:            const *SoundFile?       // Borrowed source, alive for the voice's lifetime.
+        handle:          maybe *void                  // Identity of the voice inside the driver.
+        file:            maybe *const SoundFile       // Borrowed source, alive for the voice's lifetime.
         dataMutex:       Swag.Mutex              // Serializes buffer feeding with transport changes.
         routingBusCount: u32
-        routingBuses:    [16] (*Bus?)
+        routingBuses:    [16] maybe *Bus
 
         requestedEncoding          = SoundFileEncoding.Unknown     // Encoding the caller asked to decode to.
         createFlags: VoiceCreateFlags
         panValue:    f32     // Backend-neutral stereo pan, from -1 (left) to 1 (right).
-        codec:       ICodec?       = null     // Decoder instance for a streamed source.
-        packetCodec: IPacketCodec? = null     // Decoder instance for packetized media.
+        codec:       maybe ICodec       = null     // Decoder instance for a streamed source.
+        packetCodec: maybe IPacketCodec = null     // Decoder instance for packetized media.
 
         playFlags:         VoicePlayFlags      // Flags 'play' was given.
         state:             VoiceState          // Where the voice is in its lifecycle.
@@ -136,21 +136,21 @@ impl Voice
         .destroyPacketCodec()
     }
 
-    mtd hasState(st: VoiceState)->bool => Atomic.get(cast(*u32, &.state)) & cast(u32, st) ? true : false
+    mtd hasState(st: VoiceState)->bool => Atomic.get(cast(*u32, ref .state)) & cast(u32, st) ? true : false
 
     mtd setState(st: VoiceState)
     {
-        discard Atomic.logicOr(cast(*u32, &.state), cast(u32, st))
+        discard Atomic.logicOr(cast(*u32, ref .state), cast(u32, st))
     }
 
     mtd resetState(st: VoiceState)
     {
-        discard Atomic.logicAnd(cast(*u32, &.state), ~cast(u32, st))
+        discard Atomic.logicAnd(cast(*u32, ref .state), ~cast(u32, st))
     }
 
     mtd markPendingDestroy()->bool
     {
-        let oldState = Atomic.logicOr(cast(*u32, &.state), cast(u32, VoiceState.PendingDestroy))
+        let oldState = Atomic.logicOr(cast(*u32, ref .state), cast(u32, VoiceState.PendingDestroy))
         return (oldState & cast(u32, VoiceState.PendingDestroy)) == 0
     }
 }
@@ -170,7 +170,7 @@ public impl Voice
     // outlive the returned voice. The caller owns the voice and must call
     // [[Audio.Voice.destroy]] unless a later playback uses
     // [[Audio.VoicePlayFlags.DestroyOnStop]]. Success returns a non-null pointer.
-    func create(file: const *SoundFile, createFlags = VoiceCreateFlags.Default)->*Voice fail
+    func create(file: *const SoundFile, createFlags = VoiceCreateFlags.Default)->*Voice fail
     {
         if not g_Driver.isCreated
         {
@@ -206,7 +206,7 @@ public impl Voice
     // voice for destruction when playback finishes. The returned pointer can be
     // retained to adjust playback while it remains valid.
     #[Swag.Discardable]
-    func play(file: const *SoundFile, createFlags = VoiceCreateFlags.Default, playFlags = VoicePlayFlags.Default)->*Voice fail
+    func play(file: *const SoundFile, createFlags = VoiceCreateFlags.Default, playFlags = VoicePlayFlags.Default)->*Voice fail
     {
         let voice = try create(file, createFlags)
         defer #fail voice.destroy()

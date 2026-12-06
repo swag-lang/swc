@@ -7,18 +7,18 @@
 struct NarrowNode
 {
     value: s32
-    next:  *NarrowNode?
+    next:  maybe *NarrowNode
 }
 
 struct NarrowOwner
 {
-    node: *NarrowNode?
+    node: maybe *NarrowNode
 }
 
 func takesPtr(p: *NarrowNode)->s32 => p.value
 
 // A plain truthiness guard narrows inside the `then` branch.
-func narrowIf(p: *NarrowNode?)->s32
+func narrowIf(p: maybe *NarrowNode)->s32
 {
     if p
     {
@@ -28,7 +28,7 @@ func narrowIf(p: *NarrowNode?)->s32
 }
 
 // An explicit `!= null` comparison narrows the same way.
-func narrowCmp(p: *NarrowNode?)->s32
+func narrowCmp(p: maybe *NarrowNode)->s32
 {
     if p != null
     {
@@ -38,7 +38,7 @@ func narrowCmp(p: *NarrowNode?)->s32
 }
 
 // `== null` narrows the else side / fallthrough.
-func narrowCmpElse(p: *NarrowNode?)->s32
+func narrowCmpElse(p: maybe *NarrowNode)->s32
 {
     if p == null
     {
@@ -48,7 +48,7 @@ func narrowCmpElse(p: *NarrowNode?)->s32
 }
 
 // `if not p { return }` guards the remainder of the function.
-func narrowEarlyReturn(p: *NarrowNode?)->s32
+func narrowEarlyReturn(p: maybe *NarrowNode)->s32
 {
     if not p
     {
@@ -58,7 +58,7 @@ func narrowEarlyReturn(p: *NarrowNode?)->s32
 }
 
 // `a and b` narrows both operands in the `then` branch.
-func narrowAnd(a, b: *NarrowNode?)->s32
+func narrowAnd(a, b: maybe *NarrowNode)->s32
 {
     if a and b
     {
@@ -68,13 +68,13 @@ func narrowAnd(a, b: *NarrowNode?)->s32
 }
 
 // The right side of `and` sees the left side narrowed.
-func narrowAndRhs(p: *NarrowNode?)->bool
+func narrowAndRhs(p: maybe *NarrowNode)->bool
 {
     return p and takesPtr(p) == 42
 }
 
 // `a == null or b == null` guards both operands after the early exit.
-func narrowOrReturn(a, b: *NarrowNode?)->s32
+func narrowOrReturn(a, b: maybe *NarrowNode)->s32
 {
     if a == null or b == null
     {
@@ -84,7 +84,7 @@ func narrowOrReturn(a, b: *NarrowNode?)->s32
 }
 
 // A `while` condition narrows inside the body, re-proven at each iteration.
-func narrowWhile(head: *NarrowNode?)->s32
+func narrowWhile(head: maybe *NarrowNode)->s32
 {
     var total = 0
     var cur   = head
@@ -97,7 +97,7 @@ func narrowWhile(head: *NarrowNode?)->s32
 }
 
 // Ternary branches inherit the condition's facts.
-func narrowTernary(p: *NarrowNode?)->s32
+func narrowTernary(p: maybe *NarrowNode)->s32
 {
     return p ? takesPtr(p) : -1
 }
@@ -105,14 +105,14 @@ func narrowTernary(p: *NarrowNode?)->s32
 // The VALUE a branch produces keeps the proof too, so the join of the two branches is
 // non-null and needs no second assertion. The branch frames are popped before the join
 // runs, which is what used to hand back a nullable result here.
-func narrowTernaryJoin(a, b: *NarrowNode?)->s32
+func narrowTernaryJoin(a, b: maybe *NarrowNode)->s32
 {
     let chosen = a ? a : unwrap b
     return takesPtr(chosen)
 }
 
 // The same on the false side: 'a == null' proves 'a' non-null where the test fails.
-func narrowTernaryJoinFalseSide(a, b: *NarrowNode?)->s32
+func narrowTernaryJoinFalseSide(a, b: maybe *NarrowNode)->s32
 {
     let chosen = a == null ? unwrap b : a
     return takesPtr(chosen)
@@ -120,7 +120,7 @@ func narrowTernaryJoinFalseSide(a, b: *NarrowNode?)->s32
 
 // A branch the condition says nothing about keeps its nullable type, so the join stays
 // nullable and the caller still has to prove it.
-func narrowTernaryJoinStillNullable(a, b: *NarrowNode?)->s32
+func narrowTernaryJoinStillNullable(a, b: maybe *NarrowNode)->s32
 {
     let chosen = a ? a : b
     return chosen ? takesPtr(chosen) : -1
@@ -150,7 +150,7 @@ impl NarrowOwner
 }
 
 // A `let` initialized from a narrowed value inherits the non-null type.
-func narrowLet(p: *NarrowNode?)->s32
+func narrowLet(p: maybe *NarrowNode)->s32
 {
     if p
     {
@@ -164,13 +164,13 @@ func narrowLet(p: *NarrowNode?)->s32
 func narrowAssignGen()->s32
 {
     var node = NarrowNode{value: 7}
-    var p: *NarrowNode?
-    p = &node
+    var p: maybe *NarrowNode
+    p = ref node
     return takesPtr(p)
 }
 
 // Reassigning from a nullable source re-nullifies, and a new guard re-narrows.
-func narrowKillAssign(p, q: *NarrowNode?)->s32
+func narrowKillAssign(p, q: maybe *NarrowNode)->s32
 {
     var cur = p
     if cur
@@ -186,7 +186,7 @@ func narrowKillAssign(p, q: *NarrowNode?)->s32
     return -1
 }
 
-func narrowKillPair(p, q, nextP, nextQ: *NarrowNode?)->s32
+func narrowKillPair(p, q, nextP, nextQ: maybe *NarrowNode)->s32
 {
     var first  = p
     var second = q
@@ -210,7 +210,7 @@ func narrowIfLet(o: *NarrowOwner)->s32
 
 // `!` is an assertion in operand position, so the code after it is reachable only when the
 // value was present: it proves its own path for the remainder of the block, like `Swag.assert`.
-func narrowNotNull(p: *NarrowNode?)->s32
+func narrowNotNull(p: maybe *NarrowNode)->s32
 {
     let first = p!.value
     return first + takesPtr(p)
@@ -224,7 +224,7 @@ func narrowNotNullField(o: *NarrowOwner)->s32
 }
 
 // Reassigning from a nullable source kills it; the second assertion re-proves the path.
-func narrowNotNullKill(p, q: *NarrowNode?)->s32
+func narrowNotNullKill(p, q: maybe *NarrowNode)->s32
 {
     var cur   = p
     var total = cur!.value
@@ -234,7 +234,7 @@ func narrowNotNullKill(p, q: *NarrowNode?)->s32
 
 // A `!` reached only when a short-circuit decided to evaluate it proves nothing past its own
 // region, so the path is still nullable afterwards.
-func narrowNotNullShortCircuit(flag: bool, p: *NarrowNode?)->s32
+func narrowNotNullShortCircuit(flag: bool, p: maybe *NarrowNode)->s32
 {
     if flag and p!.value > 0
     {
@@ -243,17 +243,17 @@ func narrowNotNullShortCircuit(flag: bool, p: *NarrowNode?)->s32
     return p?.value orelse -1
 }
 
-func narrowNotNullInAnd(flag: bool, p: *NarrowNode?)->bool
+func narrowNotNullInAnd(flag: bool, p: maybe *NarrowNode)->bool
 {
     return flag and (p!.value > 0 and takesPtr(p) > 0)
 }
 
-func narrowNotNullInConditional(flag: bool, p: *NarrowNode?)->s32
+func narrowNotNullInConditional(flag: bool, p: maybe *NarrowNode)->s32
 {
     return flag ? p!.value + takesPtr(p) : 0
 }
 
-func narrowNotNullInOrelse(value, p: *NarrowNode?)->s32
+func narrowNotNullInOrelse(value, p: maybe *NarrowNode)->s32
 {
     return value?.value orelse p!.value + takesPtr(p)
 }
@@ -263,21 +263,21 @@ impl NarrowNode
     mtd sameNode(other: *NarrowNode)->bool => me == other
 }
 
-func narrowNotNullInOptionalChain(p: *NarrowNode?)->bool
+func narrowNotNullInOptionalChain(p: maybe *NarrowNode)->bool
 {
     return p?.sameNode(unwrap p) orelse false
 }
 
 // `Swag.assert` panics when its condition is false, so the statements after it are only
 // reachable with the condition true: its facts hold for the remainder of the block.
-func narrowAssert(p: *NarrowNode?)->s32
+func narrowAssert(p: maybe *NarrowNode)->s32
 {
     Swag.assert(p != null)
     return takesPtr(p)
 }
 
 // The proof holds across the statements that follow it, not just the next one.
-func narrowAssertAcrossStatements(p: *NarrowNode?)->s32
+func narrowAssertAcrossStatements(p: maybe *NarrowNode)->s32
 {
     Swag.assert(p != null)
     let first = takesPtr(p)
@@ -286,7 +286,7 @@ func narrowAssertAcrossStatements(p: *NarrowNode?)->s32
 }
 
 // A logical chain proves every operand it requires.
-func narrowAssertAnd(a, b: *NarrowNode?)->s32
+func narrowAssertAnd(a, b: maybe *NarrowNode)->s32
 {
     Swag.assert(a != null and b != null)
     return takesPtr(a) + takesPtr(b)
@@ -300,7 +300,7 @@ func narrowAssertField(o: *NarrowOwner)->s32
 }
 
 // Reassigning from a nullable source kills the asserted fact; a second assert re-proves it.
-func narrowAssertKill(p, q: *NarrowNode?)->s32
+func narrowAssertKill(p, q: maybe *NarrowNode)->s32
 {
     var cur = p
     Swag.assert(cur != null)
@@ -312,7 +312,7 @@ func narrowAssertKill(p, q: *NarrowNode?)->s32
 }
 
 // An assertion inside a nested block does not outlive it.
-func narrowAssertScoped(p: *NarrowNode?)->s32
+func narrowAssertScoped(p: maybe *NarrowNode)->s32
 {
     scope
     {
@@ -331,71 +331,71 @@ func narrowAssertScoped(p: *NarrowNode?)->s32
 {
     var node  = NarrowNode{value: 42}
     var node2 = NarrowNode{value: 8}
-    node.next = &node2
+    node.next = ref node2
 
-    Swag.require(narrowIf(&node) == 42)
+    Swag.require(narrowIf(ref node) == 42)
     Swag.require(narrowIf(null) == -1)
-    Swag.require(narrowCmp(&node) == 42)
+    Swag.require(narrowCmp(ref node) == 42)
     Swag.require(narrowCmp(null) == -1)
-    Swag.require(narrowCmpElse(&node) == 42)
+    Swag.require(narrowCmpElse(ref node) == 42)
     Swag.require(narrowCmpElse(null) == -1)
-    Swag.require(narrowEarlyReturn(&node) == 42)
+    Swag.require(narrowEarlyReturn(ref node) == 42)
     Swag.require(narrowEarlyReturn(null) == -1)
-    Swag.require(narrowAnd(&node, &node2) == 50)
-    Swag.require(narrowAnd(&node, null) == -1)
-    Swag.require(narrowAnd(null, &node2) == -1)
-    Swag.require(narrowAndRhs(&node))
-    Swag.require(not narrowAndRhs(&node2))
+    Swag.require(narrowAnd(ref node, ref node2) == 50)
+    Swag.require(narrowAnd(ref node, null) == -1)
+    Swag.require(narrowAnd(null, ref node2) == -1)
+    Swag.require(narrowAndRhs(ref node))
+    Swag.require(not narrowAndRhs(ref node2))
     Swag.require(not narrowAndRhs(null))
-    Swag.require(narrowOrReturn(&node, &node2) == 50)
-    Swag.require(narrowOrReturn(null, &node2) == -1)
-    Swag.require(narrowWhile(&node) == 50)
+    Swag.require(narrowOrReturn(ref node, ref node2) == 50)
+    Swag.require(narrowOrReturn(null, ref node2) == -1)
+    Swag.require(narrowWhile(ref node) == 50)
     Swag.require(narrowWhile(null) == 0)
-    Swag.require(narrowTernary(&node) == 42)
+    Swag.require(narrowTernary(ref node) == 42)
     Swag.require(narrowTernary(null) == -1)
 
-    var owner = NarrowOwner{node: &node}
-    Swag.require(narrowField(&owner) == 42)
+    var owner = NarrowOwner{node: ref node}
+    Swag.require(narrowField(ref owner) == 42)
     Swag.require(owner.narrowAuto() == 42)
-    Swag.require(narrowIfLet(&owner) == 42)
+    Swag.require(narrowIfLet(ref owner) == 42)
 
     var emptyOwner: NarrowOwner
-    Swag.require(narrowField(&emptyOwner) == -1)
+    Swag.require(narrowField(ref emptyOwner) == -1)
     Swag.require(emptyOwner.narrowAuto() == -1)
-    Swag.require(narrowIfLet(&emptyOwner) == -1)
+    Swag.require(narrowIfLet(ref emptyOwner) == -1)
 
-    Swag.require(narrowLet(&node) == 42)
+    Swag.require(narrowLet(ref node) == 42)
     Swag.require(narrowLet(null) == -1)
     Swag.require(narrowAssignGen() == 7)
-    Swag.require(narrowKillAssign(&node, &node2) == 50)
-    Swag.require(narrowKillAssign(&node, null) == 42)
-    Swag.require(narrowKillAssign(null, &node2) == -1)
-    Swag.require(narrowNotNull(&node) == 84)
-    Swag.require(narrowNotNullField(&owner) == 84)
-    Swag.require(narrowNotNullKill(&node, &node2) == 50)
-    Swag.require(narrowNotNullShortCircuit(true, &node) == 42)
+    Swag.require(narrowKillAssign(ref node, ref node2) == 50)
+    Swag.require(narrowKillAssign(ref node, null) == 42)
+    Swag.require(narrowKillAssign(null, ref node2) == -1)
+    Swag.require(narrowNotNull(ref node) == 84)
+    Swag.require(narrowNotNullField(ref owner) == 84)
+    Swag.require(narrowNotNullKill(ref node, ref node2) == 50)
+    Swag.require(narrowNotNullShortCircuit(true, ref node) == 42)
     Swag.require(narrowNotNullShortCircuit(false, null) == -1)
-    Swag.require(narrowNotNullInAnd(true, &node))
+    Swag.require(narrowNotNullInAnd(true, ref node))
     Swag.require(not narrowNotNullInAnd(false, null))
-    Swag.require(narrowNotNullInConditional(true, &node) == 84)
+    Swag.require(narrowNotNullInConditional(true, ref node) == 84)
     Swag.require(narrowNotNullInConditional(false, null) == 0)
-    Swag.require(narrowNotNullInOrelse(&node, null) == 42)
-    Swag.require(narrowNotNullInOrelse(null, &node) == 84)
-    Swag.require(narrowNotNullInOptionalChain(&node))
+    Swag.require(narrowNotNullInOrelse(ref node, null) == 42)
+    Swag.require(narrowNotNullInOrelse(null, ref node) == 84)
+    Swag.require(narrowNotNullInOptionalChain(ref node))
     Swag.require(not narrowNotNullInOptionalChain(null))
 
-    Swag.require(narrowAssert(&node) == 42)
-    Swag.require(narrowAssertAcrossStatements(&node) == 85)
-    Swag.require(narrowAssertAnd(&node, &node2) == 50)
-    Swag.require(narrowAssertField(&owner) == 42)
-    Swag.require(narrowAssertKill(&node, &node2) == 50)
-    Swag.require(narrowAssertScoped(&node) == 42)
+    Swag.require(narrowAssert(ref node) == 42)
+    Swag.require(narrowAssertAcrossStatements(ref node) == 85)
+    Swag.require(narrowAssertAnd(ref node, ref node2) == 50)
+    Swag.require(narrowAssertField(ref owner) == 42)
+    Swag.require(narrowAssertKill(ref node, ref node2) == 50)
+    Swag.require(narrowAssertScoped(ref node) == 42)
 
-    Swag.require(narrowTernaryJoin(&node, &node2) == 42)
-    Swag.require(narrowTernaryJoin(null, &node2) == 8)
-    Swag.require(narrowTernaryJoinFalseSide(&node, &node2) == 42)
-    Swag.require(narrowTernaryJoinFalseSide(null, &node2) == 8)
-    Swag.require(narrowTernaryJoinStillNullable(&node, &node2) == 42)
+    Swag.require(narrowTernaryJoin(ref node, ref node2) == 42)
+    Swag.require(narrowTernaryJoin(null, ref node2) == 8)
+    Swag.require(narrowTernaryJoinFalseSide(ref node, ref node2) == 42)
+    Swag.require(narrowTernaryJoinFalseSide(null, ref node2) == 8)
+    Swag.require(narrowTernaryJoinStillNullable(ref node, ref node2) == 42)
     Swag.require(narrowTernaryJoinStillNullable(null, null) == -1)
 }
 
@@ -406,11 +406,11 @@ func lendOwner(owner: *NarrowOwner) { discard owner }
     var first  = NarrowNode{value: 7}
     var second = NarrowNode{value: 8}
 
-    let missingFirst  = narrowKillPair(&first, &second, null, &second)
-    let missingSecond = narrowKillPair(&first, &second, &first, null)
-    let missingBoth   = narrowKillPair(&first, &second, null, null)
-    let presentBoth   = narrowKillPair(&first, &second, &first, &second)
-    let absentGuard   = narrowKillPair(null, &second, &first, &second)
+    let missingFirst  = narrowKillPair(ref first, ref second, null, ref second)
+    let missingSecond = narrowKillPair(ref first, ref second, ref first, null)
+    let missingBoth   = narrowKillPair(ref first, ref second, null, null)
+    let presentBoth   = narrowKillPair(ref first, ref second, ref first, ref second)
+    let absentGuard   = narrowKillPair(null, ref second, ref first, ref second)
 
     Swag.require(missingFirst == -2)
     Swag.require(missingSecond == -93)
@@ -424,7 +424,7 @@ func lendOwner(owner: *NarrowOwner) { discard owner }
 func narrowElseKeepsProof(lend: bool)->s32
 {
     var node:  NarrowNode  = NarrowNode{value: 7}
-    var owner: NarrowOwner = NarrowOwner{node: &node}
+    var owner: NarrowOwner = NarrowOwner{node: ref node}
     if not owner.node
     {
         return 0
@@ -432,7 +432,7 @@ func narrowElseKeepsProof(lend: bool)->s32
 
     if lend
     {
-        lendOwner(&owner)
+        lendOwner(ref owner)
     }
     else
     {

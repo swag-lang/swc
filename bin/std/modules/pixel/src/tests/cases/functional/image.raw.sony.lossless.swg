@@ -31,35 +31,35 @@ func sonyLosslessField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     const SizeOffset        = OriginOffset + 8
     const TileOffset        = SizeOffset + 8
     var fixture: Array!{u8}
-    var writer = ByteStream.openWrite(&fixture)
-    writer.writeBytes(cast(const [..] u8, "II"))
+    var writer = ByteStream.openWrite(ref fixture)
+    writer.writeBytes(cast([..] const u8, "II"))
     writer.writeLittleEndian(42_u16)
     writer.writeLittleEndian(RootOffset)
     writer.writeLittleEndian(21_u16)
-    sonyLosslessField(&writer, 254, 4, 1, 0)
-    sonyLosslessField(&writer, 256, 4, 1, 4)
-    sonyLosslessField(&writer, 257, 4, 1, 4)
-    sonyLosslessField(&writer, 258, 3, 1, 14)
-    sonyLosslessField(&writer, 259, 3, 1, 7)
-    sonyLosslessField(&writer, 262, 3, 1, 32803)
-    sonyLosslessField(&writer, 271, 2, 5, MakeOffset)
-    sonyLosslessField(&writer, 272, 2, 6, ModelOffset)
-    sonyLosslessField(&writer, 274, 3, 1, 6)
-    sonyLosslessField(&writer, 277, 3, 1, 1)
-    sonyLosslessField(&writer, 322, 4, 1, 4)
-    sonyLosslessField(&writer, 323, 4, 1, 4)
-    sonyLosslessField(&writer, 324, 4, 1, TileOffset)
-    sonyLosslessField(&writer, 325, 4, 1, Tile.count)
-    sonyLosslessField(&writer, 0x7310, 3, 4, BlackOffset)
-    sonyLosslessField(&writer, 0x7313, 8, 4, BalanceOffset)
-    sonyLosslessField(&writer, 33421, 3, 2, 0x0002_0002)
-    sonyLosslessField(&writer, 33422, 1, 4, 0x0201_0100)
-    sonyLosslessField(&writer, 50717, 3, 1, 16_383)
-    sonyLosslessField(&writer, 50719, 4, 2, OriginOffset)
-    sonyLosslessField(&writer, 50720, 4, 2, SizeOffset)
+    sonyLosslessField(ref writer, 254, 4, 1, 0)
+    sonyLosslessField(ref writer, 256, 4, 1, 4)
+    sonyLosslessField(ref writer, 257, 4, 1, 4)
+    sonyLosslessField(ref writer, 258, 3, 1, 14)
+    sonyLosslessField(ref writer, 259, 3, 1, 7)
+    sonyLosslessField(ref writer, 262, 3, 1, 32803)
+    sonyLosslessField(ref writer, 271, 2, 5, MakeOffset)
+    sonyLosslessField(ref writer, 272, 2, 6, ModelOffset)
+    sonyLosslessField(ref writer, 274, 3, 1, 6)
+    sonyLosslessField(ref writer, 277, 3, 1, 1)
+    sonyLosslessField(ref writer, 322, 4, 1, 4)
+    sonyLosslessField(ref writer, 323, 4, 1, 4)
+    sonyLosslessField(ref writer, 324, 4, 1, TileOffset)
+    sonyLosslessField(ref writer, 325, 4, 1, Tile.count)
+    sonyLosslessField(ref writer, 0x7310, 3, 4, BlackOffset)
+    sonyLosslessField(ref writer, 0x7313, 8, 4, BalanceOffset)
+    sonyLosslessField(ref writer, 33421, 3, 2, 0x0002_0002)
+    sonyLosslessField(ref writer, 33422, 1, 4, 0x0201_0100)
+    sonyLosslessField(ref writer, 50717, 3, 1, 16_383)
+    sonyLosslessField(ref writer, 50719, 4, 2, OriginOffset)
+    sonyLosslessField(ref writer, 50720, 4, 2, SizeOffset)
     writer.writeLittleEndian(0_u32)
-    writer.writeBytes(cast(const [..] u8, "SONY\0\0"))
-    writer.writeBytes(cast(const [..] u8, "ZV-E1\0"))
+    writer.writeBytes(cast([..] const u8, "SONY\0\0"))
+    writer.writeBytes(cast([..] const u8, "ZV-E1\0"))
     for value in [512_u16, 512, 512, 512, 2548, 1024, 1024, 1509]
     {
         writer.writeLittleEndian(value)
@@ -88,11 +88,11 @@ func sonyLosslessField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     Swag.require(Memory.compare(small.image.pixels.storage(), full.image.pixels.storage() + 3, 3) == 0)
 
     var error: Swag.Error
-    discard catch Raw.loadPreview(name, {maxDecodedBytes: 31}, rasterSide: 1) as error
+    discard catch Raw.loadPreview(name, {maxDecodedBytes: 31}, rasterSide: 1) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 31}) as error
+    discard catch Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 31}) into error
     Swag.require(error.value() is UnsupportedFormatError)
     fixture[fixture.count - 1] = 0
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {}) as error
+    discard catch Raw.decodeSonySensor(fixture.toSlice(), {}) into error
     Swag.require(error.value() is InvalidFormatError)
 }

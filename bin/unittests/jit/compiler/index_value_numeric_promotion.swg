@@ -20,7 +20,7 @@ impl ByteBox
 
 func arrayShift0(values: *[2] u8, shift: s64)->s64
 {
-    return values[][0] + shift
+    return (deref values)[0] + shift
 }
 
 func boxShift0(values: *ByteBox, shift: s64)->s64
@@ -35,7 +35,7 @@ func boxShift0(values: *ByteBox, shift: s64)->s64
 
     Swag.require(values[0] == 0_u8)
     Swag.require(values[1] == 1_u8)
-    Swag.require(arrayShift0(&values, shift) == 482_s64)
+    Swag.require(arrayShift0(ref values, shift) == 482_s64)
     Swag.require(cast(u8, ((values[0] + shift) % 26 + 'a')) == 'o')
 }
 
@@ -46,6 +46,6 @@ func boxShift0(values: *ByteBox, shift: s64)->s64
 
     Swag.require(values[0] == 0_u8)
     Swag.require(values[1] == 1_u8)
-    Swag.require(boxShift0(&values, shift) == 482_s64)
+    Swag.require(boxShift0(ref values, shift) == 482_s64)
     Swag.require(cast(u8, ((values[0] + shift) % 26 + 'a')) == 'o')
 }

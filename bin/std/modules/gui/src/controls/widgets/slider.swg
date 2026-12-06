@@ -146,12 +146,12 @@ impl IWnd for Slider
         if isVertical
         {
             left.height = (trackRect.height * .lowerRatio)
-            theme.drawSubRect(bc.painter, left, &rects.slider_BkLeftVert, colorBkLeft)
+            theme.drawSubRect(bc.painter, left, ref rects.slider_BkLeftVert, colorBkLeft)
         }
         else
         {
             left.width = (trackRect.width * .lowerRatio)
-            theme.drawSubRect(bc.painter, left, &rects.slider_BkLeft, colorBkLeft)
+            theme.drawSubRect(bc.painter, left, ref rects.slider_BkLeft, colorBkLeft)
         }
 
         // Bar right
@@ -161,13 +161,13 @@ impl IWnd for Slider
         {
             right.y      += (trackRect.height * valueRight)
             right.height -= (trackRect.height * valueRight)
-            theme.drawSubRect(bc.painter, right, &rects.slider_BkRightVert, colorBkRight)
+            theme.drawSubRect(bc.painter, right, ref rects.slider_BkRightVert, colorBkRight)
         }
         else
         {
             right.x     += (trackRect.width * valueRight)
             right.width -= (trackRect.width * valueRight)
-            theme.drawSubRect(bc.painter, right, &rects.slider_BkRight, colorBkRight)
+            theme.drawSubRect(bc.painter, right, ref rects.slider_BkRight, colorBkRight)
         }
 
         // Bar middle
@@ -178,13 +178,13 @@ impl IWnd for Slider
             {
                 middle.y = left.bottom()
                 middle.setBottom(right.y)
-                theme.drawSubRect(bc.painter, middle, &rects.slider_BkMiddleVert, colorBkMiddle)
+                theme.drawSubRect(bc.painter, middle, ref rects.slider_BkMiddleVert, colorBkMiddle)
             }
             else
             {
                 middle.x = left.right()
                 middle.setRight(right.x)
-                theme.drawSubRect(bc.painter, middle, &rects.slider_BkMiddle, colorBkMiddle)
+                theme.drawSubRect(bc.painter, middle, ref rects.slider_BkMiddle, colorBkMiddle)
             }
         }
 
@@ -223,21 +223,21 @@ impl IWnd for Slider
                     colorStep = .lowerStepAnimation.cur()
                 }
 
-                theme.drawSubRect(bc.painter, posStep, &rects.slider_Step, colorStep)
+                theme.drawSubRect(bc.painter, posStep, ref rects.slider_Step, colorStep)
             }
         }
 
         // The knobs are white in both themes, so each keeps a hairline ring that separates it from
         // a light ground.
         .lowerMarkerAnimation.apply(me, colorMark1)
-        theme.drawSubRect(bc.painter, posBox1, &rects.slider_Mark, .lowerMarkerAnimation.cur())
-        theme.drawSubRect(bc.painter, posBox1, &rects.slider_MarkBorder, colors.slider_MarkBorder)
+        theme.drawSubRect(bc.painter, posBox1, ref rects.slider_Mark, .lowerMarkerAnimation.cur())
+        theme.drawSubRect(bc.painter, posBox1, ref rects.slider_MarkBorder, colors.slider_MarkBorder)
 
         if .flags.has(.Range)
         {
             .upperMarkerAnimation.apply(me, colorMark2)
-            theme.drawSubRect(bc.painter, posBox2, &rects.slider_Mark, .upperMarkerAnimation.cur())
-            theme.drawSubRect(bc.painter, posBox2, &rects.slider_MarkBorder, colors.slider_MarkBorder)
+            theme.drawSubRect(bc.painter, posBox2, ref rects.slider_Mark, .upperMarkerAnimation.cur())
+            theme.drawSubRect(bc.painter, posBox2, ref rects.slider_MarkBorder, colors.slider_MarkBorder)
         }
     }
 
@@ -733,7 +733,7 @@ impl Slider
 
     // Creates a horizontal slider, optionally configured for ranges or vertical layout.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null, range = false, vertical = false)->*Slider
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, range = false, vertical = false)->*Slider
     {
         Swag.assert(parent != null)
         var pos = position

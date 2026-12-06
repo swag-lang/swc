@@ -21,7 +21,7 @@ using Swag, Core
     glyphData[16] = 0xFF
 
     var rejected: Swag.Error
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 65_535, 65_535) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 65_535, 65_535) into rejected
     Swag.require(rejected.value() != null)
     Swag.require(faceData.outlinePoints.count == 1 and
                  faceData.outlineTags.count == 1 and
@@ -42,50 +42,50 @@ using Swag, Core
     negativeCount[1] = 0xFF
 
     var rejected: Swag.Error
-    discard catch appendSimpleGlyph(&faceData, negativeCount.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, negativeCount.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
 
     var glyphData: Array!{u8}
     glyphData.resize(9)
     glyphData[1] = 1
 
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
 
     glyphData.resize(10)
     rejected = {}
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
 
     glyphData.resize(14)
-    writeBigU16(&glyphData, 10, Swag.U16.Max)
-    writeBigU16(&glyphData, 12, 0)
+    writeBigU16(ref glyphData, 10, Swag.U16.Max)
+    writeBigU16(ref glyphData, 12, 0)
     rejected = {}
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
 
     glyphData.resize(12)
-    writeBigU16(&glyphData, 10, 0)
+    writeBigU16(ref glyphData, 10, 0)
     rejected = {}
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
 
     glyphData.resize(14)
-    writeBigU16(&glyphData, 12, 1)
+    writeBigU16(ref glyphData, 12, 1)
     rejected = {}
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
 
     glyphData.resize(14)
-    writeBigU16(&glyphData, 12, 0)
+    writeBigU16(ref glyphData, 12, 0)
     rejected = {}
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
 
     glyphData.resize(15)
     glyphData[14] = 0x02
     rejected      = {}
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
     Swag.require(faceData.outlineTags.isEmpty())
 
@@ -93,7 +93,7 @@ using Swag, Core
     glyphData[14] = 0x39
     glyphData[15] = 1
     rejected      = {}
-    discard catch appendSimpleGlyph(&faceData, glyphData.toSlice(), 16, 16) as rejected
+    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 16, 16) into rejected
     Swag.require(rejected.value() != null)
     Swag.require(faceData.outlinePoints.isEmpty() and
                  faceData.outlineTags.isEmpty() and
@@ -114,8 +114,8 @@ using Swag, Core
     {
         glyph.clear()
         glyph.resize(14 + PointCount)
-        writeBigU16(&glyph, 0, 1)
-        writeBigU16(&glyph, 10, cast(u16, PointCount - 1))
+        writeBigU16(ref glyph, 0, 1)
+        writeBigU16(ref glyph, 10, cast(u16, PointCount - 1))
 
         var expected: [PointCount] Vector
         var x, y:     s32
@@ -150,7 +150,7 @@ using Swag, Core
         faceData.outlinePoints.clear()
         faceData.outlineTags.clear()
         faceData.outlineContours.clear()
-        expect appendSimpleGlyph(&faceData, glyph.toSlice(), 1000, 1000)
+        expect appendSimpleGlyph(ref faceData, glyph.toSlice(), 1000, 1000)
         Swag.require(faceData.outlinePoints.count == PointCount)
         for point in PointCount
         {
@@ -163,7 +163,7 @@ using Swag, Core
 
         glyph.resize(end - 1)
         var rejected: Swag.Error
-        discard catch appendSimpleGlyph(&faceData, glyph.toSlice(), 1000, 1000) as rejected
+        discard catch appendSimpleGlyph(ref faceData, glyph.toSlice(), 1000, 1000) into rejected
         Swag.require(rejected.value() != null)
     }
 }

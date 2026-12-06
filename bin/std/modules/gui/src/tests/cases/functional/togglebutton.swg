@@ -20,8 +20,8 @@ func toggleButtonHeadlessChanged(_: *ToggleButton)
     host.recordCommands()
     ToggleButtonHeadlessChangedCount = 0
 
-    let toggle = ToggleButton.create(&host.root, {20, 20, 60, 30}, ToggleButtonHeadless_Command)
-    toggle.sigChanged += &toggleButtonHeadlessChanged
+    let toggle = ToggleButton.create(ref host.root, {20, 20, 60, 30}, ToggleButtonHeadless_Command)
+    toggle.sigChanged += ref toggleButtonHeadlessChanged
 
     Swag.require(not toggle.isChecked())
 
@@ -45,8 +45,8 @@ func toggleButtonHeadlessChanged(_: *ToggleButton)
     host.recordCommands()
     ToggleButtonHeadlessChangedCount = 0
 
-    let toggle = ToggleButton.create(&host.root, {20, 20, 60, 30})
-    toggle.sigChanged += &toggleButtonHeadlessChanged
+    let toggle = ToggleButton.create(ref host.root, {20, 20, 60, 30})
+    toggle.sigChanged += ref toggleButtonHeadlessChanged
 
     host.mouseDown({40, 35})
     host.moveMouse({200, 100})
@@ -66,8 +66,8 @@ func toggleButtonHeadlessChanged(_: *ToggleButton)
     host.recordCommands()
     ToggleButtonHeadlessChangedCount = 0
 
-    let toggle = ToggleButton.create(&host.root, {20, 20, 60, 30}, ToggleButtonHeadless_Command)
-    toggle.sigChanged += &toggleButtonHeadlessChanged
+    let toggle = ToggleButton.create(ref host.root, {20, 20, 60, 30}, ToggleButtonHeadless_Command)
+    toggle.sigChanged += ref toggleButtonHeadlessChanged
     toggle.setChecked(true)
     Swag.require(toggle.isChecked())
     Swag.require(ToggleButtonHeadlessChangedCount == 0 and host.commandCount == 0)
@@ -85,7 +85,7 @@ func toggleButtonHeadlessChanged(_: *ToggleButton)
     host.setup(240, 120)
     host.setReducedMotion(false)
 
-    let toggle = ToggleButton.create(&host.root, {20, 20, 60, 30})
+    let toggle = ToggleButton.create(ref host.root, {20, 20, 60, 30})
     toggle.toggle()
     host.advanceAnimations(toggle.themeMetrics().motion_QuickSeconds * 0.5)
     Swag.require(toggle.isChecked() and toggle.knob > 0 and toggle.knob < 1)
@@ -100,7 +100,7 @@ func toggleButtonHeadlessChanged(_: *ToggleButton)
 {
     var host: Testing.HeadlessHost
     host.setup(240, 120)
-    let toggle = ToggleButton.create(&host.root, {20, 20, 60, 30})
+    let toggle = ToggleButton.create(ref host.root, {20, 20, 60, 30})
     toggle.isHot              = true
     toggle.isPressed          = true
     toggle.aniBk.themeCrc     = 42_u32

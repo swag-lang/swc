@@ -6,7 +6,7 @@
 
 struct TlsOwned
 {
-    handle: *void?
+    handle: maybe *void
 }
 
 impl TlsOwned

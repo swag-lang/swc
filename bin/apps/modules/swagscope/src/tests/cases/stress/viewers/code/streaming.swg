@@ -19,7 +19,7 @@ using Core, Pixel, Gui, Viewers
     discard expect File.writeAllBytes(fileName, source)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    with let view = Code.Panel.create(&host.root, fileName)
+    with let view = Code.Panel.create(ref host.root, fileName)
     {
         .resize(640, 360)
         .applyLayout()

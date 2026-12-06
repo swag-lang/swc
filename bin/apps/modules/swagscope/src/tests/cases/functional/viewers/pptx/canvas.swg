@@ -8,7 +8,7 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.geometry.pptx"))
     Swag.require(deck.width == 1280 and deck.height == 720 and deck.slides.count == 2)
-    let page = &deck.slides[0]
+    let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.background == "FAF7F0")
     Swag.require(page.title == "A quieter reading room")
     var titles   = 0_u32
@@ -52,13 +52,13 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.geometry.pptx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.pptx"), false)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(view.slide == 0 and view.outline.headings.count == 2)
     let bounds = view.view!.clientRect()
     Swag.require(Math.abs(bounds.width / bounds.height - 1280.0 / 720) < 0.01)
     var next = KeyEvent{kind: .Pressed, key: .PageDown}
-    Swag.require(view.hookOnChildEvent!(view.view, &next) and view.slide == 1)
+    Swag.require(view.hookOnChildEvent!(view.view, ref next) and view.slide == 1)
     view.turn(1)
     Swag.require(view.slide == 1 and view.slideLabel.text() == Viewer.pageReading(.Slide, 1, 2))
     view.showSlide(999)
@@ -70,24 +70,24 @@ using Core, Gui, Gui.Testing, Viewers
     view.setTextMode(false)
     Swag.require(not view.textMode and not view.view.documentStyle.followTheme)
     var modified = KeyEvent{kind: .Pressed, key: .PageDown, modifiers: .Alt}
-    Swag.require(not view.hookOnChildEvent(view.view, &modified) and view.slide == 0)
+    Swag.require(not view.hookOnChildEvent(view.view, ref modified) and view.slide == 0)
 }
 
 // Partial local transforms inherit only missing bounds; explicit no-fill wins over a parent.
 #test
 {
     var theme  = Pptx.SlideTheme.defaults()
-    let parent = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm><a:off x="952500" y="190500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></p:spPr></p:sp>""", &theme)
-    var child  = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/></a:xfrm><a:noFill/></p:spPr></p:sp>""", &theme)
-    child.inherit(&parent)
+    let parent = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm><a:off x="952500" y="190500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></p:spPr></p:sp>""", ref theme)
+    var child  = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/></a:xfrm><a:noFill/></p:spPr></p:sp>""", ref theme)
+    child.inherit(ref parent)
     Swag.require(child.positioned and child.bounds == Math.Rectangle{0, 0, 200, 100})
     Swag.require(child.fill.isEmpty() and parent.fill == "4F81BD")
-    let transformed = expect Pptx.SlidePage.parse("""<p:sld><p:spTree><p:sp><p:spPr><a:xfrm rot="5400000" flipH="true"><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:spTree></p:sld>""", &theme)
+    let transformed = expect Pptx.SlidePage.parse("""<p:sld><p:spTree><p:sp><p:spPr><a:xfrm rot="5400000" flipH="true"><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:spTree></p:sld>""", ref theme)
     Swag.require(not transformed.simplified and
                  transformed.shapes[0].rotation == 90 and
                  transformed.shapes[0].flipHorizontal)
     Swag.require(Utf8.contains(transformed.canvasHtml(960, 720), "rotate(90.00deg) scaleX(-1)"))
-    let oversizedRotation = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm rot="21600001"/></p:spPr></p:sp>""", &theme)
+    let oversizedRotation = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm rot="21600001"/></p:spPr></p:sp>""", ref theme)
     Swag.require(oversizedRotation.unsupported)
 }
 
@@ -98,10 +98,10 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(theme.transformColor("000000", 50_000, true) == "808080")
     Swag.require(theme.transformColor("FFFFFF", 50_000, false) == "808080")
     Swag.require(theme.transformColor("FF0000", 100_000, true) == "FFFFFF")
-    let tinted = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:tint val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", &theme)
+    let tinted = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:tint val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
     Swag.require(tinted.fill == "90A0B0")
     var images: Package.ImageCatalog
-    let shadedText = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:r><a:rPr><a:solidFill><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:rPr><a:t>Shade</a:t></a:r></a:p></p:txBody></p:sp>""", &images, &theme, 960)
+    let shadedText = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:r><a:rPr><a:solidFill><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:rPr><a:t>Shade</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
     Swag.require(Utf8.contains(shadedText.html, "color:#28415F;"))
 }
 
@@ -110,7 +110,7 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var theme  = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
-    let bullet = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:t>First point</a:t></a:r></a:p></p:txBody></p:sp>""", &images, &theme, 960)
+    let bullet = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:t>First point</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
     Swag.require(Utf8.contains(bullet.html, "• First point"))
     Swag.require(Utf8.startsWith(bullet.plainText, "• First point"))
 }
@@ -127,12 +127,12 @@ using Core, Gui, Gui.Testing, Viewers
           <a:p><a:pPr><a:buAutoNum type="arabicParen"/></a:pPr><a:r><a:t>Third</a:t></a:r></a:p>
           <a:p><a:pPr><a:buAutoNum type="arabicParen" startAt="5"/></a:pPr><a:r><a:t>Fourth</a:t></a:r></a:p>
         </p:txBody></p:sp>
-        """, &images, &theme, 960)
+        """, ref images, ref theme, 960)
     Swag.require(not numbered.requiresSimplified)
     Swag.require(Utf8.startsWith(numbered.plainText, "3. First\n4. Second\n(1) Third\n(5) Fourth"))
     Swag.require(Utf8.contains(numbered.html, "3. First") and Utf8.contains(numbered.html, "4. Second"))
 
-    let unsupported = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buAutoNum type="romanUcPeriod"/></a:pPr><a:r><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>""", &images, &theme, 960)
+    let unsupported = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buAutoNum type="romanUcPeriod"/></a:pPr><a:r><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
     Swag.require(unsupported.requiresSimplified and Utf8.contains(unsupported.plainText, "• Item"))
 }
 
@@ -140,7 +140,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var theme = Pptx.SlideTheme.defaults()
-    let page  = expect Pptx.SlidePage.parse("""<p:sld><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="ellipse"/><a:solidFill><a:srgbClr val="204060"/></a:solidFill></p:spPr></p:sp></p:spTree></p:cSld></p:sld>""", &theme)
+    let page  = expect Pptx.SlidePage.parse("""<p:sld><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="ellipse"/><a:solidFill><a:srgbClr val="204060"/></a:solidFill></p:spPr></p:sp></p:spTree></p:cSld></p:sld>""", ref theme)
     Swag.require(not page.simplified and page.shapes.count == 1)
     Swag.require(page.shapes[0].positioned and page.shapes[0].ellipse)
     Swag.require(Utf8.contains(page.canvasHtml(960, 720), "border-radius:50%;"))
@@ -152,7 +152,7 @@ using Core, Gui, Gui.Testing, Viewers
     let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.pictures.pptx"))
     Swag.require(deck.slides[0].simplified)
     var theme = Pptx.SlideTheme.defaults()
-    let page  = expect Pptx.SlidePage.parse("<p:sld><p:spTree><p:grpSp><p:graphicFrame/></p:grpSp></p:spTree></p:sld>", &theme)
+    let page  = expect Pptx.SlidePage.parse("<p:sld><p:spTree><p:grpSp><p:graphicFrame/></p:grpSp></p:spTree></p:sld>", ref theme)
     Swag.require(page.simplified)
 }
 
@@ -160,7 +160,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chart.pptx"))
-    let page         = &presentation.slides[0]
+    let page         = ref presentation.slides[0]
     Swag.require(page.shapes.count == 2, Format.toString("shape count %", page.shapes.count))
     Swag.require(page.shapes[1].positioned, "chart bounds missing")
     Swag.require(not page.shapes[1].unsupported, "chart marked unsupported")
@@ -186,7 +186,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.column-chart.pptx"))
-    let page         = &presentation.slides[0]
+    let page         = ref presentation.slides[0]
     let html         = page.canvasHtml(presentation.width, presentation.height)
     Swag.require(not page.simplified and page.title == "Regional sales")
     Swag.require(Utf8.contains(html, "flex-direction:column") and Utf8.contains(html, "height:6em"))
@@ -199,7 +199,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let presentation = expect Pptx.Presentation.load(scopeTestDataPath("viewer.table.pptx"))
-    let page         = &presentation.slides[0]
+    let page         = ref presentation.slides[0]
     Swag.require(not page.simplified and page.shapes.count == 2)
     Swag.require(page.shapes[1].positioned and not page.shapes[1].unsupported)
     Swag.require(Utf8.contains(page.shapes[1].html, "<tr>") and Utf8.contains(page.shapes[1].html, "<td"))
@@ -227,7 +227,7 @@ using Core, Gui, Gui.Testing, Viewers
     let source = Format.toString("<p:sld><p:spTree><p:graphicFrame><p:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"100000\" cy=\"100000\"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tr>%</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:sld>", cells)
     var theme  = Pptx.SlideTheme.defaults()
     var error: Swag.Error
-    discard catch Pptx.SlidePage.parse(source, &theme) as error
+    discard catch Pptx.SlidePage.parse(source, ref theme) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -236,7 +236,7 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let source = """<p:sld><p:spTree><p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="100000" cy="100000"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tblGrid><a:gridCol w="50000"/><a:gridCol w="50000"/></a:tblGrid><a:tr><a:tc><a:tcPr><a:gridSpan val="2"/></a:tcPr><a:txBody><a:p><a:r><a:t>Wide cell</a:t></a:r></a:p></a:txBody></a:tc></a:tr><a:tr><a:tc/><a:tc/></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:sld>"""
     var theme  = Pptx.SlideTheme.defaults()
-    let page   = expect Pptx.SlidePage.parse(source, &theme)
+    let page   = expect Pptx.SlidePage.parse(source, ref theme)
     Swag.require(not page.simplified and page.shapes.count == 1)
     Swag.require(Utf8.contains(page.shapes[0].plainText, "Wide cell"))
     Swag.require(Utf8.contains(page.shapes[0].html, "colspan=\"2\""))
@@ -247,7 +247,7 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let source = """<p:sld><p:spTree><p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="100000" cy="100000"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>First</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc></a:tr><a:tr><a:tc><a:txBody><a:p><a:r><a:t>Keep text</a:t></a:r></a:p></a:txBody><a:tcPr><a:vMerge val="1"/></a:tcPr></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:sld>"""
     var theme  = Pptx.SlideTheme.defaults()
-    let page   = expect Pptx.SlidePage.parse(source, &theme)
+    let page   = expect Pptx.SlidePage.parse(source, ref theme)
     Swag.require(page.simplified and page.shapes.count == 1)
     Swag.require(Utf8.contains(page.shapes[0].plainText, "Keep text"))
     Swag.require(Utf8.contains(page.shapes[0].html, "Keep text"))
@@ -273,9 +273,9 @@ using Core, Gui, Gui.Testing, Viewers
         var entries = [entry]
         discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
         let zip    = expect Archive.Zip.load(path)
-        let reader = Package.PartReader{path, &zip, "Invalid XML", "XML too large"}
+        let reader = Package.PartReader{path, ref zip, "Invalid XML", "XML too large"}
         var error: Swag.Error
-        discard catch reader.text("part.xml") as error
+        discard catch reader.text("part.xml") into error
         Swag.require(error.value() is Errors.InvalidFormatError or error.value() is Errors.UnsupportedFormatError)
     }
 }
@@ -295,7 +295,7 @@ using Core, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
     let zip    = expect Archive.Zip.load(path)
-    let reader = Package.PartReader{path, &zip, "Invalid XML", "XML too large"}
+    let reader = Package.PartReader{path, ref zip, "Invalid XML", "XML too large"}
     Swag.require((expect reader.text("ppt/slide.xml")) == "<p:sld/>")
     let relations = expect reader.relationships("ppt/slide.xml")
     Swag.require(relations.count == 1 and relations[0].path == "ppt/layouts/one.xml")

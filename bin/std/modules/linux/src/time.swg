@@ -19,7 +19,7 @@ struct timespec
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 {
     func clock_gettime(clockid: s32, tp: *timespec)->s32
-    func clock_nanosleep(clockid: s32, flags: s32, request: const *timespec, remain: *timespec?)->s32
+    func clock_nanosleep(clockid: s32, flags: s32, request: *const timespec, remain: maybe *timespec)->s32
 }
 
 struct tm
@@ -36,7 +36,7 @@ struct tm
         tm_yday:   s32
         tm_isdst:  s32
         tm_gmtoff: s64
-        tm_zone:   const [*] u8?
+        tm_zone:   maybe [*] const u8
     }
 }
 
@@ -44,8 +44,8 @@ struct tm
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 {
-    func gmtime_r(timer: const *s64, result: *tm)->*tm?
-    func localtime_r(timer: const *s64, result: *tm)->*tm?
+    func gmtime_r(timer: *const s64, result: *tm)->maybe *tm
+    func localtime_r(timer: *const s64, result: *tm)->maybe *tm
     func timegm(timeptr: *tm)->s64
     func mktime(timeptr: *tm)->s64
 }

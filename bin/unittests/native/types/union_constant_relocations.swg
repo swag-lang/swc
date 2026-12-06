@@ -11,7 +11,7 @@ union TextDefault
 union PointerDefault
 {
     number:  u64
-    pointer: const [*] u8 = UNION_TARGET.buffer
+    pointer: [*] const u8 = UNION_TARGET.buffer
 }
 
 union IntegerAlternative
@@ -24,19 +24,19 @@ union PartialOverwrite
 {
     whole:   u64
     low:     u32
-    pointer: const [*] u8 = UNION_TARGET.buffer
+    pointer: [*] const u8 = UNION_TARGET.buffer
 }
 
 union PartialDefault
 {
     whole:   u64
-    pointer: const [*] u8 = UNION_TARGET.buffer
+    pointer: [*] const u8 = UNION_TARGET.buffer
     byte:    u8 = 0x55
 }
 
 union ReplacedDefault
 {
-    pointer: const [*] u8 = UNION_TARGET.buffer
+    pointer: [*] const u8 = UNION_TARGET.buffer
     byte:    u8  = 0x55
     whole:   u64 = 67
 }
@@ -44,7 +44,7 @@ union ReplacedDefault
 union ArrayPartialDefault
 {
     whole:   u64
-    pointer: const [*] u8 = UNION_TARGET.buffer
+    pointer: [*] const u8 = UNION_TARGET.buffer
     byte:    u8 = 0x55
 }
 
@@ -135,8 +135,8 @@ var globalReplaced:      PartialDefault           = {whole: 79}
     Swag.require(pointer.pointer == UNION_TARGET.buffer)
     text.text      = "changed-again"
     pointer.number = 47
-    Swag.init(&text)
-    Swag.init(&pointer)
+    Swag.init(ref text)
+    Swag.init(ref pointer)
     Swag.require(text.text == "union-default-text")
     Swag.require(pointer.pointer == UNION_TARGET.buffer)
 }
@@ -173,7 +173,7 @@ var globalReplaced:      PartialDefault           = {whole: 79}
     Swag.require(POINTER_MATRIX[1, 1].pointer == UNION_TARGET.buffer)
     var values: [2] NestedDefaults
     values[1].text.text = "changed"
-    Swag.init(&values)
+    Swag.init(ref values)
     Swag.require(values[0].text.text == "union-default-text")
     Swag.require(values[1].text.text == "union-default-text")
     Swag.require(values[0].pointer.pointer == UNION_TARGET.buffer)
@@ -189,13 +189,13 @@ var globalReplaced:      PartialDefault           = {whole: 79}
     value      = {}
     Swag.require(value.whole == ((unionRuntimeAddress() & 0xFFFFFFFFFFFFFF00) | 0x55))
     value.byte = 0
-    Swag.init(&value)
+    Swag.init(ref value)
     Swag.require(value.whole == ((unionRuntimeAddress() & 0xFFFFFFFFFFFFFF00) | 0x55))
     var values: [2] ArrayPartialDefault
     Swag.require(values[0].whole == value.whole)
     Swag.require(values[1].whole == value.whole)
     values[0].byte = 0
-    Swag.init(&values)
+    Swag.init(ref values)
     Swag.require(values[0].whole == value.whole)
     Swag.require(values[1].whole == value.whole)
 }

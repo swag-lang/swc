@@ -160,7 +160,7 @@ impl Encoder
     }
 
     // Borrows the AVC decoder configuration until this encoder is destroyed.
-    mtd const decoderConfig()->const [..] u8 => .config.toSlice()
+    mtd const decoderConfig()->[..] const u8 => .config.toSlice()
 
     // Reports whether the next picture starts a new independently decodable GOP.
     internal mtd const willEncodeKeyFrame()->bool => not .hasFrame or .framesSinceKey >= .keyInterval
@@ -171,7 +171,7 @@ impl Encoder
     // NV12 picture. Decode times may have gaps but cannot overlap; durations are positive.
     // The packet payload is borrowed until the next encode call. Validation failure leaves
     // the previously encoded picture and packet intact.
-    mtd encode(frame: const *Nv12Frame, decodeTime: u64, duration: u32)->EncodedPacket fail
+    mtd encode(frame: *const Nv12Frame, decodeTime: u64, duration: u32)->EncodedPacket fail
     {
         let expected = cast(u64, .width) * cast(u64, .height) * 3 / 2
         if frame.width != .width or frame.height != .height or frame.bytes.count != expected
@@ -200,11 +200,11 @@ impl Encoder
         var packet: Array!{u8}
         if .quantizationQp
         {
-            .lossy.encodeFrame(frame, key, .frameNumber, .sliceCount, &packet)
+            .lossy.encodeFrame(frame, key, .frameNumber, .sliceCount, ref packet)
         }
         else if .sliceCount == 1
         {
-            .encodeSlice(frame, key, 0, &.sliceScratch[0], &packet)
+            .encodeSlice(frame, key, 0, ref .sliceScratch[0], ref packet)
         }
         else
         {
@@ -214,10 +214,10 @@ impl Encoder
             let slots   = slices.storage()
             parallel for |encoder, frame, key, slots| sliceIndex in cast(u64, .sliceCount)
             {
-                encoder.encodeSlice(frame, key, cast(u32, sliceIndex), &encoder.sliceScratch[sliceIndex], &slots[sliceIndex].bytes)
+                encoder.encodeSlice(frame, key, cast(u32, sliceIndex), ref encoder.sliceScratch[sliceIndex], ref slots[sliceIndex].bytes)
             }
 
-            for &slice in slices
+            for ref slice in slices
             {
                 packet.add(slice.bytes.toSlice())
             }
@@ -254,7 +254,7 @@ impl Encoder
 
     // Encodes one picture with the supplied base quantizer for the next picture only.
     // This is used by the software rate controller; fixed-QP callers use `encode`.
-    internal mtd encodeAtQp(frame: const *Nv12Frame, decodeTime: u64, duration, qp: u32)->EncodedPacket fail
+    internal mtd encodeAtQp(frame: *const Nv12Frame, decodeTime: u64, duration, qp: u32)->EncodedPacket fail
     {
         if not .quantizationQp or qp < 1 or qp > 51
         {
@@ -301,7 +301,7 @@ impl Encoder
         {
             var frame: Nv12Frame
             frame.copyPacked(.width, .height, .quantizationQp ? .previousInput.toSlice() : .previous.toSlice())
-            return try .encode(&frame, decodeTime, duration)
+            return try .encode(ref frame, decodeTime, duration)
         }
 
         var packet: Array!{u8}
@@ -321,7 +321,7 @@ impl Encoder
             bits.unsigned(1)     // Deblocking disabled.
             bits.unsigned((sliceEndY - sliceStartY) * .mbWidth)
             bits.trailing()
-            appendEncoderNal(&packet, 0x41, bits.bytes.toSlice())
+            appendEncoderNal(ref packet, 0x41, bits.bytes.toSlice())
         }
 
         .packet         = #move packet
@@ -336,7 +336,7 @@ impl Encoder
 private impl Encoder
 {
     // One independently coded row band. All spatial contexts restart at its first row.
-    mtd encodeSlice(frame: const *Nv12Frame, key: bool, sliceIndex: u32, scratch: *EncoderSliceScratch, packet: *Array!{u8})
+    mtd encodeSlice(frame: *const Nv12Frame, key: bool, sliceIndex: u32, scratch: *EncoderSliceScratch, packet: *Array!{u8})
     {
         let sliceStartY = sliceIndex * .mbHeight / .sliceCount
         let sliceEndY   = (sliceIndex + 1) * .mbHeight / .sliceCount
@@ -369,37 +369,37 @@ private impl Encoder
 
         var skipped       = 0_u32
         var currentQp     = 26_s32
-        let motions       = &scratch.motions
-        let pcm           = &scratch.pcm
-        let nonZero       = &scratch.nonZero
-        let chromaNonZero = &scratch.chromaNonZero
+        let motions       = ref scratch.motions
+        let pcm           = ref scratch.pcm
+        let nonZero       = ref scratch.nonZero
+        let chromaNonZero = ref scratch.chromaNonZero
         pcm.resize(cast(u64, .mbWidth) * .mbHeight)
-        for &value in pcm[]
+        for ref value in deref pcm
         {
-            value[] = false
+            deref value = false
         }
 
         if not key
         {
             motions.resize(cast(u64, .mbWidth) * cast(u64, .mbHeight))
-            for &value in motions[]
+            for ref value in deref motions
             {
-                value[] = {}
+                deref value = {}
             }
         }
 
         if not key
         {
             nonZero.resize(cast(u64, .mbWidth) * cast(u64, .mbHeight) * 16)
-            for &value in nonZero[]
+            for ref value in deref nonZero
             {
-                value[] = 0
+                deref value = 0
             }
 
             chromaNonZero.resize(cast(u64, .mbWidth) * cast(u64, .mbHeight) * 8)
-            for &value in chromaNonZero[]
+            for ref value in deref chromaNonZero
             {
-                value[] = 0
+                deref value = 0
             }
         }
 
@@ -410,11 +410,11 @@ private impl Encoder
                 let motionIndex    = cast(u64, mbY) * .mbWidth + mbX
                 let prediction     = key ? EncoderMotion{} : .predictMotion(motions.toSlice(), mbX, mbY, sliceStartY)
                 var firstDifferent = 256_u32
-                let same           = not key and .unchanged(frame, mbX, mbY, &firstDifferent)
+                let same           = not key and .unchanged(frame, mbX, mbY, ref firstDifferent)
                 if same and .skipMotionIsZero(motions.toSlice(), mbX, mbY, sliceStartY)
                 {
                     skipped += 1
-                    motions[][motionIndex] = {0, 0, true}
+                    (deref motions)[motionIndex] = {0, 0, true}
                     continue
                 }
 
@@ -438,7 +438,7 @@ private impl Encoder
                     }
                     else
                     {
-                        .writeEmptyIntraDc(&bits, pcm.toSlice(), mbX, mbY, sliceStartY)
+                        .writeEmptyIntraDc(ref bits, pcm.toSlice(), mbX, mbY, sliceStartY)
                     }
 
                     skipped = 0
@@ -448,13 +448,13 @@ private impl Encoder
                 if not key
                 {
                     var motion: EncoderMotion
-                    if .findMotion(frame, mbX, mbY, prediction, same, &motion)
+                    if .findMotion(frame, mbX, mbY, prediction, same, ref motion)
                     {
                         bits.unsigned(0)     // P_L0_16x16.
                         bits.signed(motion.x - prediction.x)
                         bits.signed(motion.y - prediction.y)
                         bits.unsigned(0)     // No residual coefficients.
-                        motions[][motionIndex] = motion
+                        (deref motions)[motionIndex] = motion
                         skipped = 0
                         continue
                     }
@@ -465,7 +465,7 @@ private impl Encoder
                         var chromaAcLevels: [128] s16
                         var chromaChanged = false
                         var chromaCbp     = 0_u32
-                        var chromaOkay    = .chromaDcResidual(frame, mbX, mbY, chromaLevels.buffer, &chromaChanged)
+                        var chromaOkay    = .chromaDcResidual(frame, mbX, mbY, chromaLevels.buffer, ref chromaChanged)
                         if chromaOkay and chromaChanged
                         {
                             chromaCbp = 1
@@ -473,7 +473,7 @@ private impl Encoder
 
                         if not chromaOkay
                         {
-                            chromaOkay = .chromaAcResidual(frame, mbX, mbY, chromaLevels.buffer, chromaAcLevels.buffer, &chromaCbp)
+                            chromaOkay = .chromaAcResidual(frame, mbX, mbY, chromaLevels.buffer, chromaAcLevels.buffer, ref chromaCbp)
                         }
 
                         if chromaOkay
@@ -481,7 +481,7 @@ private impl Encoder
                             var levels: [16] s32
                             var cbp = 0_u32
                             if (firstDifferent >= 256 and chromaCbp != 0) or
-                               .dcResidual(frame, mbX, mbY, firstDifferent, levels.buffer, &cbp)
+                               .dcResidual(frame, mbX, mbY, firstDifferent, levels.buffer, ref cbp)
                             {
                                 let oldBytes   = bits.bytes.count
                                 let oldCurrent = bits.current
@@ -490,12 +490,12 @@ private impl Encoder
                                 bits.unsigned(0)     // P_L0_16x16 with zero motion.
                                 bits.signed(-prediction.x)
                                 bits.signed(-prediction.y)
-                                let coded   = .writeDcResidual(&bits, nonZero.toSlice(), chromaNonZero.toSlice(), mbX, mbY, levels.buffer, cbp, chromaLevels.buffer, chromaAcLevels.buffer, chromaCbp, &currentQp, sliceStartY)
+                                let coded   = .writeDcResidual(ref bits, nonZero.toSlice(), chromaNonZero.toSlice(), mbX, mbY, levels.buffer, cbp, chromaLevels.buffer, chromaAcLevels.buffer, chromaCbp, ref currentQp, sliceStartY)
                                 let written = bits.bytes.count * 8 + bits.used -
                                               (oldBytes * 8 + oldUsed)
                                 if coded and written < 3_072
                                 {
-                                    motions[][motionIndex] = {0, 0, true}
+                                    (deref motions)[motionIndex] = {0, 0, true}
                                     skipped = 0
                                     continue
                                 }
@@ -506,17 +506,17 @@ private impl Encoder
                                 currentQp    = oldQp
                                 for block in 16_u64
                                 {
-                                    nonZero[][motionIndex * 16 + block] = 0
+                                    (deref nonZero)[motionIndex * 16 + block] = 0
                                 }
 
                                 for block in 8_u64
                                 {
-                                    chromaNonZero[][motionIndex * 8 + block] = 0
+                                    (deref chromaNonZero)[motionIndex * 8 + block] = 0
                                 }
                             }
 
                             var acLevels: [256] s16
-                            if .acResidual(frame, mbX, mbY, acLevels.buffer, &cbp)
+                            if .acResidual(frame, mbX, mbY, acLevels.buffer, ref cbp)
                             {
                                 let oldBytes   = bits.bytes.count
                                 let oldCurrent = bits.current
@@ -525,12 +525,12 @@ private impl Encoder
                                 bits.unsigned(0)     // P_L0_16x16 with zero motion.
                                 bits.signed(-prediction.x)
                                 bits.signed(-prediction.y)
-                                let coded   = .writeAcResidual(&bits, nonZero.toSlice(), chromaNonZero.toSlice(), mbX, mbY, acLevels.buffer, cbp, chromaLevels.buffer, chromaAcLevels.buffer, chromaCbp, &currentQp, 0, sliceStartY)
+                                let coded   = .writeAcResidual(ref bits, nonZero.toSlice(), chromaNonZero.toSlice(), mbX, mbY, acLevels.buffer, cbp, chromaLevels.buffer, chromaAcLevels.buffer, chromaCbp, ref currentQp, 0, sliceStartY)
                                 let written = bits.bytes.count * 8 + bits.used -
                                               (oldBytes * 8 + oldUsed)
                                 if coded and written < 3_072
                                 {
-                                    motions[][motionIndex] = {0, 0, true}
+                                    (deref motions)[motionIndex] = {0, 0, true}
                                     skipped = 0
                                     continue
                                 }
@@ -541,12 +541,12 @@ private impl Encoder
                                 currentQp    = oldQp
                                 for block in 16_u64
                                 {
-                                    nonZero[][motionIndex * 16 + block] = 0
+                                    (deref nonZero)[motionIndex * 16 + block] = 0
                                 }
 
                                 for block in 8_u64
                                 {
-                                    chromaNonZero[][motionIndex * 8 + block] = 0
+                                    (deref chromaNonZero)[motionIndex * 8 + block] = 0
                                 }
                             }
                         }
@@ -555,18 +555,18 @@ private impl Encoder
 
                 bits.unsigned(key ? 25 : 30)     // I_PCM in I/P slice type spaces.
                 bits.alignZero()
-                .writePcm(&bits, frame, mbX, mbY)
-                pcm[][motionIndex] = true
+                .writePcm(ref bits, frame, mbX, mbY)
+                (deref pcm)[motionIndex] = true
                 if not key
                 {
                     for block in 16_u64
                     {
-                        nonZero[][motionIndex * 16 + block] = 16
+                        (deref nonZero)[motionIndex * 16 + block] = 16
                     }
 
                     for block in 8_u64
                     {
-                        chromaNonZero[][motionIndex * 8 + block] = 16
+                        (deref chromaNonZero)[motionIndex * 8 + block] = 16
                     }
                 }
 
@@ -588,7 +588,7 @@ private impl Encoder
     // search fails; uniform, periodic and sparse changes still reach residual
     // coding. This heuristic can choose exact PCM without trying a smaller AC
     // representation, so it preserves samples but does not minimize every packet.
-    mtd const denseResidualLikelyOversized(frame: const *Nv12Frame,
+    mtd const denseResidualLikelyOversized(frame: *const Nv12Frame,
                                            mbX,
                                            mbY,
                                            firstDifferent: u32)->bool
@@ -648,7 +648,7 @@ private impl Encoder
     // Forward 4x4 integer transform and QP-0 quantization for a luma block.
     // The candidate is accepted only if the decoder's inverse transform reproduces
     // every source sample exactly, so reference pictures remain byte-exact.
-    mtd const acBlock(frame: const *Nv12Frame, x, y: u64, levels: [*] s16)->bool
+    mtd const acBlock(frame: *const Nv12Frame, x, y: u64, levels: [*] s16)->bool
     {
         let width     = cast(u64, .width)
         let current   = frame.luma()
@@ -751,7 +751,7 @@ private impl Encoder
 
     // Four flat 4x4 changes per plane are transformed as a 2x2 chroma DC block.
     // Only levels whose inverse dequantization reproduces all source bytes are accepted.
-    mtd const chromaDcResidual(frame: const *Nv12Frame, mbX, mbY: u32, levels: [*] s16, changed: *bool)->bool
+    mtd const chromaDcResidual(frame: *const Nv12Frame, mbX, mbY: u32, levels: [*] s16, changed: *bool)->bool
     {
         let x      = cast(u64, mbX) * 16
         let y      = cast(u64, mbY) * 16
@@ -764,7 +764,7 @@ private impl Encoder
 
         let current        = frame.chroma()
         let previousOffset = width * height
-        changed[] = false
+        deref changed = false
         for plane in 2_u64
         {
             var delta: [4] s32
@@ -778,7 +778,7 @@ private impl Encoder
                                    cast(s32, .previous[previousOffset + first])
                     if delta[block] != 0
                     {
-                        changed[] = true
+                        deref changed = true
                     }
 
                     for row in 4_u64
@@ -829,7 +829,7 @@ private impl Encoder
 
     // Quantizes 4x4 chroma AC and the shared 2x2 DC transform at QP 0. The
     // candidate is used only if inverse reconstruction matches every input byte.
-    mtd const chromaAcResidual(frame: const *Nv12Frame, mbX, mbY: u32, dc: [*] s16, ac: [*] s16, cbp: *u32)->bool
+    mtd const chromaAcResidual(frame: *const Nv12Frame, mbX, mbY: u32, dc: [*] s16, ac: [*] s16, cbp: *u32)->bool
     {
         let x      = cast(u64, mbX) * 16
         let y      = cast(u64, mbY) * 8
@@ -844,7 +844,7 @@ private impl Encoder
         let previousOffset = width * cast(u64, .height)
         var scaled:       [128] s16
         var blockChanged: [8] bool
-        cbp[] = 0
+        deref cbp = 0
         for plane in 2_u64
         {
             var rawDc: [4] s32
@@ -941,7 +941,7 @@ private impl Encoder
                         ac[base + EncoderZigzagInverse[row * 4 + column]] = cast(s16, quantized)
                         if quantized != 0
                         {
-                            cbp[] = 2
+                            deref cbp = 2
                         }
                     }
                 }
@@ -964,9 +964,9 @@ private impl Encoder
 
                 let quantized = coefficient < 0 ? -magnitude : magnitude
                 dc[plane * 4 + index] = cast(s16, quantized)
-                if quantized != 0 and cbp[] == 0
+                if quantized != 0 and deref cbp == 0
                 {
-                    cbp[] = 1
+                    deref cbp = 1
                 }
             }
 
@@ -1031,10 +1031,10 @@ private impl Encoder
             }
         }
 
-        return cbp[] != 0
+        return deref cbp != 0
     }
 
-    mtd const acResidual(frame: const *Nv12Frame, mbX, mbY: u32, levels: [*] s16, cbp: *u32)->bool
+    mtd const acResidual(frame: *const Nv12Frame, mbX, mbY: u32, levels: [*] s16, cbp: *u32)->bool
     {
         let x      = cast(u64, mbX) * 16
         let y      = cast(u64, mbY) * 16
@@ -1045,7 +1045,7 @@ private impl Encoder
             return false
         }
 
-        cbp[] = 0
+        deref cbp = 0
         for by in 4_u64
         {
             for bx in 4_u64
@@ -1058,23 +1058,23 @@ private impl Encoder
 
                 for scan in 16_u64 where levels[blockIndex * 16 + scan] != 0
                 {
-                    cbp[] |= 1_u32 << cast(u32, (by / 2) * 2 + bx / 2)
+                    deref cbp |= 1_u32 << cast(u32, (by / 2) * 2 + bx / 2)
                     break
                 }
             }
         }
 
-        return cbp[] != 0
+        return deref cbp != 0
     }
 
-    mtd const writeAcResidual(bits: *EncoderBits, nonZero, chromaNonZero: [..] u8, mbX, mbY: u32, levels: const [*] s16, cbp: u32, chromaLevels, chromaAcLevels: const [*] s16, chromaCbp: u32, currentQp: *s32, targetQp: s32, sliceStartY: u32, simpleLumaMask: u32 = 0)->bool
+    mtd const writeAcResidual(bits: *EncoderBits, nonZero, chromaNonZero: [..] u8, mbX, mbY: u32, levels: [*] const s16, cbp: u32, chromaLevels, chromaAcLevels: [*] const s16, chromaCbp: u32, currentQp: *s32, targetQp: s32, sliceStartY: u32, simpleLumaMask: u32 = 0)->bool
     {
         let pattern = cbp | (chromaCbp << 4)
         bits.unsigned(cast(u32, InterCbpToGolomb[pattern]))
         if pattern
         {
-            bits.signed(targetQp - currentQp[])
-            currentQp[] = targetQp
+            bits.signed(targetQp - deref currentQp)
+            deref currentQp = targetQp
         }
 
         for quad in 4_u64 where cbp & (1_u32 << cast(u32, quad)) != 0
@@ -1115,7 +1115,7 @@ private impl Encoder
     // Detects an exact DC-only 4x4 luma residual at QP 0. Chroma is checked
     // separately. Inverse dequantization scales DC by ten, so a level is accepted
     // only when the decoder's rounded (level * 10) / 64 equals every input delta.
-    mtd const dcResidual(frame: const *Nv12Frame, mbX, mbY: u32, firstDifferent: u32, levels: [*] s32, cbp: *u32)->bool
+    mtd const dcResidual(frame: *const Nv12Frame, mbX, mbY: u32, firstDifferent: u32, levels: [*] s32, cbp: *u32)->bool
     {
         // The first changed luma sample is already known from the skip test. A DC-only
         // block needs one uniform delta, so reject an AC block before scanning
@@ -1151,7 +1151,7 @@ private impl Encoder
             }
         }
 
-        cbp[] = 0
+        deref cbp = 0
         for by in 4_u64
         {
             for bx in 4_u64
@@ -1179,21 +1179,21 @@ private impl Encoder
                 levels[by * 4 + bx] = level
                 if level != 0
                 {
-                    cbp[] |= 1_u32 << cast(u32, (by / 2) * 2 + bx / 2)
+                    deref cbp |= 1_u32 << cast(u32, (by / 2) * 2 + bx / 2)
                 }
             }
         }
 
-        return cbp[] != 0
+        return deref cbp != 0
     }
 
-    mtd const lumaNonZeroAt(nonZero: const [..] u8, mbX, mbY, bx, by: u32)->u32
+    mtd const lumaNonZeroAt(nonZero: [..] const u8, mbX, mbY, bx, by: u32)->u32
     {
         let index = (cast(u64, mbY) * .mbWidth + mbX) * 16 + by * 4 + bx
         return nonZero[index]
     }
 
-    mtd const lumaNc(nonZero: const [..] u8, mbX, mbY, bx, by, sliceStartY: u32)->u32
+    mtd const lumaNc(nonZero: [..] const u8, mbX, mbY, bx, by, sliceStartY: u32)->u32
     {
         let hasLeft = bx > 0 or mbX > 0
         let hasTop  = by > 0 or mbY > sliceStartY
@@ -1209,7 +1209,7 @@ private impl Encoder
         return left + top
     }
 
-    mtd const chromaNonZeroAt(nonZero: const [..] u8,
+    mtd const chromaNonZeroAt(nonZero: [..] const u8,
                               mbX,
                               mbY,
                               plane,
@@ -1220,7 +1220,7 @@ private impl Encoder
         return nonZero[index]
     }
 
-    mtd const chromaNc(nonZero: const [..] u8,
+    mtd const chromaNc(nonZero: [..] const u8,
                        mbX,
                        mbY,
                        plane,
@@ -1242,7 +1242,7 @@ private impl Encoder
         return left + top
     }
 
-    mtd const writeChromaResidual(bits: *EncoderBits, nonZero: [..] u8, mbX, mbY: u32, dc: const [*] s16, ac: const [*] s16, cbp: u32, sliceStartY: u32)->bool
+    mtd const writeChromaResidual(bits: *EncoderBits, nonZero: [..] u8, mbX, mbY: u32, dc: [*] const s16, ac: [*] const s16, cbp: u32, sliceStartY: u32)->bool
     {
         if not cbp
         {
@@ -1289,12 +1289,12 @@ private impl Encoder
         return true
     }
 
-    mtd const writeDcResidual(bits: *EncoderBits, nonZero, chromaNonZero: [..] u8, mbX, mbY: u32, levels: const [*] s32, cbp: u32, chromaLevels, chromaAcLevels: const [*] s16, chromaCbp: u32, currentQp: *s32, sliceStartY: u32)->bool
+    mtd const writeDcResidual(bits: *EncoderBits, nonZero, chromaNonZero: [..] u8, mbX, mbY: u32, levels: [*] const s32, cbp: u32, chromaLevels, chromaAcLevels: [*] const s16, chromaCbp: u32, currentQp: *s32, sliceStartY: u32)->bool
     {
         let pattern = cbp | (chromaCbp << 4)
         bits.unsigned(cast(u32, InterCbpToGolomb[pattern]))
-        bits.signed(-currentQp[])
-        currentQp[] = 0
+        bits.signed(-deref currentQp)
+        deref currentQp = 0
 
         for quad in 4_u64 where cbp & (1_u32 << cast(u32, quad)) != 0
         {
@@ -1314,7 +1314,7 @@ private impl Encoder
 
     // A constant 16x16 block is represented by Intra_16x16 DC without coefficients when
     // every available top and left boundary has the same samples in all three planes.
-    mtd const flatIntra(frame: const *Nv12Frame, mbX, mbY, sliceStartY: u32)->bool
+    mtd const flatIntra(frame: *const Nv12Frame, mbX, mbY, sliceStartY: u32)->bool
     {
         let x      = cast(u64, mbX) * 16
         let y      = cast(u64, mbY) * 16
@@ -1456,7 +1456,7 @@ private impl Encoder
         return true
     }
 
-    mtd const writeEmptyIntraDc(bits: *EncoderBits, pcm: const [..] bool, mbX, mbY, sliceStartY: u32)
+    mtd const writeEmptyIntraDc(bits: *EncoderBits, pcm: [..] const bool, mbX, mbY, sliceStartY: u32)
     {
         let left = mbX > 0 ? (pcm[cast(u64, mbY) * .mbWidth + mbX - 1] ? 16_u32 : 0) : 0
         let top  = mbY > sliceStartY ? (pcm[cast(u64, mbY - 1) * .mbWidth + mbX] ? 16_u32 : 0) : 0
@@ -1479,7 +1479,7 @@ private impl Encoder
         }
     }
 
-    mtd const motionAt(motions: const [..] EncoderMotion, x, y: s32)->EncoderMotion
+    mtd const motionAt(motions: [..] const EncoderMotion, x, y: s32)->EncoderMotion
     {
         if x < 0 or y < 0 or x >= cast(s32, .mbWidth) or y >= cast(s32, .mbHeight)
         {
@@ -1490,7 +1490,7 @@ private impl Encoder
     }
 
     // Section 8.4.1.3: 16x16 L0 vector prediction from A, B, and C (or D).
-    mtd const predictMotion(motions: const [..] EncoderMotion,
+    mtd const predictMotion(motions: [..] const EncoderMotion,
                             mbX,
                             mbY,
                             sliceStartY: u32)->EncoderMotion
@@ -1533,7 +1533,7 @@ private impl Encoder
         return {middleX, middleY, true}
     }
 
-    mtd const skipMotionIsZero(motions: const [..] EncoderMotion,
+    mtd const skipMotionIsZero(motions: [..] const EncoderMotion,
                                mbX,
                                mbY,
                                sliceStartY: u32)->bool
@@ -1561,7 +1561,7 @@ private impl Encoder
 
     // Tests exact whole-pixel matches against the previous picture, including interleaved
     // chroma. A motion copy never reaches into a cropped or padded edge macroblock.
-    mtd const matchesMotion(frame: const *Nv12Frame, mbX, mbY: u32, dx, dy: s32)->bool
+    mtd const matchesMotion(frame: *const Nv12Frame, mbX, mbY: u32, dx, dy: s32)->bool
     {
         let x = cast(s32, mbX) * 16
         let y = cast(s32, mbY) * 16
@@ -1602,7 +1602,7 @@ private impl Encoder
         return true
     }
 
-    mtd const findMotion(frame: const *Nv12Frame, mbX, mbY: u32, prediction: EncoderMotion, same: bool, result: *EncoderMotion)->bool
+    mtd const findMotion(frame: *const Nv12Frame, mbX, mbY: u32, prediction: EncoderMotion, same: bool, result: *EncoderMotion)->bool
     {
         if prediction.x % 4 == 0 and
            prediction.y % 4 == 0 and
@@ -1611,7 +1611,7 @@ private impl Encoder
            ((prediction.x != 0 or prediction.y != 0 or same) and
             .matchesMotion(frame, mbX, mbY, prediction.x / 4, prediction.y / 4))
         {
-            result[] = {prediction.x, prediction.y, true}
+            deref result = {prediction.x, prediction.y, true}
             return true
         }
 
@@ -1619,14 +1619,14 @@ private impl Encoder
            same and
            .matchesMotion(frame, mbX, mbY, 0, 0)
         {
-            result[] = {0, 0, true}
+            deref result = {0, 0, true}
             return true
         }
 
         // Common diagonal desktop scroll: a tile is copied from its previous position.
         if .matchesMotion(frame, mbX, mbY, -16, -8)
         {
-            result[] = {-64, -32, true}
+            deref result = {-64, -32, true}
             return true
         }
 
@@ -1636,7 +1636,7 @@ private impl Encoder
             let dy = MotionOffsets[index, 1]
             if .matchesMotion(frame, mbX, mbY, dx, dy)
             {
-                result[] = {dx * 4, dy * 4, true}
+                deref result = {dx * 4, dy * 4, true}
                 return true
             }
         }
@@ -1708,8 +1708,8 @@ private impl Encoder
 
         var sequence: Array!{u8}
         var picture:  Array!{u8}
-        appendEncoderNal(&sequence, 0x67, sps.bytes.toSlice())
-        appendEncoderNal(&picture, 0x68, pps.bytes.toSlice())
+        appendEncoderNal(ref sequence, 0x67, sps.bytes.toSlice())
+        appendEncoderNal(ref picture, 0x68, pps.bytes.toSlice())
         let sequenceNal = sequence.toSlice()[4 until sequence.count]
         let pictureNal  = picture.toSlice()[4 until picture.count]
         .config.add(1_u8)
@@ -1727,7 +1727,7 @@ private impl Encoder
         .config.add(pictureNal)
     }
 
-    mtd const unchanged(frame: const *Nv12Frame, mbX, mbY: u32, firstDifferent: *u32)->bool
+    mtd const unchanged(frame: *const Nv12Frame, mbX, mbY: u32, firstDifferent: *u32)->bool
     {
         if .previous.isEmpty()
         {
@@ -1749,7 +1749,7 @@ private impl Encoder
                 {
                     for column in 16_u64 where luma[offset + column] != .previous[offset + column]
                     {
-                        firstDifferent[] = cast(u32, row * 16 + column)
+                        deref firstDifferent = cast(u32, row * 16 + column)
                         return false
                     }
                 }
@@ -1762,7 +1762,7 @@ private impl Encoder
                                   .previous.storage() + width * height + offset,
                                   16) != 0
                 {
-                    firstDifferent[] = 256
+                    deref firstDifferent = 256
                     return false
                 }
             }
@@ -1779,7 +1779,7 @@ private impl Encoder
                 let offset = y * width + x
                 if luma[offset] != .previous[offset]
                 {
-                    firstDifferent[] = cast(u32, row * 16 + column)
+                    deref firstDifferent = cast(u32, row * 16 + column)
                     return false
                 }
             }
@@ -1795,7 +1795,7 @@ private impl Encoder
                 if uv[offset] != .previous[width * height + offset] or
                    uv[offset + 1] != .previous[width * height + offset + 1]
                 {
-                    firstDifferent[] = 256
+                    deref firstDifferent = 256
                     return false
                 }
             }
@@ -1804,7 +1804,7 @@ private impl Encoder
         return true
     }
 
-    mtd const writePcm(bits: *EncoderBits, frame: const *Nv12Frame, mbX, mbY: u32)
+    mtd const writePcm(bits: *EncoderBits, frame: *const Nv12Frame, mbX, mbY: u32)
     {
         let width  = cast(u64, .width)
         let height = cast(u64, .height)
@@ -1832,7 +1832,7 @@ private impl Encoder
                 }
             }
 
-            bits.alignedBytes(Swag.makeSlice(&paddedLuma[0], paddedLuma.count))
+            bits.alignedBytes(Swag.makeSlice(ref paddedLuma[0], paddedLuma.count))
         }
 
         for plane in 2_u64
@@ -1848,7 +1848,7 @@ private impl Encoder
                 }
             }
 
-            bits.alignedBytes(Swag.makeSlice(&planar[0], planar.count))
+            bits.alignedBytes(Swag.makeSlice(ref planar[0], planar.count))
         }
     }
 }

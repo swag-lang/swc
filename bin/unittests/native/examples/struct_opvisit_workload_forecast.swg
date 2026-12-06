@@ -16,13 +16,13 @@ struct WorkloadForecast
 #[Swag.Opaque]
 struct WorkloadPairs
 {
-    source: const *WorkloadForecast
+    source: *const WorkloadForecast
 }
 
 impl WorkloadPairs
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(today: s32, nextDay: s32))
+    mtd const opVisit!{ptr: bool}(stmt: #code(today: s32, nextDay: s32))
         where not ptr
     {
         #inject(stmt, today = .source.monday, nextDay = .source.tuesday)
@@ -35,15 +35,15 @@ impl WorkloadPairs
 impl WorkloadForecast
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
-            #inject(stmt, item = cast(*s32, &(me.monday)), index = 0_u64)
-            #inject(stmt, item = cast(*s32, &(me.tuesday)), index = 1_u64)
-            #inject(stmt, item = cast(*s32, &(me.wednesday)), index = 2_u64)
-            #inject(stmt, item = cast(*s32, &(me.thursday)), index = 3_u64)
-            #inject(stmt, item = cast(*s32, &(me.friday)), index = 4_u64)
+            #inject(stmt, item = cast(*s32, ref (me.monday)), index = 0_u64)
+            #inject(stmt, item = cast(*s32, ref (me.tuesday)), index = 1_u64)
+            #inject(stmt, item = cast(*s32, ref (me.wednesday)), index = 2_u64)
+            #inject(stmt, item = cast(*s32, ref (me.thursday)), index = 3_u64)
+            #inject(stmt, item = cast(*s32, ref (me.friday)), index = 4_u64)
         }
         else
         {
@@ -65,7 +65,7 @@ impl WorkloadForecast
     }
 
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         for idx in 5
@@ -140,23 +140,23 @@ func maxAdjacentRise(forecast: WorkloadForecast)->s32
     Swag.require(adjacentSignature(forecast) == 54544756)
     Swag.require(maxAdjacentRise(forecast) == 6)
 
-    for &stops, day in forecast
+    for ref stops, day in forecast
     {
         if day == 2_u64
         {
-            stops[] -= 3
+            deref stops -= 3
         }
         else
         {
             if day == 4_u64
             {
-                stops[] -= 5
+                deref stops -= 5
             }
             else
             {
                 if day < 2_u64
                 {
-                    stops[] += 2
+                    deref stops += 2
                 }
             }
         }

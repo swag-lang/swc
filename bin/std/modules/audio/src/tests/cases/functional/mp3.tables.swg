@@ -6,7 +6,7 @@ using Core
 //
 // Returns minus one when the walk falls off the tree, which is what a code that is not in it, or
 // a tree that does not hold it, produces.
-private func mp3WalkTree(tree: const [..] s16, length: u32, code: u32)->s32
+private func mp3WalkTree(tree: [..] const s16, length: u32, code: u32)->s32
 {
     var node = 0_s32
     for index in length
@@ -40,7 +40,7 @@ private func mp3WalkTree(tree: const [..] s16, length: u32, code: u32)->s32
 //
 // The tables are written twice on purpose: `Len`/`Cod` is Table B.7 as the standard prints it, and
 // `Tree` is what the decoder walks. This is what keeps the second from drifting from the first.
-private func mp3AssertTable(name: string, lengths: const [..] u8, codes: const [..] u16, tree: const [..] s16)
+private func mp3AssertTable(name: string, lengths: [..] const u8, codes: [..] const u16, tree: [..] const s16)
 {
     Swag.require(lengths.count == codes.count)
 

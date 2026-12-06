@@ -1,7 +1,7 @@
 using Core
 
 // Whether `copied` carries the size, attributes, times, and security descriptor of `original`.
-private func sameMetadata(copied, original: const *Node)->bool
+private func sameMetadata(copied, original: *const Node)->bool
 {
     return copied.size == original.size and
            copied.attributes == original.attributes and
@@ -155,14 +155,14 @@ impl VolumeCopy
         var target = try Volume.createHidden(targetPath, outerPassword.toSlice(), hiddenPassword.toSlice(), hiddenSize, outerReserve: reserve)
 
         Console.println("Copying files into the hidden volume...")
-        var copier = VolumeCopy{&source, &target}
+        var copier = VolumeCopy{ref source, ref target}
         try copier.copyDirectory(RootNodeId, "")
         try target.checkpoint()
         target.close()
 
         Console.println("Reopening and comparing every copied byte...")
         var verified = try Volume.open(targetPath, hiddenPassword.toSlice(), true)
-        copier.target = &verified
+        copier.target = ref verified
         if verified.nodes.count != source.nodes.count
         {
             fail volumeError(.Io)
@@ -180,7 +180,7 @@ impl VolumeCopy
         protected.close()
 
         var finalCheck = try Volume.open(targetPath, hiddenPassword.toSlice(), true)
-        copier.target = &finalCheck
+        copier.target = ref finalCheck
         try copier.verifyDirectory(RootNodeId, "")
         Console.println("PASS: ", copier.files, " files; ", copier.bytes, " bytes verified; source unchanged.")
     }

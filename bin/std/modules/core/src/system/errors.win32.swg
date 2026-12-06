@@ -8,14 +8,14 @@ using Win32
 // Call this inside `catch Win32Call(...) as err else { ... }` to translate its error. A missing file or an invalid name becomes a
 // [[Core.Errors.FileNotFoundError]] or a [[Core.Errors.InvalidFileNameError]] naming `val0`;
 // any other error is propagated unchanged.
-func transformWinErrors(err: any?, val0: string? = null) fail
+func transformWinErrors(err: maybe any, val0: maybe string = null) fail
 {
     if err == null
     {
         return
     }
 
-    let sysErr = assume cast (const *Swag.SystemError, err)
+    let sysErr = assume cast (*const Swag.SystemError, err)
     switch sysErr.errorID
     {
     case ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND: fail Errors.FileNotFoundError{fileName: Errors.mkString(val0), nativeErrorID: sysErr.errorID}

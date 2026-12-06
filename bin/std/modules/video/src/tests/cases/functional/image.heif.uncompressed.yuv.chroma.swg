@@ -36,7 +36,7 @@ using Swag, Core, Pixel
     {
         planes.fullHeightChroma = name == "edited-unci-yuv422-aligned.heif"
         var expected: Image
-        planes.convertToRgb(&expected)
+        planes.convertToRgb(ref expected)
         let image = expect Image.load(videoFixturePath(name))
         Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGB8)
         Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))

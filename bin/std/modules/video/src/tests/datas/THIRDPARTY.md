@@ -1247,6 +1247,16 @@ and `861ea39cd50d9ca8304e201a7ad9ec50`. SHA-256 values are
 `8975aafb7cfd39ffbde319100ad70958ce62e24ac8095625d15ac0783788fa45` and
 `7c8bd26d043f795662c53c7c896e81cc510d359fc89f71e2cfbd2fd072b30363`.
 
+`vp9-profile0-segmented-absolute-skip.ivf` is a synthetic 64×64 Profile 0 key
+with 32×64 vertical partitions and fixed 16×16 transforms. Segment zero sets
+absolute quantizer 147 over the picture's base 43. Segment one codes its skip
+flag in the segment data. FFmpeg 9.1 and libvpx 1.15.0 agree on all 6,144 samples,
+MD5 `796165c405665d92d1d86222d7e61fce`. Its SHA-256 is
+`c0314d5d6f33ec074791e86cabe437246603d84f01c9169818ff39ac2624197d`.
+`vp9-profile0-segmented-absolute-filter.ivf` adds a segment filter level of 17
+and exercises the typed unsupported case. SHA-256
+`ec23bb25a81757fc7622a414804dd3073cbb5e32eb085f2f0f2b71ffba9d50da`.
+
 `vp9-profile0-lossy-dc-grid16.ivf` is a procedural 448×320 Profile 0 key. Python
 `random.Random(74163)` chooses constant values from 48 through 207 for 16×16
 cells in each plane. libvpx 1.15.0 encodes it with one thread, one tile, quantizer

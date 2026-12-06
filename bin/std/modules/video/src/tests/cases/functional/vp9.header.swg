@@ -630,14 +630,21 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "5B3795C320E8CCC8503161BB5ED3C33D")
 }
 
-// Reject unsupported picture layouts and truncated tile data.
+// Segment quantizers reconstruct the real four-tile fixture with active filtering.
 #test
 {
-    let fourTiles      = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
-    let fourTilePacket = expect ivfPacket(fourTiles.toSlice(), 0)
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 512 and frame.height == 192)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "5E2C805FE22660B3C3D54DF792C4F2A2")
+}
+
+// Invalid input is rejected before the truncated tiles are reconstructed.
+#test
+{
     var outcome: Swag.Error
-    discard catch Vp9.decodeKeyPicture(fourTilePacket) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
 
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
@@ -1559,4 +1566,23 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
     Swag.require(retained.info.decodeIndex == 0 and not retained.frame().studioRange)
     Swag.require(retained.frame().luma.storage() == luma)
+}
+
+// Absolute quantization and skip are selected independently by the block segment.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-absolute-skip.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.segmentation.absolute and layout.segmentation.features[0, 0].value == 147)
+    Swag.require(layout.segmentation.features[1, 3].enabled)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 6144)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "796165C405665D92D1D86222D7E61FCE")
+
+    let filtered = expect File.readAllBytes(videoFixturePath("vp9-profile0-segmented-absolute-filter.ivf"))
+    var outcome: Swag.Error
+    discard catch Vp9.decodeKeyPicture(expect ivfPacket(filtered.toSlice(), 0)) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
 }

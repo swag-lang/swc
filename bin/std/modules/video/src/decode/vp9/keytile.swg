@@ -21,7 +21,7 @@ private struct KeyTile
     layout:           KeyFrameLayout
     updates:          KeyProbabilityUpdates
     coefficientProbs: KeyCoefficientProbs
-    quantizers:       [2] KeyQuantizer
+    quantizers:       [8, 2] KeyQuantizer
     loopMasks:        KeyLoopMasks
     above:            Array!{KeyTileNeighbor}
     left:             Array!{KeyTileNeighbor}
@@ -40,7 +40,7 @@ impl KeyTile
         const Size = 4 * Units
         let chroma    = plane != 0
         let first     = .firstColumn << cast(u32, not chroma)
-        let quantizer = .quantizers[cast(u32, chroma)]
+        let quantizer = .quantizers[block.segment, cast(u32, chroma)]
         var above     = .aboveHasResidual[plane].storage() + x
         var left      = .leftHasResidual[plane].storage() + y
         let start     = data + cast(u64, y * 4) * stride + x * 4
@@ -269,9 +269,26 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
 func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, skipUpdates: *[3] u8? = null)->PlanarFrame fail
 {
     let header = layout.header
-    if header.profile != 0 or layout.segmentation.enabled
+    if header.profile != 0
     {
-        fail UnsupportedFormatError{"VP9 key picture reconstruction needs 8-bit 4:2:0 without segmentation"}
+        fail UnsupportedFormatError{"VP9 key picture reconstruction needs 8-bit 4:2:0"}
+    }
+
+    let segmentation = &layout.segmentation
+    if segmentation.enabled
+    {
+        if header.kind != .Key or layout.quantization.lossless or segmentation.temporalUpdate
+        {
+            fail UnsupportedFormatError{"VP9 segmentation currently needs a lossy key picture with an independent map"}
+        }
+
+        for segment in 8_u32
+        {
+            if segmentation.features[segment, 1].enabled or segmentation.features[segment, 2].enabled
+            {
+                fail UnsupportedFormatError{"VP9 key segmentation supports quantizer and skip features"}
+            }
+        }
     }
 
     if header.width > 4096 or header.height > 4096
@@ -292,8 +309,19 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
                                 layout: layout[], updates: updates, coefficientProbs: keyCoefficientProbs(&updates)}
     if not layout.quantization.lossless
     {
-        tile.quantizers[0] = keyQuantizer(&layout.quantization, false)
-        tile.quantizers[1] = keyQuantizer(&layout.quantization, true)
+        for segment in segmentation.enabled ? 8_u32 : 1_u32
+        {
+            var quantization = layout.quantization
+            let feature = segmentation.features[segment, 0]
+            if feature.enabled
+            {
+                let base = segmentation.absolute ? 0_s32 : cast(s32, quantization.baseIndex)
+                quantization.baseIndex = cast(u8, clamp(base + feature.value, 0, 255))
+            }
+
+            tile.quantizers[segment, 0] = keyQuantizer(&quantization, false)
+            tile.quantizers[segment, 1] = keyQuantizer(&quantization, true)
+        }
     }
 
     tile.columns = (header.width + 7) / 8

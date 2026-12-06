@@ -923,7 +923,12 @@ ms with a maximum per-sample difference of one level.
   refresh, with all 595,468 visible samples exact against FFmpeg 9.1 and libvpx
   1.15.0. All 57 native Release tests pass. Empty and missing final tiles preserve
   the previous surface and permit the same packet to be retried.
-- Next: add segmentation, then
+- Landed: lossy Profile 0 keys apply segment quantizers in absolute or delta
+  mode, and honor the segment skip flag. The existing four-tile libvpx key with
+  active filtering and a directed 64 by 64 fixture match 153,600 visible samples
+  against FFmpeg 9.1 and libvpx 1.15.0. All 60 focused Release tests pass on the
+  current compiler, including the typed rejection of a segment filter override.
+- Next: extend segmentation to per-segment filtering, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

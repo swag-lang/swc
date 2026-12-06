@@ -8459,7 +8459,8 @@ SWC_TEST_BEGIN(PostRAPeephole_ScalarCopyPreservesReturnAndCalleeSavedLanes)
             builder.emitRet();
             SWC_RESULT(runPostRaPeepholePass(builder));
             const auto* inst = builder.instructions().ptr(copy);
-            const bool  wide = destination != 6 && (destination != 0 || !floatReturn);
+            const bool  keptLane = destination == 6 && CallConv::swag().isFloatPersistentReg(copied);
+            const bool  wide     = !keptLane && (destination != 0 || !floatReturn);
             if (!inst || inst->op != MicroInstrOpcode::LoadRegReg ||
                 inst->ops(builder.operands())[2].opBits != (wide ? MicroOpBits::B128 : MicroOpBits::B64))
                 return Result::Error;

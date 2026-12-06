@@ -1225,20 +1225,20 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_DropsSaveOfRegisterTheBodyNoLongerNames
     constexpr MicroReg rsp = MicroReg::intReg(4);
     constexpr MicroReg rax = MicroReg::intReg(0);
     constexpr MicroReg rbx = MicroReg::intReg(1);
-    constexpr MicroReg rsi = MicroReg::intReg(6);
+    constexpr MicroReg r12 = MicroReg::intReg(12);
     MicroBuilder       builder(ctx);
 
-    // rbx is used and keeps its save; rsi is not. The stack access keeps the frame,
+    // rbx is used and keeps its save; r12 is not. The stack access keeps the frame,
     // which grows by the freed slot so its address and call alignment stay unchanged.
     builder.emitPush(rbx);
-    builder.emitPush(rsi);
+    builder.emitPush(r12);
     builder.emitOpBinaryRegImm(rsp, ApInt(40, 64), MicroOp::Subtract, MicroOpBits::B64);
     builder.emitLoadRegReg(rbx, rax, MicroOpBits::B64);
     builder.emitLoadMemReg(rsp, 8, rax, MicroOpBits::B64);
     builder.emitCallReg(rax, CallConvKind::Swag);
     builder.emitLoadRegReg(rax, rbx, MicroOpBits::B64);
     builder.emitOpBinaryRegImm(rsp, ApInt(40, 64), MicroOp::Add, MicroOpBits::B64);
-    builder.emitPop(rsi);
+    builder.emitPop(r12);
     builder.emitPop(rbx);
     builder.emitRet();
 
@@ -1269,19 +1269,19 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_LeafWithOnlyUnusedSavesKeepsNoPrologue)
     constexpr MicroReg rsp = MicroReg::intReg(4);
     constexpr MicroReg rax = MicroReg::intReg(0);
     constexpr MicroReg rcx = MicroReg::intReg(2);
-    constexpr MicroReg rsi = MicroReg::intReg(6);
+    constexpr MicroReg r12 = MicroReg::intReg(12);
     MicroBuilder       builder(ctx);
 
     // Two returns, each with its own release.
-    builder.emitPush(rsi);
+    builder.emitPush(r12);
     builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
     builder.emitLoadRegReg(rax, rcx, MicroOpBits::B64);
     builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
-    builder.emitPop(rsi);
+    builder.emitPop(r12);
     builder.emitRet();
     builder.emitLoadRegReg(rcx, rax, MicroOpBits::B64);
     builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
-    builder.emitPop(rsi);
+    builder.emitPop(r12);
     builder.emitRet();
 
     SWC_RESULT(runPrologEpilogSanitizePass(builder));

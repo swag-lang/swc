@@ -254,24 +254,3 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
   disproves the compiler bug and this entry is removed.
 
-### compiler.codegen.026 — Call C functions from Swag code on Linux without saving xmm registers
-
-- Evidence: the Swag convention keeps xmm6 to xmm15, rsi and rdi nonvolatile on every target
-  (`setupX64RegisterFile` in `CallConv.cpp`, for Windows unwinding), while System V clobbers
-  them. A Swag-convention function on Linux that calls a C function therefore saves and restores
-  ten xmm registers and pushes rsi and rdi, whether it uses them or not: `__tlsGetPtr` does so
-  around `pthread_getspecific` (20 xmm moves, 3 pushes and 3 pops around an 18-instruction libc
-  call), and so does every runtime or std wrapper around a libc call.
-- Evidence: `try`, `catch` and `Swag.getContext()` no longer reach that path once a module has
-  looked up its context: native Linux code reads the glibc slot through `fs` at the distance
-  `__hostTlsThreadOffset` learns (`canReadContextThreadSlot`), and calls the runtime only on a
-  thread without a context or under a C library laid out otherwise.
-- Refused: a per-module "an error was ever raised" flag, because each module has its own data
-  segment while the context is shared, so a test in one module would miss a failure raised in
-  another.
-- Next: decide whether the Linux Swag convention treats xmm6 to xmm15 as volatile, then measure
-  the new spills across calls in float code (bench `nbody`, bench2 `particles`) against the saves
-  it removes from Swag wrappers around C calls.
-- Done when: a Swag function on Linux that calls a C function saves no register it does not use
-  itself, with bench, bench2 and bench3 flat.
-- Related: platform.portability.095.

@@ -47,7 +47,7 @@ struct Options
         //
         // Return true when it painted the preview, false to use the texture or fallback. Restore
         // any painter state changed by the callback before returning.
-        previewPainter: (func||(*Wnd, *Painter, Math.Rectangle)->bool)?
+        previewPainter: maybe func||(*Wnd, *Painter, Math.Rectangle)->bool
 
         // Optional replacement for the leading metadata text, called synchronously during paint.
         //
@@ -55,7 +55,7 @@ struct Options
         // inset. Painting is clipped to that rectangle. The callback replaces `Content.facts`,
         // borrows its arguments only for this call, and must restore any painter state it changes.
         // It is not called when captions are hidden or no leading metadata space remains.
-        factsPainter: (func||(*Wnd, *Painter, Math.Rectangle))?
+        factsPainter: maybe func||(*Wnd, *Painter, Math.Rectangle)
     }
 }
 
@@ -97,7 +97,7 @@ private func captionLead(host: *Wnd, icon: Icon, width: f32)->f32
 // host must reserve that space between cells. Empty image areas paint nothing. Returns whether
 // an active name overflows; the host may advance `nameTick` and repaint to reveal the whole name.
 #[Swag.Discardable]
-func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: const *Content, options: Options = {})->bool
+func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *const Content, options: Options = {})->bool
 {
     if imageRect.width <= 0 or imageRect.height <= 0
     {
@@ -205,7 +205,7 @@ private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, tex
     }
 }
 
-private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, content: const *Content, options: Options)->bool
+private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, content: *const Content, options: Options)->bool
 {
     let metrics = host.themeMetrics()
     let colors  = host.themeColors()

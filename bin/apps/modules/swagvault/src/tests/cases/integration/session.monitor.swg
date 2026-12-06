@@ -17,14 +17,14 @@ using Core
     Swag.require(initial.idleMilliseconds >= 90_000 and initial.idleMilliseconds < 95_000)
     for state in [1_u32, 2, 0, 3]
     {
-        var reply: *void?
+        var reply: maybe *void
         let result = monitor.call(monitor.bus,
                                   SessionWatch.LoginService.buffer,
                                   SessionWatch.ManagerPath.buffer,
                                   SessionWatch.ManagerInterface.buffer,
                                   "Advance".buffer,
                                   null,
-                                  &reply,
+                                  ref reply,
                                   "u".buffer,
                                   state)
         if reply
@@ -48,11 +48,11 @@ using Core
                                       SessionWatch.ManagerInterface.buffer,
                                       "InhibitorClosed".buffer,
                                       null,
-                                      &reply,
+                                      ref reply,
                                       "".buffer)
             Swag.require(status >= 0 and reply != null)
             var closed: s32
-            Swag.require(monitor.read(reply, "b".buffer, &closed) >= 0 and closed != 0)
+            Swag.require(monitor.read(reply, "b".buffer, ref closed) >= 0 and closed != 0)
             discard monitor.messageUnref(reply)
         }
 

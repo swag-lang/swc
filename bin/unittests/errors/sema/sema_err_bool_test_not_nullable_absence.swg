@@ -9,7 +9,7 @@ interface IBoolTestAbsence
     mtd get()->s32
 }
 
-func boolTestAbsenceNullableTypeInfo(type: typeinfo?)->bool
+func boolTestAbsenceNullableTypeInfo(type: maybe typeinfo)->bool
 {
     if type
     {
@@ -18,7 +18,7 @@ func boolTestAbsenceNullableTypeInfo(type: typeinfo?)->bool
     return false
 }
 
-func boolTestAbsenceNullableFunc(fn: (func()->s32)?)->s32
+func boolTestAbsenceNullableFunc(fn: maybe func()->s32)->s32
 {
     if fn
     {
@@ -27,7 +27,7 @@ func boolTestAbsenceNullableFunc(fn: (func()->s32)?)->s32
     return 0
 }
 
-func boolTestAbsenceNullableItf(itf: IBoolTestAbsence?)->s32
+func boolTestAbsenceNullableItf(itf: maybe IBoolTestAbsence)->s32
 {
     if itf
     {
@@ -36,7 +36,7 @@ func boolTestAbsenceNullableItf(itf: IBoolTestAbsence?)->s32
     return 0
 }
 
-func boolTestAbsenceNullableCString(text: cstring?)->bool
+func boolTestAbsenceNullableCString(text: maybe cstring)->bool
 {
     while text
     {

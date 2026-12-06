@@ -10,7 +10,7 @@ func accumulateExactHistogram(histogram: ExactArrayParamNativeHistogram, codes: 
     }
 }
 
-func(T) overwriteExactTail(values: [4] T, value: T)
+func overwriteExactTail!{T}(values: [4] T, value: T)
 {
     values[3] = value
 }

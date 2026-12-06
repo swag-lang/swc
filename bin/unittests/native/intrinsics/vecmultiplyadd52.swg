@@ -37,12 +37,12 @@ private func multiplyAdd52Four(accumulator, left, right: U64x4, high: bool)->U64
     var left:        [4] u64 = [Base + 3, Swag.U64.Max, Base >> 1, 17]
     var right:       [4] u64 = [2, Base - 1, 3, Base + 5]
     var accumulator: [4] u64 = [Swag.U64.Max - 1, 4, 9, Swag.U64.Max - 4]
-    let a                    = cast(const *U64x4, &accumulator)[]
-    let b                    = cast(const *U64x4, &left)[]
-    let c                    = cast(const *U64x4, &right)[]
+    let a                    = deref cast(*const U64x4, ref accumulator)
+    let b                    = deref cast(*const U64x4, ref left)
+    let c                    = deref cast(*const U64x4, ref right)
     var low, high:   [4] u64
-    cast(*U64x4, &low)[]  = multiplyAdd52Four(a, b, c, false)
-    cast(*U64x4, &high)[] = multiplyAdd52Four(a, b, c, true)
+    deref cast(*U64x4, ref low)  = multiplyAdd52Four(a, b, c, false)
+    deref cast(*U64x4, ref high) = multiplyAdd52Four(a, b, c, true)
     Swag.require(low[0] == 4 and low[1] == 5 and low[2] == (Base >> 1) + 9 and low[3] == 80)
     Swag.require(high[0] == Swag.U64.Max - 1 and
                  high[1] == Base + 2 and

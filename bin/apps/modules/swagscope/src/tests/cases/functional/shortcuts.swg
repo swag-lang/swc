@@ -12,8 +12,8 @@ using Core, Gui
 
     var stage: u32
     var host:  Testing.HeadlessHost
-    let window = openFramedViewerWindow(&host, fileName, light: false, width: 1100, height: 860)
-    registerAppStrings(&host.app.resources)
+    let window = openFramedViewerWindow(ref host, fileName, light: false, width: 1100, height: 860)
+    registerAppStrings(ref host.app.resources)
     let view     = assume cast(*PlainText.Panel, unwrap window.currentView)
     let wrapping = view.wrapping
     view.editor.setFocus()
@@ -22,7 +22,7 @@ using Core, Gui
     host.keyPress(.W, .CtrlShift)
     Swag.require(view.wrapping == wrapping)
 
-    host.app.sigFrame += func|host = &host, &stage|(app)
+    host.app.sigFrame += func|host = ref host, ref stage|(app)
     {
         let root = app.surfaces.back().view()
         switch stage

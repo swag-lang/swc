@@ -70,7 +70,7 @@ impl PageGeometry
                                cast(u32, Math.round(.left * 4 / 3)))
     }
 
-    mtd readMargin(token: const *Package.Token, attribute: string, side: PageMargin)
+    mtd readMargin(token: *const Package.Token, attribute: string, side: PageMargin)
     {
         if let value = token.attribute(attribute)
         {
@@ -110,7 +110,7 @@ impl StyleCatalog
     {
         var scan = Package.Scanner.create(source)
         var token: Package.Token
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind != .Start or not token.isElement("font-face")
             {
@@ -142,7 +142,7 @@ impl StyleCatalog
         var inStyle   = false
         var isDefault = false
         var listName: String
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -170,15 +170,15 @@ impl StyleCatalog
                 {
                     if token.isElement("text-properties")
                     {
-                        current.properties.readText(&token, &.fonts)
+                        current.properties.readText(ref token, ref .fonts)
                     }
                     else if token.isElement("paragraph-properties")
                     {
-                        current.properties.readParagraph(&token)
+                        current.properties.readParagraph(ref token)
                     }
                     else if token.isElement("table-cell-properties") or token.isElement("table-properties")
                     {
-                        current.properties.readCell(&token)
+                        current.properties.readCell(ref token)
                     }
                     else if token.isElement("map")
                     {
@@ -198,10 +198,10 @@ impl StyleCatalog
                         {
                             .page.width = width.value
                             .page.valid = true
-                            .page.readMargin(&token, "margin-top", .Top)
-                            .page.readMargin(&token, "margin-bottom", .Bottom)
-                            .page.readMargin(&token, "margin-left", .Left)
-                            .page.readMargin(&token, "margin-right", .Right)
+                            .page.readMargin(ref token, "margin-top", .Top)
+                            .page.readMargin(ref token, "margin-bottom", .Bottom)
+                            .page.readMargin(ref token, "margin-left", .Left)
+                            .page.readMargin(ref token, "margin-right", .Right)
 
                             if .page.width <= .page.left + .page.right or .page.width > 1584
                             {
@@ -244,7 +244,7 @@ impl StyleCatalog
                 {
                     if isDefault
                     {
-                        .defaults[cast(u32, current.family)].overlay(&current.properties)
+                        .defaults[cast(u32, current.family)].overlay(ref current.properties)
                     }
                     else if not current.name.isEmpty()
                     {
@@ -311,7 +311,7 @@ impl StyleCatalog
             }
 
             chain.add(current)
-            let style = &.styles[current]
+            let style = ref .styles[current]
             if style.parent.isEmpty()
             {
                 break
@@ -329,7 +329,7 @@ impl StyleCatalog
 
         for offset in chain.count
         {
-            result.overlay(&.styles[chain[chain.count - offset - 1]].properties)
+            result.overlay(ref .styles[chain[chain.count - offset - 1]].properties)
         }
 
         return result

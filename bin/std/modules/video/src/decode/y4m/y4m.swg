@@ -60,7 +60,7 @@ private func parsePositiveU32(value, field: string)->u32 fail
 {
     var parseErrorOutcome: Swag.Error
     var parsed: #decltype(expect StrConv.toU32(value))
-    catch { parsed = try StrConv.toU32(value) } as parseErrorOutcome
+    catch { parsed = try StrConv.toU32(value) } into parseErrorOutcome
     let parseError = parseErrorOutcome.value()
     if parseError != null or not parsed
     {
@@ -244,7 +244,7 @@ private func framePayloadSize(width, height: s32, chromaMode: ChromaMode)->u64
 }
 
 #[Swag.Inline]
-private func(T, Full: bool) convertRgb(y, u, v: T)->{r: T, g: T, b: T}
+private func convertRgb!{T, Full: bool}(y, u, v: T)->{r: T, g: T, b: T}
 {
     #static if Full
     {
@@ -266,11 +266,11 @@ private func widenBytes(samples: Math.Simd.U8x16)->Math.Simd.S32x4 =>
     cast #bit(Math.Simd.S32x4, Math.Simd.widenLow(Math.Simd.widenLow(samples)))
 
 #[Swag.Inline]
-private func(Shift: u32) chroma4(source: const [*] u8)->Math.Simd.S32x4
+private func chroma4!{Shift: u32}(source: [*] const u8)->Math.Simd.S32x4
 {
     #static if Shift == 0
     {
-        return widenBytes(cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u32, source)[0]))) - 128
+        return widenBytes(cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u32, source)[0]))) - 128
     }
     else
     {
@@ -297,7 +297,7 @@ private func storeRgb4(target: [*] u8, r, g, b: Math.Simd.S32x4)
     cast([*] u32, target)[2] = cast #bit(Math.Simd.U32x4, packed)[2]
 }
 
-private func(Shift: u32, Mono: bool, Full: bool) decodeRows(target: *Image, payload: const [..] u8, header: const *Header, firstRow, endRow: u64)
+private func decodeRows!{Shift: u32, Mono: bool, Full: bool}(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     let width       = cast(u64, header.info.width)
     let height      = cast(u64, header.info.height)
@@ -322,7 +322,7 @@ private func(Shift: u32, Mono: bool, Full: bool) decodeRows(target: *Image, payl
         for group in groups
         {
             let col = group * 4
-            let y   = widenBytes(cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u32, luma + col)[0])))
+            let y   = widenBytes(cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u32, luma + col)[0])))
             var u, v: Math.Simd.S32x4
             #static if not Mono
             {
@@ -359,16 +359,16 @@ private struct ChromaCorrection
 }
 
 #[Swag.Inline]
-private func duplicateChroma4(source: const [*] u8)->Math.Simd.S16x8
+private func duplicateChroma4(source: [*] const u8)->Math.Simd.S16x8
 {
     using Math.Simd
-    let bytes = cast #bit(U8x16, splat(cast(const [*] u32, source)[0]))
+    let bytes = cast #bit(U8x16, splat(cast([*] const u32, source)[0]))
     let words = widenLow(bytes)
     return cast #bit(S16x8, interleaveLow(words, words)) - 128
 }
 
 #[Swag.Inline]
-private func(Full: bool) chromaCorrection8(cb, cr: const [*] u8)->ChromaCorrection
+private func chromaCorrection8!{Full: bool}(cb, cr: [*] const u8)->ChromaCorrection
 {
     let u = duplicateChroma4(cb)
     let v = duplicateChroma4(cr)
@@ -395,14 +395,14 @@ private func(Full: bool) chromaCorrection8(cb, cr: const [*] u8)->ChromaCorrecti
 }
 
 #[Swag.Inline]
-private func(Full: bool) convertSubsampled8(target: [*] u8, luma: const [*] u8, correction: const *ChromaCorrection)
+private func convertSubsampled8!{Full: bool}(target: [*] u8, luma: [*] const u8, correction: *const ChromaCorrection)
 {
     using Math.Simd
     const TripletLowRg  = cast(U8x16, [0_u8, 8, 128, 1, 9, 128, 2, 10, 128, 3, 11, 128, 4, 12, 128, 5])
     const TripletLowB   = cast(U8x16, [128_u8, 128, 0, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 4, 128])
     const TripletHighRg = cast(U8x16, [13_u8, 128, 6, 14, 128, 7, 15, 128, 128, 128, 128, 128, 128, 128, 128, 128])
     const TripletHighB  = cast(U8x16, [128_u8, 5, 128, 128, 6, 128, 128, 7, 128, 128, 128, 128, 128, 128, 128, 128])
-    var lumaBytes = cast #bit(U8x16, splat(cast(const [*] u64, luma)[0]))
+    var lumaBytes = cast #bit(U8x16, splat(cast([*] const u64, luma)[0]))
     #static if not Full
     {
         lumaBytes = subSaturating(lumaBytes, splat(16_u8))
@@ -428,17 +428,17 @@ private func(Full: bool) convertSubsampled8(target: [*] u8, luma: const [*] u8, 
     storeLow8(target + 16, shuffle(rg, TripletHighRg) | shuffle(b, TripletHighB))
 }
 
-private func(Full: bool, Pair: bool) decodeSubsampledRow(target: [*] u8, luma, cb, cr: const [*] u8, width, stride: u64)
+private func decodeSubsampledRow!{Full: bool, Pair: bool}(target: [*] u8, luma, cb, cr: [*] const u8, width, stride: u64)
 {
     using Math.Simd
     let groups = width / 8
     for group in groups
     {
         let correction = chromaCorrection8!{Full}(cb + group * 4, cr + group * 4)
-        convertSubsampled8!{Full}(target + group * 24, luma + group * 8, &correction)
+        convertSubsampled8!{Full}(target + group * 24, luma + group * 8, ref correction)
         #static if Pair
         {
-            convertSubsampled8!{Full}(target - stride + group * 24, luma + width + group * 8, &correction)
+            convertSubsampled8!{Full}(target - stride + group * 24, luma + width + group * 8, ref correction)
         }
     }
 
@@ -460,7 +460,7 @@ private func(Full: bool, Pair: bool) decodeSubsampledRow(target: [*] u8, luma, c
     }
 }
 
-private func(Full: bool, Vertical: bool) decodeSubsampled(target: *Image, payload: const [..] u8, header: const *Header, firstRow, endRow: u64)
+private func decodeSubsampled!{Full: bool, Vertical: bool}(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     const RowCount = Vertical ? 2_u64 : 1_u64
     let width       = cast(u64, header.info.width)
@@ -489,7 +489,7 @@ private func(Full: bool, Vertical: bool) decodeSubsampled(target: *Image, payloa
     }
 }
 
-private func(Full: bool) decodeRowsForRange(target: *Image, payload: const [..] u8, header: const *Header, firstRow, endRow: u64)
+private func decodeRowsForRange!{Full: bool}(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     switch #complete header.chromaMode
     {
@@ -501,7 +501,7 @@ private func(Full: bool) decodeRowsForRange(target: *Image, payload: const [..] 
     }
 }
 
-private func decodePayload(target: *Image, payload: const [..] u8, header: const *Header)
+private func decodePayload(target: *Image, payload: [..] const u8, header: *const Header)
 {
     let width  = header.info.width
     let height = header.info.height
@@ -509,7 +509,7 @@ private func decodePayload(target: *Image, payload: const [..] u8, header: const
     // Reuse the caller's destination when it has the correct geometry and RGB layout.
     if target.width != width or target.height != height or target.pixelFormat != .RGB8
     {
-        target[] = Image.create(width, height, .RGB8)
+        deref target = Image.create(width, height, .RGB8)
     }
 
     let rows    = cast(u64, height)
@@ -532,7 +532,7 @@ private func decodePayload(target: *Image, payload: const [..] u8, header: const
     }
 }
 
-private func decodeRowBand(target: *Image, payload: const [..] u8, header: const *Header, firstRow, endRow: u64)
+private func decodeRowBand(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     if header.colorRange == .Full
     {
@@ -648,7 +648,7 @@ impl IDecoder for Decoder
         {
             // The complete memory stream stays valid while the row bands convert it.
             let payload = try source.peek(.payloadSize)
-            decodePayload(target, payload[until .payloadSize], &.header)
+            decodePayload(target, payload[until .payloadSize], ref .header)
             try source.skip(.payloadSize)
             .nextIndex = current + 1
             return
@@ -660,7 +660,7 @@ impl IDecoder for Decoder
         }
 
         try source.readExact(.payload.toSlice())
-        decodePayload(target, .payload.toSlice(), &.header)
+        decodePayload(target, .payload.toSlice(), ref .header)
         .nextIndex = current + 1
     }
 }
@@ -722,7 +722,7 @@ private impl Decoder
     {
         var marker: [ShortMarkerSize] u8
         try source.readExact(marker)
-        if Swag.memcmp(&marker[0], FrameMarker.buffer, FrameMarker.count) != 0
+        if Swag.memcmp(ref marker[0], FrameMarker.buffer, FrameMarker.count) != 0
         {
             fail InvalidFormatError{"YUV4MPEG2 frame marker is missing"}
         }
@@ -767,7 +767,7 @@ private impl Decoder
         }
 
         var probeErrorOutcome: Swag.Error
-        catch .checkUniformFrames(source, frameCount) as probeErrorOutcome
+        catch .checkUniformFrames(source, frameCount) into probeErrorOutcome
         let probeError = probeErrorOutcome.value()
         return probeError == null
     }

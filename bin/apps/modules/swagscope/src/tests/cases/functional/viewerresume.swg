@@ -42,15 +42,15 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.systemPlaces.clear()
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let opened = String.from(window.currentFile)
     assume cast(*PdfDocument.Panel, window.currentView).pdfView.showPage(2)
 
     window.closeFile()
-    completeHome(&host, window)
+    completeHome(ref host, window)
     let point = window.resumePoint(opened)
     Swag.require(point != null and point.page == 2 and point.pages == 4 and point.length == 0)
     Swag.require(point.positionText() == Format.toString(appStrings().home_ResumePage, 3, 4))
@@ -61,7 +61,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     // The card's action opens the document at the page it was left at.
     window.home.openRow(0)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     for 64 where window.readingState.restoring
     {
         host.fireTimer(window.fileWatchTimer)
@@ -73,7 +73,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     // Read to its last page, the document has nothing left to take up again.
     view.showPage(3)
     window.closeFile()
-    completeHome(&host, window)
+    completeHome(ref host, window)
     Swag.require(window.resumePoint(opened) == null)
     Swag.require(window.home.resumeButton.text() == appStrings().home_Open)
     Swag.require(not window.home.restartButton.isLocallyVisible())
@@ -87,14 +87,14 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.systemPlaces.clear()
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let opened = String.from(window.currentFile)
     assume cast(*PdfDocument.Panel, window.currentView).pdfView.showPage(1)
     window.closeFile()
-    completeHome(&host, window)
+    completeHome(ref host, window)
     Swag.require(window.resumePoint(opened) != null)
 
     let saved = saveViewerState(window)
@@ -105,12 +105,12 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     window.home.restartRow(0)
     Swag.require(window.resumePoint(opened) == null)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(assume cast(*PdfDocument.Panel, window.currentView).pdfView.pageIndex == 0)
 
     assume cast(*PdfDocument.Panel, window.currentView).pdfView.showPage(2)
     window.closeFile()
-    completeHome(&host, window)
+    completeHome(ref host, window)
     Swag.require(window.resumePoint(opened) != null)
     window.forgetRecent(opened)
     Swag.require(window.resumePoint(opened) == null and window.resumePoints.isEmpty())
@@ -138,14 +138,14 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let datas  = scopeTestDataDirectory()
     let parent = String.from(Path.directoryName(datas) orelse "")
     window.systemPlaces.clear()
     window.systemPlaces.add(datas)
     window.systemPlaces.add(Path.combine(datas, "no such folder"))
     window.showEmpty(appStrings().ui_DropTitle)
-    completeHomeFolders(&host, window.home)
+    completeHomeFolders(ref host, window.home)
 
     let home = window.home
     Swag.require(home.rows.isEmpty() and not home.explored and home.places.count == 1)
@@ -157,14 +157,14 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     window.rememberExplored(datas.toString())
     Swag.require(window.exploredFolders.count == 2 and window.exploredFolders[0] == datas)
     home.refresh()
-    completeHomeFolders(&host, home)
+    completeHomeFolders(ref host, home)
     Swag.require(home.explored and home.places.count == 2 and home.placeShown(1))
     Swag.require(home.placeName(0) == "datas")
 
     // A chip explores its folder.
     host.click(home.localToSurface(home.placeRect(0).center()))
     Swag.require(window.isExploring())
-    completeExplorer(&host, unwrap window.explorer)
+    completeExplorer(ref host, unwrap window.explorer)
     Swag.require(window.exploredFolders[0] == datas)
 
     window.clearRecent()
@@ -181,18 +181,18 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     assume cast(*PdfDocument.Panel, window.currentView).pdfView.showPage(3)
 
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     var index = Swag.U64.Max
-    for &entry, i in explorer.entries where entry.name == "left.pdf"
+    for ref entry, i in explorer.entries where entry.name == "left.pdf"
     {
         index = i
     }
@@ -205,7 +205,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.OpenChosen).name == point.positionText())
 
     explorer.activate(index)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     for 64 where window.readingState.restoring
     {
         host.fireTimer(window.fileWatchTimer)

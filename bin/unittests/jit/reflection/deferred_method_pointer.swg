@@ -1,17 +1,17 @@
 #global private
 
 #[Swag.ExportType(.Methods)]
-struct(T) DeferredMethodProbe
+struct DeferredMethodProbe!{T}
 {
     value: T
 }
 
 var MethodReads: s32
 #[Swag.NoInline]
-func reflectedMethod()->const *void?
+func reflectedMethod()->maybe *const void
 {
     MethodReads += 1
-    let info = cast(const *Swag.TypeInfoStruct, #type DeferredMethodProbe!{s32})
+    let info = cast(*const Swag.TypeInfoStruct, #type DeferredMethodProbe!{s32})
     return info.methods![0].value
 }
 
@@ -41,8 +41,8 @@ func callDeferredMethod()->bool
     {
         return false
     }
-    let method = cast(func(const *DeferredMethodProbe!{s32})->s32, pointer)
-    return method(&probe) == 42
+    let method = cast(func(*const DeferredMethodProbe!{s32})->s32, pointer)
+    return method(ref probe) == 42
 }
 
 #test

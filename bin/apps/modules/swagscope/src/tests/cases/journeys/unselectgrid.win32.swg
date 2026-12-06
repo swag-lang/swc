@@ -12,12 +12,12 @@ const HTCAPTION = 2
     let state = Testing.tempFilePath("scope-grid-focus-", ".scc")
     defer catch File.delete(state)
     var app: Application
-    let workspace = nativeWorkspace(&app, state)
+    let workspace = nativeWorkspace(ref app, state)
     let surface   = unwrap workspace.surface
     surface.show()
     defer surface.destroy()
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .SideBySide)
-    waitForWorkspace(&app, workspace)
+    waitForWorkspace(ref app, workspace)
 
     let frame   = surface.wnd
     let caption = frame.captionContentRect()
@@ -29,7 +29,7 @@ const HTCAPTION = 2
     {
         let x     = caption.x + (cast(f32, column) + 0.5) * caption.width / 16
         var point = frame.localToSurface(Math.Point{x, caption.vertCenter()})
-        surface.surfaceToScreen(&point)
+        surface.surfaceToScreen(ref point)
         captionPosition = (cast(LPARAM, point.x) & 0xFFFF) | ((cast(LPARAM, point.y) & 0xFFFF) << 16)
         if SendMessageW(window, WM_NCHITTEST, 0, captionPosition) == HTCAPTION
         {

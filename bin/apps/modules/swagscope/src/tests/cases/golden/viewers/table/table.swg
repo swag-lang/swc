@@ -16,13 +16,13 @@ using Core, Pixel, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(900, 560)
 
-    var result = openTestViewer(Table.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    var result = openTestViewer(Table.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null)
     let view = assume cast(*Table.Panel, result.view)
-    completeViewerBackgroundLoad(&host, &view.load)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     view.dockStyle = .Center
 
     host.root.applyLayout()
-    var image = host.renderSettled(&host.root)
-    assertScopeImageGolden(&image, "viewer.table.document")
+    var image = host.renderSettled(ref host.root)
+    assertScopeImageGolden(ref image, "viewer.table.document")
 }

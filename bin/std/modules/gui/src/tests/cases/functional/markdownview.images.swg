@@ -21,7 +21,7 @@ using Swag, Core, Pixel
 
     var host: Testing.HeadlessHost
     host.setup(480, 240)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(480, 240)
     view.applyLayout()
     for 64 where view.isLoading()
@@ -79,7 +79,7 @@ using Swag, Core, Pixel
     var host:    Testing.HeadlessHost
     host.setup(480, 240)
     host.app.deterministicStreaming = false
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(480, 240)
     view.applyLayout()
     let html = unwrap view.blocks[20].html
@@ -109,7 +109,7 @@ using Swag, Core, Pixel
     // a loading indicator that stops requesting frames once the rest of the surface is idle.
     let parsing = Memory.new!{HtmlImageParse}()
     html.images.parsing.add(parsing)
-    parsing.task.submit(func|parsing, gate = &gate, started = &started|() fail
+    parsing.task.submit(func|parsing, gate = ref gate, started = ref started|() fail
     {
         started.release()
         gate.acquire()
@@ -235,13 +235,13 @@ using Swag, Core, Pixel
         parsing.slot = cast(u32, index)
         cache.parsing.add(parsing)
         executors[index].start()
-        parsing.task.submit(func|parsing, gate = index == 1 ? &fastGate : &slowGate, started = &started|() fail
+        parsing.task.submit(func|parsing, gate = index == 1 ? ref fastGate : ref slowGate, started = ref started|() fail
         {
             started.release()
             gate.acquire()
             parsing.drawing = expect Svg.Drawing.parse(Source)
         },
-                            executor: &executors[index])
+                            executor: ref executors[index])
     }
 
     for 4
@@ -275,7 +275,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 240)
     host.app.deterministicStreaming = false
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(320, 240)
     view.applyLayout()
     for 4
@@ -285,7 +285,7 @@ using Swag, Core, Pixel
     }
 
     Swag.require(view.blocks.count == 1)
-    let cache = &view.blocks[0].inline!.images
+    let cache = ref view.blocks[0].inline!.images
     Swag.require(cache.entries[0].needsParsing and cache.entries[0].loaded)
     Swag.require(cache.entries[0].drawing.shapeCount() == 0)
     expect File.delete(imagePath)

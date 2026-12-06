@@ -32,7 +32,7 @@ private impl NameKey
 
     // Reports whether `plugin` claims this name through an extension or an exact name, or, with
     // `wildcard`, through its `*` fallback.
-    mtd const selectedBy(plugin: const *Viewer.Plugin, wildcard: bool)->bool
+    mtd const selectedBy(plugin: *const Viewer.Plugin, wildcard: bool)->bool
     {
         for selector in plugin.selectors
         {
@@ -41,7 +41,7 @@ private impl NameKey
             {
                 wanted = "*"
             }
-            else if selector[][0] == '.'
+            else if (deref selector)[0] == '.'
             {
                 wanted = .extension
             }
@@ -50,7 +50,7 @@ private impl NameKey
                 wanted = .name
             }
 
-            if selector[] == wanted
+            if deref selector == wanted
             {
                 return true
             }
@@ -72,7 +72,7 @@ private func readProbeHead(fileName: string)->Array!{u8}
     result.resize(Viewer.ProbeHeadSize)
     var readErrorOutcome: Swag.Error
     var count: #decltype(expect stream.read(result.toSlice()))
-    catch { count = try stream.read(result.toSlice()) } as readErrorOutcome
+    catch { count = try stream.read(result.toSlice()) } into readErrorOutcome
     let readError = readErrorOutcome.value()
     if readError != null
     {
@@ -207,13 +207,13 @@ impl ViewerPluginRegistry
         let key = NameKey.from(fileName)
         for plugin, index in .plugins where key.selectedBy(plugin, wildcard: false)
         {
-            pluginIndex[] = index
+            deref pluginIndex = index
             return true
         }
 
         for plugin, index in .plugins where key.selectedBy(plugin, wildcard: true)
         {
-            pluginIndex[] = index
+            deref pluginIndex = index
             return true
         }
 
@@ -262,7 +262,7 @@ impl ViewerPluginRegistry
     // Checks whether one viewer is offered without reading the file when its name suffices.
     mtd const offersViewer(fileName: string, pluginIndex: u64)->bool
     {
-        let plugin = &.plugins[pluginIndex]
+        let plugin = ref .plugins[pluginIndex]
         let key    = NameKey.from(fileName)
         if (plugin.matchNames and key.selectedBy(plugin, wildcard: false)) or key.selectedBy(plugin, wildcard: true)
         {
@@ -296,7 +296,7 @@ impl ViewerPluginRegistry
         return result
     }
 
-    private mtd const matchesKind(fileName: string, kind: const *FileViewerKind)->bool
+    private mtd const matchesKind(fileName: string, kind: *const FileViewerKind)->bool
     {
         if kind.plugins.isEmpty()
         {
@@ -304,7 +304,7 @@ impl ViewerPluginRegistry
         }
 
         let key = NameKey.from(fileName)
-        for index in kind.plugins where key.selectedBy(&.plugins[index], wildcard: false)
+        for index in kind.plugins where key.selectedBy(ref .plugins[index], wildcard: false)
         {
             return true
         }
@@ -317,17 +317,17 @@ impl ViewerPluginRegistry
     mtd const sharesViewer(a, b: string)->bool
     {
         let kind = .fileViewerKind(a)
-        return .matchesKind(b, &kind)
+        return .matchesKind(b, ref kind)
     }
 
     // Keeps files of the current file's kind in their original folder order.
-    mtd const filesSharingViewer(fileName: string, files: const [..] String)->Array!{String}
+    mtd const filesSharingViewer(fileName: string, files: [..] const String)->Array!{String}
     {
         var result: #returntype
         let kind = .fileViewerKind(fileName)
-        for &file in files where .matchesKind(file[], &kind)
+        for ref file in files where .matchesKind(deref file, ref kind)
         {
-            result.add(file[])
+            result.add(deref file)
         }
 
         return result

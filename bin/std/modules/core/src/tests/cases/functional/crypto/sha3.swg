@@ -25,7 +25,7 @@ func sha3HexBytes(text: string)->Array!{u8}
     return result
 }
 
-func assertSha3(data: const [..] u8, expected: string)
+func assertSha3(data: [..] const u8, expected: string)
 {
     let reference = sha3HexBytes(expected)
     var oneShot: Array!{u8}
@@ -48,7 +48,7 @@ func assertSha3(data: const [..] u8, expected: string)
     Swag.require(Crypto.constantTimeEqual(streamed.toSlice(), reference.toSlice()))
 }
 
-func assertShake(data: const [..] u8, securityBits: u64, expected: string)
+func assertShake(data: [..] const u8, securityBits: u64, expected: string)
 {
     let reference = sha3HexBytes(expected)
     var oneShot: Array!{u8}
@@ -110,7 +110,7 @@ func assertShake(data: const [..] u8, securityBits: u64, expected: string)
     var short:   [31] u8
     var hash = expect Hash.Sha3.create(32)
     var outcome: Swag.Error
-    discard catch hash.finalize(short) as outcome
+    discard catch hash.finalize(short) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
 }
 
@@ -137,7 +137,7 @@ func assertShake(data: const [..] u8, securityBits: u64, expected: string)
     }
 
     var bad: Swag.Error
-    discard catch Hash.Shake.create(192) as bad
+    discard catch Hash.Shake.create(192) into bad
     Swag.require(bad.value() is Errors.BadParameterError)
 }
 

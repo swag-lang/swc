@@ -111,7 +111,7 @@ private struct Reader
 
 private impl Reader
 {
-    mtd readPageSize(token: const *Package.Token)
+    mtd readPageSize(token: *const Package.Token)
     {
         let width  = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
         let height = catch StrConv.toS32(token.attribute("h") orelse "") orelse 0
@@ -125,7 +125,7 @@ private impl Reader
         .sectionLayout.height = height
     }
 
-    mtd readPageMargins(token: const *Package.Token)
+    mtd readPageMargins(token: *const Package.Token)
     {
         let gutter = catch StrConv.toS32(token.attribute("gutter") orelse "0") orelse -1
         if gutter != 0
@@ -155,7 +155,7 @@ private impl Reader
         }
     }
 
-    mtd readSectionType(token: const *Package.Token)
+    mtd readSectionType(token: *const Package.Token)
     {
         .sectionBreak = token.attribute("val") orelse "nextPage"
         if .sectionBreak != "nextPage" and
@@ -269,7 +269,7 @@ private impl Reader
         if not .cellStyle.isEmpty()
         {
             .sectionHtml += " style=\""
-            Package.appendHtmlEscaped(&.sectionHtml, .cellStyle.toString())
+            Package.appendHtmlEscaped(ref .sectionHtml, .cellStyle.toString())
             .sectionHtml += "\""
         }
 
@@ -325,11 +325,11 @@ private impl Reader
         }
     }
 
-    mtd readFootnoteReference(token: const *Package.Token)
+    mtd readFootnoteReference(token: *const Package.Token)
     {
         let rawId     = token.attribute("id") orelse ""
         var idError: Swag.Error
-        let numericId = catch StrConv.toS32(rawId) as idError orelse 0
+        let numericId = catch StrConv.toS32(rawId) into idError orelse 0
         if rawId.count == 0 or idError.value() != null or numericId <= 0
         {
             .appendInline(texts().ui_FootnoteOmitted)
@@ -389,11 +389,11 @@ private impl Reader
         .appendInline("</a></sup>")
     }
 
-    mtd readEndnoteReference(token: const *Package.Token)
+    mtd readEndnoteReference(token: *const Package.Token)
     {
         let rawId     = token.attribute("id") orelse ""
         var idError: Swag.Error
-        let numericId = catch StrConv.toS32(rawId) as idError orelse 0
+        let numericId = catch StrConv.toS32(rawId) into idError orelse 0
         if rawId.count == 0 or idError.value() != null or numericId <= 0
         {
             .appendInline(texts().ui_EndnoteOmitted)
@@ -453,11 +453,11 @@ private impl Reader
         .appendInline("</a></sup>")
     }
 
-    mtd readCommentReference(token: const *Package.Token)
+    mtd readCommentReference(token: *const Package.Token)
     {
         let rawId     = token.attribute("id") orelse ""
         var idError: Swag.Error
-        let numericId = catch StrConv.toS32(rawId) as idError orelse -1
+        let numericId = catch StrConv.toS32(rawId) into idError orelse -1
         if rawId.count == 0 or idError.value() != null or numericId < 0
         {
             .appendInline(texts().ui_CommentOmitted)
@@ -497,11 +497,11 @@ private impl Reader
         .commentReferences.add(id)
     }
 
-    mtd readCommentRange(token: const *Package.Token, start: bool)
+    mtd readCommentRange(token: *const Package.Token, start: bool)
     {
         let rawId     = token.attribute("id") orelse ""
         var idError: Swag.Error
-        let numericId = catch StrConv.toS32(rawId) as idError orelse -1
+        let numericId = catch StrConv.toS32(rawId) into idError orelse -1
         if rawId.count == 0 or idError.value() != null or numericId < 0
         {
             .document.commentsSimplified = true
@@ -548,7 +548,7 @@ private impl Reader
         .commentRangeEnds.add(numericId)
     }
 
-    mtd readBookmark(token: const *Package.Token)
+    mtd readBookmark(token: *const Package.Token)
     {
         let name     = token.attribute("name") orelse ""
         let fragment = bookmarkFragment(name)
@@ -574,7 +574,7 @@ private impl Reader
         .appendInline(Format.toString("<a id=\"%\"></a>", fragment))
     }
 
-    mtd startHyperlink(token: const *Package.Token)
+    mtd startHyperlink(token: *const Package.Token)
     {
         if token.empty
         {
@@ -596,7 +596,7 @@ private impl Reader
                       Utf8.endsWith(relationship.kind.toString(), "/hyperlink")
             {
                 var target: String
-                Package.appendHtmlEscaped(&target, relationship.target.toString())
+                Package.appendHtmlEscaped(ref target, relationship.target.toString())
                 .appendInline(Format.toString("<a href=\"%\" rel=\"noopener noreferrer\">", target))
                 .hyperlinkOpen = true
                 return
@@ -671,7 +671,7 @@ private impl Reader
             }
 
             result += Format.toString("<div id=\"docx-footnote-%\"><sup>", id)
-            Package.appendHtmlEscaped(&result, id.toString())
+            Package.appendHtmlEscaped(ref result, id.toString())
             result += "</sup>"
             result += note.html
             var returnNumber = 0_u32
@@ -720,7 +720,7 @@ private impl Reader
             }
 
             result += Format.toString("<div id=\"docx-endnote-%\"><sup>", id)
-            Package.appendHtmlEscaped(&result, id.toString())
+            Package.appendHtmlEscaped(ref result, id.toString())
             result += "</sup>"
             result += note.html
             var returnNumber = 0_u32
@@ -765,7 +765,7 @@ private impl Reader
 
             rendered = true
             result   += Format.toString("<div id=\"docx-comment-%\"><p class=\"docx-comment-author\"><strong>", id)
-            Package.appendHtmlEscaped(&result, comment.author.toString())
+            Package.appendHtmlEscaped(ref result, comment.author.toString())
             result += "</strong></p>"
             result += comment.html
             var hasRange  = false
@@ -810,11 +810,11 @@ private impl Reader
         {
             .document.omittedImages += 1
             var notice: String
-            Package.appendHtmlEscaped(&notice, texts().ui_ImageOmitted)
+            Package.appendHtmlEscaped(ref notice, texts().ui_ImageOmitted)
             if not .imageDescription.isEmpty()
             {
                 notice += ": "
-                Package.appendHtmlEscaped(&notice, .imageDescription)
+                Package.appendHtmlEscaped(ref notice, .imageDescription)
             }
 
             .appendInline(notice)
@@ -858,8 +858,8 @@ private impl Reader
         {
             if let style = .styles.lookup(id, .Paragraph)
             {
-                .paragraphFormat.overlay(&style.paragraph)
-                .baseRun.applyStyle(&style.run)
+                .paragraphFormat.overlay(ref style.paragraph)
+                .baseRun.applyStyle(ref style.run)
                 if style.limited
                 {
                     .document.stylesSimplified = true
@@ -884,7 +884,7 @@ private impl Reader
             }
         }
 
-        .paragraphFormat.overlay(&.directParagraph)
+        .paragraphFormat.overlay(ref .directParagraph)
         if .paragraphFormat.limited or .baseRun.limited
         {
             .document.stylesSimplified = true
@@ -906,7 +906,7 @@ private impl Reader
         {
             if let style = .styles.lookup(.characterId, .Character)
             {
-                format.applyStyle(&style.run)
+                format.applyStyle(ref style.run)
                 if style.limited
                 {
                     .document.stylesSimplified = true
@@ -918,7 +918,7 @@ private impl Reader
             }
         }
 
-        format.overlay(&.directRun)
+        format.overlay(ref .directRun)
         if format.limited
         {
             .document.stylesSimplified = true
@@ -929,7 +929,7 @@ private impl Reader
             .document.usePaperColors = true
         }
 
-        format.appendHtml(&.paragraph, .run)
+        format.appendHtml(ref .paragraph, .run)
         .run.clear()
         .inRun  = false
         .inRunProperties = false
@@ -1035,7 +1035,7 @@ private impl Reader
         if not css.isEmpty()
         {
             .sectionHtml += " style=\""
-            Package.appendHtmlEscaped(&.sectionHtml, css)
+            Package.appendHtmlEscaped(ref .sectionHtml, css)
             .sectionHtml += "\""
         }
 
@@ -1082,7 +1082,7 @@ private impl Reader
         }
     }
 
-    mtd setParagraphProperty(token: const *Package.Token)
+    mtd setParagraphProperty(token: *const Package.Token)
     {
         if token.isElement("pStyle")
         {
@@ -1094,7 +1094,7 @@ private impl Reader
         }
     }
 
-    mtd setRunProperty(token: const *Package.Token)
+    mtd setRunProperty(token: *const Package.Token)
     {
         if token.isElement("rStyle")
         {
@@ -1102,11 +1102,11 @@ private impl Reader
         }
         else
         {
-            .directRun.read(token, &.theme)
+            .directRun.read(token, ref .theme)
         }
     }
 
-    internal mtd start(token: const *Package.Token)
+    internal mtd start(token: *const Package.Token)
     {
         if .skipMergedCell
         {
@@ -1531,7 +1531,7 @@ private impl Reader
         }
     }
 
-    internal mtd end(token: const *Package.Token)
+    internal mtd end(token: *const Package.Token)
     {
         if .skipMergedCell
         {

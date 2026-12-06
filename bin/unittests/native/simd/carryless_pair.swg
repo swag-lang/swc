@@ -4,7 +4,7 @@ alias Lanes  = [4] u64
 alias Vector = #simd [2] u64
 
 #[Swag.NoInline]
-func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: const *Lanes)->Vector
+func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: *const Lanes)->Vector
 {
     Swag.vecCarrylessMul2XorPair(value, factor, addend, 0x00, 0x11)
     return vector
@@ -26,16 +26,16 @@ func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: const *Lanes)-
 
     var bytes: [33] u8
     let state = cast(*[4] u64, bytes.buffer + 1)
-    Swag.memcpy(cast([*] void, state), cast(const [*] void, &original), 32)
-    let vector = foldWhileLive(Swag.vecSplat(original[2]), state, &factor, &addend)
-    Swag.memcpy(cast([*] void, &result), cast(const [*] void, state), 32)
+    Swag.memcpy(cast([*] void, state), cast([*] const void, ref original), 32)
+    let vector = foldWhileLive(Swag.vecSplat(original[2]), state, ref factor, ref addend)
+    Swag.memcpy(cast([*] void, ref result), cast([*] const void, state), 32)
     for i in 4
     {
         Swag.require(result[i] == expected[i])
 
     }
     result = original
-    Swag.vecCarrylessMul2XorPair(&result, &factor, &result, 0x01, 0x10)
+    Swag.vecCarrylessMul2XorPair(ref result, ref factor, ref result, 0x01, 0x10)
     for i in 4
     {
         Swag.require(result[i] == aliased[i])
@@ -46,8 +46,8 @@ func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: const *Lanes)-
     var overlap:         [5] u64 = [0xC2B8FFCC938322BD, 0x0AA889DCCD456955, 0x6A7B903CC40FABC1, 0x4310614791132ED3, 0x93EB053466C0B193]
     let overlapExpected: [4] u64 = [0x022014A35306FAAA, 0x54D96FAC017679DD, 0x85D2B0F580EA03FC, 0x3007B0E8AE376AB9]
     let output                   = cast(*Lanes, overlap.buffer)
-    let input                    = cast(const *Lanes, overlap.buffer + 1)
-    Swag.vecCarrylessMul2XorPair(output, input, &addend, 0x10, 0x01)
+    let input                    = cast(*const Lanes, overlap.buffer + 1)
+    Swag.vecCarrylessMul2XorPair(output, input, ref addend, 0x10, 0x01)
     for i in 4
     {
         Swag.require(overlap[i] == overlapExpected[i])

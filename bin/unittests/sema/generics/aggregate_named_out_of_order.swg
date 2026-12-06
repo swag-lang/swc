@@ -1,12 +1,12 @@
 #global private
 
-struct(T) Pair
+struct Pair!{T}
 {
     first:  T
     second: T
 }
 
-func(T) pairFirst(value: Pair!{T})->T
+func pairFirst!{T}(value: Pair!{T})->T
 {
     return value.first
 }

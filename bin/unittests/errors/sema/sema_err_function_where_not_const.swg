@@ -2,7 +2,7 @@
 
 var RuntimeConstraint: bool
 
-func(T) requiresConstant(value: T)->T where RuntimeConstraint
+func requiresConstant!{T}(value: T)->T where RuntimeConstraint
 {
     return value
 }

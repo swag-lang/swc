@@ -119,19 +119,19 @@ func smallerChild(heap: [*] u64, l, n: u64)->u64
     Swag.require(clampByte(300) == 255)
     Swag.require(clampByte(77) == 77)
     var cells: [2] s32 = [42, 43]
-    Swag.require(selectGuardedLoad(&cells[0], 1, 2) == 43)
-    Swag.require(selectGuardedLoad(&cells[0], 0x7FFF_FFFF_FFFF, 2) == -1)
+    Swag.require(selectGuardedLoad(ref cells[0], 1, 2) == 43)
+    Swag.require(selectGuardedLoad(ref cells[0], 0x7FFF_FFFF_FFFF, 2) == -1)
     Swag.require(selectWithArithmetic(1, 2) == 2)
     Swag.require(selectWithArithmetic(5, 2) == 4)
 
     var src: [4] s32 = [-5, 10, 300, 255]
     var dst: [4] u8
-    clampLoop(&dst[0], &src[0], 4)
+    clampLoop(ref dst[0], ref src[0], 4)
     Swag.require(dst[0] == 0 and dst[1] == 10 and dst[2] == 255 and dst[3] == 255)
 
     var a: [4] s32 = [1, 9, -3, 4]
     var b: [4] s32 = [4, 2, 3, 4]
-    Swag.require(absDiffSum(&a[0], &b[0], 4) == 3 + 7 + 6 + 0)
+    Swag.require(absDiffSum(ref a[0], ref b[0], 4) == 3 + 7 + 6 + 0)
 
     Swag.require(clampEarly(-5, 0, 10) == 0)
     Swag.require(clampEarly(50, 0, 10) == 10)
@@ -144,8 +144,8 @@ func smallerChild(heap: [*] u64, l, n: u64)->u64
     Swag.require(selectEarlyConstant(21) == 42)
 
     var heap: [4] u64 = [5, 3, 4, 4]
-    Swag.require(smallerChild(&heap[0], 0, 4) == 1003)
-    Swag.require(smallerChild(&heap[0], 0, 1) == 5)
-    Swag.require(smallerChild(&heap[0], 1, 4) == 1003)
-    Swag.require(smallerChild(&heap[0], 2, 4) == 2004)
+    Swag.require(smallerChild(ref heap[0], 0, 4) == 1003)
+    Swag.require(smallerChild(ref heap[0], 0, 1) == 5)
+    Swag.require(smallerChild(ref heap[0], 1, 4) == 1003)
+    Swag.require(smallerChild(ref heap[0], 2, 4) == 2004)
 }

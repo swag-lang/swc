@@ -21,7 +21,7 @@ func nullSafetyEnabled()->bool
 
 #test
 {
-    const cfg      = #run Swag.compiler().getBuildCfg()![]
+    const cfg      = #run deref unwrap Swag.compiler().getBuildCfg()
     const expected = cfg.safetyGuards & Swag.SafetyWhat.Null ? true : false
     #assert(#safety(Swag.SafetyWhat.Null) == expected)
 }
@@ -39,7 +39,7 @@ func nullSafetyEnabled()->bool
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var p: *NullDerefItem? = null
+    var p: maybe *NullDerefItem = null
     let q = unwrap p
     q.x = 1     // swc-expected-error {{sanity_err_null_deref}}
 }
@@ -48,7 +48,7 @@ func nullSafetyEnabled()->bool
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var p: *NullDerefItem? = null
+    var p: maybe *NullDerefItem = null
     let q = unwrap p
     q.y = 2     // swc-expected-error {{sanity_err_null_deref}}
 }
@@ -57,16 +57,16 @@ func nullSafetyEnabled()->bool
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var p: *s32? = null
+    var p: maybe *s32 = null
     let q        = unwrap p
-    q[] = 9     // swc-expected-error {{sanity_err_null_deref}}
+    deref q = 9     // swc-expected-error {{sanity_err_null_deref}}
 }
 
 // The null value propagates through a copy, then the copy is written through.
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var p: *NullDerefItem? = null
+    var p: maybe *NullDerefItem = null
     var q = unwrap p
     q.x = 3     // swc-expected-error {{sanity_err_null_deref}}
 }
@@ -76,7 +76,7 @@ func nullSafetyEnabled()->bool
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var p: *NullDerefItem? = null
+    var p: maybe *NullDerefItem = null
     let q = unwrap p
     Swag.require(q.x == 0)     // swc-expected-error {{sanity_err_null_deref}}
 }
@@ -86,7 +86,7 @@ func nullSafetyEnabled()->bool
 #[Swag.Safety(.Expect, false), Swag.Sanity(.Null, true)]
 #test
 {
-    var p: *NullDerefItem? = null
+    var p: maybe *NullDerefItem = null
     if p == null
     {
         let q = unwrap p
@@ -103,7 +103,7 @@ func nullSafetyEnabled()->bool
 #test
 {
     var v: NullDerefItem
-    var p: *NullDerefItem? = null
+    var p: maybe *NullDerefItem = null
     if p != null
     {
         p.x = 1
@@ -118,10 +118,10 @@ func nullSafetyEnabled()->bool
 func correlatedGuard(cond: bool)
 {
     var v: NullDerefItem
-    var p: *NullDerefItem? = null
+    var p: maybe *NullDerefItem = null
     if cond
     {
-        p = &v
+        p = ref v
     }
     if cond
     {
@@ -140,7 +140,7 @@ func correlatedGuard(cond: bool)
 #test
 {
     var v: NullDerefItem
-    var p: *NullDerefItem = &v
+    var p: *NullDerefItem = ref v
     p.x = 42
     Swag.require(v.x == 42)
 }
@@ -149,8 +149,8 @@ func correlatedGuard(cond: bool)
 #test
 {
     var w: NullDerefItem
-    var p: *NullDerefItem? = null
-    p   = &w
+    var p: maybe *NullDerefItem = null
+    p   = ref w
     p.x = 7
     Swag.require(w.x == 7)
 }
@@ -159,7 +159,7 @@ func correlatedGuard(cond: bool)
 #test
 {
     var v: NullDerefItem
-    var p = &v
+    var p = ref v
     var q = p
     q.y = 11
     Swag.require(v.y == 11)
@@ -174,6 +174,6 @@ func writeThroughParam(p: *NullDerefItem)
 #test
 {
     var v: NullDerefItem
-    writeThroughParam(&v)
+    writeThroughParam(ref v)
     Swag.require(v.x == 99)
 }

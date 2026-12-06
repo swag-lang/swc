@@ -9,7 +9,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor = testSetupInPlace(&host, dark: false)
+    let editor = testSetupInPlace(ref host, dark: false)
     defer
     {
         g_CaptureMedia = .Picture
@@ -23,5 +23,5 @@ using Swag, Core, Gui, Pixel
     host.runFrames(1)
     host.finishAnimations()
     var image = host.render(editor)
-    Pixel.Testing.assertImageGolden(&image, "inplace.record")
+    Pixel.Testing.assertImageGolden(ref image, "inplace.record")
 }

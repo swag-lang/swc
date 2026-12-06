@@ -6,9 +6,9 @@ using Swag, Core
 #test
 {
     var rgb: [45] u8
-    for &value, index in rgb
+    for ref value, index in rgb
     {
-        value[] = cast(u8, index * 3)
+        deref value = cast(u8, index * 3)
     }
 
     for littleEndian in [true, false]
@@ -142,7 +142,7 @@ impl TestTiffLzwWriter
 
 // Emit only literal LZW codes. This deliberately independent fixture writer
 // exercises TIFF's early 9-to-12-bit transitions without sharing the encoder.
-func packLiteralTiffLzw(data: const [..] u8)->Array!{u8}
+func packLiteralTiffLzw(data: [..] const u8)->Array!{u8}
 {
     var writer: TestTiffLzwWriter
     writer.bytes       = {}
@@ -171,7 +171,7 @@ func packLiteralTiffLzw(data: const [..] u8)->Array!{u8}
 }
 
 // Builds a single-IFD TIFF from top-down rows or a stream of precompressed strips.
-func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, bps: u32, pixelData: const [..] u8, palette: const [..] u16?, extraSamples: bool, predictor: u32 = 1, extraSampleType: u32 = 2, extraSamplesType: u16 = 3, extraSamplesCount: u32 = 1, includeBitsPerSample: bool = true, bitsPerSampleCount: u32 = 0, orientation: u32 = 1, stripByteCounts: const [..] u32 = [])->Array!{u8}
+func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, bps: u32, pixelData: [..] const u8, palette: maybe [..] const u16, extraSamples: bool, predictor: u32 = 1, extraSampleType: u32 = 2, extraSamplesType: u16 = 3, extraSamplesCount: u32 = 1, includeBitsPerSample: bool = true, bitsPerSampleCount: u32 = 0, orientation: u32 = 1, stripByteCounts: [..] const u32 = [])->Array!{u8}
 {
     var cb: ConcatBuffer
 
@@ -265,81 +265,81 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
     }
 
     // Header
-    tw16(&cb, le, le ? 0x4949_u16 : 0x4D4D_u16)
-    tw16(&cb, le, 42)
-    tw32(&cb, le, 8)
+    tw16(ref cb, le, le ? 0x4949_u16 : 0x4D4D_u16)
+    tw16(ref cb, le, 42)
+    tw32(ref cb, le, 8)
 
     // IFD
-    tw16(&cb, le, cast(u16, numEntries))
-    entLong(&cb, le, 256, width)
-    entLong(&cb, le, 257, height)
+    tw16(ref cb, le, cast(u16, numEntries))
+    entLong(ref cb, le, 256, width)
+    entLong(ref cb, le, 257, height)
     if includeBitsPerSample
     {
         if bpsExternal
         {
-            entOffset(&cb, le, 258, 3, bitsPerSampleCount ? bitsPerSampleCount : spp, bpsOffset)
+            entOffset(ref cb, le, 258, 3, bitsPerSampleCount ? bitsPerSampleCount : spp, bpsOffset)
         }
         else
         {
-            entShort(&cb, le, 258, cast(u16, bps))
+            entShort(ref cb, le, 258, cast(u16, bps))
         }
     }
 
-    entShort(&cb, le, 259, cast(u16, compression))
-    entShort(&cb, le, 262, cast(u16, photo))
+    entShort(ref cb, le, 259, cast(u16, compression))
+    entShort(ref cb, le, 262, cast(u16, photo))
     if stripArraysExternal
     {
-        entOffset(&cb, le, 273, 4, numStrips, stripOffArrayOffset)
+        entOffset(ref cb, le, 273, 4, numStrips, stripOffArrayOffset)
     }
     else
     {
-        entLong(&cb, le, 273, stripOffs[0])
+        entLong(ref cb, le, 273, stripOffs[0])
     }
 
     if orientation != 1
     {
-        entShort(&cb, le, 274, cast(u16, orientation))
+        entShort(ref cb, le, 274, cast(u16, orientation))
     }
 
-    entShort(&cb, le, 277, cast(u16, spp))
-    entLong(&cb, le, 278, rowsPerStrip)
+    entShort(ref cb, le, 277, cast(u16, spp))
+    entLong(ref cb, le, 278, rowsPerStrip)
     if stripArraysExternal
     {
-        entOffset(&cb, le, 279, 4, numStrips, stripCntArrayOffset)
+        entOffset(ref cb, le, 279, 4, numStrips, stripCntArrayOffset)
     }
     else
     {
-        entLong(&cb, le, 279, stripLens[0])
+        entLong(ref cb, le, 279, stripLens[0])
     }
 
     if predictor != 1
     {
-        entShort(&cb, le, 317, cast(u16, predictor))
+        entShort(ref cb, le, 317, cast(u16, predictor))
     }
 
     if hasPalette
     {
-        entOffset(&cb, le, 320, 3, palCount, colorMapOffset)
+        entOffset(ref cb, le, 320, 3, palCount, colorMapOffset)
     }
 
     if extraSamples
     {
-        entShort(&cb, le, 338, cast(u16, extraSampleType), extraSamplesType, extraSamplesCount)
+        entShort(ref cb, le, 338, cast(u16, extraSampleType), extraSamplesType, extraSamplesCount)
     }
 
-    tw32(&cb, le, 0)
+    tw32(ref cb, le, 0)
 
     // External arrays
     if stripArraysExternal
     {
         for i in numStrips
         {
-            tw32(&cb, le, stripOffs[i])
+            tw32(ref cb, le, stripOffs[i])
         }
 
         for i in numStrips
         {
-            tw32(&cb, le, stripLens[i])
+            tw32(ref cb, le, stripLens[i])
         }
     }
 
@@ -347,7 +347,7 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
     {
         for spp
         {
-            tw16(&cb, le, cast(u16, bps))
+            tw16(ref cb, le, cast(u16, bps))
         }
     }
 
@@ -356,7 +356,7 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
         let pal = unwrap palette
         for i in palCount
         {
-            tw16(&cb, le, pal[i])
+            tw16(ref cb, le, pal[i])
         }
     }
 
@@ -365,18 +365,18 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
     return cb.toArray()
 }
 
-func decodeTiff(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
+func decodeTiff(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 {
     var dec: Tiff.Decoder
-    let itf: IImageDecoder = &dec
+    let itf: IImageDecoder = ref dec
     return try itf.decode(bytes, opt)
 }
 
-func tiffDecodeFails(bytes: const [..] u8)->bool
+func tiffDecodeFails(bytes: [..] const u8)->bool
 {
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try decodeTiff(bytes) } as errorOutcome
+    catch { image = try decodeTiff(bytes) } into errorOutcome
     return errorOutcome.value() != null
 }
 
@@ -530,7 +530,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let invalid = buildTiff(false, Width, 1, 1, 3, 1, 1, 8, samples, Palette, false, 2)
     var discarded: Image
     var outcome:   Swag.Error
-    catch { discarded = try decodeTiff(nnBytes(invalid.toSlice())) } as outcome
+    catch { discarded = try decodeTiff(nnBytes(invalid.toSlice())) } into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -549,7 +549,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     }
 
     var compressed: Array!{u8}
-    Tiff.packLzw(&compressed, &bytes[0], Width)
+    Tiff.packLzw(ref compressed, ref bytes[0], Width)
     Swag.require(compressed.count > Width + Width / 8)
     let fixture = buildTiff(false, Width, 1, 1, 1, 5, 1, 8, compressed.toSlice(), null, false)
     let image   = expect decodeTiff(nnBytes(fixture.toSlice()))
@@ -758,7 +758,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let input     = nnBytes(bytes.toSlice())
     let truncated = nnBytes(bytes.toSlice()[0 until bytes.count - 1])
 
-    func verifyStrips(input, truncated: const [..] u8) fail
+    func verifyStrips(input, truncated: [..] const u8) fail
     {
         let image = try decodeTiff(input)
         Swag.require(image.width == Width and image.height == Height)
@@ -783,7 +783,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     var finished = Sync.Event.create()
     let caller   = Env.Process.currentThreadId()
     var group: Swag.TaskGroup
-    group.spawn(func|input, truncated, &finished, caller|() fail
+    group.spawn(func|input, truncated, ref finished, caller|() fail
     {
         defer finished.signal()
         Swag.require(Env.Process.currentThreadId() != caller)
@@ -893,7 +893,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try decodeTiff(nnBytes(buf.toSlice()), options) } as errorOutcome
+    catch { image = try decodeTiff(nnBytes(buf.toSlice()), options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -909,7 +909,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
 
     var err11Outcome: Swag.Error
     var img: #decltype(expect decodeTiff(nnBytes(cb.toSlice())))
-    catch { img = try decodeTiff(nnBytes(cb.toSlice())) } as err11Outcome
+    catch { img = try decodeTiff(nnBytes(cb.toSlice())) } into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
 }
@@ -950,7 +950,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let buf = buildTiff(true, 1, 1, 1, 1, 5, 1, 8, nnBytes(writer.bytes.toSlice()), null, false)
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try decodeTiff(nnBytes(buf.toSlice())) } as errorOutcome
+    catch { image = try decodeTiff(nnBytes(buf.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -969,7 +969,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let buf = buildTiff(true, 1, 1, 1, 1, 5, 1, 8, nnBytes(writer.bytes.toSlice()), null, false)
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try decodeTiff(nnBytes(buf.toSlice())) } as errorOutcome
+    catch { image = try decodeTiff(nnBytes(buf.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -1061,8 +1061,8 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     var bytes: [10] u8
     bytes[0], bytes[9] = 0xA5
     var dictionary: Array!{u64}
-    let dst = cast([*] u8, &bytes[1])
-    expect Tiff.unpackLzw(dst, Expected.count, writer.bytes.storage(), cast(u32, writer.bytes.count), &dictionary)
+    let dst = cast([*] u8, ref bytes[1])
+    expect Tiff.unpackLzw(dst, Expected.count, writer.bytes.storage(), cast(u32, writer.bytes.count), ref dictionary)
     Swag.require(bytes[0] == 0xA5 and bytes[9] == 0xA5)
     for value, index in Expected
     {
@@ -1096,7 +1096,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     bytes[0], bytes[Expected + 1] = 0xA5
     var dictionary: Array!{u64}
     let destination = bytes.buffer + 1
-    expect Tiff.unpackLzw(destination, Expected, writer.bytes.storage(), cast(u32, writer.bytes.count), &dictionary)
+    expect Tiff.unpackLzw(destination, Expected, writer.bytes.storage(), cast(u32, writer.bytes.count), ref dictionary)
     Swag.require(bytes[0] == 0xA5 and bytes[Expected + 1] == 0xA5)
     for i in Expected
     {
@@ -1122,7 +1122,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
 
     var encoded: Array!{u8}
     encoded.add(37_u8)
-    Tiff.packLzw(&encoded, data, Count)
+    Tiff.packLzw(ref encoded, data, Count)
     Swag.require(encoded[0] == 37 and encoded.count == 134649 + 1)
     let payload = Swag.makeSlice(encoded.storage() + 1, encoded.count - 1)
     Swag.require(Hash.Crc64.compute(payload) == 0x2F3C01CE9052ADE0_u64)
@@ -1174,7 +1174,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     output[0], output[expected.count + 1] = 0xA5
     var dictionary: Array!{u64}
     let destination = output.storage() + 1
-    expect Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size, &dictionary)
+    expect Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size, ref dictionary)
     Swag.require(output[0] == 0xA5 and output[expected.count + 1] == 0xA5)
     for sample, index in expected
     {
@@ -1182,7 +1182,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     }
 
     var truncated: Swag.Error
-    catch { try Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 1, &dictionary) } as truncated
+    catch { try Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 1, ref dictionary) } into truncated
     Swag.require(truncated.value() != null)
 }
 
@@ -1223,7 +1223,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let buf = buildTiff(true, 1, 1, 2, 1, 1, 1, 8, nnBytes(pix.toSlice()), null, false)
     var err13Outcome: Swag.Error
     var img: #decltype(expect decodeTiff(nnBytes(buf.toSlice())))
-    catch { img = try decodeTiff(nnBytes(buf.toSlice())) } as err13Outcome
+    catch { img = try decodeTiff(nnBytes(buf.toSlice())) } into err13Outcome
     let err13 = err13Outcome.value()
     Swag.require(err13 != null)
 }
@@ -1238,7 +1238,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let buf = buildTiff(true, 1, 1, 1, 1, 1, 1, 16, nnBytes(pix.toSlice()), null, false)
     var err14Outcome: Swag.Error
     var img: #decltype(expect decodeTiff(nnBytes(buf.toSlice())))
-    catch { img = try decodeTiff(nnBytes(buf.toSlice())) } as err14Outcome
+    catch { img = try decodeTiff(nnBytes(buf.toSlice())) } into err14Outcome
     let err14 = err14Outcome.value()
     Swag.require(err14 != null)
 }
@@ -1300,7 +1300,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
 
     var unsupported = Image.create(1, 1, .GrayAlpha8)
     var errorOutcome: Swag.Error
-    catch { discard try unsupported.encodeToBytes("unsupported.tiff") } as errorOutcome
+    catch { discard try unsupported.encodeToBytes("unsupported.tiff") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -1310,7 +1310,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     var src = Image.create(1, 1, .RGB8)
     src.pixels.count = 0
     var errorOutcome: Swag.Error
-    catch { discard try src.encodeToBytes("truncated.tiff") } as errorOutcome
+    catch { discard try src.encodeToBytes("truncated.tiff") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -1508,7 +1508,7 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     {
         let offset = pages.count
         pages.add(entry)
-        cast(*u32, (pages.storage() + link))[] = cast(u32, offset)
+        deref cast(*u32, (pages.storage() + link)) = cast(u32, offset)
         link = offset + size - 4
     }
 
@@ -1517,10 +1517,10 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let last = expect reader.read(16)
     Swag.require(last.pixelColor(0, 0) == Color.fromRgb(17, 17, 17))
 
-    cast(*u32, (pages.storage() + link))[] = first
+    deref cast(*u32, (pages.storage() + link)) = first
     var invalid: ImageReader
     var outcome: Swag.Error
-    catch { invalid = try ImageReader.decode("memory.tiff", nnBytes(pages.toSlice())) } as outcome
+    catch { invalid = try ImageReader.decode("memory.tiff", nnBytes(pages.toSlice())) } into outcome
     Swag.require(outcome.value() != null)
 }
 
@@ -1533,18 +1533,18 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     let first   = fixture.storage() + Tiff.rd32(fixture.storage() + 4, false)
     let entries = Tiff.rd16(first, false)
     var directory: ConcatBuffer
-    tw16(&directory, false, cast(u16, entries + 1))
+    tw16(ref directory, false, cast(u16, entries + 1))
     for i in entries
     {
         let entry = first + 2 + (entries - i - 1) * 12
         directory.addBytes(Swag.makeSlice(entry, 12))
     }
 
-    entLong(&directory, false, 256, 0)
-    tw32(&directory, false, 0)
+    entLong(ref directory, false, 256, 0)
+    tw32(ref directory, false, 0)
     directory.makeLinear()
     fixture.add(directory.toSlice())
-    cast(*u32, (fixture.storage() + 4))[] = Math.byteSwap(start)
+    deref cast(*u32, (fixture.storage() + 4)) = Math.byteSwap(start)
 
     let image = expect decodeTiff(nnBytes(fixture.toSlice()))
     Swag.require(image.width == 1 and image.height == 1 and image.pixelColor(0, 0).r == 17)
@@ -1560,8 +1560,8 @@ func tiffDecodeFails(bytes: const [..] u8)->bool
     fixture.add(Values)
     let bytes = fixture.storage()
     let width = bytes + Tiff.rd32(bytes + 4, true) + 2
-    cast(*u32, (width + 4))[] = 2
-    cast(*u32, (width + 8))[] = payload
+    deref cast(*u32, (width + 4)) = 2
+    deref cast(*u32, (width + 8)) = payload
 
     let image = expect decodeTiff(nnBytes(fixture.toSlice()))
     Swag.require(image.width == 1 and image.pixelColor(0, 0).r == 17)

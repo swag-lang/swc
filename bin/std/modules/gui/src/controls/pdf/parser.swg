@@ -44,7 +44,7 @@ private func streamFilterCode(name: string)->StreamFilter
 }
 
 // TIFF prediction works on samples, including those packed together in a byte.
-private func(const Bits: u64) restorePackedTiffRow(row: [*] u8, components, samples: u64)
+private func restorePackedTiffRow!{Bits: u64}(row: [*] u8, components, samples: u64)
 {
     const Mask = cast(u8, (1 << Bits) - 1)
     for i in components until samples
@@ -217,7 +217,7 @@ impl PdfParser
             .pos   += 1
         }
 
-        value[] = result
+        deref value = result
         return true
     }
 
@@ -263,7 +263,7 @@ impl PdfParser
             let first      = try StrConv.toS64(spelling)
             let afterFirst = .pos
             var generation = 0_u64
-            if first >= 0 and .parseUnsigned(&generation) and .consumeWord("R")
+            if first >= 0 and .parseUnsigned(ref generation) and .consumeWord("R")
             {
                 if cast(u64, first) > Swag.U32.Max
                 {
@@ -595,14 +595,14 @@ impl PdfParser
         {
             let start = probe.pos
             var number, generation: u64
-            if probe.parseUnsigned(&number) and
-               probe.parseUnsigned(&generation) and
+            if probe.parseUnsigned(ref number) and
+               probe.parseUnsigned(ref generation) and
                number == objectNumber and
                probe.consumeWord("obj")
             {
                 var parseErrorOutcome: Swag.Error
                 var valueId: #decltype(expect probe.parseValue())
-                catch { valueId = try probe.parseValue() } as parseErrorOutcome
+                catch { valueId = try probe.parseValue() } into parseErrorOutcome
                 let parseError = parseErrorOutcome.value()
                 if parseError == null and probe.nodes[valueId].kind == .Integer
                 {
@@ -744,8 +744,8 @@ impl PdfParser
             let start        = .pos
             var objectNumber = 0_u64
             var generation   = 0_u64
-            if not .parseUnsigned(&objectNumber) or
-               not .parseUnsigned(&generation) or
+            if not .parseUnsigned(ref objectNumber) or
+               not .parseUnsigned(ref generation) or
                not .consumeWord("obj")
             {
                 .pos = start + 1
@@ -850,7 +850,7 @@ impl PdfParser
 
         .pos = tail + found + Marker.count
         var offset = 0_u64
-        if not .parseUnsigned(&offset)
+        if not .parseUnsigned(ref offset)
         {
             return Swag.U64.Max
         }
@@ -895,9 +895,9 @@ impl PdfParser
                     const Quad = cast(S16x8, [100_s16, 1, 100, 1, 1, 0, 100, 1])
                     let pairs = mulAddPairs(digits, Pair)
                     let quads = mulAddPairs(pairs, Quad)
-                    position[]   = (cast(u64, quads[0]) * 10000 + cast(u64, quads[1])) * 100 + cast(u64, quads[2])
-                    generation[] = cast(u64, pairs[5]) * 10000 + cast(u64, quads[3])
-                    kind[]       = row[17]
+                    deref position   = (cast(u64, quads[0]) * 10000 + cast(u64, quads[1])) * 100 + cast(u64, quads[2])
+                    deref generation = cast(u64, pairs[5]) * 10000 + cast(u64, quads[3])
+                    deref kind       = row[17]
                     .pos         += 18
                     return true
                 }
@@ -915,7 +915,7 @@ impl PdfParser
             return false
         }
 
-        kind[] = .bytes[.pos]
+        deref kind = .bytes[.pos]
         .pos   += 1
         return true
     }
@@ -934,7 +934,7 @@ impl PdfParser
 
             var first = 0_u64
             var count = 0_u64
-            if not .parseUnsigned(&first) or not .parseUnsigned(&count)
+            if not .parseUnsigned(ref first) or not .parseUnsigned(ref count)
             {
                 return result
             }
@@ -948,7 +948,7 @@ impl PdfParser
             {
                 var position, generation: u64
                 var kind: u8
-                if not .readClassicXrefRow(&position, &generation, &kind)
+                if not .readClassicXrefRow(ref position, ref generation, ref kind)
                 {
                     return result
                 }
@@ -1007,14 +1007,14 @@ impl PdfParser
         var result: #returntype
         .pos = offset
         var number, generation: u64
-        if not .parseUnsigned(&number) or not .parseUnsigned(&generation) or not .consumeWord("obj")
+        if not .parseUnsigned(ref number) or not .parseUnsigned(ref generation) or not .consumeWord("obj")
         {
             return result
         }
 
         var parseErrorOutcome: Swag.Error
         var nodeId: #decltype(expect .parseValue())
-        catch { nodeId = try .parseValue() } as parseErrorOutcome
+        catch { nodeId = try .parseValue() } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         if parseError != null or .nodes[nodeId].kind != .Dictionary
         {
@@ -1056,7 +1056,7 @@ impl PdfParser
         }
 
         var owned: Array!{u8}
-        let data = catch .decodeStreamView(nodeId, &owned) { return result }
+        let data = catch .decodeStreamView(nodeId, ref owned) { return result }
 
         // The index defaults to every object the file declares.
         var ranges: Array!{u64}
@@ -1173,7 +1173,7 @@ impl PdfParser
 
     // Imports a value from an object stream or an inline image dictionary.
     // Those contexts contain values without an attached stream body.
-    mtd importNode(source: const *PdfParser, sourceId: u32, imported: *HashTable!{u32, u32})->u32
+    mtd importNode(source: *const PdfParser, sourceId: u32, imported: *HashTable!{u32, u32})->u32
     {
         let existing = imported.tryFind(sourceId)
         if existing
@@ -1181,7 +1181,7 @@ impl PdfParser
             return existing.value
         }
 
-        let sourceNode = &source.nodes[sourceId]
+        let sourceNode = ref source.nodes[sourceId]
         var node: Node
         node.kind      = sourceNode.kind
         node.integer   = sourceNode.integer
@@ -1203,7 +1203,7 @@ impl PdfParser
         for key, value in sourceNode.entries
         {
             let importedValue = .importNode(source, value, imported)
-            .nodes[result].entries[key[]] = importedValue
+            .nodes[result].entries[deref key] = importedValue
         }
 
         return result
@@ -1251,8 +1251,8 @@ impl PdfParser
             {
                 var number = 0_u64
                 var offset = 0_u64
-                if not embedded.parseUnsigned(&number) or
-                   not embedded.parseUnsigned(&offset) or
+                if not embedded.parseUnsigned(ref number) or
+                   not embedded.parseUnsigned(ref offset) or
                    number > Swag.U32.Max
                 {
                     fail InvalidFormatError{"PDF object stream header is malformed"}
@@ -1273,7 +1273,7 @@ impl PdfParser
                 embedded.pos = position
                 let sourceId = try embedded.parseValue()
                 var imported: HashTable!{u32, u32}
-                .objects[number] = .importNode(&embedded, sourceId, &imported)
+                .objects[number] = .importNode(ref embedded, sourceId, ref imported)
             }
         }
     }
@@ -1320,7 +1320,7 @@ impl PdfParser
 
             var parseErrorOutcome: Swag.Error
             var dictId: #decltype(expect .parseDictionary())
-            catch { dictId = try .parseDictionary() } as parseErrorOutcome
+            catch { dictId = try .parseDictionary() } into parseErrorOutcome
             let parseError = parseErrorOutcome.value()
             if parseError == null
             {
@@ -1448,7 +1448,7 @@ impl PdfParser
 
         .pos = offset
         var found, generation: u64
-        if not .parseUnsigned(&found) or not .parseUnsigned(&generation) or not .consumeWord("obj")
+        if not .parseUnsigned(ref found) or not .parseUnsigned(ref generation) or not .consumeWord("obj")
         {
             return InvalidNode
         }
@@ -1501,13 +1501,13 @@ impl PdfParser
         .pos   = position
         var parseErrorOutcome: Swag.Error
         var nodeId: #decltype(expect .parseValue())
-        catch { nodeId = try .parseValue() } as parseErrorOutcome
+        catch { nodeId = try .parseValue() } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         return parseError == null ? nodeId : InvalidNode
     }
 
     // Returns one expanded object stream, decompressing it the first time it is needed.
-    mtd objectStream(container: u32)->*ObjectStream?
+    mtd objectStream(container: u32)->maybe *ObjectStream
     {
         let existing = .objectStreamIndex.tryFind(container)
         if existing
@@ -1530,7 +1530,7 @@ impl PdfParser
 
         var decodeErrorOutcome: Swag.Error
         var decoded: #decltype(expect .decodeStream(streamId))
-        catch { decoded = try .decodeStream(streamId) } as decodeErrorOutcome
+        catch { decoded = try .decodeStream(streamId) } into decodeErrorOutcome
         let decodeError = decodeErrorOutcome.value()
         if decodeError != null or cast(u64, first) > decoded.count
         {
@@ -1547,8 +1547,8 @@ impl PdfParser
         {
             var objectNumber = 0_u64
             var objectOffset = 0_u64
-            if not header.parseUnsigned(&objectNumber) or
-               not header.parseUnsigned(&objectOffset) or
+            if not header.parseUnsigned(ref objectNumber) or
+               not header.parseUnsigned(ref objectOffset) or
                objectNumber > Swag.U32.Max
             {
                 break
@@ -1639,7 +1639,7 @@ impl PdfParser
 
     // Keep the first filter in a local value. A wrapper chain only needs compact
     // codes for the remaining filters instead of copies of their names.
-    private mtd readStreamFilters(nodeId: u32, rest: *Array!{StreamFilter}? = null)->{first: StreamFilter, count: u64}
+    private mtd readStreamFilters(nodeId: u32, rest: maybe *Array!{StreamFilter} = null)->{first: StreamFilter, count: u64}
     {
         var result: #returntype
         let filterId = .dict(nodeId, "Filter")
@@ -1741,7 +1741,7 @@ impl PdfParser
 
     // Reads only the byte wrappers supported on a JBIG2 shared dictionary stream.
     // These wrappers cannot recurse into another image stream.
-    private mtd readJbig2Globals(nodeId: u32, owned: *Array!{u8})->const [..] u8 fail
+    private mtd readJbig2Globals(nodeId: u32, owned: *Array!{u8})->[..] const u8 fail
     {
         let id = .resolve(nodeId)
         if id == InvalidNode
@@ -1754,7 +1754,7 @@ impl PdfParser
             return []
         }
 
-        if .nodes[id].kind != .Dictionary or not cast(const [*] u8?, .nodes[id].stream.buffer)
+        if .nodes[id].kind != .Dictionary or not cast(maybe [*] const u8, .nodes[id].stream.buffer)
         {
             fail InvalidFormatError{"PDF JBIG2 globals must refer to a stream"}
         }
@@ -1780,7 +1780,7 @@ impl PdfParser
         switch streamFilterCode(name)
         {
         case .AsciiHex:
-            owned[] = #move try decodeAsciiHex(bytes)
+            deref owned = #move try decodeAsciiHex(bytes)
 
         case .Flate:
             if .integer(.dict(.filterParameters(id, 0), "Predictor"), 1) != 1
@@ -1789,7 +1789,7 @@ impl PdfParser
             }
 
             var zlib: Compress.ZLib
-            owned[] = #move try zlib.decompress(bytes, maxOutputSize: Jbig2GlobalsByteLimit)
+            deref owned = #move try zlib.decompress(bytes, maxOutputSize: Jbig2GlobalsByteLimit)
 
         default:
             fail UnsupportedFormatError{"PDF JBIG2 globals stream filter is unsupported"}
@@ -1805,7 +1805,7 @@ impl PdfParser
     mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64)->Array!{u8} fail
     {
         var result: #returntype
-        let input = try .decodeStreamView(nodeId, &result, stopAtImageCodec, outputHint)
+        let input = try .decodeStreamView(nodeId, ref result, stopAtImageCodec, outputHint)
         if not result.count
         {
             result.add(input)
@@ -1816,7 +1816,7 @@ impl PdfParser
 
     // Returns a slice of the input or the caller's decoded buffer. The buffer stays
     // empty when the payload can be borrowed from the document or active inline image.
-    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64)->const [..] u8 fail
+    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64)->[..] const u8 fail
     {
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Dictionary
@@ -1825,7 +1825,7 @@ impl PdfParser
         }
 
         var rest: Array!{StreamFilter}
-        let chain = .readStreamFilters(id, &rest)
+        let chain = .readStreamFilters(id, ref rest)
         var count = chain.count
         if stopAtImageCodec and count and (rest.count ? rest.back() : chain.first) == .Image
         {
@@ -1864,7 +1864,7 @@ impl PdfParser
                 decoded = #move try zlib.decompress(input, hintSize: reserve)
                 if predictor > 1
                 {
-                    try .applyPredictor(&decoded, parameters)
+                    try .applyPredictor(ref decoded, parameters)
                 }
 
             case .Lzw:
@@ -1872,7 +1872,7 @@ impl PdfParser
                 decoded = #move try decodeLzw(input, earlyChange)
                 if parameters != InvalidNode
                 {
-                    try .applyPredictor(&decoded, parameters)
+                    try .applyPredictor(ref decoded, parameters)
                 }
 
             case .AsciiHex:
@@ -1895,11 +1895,11 @@ impl PdfParser
 
             case .Jbig2:
                 var sharedBytes: Array!{u8}
-                var globals:     const [..] u8 = []
+                var globals:     [..] const u8 = []
                 let shared = .dictRaw(parameters, "JBIG2Globals")
                 if shared != InvalidNode
                 {
-                    globals = try .readJbig2Globals(shared, &sharedBytes)
+                    globals = try .readJbig2Globals(shared, ref sharedBytes)
                 }
 
                 let width  = .integer(.dict(id, "Width"))
@@ -1914,7 +1914,7 @@ impl PdfParser
             }
 
             owned.free()
-            owned[] = #move decoded
+            deref owned = #move decoded
             input   = owned.toSlice()
         }
 
@@ -1998,6 +1998,6 @@ impl PdfParser
 
         result.count = count
         data.free()
-        data[] = #move result
+        deref data = #move result
     }
 }

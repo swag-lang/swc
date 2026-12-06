@@ -48,7 +48,7 @@ func repeatEightBanks(count: u32)->s64
     Swag.require(sumRegisterBanks(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) == 78)
     Swag.require(sumSpilledBanks(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) == 105)
 
-    let fn: RegisterBankFn = &sumRegisterBanks
+    let fn: RegisterBankFn = ref sumRegisterBanks
     Swag.require(fn(12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1) == 78)
     Swag.require(repeatEightBanks(0) == 0)
     Swag.require(repeatEightBanks(64) == 18432)

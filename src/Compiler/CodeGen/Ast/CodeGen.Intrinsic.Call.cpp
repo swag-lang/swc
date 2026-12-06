@@ -260,7 +260,7 @@ namespace
             pointerSourceRef = codeGen.node(pointerSourceRef).cast<AstParenExpr>().nodeExprRef;
 
         if (!pointerSourceRef.isValid() || !codeGen.node(pointerSourceRef).is(AstNodeId::UnaryExpr) ||
-            codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id != TokenId::SymAmpersand)
+            codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id != TokenId::KwdRef)
             return AstNodeRef::invalid();
 
         const AstNodeRef elementRef = codeGen.node(pointerSourceRef).cast<AstUnaryExpr>().nodeExprRef;
@@ -3103,6 +3103,10 @@ namespace
                 break;
             case TokenId::IntrinsicVecSad:
                 op = MicroOp::VecSadU8;
+                break;
+            case TokenId::IntrinsicVecMulRoundQ15:
+                SWC_ASSERT(signedLanes && laneBits == 16);
+                op = MicroOp::VecMulRoundQ15;
                 break;
             case TokenId::IntrinsicVecMadd:
                 op = MicroOp::VecMaddS16;

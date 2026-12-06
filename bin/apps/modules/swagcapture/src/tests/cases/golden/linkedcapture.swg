@@ -8,7 +8,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let editor           = testSetupInPlace(&host, dark: false)
+    let editor           = testSetupInPlace(ref host, dark: false)
     let previousWindow   = g_CaptureWindow
     let previousAnchored = g_CaptureAnchored
     defer
@@ -36,5 +36,5 @@ using Swag, Core, Gui, Pixel
                  attachment.name.text.toString() == captureTargetLabel())
     host.finishAnimations()
     var image = host.render(editor)
-    Pixel.Testing.assertImageGolden(&image, "inplace.linked-animation")
+    Pixel.Testing.assertImageGolden(ref image, "inplace.linked-animation")
 }

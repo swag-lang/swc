@@ -2,7 +2,7 @@
 
 struct NestedRuntimeValue
 {
-    text:    string?
+    text:    maybe string
     padding: [5] u64
 }
 

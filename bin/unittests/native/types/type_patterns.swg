@@ -24,7 +24,7 @@ impl IPatternOther for PatternValue
     mtd other()->s32 => .number + 1
 }
 
-func(T) patternRead(value: *T)->s32
+func patternRead!{T}(value: *T)->s32
     where T is IPatternValue
 {
     let view: IPatternValue = value
@@ -33,7 +33,7 @@ func(T) patternRead(value: *T)->s32
 
 func patternSource(value: IPatternValue, calls: *s32)->IPatternValue
 {
-    calls[] += 1
+    deref calls += 1
     return value
 }
 
@@ -45,8 +45,8 @@ func patternSource(value: IPatternValue, calls: *s32)->IPatternValue
     #assert(s32 is s32)
     #assert(not (s32 is s64))
     var value: PatternValue
-    Swag.require(patternRead(&value) == 42)
-    let view: IPatternValue = &value
+    Swag.require(patternRead(ref value) == 42)
+    let view: IPatternValue = ref value
     Swag.require(view is PatternValue)
     Swag.require(not (view is PatternOther))
     Swag.require(view is PatternValue and view is IPatternOther)
@@ -65,21 +65,21 @@ func patternSource(value: IPatternValue, calls: *s32)->IPatternValue
 #test
 {
     var value: PatternValue
-    let view:  IPatternValue = &value
+    let view:  IPatternValue = ref value
     var calls  = 0
     var result = 0
-    if patternSource(view, &calls) is PatternValue as item where item.number < 0
+    if patternSource(view, ref calls) is PatternValue as item where item.number < 0
     {
         result = -1
     }
-    else if patternSource(view, &calls) is PatternOther
+    else if patternSource(view, ref calls) is PatternOther
     {
         result = -2
     }
-    else if patternSource(view, &calls) is PatternValue as item where item.number == 42
+    else if patternSource(view, ref calls) is PatternValue as item where item.number == 42
     {
         #assert(#typeof(item) == #type *PatternValue)
-        Swag.require(item == &value)
+        Swag.require(item == ref value)
         result = item.number
     }
     else
@@ -92,16 +92,16 @@ func patternSource(value: IPatternValue, calls: *s32)->IPatternValue
 #test
 {
     var value: PatternValue
-    let view:  IPatternValue = &value
+    let view:  IPatternValue = ref value
     var calls  = 0
     var result = 0
-    switch patternSource(view, &calls)
+    switch patternSource(view, ref calls)
     {
     case PatternOther where calls > 0: result = -1
     case PatternValue as item where item.number < 0: result = -2
     case PatternValue as item where item.number == 42:
         #assert(#typeof(item) == #type *PatternValue)
-        Swag.require(item == &value)
+        Swag.require(item == ref value)
         result = item.number
         fallthrough
     case PatternOther:         result = -3
@@ -120,12 +120,12 @@ func patternSource(value: IPatternValue, calls: *s32)->IPatternValue
 #test
 {
     var value: PatternValue
-    let base:  *PatternBase = &value
+    let base:  *PatternBase = ref value
     Swag.require(base is PatternValue)
     Swag.require(not (base is PatternOther))
     if base is PatternValue as item
     {
-        Swag.require(item == &value)
+        Swag.require(item == ref value)
     }
     else
     {
@@ -134,13 +134,13 @@ func patternSource(value: IPatternValue, calls: *s32)->IPatternValue
     switch base
     {
     case PatternOther:         Swag.require(false)
-    case PatternValue as item: Swag.require(item == &value)
+    case PatternValue as item: Swag.require(item == ref value)
     default: Swag.require(false)
     }
-    let readOnly: const *PatternBase = base
+    let readOnly: *const PatternBase = base
     if readOnly is PatternValue as item
     {
-        #assert(#typeof(item) == #type const *PatternValue)
+        #assert(#typeof(item) == #type *const PatternValue)
         Swag.require(item.number == 42)
     }
     else
@@ -150,13 +150,13 @@ func patternSource(value: IPatternValue, calls: *s32)->IPatternValue
     switch readOnly
     {
     case PatternValue as item:
-        #assert(#typeof(item) == #type const *PatternValue)
+        #assert(#typeof(item) == #type *const PatternValue)
         Swag.require(item.number == 42)
     default: Swag.require(false)
     }
 }
 
-func patternAbsent(value: any?)->bool
+func patternAbsent(value: maybe any)->bool
 {
     if value is s32
     {
@@ -172,28 +172,28 @@ func patternAbsent(value: any?)->bool
 #test
 {
     var storage: s32 = 42
-    let boxed:   any = &storage
+    let boxed:   any = ref storage
     Swag.require(boxed is s32)
     Swag.require(not (boxed is s64))
     if boxed is s32 as number
     {
         #assert(#typeof(number) == #type *s32)
-        number[] += 1
+        deref number += 1
     }
     switch boxed
     {
-    case s32 as number: Swag.require(number[] == 43)
+    case s32 as number: Swag.require(deref number == 43)
     default: Swag.require(false)
     }
     Swag.require(not patternAbsent(null))
-    let missing: IPatternValue? = null
+    let missing: maybe IPatternValue = null
     Swag.require(not (missing is PatternValue))
     switch missing
     {
     case PatternValue: Swag.require(false)
     default: break
     }
-    let noBase: *PatternBase? = null
+    let noBase: maybe *PatternBase = null
     Swag.require(not (noBase is PatternValue))
     switch noBase
     {
@@ -219,8 +219,8 @@ func patternType(source: typeinfo)->bool => source is IPatternValue
     }
 }
 
-func(T) patternOverload(value: T)->s32 where T is IPatternValue and T is IPatternOther => 1
-func(T) patternOverload(value: T)->s32 where not (T is IPatternValue) => 2
+func patternOverload!{T}(value: T)->s32 where T is IPatternValue and T is IPatternOther => 1
+func patternOverload!{T}(value: T)->s32 where not (T is IPatternValue) => 2
 
 #test
 {
@@ -228,9 +228,9 @@ func(T) patternOverload(value: T)->s32 where not (T is IPatternValue) => 2
     Swag.require(patternOverload(value) == 1)
     Swag.require(patternOverload(42) == 2)
     var calls = 0
-    Swag.require(patternSource(&value, &calls) is PatternValue)
+    Swag.require(patternSource(ref value, ref calls) is PatternValue)
     Swag.require(calls == 1)
-    let boxed: any = &value
+    let boxed: any = ref value
     switch boxed
     {
     case PatternOther, s64: Swag.require(false)
@@ -254,7 +254,7 @@ func(T) patternOverload(value: T)->s32 where not (T is IPatternValue) => 2
     }
 }
 
-func patternPointerMatch(value: *PatternBase?)->s32
+func patternPointerMatch(value: maybe *PatternBase)->s32
 {
     switch value
     {
@@ -264,7 +264,7 @@ func patternPointerMatch(value: *PatternBase?)->s32
     }
 }
 
-func patternPointerOnly(value: *PatternBase?)->bool
+func patternPointerOnly(value: maybe *PatternBase)->bool
 {
     switch value
     {
@@ -277,17 +277,17 @@ func patternPointerOnly(value: *PatternBase?)->bool
 {
     var value: PatternValue
     Swag.require(patternPointerMatch(null) == 0)
-    Swag.require(patternPointerMatch(&value) == 42)
+    Swag.require(patternPointerMatch(ref value) == 42)
     Swag.require(patternPointerOnly(null))
-    Swag.require(not patternPointerOnly(&value))
-    let empty: *PatternBase? = null
+    Swag.require(not patternPointerOnly(ref value))
+    let empty: maybe *PatternBase = null
     switch empty
     {
     case PatternValue: Swag.require(false)
     case null:         break
     default:           Swag.require(false)
     }
-    let base: *PatternBase = &value
+    let base: *PatternBase = ref value
     switch base
     {
     case null, PatternValue: break
@@ -301,7 +301,7 @@ func patternPointerOnly(value: *PatternBase?)->bool
     }
 }
 
-func(T) patternGenericSwitch(value: IPatternValue, unused: *T)->s32
+func patternGenericSwitch!{T}(value: IPatternValue, unused: *T)->s32
     where T is IPatternValue
 {
     switch #complete value
@@ -313,5 +313,5 @@ func(T) patternGenericSwitch(value: IPatternValue, unused: *T)->s32
 #test
 {
     var value: PatternValue
-    Swag.require(patternGenericSwitch(&value, &value) == 42)
+    Swag.require(patternGenericSwitch(ref value, ref value) == 42)
 }

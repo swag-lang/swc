@@ -26,7 +26,7 @@ using Swag, Core, Core.Errors
         0x71B7119B]
     const Seed = 0x6ACE748A_u32
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     for value in Encrypted
     {
         writer.writeLittleEndian(value)
@@ -37,7 +37,7 @@ using Swag, Core, Core.Errors
     Swag.require(samples[0] == 537 and samples[257] == 5788)
 
     var words: Array!{u8}
-    var expected = ByteStream.openWrite(&words)
+    var expected = ByteStream.openWrite(ref words)
     for value in samples
     {
         expected.writeLittleEndian(value)
@@ -46,9 +46,9 @@ using Swag, Core, Core.Errors
     Swag.require(Hash.Crc32.compute(words.toSlice()) == 0xE62F336C_u32)
 
     var error: Swag.Error
-    discard catch Raw.readSonySrfKey(bytes.toSlice()) as error
+    discard catch Raw.readSonySrfKey(bytes.toSlice()) into error
     Swag.require(error.value() is InvalidFormatError)
     bytes[0] ^= 0x80
-    discard catch Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples.buffer) as error
+    discard catch Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples.buffer) into error
     Swag.require(error.value() is InvalidFormatError)
 }

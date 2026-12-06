@@ -73,9 +73,9 @@ impl Writer
         .payload.clear()
         if not area.isEmpty()
         {
-            readArea(frame, area, &.rows)
+            readArea(frame, area, ref .rows)
             .deflate.init(.BestSpeed)
-            try .deflate.compress(&.payload, .rows.toSlice())
+            try .deflate.compress(ref .payload, .rows.toSlice())
         }
 
         try .sink.writeLittleEndian(RecordTag)
@@ -96,7 +96,7 @@ impl Writer
         }
         else if not area.isEmpty()
         {
-            writeArea(&.previous, area, .rows.toSlice())
+            writeArea(ref .previous, area, .rows.toSlice())
         }
 
         if isKey
@@ -153,7 +153,7 @@ impl Writer
         let first    = before.pixels.storage()
         let second   = after.pixels.storage()
 
-        func differs(a, b: const [*] u8, size: u64)->bool => Memory.compare(a, b, size) != 0
+        func differs(a, b: [*] const u8, size: u64)->bool => Memory.compare(a, b, size) != 0
 
         // Rows that changed, in picture coordinates.
         var top    = -1

@@ -4,7 +4,7 @@
 using Core.Errors
 
 // Overrides the command-line name associated with a reflected field.
-attr ArgParams(nameAlias: string? = null)
+attr ArgParams(nameAlias: maybe string = null)
 
 // Selects how [[Core.CommandLine.parse]] treats the tokens that designate no field.
 struct ParseOptions
@@ -21,7 +21,7 @@ struct ParseOptions
 // Each field has the name of the corresponding field of `T`. After
 // [[Core.CommandLine.parse]], a field is true when the command line assigned the matching
 // option.
-struct(T) IsSet
+struct IsSet!{T}
 {
     public
     {
@@ -41,7 +41,7 @@ struct(T) IsSet
 }
 
 // Describes what [[Core.CommandLine.parse]] found besides the values it stored.
-struct(T) Result
+struct Result!{T}
 {
     public
     {
@@ -100,7 +100,7 @@ private struct SplitArgument
     attachedValue: bool
 }
 
-private func splitArgumentsEx(args: const [..] string, options: ParseOptions)->Array!{SplitArgument}
+private func splitArgumentsEx(args: [..] const string, options: ParseOptions)->Array!{SplitArgument}
 {
     var result: #returntype
 
@@ -138,7 +138,7 @@ private func splitArgumentsEx(args: const [..] string, options: ParseOptions)->A
 // Returns `args` trimmed, without empty tokens, and with every `-option:value` or `-option=value` token split in two.
 //
 // The returned strings borrow from `args`.
-func splitArguments(args: const [..] string, options: ParseOptions)->Array!{string}
+func splitArguments(args: [..] const string, options: ParseOptions)->Array!{string}
 {
     var result: #returntype
     for it in splitArgumentsEx(args, options)
@@ -157,7 +157,7 @@ struct FieldResult
 {
     public
     {
-        field: const *Swag.TypeValue?     // Designated field, or null when the option designates none.
+        field: maybe *const Swag.TypeValue     // Designated field, or null when the option designates none.
         index: u64 = Swag.U64.Max         // Index of the field in its struct, or [[Swag.U64.Max]] when there is none.
     }
 }
@@ -206,11 +206,11 @@ func isSameName(candidate: string, name: string)->bool
 //
 // Names are matched like [[Core.CommandLine.isSameName]] does. The result has a null `field`
 // when no field matches.
-func getField(typeStruct: const *Swag.TypeInfoStruct, name: string)->FieldResult
+func getField(typeStruct: *const Swag.TypeInfoStruct, name: string)->FieldResult
 {
     var result: #returntype
 
-    for &field, index in typeStruct.fields
+    for ref field, index in typeStruct.fields
     {
         if isSameName(field.name orelse "", name)
         {
@@ -219,7 +219,7 @@ func getField(typeStruct: const *Swag.TypeInfoStruct, name: string)->FieldResult
             return result
         }
 
-        let aliasName = Reflection.attributeValue(field, ArgParams, "nameAlias", cast(string?, null))
+        let aliasName = Reflection.attributeValue(field, ArgParams, "nameAlias", cast(maybe string, null))
         if aliasName != null and isSameName(aliasName orelse "", name)
         {
             result.field = field
@@ -241,7 +241,7 @@ func getField(typeStruct: const *Swag.TypeInfoStruct, name: string)->FieldResult
 // what it does not understand to another program.
 // An explicit empty attached value such as `-name=` stays separate from the next argument.
 // String fields receive the empty value; other field types validate it normally.
-func(T) parse(st: *T, args: const [..] string, options = ParseOptions{})->Result fail
+func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Result fail
 {
     #[Swag.Mixin]
     func requireNextValue(typeField: typeinfo) fail
@@ -321,7 +321,7 @@ func(T) parse(st: *T, args: const [..] string, options = ParseOptions{})->Result
         if Reflection.isBool(typeField) and
            (argumentIndex + 1 == argumentCount or isOption(tokens[argumentIndex + 1].value, options))
         {
-            cast(*bool, destination)[] = true
+            deref cast(*bool, destination) = true
         }
         // Parse scalar values through the same reflected storage contract.
         else if typeField == #typeof(Core.String) or
@@ -344,7 +344,7 @@ func(T) parse(st: *T, args: const [..] string, options = ParseOptions{})->Result
 
             catch {
                 remaining = try StrConv.parseValue(destination, typeField, value)
-            } as errOutcome
+            } into errOutcome
 
             let err = errOutcome.value()
             argumentIndex += 1
@@ -408,7 +408,7 @@ func(T) parse(st: *T, args: const [..] string, options = ParseOptions{})->Result
         }
 
         // 'IsSet' holds one 'bool' per field of 'T', in field order.
-        cast([*] bool, &result.isSet)[fieldResult.index] = true
+        cast([*] bool, ref result.isSet)[fieldResult.index] = true
     }
 
     return result

@@ -6,7 +6,7 @@ impl IRenderer for RenderCpu
 {
     mtd const impl needsNativeWindow()->bool => false
 
-    mtd impl createContext(renderHandle: const *void?, width, height: s32, _: *RenderContext? = null)->RenderContext fail
+    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, _: maybe *RenderContext = null)->RenderContext fail
     {
         Swag.assert(renderHandle == null, "CPU renderer contexts do not use a platform drawable")
         Swag.assert(width > 0 and height > 0, "renderer context dimensions must be positive")
@@ -15,10 +15,10 @@ impl IRenderer for RenderCpu
 
     mtd impl deleteContext(context: *RenderContext)
     {
-        context[] = {}
+        deref context = {}
     }
 
-    mtd impl fontCache()->*FontCache => &.fonts
+    mtd impl fontCache()->*FontCache => ref .fonts
 
     mtd impl init() {}
 
@@ -60,12 +60,12 @@ impl IRenderer for RenderCpu
         painter.markSubmitted()
     }
 
-    mtd impl bindRenderTarget(target: *RenderTarget, _: *Math.Rectangle? = null)
+    mtd impl bindRenderTarget(target: *RenderTarget, _: maybe *Math.Rectangle = null)
     {
         .bindRenderTargetImpl(target)
     }
 
-    mtd impl readRenderTarget(target: const *RenderTarget, x, y, width, height: s32)->Image => .readRenderTargetImpl(target, x, y, width, height)
+    mtd impl readRenderTarget(target: *const RenderTarget, x, y, width, height: s32)->Image => .readRenderTargetImpl(target, x, y, width, height)
 
     mtd impl unbindRenderTargetToImage(x, y, width, height: s32)->Image => .unbindRenderTargetToImageImpl(x, y, width, height)
 
@@ -81,15 +81,15 @@ impl IRenderer for RenderCpu
         .deleteRenderTargetImpl(target)
     }
 
-    mtd impl addImage(view: const *YuvPlanarView)->Texture => .addImageImpl(view)
+    mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
 
-    mtd impl updateTexture(texture: Texture, view: const *YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
 
     mtd impl addImage(fullName: string)->Texture fail => try .addImageImpl(fullName)
 
-    mtd impl addImage(image: Image)->Texture => .addImageImpl(&image)
+    mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
-    mtd impl updateTexture(texture: Texture, pixels: const *u8)->bool => .updateTextureImpl(texture, pixels)
+    mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .updateTextureImpl(texture, pixels)
 
     mtd impl readTexturePixels(texture: Texture, pixelFormat: PixelFormat)->Array!{u8} => .readTexturePixelsImpl(texture, pixelFormat)
 
@@ -130,7 +130,7 @@ impl IRenderer for RenderCpu
 
     mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget => .acquireRenderTargetImpl(width, height)
 
-    mtd impl releaseRenderTarget(target: *RenderTarget?)
+    mtd impl releaseRenderTarget(target: maybe *RenderTarget)
     {
         .releaseRenderTargetImpl(target)
     }
@@ -143,7 +143,7 @@ impl RenderCpu
     // Keep the image and its pixels stable until the texture is removed. The
     // renderer never edits or frees a borrowed image and refuses texture
     // updates to it. Premultiplied inputs use an owned conversion to straight alpha.
-    mtd addBorrowedImage(image: const *Image)->Texture
+    mtd addBorrowedImage(image: *const Image)->Texture
     {
         if image.alphaMode == .Premultiplied
         {

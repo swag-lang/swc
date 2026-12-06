@@ -19,7 +19,7 @@ using Swag, Core, Core.Errors
 
     const Expected = "/* XPM */\nstatic const char *image[] = {\n\"3 2 3 1\",\n\"! c #00FF00\",\n\"# c #FF0000\",\n\"$ c #0000FF\",\n\"!!#\",\n\"$#$\"\n};\n"
     let encoded = expect image.encodeToBytes("picture.xpm")
-    Swag.require(Slice.equals(encoded.toSlice(), cast(const [..] u8, Expected)))
+    Swag.require(Slice.equals(encoded.toSlice(), cast([..] const u8, Expected)))
     let decoded = expect Image.decode("picture.xpm", encoded.toSlice())
     Swag.require(decoded.width == image.width and
                  decoded.height == image.height and
@@ -36,14 +36,14 @@ using Swag, Core, Core.Errors
     gray.pixels[1] = 255
     let grayBytes = expect gray.encodeToBytes("gray.xpm")
     const GrayExpected = "/* XPM */\nstatic const char *image[] = {\n\"2 1 2 1\",\n\"! c #000000\",\n\"# c #FFFFFF\",\n\"!#\"\n};\n"
-    Swag.require(Slice.equals(grayBytes.toSlice(), cast(const [..] u8, GrayExpected)))
+    Swag.require(Slice.equals(grayBytes.toSlice(), cast([..] const u8, GrayExpected)))
 
     var rgba = Image.create(2, 1, .RGBA8)
     const Pixels: [8] u8 = [0, 0, 0, 0, 0, 0, 0, 255]
     Memory.copy(rgba.pixels.storage(), Pixels.buffer, Pixels.count)
     let alphaBytes = expect rgba.encodeToBytes("alpha.xpm")
     const AlphaExpected = "/* XPM */\nstatic const char *image[] = {\n\"2 1 2 1\",\n\"! c None\",\n\"# c #000000\",\n\"!#\"\n};\n"
-    Swag.require(Slice.equals(alphaBytes.toSlice(), cast(const [..] u8, AlphaExpected)))
+    Swag.require(Slice.equals(alphaBytes.toSlice(), cast([..] const u8, AlphaExpected)))
     let decoded = expect Image.decode("alpha.xpm", alphaBytes.toSlice())
     Swag.require(decoded.pixels[3] == 0 and decoded.pixels[7] == 255)
 }
@@ -59,7 +59,7 @@ using Swag, Core, Core.Errors
 
     let encoded = expect gray.encodeToBytes("wide-palette.xpm")
     const Prefix = "/* XPM */\nstatic const char *image[] = {\n\"93 1 93 2\",\n\"!! c #000000\",\n\"!# c #010101\",\n\"!$ c #020202\",\n"
-    Swag.require(Slice.equals(encoded.toSlice()[until Prefix.count], cast(const [..] u8, Prefix)))
+    Swag.require(Slice.equals(encoded.toSlice()[until Prefix.count], cast([..] const u8, Prefix)))
     let decoded = expect Image.decode("wide-palette.xpm", encoded.toSlice())
     Swag.require(decoded.width == 93 and decoded.height == 1)
 }
@@ -70,11 +70,11 @@ using Swag, Core, Core.Errors
     var partial = Image.create(1, 1, .RGBA8)
     partial.pixels[3] = 127
     var error: Swag.Error
-    discard catch partial.encodeToBytes("partial.xpm") as error
+    discard catch partial.encodeToBytes("partial.xpm") into error
     Swag.require(error.value() is UnsupportedFormatError)
 
     var wide = Image.create(1, 1, .Gray16)
-    discard catch wide.encodeToBytes("wide.xpm") as error
+    discard catch wide.encodeToBytes("wide.xpm") into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -98,7 +98,7 @@ using Swag, Core, Core.Errors
 #test
 {
     let source = "! XPM2\r\n! comment\n\n6 1 6 1\n  c None\ng c green\na c Gray\np c purple\nh g4 grEy50\nr m rgb:a/0/ff\n gaphr\n"
-    let image  = expect Image.decode("icon.picon", cast(const [..] u8, source))
+    let image  = expect Image.decode("icon.picon", cast([..] const u8, source))
     const Expected: [24] u8 = [0, 0, 0, 0, 0, 255, 0, 255, 190, 190, 190, 255,
                                160, 32, 240, 255, 127, 127, 127, 255, 170, 0, 255, 255]
     Swag.require(image.width == 6 and image.height == 1 and image.pixelFormat == .RGBA8)
@@ -108,12 +108,12 @@ using Swag, Core, Core.Errors
 // Probe only reads the geometry. Pixel decoding remains subject to byte limits.
 #test
 {
-    let source = cast(const [..] u8, "/* XPM */\nstatic char * pix[] = {\"8 4 3 2\"")
+    let source = cast([..] const u8, "/* XPM */\nstatic char * pix[] = {\"8 4 3 2\"")
     let image  = expect Image.decode("probe.xpm", source, {decodePixels: false})
     Swag.require(image.width == 8 and image.height == 4 and image.pixelFormat == .RGBA8 and image.pixels.isEmpty())
 
     var error: Swag.Error
-    catch { discard try Image.decode("probe.xpm", source, {maxDecodedBytes: 127}) } as error
+    catch { discard try Image.decode("probe.xpm", source, {maxDecodedBytes: 127}) } into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -127,7 +127,7 @@ using Swag, Core, Core.Errors
                    "/* XPM */\nchar *pix[]={\"1 1 1 1\",\"a c red\",\"a\";"]
     {
         var error: Swag.Error
-        catch { discard try Image.decode("bad.xpm", cast(const [..] u8, source)) } as error
+        catch { discard try Image.decode("bad.xpm", cast([..] const u8, source)) } into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }
@@ -136,13 +136,13 @@ using Swag, Core, Core.Errors
 #test
 {
     let source = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefghabcdefg2        \n"
-    let bytes  = cast(const [..] u8, source)
+    let bytes  = cast([..] const u8, source)
     var error: Swag.Error
-    catch { discard try Image.decode("wide.xpm", bytes) } as error
+    catch { discard try Image.decode("wide.xpm", bytes) } into error
     Swag.require(error.value() is InvalidFormatError)
 
     let valid = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefg1abcdefg2        \n"
-    let image = expect Image.decode("wide.xpm", cast(const [..] u8, valid))
+    let image = expect Image.decode("wide.xpm", cast([..] const u8, valid))
     const Expected: [12] u8 = [7, 8, 9, 255, 10, 11, 12, 255, 0, 0, 0, 0]
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
@@ -159,7 +159,7 @@ using Swag, Core, Core.Errors
     source += "a\\\"\"};"
 
     let image  = expect Image.decode("dense.xpm", source.toSlice())
-    let pixels = cast(const [*] u32, image.pixels.storage())
+    let pixels = cast([*] const u32, image.pixels.storage())
     for i in 2047
     {
         Swag.require(pixels[i] == Math.littleEndianToNative(0xFF30_2010_u32))

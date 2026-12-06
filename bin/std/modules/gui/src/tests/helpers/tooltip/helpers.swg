@@ -21,7 +21,7 @@ func collectTree(wnd: *Wnd, result: *Array!{*Wnd})
 func assertPassiveAndFits(tip: *FrameWnd, label: *Label)
 {
     var tree: Array!{*Wnd}
-    collectTree(tip, &tree)
+    collectTree(tip, ref tree)
 
     // No viewport, no editable field, and no stop the keyboard traversal could land on.
     for wnd in tree

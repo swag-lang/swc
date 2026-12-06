@@ -58,16 +58,16 @@ func onResize(_: *Env.Window, width, height: s32)
     defer catch g_Window.close()
     #static if #os == Swag.TargetOs.Linux
     {
-        g_Context = try Ogl.Platform.Xcb.createContext(&g_Window)
+        g_Context = try Ogl.Platform.Xcb.createContext(ref g_Window)
     }
     else
     {
-        g_Context = try Ogl.Platform.Win32.createContext(&g_Window)
+        g_Context = try Ogl.Platform.Win32.createContext(ref g_Window)
     }
 
     defer g_Context.destroy()
 
-    g_Window.callbacks.onResize = &onResize
+    g_Window.callbacks.onResize = ref onResize
 
     try g_Window.show()
 

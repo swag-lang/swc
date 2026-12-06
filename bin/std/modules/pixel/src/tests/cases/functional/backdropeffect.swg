@@ -6,11 +6,11 @@ using Core
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 96, height: 64})
     var painter = Painter.create(renderer)
     painter.begin()
-    BackdropEffect{algorithm: .Gaussian, radius: 6}.draw(&painter, {0, 0, 96, 64})
+    BackdropEffect{algorithm: .Gaussian, radius: 6}.draw(ref painter, {0, 0, 96, 64})
     painter.end()
     var targets = 0
     for command in painter.commandBuffer where Swag.kindOf(command.op) == .ReleaseRenderTarget
@@ -19,7 +19,7 @@ using Core
     }
 
     Swag.require(targets == 2)
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     renderer.end()
 }
 
@@ -27,11 +27,11 @@ using Core
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 96, height: 64})
     var painter = Painter.create(renderer)
     painter.begin()
-    BackdropEffect{algorithm: .DualKawase, radius: 16}.draw(&painter, {0, 0, 96, 64})
+    BackdropEffect{algorithm: .DualKawase, radius: 16}.draw(ref painter, {0, 0, 96, 64})
     painter.end()
 
     var targetReleases: u64
@@ -42,7 +42,7 @@ using Core
 
     // Each acquired target is released once: one capture plus four downsample levels.
     Swag.require(targetReleases == 5)
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     renderer.end()
 }
 
@@ -52,11 +52,11 @@ func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f3
     let width  = cast(s32, 96 * scale)
     let height = cast(s32, 64 * scale)
     var target = renderer.createRenderTarget(width, height)
-    defer renderer.deleteRenderTarget(&target)
+    defer renderer.deleteRenderTarget(ref target)
     var painter = Painter.create(renderer)
     painter.begin()
     painter.setContentScale(scale)
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.setColorMaskFull()
     painter.clear(Argb.White)
     painter.setAntialiased(false)
@@ -68,15 +68,15 @@ func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f3
     painter.translateTransform(8, 4)
     painter.pushClippingRect({8, 4, 64, 48})
     let effect = BackdropEffect{algorithm: algorithm, radius: 6}
-    effect.draw(&painter, {0, 0, 80, 56})
+    effect.draw(ref painter, {0, 0, 80, 56})
     painter.popClippingRect()
 
     // Foreground is drawn after the material and must stay sharp.
     painter.fillRect(Math.Rectangle{32, 24, 8, 8}, Argb.Red)
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
-    return renderer.readRenderTarget(&target, 0, 0, width, height)
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, width, height)
 }
 
 #test
@@ -86,7 +86,7 @@ func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f3
         for scale in [1.0_f32, 1.5]
         {
             var cpu: RenderCpu
-            let image = renderBackdropScene(&cpu, algorithm, scale)
+            let image = renderBackdropScene(ref cpu, algorithm, scale)
             assertPixel(image, cast(s32, 42 * scale), cast(s32, 30 * scale), Argb.Red)
             assertPixel(image, cast(s32, 2 * scale), cast(s32, 20 * scale), Argb.Black)
             let softened = image.pixelColor(cast(s32, 34 * scale), cast(s32, 20 * scale))
@@ -102,17 +102,17 @@ func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f3
     for algorithm in [BackdropBlur.Gaussian, .DualKawase]
     {
         var cpu:      RenderCpu
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         renderer.begin({width: 31, height: 19})
         var painter = Painter.create(renderer)
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(0xFF6080A0))
         let effect = BackdropEffect{algorithm: algorithm, radius: 12}
-        effect.draw(&painter, {-4, -3, 40, 30})
-        effect.draw(&painter, {0, 0, 31, 19})
+        effect.draw(ref painter, {-4, -3, 40, 30})
+        effect.draw(ref painter, {0, 0, 31, 19})
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         renderer.end()
         let image = cpu.surfaceImage()
         for y in image.height
@@ -133,18 +133,18 @@ func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f3
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 12, height: 8})
     var painter = Painter.create(renderer)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Argb.Red)
-    BackdropEffect{radius: 0, saturation: 0}.draw(&painter, {0, 0, 4, 8})
-    BackdropEffect{radius: 0, tint: Color.fromArgb(Argb.Blue)}.draw(&painter, {4, 0, 4, 8})
-    BackdropEffect{opacity: 0}.draw(&painter, {8, 0, 4, 8})
-    BackdropEffect{}.draw(&painter, {})
+    BackdropEffect{radius: 0, saturation: 0}.draw(ref painter, {0, 0, 4, 8})
+    BackdropEffect{radius: 0, tint: Color.fromArgb(Argb.Blue)}.draw(ref painter, {4, 0, 4, 8})
+    BackdropEffect{opacity: 0}.draw(ref painter, {8, 0, 4, 8})
+    BackdropEffect{}.draw(ref painter, {})
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     renderer.end()
     let image = cpu.surfaceImage()
     let gray  = image.pixelColor(1, 1)
@@ -157,7 +157,7 @@ func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f3
 #test
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 24, height: 16})
     var painter = Painter.create(renderer)
     painter.begin()
@@ -167,13 +167,13 @@ func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f3
     painter.startClippingRegion()
     painter.fillRect(Math.Rectangle{4, 4, 12, 8}, Argb.White)
     painter.endClippingRegion()
-    BackdropEffect{radius: 4, tint: Color.fromArgb(Argb.Blue), opacity: 0.5}.draw(&painter, {0, 0, 24, 16})
+    BackdropEffect{radius: 4, tint: Color.fromArgb(Argb.Blue), opacity: 0.5}.draw(ref painter, {0, 0, 24, 16})
     painter.resetClippingRegion()
 
     // The material must have restored the caller's full mask and unrestricted scissor.
     painter.fillRect(Math.Rectangle{20, 12, 4, 4}, Argb.Green)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     renderer.end()
     let image  = cpu.surfaceImage()
     let inside = image.pixelColor(8, 8)

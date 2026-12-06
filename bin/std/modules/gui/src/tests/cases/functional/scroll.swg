@@ -47,7 +47,7 @@ impl IWnd for ResponsiveScrollView
 {
     var host: Testing.HeadlessHost
     host.setup(300, 300)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.updateFlags(.DisableHorizontal)
     let view = scroll.createView!{ResponsiveScrollView}()
     view.threshold = 190
@@ -64,7 +64,7 @@ impl IWnd for ResponsiveScrollView
 {
     var host: Testing.HeadlessHost
     host.setup(300, 300)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 196})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 196})
     scroll.updateFlags(.DisableHorizontal)
     let view = scroll.createView!{ResponsiveScrollView}()
     scroll.setScrollSize(0, 200)
@@ -85,7 +85,7 @@ impl IWnd for ResponsiveScrollView
 {
     var host: Testing.HeadlessHost
     host.setup(320, 300)
-    let parent = Wnd.create!{Wnd}(&host.root, "", {0, 0, 240, 240})
+    let parent = Wnd.create!{Wnd}(ref host.root, "", {0, 0, 240, 240})
     parent.padding = {24, 24, 24, 24}
     let scroll = Wnd.create!{ScrollWnd}(parent)
     scroll.dockStyle = .Center
@@ -107,7 +107,7 @@ impl IWnd for ResponsiveScrollView
 {
     var host: Testing.HeadlessHost
     host.setup(300, 300)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 196, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 196, 200})
     let view   = scroll.createView!{ResponsiveScrollView}()
     view.horizontal = true
     scroll.setScrollSize(200, 0)
@@ -127,7 +127,7 @@ impl IWnd for ResponsiveScrollView
 {
     var host: Testing.HeadlessHost
     host.setup(260, 260)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     let view   = scroll.createView!{Wnd}()
     let room   = view.position
 
@@ -150,7 +150,7 @@ impl IWnd for ResponsiveScrollView
 {
     var host: Testing.HeadlessHost
     host.setup(300, 300)
-    let parent = Wnd.create!{Wnd}(&host.root, "", {0, 0, 240, 240})
+    let parent = Wnd.create!{Wnd}(ref host.root, "", {0, 0, 240, 240})
     parent.padding = {24, 24, 24, 24}
     let scroll = Wnd.create!{ScrollWnd}(parent)
     scroll.dockStyle = .Center
@@ -180,7 +180,7 @@ impl IWnd for ResponsiveScrollView
     var host: Testing.HeadlessHost
     host.setup(260, 260)
     host.setReducedMotion(false)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     let view   = scroll.createView!{Wnd}()
     scroll.setScrollSize(200, 1000)
     let edge = Math.Point{180, 100}
@@ -225,7 +225,7 @@ impl IWnd for ResponsiveScrollView
 {
     var host: Testing.HeadlessHost
     host.setup(260, 260)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.createView!{Wnd}()
     scroll.setScrollSize(100, 1000)
     let viewport = scroll.view.position
@@ -244,7 +244,7 @@ impl IWnd for ResponsiveScrollView
     var host: Testing.HeadlessHost
     host.setup(260, 260)
     host.setReducedMotion(false)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     let view   = scroll.createView!{Wnd}()
     scroll.setScrollSize(1000, 1000)
 
@@ -273,7 +273,7 @@ impl IWnd for ResponsiveScrollView
     var host: Testing.HeadlessHost
     host.setup(260, 260)
     host.setReducedMotion(false)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.createView!{Wnd}()
     scroll.setScrollSize(100000, 100000)
     scroll.smoothScrollTo({10000, 10000})
@@ -341,10 +341,10 @@ func scrollHeadlessSize(_: *ScrollWnd, _, _: Math.Point)
     ScrollHeadlessPosCount  = 0
     ScrollHeadlessSizeCount = 0
 
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.createView!{Wnd}()
-    scroll.sigScrollPositionChanged += &scrollHeadlessPos
-    scroll.sigScrollSizeChanged     += &scrollHeadlessSize
+    scroll.sigScrollPositionChanged += ref scrollHeadlessPos
+    scroll.sigScrollSizeChanged     += ref scrollHeadlessSize
 
     scroll.setScrollSize(1000, 1000)
     Swag.require(ScrollHeadlessSizeCount == 1)
@@ -369,7 +369,7 @@ func scrollHeadlessSize(_: *ScrollWnd, _, _: Math.Point)
 {
     var host: Testing.HeadlessHost
     host.setup(260, 260)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.createView!{Wnd}()
     scroll.setScrollSize(50, 50)
 
@@ -382,7 +382,7 @@ func scrollHeadlessSize(_: *ScrollWnd, _, _: Math.Point)
 {
     var host: Testing.HeadlessHost
     host.setup(260, 260)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.updateFlags(.DisableHorizontal)
     scroll.createView!{Wnd}()
     scroll.setScrollSize(1000, 1000)
@@ -398,7 +398,7 @@ func scrollHeadlessSize(_: *ScrollWnd, _, _: Math.Point)
 {
     var host: Testing.HeadlessHost
     host.setup(260, 260)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.createView!{Wnd}()
     scroll.setScrollSize(1000, 1000)
     scroll.setScrollPos(1000, 1000)
@@ -414,7 +414,7 @@ func scrollHeadlessSize(_: *ScrollWnd, _, _: Math.Point)
 {
     var host: Testing.HeadlessHost
     host.setup(360, 260)
-    let outer = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 300, 200})
+    let outer = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 300, 200})
     outer.createView!{Wnd}()
     outer.setScrollSize(900, 900)
     let first = PushButton.create(outer.view, "First", {0, 0, 80, 26})
@@ -455,7 +455,7 @@ struct ScrollHeadlessViewport
 {
     var host: Testing.HeadlessHost
     host.setup(360, 260)
-    let outer = Wnd.create!{ScrollHeadlessViewport}(&host.root, "", {0, 0, 300, 200})
+    let outer = Wnd.create!{ScrollHeadlessViewport}(ref host.root, "", {0, 0, 300, 200})
     outer.createView!{Wnd}()
     outer.setScrollSize(900, 900)
     let last = PushButton.create(outer.view, "Last", {600, 600, 80, 26})
@@ -473,7 +473,7 @@ struct ScrollHeadlessViewport
     var host: Testing.HeadlessHost
     host.setup(260, 260)
     host.setReducedMotion(false)
-    let scroll = Wnd.create!{ScrollWnd}(&host.root, "", {0, 0, 200, 200})
+    let scroll = Wnd.create!{ScrollWnd}(ref host.root, "", {0, 0, 200, 200})
     scroll.createView!{Wnd}()
     scroll.setScrollSize(1000, 1000)
     host.finishAnimations()

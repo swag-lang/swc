@@ -36,11 +36,11 @@ using Core, Pixel
     }
 
     let fileName = Testing.tempFilePath("outline-markdown-", ".md")
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(640, 360)
     view.applyLayout()
     let queued = view.revealHeading(offset)
@@ -86,7 +86,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(640, 360)
     let source = "<html><body><h1>Guide &amp; help</h1><pre>h2 is text</pre><h2 style='display:none'>Hidden</h2><h2 style='visibility:hidden'>Invisible</h2><div style='height:900px'></div><h3><em>Repeated</em></h3><h3>Repeated</h3><div style='height:900px'></div></body></html>"
-    let view   = HtmlView.createText(&host.root, source)
+    let view   = HtmlView.createText(ref host.root, source)
     view.resize(640, 360)
     view.applyLayout()
     let headings = view.headings()
@@ -121,9 +121,9 @@ using Core, Pixel
     Swag.require(outline[3].pageIndex == Swag.U64.Max)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     var page = expect reader.loadPage(0)
-    view.exchangeDocument(&reader, &page)
+    view.exchangeDocument(ref reader, ref page)
     view.resize(640, 360)
     view.applyLayout()
     view.setZoom(1)
@@ -152,14 +152,14 @@ using Core, Pixel
     }
 
     source += "</body></html>"
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(640, 360)
     view.applyLayout()
     let headings = view.headings()
     Swag.require(headings.count == 7)
 
     var moves = 0
-    view.sigScrolled += func|&moves|(_) { moves += 1 }
+    view.sigScrolled += func|ref moves|(_) { moves += 1 }
 
     // At the top, the first text belongs to the title and to no later section.
     let top = view.readingOffset()
@@ -179,12 +179,12 @@ using Core, Pixel
     Swag.require(view.readingOffset() >= headings[5].sourceOffset)
 
     // A page shown whole is at its end, and a page without text has no reading offset.
-    let short = HtmlView.createText(&host.root, "<html><body><p>One line.</p></body></html>")
+    let short = HtmlView.createText(ref host.root, "<html><body><p>One line.</p></body></html>")
     short.resize(640, 360)
     short.applyLayout()
     Swag.require(short.readingProgress() == 1)
     Swag.require(short.readingOffset() != Swag.U64.Max)
-    let empty = HtmlView.createText(&host.root, "<html><body></body></html>")
+    let empty = HtmlView.createText(ref host.root, "<html><body></body></html>")
     empty.resize(640, 360)
     empty.applyLayout()
     Swag.require(empty.readingOffset() == Swag.U64.Max)

@@ -36,7 +36,7 @@ using Swag, Core
             .end()
         }
 
-        let image = renderCpu(208, 152, &painter)
+        let image = renderCpu(208, 152, ref painter)
         Swag.require(image.pixelColor(198, 138) == Expected)
         Swag.require(image.pixelColor(199, 139) == Expected)
     }

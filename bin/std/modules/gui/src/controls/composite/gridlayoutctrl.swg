@@ -46,7 +46,7 @@ struct GridLayoutCtrl
         verticalSpacing:   f32 = 5       // Gap between adjacent rows.
     }
 
-    layout:       Array!{*Wnd?}         // Window assigned to each cell.
+    layout:       Array!{maybe *Wnd}         // Window assigned to each cell.
     columnTracks: Array!{GridTrack}     // Column definitions.
     rowTracks:    Array!{GridTrack}     // Row definitions.
 }
@@ -167,7 +167,7 @@ private impl GridLayoutCtrl
             result.add(0)
         }
 
-        var done: Array!{*Wnd?}
+        var done: Array!{maybe *Wnd}
         let client = .paddedClientRect()
         for row in .numRows
         {
@@ -216,7 +216,7 @@ private impl GridLayoutCtrl
         return result
     }
 
-    mtd computeTrackSizes(tracks: const [..] GridTrack, content: const [..] f32, available: f32, spacing: f32, forceEqual: bool)->Array!{f32}
+    mtd computeTrackSizes(tracks: [..] const GridTrack, content: [..] const f32, available: f32, spacing: f32, forceEqual: bool)->Array!{f32}
     {
         var result: #returntype
         let count = tracks.count
@@ -322,7 +322,7 @@ private impl GridLayoutCtrl
         return result
     }
 
-    mtd trackOffset(sizes: const [..] f32, idx: s32, spacing: f32)->f32
+    mtd trackOffset(sizes: [..] const f32, idx: s32, spacing: f32)->f32
     {
         var result: #returntype
         for i in idx
@@ -334,7 +334,7 @@ private impl GridLayoutCtrl
         return result
     }
 
-    mtd trackSpanSize(sizes: const [..] f32, idx, span: s32, spacing: f32)->f32
+    mtd trackSpanSize(sizes: [..] const f32, idx, span: s32, spacing: f32)->f32
     {
         var result: #returntype
         for i in span
@@ -382,7 +382,7 @@ impl GridLayoutCtrl
         let colWidths  = .computeTrackSizes(.columnTracks.toSlice(), colContent.toSlice(), client.width, .horizontalSpacing, .flags.has(.EqualColumnWidths))
         let rowHeights = .computeTrackSizes(.rowTracks.toSlice(), rowContent.toSlice(), client.height, .verticalSpacing, .flags.has(.EqualRowHeights))
 
-        var done: Array!{*Wnd?}
+        var done: Array!{maybe *Wnd}
         var maxW, maxH = 0_f32
         for row in .numRows
         {

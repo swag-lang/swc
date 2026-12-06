@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-private func referenceScaleRow(imgDst: *Image, imgSrc: const *Image, row: s64, contrib: const *ResizeTools.LineContrib)
+private func referenceScaleRow(imgDst: *Image, imgSrc: *const Image, row: s64, contrib: *const ResizeTools.LineContrib)
 {
     let srcRow = imgSrc.pixels.storage() + cast(u64, row) * cast(u64, imgSrc.rowStride)
     let dstRow = imgDst.pixels.storage() + cast(u64, row) * cast(u64, imgDst.rowStride)
@@ -14,7 +14,7 @@ private func referenceScaleRow(imgDst: *Image, imgSrc: const *Image, row: s64, c
         for var sourceX = contribution.left; sourceX <= contribution.right; sourceX += 1
         {
             let value  = readPixelValue(srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel, imgSrc.pixelFormat)
-            let factor = cast(f32, weight[])
+            let factor = cast(f32, deref weight)
             sum.r  += value.r * factor
             sum.g  += value.g * factor
             sum.b  += value.b * factor
@@ -26,7 +26,7 @@ private func referenceScaleRow(imgDst: *Image, imgSrc: const *Image, row: s64, c
     }
 }
 
-private func referenceScaleCol(imgDst: *Image, imgSrc: const *Image, col: s64, contrib: const *ResizeTools.LineContrib)
+private func referenceScaleCol(imgDst: *Image, imgSrc: *const Image, col: s64, contrib: *const ResizeTools.LineContrib)
 {
     let srcCol = imgSrc.pixels.storage() + cast(u64, col) * imgSrc.bytesPerPixel
     let dstCol = imgDst.pixels.storage() + cast(u64, col) * imgDst.bytesPerPixel
@@ -38,7 +38,7 @@ private func referenceScaleCol(imgDst: *Image, imgSrc: const *Image, col: s64, c
         for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
         {
             let value  = readPixelValue(srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride), imgSrc.pixelFormat)
-            let factor = cast(f32, weight[])
+            let factor = cast(f32, deref weight)
             sum.r  += value.r * factor
             sum.g  += value.g * factor
             sum.b  += value.b * factor
@@ -50,12 +50,12 @@ private func referenceScaleCol(imgDst: *Image, imgSrc: const *Image, col: s64, c
     }
 }
 
-private func requireResizeMatches(actual, expected: const *Image)
+private func requireResizeMatches(actual, expected: *const Image)
 {
     if actual.pixelFormat == .RGBAF32
     {
-        let actualPixels   = cast(const [*] f32, actual.pixels.storage())
-        let expectedPixels = cast(const [*] f32, expected.pixels.storage())
+        let actualPixels   = cast([*] const f32, actual.pixels.storage())
+        let expectedPixels = cast([*] const f32, expected.pixels.storage())
         for index in expected.byteCount / 4
         {
             Swag.require(Math.abs(actualPixels[index] - expectedPixels[index]) <= 0.000001_f32)
@@ -99,8 +99,8 @@ private func requireResizeMatches(actual, expected: const *Image)
 
     if actual.pixelFormat == .RGBA16
     {
-        let actualPixels   = cast(const [*] u16, actual.pixels.storage())
-        let expectedPixels = cast(const [*] u16, expected.pixels.storage())
+        let actualPixels   = cast([*] const u16, actual.pixels.storage())
+        let expectedPixels = cast([*] const u16, expected.pixels.storage())
         for index in expected.byteCount / 2
         {
             let delta = Math.abs(cast(s32, actualPixels[index]) - cast(s32, expectedPixels[index]))
@@ -114,16 +114,16 @@ private func requireResizeMatches(actual, expected: const *Image)
 }
 
 // Recompute filtered pixels through the generic read/write helpers as an independent reference.
-private func serialFilteredResize(source: const *Image, width, height: s32, mode: Image.ResizeMode)->Image
+private func serialFilteredResize(source: *const Image, width, height: s32, mode: Image.ResizeMode)->Image
 {
     var convertedSource: Image
     var workSource       = source
     let needsPremultiply = source.pixelFormat.hasAlpha() and source.alphaMode == .Straight
     if needsPremultiply
     {
-        convertedSource = source[].convertedTo(.RGBAF32)
+        convertedSource = (deref source).convertedTo(.RGBAF32)
         convertedSource.convertAlphaTo(.Premultiplied)
-        workSource = &convertedSource
+        workSource = ref convertedSource
     }
 
     let outputAlphaMode     = needsPremultiply ? AlphaMode.Premultiplied : source.alphaMode
@@ -138,15 +138,15 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
     {
         if legacy
         {
-            ResizeTools.scaleRow(&intermediate, workSource, row, &horizontal)
+            ResizeTools.scaleRow(ref intermediate, workSource, row, ref horizontal)
         }
         else if format == .RGBAF32
         {
-            referenceScaleRow(&intermediate, workSource, row, &horizontal)
+            referenceScaleRow(ref intermediate, workSource, row, ref horizontal)
         }
         else
         {
-            ResizeTools.scaleRowGeneric(&intermediate, workSource, row, &horizontal)
+            ResizeTools.scaleRowGeneric(ref intermediate, workSource, row, ref horizontal)
         }
     }
 
@@ -154,15 +154,15 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
     {
         if legacy
         {
-            ResizeTools.scaleCol(&result, &intermediate, column, &vertical)
+            ResizeTools.scaleCol(ref result, ref intermediate, column, ref vertical)
         }
         else if format == .RGBAF32
         {
-            referenceScaleCol(&result, &intermediate, column, &vertical)
+            referenceScaleCol(ref result, ref intermediate, column, ref vertical)
         }
         else
         {
-            ResizeTools.scaleColGeneric(&result, &intermediate, column, &vertical)
+            ResizeTools.scaleColGeneric(ref result, ref intermediate, column, ref vertical)
         }
     }
 
@@ -197,14 +197,14 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
         {
             for size in dimensions
             {
-                let expected = serialFilteredResize(&source, size[0], size[1], mode)
+                let expected = serialFilteredResize(ref source, size[0], size[1], mode)
                 let actual   = source.resized(size[0], size[1], mode)
                 assertImage(actual, size[0], size[1], format)
                 Swag.require(actual.alphaMode == source.alphaMode)
-                requireResizeMatches(&actual, &expected)
+                requireResizeMatches(ref actual, ref expected)
                 var inPlace = source
                 inPlace.resize(size[0], size[1], mode)
-                requireResizeMatches(&inPlace, &expected)
+                requireResizeMatches(ref inPlace, ref expected)
             }
         }
 
@@ -223,9 +223,9 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
         source.pixels[index] = cast(u8, ((index * 31 + 7) & 0xFF))
     }
 
-    let expected  = serialFilteredResize(&source, 97, 71, .Bicubic)
-    let reference = &expected
-    parallel for |&source, reference| 7
+    let expected  = serialFilteredResize(ref source, 97, 71, .Bicubic)
+    let reference = ref expected
+    parallel for |ref source, reference| 7
     {
         let actual = source.resized(97, 71, .Bicubic)
         Swag.require(Memory.compare(actual.pixels.storage(), reference.pixels.storage(), reference.byteCount) == 0)
@@ -257,10 +257,10 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
     assertImage(byWidth, 2, 1, .Gray8)
     assertImage(byHeight, 3, 2, .Gray8)
 
-    let sourcePointer  = &source
+    let sourcePointer  = ref source
     let zeroDimensions = Swag.catchPanic(func|sourcePointer|()
     {
-        discard sourcePointer[].resized(0, 0)
+        discard (deref sourcePointer).resized(0, 0)
     })
     Swag.require(zeroDimensions.raised)
 }
@@ -371,7 +371,7 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
 
         for mode in [Image.ResizeMode.Bilinear, .Bicubic]
         {
-            let expected = serialFilteredResize(&source, 11, 9, mode)
+            let expected = serialFilteredResize(ref source, 11, 9, mode)
             let actual   = source.resized(11, 9, mode)
             Swag.require(actual.alphaMode == .Straight)
             Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
@@ -381,7 +381,7 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
             Swag.require(Memory.compare(inPlace.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
 
             var target = Image.create(3, 5, format)
-            source.resizedInto(&target, 11, 9, mode)
+            source.resizedInto(ref target, 11, 9, mode)
             Swag.require(Memory.compare(target.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
         }
     }
@@ -407,7 +407,7 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
     for mode in [Image.ResizeMode.Nearest, Image.ResizeMode.Bilinear, Image.ResizeMode.Bicubic]
     {
         let expected = source.resized(19, 0, mode)
-        source.resizedInto(&target, 19, 0, mode)
+        source.resizedInto(ref target, 19, 0, mode)
         assertImage(target, expected.width, expected.height, .BGRA8)
         Swag.require(target.alphaMode == source.alphaMode)
         Swag.require(target.metadata.count == 1 and target.metadata[0].value[0] == 0x5A)
@@ -420,7 +420,7 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
     for frame in 3
     {
         source.pixels[0] = cast(u8, frame)
-        source.resizedInto(&target, 19, 0, .Bilinear)
+        source.resizedInto(ref target, 19, 0, .Bilinear)
         Swag.require(target.pixels.storage() == storage)
         let expected = source.resized(19, 0, .Bilinear)
         Swag.require(Memory.compare(target.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
@@ -429,7 +429,7 @@ private func serialFilteredResize(source: const *Image, width, height: s32, mode
     // The source's own size copies its pixels.
     var premultiplied = source
     premultiplied.convertAlphaTo(.Premultiplied)
-    premultiplied.resizedInto(&target, 37, 29, .Bicubic)
+    premultiplied.resizedInto(ref target, 37, 29, .Bicubic)
     assertImage(target, 37, 29, .BGRA8)
     Swag.require(target.alphaMode == .Premultiplied)
     Swag.require(Memory.compare(target.pixels.storage(), premultiplied.pixels.storage(), premultiplied.byteCount) == 0)

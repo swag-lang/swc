@@ -51,7 +51,7 @@ internal impl MountPrivacyPublisher
         }
 
         var info: Linux.stat
-        if Linux.fstat(descriptor, &info) != 0
+        if Linux.fstat(descriptor, ref info) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
@@ -81,7 +81,7 @@ internal impl MountPrivacyPublisher
 
         .data   = assume cast(*MountPrivacyData, view)
         .handle = cast(*void, cast(u64, descriptor) + 1)
-        Atomic.exchange(&.data.sequence, 0)
+        Atomic.exchange(ref .data.sequence, 0)
     }
 
     mtd closeNative()
@@ -111,7 +111,7 @@ internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bo
     }
 
     var info: Linux.stat
-    if Linux.fstat(descriptor, &info) != 0 or
+    if Linux.fstat(descriptor, ref info) != 0 or
        info.st_size != #sizeof(MountPrivacyData) or
        info.st_uid != Linux.getuid() or
        (info.st_mode & 0x3F) != 0
@@ -143,7 +143,7 @@ internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bo
         return false
     }
 
-    if (Atomic.get(&data.flags) & 2) == 0 or not readMountPrivacyData(data, result)
+    if (Atomic.get(ref data.flags) & 2) == 0 or not readMountPrivacyData(data, result)
     {
         return false
     }

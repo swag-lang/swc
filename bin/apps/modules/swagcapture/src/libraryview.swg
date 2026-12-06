@@ -92,7 +92,7 @@ struct LibraryItem
 {
     fi:       File.FileInfo
     kind:     LibraryItemKind
-    capture:  *Capture?
+    capture:  maybe *Capture
     image:    Image
     width:    s32
     height:   s32
@@ -111,7 +111,7 @@ impl LibraryItem
     {
         if .texture.isValid()
         {
-            g_App.renderer.removeTexture(&.texture)
+            g_App.renderer.removeTexture(ref .texture)
         }
 
         Memory.delete(.capture)
@@ -122,7 +122,7 @@ impl LibraryItem
     mtd const name()->String => nameOf(.fi.fullName, .capture)
 
     // Returns the name of the item stored at `fullName` whose loaded capture is `capture`.
-    func nameOf(fullName: string, capture: const *Capture?)->String
+    func nameOf(fullName: string, capture: maybe *const Capture)->String
     {
         var result: #returntype
         if capture
@@ -162,7 +162,7 @@ struct LibraryView
     filterMonth:  u64
     filterDay:    u64
     listRefresh:  Time.Stopwatch
-    nameTimer:    *Gui.Timer?
+    nameTimer:    maybe *Gui.Timer
     nameTick:     u64
     late imgSpin: *Spinner
 }
@@ -355,7 +355,7 @@ impl IWnd for LibraryView
     }
 
     // The library owns the item's facts and actions; Gui supplies the common file-tile rendering.
-    mtd paintItem(painter: *Painter, it: *LibraryItem, index: u64, capture: *Capture?, itemLoaded: bool)->bool
+    mtd paintItem(painter: *Painter, it: *LibraryItem, index: u64, capture: maybe *Capture, itemLoaded: bool)->bool
     {
         let label          = LibraryItem.nameOf(it.fi.fullName, capture)
         let date           = it.fi.lastWriteTime
@@ -403,7 +403,7 @@ impl IWnd for LibraryView
         let rect     = Math.Rectangle{it.rect.x, it.rect.y, w, h}
         let sampling = painter.interpolationMode()
         painter.setInterpolationMode(.Linear)
-        let animate = FileTile.paint(me, painter, rect, &content, options)
+        let animate = FileTile.paint(me, painter, rect, ref content, options)
         painter.setInterpolationMode(sampling)
         if capture
         {
@@ -424,7 +424,7 @@ impl IWnd for LibraryView
         .mutexLoaded.unlock()
         if capture and not capture.previewBytes.isEmpty()
         {
-            renderer.removeTexture(&it.texture)
+            renderer.removeTexture(ref it.texture)
         }
     }
 
@@ -436,13 +436,13 @@ impl IWnd for LibraryView
         var decoded = true
         if not capture.preview.isValid() and not capture.previewBytes.isEmpty()
         {
-            if decodeBudget[] == 0
+            if deref decodeBudget == 0
             {
                 decoded = false
             }
             else
             {
-                decodeBudget[] -= 1
+                deref decodeBudget -= 1
                 catch capture.materializePreview()
 
                 // Bytes this build cannot turn into a picture. Drop them, so the cell settles on
@@ -558,7 +558,7 @@ impl IWnd for LibraryView
             // every frame the cell is shown.
             if capture and not it.texture.isValid()
             {
-                if not .uploadThumbnail(it, capture, evt.paintContext.renderer, &decodeBudget)
+                if not .uploadThumbnail(it, capture, evt.paintContext.renderer, ref decodeBudget)
                 {
                     decodesRemain = true
                 }
@@ -583,7 +583,7 @@ impl IWnd for LibraryView
         }
         else
         {
-            .stopTimer(&.nameTimer)
+            .stopTimer(ref .nameTimer)
         }
 
         // An empty page says why, faint, where the first row would stand: nothing captured yet, or
@@ -679,7 +679,7 @@ impl LibraryView
             .imgSpin.hide()
         }
 
-        try .thread.init(func|view = me|(th: const *Thread) { view.loadFiles(th) })
+        try .thread.init(func|view = me|(th: *const Thread) { view.loadFiles(th) })
         try .thread.start()
     }
 
@@ -768,7 +768,7 @@ impl LibraryView
 
                 if it.capture and it.texture.isValid()
                 {
-                    .app().renderer.removeTexture(&it.texture)
+                    .app().renderer.removeTexture(ref it.texture)
                     it.texture = .app().renderer.addImage(capture.preview)
                 }
 
@@ -780,7 +780,7 @@ impl LibraryView
     // Case-insensitive substring test used by the library search box. Matches the file name, and
     // for a capture its title, its linked image, where it was taken, and its tags, so the user can
     // find a capture by any of the names it is known under.
-    mtd const matchSearch(it: *LibraryItem, capture: *Capture?, search: string, matcher: *Text.NameMatcher)->bool
+    mtd const matchSearch(it: *LibraryItem, capture: maybe *Capture, search: string, matcher: *Text.NameMatcher)->bool
     {
         if not search.count or matcher.isMatch(it.fi.fullName.toString())
         {
@@ -896,7 +896,7 @@ impl LibraryView
 
     // Whether the library shows `it`: its date, kind, linked image, favorite, rating, application,
     // tag, and text all pass the filters. `byDate` says whether the date filter applies.
-    mtd accepts(it: *LibraryItem, capture: *Capture?, loaded: bool, search: string, matcher: *Text.NameMatcher, byDate: bool)->bool
+    mtd accepts(it: *LibraryItem, capture: maybe *Capture, loaded: bool, search: string, matcher: *Text.NameMatcher, byDate: bool)->bool
     {
         let lib = .libWnd
         if byDate and not .matchesDate(it)
@@ -1006,7 +1006,7 @@ impl LibraryView
             let itemLoaded = itn.loaded
             .mutexLoaded.unlock()
 
-            itn.filtered = not .accepts(itn, capture, itemLoaded, search, &matcher, dateFilterApplies)
+            itn.filtered = not .accepts(itn, capture, itemLoaded, search, ref matcher, dateFilterApplies)
             if not itn.filtered
             {
                 .items.add(itn)
@@ -1025,7 +1025,7 @@ impl LibraryView
     {
         if it.kind == .Capture
         {
-            var capture: *Capture?
+            var capture: maybe *Capture
             catch { capture = try Capture.load(it.fi.fullName, preview: true, deferPreviewDecode: true) }
             var haar: ImageStatistics.HaarFeatures
             var width, height: s32
@@ -1063,7 +1063,7 @@ impl LibraryView
                 width  = image.width
                 height = image.height
                 haar   = ImageStatistics.quickExtractHaarFeatures(image, 32)
-                resizeLibraryPreview(&image)
+                resizeLibraryPreview(ref image)
             }
 
             .mutexLoaded.lock()
@@ -1080,7 +1080,7 @@ impl LibraryView
 
     // The loading thread: loads every visible item not loaded yet, until all are or `th` is asked
     // to end.
-    mtd loadFiles(th: const *Thread)
+    mtd loadFiles(th: *const Thread)
     {
         // Work on a copy, as `items` can be changed by sorting during loading
         var copy: Array!{*LibraryItem}
@@ -1145,7 +1145,7 @@ impl LibraryView
         var remaining = .items
         var nitems: Array!{*LibraryItem}
 
-        var toCompare: *LibraryItem?
+        var toCompare: maybe *LibraryItem
         while not remaining.isEmpty()
         {
             // A capture with no Haar features (no preview) can't anchor a similarity
@@ -1229,13 +1229,13 @@ impl LibraryView
                 value = Text.compareNames(a.sortName.toSlice(), b.sortName.toSlice())
 
             case .Application:
-                let applicationA: const [..] u8 = captureA ? captureA.sourceApplication.toSlice() : ""
-                let applicationB: const [..] u8 = captureB ? captureB.sourceApplication.toSlice() : ""
+                let applicationA: [..] const u8 = captureA ? captureA.sourceApplication.toSlice() : ""
+                let applicationB: [..] const u8 = captureB ? captureB.sourceApplication.toSlice() : ""
                 value = Text.compareNames(applicationA, applicationB)
 
             case .WindowTitle:
-                let windowA: const [..] u8 = captureA ? captureA.sourceWindowTitle.toSlice() : ""
-                let windowB: const [..] u8 = captureB ? captureB.sourceWindowTitle.toSlice() : ""
+                let windowA: [..] const u8 = captureA ? captureA.sourceWindowTitle.toSlice() : ""
+                let windowB: [..] const u8 = captureB ? captureB.sourceWindowTitle.toSlice() : ""
                 value = Text.compareNames(windowA, windowB)
 
             case .Dimensions:

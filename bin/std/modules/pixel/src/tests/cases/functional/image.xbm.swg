@@ -14,7 +14,7 @@ using Swag, Core, Core.Errors
                    """
     const Expected: [18] u8 = [0, 255, 255, 255, 255, 255, 255, 255, 255,
                                255, 0, 255, 255, 255, 255, 255, 255, 0]
-    let bytes = cast(const [..] u8, Source)
+    let bytes = cast([..] const u8, Source)
     let image = expect Image.decode("dots.XBM", bytes)
     Swag.require(image.width == 9 and image.height == 2 and image.pixelFormat == .Gray8)
     Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
@@ -25,15 +25,15 @@ using Swag, Core, Core.Errors
 #test
 {
     const Source = "#define old_width 9\n#define old_height 2\nstatic short old_bits[2] = {0x0102, 0x0001};"
-    let bytes = cast(const [..] u8, Source)
+    let bytes = cast([..] const u8, Source)
     let image = expect Image.decode("old.xbm", bytes)
     const Expected: [18] u8 = [0, 255, 255, 255, 255, 255, 255, 255, 255,
                                255, 0, 255, 255, 255, 255, 255, 255, 0]
     Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
     var rejected: Swag.Error
-    discard catch Image.decode("old.xbm", bytes, {maxPixels: 17}) as rejected
+    discard catch Image.decode("old.xbm", bytes, {maxPixels: 17}) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Image.decode("old.xbm", bytes[0 until bytes.count - 3]) as rejected
+    discard catch Image.decode("old.xbm", bytes[0 until bytes.count - 3]) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -41,7 +41,7 @@ using Swag, Core, Core.Errors
 {
     const Source = "#define first_width 8\n#define other_height 1\nstatic char first_bits[] = {0};"
     var rejected: Swag.Error
-    discard catch Image.decode("conflict.xbm", cast(const [..] u8, Source)) as rejected
+    discard catch Image.decode("conflict.xbm", cast([..] const u8, Source)) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -64,7 +64,7 @@ using Swag, Core, Core.Errors
     const Expected = "#define swag_width 9\n#define swag_height 2\nstatic unsigned char swag_bits[] = {\n    2, 1,\n    1, 1,\n};\n"
     Swag.require(Image.canSave("bitmap.xbm"))
     let bytes = expect image.encodeToBytes("bitmap.xbm")
-    Swag.require(Slice.equals(bytes.toSlice(), cast(const [..] u8, Expected)))
+    Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, Expected)))
     let decoded = expect Image.decode("bitmap.xbm", bytes.toSlice())
     Swag.require(decoded.width == image.width and decoded.height == image.height)
     Swag.require(decoded.pixelFormat == .Gray8)
@@ -93,7 +93,7 @@ using Swag, Core, Core.Errors
         }
 
         let encoded = expect image.encodeToBytes("padding.xbm")
-        Swag.require(Slice.equals(encoded.toSlice(), cast(const [..] u8, Expected[index])))
+        Swag.require(Slice.equals(encoded.toSlice(), cast([..] const u8, Expected[index])))
         let decoded = expect Image.decode("padding.xbm", encoded.toSlice())
         Swag.require(decoded.width == width and decoded.height == 1)
         Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))

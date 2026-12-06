@@ -542,7 +542,7 @@ private impl GenericLexer
             let quote = runEnd(line, start + 1, '#')
             if runeAt(line, quote) == '"'
             {
-                state[] = {.RustRawString, cast(u32, quote - start - 1)}
+                deref state = {.RustRawString, cast(u32, quote - start - 1)}
                 paint(line, from, quote + 1, .String)
                 return quote + 1
             }
@@ -605,7 +605,7 @@ private impl GenericLexer
                 value == alternate.open[0] and
                 matches(line, seek, alternate.open))
             {
-                state[] = {nativeBlock ? .BlockComment : .AlternateBlockComment, 1}
+                deref state = {nativeBlock ? .BlockComment : .AlternateBlockComment, 1}
                 seek    += nativeBlock ? block.open.count : alternate.open.count
                 paint(line, first, seek, .Comment)
                 continue
@@ -618,7 +618,7 @@ private impl GenericLexer
                 if end > begin
                 {
                     let comment = value == '-'
-                    state[] = {comment ? .LuaLongComment : .LuaLongString, cast(u32, end - begin - 2)}
+                    deref state = {comment ? .LuaLongComment : .LuaLongString, cast(u32, end - begin - 2)}
                     paint(line, first, end, comment ? .Comment : .String)
                     seek = end
                     continue
@@ -652,12 +652,12 @@ private impl GenericLexer
                .tripleQuote(value)
             {
                 seek    = .language == .CSharp ? runEnd(line, seek, value) : seek + 3
-                state[] = {value == '"' ? .TripleDoubleQuote : .TripleSingleQuote, cast(u32, seek - first)}
+                deref state = {value == '"' ? .TripleDoubleQuote : .TripleSingleQuote, cast(u32, seek - first)}
                 paint(line, first, seek, .String)
             }
             else if value == '`' and .backtickString()
             {
-                state[] = {.BacktickString, 1}
+                deref state = {.BacktickString, 1}
                 seek    += 1
                 paint(line, first, seek, .String)
             }
@@ -748,8 +748,8 @@ internal impl GenericLexer
         switch .language
         {
         case .PlainText:  return 0
-        case .Html, .Xml: .computeMarkup(line, &state)
-        default:          .computeCode(line, &state)
+        case .Html, .Xml: .computeMarkup(line, ref state)
+        default:          .computeCode(line, ref state)
         }
 
         return state.kind == .Default ? 0 : cast(s32, state.count << 8) | cast(s32, state.kind)

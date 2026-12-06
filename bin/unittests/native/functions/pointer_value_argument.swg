@@ -14,7 +14,7 @@ func readPointerValueArgument(value: PointerValueArgumentPayload)->s32
 #test
 {
     var value = PointerValueArgumentPayload{x: 4, y: 7}
-    let ptr   = &value
+    let ptr   = ref value
 
     Swag.require(readPointerValueArgument(ptr) == 47)
 }

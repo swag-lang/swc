@@ -13,13 +13,13 @@ private struct OutlinePlacement
     visible:  u64
 }
 
-private func arrangeOutline(entries: const [..] OutlineEntry)->Array!{OutlinePlacement} fail
+private func arrangeOutline(entries: [..] const OutlineEntry)->Array!{OutlinePlacement} fail
 {
     var result: #returntype
     result.resize(entries.count + 1)
     var ancestors: Array!{u32}
     ancestors.add(0)
-    for &entry, index in entries
+    for ref entry, index in entries
     {
         let level = cast(u64, entry.level)
         if not level or level > ancestors.count
@@ -48,7 +48,7 @@ private func arrangeOutline(entries: const [..] OutlineEntry)->Array!{OutlinePla
 
     for var offset = entries.count; offset != 0; offset -= 1
     {
-        let node = &result[offset]
+        let node = ref result[offset]
         result[node.parent].visible += 1 + (entries[offset - 1].expanded ? node.visible : 0)
     }
 
@@ -66,7 +66,7 @@ private impl Writer
         }
     }
 
-    mtd appendOutlineChildren(node: const *OutlinePlacement, root: u32, expanded: bool)
+    mtd appendOutlineChildren(node: *const OutlinePlacement, root: u32, expanded: bool)
     {
         if node.first
         {
@@ -77,23 +77,23 @@ private impl Writer
         }
     }
 
-    mtd writeOutline(document: const *Document, pages: const [..] PageObjects, root: u32) fail
+    mtd writeOutline(document: *const Document, pages: [..] const PageObjects, root: u32) fail
     {
         let layout = #move try arrangeOutline(document.outline.toSlice())
         .beginObject(root)
         .append("<< /Type /Outlines")
-        .appendOutlineChildren(&layout[0], root, true)
+        .appendOutlineChildren(ref layout[0], root, true)
         .append(" >>\n")
         .endObject()
 
-        for &entry, index in document.outline
+        for ref entry, index in document.outline
         {
             let offset = cast(u32, index + 1)
-            let node   = &layout[offset]
+            let node   = ref layout[offset]
             .beginObject(root + offset)
             .append("<< /Title ")
             var title: String
-            try appendPdfUnicodeString(&title, entry.title.toString())
+            try appendPdfUnicodeString(ref title, entry.title.toString())
             .append(title.toString())
             .append(" /Parent ")
             .appendReference(root + node.parent)
@@ -118,7 +118,7 @@ private impl Writer
                 .appendReference(pages[entry.pageIndex].page)
                 .append(" /XYZ ")
                 var coordinates: String
-                appendPdfPoint(&coordinates, {entry.position.x, y}, " null]")
+                appendPdfPoint(ref coordinates, {entry.position.x, y}, " null]")
                 .append(coordinates.toString())
             }
 

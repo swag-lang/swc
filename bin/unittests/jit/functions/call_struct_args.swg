@@ -49,7 +49,7 @@ struct PackedPointerTarget
 
 struct PackedPaletteLike
 {
-    data:  const [*] u8
+    data:  [*] const u8
     first: u16
     count: u16
     bpp:   u8
@@ -74,7 +74,7 @@ struct PackedImageLike
     bpp:           u8
     bytesPerPixel: u8
     meta:          MiniArrayLike
-    work:          *PackedImageLike?
+    work:          maybe *PackedImageLike
     storage:       [16] u8
 }
 
@@ -116,11 +116,11 @@ func PackedImageDecodeLike(header: PackedHeader18)->u8
     result.pixels        = {buffer: cast([*] u8, result.storage), count: 12, capacity: 16}
     result.meta          = {buffer: cast([*] u8, result.storage), count: 0, capacity: 16}
     result.work          = null
-    PackedImageWrite(&result, header, 1, cast([*] u8, result.storage) + 3)
+    PackedImageWrite(ref result, header, 1, cast([*] u8, result.storage) + 3)
     return result.storage[3]
 }
 
-func PackedForwardingCaller(result: *PackedPointerTarget, header: PackedHeader18, palette: PackedPaletteLike, pixelIndex: u64, src: const [*] u8)->u8
+func PackedForwardingCaller(result: *PackedPointerTarget, header: PackedHeader18, palette: PackedPaletteLike, pixelIndex: u64, src: [*] const u8)->u8
 {
     return PackedPointerAfterHeader(result, header, pixelIndex) + src[0] - src[0] + cast(u8, palette.count) - cast(u8, palette.count)
 }
@@ -135,7 +135,7 @@ func PackedReturnValueCaller(header: PackedHeader18)->PackedPointerTarget
     result.buffer[3] = 40
 
     var palette: PackedPaletteLike = PackedPaletteLike{data: result.buffer, count: 1}
-    result.buffer[0] = PackedForwardingCaller(&result, header, palette, 1, result.buffer)
+    result.buffer[0] = PackedForwardingCaller(ref result, header, palette, 1, result.buffer)
     return result
 }
 
@@ -153,10 +153,10 @@ func PackedReturnValueCaller(header: PackedHeader18)->PackedPointerTarget
     header.width         = 2
     header.height        = 2
     header.bpp           = 24
-    Swag.require(PackedPointerAfterHeader(&target, header, 1) == 42)
+    Swag.require(PackedPointerAfterHeader(ref target, header, 1) == 42)
 
     var palette: PackedPaletteLike = PackedPaletteLike{data: target.buffer, count: 1}
-    Swag.require(PackedForwardingCaller(&target, header, palette, 1, target.buffer) == 42)
+    Swag.require(PackedForwardingCaller(ref target, header, palette, 1, target.buffer) == 42)
 
     let ret = PackedReturnValueCaller(header)
     Swag.require(ret.buffer[0] == 42)

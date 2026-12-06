@@ -6,7 +6,7 @@ func allocate(size: u64)->*void
 {
     var request: AllocatorRequest
     request.size = size
-    Swag.getContext().allocator!.alloc(&request)
+    Swag.getContext().allocator!.alloc(ref request)
     return unwrap request.address
 }
 #[Swag.NoInline]
@@ -15,12 +15,12 @@ func release(pointer: *void, size: u64)
     var request: AllocatorRequest
     request.address = pointer
     request.size    = size
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
 }
 struct Owner
 {
-    target:        const *void?
-    spare:         const *void?
+    target:        maybe *const void
+    spare:         maybe *const void
     width, height: s32
     owned:         bool
 }
@@ -40,7 +40,7 @@ func dropValue(value: Owner)
     Swag.init(owner, 1)
     owner.target = allocate(8)
     owner.owned  = true
-    dropValue(owner[])
+    dropValue(deref owner)
     owner.width = 17
     Swag.require(owner.width == 17)
     release(owner, #sizeof(Owner))
@@ -50,7 +50,7 @@ func dropValue(value: Owner)
 func rejectEscapingField()->*void
 {
     var value: s32
-    let owner = Owner{target: &value}
+    let owner = Owner{target: ref value}
     return target(owner)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
@@ -58,6 +58,6 @@ func rejectEscapingField()->*void
 func rejectReleaseKnownField()
 {
     var value: s32
-    let owner = Owner{target: &value}
+    let owner = Owner{target: ref value}
     release(cast #unconst (*void, unwrap owner.target), #sizeof(s32))     // swc-expected-error {{sanity_err_free_borrowed}}
 }

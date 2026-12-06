@@ -2,45 +2,45 @@
 
 func typedNullString()->bool
 {
-    let value = cast(string?, null)
+    let value = cast(maybe string, null)
     return value == null and value.count == 0
 }
 
 func typedNullSlice()->bool
 {
-    let value = cast([..] s32?, null)
+    let value = cast(maybe [..] s32, null)
     return value == null and value.count == 0
 }
 
 func typedNullAny()->bool
 {
-    let value = cast(any?, null)
+    let value = cast(maybe any, null)
     return value == null
 }
 
 func typedNullCString()->bool
 {
-    let value = cast(cstring?, null)
+    let value = cast(maybe cstring, null)
     return value == null and value.count == 0
 }
 
 func typedNullConstBytes()->bool
 {
-    let value = cast(const [..] u8?, null)
+    let value = cast(maybe [..] const u8, null)
     return value == null and value.count == 0
 }
 
 func typedNullPointerOrelse()->bool
 {
-    let value         = cast(*s32?, null)
+    let value         = cast(maybe *s32, null)
     var fallback: s32 = 19
-    let resolved      = value orelse &fallback
-    return value == null and resolved == &fallback and resolved[] == 19
+    let resolved      = value orelse ref fallback
+    return value == null and resolved == ref fallback and deref resolved == 19
 }
 
 func typedNullConditional(flag: bool)->bool
 {
-    let left          = cast(string?, null)
+    let left          = cast(maybe string, null)
     let right: string = "ok"
     let resolved      = flag ? left : right
     if flag
@@ -52,9 +52,9 @@ func typedNullConditional(flag: bool)->bool
 
 func typedNullSliceConditional(flag: bool)->bool
 {
-    let left = cast(const [..] s32?, null)
+    let left = cast(maybe [..] const s32, null)
     const storage: [2] s32 = [7, 8]
-    let right: const [..] s32 = storage
+    let right: [..] const s32 = storage
     let resolved = flag ? left : right
     if flag
     {
@@ -66,8 +66,8 @@ func typedNullSliceConditional(flag: bool)->bool
 
 func typedNullDataOf()->bool
 {
-    let str = cast(string?, null)
-    let slc = cast([..] s32?, null)
+    let str = cast(maybe string, null)
+    let slc = cast(maybe [..] s32, null)
     return str.buffer == null and slc.buffer == null
 }
 

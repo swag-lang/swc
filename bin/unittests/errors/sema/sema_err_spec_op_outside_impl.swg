@@ -7,4 +7,4 @@ struct A
 }
 
 func opDrop(self: *A) {}     // swc-expected-error {{sema_err_spec_op_outside_impl}}
-func opPostCopy(self: *A, src: const *A) {}     // swc-expected-error {{sema_err_spec_op_outside_impl}}
+func opPostCopy(self: *A, src: *const A) {}     // swc-expected-error {{sema_err_spec_op_outside_impl}}

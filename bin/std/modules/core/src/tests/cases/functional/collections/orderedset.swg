@@ -5,28 +5,28 @@ using Swag
 
 func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
 {
-    for &key in values[]
+    for ref key in deref values
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
     }
 
-    for &key in values[].reversed()
+    for ref key in (deref values).reversed()
     {
-        #assert(#typeof(key) == const *s32)
+        #assert(#typeof(key) == *const s32)
     }
 }
 
 #test
 {
     var set: OrderedSet!{s32}
-    set.initialize(func(left, right: const *s32)->s32 => left[] <=> right[])
+    set.initialize(func(left, right: *const s32)->s32 => deref left <=> deref right)
     Swag.require(set.add(4))
     Swag.require(set.add(1))
     Swag.require(set.add(3))
     Swag.require(not set.add(3))
     Swag.require(set.add(2))
 
-    assertOrderedSetKeysAreReadOnly(&set)
+    assertOrderedSetKeysAreReadOnly(ref set)
 
     var code = 0
     for key in set
@@ -55,7 +55,7 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
 #test
 {
     var set: OrderedSet!{String}
-    set.initialize(func(left, right: const *String)->s32 => Utf8.compare(right[], left[]))
+    set.initialize(func(left, right: *const String)->s32 => Utf8.compare(deref right, deref left))
     set.add("alpha")
     set.add("gamma")
     set.add("beta")
@@ -63,7 +63,7 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
     var result: String
     for key in set
     {
-        result += key[]
+        result += deref key
     }
 
     Swag.require(result == "gammabetaalpha")
@@ -76,7 +76,7 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
 // Reserving less storage preserves the elements and their existing capacity.
 #test
 {
-    var set = OrderedSet!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var set = OrderedSet!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     set.add(42)
     let capacity = set.capacity()
     set.reserve(0)
@@ -86,7 +86,7 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
 
 #test
 {
-    var set = OrderedSet!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var set = OrderedSet!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     set.reserve(8)
     set.add(4)
     set.add(1)
@@ -114,7 +114,7 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
 
 #test
 {
-    var set = OrderedSet!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var set = OrderedSet!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     Swag.require(set.lowerBound(3) == 0 and set.upperBound(3) == 0)
     Swag.require(set.range(3, 3).count == 0)
 
@@ -133,7 +133,7 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
 // Empty forward and reversed views visit no keys.
 #test
 {
-    var set    = OrderedSet!{s32}.create(func(left, right: const *s32)->s32 => left[] <=> right[])
+    var set    = OrderedSet!{s32}.create(func(left, right: *const s32)->s32 => deref left <=> deref right)
     var visits = 0
     for _ in set
     {

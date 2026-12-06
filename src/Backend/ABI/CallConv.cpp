@@ -66,7 +66,8 @@ namespace
 
         conv.floatTransientRegs = SmallVector{MicroReg::floatReg(0), MicroReg::floatReg(1), MicroReg::floatReg(2), MicroReg::floatReg(3), MicroReg::floatReg(4), MicroReg::floatReg(5)};
 
-        // Both conventions keep Windows nonvolatile registers so native stack unwinding works.
+        // Windows conventions keep these nonvolatile so native stack unwinding works; a Linux Swag
+        // convention relaxes them in setupCallConvSwag.
         conv.floatPersistentRegs = SmallVector{MicroReg::floatReg(6), MicroReg::floatReg(7), MicroReg::floatReg(8), MicroReg::floatReg(9), MicroReg::floatReg(10), MicroReg::floatReg(11), MicroReg::floatReg(12), MicroReg::floatReg(13), MicroReg::floatReg(14), MicroReg::floatReg(15)};
     }
 
@@ -117,9 +118,21 @@ namespace
         conv.displayName = "C";
     }
 
-    void setupCallConvSwag(CallConv& conv)
+    void setupCallConvSwag(CallConv& conv, const Runtime::TargetOs targetOs)
     {
         setupX64RegisterFile(conv);
+        // Windows unwinding needs xmm6 to xmm15, rsi and rdi preserved across Swag calls. A Linux
+        // target has no such need and treats them as volatile like System V, so a function that
+        // calls a C function saves no register it does not use itself.
+        if (targetOs == Runtime::TargetOs::Linux)
+        {
+            conv.floatTransientRegs = conv.floatRegs;
+            conv.floatPersistentRegs.clear();
+            conv.intTransientRegs.push_back(MicroReg::intReg(6));
+            conv.intTransientRegs.push_back(MicroReg::intReg(7));
+            conv.intPersistentRegs = SmallVector{MicroReg::intReg(1), MicroReg::intReg(5), MicroReg::intReg(12), MicroReg::intReg(13), MicroReg::intReg(14), MicroReg::intReg(15)};
+        }
+
         conv.name                                    = "swag";
         conv.displayName                             = "Swag";
         conv.intArgRegs                              = SmallVector{MicroReg::intReg(2), MicroReg::intReg(3), MicroReg::intReg(8), MicroReg::intReg(9), MicroReg::intReg(10), MicroReg::intReg(11)};
@@ -270,7 +283,7 @@ void CallConv::setup(const Runtime::TargetOs targetOs)
 
     const auto& native = g_CallConvs[static_cast<size_t>(resolveTargetCallConvKind(targetOs))];
     setupCallConvC(g_CallConvs[static_cast<size_t>(CallConvKind::C)], native);
-    setupCallConvSwag(g_CallConvs[static_cast<size_t>(CallConvKind::Swag)]);
+    setupCallConvSwag(g_CallConvs[static_cast<size_t>(CallConvKind::Swag)], targetOs);
 }
 
 const CallConv& CallConv::get(CallConvKind kind)

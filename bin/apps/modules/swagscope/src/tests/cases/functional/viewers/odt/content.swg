@@ -62,7 +62,7 @@ using Core, Gui, Viewers
     Swag.require(document.tables == 1 and document.paragraphs == 5)
     Swag.require(Utf8.contains(document.html, "After the table"))
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, path, false)
+    let window = framedViewerWindow(ref host, path, false)
     let panel  = assume cast(*Odt.Panel, window.currentView)
     Swag.require(panel.view != null)
 }
@@ -86,7 +86,7 @@ using Core, Gui, Viewers
     let document = expect Odt.Document.load(path)
     Swag.require(document.paragraphs == 0)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, path, true, 560, 400)
+    let window = framedViewerWindow(ref host, path, true, 560, 400)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     Swag.require(Odt.texts().ui_Name == "Document OpenDocument")
@@ -106,7 +106,7 @@ using Core, Gui, Viewers
     for path in [wrong, broken, encrypted]
     {
         var error: Swag.Error
-        discard catch Odt.Document.load(path.toString()) as error
+        discard catch Odt.Document.load(path.toString()) into error
         Swag.require(error.value() is Errors.InvalidFormatError or error.value() is Errors.UnsupportedFormatError)
     }
 }

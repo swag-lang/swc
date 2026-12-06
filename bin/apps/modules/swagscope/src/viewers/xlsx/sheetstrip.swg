@@ -72,7 +72,7 @@ impl SheetStrip
     }
 
     // Names the sheets at the workbook indices `sheets`, in that order.
-    mtd setSheets(workbook: const *Workbook, sheets: const [..] u64)
+    mtd setSheets(workbook: *const Workbook, sheets: [..] const u64)
     {
         for name in .names
         {
@@ -83,7 +83,7 @@ impl SheetStrip
         .sheets.clear()
         for index in sheets
         {
-            let page      = &workbook.sheets[index]
+            let page      = ref workbook.sheets[index]
             with let name = IconButton.createQuiet(me, "scope.xlsx.sheet", menu: false)
             {
                 .style.setFont(me.theme().createDefaultFontFs(12), .Regular)

@@ -79,7 +79,7 @@ impl SymbolWriter
     }
 
     #[Swag.Inline]
-    mtd writeSymbol(value: u32, cdf: const [..] u16)
+    mtd writeSymbol(value: u32, cdf: [..] const u16)
     {
         let last  = cast(u32, cdf.count - 1)
         let unit  = .width >> 8

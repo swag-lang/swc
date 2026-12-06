@@ -20,10 +20,10 @@ private func makePcxHeader(width, height, planeBytes, bits, planes: u8, encoding
     return data
 }
 
-private func requirePcxFailure(data: const [..] u8, options: DecodeOptions = {})
+private func requirePcxFailure(data: [..] const u8, options: DecodeOptions = {})
 {
     var errorOutcome: Swag.Error
-    catch { discard try Image.decode("invalid.pcx", data, options) } as errorOutcome
+    catch { discard try Image.decode("invalid.pcx", data, options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 

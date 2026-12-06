@@ -26,7 +26,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
   A current Windows x64 Release Micro listing lowers `Core.Memory.free` from 91 to 44
   instructions, but still reserves a 112-byte request frame and copies the caller location,
   hint, address, and size before the interface call. The compiler emits its `SanityRelease`
-  marker at `IAllocator.free(&request)`, using `request.address`.
+  marker at `IAllocator.free(ref request)`, using `request.address`.
 - A concrete `Allocator.free(address, size)` prototype with a value-form `SanityRelease` marker
   passed the inline alias, parameter, owning-field, null, and double-free lifecycle checks, and
   custom allocators still received the full request. The type test needed to select that overload

@@ -697,7 +697,7 @@ private impl Reader
         }
 
         .syncStyle()
-        Package.appendHtmlEscaped(&.paragraph, value)
+        Package.appendHtmlEscaped(ref .paragraph, value)
     }
 
     mtd appendHtml(value: string)

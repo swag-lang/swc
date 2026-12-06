@@ -1,14 +1,14 @@
 #global private
 
-var LastInlineBufferTextDropAddr:       [*] void?
-var LastInlineBufferTextDropBuffer:     [*] u8?
-var ExpectedInlineBufferTextDropAddr:   [*] void?
-var ExpectedInlineBufferTextDropBuffer: [*] u8?
+var LastInlineBufferTextDropAddr:       maybe [*] void
+var LastInlineBufferTextDropBuffer:     maybe [*] u8
+var ExpectedInlineBufferTextDropAddr:   maybe [*] void
+var ExpectedInlineBufferTextDropBuffer: maybe [*] u8
 
 struct SelfPointerValue
 {
     storage: [8] u8
-    buffer:  [*] u8?
+    buffer:  maybe [*] u8
 }
 
 impl SelfPointerValue
@@ -17,19 +17,19 @@ impl SelfPointerValue
     {
         .storage[0] = value
         .storage[1] = 0
-        .buffer     = cast([*] u8, &.storage[0])
+        .buffer     = cast([*] u8, ref .storage[0])
     }
 
     mtd const first()->u8
     {
-        return .buffer![]
+        return deref unwrap .buffer
     }
 
     mtd opPostCopy()
     {
         if .buffer
         {
-            .buffer = cast([*] u8, &.storage[0])
+            .buffer = cast([*] u8, ref .storage[0])
         }
     }
 
@@ -37,12 +37,12 @@ impl SelfPointerValue
     {
         if .buffer
         {
-            Swag.assert(.buffer == cast([*] u8, &.storage[0]))
+            Swag.assert(.buffer == cast([*] u8, ref .storage[0]))
         }
     }
 }
 
-struct(T) CopySlot
+struct CopySlot!{T}
 {
     value: T
 }
@@ -55,9 +55,9 @@ impl CopySlot
     }
 }
 
-struct(T) EntryArray
+struct EntryArray!{T}
 {
-    entries: [*] CopySlot!{T}?
+    entries: maybe [*] CopySlot!{T}
 }
 
 impl EntryArray
@@ -89,10 +89,10 @@ func minU64(lhs: u64, rhs: u64)->u64
 
 struct InlineBufferText
 {
-    buffer:    [*] u8?
+    buffer:    maybe [*] u8
     length:    u64
     capacity:  u64
-    allocator: IAllocator?
+    allocator: maybe IAllocator
     padding:   [16] u8
 }
 
@@ -130,7 +130,7 @@ impl InlineBufferText
         if newCapacity <= 16
         {
             .capacity = 16
-            .buffer   = cast([*] u8, &.padding[0])
+            .buffer   = cast([*] u8, ref .padding[0])
             return
         }
 
@@ -146,7 +146,7 @@ impl InlineBufferText
     {
         if .buffer
         {
-            .buffer = cast([*] u8, &.padding[0])
+            .buffer = cast([*] u8, ref .padding[0])
         }
     }
 
@@ -166,16 +166,16 @@ impl InlineBufferText
     }
 }
 
-struct(K, V) HashLikeEntry
+struct HashLikeEntry!{K, V}
 {
     hash:  u32
     key:   K
     value: V
 }
 
-struct(K, V) HashLikeTable
+struct HashLikeTable!{K, V}
 {
-    entries:  [*] HashLikeEntry!{K, V}?
+    entries:  maybe [*] HashLikeEntry!{K, V}
     capacity: u64
 }
 
@@ -192,7 +192,7 @@ impl HashLikeTable
     mtd valueAddr(index: u64)->[*] void
     {
         let slots = unwrap .entries
-        return cast([*] void, &slots[index].value)
+        return cast([*] void, ref slots[index].value)
     }
 
     mtd free()
@@ -200,7 +200,7 @@ impl HashLikeTable
         let slots = unwrap .entries
         for i in .capacity where slots[i].hash >= 1
         {
-            Swag.drop(&slots[i].value)
+            Swag.drop(ref slots[i].value)
         }
         testFree(slots)
         .entries  = null
@@ -229,7 +229,7 @@ func dropInlineBufferText(ptr: *InlineBufferText)
     slot.assign(src)
 
     Swag.require(slot.value.first() == 7)
-    Swag.require(slot.value.buffer == cast([*] u8, &slot.value.storage[0]))
+    Swag.require(slot.value.buffer == cast([*] u8, ref slot.value.storage[0]))
 }
 
 #test
@@ -247,8 +247,8 @@ func dropInlineBufferText(ptr: *InlineBufferText)
     table.addAt(0, src)
 
     Swag.require(table.entries[0].value.first() == 9)
-    Swag.require(table.entries[0].value.buffer == cast([*] u8, &table.entries[0].value.storage[0]))
-    Swag.drop(&table.entries[0].value)
+    Swag.require(table.entries[0].value.buffer == cast([*] u8, ref table.entries[0].value.storage[0]))
+    Swag.drop(ref table.entries[0].value)
 }
 
 #test
@@ -263,8 +263,8 @@ func dropInlineBufferText(ptr: *InlineBufferText)
     table.addAt(0, makeInlineBufferText("swag"))
 
     Swag.require(table.entries[0].value.asString() == "swag")
-    Swag.require(table.entries[0].value.buffer == cast([*] u8, &table.entries[0].value.padding[0]))
-    Swag.drop(&table.entries[0].value)
+    Swag.require(table.entries[0].value.buffer == cast([*] u8, ref table.entries[0].value.padding[0]))
+    Swag.drop(ref table.entries[0].value)
 }
 
 #test
@@ -277,8 +277,8 @@ func dropInlineBufferText(ptr: *InlineBufferText)
     table.capacity = 1
 
     table.add("alpha", makeInlineBufferText("one"))
-    let expectedDropAddr   = cast([*] void, &table.entries[0].value)
-    let expectedDropBuffer = cast([*] u8, &table.entries[0].value.padding[0])
+    let expectedDropAddr   = cast([*] void, ref table.entries[0].value)
+    let expectedDropBuffer = cast([*] u8, ref table.entries[0].value.padding[0])
     Swag.require(table.valueAddr(0) == expectedDropAddr)
 
     Swag.require(table.entries[0].hash == 2)
@@ -301,7 +301,7 @@ func dropInlineBufferText(ptr: *InlineBufferText)
 
     table.add(7, "one")
     let expectedDropAddr   = table.valueAddr(0)
-    let expectedDropBuffer = cast([*] u8, &table.entries[0].value.padding[0])
+    let expectedDropBuffer = cast([*] u8, ref table.entries[0].value.padding[0])
     LastInlineBufferTextDropAddr       = null
     LastInlineBufferTextDropBuffer     = null
     ExpectedInlineBufferTextDropAddr   = expectedDropAddr
@@ -324,7 +324,7 @@ func dropInlineBufferText(ptr: *InlineBufferText)
     table.capacity = 1
 
     table.add("alpha", "one")
-    let expectedDropBuffer = cast([*] u8, &table.entries[0].value.padding[0])
+    let expectedDropBuffer = cast([*] u8, ref table.entries[0].value.padding[0])
 
     LastInlineBufferTextDropAddr       = null
     LastInlineBufferTextDropBuffer     = null

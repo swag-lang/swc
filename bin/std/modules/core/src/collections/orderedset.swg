@@ -7,12 +7,12 @@ using Swag
 // Lookup and range boundaries use binary search. Insertion and removal can move keys and
 // therefore invalidate every pointer, slice, and iterator borrowed from the set.
 // Call [[OrderedSet.initialize]] before the first operation to select the ordering explicitly.
-struct(K) OrderedSet
+struct OrderedSet!{K}
 {
     private
     {
         keys:       Array!{K}
-        comparator: *void?
+        comparator: maybe *void
     }
 
     public readonly count: u64     // The number of keys in the set.
@@ -20,16 +20,16 @@ struct(K) OrderedSet
 
 // Iterates a borrowed ordered set from its greatest key to its least key, exposing keys only through const access.
 #[Swag.Opaque]
-struct(K) ReversedOrderedSet
+struct ReversedOrderedSet!{K}
 {
-    source: const *OrderedSet!{K}
+    source: *const OrderedSet!{K}
 }
 
 impl ReversedOrderedSet
 {
     // Iterates keys from greatest to least.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, index: u64))
     {
         scope(Up)
         for offset in .source.count
@@ -40,7 +40,7 @@ impl ReversedOrderedSet
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &.source.keys[keyIndex]),
+                            key = cast(*const K, ref .source.keys[keyIndex]),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -48,7 +48,7 @@ impl ReversedOrderedSet
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &.source.keys[keyIndex]),
+                            key = cast(*const K, ref .source.keys[keyIndex]),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -69,7 +69,7 @@ impl ReversedOrderedSet
 impl OrderedSet
 {
     // Creates an empty set that uses `comparator` to order keys.
-    func create(comparator: func(const *K, const *K)->s32)->OrderedSet
+    func create(comparator: func(*const K, *const K)->s32)->OrderedSet
     {
         var result: #returntype
         result.initialize(comparator)
@@ -79,7 +79,7 @@ impl OrderedSet
     // Selects the comparator used by subsequent operations.
     //
     // The set must be empty so that no key was positioned by another ordering.
-    mtd initialize(comparator: func(const *K, const *K)->s32)
+    mtd initialize(comparator: func(*const K, *const K)->s32)
     {
         Swag.assert(comparator != null)
         Swag.assert(.isEmpty(), "ordered set is not empty")
@@ -115,7 +115,7 @@ impl OrderedSet
     {
         if .comparator
         {
-            return cast(func(const *K, const *K)->s32, unwrap .comparator)(&left, &right)
+            return cast(func(*const K, *const K)->s32, unwrap .comparator)(ref left, ref right)
         }
 
         Swag.assert(false, "ordered set has not been initialized with a comparator")
@@ -171,7 +171,7 @@ impl OrderedSet
     // Returns the sorted keys in the half-open interval `[lower, upper)`.
     //
     // The returned slice borrows the set and is invalidated by any insertion or removal.
-    mtd const range(lower, upper: K)->const [..] K
+    mtd const range(lower, upper: K)->[..] const K
     {
         let first = .lowerBound(lower)
         let last  = .lowerBound(upper)
@@ -239,7 +239,7 @@ impl OrderedSet
     //
     // Visiting by address binds each key through a constant pointer so the sort order is preserved.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(key, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(key, index: u64))
     {
         scope(Up)
         for keyIndex in .count
@@ -249,7 +249,7 @@ impl OrderedSet
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &.keys[keyIndex]),
+                            key = cast(*const K, ref .keys[keyIndex]),
                             index = keyIndex,
                             break = break to Up,
                             continue = break to Down)
@@ -257,7 +257,7 @@ impl OrderedSet
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &.keys[keyIndex]),
+                            key = cast(*const K, ref .keys[keyIndex]),
                             index = keyIndex,
                             break = break to Up,
                             continue = break to Down)

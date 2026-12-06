@@ -22,7 +22,7 @@ func viewWithSourceCount(index: u64)->u8
 {
     var source:      [16] u8
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    let view = Swag.makeSlice(ref destination[0], source.count)     // swc-expected-error {{safety_err_runtime}}
     return view[index]
 }
 
@@ -62,7 +62,7 @@ func emptyViewAtEndThroughDynamicPointerAlias(index: u64)->u64
 func viewWithOwnCount(index: u64)->u8
 {
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[0], destination.count)
+    let view = Swag.makeSlice(ref destination[0], destination.count)
     return view[index]     // swc-expected-error {{safety_err_runtime}}
 }
 
@@ -105,35 +105,35 @@ func viewFromSizedValue()->s64
 func viewFromInteriorElement(index: u64)->u8
 {
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[1], 3)
+    let view = Swag.makeSlice(ref destination[1], 3)
     return view[index]
 }
 
 func viewFromOnePastEnd()->u64
 {
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[4], 1)     // swc-expected-error {{safety_err_runtime}}
+    let view = Swag.makeSlice(ref destination[4], 1)     // swc-expected-error {{safety_err_runtime}}
     return view.count
 }
 
 func viewFromDynamicElement(index: u64)->u64
 {
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[index], 1)     // swc-expected-error {{safety_err_runtime}}
+    let view = Swag.makeSlice(ref destination[index], 1)     // swc-expected-error {{safety_err_runtime}}
     return view.count
 }
 
 func viewFromNegativeElement(index: s64)->u64
 {
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[index], 1)     // swc-expected-error {{safety_err_runtime}}
+    let view = Swag.makeSlice(ref destination[index], 1)     // swc-expected-error {{safety_err_runtime}}
     return view.count
 }
 
 func emptyViewFromOnePast()->u64
 {
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[4], 0)     // swc-expected-error {{safety_err_runtime}}
+    let view = Swag.makeSlice(ref destination[4], 0)     // swc-expected-error {{safety_err_runtime}}
     return view.count
 }
 
@@ -141,7 +141,7 @@ func stringWithSourceCount()->u64
 {
     var source:      [16] u8
     var destination: [4] u8
-    return Swag.makeString(&destination[0], source.count).count     // swc-expected-error {{safety_err_runtime}}
+    return Swag.makeString(ref destination[0], source.count).count     // swc-expected-error {{safety_err_runtime}}
 }
 
 func stringWithSourceCountThroughPointerAlias()->u64
@@ -184,13 +184,13 @@ func stringFromInteriorThroughDynamicPointerAlias(index: u64)->u64
 func stringFromDynamicElement(index: u64)->u64
 {
     var destination: [4] u8
-    return Swag.makeString(&destination[index], 2).count     // swc-expected-error {{safety_err_runtime}}
+    return Swag.makeString(ref destination[index], 2).count     // swc-expected-error {{safety_err_runtime}}
 }
 
 func stringFromInteriorElement(index: u64)->u64
 {
     var destination: [4] u8
-    return Swag.makeString(&destination[index], 4 - index).count
+    return Swag.makeString(ref destination[index], 4 - index).count
 }
 
 #test

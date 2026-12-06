@@ -25,7 +25,7 @@ func settleBoardListing(host: *Testing.HeadlessHost, explorer: *Explorer)
 internal func boardWindow(host: *Testing.HeadlessHost, light: bool, films: bool, scale = 1.0, width = 1280, height = 800)->*ViewerWindow
 {
     host.setup(width, height, scale)
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
     if light
     {
@@ -38,7 +38,7 @@ internal func boardWindow(host: *Testing.HeadlessHost, light: bool, films: bool,
 
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = films
     window.onlineMusic  = false
 
@@ -86,7 +86,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false)
+    let window   = boardWindow(ref host, false, films: false)
     let explorer = unwrap window.explorer
     explorer.entries.add({name: "notes.txt", path: "notes.txt", attempted: true})
     explorer.fill()
@@ -175,9 +175,9 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
         let folder = unwrap Path.directoryName(#curlocation.fileName)
         let audio  = Path.combine(folder, "song.flac")
         let video  = Path.combine(folder, "datas", "Film (1982).mkv")
-        Swag.require(onlinePreviewWanted(audio, &onlineSettings) and onlinePreviewWanted(video, &onlineSettings, 5400))
+        Swag.require(onlinePreviewWanted(audio, ref onlineSettings) and onlinePreviewWanted(video, ref onlineSettings, 5400))
         onlineSettings.localArtworkOnly = true
-        Swag.require(not onlinePreviewWanted(audio, &onlineSettings) and not onlinePreviewWanted(video, &onlineSettings))
+        Swag.require(not onlinePreviewWanted(audio, ref onlineSettings) and not onlinePreviewWanted(video, ref onlineSettings))
     }
 }
 
@@ -199,16 +199,16 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 
     var listing = expect ExplorerListing.load(root)
     Swag.require(listing.entries.count == 2)
-    for &entry in listing.entries
+    for ref entry in listing.entries
     {
         Swag.require(entry.directory and not entry.albumTrack.isEmpty() and entry.music.title == entry.name)
     }
 
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false)
+    let window   = boardWindow(ref host, false, films: false)
     let explorer = unwrap window.explorer
     explorer.entries = #move listing.entries
-    showBoard(&host, window, "Music", "Albums")
+    showBoard(ref host, window, "Music", "Albums")
     Swag.require(explorer.grid.board == .Covers)
     Swag.require(Utf8.startsWith(explorer.status.text(), Format.toString(appStrings().explore_Albums, 2)))
 }
@@ -225,11 +225,11 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     var font    = ExplorerEntry{name: "viewer.arabic.ttf", path: Path.combine(folder, "viewer.arabic.ttf")}
     var archive = ExplorerEntry{name: "viewer.archive.zip", path: Path.combine(folder, "viewer.archive.zip")}
     var other   = ExplorerEntry{name: "notes.bin", path: Path.combine(folder, "notes.bin")}
-    Swag.require(probeEntry(&archive) and archive.members >= 2)
-    Swag.require(probeEntry(&picture) and picture.width > 0 and picture.height > 0)
-    Swag.require(probeEntry(&pdf) and pdf.pages >= 1)
-    Swag.require(probeEntry(&code) and code.lines > 1 and not code.excerpt.isEmpty())
-    Swag.require(probeEntry(&notes) and notes.sections >= 1)
-    Swag.require(probeEntry(&font) and Utf8.contains(font.face.toString(), "Swag Scope Arabic Fixture"))
-    Swag.require(not probeEntry(&other))
+    Swag.require(probeEntry(ref archive) and archive.members >= 2)
+    Swag.require(probeEntry(ref picture) and picture.width > 0 and picture.height > 0)
+    Swag.require(probeEntry(ref pdf) and pdf.pages >= 1)
+    Swag.require(probeEntry(ref code) and code.lines > 1 and not code.excerpt.isEmpty())
+    Swag.require(probeEntry(ref notes) and notes.sections >= 1)
+    Swag.require(probeEntry(ref font) and Utf8.contains(font.face.toString(), "Swag Scope Arabic Fixture"))
+    Swag.require(not probeEntry(ref other))
 }

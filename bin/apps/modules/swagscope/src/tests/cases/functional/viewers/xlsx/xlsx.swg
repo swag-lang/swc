@@ -19,7 +19,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.xlsx"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.xlsx"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "xlsx")
     let view = assume cast(*Xlsx.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.grid != null and view.workbook.sheets.count == 2)
@@ -47,7 +47,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.damaged.xlsx")) as loadError
+    discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.damaged.xlsx")) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 
@@ -82,6 +82,6 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var loadError: Swag.Error
-    discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.wide-column.xlsx")) as loadError
+    discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.wide-column.xlsx")) into loadError
     Swag.require(loadError.value() is Errors.UnsupportedFormatError)
 }

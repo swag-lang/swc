@@ -31,7 +31,7 @@ impl Decoder
     mtd decodeBlockDcFirst(cmpId: u32, blkX, blkY: s32)
     {
         var p = coeffBufGetp(.coefficients[cmpId], blkX, blkY)
-        var s = .huffDecode(&.h[.compDcTab[cmpId]])
+        var s = .huffDecode(ref .h[.compDcTab[cmpId]])
         if s != 0
         {
             s = extendSign(.readEntropyBits(s), s)
@@ -73,7 +73,7 @@ impl Decoder
 
     mtd decodeBlockAcFirst(p: [*] s16, present: *u64, table: *HuffTables)->bool
     {
-        var mask = present[]
+        var mask = deref present
         for var k = .spectralStart; k <= .spectralEnd; k += 1
         {
             let symbol = .decodeProgressiveAc(table)
@@ -118,18 +118,18 @@ impl Decoder
             }
         }
 
-        present[] = mask
+        deref present = mask
         return true
     }
 
     #[Swag.Inline]
     mtd refineCoefficient(coeff: *s16, bit: s16)
     {
-        let value = coeff[]
+        let value = deref coeff
         if .readEntropyBits(1) and (value & bit) == 0
         {
             let sign = value >> 15
-            coeff[] = value + ((bit ^ sign) - sign)
+            deref coeff = value + ((bit ^ sign) - sign)
         }
     }
 
@@ -137,7 +137,7 @@ impl Decoder
     {
         let first     = .spectralStart
         let last      = .spectralEnd
-        var remaining = present[] & band
+        var remaining = deref present & band
         var k         = first
 
         while .eobRun == 0 and k <= last
@@ -174,7 +174,7 @@ impl Decoder
                 }
 
                 run -= zeros
-                .refineCoefficient(&p[ZigzagToTransposed[occupied]], bit)
+                .refineCoefficient(ref p[ZigzagToTransposed[occupied]], bit)
                 remaining &= remaining - 1
                 k         = occupied + 1
             }
@@ -183,7 +183,7 @@ impl Decoder
             if coefficient and k < 64
             {
                 p[ZigzagToTransposed[k]] = coefficient
-                present[] |= 1_u64 << k
+                deref present |= 1_u64 << k
             }
 
             k += 1
@@ -194,7 +194,7 @@ impl Decoder
             while remaining
             {
                 let occupied = cast(s32, Swag.trailingZeros(remaining))
-                .refineCoefficient(&p[ZigzagToTransposed[occupied]], bit)
+                .refineCoefficient(ref p[ZigzagToTransposed[occupied]], bit)
                 remaining &= remaining - 1
             }
 
@@ -205,11 +205,11 @@ impl Decoder
     }
 
     // An AC scan always visits one component in coefficient-block order.
-    mtd(REFINE: bool) decodeAcScan() fail
+    mtd decodeAcScan!{REFINE: bool}() fail
     {
         let component    = .compList[0]
-        let table        = &.h[.compAcTab[component]]
-        let coefficients = &.coefficients[component]
+        let table        = ref .h[.compAcTab[component]]
+        let coefficients = ref .coefficients[component]
         let stride       = cast(u64, coefficients.blockNumX) * 64
         let band         = (Swag.U64.Max << .spectralStart) & (Swag.U64.Max >> (63 - .spectralEnd))
         let bit          = cast(s16, 1 << .successiveLow)
@@ -256,7 +256,7 @@ impl Decoder
                 }
                 else
                 {
-                    let decoded = REFINE ? .decodeBlockAcRefine(block, &presence[0], table, band, bit) : .decodeBlockAcFirst(block, &presence[0], table)
+                    let decoded = REFINE ? .decodeBlockAcRefine(block, ref presence[0], table, band, bit) : .decodeBlockAcFirst(block, ref presence[0], table)
                     if not decoded
                     {
                         fail InvalidFormatError{"decode error"}
@@ -274,7 +274,7 @@ impl Decoder
         }
     }
 
-    mtd(Refine: bool) decodeDcScan() fail
+    mtd decodeDcScan!{Refine: bool}() fail
     {
         var blockMcutX: [MaxComponents] s32
         var blockMcutY: [MaxComponents] s32
@@ -409,14 +409,14 @@ impl Decoder
         }
 
         // The masks have no further use once every scan has been decoded.
-        for &component in .coefficients
+        for ref component in .coefficients
         {
             component.nonzeroAc.free()
         }
 
         // Match the transposed coefficient layout so dequantization can multiply a vector of
         // coefficients at a time.
-        for &table in .quant where not table.isEmpty()
+        for ref table in .quant where not table.isEmpty()
         {
             var weights: [64] s16
             for i in 64
@@ -424,7 +424,7 @@ impl Decoder
                 weights[ZigzagToTransposed[i]] = table[i]
             }
 
-            Memory.copy(table.storage(), &weights[0], #sizeof(weights))
+            Memory.copy(table.storage(), ref weights[0], #sizeof(weights))
         }
 
         .compsInScan = .compsInFrame

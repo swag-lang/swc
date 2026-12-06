@@ -29,10 +29,10 @@ impl ErrorTransportTestPayload
 private func copyTransportTestMessage(text: string)->string
 {
     let context   = Swag.getContext()
-    let allocator = Swag.makeInterface(&context.errorAllocator, ScratchAllocator, IAllocator)
+    let allocator = Swag.makeInterface(ref context.errorAllocator, ScratchAllocator, IAllocator)
     var request: AllocatorRequest
     request.size = text.count
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     let bytes = cast([*] u8, unwrap request.address)
     Swag.memcpy(bytes, text.buffer, text.count)
     return Swag.makeString(bytes, text.count)
@@ -44,7 +44,7 @@ private func failTransportTestMessage(message: string, drops: [*] AtomicValue!{u
 }
 
 #[Swag.CallingConvention(.C)]
-private func errorTransportTestThread(param: *void?)->u32
+private func errorTransportTestThread(param: maybe *void)->u32
 {
     let state = cast(*ErrorTransportTestState, unwrap param)
     Swag.setContext(state.context)
@@ -54,12 +54,12 @@ private func errorTransportTestThread(param: *void?)->u32
         // Allocate outside the catch frame, so the producer's root allocator still owns a
         // lease until thread teardown. The published record must retain that same arena.
         let message = copyTransportTestMessage("the joined producer's pending copied message")
-        catch failTransportTestMessage(message, state.drops.buffer)
+        catch failTransportTestMessage(message, state.drops.buffer) as e
         {
-            if Swag.err is ErrorTransportTestPayload as value
+            if e is ErrorTransportTestPayload as value
             {
                 state.generation = value.generation
-                state.owned.capture(Swag.err)
+                state.owned.capture(e)
             }
         }
     }
@@ -84,7 +84,7 @@ public func testErrorTransportAfterThreadExit()->bool
     defer allocator.release()
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
-    let allocatorInterface = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    let allocatorInterface = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     var context: Context
     context.allocator        = allocatorInterface
     context.defaultAllocator = allocatorInterface
@@ -100,7 +100,7 @@ public func testErrorTransportAfterThreadExit()->bool
     state.context.errorAllocator.setCapacity(16, allocatorInterface)
     let baseline     = allocator.stats().countAlloc
     let callerThread = __hostCurrentThreadId()
-    let thread       = __hostThreadCreate(&errorTransportTestThread, &state)
+    let thread       = __hostThreadCreate(ref errorTransportTestThread, ref state)
     if not thread
     {
         return false
@@ -122,7 +122,7 @@ public func testErrorTransportAfterThreadExit()->bool
     scope
     {
         var errorOutcome: Swag.Error
-        catch copied.raise() as errorOutcome
+        catch copied.raise() into errorOutcome
         let error = errorOutcome.value()
         copied.reset()
         if error is ErrorTransportTestPayload as value

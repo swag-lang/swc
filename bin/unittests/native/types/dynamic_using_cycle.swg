@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.DynCast]
-struct Cycle { using next: *Cycle? }
+struct Cycle { using next: maybe *Cycle }
 struct Unrelated { value: s32 }
 struct CycleLeaf { value: s32 = 42 }
 struct CycleHolder { using cycle: *Cycle; using leaf: CycleLeaf }
@@ -15,27 +15,27 @@ func query(target, source: typeinfo)->bool => source is target
 {
     var first:  Cycle
     var second: Cycle
-    first.next  = &second
-    second.next = &first
-    let boxed: any = &first
+    first.next  = ref second
+    second.next = ref first
+    let boxed: any = ref first
     Swag.require(not (boxed is Unrelated))
-    Swag.require((catch cast(*Cycle?, boxed) orelse null) == &first)
+    Swag.require((catch cast(maybe *Cycle, boxed) orelse null) == ref first)
     Swag.require(not query(Unrelated, Cycle))
 }
 
 #test
 {
     var node: Cycle
-    node.next = &node
-    let boxed: any = &node
+    node.next = ref node
+    let boxed: any = ref node
     Swag.require(not (boxed is Unrelated))
 }
 
 #test
 {
     var node: Cycle
-    node.next = &node
-    var holder     = CycleHolder{cycle: &node}
-    let boxed: any = &holder
-    Swag.require((catch cast(*CycleLeaf?, boxed) orelse null) == &holder.leaf)
+    node.next = ref node
+    var holder     = CycleHolder{cycle: ref node}
+    let boxed: any = ref holder
+    Swag.require((catch cast(maybe *CycleLeaf, boxed) orelse null) == ref holder.leaf)
 }

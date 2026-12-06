@@ -1,42 +1,42 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(M: s32, U) ReorderedRenamedDoubleBufferImplicit
+struct ReorderedRenamedDoubleBufferImplicit!{M: s32, U}
 {
     first:  Buffer
     second: Buffer
 }
 
-struct(T, U = Box!{T}) ComposedTypeDefaultBox
+struct ComposedTypeDefaultBox!{T, U = Box!{T}}
 {
     value: U
 }
 
-struct(A) ComposedTypeDefaultHolder
+struct ComposedTypeDefaultHolder!{A}
 {
     item: ComposedTypeDefaultBox
 }
 
-struct(T, N: s32 = #sizeof(T)) SizeofDefaultBuffer
+struct SizeofDefaultBuffer!{T, N: s32 = #sizeof(T)}
 {
     values: [N] u8
 }
 
-struct(A) SizeofDefaultHolder
+struct SizeofDefaultHolder!{A}
 {
     item: SizeofDefaultBuffer
 }
 
-struct(T, N: s32) AnonymousStructBufferHolder
+struct AnonymousStructBufferHolder!{T, N: s32}
 {
     inner: struct
     {
@@ -44,7 +44,7 @@ struct(T, N: s32) AnonymousStructBufferHolder
     }
 }
 
-struct(T) AnonymousUnionFieldHolder
+struct AnonymousUnionFieldHolder!{T}
 {
     inner: union
     {

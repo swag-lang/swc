@@ -1,12 +1,12 @@
 #global private
 
 #[Swag.NoInline, Swag.Optimize(true)]
-func(N: s32) equalAtPageEnd(left, right: const *[N]u8)->bool => left[] == right[]
+func equalAtPageEnd!{N: s32}(left, right: *const ([N]u8))->bool => deref left == deref right
 
 #[Swag.NoInline, Swag.Optimize(true)]
-func(N: s32) readAtPageEnd(value: const *[N]u8)->[N]u8 => value[]
+func readAtPageEnd!{N: s32}(value: *const ([N]u8))->[N]u8 => deref value
 
-func(N: s32) checkGuardedSize()
+func checkGuardedSize!{N: s32}()
 {
     var allocator: Swag.Allocator
     allocator.setup()
@@ -19,21 +19,21 @@ func(N: s32) checkGuardedSize()
     let right = cast(*[N]u8, rightPages + PageSize - N)
     for index in N
     {
-        left[][index]  = cast(u8, index + 10)
-        right[][index] = left[][index]
+        (deref left)[index]  = cast(u8, index + 10)
+        (deref right)[index] = (deref left)[index]
     }
 
     Swag.require(equalAtPageEnd(left, right))
     let returned = readAtPageEnd(left)
     for index in N
     {
-        Swag.require(returned[index] == right[][index])
+        Swag.require(returned[index] == (deref right)[index])
     }
     for mismatch in N
     {
-        right[][mismatch] ^= 1
+        (deref right)[mismatch] ^= 1
         Swag.require(not equalAtPageEnd(left, right))
-        right[][mismatch] ^= 1
+        (deref right)[mismatch] ^= 1
     }
 }
 

@@ -30,10 +30,10 @@ enum ParseValueFlags: u32
 #test
 {
     var flags = ParseValueFlags.Exec
-    discard expect StrConv.parseValue(&flags, #typeof(ParseValueFlags), "Read | Write")
+    discard expect StrConv.parseValue(ref flags, #typeof(ParseValueFlags), "Read | Write")
     Swag.require(flags == ParseValueFlags.Read | ParseValueFlags.Write)
 
-    discard expect StrConv.parseValue(&flags, #typeof(ParseValueFlags), "Read")
+    discard expect StrConv.parseValue(ref flags, #typeof(ParseValueFlags), "Read")
     Swag.require(flags == ParseValueFlags.Read)
 }
 
@@ -41,7 +41,7 @@ enum ParseValueFlags: u32
 #test
 {
     var value: ParseOuter
-    let rest = expect StrConv.parseValue(&value, #typeof(ParseOuter), "{{1 29 27 27} 13 false} tail")
+    let rest = expect StrConv.parseValue(ref value, #typeof(ParseOuter), "{{1 29 27 27} 13 false} tail")
     Swag.require(value.rect.x == 1)
     Swag.require(value.rect.y == 29)
     Swag.require(value.rect.w == 27)
@@ -55,7 +55,7 @@ enum ParseValueFlags: u32
 #test
 {
     var value: ParseOuter
-    discard expect StrConv.parseValue(&value, #typeof(ParseOuter), "{{1, 2, 3, 4} 5}")
+    discard expect StrConv.parseValue(ref value, #typeof(ParseOuter), "{{1, 2, 3, 4} 5}")
     Swag.require(value.rect.h == 4)
     Swag.require(value.corner == 5)
     Swag.require(value.keep)
@@ -66,13 +66,13 @@ enum ParseValueFlags: u32
 {
     var value:      ParseOuter
     var errOutcome: Swag.Error
-    catch checkParseValue(&value, #typeof(ParseOuter), "1 2 3") as errOutcome
+    catch checkParseValue(ref value, #typeof(ParseOuter), "1 2 3") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(err is Errors.InvalidFormatError)
 
     var err2Outcome: Swag.Error
-    catch checkParseValue(&value, #typeof(ParseOuter), "{{1 2 3 4} 5") as err2Outcome
+    catch checkParseValue(ref value, #typeof(ParseOuter), "{{1 2 3 4} 5") into err2Outcome
     let err2 = err2Outcome.value()
     Swag.require(err2 != null)
     Swag.require(err2 is Errors.InvalidFormatError)
@@ -89,7 +89,7 @@ enum ParseValueFlags: u32
 
     var rects: TweakRects
     var tweak: File.TweakFile
-    tweak.registerFolder!{TweakRects}(&rects)
+    tweak.registerFolder!{TweakRects}(ref rects)
 
     discard expect tweak.parse("/TweakRects\nfirst {{1 29 27 27} 0}\nsecond $first\n")
     Swag.require(rects.first.rect.y == 29)
@@ -97,10 +97,10 @@ enum ParseValueFlags: u32
     Swag.require(rects.second.rect.y == 29)
 }
 
-func(T) expectParsedNumber(text: string, expected: T)
+func expectParsedNumber!{T}(text: string, expected: T)
 {
     var value: T
-    let rest = expect StrConv.parseValue(&value, #typeof(T), text)
+    let rest = expect StrConv.parseValue(ref value, #typeof(T), text)
     Swag.require(value == expected)
     Swag.require(rest == " tail")
 }
@@ -120,11 +120,11 @@ func(T) expectParsedNumber(text: string, expected: T)
     expectParsedNumber("-2.5 tail", -2.5_f64)
 }
 
-func(T) expectNumericOverflow(text: string, initial: T)
+func expectNumericOverflow!{T}(text: string, initial: T)
 {
     var value = initial
     var errorOutcome: Swag.Error
-    catch checkParseValue(&value, #typeof(T), text) as errorOutcome
+    catch checkParseValue(ref value, #typeof(T), text) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is Errors.OverflowError)
     Swag.require(value == initial)
@@ -150,17 +150,17 @@ func(T) expectNumericOverflow(text: string, initial: T)
 {
     var dynamic: Array!{s32}
     dynamic.add(9)
-    let dynamicRest = expect StrConv.parseValue(&dynamic, #typeof(dynamic), "1 2 3 # palette")
+    let dynamicRest = expect StrConv.parseValue(ref dynamic, #typeof(dynamic), "1 2 3 # palette")
     Swag.require(Slice.equals(dynamic.toSlice(), [9, 1, 2, 3]))
     Swag.require(dynamicRest == "# palette")
 
     var fixed: [3] u8
-    let fixedRest = expect StrConv.parseValue(&fixed, #typeof(fixed), "4 5 6 #next")
+    let fixedRest = expect StrConv.parseValue(ref fixed, #typeof(fixed), "4 5 6 #next")
     Swag.require(Slice.equals(fixed, [4, 5, 6]))
     Swag.require(fixedRest == "#next")
 
     var tooManyOutcome: Swag.Error
-    discard catch StrConv.parseValue(&fixed, #typeof(fixed), "1 2 3 4") as tooManyOutcome
+    discard catch StrConv.parseValue(ref fixed, #typeof(fixed), "1 2 3 4") into tooManyOutcome
     Swag.require(tooManyOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -168,16 +168,16 @@ func(T) expectNumericOverflow(text: string, initial: T)
 #test
 {
     var text: String
-    let textRest = expect StrConv.parseValue(&text, #typeof(String), "\"hello\" tail")
+    let textRest = expect StrConv.parseValue(ref text, #typeof(String), "\"hello\" tail")
     Swag.require(text == "hello")
     Swag.require(textRest == " tail")
 
     var enabled  = false
-    let boolRest = expect StrConv.parseValue(&enabled, #typeof(bool), "True,rest")
+    let boolRest = expect StrConv.parseValue(ref enabled, #typeof(bool), "True,rest")
     Swag.require(enabled and boolRest == ",rest")
 
     var character: rune
-    let runeRest = expect StrConv.parseValue(&character, #typeof(rune), "😀tail")
+    let runeRest = expect StrConv.parseValue(ref character, #typeof(rune), "😀tail")
     Swag.require(character == '\U0001F600'_rune)
     Swag.require(runeRest == "tail")
 }

@@ -26,9 +26,9 @@ private func htmlNamedEntity(name: string)->HtmlEntity
             return {}
         }
 
-        let entry = &HtmlPackedNamedRefs.entries[index - 1]
+        let entry = ref HtmlPackedNamedRefs.entries[index - 1]
         if entry.length == name.count and
-           not Swag.memcmp(&HtmlPackedNamedRefs.names[entry.offset], name.buffer, name.count)
+           not Swag.memcmp(ref HtmlPackedNamedRefs.names[entry.offset], name.buffer, name.count)
         {
             return {first: entry.first, second: entry.second}
         }
@@ -38,7 +38,7 @@ private func htmlNamedEntity(name: string)->HtmlEntity
 }
 
 // Returns the index of `name` in a table sorted by name, or `Swag.U64.Max`.
-private func htmlFindNamedRef(table: const [..] HtmlNamedRef, name: string)->u64
+private func htmlFindNamedRef(table: [..] const HtmlNamedRef, name: string)->u64
 {
     var low  = 0_u64
     var high = table.count
@@ -184,7 +184,7 @@ func htmlDecodeEntity(source: string, start: u64, inAttribute = false)->HtmlEnti
         {
             var parseErrorOutcome: Swag.Error
             var parsed: #decltype(expect StrConv.parseX64(digits))
-            catch { parsed = try StrConv.parseX64(digits) } as parseErrorOutcome
+            catch { parsed = try StrConv.parseX64(digits) } into parseErrorOutcome
             let parseError = parseErrorOutcome.value()
             if parseError != null or parsed.ovf or parsed.eat != digits.count
             {
@@ -197,7 +197,7 @@ func htmlDecodeEntity(source: string, start: u64, inAttribute = false)->HtmlEnti
         {
             var parseErrorOutcome: Swag.Error
             var parsed: #decltype(expect StrConv.parseU64(digits))
-            catch { parsed = try StrConv.parseU64(digits) } as parseErrorOutcome
+            catch { parsed = try StrConv.parseU64(digits) } into parseErrorOutcome
             let parseError = parseErrorOutcome.value()
             if parseError != null or parsed.ovf or parsed.eat != digits.count
             {
@@ -248,7 +248,7 @@ private func htmlDecodeLegacyEntity(source: string, start: u64, inAttribute: boo
 func htmlDecodeText(source: string)->String
 {
     var result: #returntype
-    htmlDecodeInto(&result, source)
+    htmlDecodeInto(ref result, source)
     return result
 }
 
@@ -275,7 +275,7 @@ func htmlDecodeInto(output: *String, source: string, inAttribute = false)
             continue
         }
 
-        output[] += source[copied until next]
+        deref output += source[copied until next]
         output.append(entity.first)
         if entity.second
         {
@@ -286,5 +286,5 @@ func htmlDecodeInto(output: *String, source: string, inAttribute = false)
         copied = index
     }
 
-    output[] += source[copied to]
+    deref output += source[copied to]
 }

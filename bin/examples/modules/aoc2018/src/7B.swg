@@ -78,7 +78,7 @@ func day7B()
         total += 1
 
         var done: Array!{u64}
-        for &w, index in workers
+        for ref w, index in workers
         {
             if w.val == 0
             {
@@ -95,7 +95,7 @@ func day7B()
         var avail: Array!{u8}
         for d in done
         {
-            let w = &workers[d]
+            let w = ref workers[d]
             let c = w.val
             w.val = 0
 
@@ -114,7 +114,7 @@ func day7B()
                     continue
                 }
 
-                if not Slice.allOf(v.prev.toSlice(), func|&result|(x) => result.contains(x))
+                if not Slice.allOf(v.prev.toSlice(), func|ref result|(x) => result.contains(x))
                 {
                     continue
                 }
@@ -124,7 +124,7 @@ func day7B()
         }
 
         // Slice.sort(avail.toSlice(), descending: true)
-        for &w1 in workers
+        for ref w1 in workers
         {
             if w1.val or avail.isEmpty()
             {

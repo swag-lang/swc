@@ -27,7 +27,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var host: Testing.HeadlessHost
     host.setup(640, 360)
     defer host.shutdown()
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
 
@@ -46,7 +46,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var listing = expect ExplorerListing.load(unwrap Path.directoryName(fixture("comprehensive.txt")))
     Swag.require(not listing.isArchive and listing.entries.count > 10)
     var found = false
-    for &entry in listing.entries where entry.name == "comprehensive.txt"
+    for ref entry in listing.entries where entry.name == "comprehensive.txt"
     {
         found = true
         Swag.require(not entry.directory and entry.size > 0 and not entry.modified.isEmpty())
@@ -61,10 +61,10 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     let documents = archive.children("docs/")
     Swag.require(documents.count == 1 and documents[0].name == "readme.txt")
     Swag.require(documents[0].path == "docs/readme.txt" and documents[0].archiveIndex != Swag.U64.Max)
-    for &entry in roots where entry.directory
+    for ref entry in roots where entry.directory
     {
         let children = archive.children(entry.path)
-        for &child in children
+        for ref child in children
         {
             Swag.require(Utf8.startsWith(child.path, entry.path))
         }
@@ -84,26 +84,26 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.queueFile(fixture("comprehensive.txt"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(not window.explorerActive and window.explorer == null)
     window.exploreFolder()
     Swag.require(window.explorerActive and window.explorer != null)
     Swag.require(window.focusedWindow() == null)
     let explorer = window.explorer
     explorer.setMode(.Details)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.isLocallyVisible() and explorer.shown.count > 0)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     window.showSearch()
     window.searchBox.setText(".txt")
     Swag.require(explorer.filter.text() == ".txt" and explorer.shown.count > 0)
     explorer.forceRefresh()
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.filter.text() == ".txt" and window.searchBox.text() == ".txt")
     var selected = Swag.U64.Max
-    for &entry, index in explorer.entries where entry.name == "comprehensive.txt"
+    for ref entry, index in explorer.entries where entry.name == "comprehensive.txt"
     {
         selected = index
     }
@@ -111,7 +111,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(selected != Swag.U64.Max)
     explorer.selected = selected
     explorer.activate(selected)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(not explorer.isLocallyVisible() and window.currentView != null)
 
     Swag.require(not window.isExploring())
@@ -143,11 +143,11 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
     explorer.setMode(.Details)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.entries.count == 1 and explorer.watchTimer != null)
     window.showSearch()
     window.searchBox.setText(".txt")
@@ -172,13 +172,13 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     expect File.writeAllText(added, "new")
     expect File.writeAllText(kept, "updated text")
-    waitForRefresh(&host, explorer)
+    waitForRefresh(ref host, explorer)
     Swag.require(explorer.entries.count == 2 and explorer.entries[0].size == 12)
     Swag.require(explorer.selected == 0 and explorer.filter.text() == ".txt")
 
     expect File.move(renamed, added)
     expect File.delete(kept)
-    waitForRefresh(&host, explorer)
+    waitForRefresh(ref host, explorer)
     Swag.require(explorer.entries.count == 1 and explorer.entries[0].name == "renamed.txt")
     Swag.require(explorer.selected == Swag.U64.Max and explorer.history.entries.count == 1)
 
@@ -187,7 +187,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     let epoch = explorer.previewEpoch
     host.focus(window.searchBox)
     host.keyPress(.F5)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.previewEpoch != epoch and explorer.entries.count == 2)
     Swag.require(window.searchBox.text() == ".txt" and explorer.history.entries.count == 1)
     window.closeFile()
@@ -199,24 +199,24 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(unwrap Path.directoryName(fixture("viewer.epub")))
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(not window.viewerCaptionButton.isLocallyVisible())
 
     const Cases: [2] string = ["viewer.epub", "viewer.cbz"]
     for name in Cases
     {
         var selected = Swag.U64.Max
-        for &entry, index in explorer.entries where entry.name == name
+        for ref entry, index in explorer.entries where entry.name == name
         {
             selected = index
         }
 
         Swag.require(selected != Swag.U64.Max)
         explorer.activate(selected)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         Swag.require(not window.isExploring() and not explorer.isLocallyVisible())
         Swag.require(window.choices[window.activeChoiceIndex].key == (name == "viewer.epub" ? "epub" : "comic"))
         window.closeFile()
@@ -231,31 +231,31 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(unwrap Path.directoryName(fixture("comprehensive.txt")))
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     window.toggleInformation()
     Swag.require(window.infoSheet.isLocallyVisible())
 
     var exploredInformation: String
-    for &entry, index in explorer.entries where entry.name == "comprehensive.txt"
+    for ref entry, index in explorer.entries where entry.name == "comprehensive.txt"
     {
         explorer.selected = index
         window.infoSheet.clear()
         window.information.selectExplorer(explorer)
-        completeInformation(&host, window)
+        completeInformation(ref host, window)
         window.information.describe(window.infoSheet)
         exploredInformation = window.infoSheet.text()
         explorer.activate(index)
         break
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.infoSheet.isLocallyVisible())
     Swag.require(Utf8.contains(window.infoSheet.text(), "comprehensive.txt"))
     Swag.require(explorer.describesFile(window.currentFile))
-    completeInformation(&host, window)
+    completeInformation(ref host, window)
     Swag.require(window.infoSheet.text() == exploredInformation)
     window.closeFile(forExplorer: true)
     host.pump()
@@ -265,7 +265,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     window.openExplorer(fixture("viewer.archive.zip"))
     Swag.require(window.infoSheet.isLocallyVisible())
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(window.isExploring())
     Swag.require(window.infoSheet.isLocallyVisible())
     Swag.require(Utf8.contains(window.infoSheet.text(), "viewer.archive.zip"))
@@ -278,7 +278,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     const Cases: [2] string = ["viewer.epub", "viewer.cbz"]
     for name in Cases
     {
@@ -291,7 +291,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         let file   = fixture(name)
         let native = name == "viewer.epub" ? "epub" : "comic"
         window.openFile(file)
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         Swag.require(window.choices[window.activeChoiceIndex].key == native)
         Swag.require(window.viewerCaptionButton.isLocallyVisible())
         Swag.require(not window.viewerCaptionButton.isChecked)
@@ -305,14 +305,14 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         Swag.require(archiveChoice != Swag.U32.Max)
         window.selectViewer(archiveChoice)
         let explorer = unwrap window.explorer
-        completeExplorer(&host, explorer)
+        completeExplorer(ref host, explorer)
         Swag.require(window.isExploring() and explorer.listing.isArchive)
         Swag.require(window.viewerCaptionButton.isLocallyVisible())
         Swag.require(not window.viewerCaptionButton.isChecked)
         Swag.require(window.viewerCaptionButton.iconColor == window.themeColors().signature)
         window.openFile(file)
-        completeQueuedViewerFile(&host, window)
-        completeExplorer(&host, explorer)
+        completeQueuedViewerFile(ref host, window)
+        completeExplorer(ref host, explorer)
         Swag.require(window.isExploring() and window.fileViewer(file) == "archive",
                      Format.toString("exploring %, choice %, file %, stored %",
                                      window.isExploring(),
@@ -334,7 +334,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
         host.clickPopupMenuItemWhenShown("scope.viewer.choice.0")
         window.viewerCaptionButton.sigPressed.call(cast(*Button, window.viewerCaptionButton))
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         Swag.require(not window.isExploring() and window.choices[window.activeChoiceIndex].key == native)
         Swag.require(not window.viewerCaptionButton.isChecked)
         Swag.require(window.fileViewer(file) == "")
@@ -343,7 +343,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     }
 
     window.openExplorer(fixture("viewer.archive.zip"))
-    completeExplorer(&host, unwrap window.explorer)
+    completeExplorer(ref host, unwrap window.explorer)
     Swag.require(window.viewerCaptionButton.isLocallyVisible() and not window.viewerCaptionButton.isChecked)
 }
 
@@ -352,15 +352,15 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(unwrap Path.directoryName(fixture("comprehensive.txt")))
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
     explorer.navigate(fixture("viewer.archive.zip"))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.listing.isArchive and explorer.listing.path == (expect Path.absolute(fixture("viewer.archive.zip"))))
     explorer.goBack()
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(not explorer.listing.isArchive)
 }
 
@@ -381,7 +381,7 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
 
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(fixture("viewer.archive.zip"))
     let explorer = unwrap window.explorer
     explorer.setMode(.Details)
@@ -398,7 +398,7 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = archivePage(&host, light: false)
+    let window   = archivePage(ref host, light: false)
     let explorer = unwrap window.explorer
     let back     = explorer.backButton
     let forward  = explorer.forwardButton
@@ -413,20 +413,20 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
     Swag.require(window.informationCaptionButton.position.x > window.clientRect().width / 2)
     Swag.require(not back.isEnabled() and not forward.isEnabled())
     explorer.navigate(explorer.listing.path, "docs/")
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     window.updateCommandState()
     Swag.require(back.isEnabled() and not forward.isEnabled())
     back.sigPressed.call(cast(*Button, back))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     window.updateCommandState()
     Swag.require(explorer.folder.isEmpty(), "the caption Back button navigates to the prior folder")
     Swag.require(not back.isEnabled(), "Back is disabled at the first history entry")
     Swag.require(forward.isEnabled(), "Forward is enabled after going back")
     forward.sigPressed.call(cast(*Button, forward))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.folder == "docs/")
     up.sigPressed.call(cast(*Button, up))
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.folder.isEmpty())
     explorer.address.beginEdit()
     Swag.require(back.isVisible() and explorer.address.edit.isLocallyVisible())
@@ -465,15 +465,15 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(fixture("viewer.archive.zip"))
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
 
     let target = Gui.Testing.tempFilePath("scope-extract-", "")
     defer discard catch Directory.delete(target, recurse: true)
     explorer.extractTo(target, all: true)
-    completeExtraction(&host, explorer)
+    completeExtraction(ref host, explorer)
     Swag.require(explorer.extraction.error.isEmpty() and
                  explorer.extraction.written > 0 and
                  not explorer.extraction.kept)
@@ -482,20 +482,20 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
     let written = explorer.extraction.written
 
     explorer.extractTo(target, all: true)
-    completeExtraction(&host, explorer)
+    completeExtraction(ref host, explorer)
     Swag.require(explorer.extraction.written == 0 and explorer.extraction.kept == written)
 
     let member = Gui.Testing.tempFilePath("scope-extract-member-", "")
     defer discard catch Directory.delete(member, recurse: true)
     explorer.navigate(explorer.listing.path, "docs/")
-    completeExplorer(&host, explorer)
-    for &entry, index in explorer.entries where entry.name == "readme.txt"
+    completeExplorer(ref host, explorer)
+    for ref entry, index in explorer.entries where entry.name == "readme.txt"
     {
         explorer.selected = index
     }
 
     explorer.extractTo(member, all: false)
-    completeExtraction(&host, explorer)
+    completeExtraction(ref host, explorer)
     Swag.require(explorer.extraction.written == 1 and File.exists(Path.combine(member, "readme.txt")))
 }
 
@@ -504,12 +504,12 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(fixture("viewer.archive.zip"))
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
     explorer.navigate(fixture("viewer.archive.zip"), "docs/")
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.selected = 0
     explorer.activate(0)
     Swag.require(explorer.previews[0].started and explorer.previews[0].opening)
@@ -529,7 +529,7 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
         host.pump()
     }
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView != null and not explorer.isLocallyVisible())
     Swag.require(Utf8.endsWith(explorer.displayPath(window.currentFile), "docs/readme.txt"))
     Swag.require(Path.isValidPathName(explorer.logicalPath(window.currentFile)))
@@ -559,7 +559,7 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
         var host: Testing.HeadlessHost
         host.setup(880, 420)
         defer discard catch host.app.setLanguage(ReferenceLanguage)
-        registerAppStrings(&host.app.resources)
+        registerAppStrings(ref host.app.resources)
         switch palette
         {
         case 0: host.theme.setDark()
@@ -568,11 +568,11 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
         }
 
         host.notify(.ThemeChanged)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.openExplorer(fixture("viewer.archive.zip"))
         let explorer = unwrap window.explorer
         explorer.setMode(.Names)
-        completeExplorer(&host, explorer)
+        completeExplorer(ref host, explorer)
         explorer.entries.clear()
         explorer.entries.add({name: "Documents", directory: true, attempted: true})
         for name in ["qrcode.png", "title.png", "sample.cpp", "A document with a long descriptive filename.pdf"]
@@ -587,7 +587,7 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
             if Utf8.endsWith(name, ".png")
             {
                 let image = expect Image.load(fixture(name))
-                entry.texture = host.app.renderer.addImage(&image)
+                entry.texture = host.app.renderer.addImage(ref image)
             }
 
             explorer.entries.add(#move entry)
@@ -628,12 +628,12 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
 
         // Keep one publication pending to photograph its indicator without starting a decoder.
         explorer.refreshPreviewSettings()
-        for &entry in explorer.entries
+        for ref entry in explorer.entries
         {
             entry.attempted = true
         }
 
-        host.app.renderer.removeTexture(&explorer.entries[2].texture)
+        host.app.renderer.removeTexture(ref explorer.entries[2].texture)
         explorer.previews[0].index      = 2
         explorer.previews[0].generation = explorer.generation
         explorer.previews[0].submit(func() {})
@@ -656,15 +656,15 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 640)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(fixture("viewer.archive.zip"))
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     window.queueFile(fixture("comprehensive.txt"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.exploreFolder()
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(window.isExploring() and not explorer.listing.isArchive)
     Swag.require(explorer.listing.path == (expect Path.absolute(unwrap Path.directoryName(fixture("comprehensive.txt")))))
 }

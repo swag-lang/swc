@@ -42,7 +42,7 @@ struct IcoDib
 }
 
 // Build a single-image ICO from a DIB body (palette + XOR + AND, no BITMAPINFOHEADER).
-func buildIco(width, height: s32, bitCount: u16, clrUsed: u32, dibBody: const [..] u8)->Array!{u8}
+func buildIco(width, height: s32, bitCount: u16, clrUsed: u32, dibBody: [..] const u8)->Array!{u8}
 {
     var cb: ConcatBuffer
     let bodyLen = cast(u32, dibBody.count)
@@ -74,10 +74,10 @@ func buildIco(width, height: s32, bitCount: u16, clrUsed: u32, dibBody: const [.
     return cb.toArray()
 }
 
-func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
+func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 {
     var dec: Ico.Decoder
-    let itf: IImageDecoder = &dec
+    let itf: IImageDecoder = ref dec
     return try itf.decode(bytes, opt)
 }
 
@@ -327,7 +327,7 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
             body[4 + bit / 8] = cast(u8, (1 << (8 - bitCount - (bit & 7))))
             let file = buildIco(Width, 1, bitCount, 1, body[until 4 + rowBytes + 4])
             var outcome: Swag.Error
-            discard catch decodeIco(nnBytes(file.toSlice())) as outcome
+            discard catch decodeIco(nnBytes(file.toSlice())) into outcome
             Swag.require(outcome.value() is Errors.InvalidFormatError)
         }
     }
@@ -539,18 +539,18 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
 
     var mismatched = cb.toArray()
     let entry      = cast(*IcoEntry, mismatched.storage() + #sizeof(IcoDir))
-    entry[].width = 4
+    (deref entry).width = 4
     var errorOutcome:    Swag.Error
     var mismatchedImage: Image
-    catch { mismatchedImage = try decodeIco(nnBytes(mismatched.toSlice())) } as errorOutcome
+    catch { mismatchedImage = try decodeIco(nnBytes(mismatched.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     var registryError: Swag.Error
-    discard catch Image.decode("png-dimension-mismatch.ico", nnBytes(mismatched.toSlice())) as registryError
+    discard catch Image.decode("png-dimension-mismatch.ico", nnBytes(mismatched.toSlice())) into registryError
     Swag.require(registryError.value() is Errors.InvalidFormatError)
 
     var limitError: Swag.Error
-    discard catch Image.decode("limited.ico", nnBytes(cb.toSlice()), {maxPixels: 1}) as limitError
+    discard catch Image.decode("limited.ico", nnBytes(cb.toSlice()), {maxPixels: 1}) into limitError
     Swag.require(limitError.value() is Errors.UnsupportedFormatError)
 }
 
@@ -584,16 +584,16 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
     }     // 1x1 32-bit XOR and AND masks.
     var bytes = buildIco(1, 1, 32, 0, nnBytes(body.toSlice()))
     let entry = cast(*IcoEntry, bytes.storage() + #sizeof(IcoDir))
-    entry[].width = 2
+    (deref entry).width = 2
 
     var decodeOutcome: Swag.Error
     var image:         #decltype(expect decodeIco(nnBytes(bytes.toSlice())))
-    catch { image = try decodeIco(nnBytes(bytes.toSlice())) } as decodeOutcome
+    catch { image = try decodeIco(nnBytes(bytes.toSlice())) } into decodeOutcome
     Swag.require(decodeOutcome.value() != null)
 
     var readerOutcome: Swag.Error
     var reader:        ImageReader
-    catch { reader = try ImageReader.decode("dimension-mismatch.ico", nnBytes(bytes.toSlice())) } as readerOutcome
+    catch { reader = try ImageReader.decode("dimension-mismatch.ico", nnBytes(bytes.toSlice())) } into readerOutcome
     Swag.require(readerOutcome.value() != null)
 }
 
@@ -607,11 +607,11 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
     }     // 1x1 32-bit XOR and AND masks.
     var bytes = buildIco(1, 1, 32, 0, nnBytes(body.toSlice()))
     let dib   = cast(*IcoDib, bytes.storage() + #sizeof(IcoDir) + #sizeof(IcoEntry))
-    dib[].planes = 2
+    (deref dib).planes = 2
 
     var errorOutcome: Swag.Error
     var image:        Image
-    catch { image = try decodeIco(nnBytes(bytes.toSlice())) } as errorOutcome
+    catch { image = try decodeIco(nnBytes(bytes.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -626,7 +626,7 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
 
     var err9Outcome: Swag.Error
     var img:         #decltype(expect decodeIco(nnBytes(cb.toSlice())))
-    catch { img = try decodeIco(nnBytes(cb.toSlice())) } as err9Outcome
+    catch { img = try decodeIco(nnBytes(cb.toSlice())) } into err9Outcome
     let err9 = err9Outcome.value()
     Swag.require(err9 != null)
 }
@@ -642,7 +642,7 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
 
     var err10Outcome: Swag.Error
     var img: #decltype(expect decodeIco(nnBytes(cb.toSlice())))
-    catch { img = try decodeIco(nnBytes(cb.toSlice())) } as err10Outcome
+    catch { img = try decodeIco(nnBytes(cb.toSlice())) } into err10Outcome
     let err10 = err10Outcome.value()
     Swag.require(err10 != null)
 }
@@ -740,13 +740,13 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
     var offset  = DirectorySize + EntrySize * images.count
     for i in images.count
     {
-        let image     = &images[i]
+        let image     = ref images[i]
         let count     = cast(u64, image.width) * cast(u64, image.height)
         let xorSize   = count * 4
         let andSize   = ((cast(u64, image.width) + 31) / 32) * 4 * cast(u64, image.height)
         let entrySize = HeaderSize + xorSize + andSize
         let entry     = bytes.storage() + DirectorySize + i * EntrySize
-        let directory = cast(const [*] u32, entry + 8)
+        let directory = cast([*] const u32, entry + 8)
         Swag.require(entry[0] == image.width and entry[1] == image.height)
         Swag.require(directory[0] == entrySize and directory[1] == offset)
         Swag.require(offset + entrySize <= bytes.count)
@@ -781,7 +781,7 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
     src.clear()
 
     var err17Outcome: Swag.Error
-    discard catch src.encode("memory.ico") as err17Outcome
+    discard catch src.encode("memory.ico") into err17Outcome
     let err17 = err17Outcome.value()
     Swag.require(err17 != null)
 }
@@ -854,7 +854,7 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
     empty.reserve(1)
 
     var errNoneOutcome: Swag.Error
-    discard catch Ico.encodeAll(empty.toSlice()) as errNoneOutcome
+    discard catch Ico.encodeAll(empty.toSlice()) into errNoneOutcome
     let errNone = errNoneOutcome.value()
     Swag.require(errNone != null)
 }
@@ -863,12 +863,12 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
 {
     var grayscale = Image.create(1, 1, .Gray8)
     var encodeError: Swag.Error
-    discard catch grayscale.encode("grayscale.ico") as encodeError
+    discard catch grayscale.encode("grayscale.ico") into encodeError
     Swag.require(encodeError.value() != null)
 
     let entries:  [1] Image = [grayscale]
     var setError: Swag.Error
-    discard catch Ico.encodeAll(entries) as setError
+    discard catch Ico.encodeAll(entries) into setError
     Swag.require(setError.value() != null)
 }
 
@@ -880,7 +880,7 @@ func decodeIco(bytes: const [..] u8, opt: DecodeOptions = {})->Image fail
     let entries: [1] Image = [truncated]
 
     var errorOutcome: Swag.Error
-    discard catch Ico.encodeAll(entries) as errorOutcome
+    discard catch Ico.encodeAll(entries) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 }
 

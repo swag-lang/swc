@@ -159,7 +159,7 @@ impl ColorPickerCtrl
 {
     // Creates a color picker with channel planes, numeric editors, and an eyedropper.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle, flags = ColorPickerFlags.All, id: WndId? = null)->*ColorPickerCtrl
+    func create(parent: *Wnd, position: Math.Rectangle, flags = ColorPickerFlags.All, id: maybe WndId = null)->*ColorPickerCtrl
     {
         Swag.assert(parent != null)
         var pos = position
@@ -435,7 +435,7 @@ impl ColorPickerCtrl
     // built-in default colors. Picking a palette color keeps the current alpha unless one of the
     // two colors is fully transparent.
     #[Swag.Discardable]
-    func createWithPalette(parent: *Wnd, position: Math.Rectangle, pal: Array!{Color}, flags = ColorPickerFlags.All, id: WndId? = null)->*ColorPickerCtrl
+    func createWithPalette(parent: *Wnd, position: Math.Rectangle, pal: Array!{Color}, flags = ColorPickerFlags.All, id: maybe WndId = null)->*ColorPickerCtrl
     {
         let picker = ColorPickerCtrl.create(parent, position, flags, id)
 

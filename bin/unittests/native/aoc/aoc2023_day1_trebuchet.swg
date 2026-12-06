@@ -43,8 +43,8 @@ struct CalibrationResult
 
 interface IDigitFinder
 {
-    mtd findFirst(line: const [..] u8)->s32
-    mtd findLast(line: const [..] u8)->s32
+    mtd findFirst(line: [..] const u8)->s32
+    mtd findLast(line: [..] const u8)->s32
 }
 
 struct DigitOnlyFinder {}
@@ -71,9 +71,9 @@ func isNewline(ch: u8)->bool
     return ch == '\n'_u8 or ch == '\r'_u8
 }
 
-func matchLiteral(bytes: const [..] u8, pos: u64, lit: string)->bool
+func matchLiteral(bytes: [..] const u8, pos: u64, lit: string)->bool
 {
-    let litBytes = cast(const [..] u8, lit)
+    let litBytes = cast([..] const u8, lit)
     if pos + litBytes.count > bytes.count
     {
         return false
@@ -88,7 +88,7 @@ func matchLiteral(bytes: const [..] u8, pos: u64, lit: string)->bool
     return true
 }
 
-func spelledDigitAt(bytes: const [..] u8, pos: u64)->s32
+func spelledDigitAt(bytes: [..] const u8, pos: u64)->s32
 {
     for index in DigitCount
     {
@@ -104,7 +104,7 @@ func spelledDigitAt(bytes: const [..] u8, pos: u64)->s32
 // Clean approach: direct line-by-line scanning
 // ---------------------------------------------------------------------------
 
-func calibrationValueDigitOnly(line: const [..] u8)->u32
+func calibrationValueDigitOnly(line: [..] const u8)->u32
 {
     var first = -1_s32
     var last  = -1_s32
@@ -130,7 +130,7 @@ func calibrationValueDigitOnly(line: const [..] u8)->u32
     return cast(u32, (first * 10 + last))
 }
 
-func calibrationValueWithWords(line: const [..] u8)->u32
+func calibrationValueWithWords(line: [..] const u8)->u32
 {
     var first = -1_s32
     var last  = -1_s32
@@ -166,7 +166,7 @@ func calibrationValueWithWords(line: const [..] u8)->u32
     return cast(u32, (first * 10 + last))
 }
 
-func solveClean(bytes: const [..] u8)->CalibrationResult
+func solveClean(bytes: [..] const u8)->CalibrationResult
 {
     var result:    CalibrationResult
     var lineStart: u64
@@ -202,7 +202,7 @@ func solveClean(bytes: const [..] u8)->CalibrationResult
 
 impl IDigitFinder for DigitOnlyFinder
 {
-    mtd impl findFirst(line: const [..] u8)->s32
+    mtd impl findFirst(line: [..] const u8)->s32
     {
         for index in line.count
         {
@@ -214,7 +214,7 @@ impl IDigitFinder for DigitOnlyFinder
         return -1
     }
 
-    mtd impl findLast(line: const [..] u8)->s32
+    mtd impl findLast(line: [..] const u8)->s32
     {
         for index in (line.count).reversed()
         {
@@ -229,7 +229,7 @@ impl IDigitFinder for DigitOnlyFinder
 
 impl IDigitFinder for WordAwareFinder
 {
-    mtd impl findFirst(line: const [..] u8)->s32
+    mtd impl findFirst(line: [..] const u8)->s32
     {
         for index in line.count
         {
@@ -246,7 +246,7 @@ impl IDigitFinder for WordAwareFinder
         return -1
     }
 
-    mtd impl findLast(line: const [..] u8)->s32
+    mtd impl findLast(line: [..] const u8)->s32
     {
         for index in (line.count).reversed()
         {
@@ -272,18 +272,18 @@ func declareLineScanner()
     var scanWordSum:   u64
 }
 
-func accumulateLine(line: const [..] u8, finder: IDigitFinder, target: *u64)
+func accumulateLine(line: [..] const u8, finder: IDigitFinder, target: *u64)
 {
     let first = finder.findFirst(line)
     let last  = finder.findLast(line)
     if first >= 0
     {
-        target[] += cast(u64, (first * 10 + last))
+        deref target += cast(u64, (first * 10 + last))
     }
 }
 
 #[Swag.Macro]
-func forEachLine(bytes: const [..] u8, stmt: #code(line))
+func forEachLine(bytes: [..] const u8, stmt: #code(line))
 {
     var lineStart: u64
     for index in bytes.count
@@ -305,7 +305,7 @@ func forEachLine(bytes: const [..] u8, stmt: #code(line))
     }
 }
 
-func solveWithLanguageFeatures(bytes: const [..] u8)->CalibrationResult
+func solveWithLanguageFeatures(bytes: [..] const u8)->CalibrationResult
 {
     declareLineScanner()
 
@@ -318,8 +318,8 @@ func solveWithLanguageFeatures(bytes: const [..] u8)->CalibrationResult
 
     forEachLine(bytes)
     {
-        accumulateLine(line, iDigit, &scanDigitSum)
-        accumulateLine(line, iWord, &scanWordSum)
+        accumulateLine(line, iDigit, ref scanDigitSum)
+        accumulateLine(line, iWord, ref scanWordSum)
     }
 
     var result: CalibrationResult
@@ -332,9 +332,9 @@ func solveWithLanguageFeatures(bytes: const [..] u8)->CalibrationResult
 // Compile-time evaluation
 // ---------------------------------------------------------------------------
 
-const SampleAResult:  CalibrationResult = #run solveWithLanguageFeatures(cast(const [..] u8, SampleInputA))
-const SampleBResult:  CalibrationResult = #run solveWithLanguageFeatures(cast(const [..] u8, SampleInputB))
-const CoverageResult: CalibrationResult = #run solveWithLanguageFeatures(cast(const [..] u8, CoverageInput))
+const SampleAResult:  CalibrationResult = #run solveWithLanguageFeatures(cast([..] const u8, SampleInputA))
+const SampleBResult:  CalibrationResult = #run solveWithLanguageFeatures(cast([..] const u8, SampleInputB))
+const CoverageResult: CalibrationResult = #run solveWithLanguageFeatures(cast([..] const u8, CoverageInput))
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -342,8 +342,8 @@ const CoverageResult: CalibrationResult = #run solveWithLanguageFeatures(cast(co
 
 #test
 {
-    let cleanA = solveClean(cast(const [..] u8, SampleInputA))
-    let featA  = solveWithLanguageFeatures(cast(const [..] u8, SampleInputA))
+    let cleanA = solveClean(cast([..] const u8, SampleInputA))
+    let featA  = solveWithLanguageFeatures(cast([..] const u8, SampleInputA))
 
     Swag.require(cleanA.digitOnly == 142_u64)
     Swag.require(cleanA.withWords == 142_u64)
@@ -355,8 +355,8 @@ const CoverageResult: CalibrationResult = #run solveWithLanguageFeatures(cast(co
 
 #test
 {
-    let cleanB = solveClean(cast(const [..] u8, SampleInputB))
-    let featB  = solveWithLanguageFeatures(cast(const [..] u8, SampleInputB))
+    let cleanB = solveClean(cast([..] const u8, SampleInputB))
+    let featB  = solveWithLanguageFeatures(cast([..] const u8, SampleInputB))
 
     Swag.require(cleanB.withWords == 281_u64)
     Swag.require(SampleBResult.withWords == 281_u64)
@@ -367,30 +367,30 @@ const CoverageResult: CalibrationResult = #run solveWithLanguageFeatures(cast(co
 #test
 {
     // Overlapping spelled digits: "eightwo" -> first=8, last=2 -> 82
-    let overlapLine = cast(const [..] u8, EdgeOverlap)
+    let overlapLine = cast([..] const u8, EdgeOverlap)
     Swag.require(calibrationValueWithWords(overlapLine) == 82_u32)
     Swag.require(calibrationValueDigitOnly(overlapLine) == 0_u32)
 
     // All spelled: "onetwothreefourfivesixseveneightnine" -> first=1, last=9 -> 19
-    let allWordsLine = cast(const [..] u8, EdgeAllWords)
+    let allWordsLine = cast([..] const u8, EdgeAllWords)
     Swag.require(calibrationValueWithWords(allWordsLine) == 19_u32)
     Swag.require(calibrationValueDigitOnly(allWordsLine) == 0_u32)
 
     // No digits at all
-    let emptyLine = cast(const [..] u8, EdgeEmpty)
+    let emptyLine = cast([..] const u8, EdgeEmpty)
     Swag.require(calibrationValueWithWords(emptyLine) == 0_u32)
     Swag.require(calibrationValueDigitOnly(emptyLine) == 0_u32)
 
     // Single digit
-    let singleLine = cast(const [..] u8, EdgeSingle)
+    let singleLine = cast([..] const u8, EdgeSingle)
     Swag.require(calibrationValueWithWords(singleLine) == 77_u32)
     Swag.require(calibrationValueDigitOnly(singleLine) == 77_u32)
 }
 
 #test
 {
-    let cleanC = solveClean(cast(const [..] u8, CoverageInput))
-    let featC  = solveWithLanguageFeatures(cast(const [..] u8, CoverageInput))
+    let cleanC = solveClean(cast([..] const u8, CoverageInput))
+    let featC  = solveWithLanguageFeatures(cast([..] const u8, CoverageInput))
 
     Swag.require(CoverageResult.digitOnly == cleanC.digitOnly)
     Swag.require(CoverageResult.withWords == cleanC.withWords)

@@ -33,9 +33,9 @@
     Swag.require(cast(s64, memory) != -1 and memory != null)
     defer discard Linux.munmap(memory, size)
     let bytes = Swag.makeSlice(cast([*] u8, memory), size)
-    for &value, index in bytes
+    for ref value, index in bytes
     {
-        value[] = cast(u8, (index % 239))
+        deref value = cast(u8, (index % 239))
     }
 
     File.MappedRegion.releasePages(bytes[until 0])

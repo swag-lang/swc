@@ -99,7 +99,7 @@ func readArea(image: Image, area: Area, bytes: *Array!{u8})
 }
 
 // Copies `bytes`, rows of `area` top row first, into `image`.
-func writeArea(image: *Image, area: Area, bytes: const [..] u8)
+func writeArea(image: *Image, area: Area, bytes: [..] const u8)
 {
     let rowBytes = cast(u64, area.w * image.bytesPerPixel)
     Swag.assert(bytes.count == rowBytes * cast(u64, area.h))

@@ -52,20 +52,20 @@ func appendGain(bytes: *Array!{u8}, second: f32)
     for reverse in [false, true]
     {
         var bytes: Array!{u8}
-        appendOpcodeWord(&bytes, 2)
+        appendOpcodeWord(ref bytes, 2)
         if reverse
         {
-            appendGain(&bytes, 2)
-            appendWarp(&bytes, 0.5)
+            appendGain(ref bytes, 2)
+            appendWarp(ref bytes, 0.5)
         }
         else
         {
-            appendWarp(&bytes, 0.5)
-            appendGain(&bytes, 2)
+            appendWarp(ref bytes, 0.5)
+            appendGain(ref bytes, 2)
         }
 
         var reader     = Raw.Reader{bytes: bytes.toSlice(), littleEndian: true}
-        let operations = expect Raw.readDngStage3Operations({&reader, 0, 7, cast(u32, bytes.count)})
+        let operations = expect Raw.readDngStage3Operations({ref reader, 0, 7, cast(u32, bytes.count)})
         Swag.require(operations.count == 2)
         var grid = Raw.DngStage3Grid{width: 3, height: 2, activeWidth: 6, activeHeight: 4}
         grid.pixels.resize(6)
@@ -75,7 +75,7 @@ func appendGain(bytes: *Array!{u8}, second: f32)
             grid.pixels[index] = {x: value, y: value, z: value}
         }
 
-        expect Raw.applyDngStage3(&grid, operations.toSlice(), 144)
+        expect Raw.applyDngStage3(ref grid, operations.toSlice(), 144)
         Swag.require(Math.isEqualEpsilon(grid.pixels[0].x, reverse ? 0.4166667 : 0.35, 0.000002))
         Swag.require(Math.isEqualEpsilon(grid.pixels[0].y, 0.3, 0.000002))
         Swag.require(Math.isEqualEpsilon(grid.pixels[2].z, 0.5, 0.000002))
@@ -85,20 +85,20 @@ func appendGain(bytes: *Array!{u8}, second: f32)
 #test
 {
     var bytes: Array!{u8}
-    appendOpcodeWord(&bytes, 3)
-    appendWarp(&bytes, 1)
-    appendGain(&bytes, 1)
+    appendOpcodeWord(ref bytes, 3)
+    appendWarp(ref bytes, 1)
+    appendGain(ref bytes, 1)
 
     // Ignore unsupported preview-optional opcodes after consuming exactly their payload.
     for value in [777_u32, 0x01030000, 2, 4, 0]
     {
-        appendOpcodeWord(&bytes, value)
+        appendOpcodeWord(ref bytes, value)
     }
 
     var reader     = Raw.Reader{bytes: bytes.toSlice(), littleEndian: true}
-    let operations = expect Raw.readDngStage3Operations({&reader, 0, 7, cast(u32, bytes.count)})
+    let operations = expect Raw.readDngStage3Operations({ref reader, 0, 7, cast(u32, bytes.count)})
     Swag.require(operations.isEmpty())
     var error: Swag.Error
-    discard catch Raw.readDngStage3Operations({&reader, 0, 7, cast(u32, bytes.count - 1)}) as error
+    discard catch Raw.readDngStage3Operations({ref reader, 0, 7, cast(u32, bytes.count - 1)}) into error
     Swag.require(error.value() is InvalidFormatError)
 }

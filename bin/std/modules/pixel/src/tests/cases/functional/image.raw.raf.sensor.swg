@@ -3,7 +3,7 @@
 
 using Swag, Core, Core.Errors
 
-func packRafWords(samples: const [..] u16)->Array!{u8}
+func packRafWords(samples: [..] const u16)->Array!{u8}
 {
     var result: #returntype
     result.resize(samples.count * 14 / 8)
@@ -27,9 +27,9 @@ func packRafWords(samples: const [..] u16)->Array!{u8}
 #test
 {
     var samples: [64] u16
-    for &sample, index in samples
+    for ref sample, index in samples
     {
-        sample[] = cast(u16, (index * 1049 + 65) & 0x3FFF)
+        deref sample = cast(u16, (index * 1049 + 65) & 0x3FFF)
     }
 
     let packed = packRafWords(samples)
@@ -38,7 +38,7 @@ func packRafWords(samples: const [..] u16)->Array!{u8}
         Swag.require(Raw.readRafPacked!{14}(packed.storage(), index * 14) == value)
     }
 
-    let words = Swag.makeSlice(cast(const [*] u8, samples.buffer), #sizeof(samples))
+    let words = Swag.makeSlice(cast([*] const u8, samples.buffer), #sizeof(samples))
     const Matrix = Math.Matrix3x3{m: [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]}
     for crop in [0_u32, 1, 8]
     {
@@ -54,11 +54,11 @@ func packRafWords(samples: const [..] u16)->Array!{u8}
             layout.bits      = 14
             layout.rafPacked = true
             layout.data      = {0, packed.count}
-            let actual = expect Raw.decodeDngSensorPreview(packed.toSlice(), &layout, {}, rasterSide: side)
+            let actual = expect Raw.decodeDngSensorPreview(packed.toSlice(), ref layout, {}, rasterSide: side)
             layout.bits      = 16
             layout.rafPacked = false
             layout.data      = {0, words.count}
-            let reference = expect Raw.decodeDngSensorPreview(words, &layout, {}, rasterSide: side)
+            let reference = expect Raw.decodeDngSensorPreview(words, ref layout, {}, rasterSide: side)
             Swag.require(actual.byteCount == reference.byteCount)
             Swag.require(Memory.compare(actual.pixels.storage(), reference.pixels.storage(), actual.byteCount) == 0)
         }

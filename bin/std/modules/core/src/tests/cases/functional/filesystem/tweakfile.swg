@@ -21,8 +21,8 @@ struct TweakBeta
     var beta:  TweakBeta
     var tweak: File.TweakFile
 
-    tweak.registerFolder!{TweakAlpha}(&alpha)
-    tweak.registerFolder!{TweakBeta}(&beta)
+    tweak.registerFolder!{TweakAlpha}(ref alpha)
+    tweak.registerFolder!{TweakBeta}(ref beta)
 
     discard expect tweak.parse("/TweakAlpha\nfoo 1\nbar $foo\n/TweakBeta\nbar 2\nfoo $bar\n")
     Swag.require(alpha.foo == 1)
@@ -42,10 +42,10 @@ struct TweakBeta
     var cycle: TweakCycle
     var tweak: File.TweakFile
 
-    tweak.registerFolder!{TweakCycle}(&cycle)
+    tweak.registerFolder!{TweakCycle}(ref cycle)
 
     var err2Outcome: Swag.Error
-    discard catch tweak.parse("/TweakCycle\nfoo $bar\nbar $foo\n") as err2Outcome
+    discard catch tweak.parse("/TweakCycle\nfoo $bar\nbar $foo\n") into err2Outcome
     let err2 = err2Outcome.value()
     Swag.require(err2 != null)
     Swag.require(err2 is Errors.SyntaxError)
@@ -61,10 +61,10 @@ struct TweakBeta
 
     var value: TweakSelfCycle
     var tweak: File.TweakFile
-    tweak.registerFolder(&value)
+    tweak.registerFolder(ref value)
 
     var errorOutcome: Swag.Error
-    discard catch tweak.parse("/TweakSelfCycle\nvalue $value\n") as errorOutcome
+    discard catch tweak.parse("/TweakSelfCycle\nvalue $value\n") into errorOutcome
     Swag.require(errorOutcome.value() is Errors.SyntaxError)
     Swag.require(value.value == 0)
 }
@@ -81,10 +81,10 @@ struct TweakBeta
 
     var loop:  TweakLoop
     var tweak: File.TweakFile
-    tweak.registerFolder!{TweakLoop}(&loop)
+    tweak.registerFolder!{TweakLoop}(ref loop)
 
     var errOutcome: Swag.Error
-    discard catch tweak.parse("/TweakLoop\nfirst $second\nsecond $third\nthird $second\n") as errOutcome
+    discard catch tweak.parse("/TweakLoop\nfirst $second\nsecond $third\nthird $second\n") into errOutcome
     let err = errOutcome.value()
     Swag.require(err is Errors.SyntaxError)
 }
@@ -113,8 +113,8 @@ namespace TweakDeep
     var palette: TweakDeep.Palette
     var tweak:   File.TweakFile
 
-    tweak.registerFolder!{TweakDeep.Sheet}(&sheet)
-    tweak.registerFolder!{TweakDeep.Palette}(&palette)
+    tweak.registerFolder!{TweakDeep.Sheet}(ref sheet)
+    tweak.registerFolder!{TweakDeep.Palette}(ref palette)
 
     discard expect tweak.parse("/Sheet\nwidth 44\nheight 27.5\n/Palette\nmain 3\n")
     Swag.require(sheet.width == 44)
@@ -141,14 +141,14 @@ namespace TweakDeep
     {
         var alpha: TweakAlpha
         var tweak: File.TweakFile
-        tweak.registerFolder(&alpha)
+        tweak.registerFolder(ref alpha)
 
         var errorOutcome: Swag.Error
-        discard catch tweak.parse(invalid.source) as errorOutcome
+        discard catch tweak.parse(invalid.source) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error is Errors.SyntaxError)
         Swag.require(Errors.message(error) == invalid.message)
-        let syntax = assume cast(const *Errors.SyntaxError, error)
+        let syntax = assume cast(*const Errors.SyntaxError, error)
         Swag.require(syntax.line == 2)
         Swag.require(alpha.foo == 0 and alpha.bar == 0)
     }
@@ -161,15 +161,15 @@ namespace TweakDeep
     var alpha: TweakAlpha
     var beta:  TweakBeta
     var tweak: File.TweakFile
-    tweak.registerFolder(&alpha)
-    tweak.registerFolder(&beta)
+    tweak.registerFolder(ref alpha)
+    tweak.registerFolder(ref beta)
 
     var errorOutcome: Swag.Error
-    discard catch tweak.parse("/TweakAlpha\nfoo 1\n/Missing\nbar 2\n") as errorOutcome
+    discard catch tweak.parse("/TweakAlpha\nfoo 1\n/Missing\nbar 2\n") into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is Errors.SyntaxError)
     Swag.require(Errors.message(error) == "unknown folder [[Missing]]")
-    let syntax = assume cast(const *Errors.SyntaxError, error)
+    let syntax = assume cast(*const Errors.SyntaxError, error)
     Swag.require(syntax.line == 3)
     Swag.require(alpha.foo == 1 and alpha.bar == 0)
     Swag.require(beta.foo == 0 and beta.bar == 0)

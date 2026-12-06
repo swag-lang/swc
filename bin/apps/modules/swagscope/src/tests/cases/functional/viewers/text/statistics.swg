@@ -17,7 +17,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(statistics.extent == .Exact)
 
     var data: MediaInfoData
-    data.addTextStatistics(&statistics)
+    data.addTextStatistics(ref statistics)
     var byteCount:     String
     var coverageLabel: String
     var longest:       String
@@ -49,7 +49,7 @@ using Core, Pixel, Gui, Viewers
     let statistics = counter.finish(.Exact)
 
     var data: MediaInfoData
-    data.addTextStatistics(&statistics)
+    data.addTextStatistics(ref statistics)
     var byteCount:     String
     var coverageLabel: String
     for row in data.rows
@@ -77,11 +77,11 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var session = openTestViewer(PlainText.viewerPlugin(), &host.root, fileName)
+    var session = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*PlainText.Panel, session.view)
     defer discard view.retire()
-    completeTextReads(&host, view)
-    completeTextStatistics(&host, view)
+    completeTextReads(ref host, view)
+    completeTextStatistics(ref host, view)
 
     Swag.require(view.encoding == .Utf8 and view.contentStart == 3)
     Swag.require(view.statistics.bytes == bytes.count and view.statistics.extent == .Exact)

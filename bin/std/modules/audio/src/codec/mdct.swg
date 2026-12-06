@@ -93,7 +93,7 @@ impl Mdct
     }
 
     // Writes the `n` samples the `n / 2` coefficients of `spectrum` reconstruct into `output`.
-    mtd inverse(spectrum: const [*] f32, output: [*] f32)
+    mtd inverse(spectrum: [*] const f32, output: [*] f32)
     {
         let m    = .n / 4
         let half = .n / 2
@@ -108,7 +108,7 @@ impl Mdct
         const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
 
         #[Swag.Inline]
-        func rotate(spectrum, cos, sin: const [*] f32, half, k: u32)->{re, im: Simd.F32x4}
+        func rotate(spectrum, cos, sin: [*] const f32, half, k: u32)->{re, im: Simd.F32x4}
         {
             let front  = spectrum + 2 * k
             let back   = spectrum + (half - 2 * k - 8)
@@ -128,7 +128,7 @@ impl Mdct
         if fuseFirstStages
         {
             #[Swag.Inline]
-            func storeFourGroups(target: [*] f32, order: const [*] u32, a, b, c, d: Simd.F32x4)
+            func storeFourGroups(target: [*] f32, order: [*] const u32, a, b, c, d: Simd.F32x4)
             {
                 let av     = cast #bit(Simd.U32x4, a)
                 let bv     = cast #bit(Simd.U32x4, b)
@@ -269,7 +269,7 @@ impl Mdct
     //
     // This is the transpose of `inverse`, with no normalization. It computes the defining
     // cosine sum in O(n log n), using the same quarter-length FFT and rotations.
-    mtd forward(input: const [*] f32, spectrum: [*] f32)
+    mtd forward(input: [*] const f32, spectrum: [*] f32)
     {
         let m       = .n / 4
         let quarter = m / 2

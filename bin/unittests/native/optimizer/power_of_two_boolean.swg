@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.NoInline]
-func indexed(values: const [*]u64, index: u64)->u64
+func indexed(values: [*] const u64, index: u64)->u64
 {
     let value = values[index]
     return cast(u64, (value != 0 and (value & (value - 1)) == 0))
@@ -16,7 +16,7 @@ func direct(value: u32)->bool => value != 0 and (value & (value - 1)) == 0
     let expected = [0_u64, 1, 1, 0, 1, 0, 1, 0]
     for _, index in values
     {
-        Swag.require(indexed(&values[0], index) == expected[index])
+        Swag.require(indexed(ref values[0], index) == expected[index])
     }
 
     let directValues   = [0_u32, 1, 2, 3, 4, 6, 0x80000000, 0xFFFFFFFF]

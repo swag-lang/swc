@@ -15,7 +15,7 @@ func requireOneFootRow(workspace: *ViewerWorkspace)
     var centre  = 0.0_f32
     var viewers = 0
     var folders = 0
-    for &view in scene.views
+    for ref view in scene.views
     {
         let document = unwrap view.document
         let cell     = document.surfaceRect().bottom()
@@ -60,18 +60,18 @@ func requireOneFootRow(workspace: *ViewerWorkspace)
 }
 
 // Opens `paths` as one scene of `layout` and settles every cell.
-func footScene(host: *Testing.HeadlessHost, light: bool, width: u32, paths: const [..] String, layout = SceneLayout.SideBySide)->*ViewerWorkspace
+func footScene(host: *Testing.HeadlessHost, light: bool, width: u32, paths: [..] const String, layout = SceneLayout.SideBySide)->*ViewerWorkspace
 {
     let workspace = testWorkspace(host, light: light, width: width, height: 640)
     workspace.openScene(paths, layout, manual: true)
     openViews(host, workspace)
     let scene = unwrap workspace.scene()
-    for &view in scene.views where view.document!.isExploring()
+    for ref view in scene.views where view.document!.isExploring()
     {
         completeExplorer(host, unwrap view.document.explorer)
     }
 
-    discard host.renderSettled(&host.surfaceWnd)
+    discard host.renderSettled(ref host.surfaceWnd)
     return workspace
 }
 
@@ -90,14 +90,14 @@ func footScene(host: *Testing.HeadlessHost, light: bool, width: u32, paths: cons
     for width, index in [1280_u32, 420]
     {
         var host: Testing.HeadlessHost
-        let workspace = footScene(&host, index == 1, width, [root, notes])
+        let workspace = footScene(ref host, index == 1, width, [root, notes])
         defer host.shutdown()
         requireOneFootRow(workspace)
     }
 
     // Three columns: two chained explorers and a viewer.
     var host: Testing.HeadlessHost
-    let workspace = footScene(&host, true, 960, [root, nested, notes])
+    let workspace = footScene(ref host, true, 960, [root, nested, notes])
     defer host.shutdown()
     requireOneFootRow(workspace)
 }
@@ -111,11 +111,11 @@ func footScene(host: *Testing.HeadlessHost, light: bool, width: u32, paths: cons
     discard expect File.writeAllText(Path.combine(root, "Alpha.txt"), "Alpha")
 
     var host: Testing.HeadlessHost
-    let workspace = footScene(&host, false, 1080, [root, scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .Grid2)
+    let workspace = footScene(ref host, false, 1080, [root, scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .Grid2)
     defer host.shutdown()
     let scene = unwrap workspace.scene()
     var point = workspace.localToSurface(workspace.gridCellRect(scene, 3).center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(workspace.vacancy and workspace.vacantCell == 3 and scene.views.count == 3)
     requireOneFootRow(workspace)

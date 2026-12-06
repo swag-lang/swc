@@ -7,7 +7,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.pie-chart.pptx"))
-    let page = &deck.slides[0]
+    let page = ref deck.slides[0]
     Swag.require(not page.simplified and page.title == "Budget shares")
     let reading = page.readingHtml()
     Swag.require(Utf8.contains(reading, "Fieldwork: 40 (40.0%)"))

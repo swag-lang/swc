@@ -61,7 +61,7 @@ impl NumberingCatalog
         var numberCount     = 0_u64
         var sawRoot         = false
 
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -84,7 +84,7 @@ impl NumberingCatalog
                         fail Errors.InvalidFormatError{texts().err_Invalid}
                     }
 
-                    for &level in result.levels where level.abstractId == currentAbstract
+                    for ref level in result.levels where level.abstractId == currentAbstract
                     {
                         fail Errors.InvalidFormatError{texts().err_Invalid}
                     }
@@ -121,7 +121,7 @@ impl NumberingCatalog
                     inOverride      = not token.empty
                     if token.empty
                     {
-                        for &item in result.overrides where item.numberId == currentOverride.numberId and item.level == currentOverride.level
+                        for ref item in result.overrides where item.numberId == currentOverride.numberId and item.level == currentOverride.level
                         {
                             fail Errors.InvalidFormatError{texts().err_Invalid}
                         }
@@ -258,7 +258,7 @@ impl NumberingCatalog
                 }
                 else if token.isElement("lvlOverride") and inOverride
                 {
-                    for &item in result.overrides where item.numberId == currentOverride.numberId and item.level == currentOverride.level
+                    for ref item in result.overrides where item.numberId == currentOverride.numberId and item.level == currentOverride.level
                     {
                         fail Errors.InvalidFormatError{texts().err_Invalid}
                     }
@@ -310,7 +310,7 @@ impl NumberingCatalog
         }
 
         var found = false
-        for &entry in .levels
+        for ref entry in .levels
         {
             if entry.abstractId != abstractId.value or entry.level != level
             {
@@ -321,7 +321,7 @@ impl NumberingCatalog
             var numberStart  = entry.start
             var numberFormat = entry.format
             var numberText   = entry.text
-            for &override in .overrides where override.numberId == numberId and override.level == level
+            for ref override in .overrides where override.numberId == numberId and override.level == level
             {
                 if override.hasLevel
                 {

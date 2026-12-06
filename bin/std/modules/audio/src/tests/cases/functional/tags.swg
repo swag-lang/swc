@@ -3,7 +3,7 @@
 using Swag, Core
 
 // Appends one ID3v2.3 frame: its identifier, big-endian size, two flag bytes, and body.
-func appendId3Frame(tag: *Array!{u8}, id: string, body: const [..] u8)
+func appendId3Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
 {
     for byte in id
     {
@@ -23,7 +23,7 @@ func appendId3Frame(tag: *Array!{u8}, id: string, body: const [..] u8)
 }
 
 // Appends one ID3v2.2 frame: its three-byte identifier, 24-bit size, and body.
-func appendId3v22Frame(tag: *Array!{u8}, id: string, body: const [..] u8)
+func appendId3v22Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
 {
     for byte in id
     {
@@ -40,7 +40,7 @@ func appendId3v22Frame(tag: *Array!{u8}, id: string, body: const [..] u8)
 }
 
 // Appends one ID3v2.4 frame: its identifier, syncsafe size, and two flag bytes.
-func appendId3v24Frame(tag: *Array!{u8}, id: string, body: const [..] u8)
+func appendId3v24Frame(tag: *Array!{u8}, id: string, body: [..] const u8)
 {
     for byte in id
     {
@@ -79,7 +79,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         title.add(byte)
     }
 
-    appendId3Frame(&frames, "TIT2", title.toSlice())
+    appendId3Frame(ref frames, "TIT2", title.toSlice())
 
     // "Trois Gymnopédies" in ISO-8859-1, where é is the single byte 0xE9.
     var album: Array!{u8}
@@ -95,7 +95,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         album.add(byte)
     }
 
-    appendId3Frame(&frames, "TALB", album.toSlice())
+    appendId3Frame(ref frames, "TALB", album.toSlice())
 
     // "Satie" in UTF-16 with a little-endian byte-order mark.
     var artist: Array!{u8}
@@ -108,7 +108,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         artist.add(0_u8)
     }
 
-    appendId3Frame(&frames, "TPE1", artist.toSlice())
+    appendId3Frame(ref frames, "TPE1", artist.toSlice())
     var albumArtist: Array!{u8}
     albumArtist.add(3_u8)
     for byte in "Various Artists"
@@ -116,7 +116,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         albumArtist.add(byte)
     }
 
-    appendId3Frame(&frames, "TPE2", albumArtist.toSlice())
+    appendId3Frame(ref frames, "TPE2", albumArtist.toSlice())
     var year: Array!{u8}
     year.add(0_u8)
     for byte in "1888"
@@ -124,7 +124,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         year.add(byte)
     }
 
-    appendId3Frame(&frames, "TYER", year.toSlice())
+    appendId3Frame(ref frames, "TYER", year.toSlice())
     for frame in [{id: "TRCK", text: "1/3"}, {id: "TPOS", text: "1/1"}, {id: "TCON", text: "(32)Classical"}]
     {
         var body: Array!{u8}
@@ -134,7 +134,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
             body.add(byte)
         }
 
-        appendId3Frame(&frames, frame.id, body.toSlice())
+        appendId3Frame(ref frames, frame.id, body.toSlice())
     }
 
     var file: Array!{u8}
@@ -181,7 +181,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         title.add(byte)
     }
 
-    appendId3v22Frame(&frames, "TT2", title.toSlice())
+    appendId3v22Frame(ref frames, "TT2", title.toSlice())
 
     var artist: Array!{u8}
     artist.add(3_u8)
@@ -190,7 +190,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         artist.add(byte)
     }
 
-    appendId3v22Frame(&frames, "TP1", artist.toSlice())
+    appendId3v22Frame(ref frames, "TP1", artist.toSlice())
 
     var file: Array!{u8}
     for byte in "ID3"
@@ -236,7 +236,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     Swag.require(body.count == 130)
 
     var frames: Array!{u8}
-    appendId3v24Frame(&frames, "TDRC", body.toSlice())
+    appendId3v24Frame(ref frames, "TDRC", body.toSlice())
 
     var file: Array!{u8}
     for byte in "ID3"
@@ -273,7 +273,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     }
 
     var frames: Array!{u8}
-    appendId3v24Frame(&frames, "TDRC", body.toSlice())
+    appendId3v24Frame(ref frames, "TDRC", body.toSlice())
 
     var file: Array!{u8}
     for byte in "ID3"
@@ -339,17 +339,17 @@ func appendLittle32(block: *Array!{u8}, value: u64)
 #test
 {
     var comment: Array!{u8}
-    appendLittle32(&comment, 4)
+    appendLittle32(ref comment, 4)
     for byte in "swag"
     {
         comment.add(byte)
     }
 
     let fields = ["title=Clair de lune", "ARTIST=Debussy", "Album=Suite bergamasque", "DATE=1905-01-01", "albumartist=Various Artists", "TRACKNUMBER=3", "genre=Impressionism"]
-    appendLittle32(&comment, fields.count)
+    appendLittle32(ref comment, fields.count)
     for field in fields
     {
-        appendLittle32(&comment, field.count)
+        appendLittle32(ref comment, field.count)
         for byte in field
         {
             comment.add(byte)
@@ -401,7 +401,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
 }
 
 // Writes `tag` as the whole ID3v2.3 tag of an MP3 file, frames only, and returns its name.
-func writeId3File(frames: const [..] u8)->String
+func writeId3File(frames: [..] const u8)->String
 {
     var file: Array!{u8}
     for byte in "ID3"
@@ -440,7 +440,7 @@ func writeId3File(frames: const [..] u8)->String
         genre.add(byte)
     }
 
-    appendId3Frame(&frames, "TCON", genre.toSlice())
+    appendId3Frame(ref frames, "TCON", genre.toSlice())
 
     let fileName = writeId3File(frames.toSlice())
     defer discard catch File.delete(fileName)
@@ -458,12 +458,12 @@ func writeId3File(frames: const [..] u8)->String
         title.add(byte)
     }
 
-    appendId3Frame(&frames, "TIT2", title.toSlice())
+    appendId3Frame(ref frames, "TIT2", title.toSlice())
 
     var artist: Array!{u8}
     artist.add(4_u8)
     artist.add('X')
-    appendId3Frame(&frames, "TPE1", artist.toSlice())
+    appendId3Frame(ref frames, "TPE1", artist.toSlice())
 
     let fileName = writeId3File(frames.toSlice())
     defer discard catch File.delete(fileName)
@@ -490,7 +490,7 @@ func writeId3File(frames: const [..] u8)->String
         back.add(byte)
     }
 
-    appendId3Frame(&frames, "APIC", back.toSlice())
+    appendId3Frame(ref frames, "APIC", back.toSlice())
 
     var front: Array!{u8}
     front.add(1_u8)
@@ -506,7 +506,7 @@ func writeId3File(frames: const [..] u8)->String
         front.add(byte)
     }
 
-    appendId3Frame(&frames, "APIC", front.toSlice())
+    appendId3Frame(ref frames, "APIC", front.toSlice())
 
     let fileName = writeId3File(frames.toSlice())
     defer discard catch File.delete(fileName)
@@ -529,29 +529,29 @@ func writeId3File(frames: const [..] u8)->String
         }
     }
 
-    appendBig32(&picture, 3)
-    appendBig32(&picture, 9)
+    appendBig32(ref picture, 3)
+    appendBig32(ref picture, 9)
     for byte in "image/png"
     {
         picture.add(byte)
     }
 
-    appendBig32(&picture, 0)
+    appendBig32(ref picture, 0)
     for 16
     {
         picture.add(0_u8)
     }
 
     let png = [0x89_u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 42]
-    appendBig32(&picture, png.count)
+    appendBig32(ref picture, png.count)
     for byte in png
     {
         picture.add(byte)
     }
 
     var comment: Array!{u8}
-    appendLittle32(&comment, 0)
-    appendLittle32(&comment, 0)
+    appendLittle32(ref comment, 0)
+    appendLittle32(ref comment, 0)
 
     var file: Array!{u8}
     for byte in "fLaC"

@@ -12,7 +12,7 @@ func cannotCopyFresh()
 }
 
 struct InlineData { values: [3] u64 }
-func escapingCopy(value: *InlineData)->const [..] u64
+func escapingCopy(value: *InlineData)->[..] const u64
 {
-    return (#copy value[]).values     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return (#copy deref value).values     // swc-expected-error {{sanity_err_borrow_temporary}}
 }

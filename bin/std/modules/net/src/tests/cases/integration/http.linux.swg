@@ -13,7 +13,7 @@ func httpFixturePort(name: string)->u16
 func expectHttpOverflow(port: u16, path: string, limit: u64)
 {
     var error: Swag.Error
-    discard catch Http.get("localhost", port, path, false, {maxBodyBytes: limit}) as error
+    discard catch Http.get("localhost", port, path, false, {maxBodyBytes: limit}) into error
     Swag.require(error.value() is Errors.OverflowError)
 }
 
@@ -39,7 +39,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     expectHttpOverflow(port, "/location-overflow", 0)
     expectHttpOverflow(port, "/folded-location-overflow", 0)
     var malformed: Swag.Error
-    discard catch Http.get("localhost", port, "/malformed-header", false) as malformed
+    discard catch Http.get("localhost", port, "/malformed-header", false) into malformed
     Swag.require(malformed.value() is NetworkError)
     let folded = expect Http.get("localhost", port, "/folded-location", false)
     Swag.require(folded.location == "/first /second")
@@ -78,14 +78,14 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     let chain = expect Http.get("localhost", port, "/redirect-a", false, {maxRedirects: 2})
     Swag.require(chain.status == 200 and cast(string, chain.body.toSlice()) == "redirect was followed")
     var redirectError: Swag.Error
-    discard catch Http.get("localhost", port, "/redirect-a", false, {maxRedirects: 1}) as redirectError
+    discard catch Http.get("localhost", port, "/redirect-a", false, {maxRedirects: 1}) into redirectError
     Swag.require(redirectError.value() is NetworkError)
-    discard catch Http.get("localhost", port, "/redirect-loop", false, {maxRedirects: 2}) as redirectError
+    discard catch Http.get("localhost", port, "/redirect-loop", false, {maxRedirects: 2}) into redirectError
     Swag.require(redirectError.value() is NetworkError)
     var redirectOptions: Http.GetOptions
     redirectOptions.maxRedirects = 1
     redirectOptions.headers.add({name: "Authorization", value: "secret"})
-    discard catch Http.get("localhost", port, "/redirect", false, redirectOptions) as redirectError
+    discard catch Http.get("localhost", port, "/redirect", false, redirectOptions) into redirectError
     Swag.require(redirectError.value() is Errors.BadParameterError)
     let missing = expect Http.get("localhost", port, "/missing", false)
     Swag.require(missing.status == 404 and cast(string, missing.body.toSlice()) == "missing")
@@ -96,9 +96,9 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
 {
     let port = httpFixturePort("SWAG_TEST_HTTP_PORT")
     var error: Swag.Error
-    discard catch Http.get("localhost", port, "/partial", false) as error
+    discard catch Http.get("localhost", port, "/partial", false) into error
     Swag.require(error.value() is NetworkError)
-    discard catch Http.get("localhost", port, "/slow", false, {timeoutMs: 100}) as error
+    discard catch Http.get("localhost", port, "/slow", false, {timeoutMs: 100}) into error
     Swag.require(error.value() is NetworkError)
     if error.value() is NetworkError as networkError
     {
@@ -116,18 +116,18 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     Swag.require(redirected.status == 200 and cast(string, redirected.body.toSlice()) == "hello")
     var error: Swag.Error
 
-    discard catch Http.get("localhost", port, "/https-downgrade", true, {maxRedirects: 1}) as error
+    discard catch Http.get("localhost", port, "/https-downgrade", true, {maxRedirects: 1}) into error
     Swag.require(error.value() is NetworkError)
 
     // The trusted certificate names localhost, not the numeric address.
-    discard catch Http.get("127.0.0.1", port, "/body") as error
+    discard catch Http.get("127.0.0.1", port, "/body") into error
     Swag.require(error.value() is NetworkError)
     if error.value() is NetworkError as networkError
     {
         Swag.require(networkError.code == Curl.CURLE_PEER_FAILED_VERIFICATION)
     }
 
-    discard catch Http.get("localhost", httpFixturePort("SWAG_TEST_UNTRUSTED_HTTPS_PORT"), "/body") as error
+    discard catch Http.get("localhost", httpFixturePort("SWAG_TEST_UNTRUSTED_HTTPS_PORT"), "/body") into error
     Swag.require(error.value() is NetworkError)
     if error.value() is NetworkError as networkError
     {
@@ -142,7 +142,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     for host in ["localhost@127.0.0.1", "localhost/ignored", "localhost?query", "localhost#fragment"]
     {
         var error: Swag.Error
-        discard catch Http.get(host, port, "/body", false) as error
+        discard catch Http.get(host, port, "/body", false) into error
         Swag.require(error.value() is Errors.BadParameterError)
     }
 }
@@ -170,7 +170,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     {
         let port = httpFixturePort(secure ? "SWAG_TEST_HTTPS_PORT" : "SWAG_TEST_HTTP_PORT")
         var error: Swag.Error
-        discard catch Http.get("proxy-target.invalid", port, "/body", secure) as error
+        discard catch Http.get("proxy-target.invalid", port, "/body", secure) into error
         Swag.require(error.value() is NetworkError)
         if error.value() is NetworkError as networkError
         {
@@ -200,7 +200,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
             }
 
             var buffer: [256]u8
-            let count = Linux.readlinkat(descriptor, &entry.d_name[0], &buffer[0], buffer.count)
+            let count = Linux.readlinkat(descriptor, ref entry.d_name[0], ref buffer[0], buffer.count)
             if count >= 8 and Utf8.startsWith(cast(string, buffer[until cast(u64, count)]), "socket:[")
             {
                 result += 1
@@ -214,13 +214,13 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     let untrusted = httpFixturePort("SWAG_TEST_UNTRUSTED_HTTPS_PORT")
     expectHttpOverflow(port, "/chunked", 5)
     var error: Swag.Error
-    discard catch Http.get("localhost", untrusted, "/body") as error
+    discard catch Http.get("localhost", untrusted, "/body") into error
     Swag.require(error.value() is NetworkError)
     let before = socketCount()
     for 16
     {
         expectHttpOverflow(port, "/chunked", 5)
-        discard catch Http.get("localhost", untrusted, "/body") as error
+        discard catch Http.get("localhost", untrusted, "/body") into error
         Swag.require(error.value() is NetworkError)
     }
 

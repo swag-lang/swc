@@ -47,7 +47,7 @@ impl Panel
         var notify: bool
         scope
         {
-            Sync.scopedLock(&.queueLock)
+            Sync.scopedLock(ref .queueLock)
             if .anchorPending and .produceFrom == index and not .hasFailure
             {
                 return
@@ -113,11 +113,11 @@ impl Panel
                            Math.min(viewport.x / cast(f32, sourceWidth), viewport.y / cast(f32, sourceHeight), 1) : 1
         if .planar and fit < 1
         {
-            try .video.decodeFramePlanesInto(&.sceneScratch, index)
+            try .video.decodeFramePlanesInto(ref .sceneScratch, index)
             let source = .sceneScratch.view()
             let width  = Math.max(1, cast(s32, Math.round(cast(f32, source.width) * fit)))
             let height = Math.max(1, cast(s32, Math.round(cast(f32, source.height) * fit)))
-            let target = &.slots[cast(u64, slot)].planes
+            let target = ref .slots[cast(u64, slot)].planes
             target.resize(width, height, source.chromaShift, fullHeightChroma: source.fullHeightChroma)
             target.matrix      = source.matrix
             target.studioRange = source.studioRange
@@ -143,11 +143,11 @@ impl Panel
 
         if .planar
         {
-            try .video.decodeFramePlanesInto(&.slots[cast(u64, slot)].planes, index)
+            try .video.decodeFramePlanesInto(ref .slots[cast(u64, slot)].planes, index)
             return
         }
 
-        let image = &.slots[cast(u64, slot)].image
+        let image = ref .slots[cast(u64, slot)].image
         try .video.decodeFrameInto(image, index)
         if fit < 1
         {
@@ -166,7 +166,7 @@ impl Panel
         var viewport: Math.Point
         scope
         {
-            Sync.scopedLock(&.queueLock)
+            Sync.scopedLock(ref .queueLock)
             if .hasFailure or .freeSlots.isEmpty()
             {
                 return false
@@ -193,10 +193,10 @@ impl Panel
         }
 
         var decodeErrorOutcome: Swag.Error
-        catch .decodeIntoSlot(slot, index, viewport) as decodeErrorOutcome
+        catch .decodeIntoSlot(slot, index, viewport) into decodeErrorOutcome
         let decodeError = decodeErrorOutcome.value()
 
-        Sync.scopedLock(&.queueLock)
+        Sync.scopedLock(ref .queueLock)
         .inFlight -= 1
         if generation != .generation
         {
@@ -236,7 +236,7 @@ impl Panel
         var failure: String
         scope
         {
-            Sync.scopedLock(&.queueLock)
+            Sync.scopedLock(ref .queueLock)
             if not .ready.isEmpty()
             {
                 while catchUp and .ready.count > 1 and .slots[cast(u64, .ready[1])].index <= catchUpTo
@@ -281,9 +281,9 @@ impl Panel
         .frameIndex    = .slots[cast(u64, chosen)].index
         .hasFrame      = true
         .awaitingFrame = false
-        catch .finishMetadata()
+        catch .finishMetadata() as e
         {
-            .services.failed(me, Viewer.failureText(Swag.err))
+            .services.failed(me, Viewer.failureText(e))
             return false
         }
 
@@ -319,16 +319,16 @@ impl Panel
         if .planar
         {
             let picture = .slots[cast(u64, chosen)].planes.view()
-            .imageView.updateVideoFrame(&picture)
+            .imageView.updateVideoFrame(ref picture)
         }
         else
         {
-            .imageView.exchangeImage(&.slots[cast(u64, chosen)].image)
+            .imageView.exchangeImage(ref .slots[cast(u64, chosen)].image)
         }
 
         scope
         {
-            Sync.scopedLock(&.queueLock)
+            Sync.scopedLock(ref .queueLock)
             .freeSlots.add(chosen)
         }
 
@@ -405,12 +405,12 @@ impl Panel
             if coversRange and not resumeAudio
             {
                 let sample = soundSample(.audio, .elapsed)
-                catch .voice.seekSampleFrame(sample)
+                catch .voice.seekSampleFrame(sample) as e
                 {
                     .playing = false
                     .audioRangePending = false
                     catch .voice.pause()
-                    .services.failed(me, Viewer.failureText(Swag.err))
+                    .services.failed(me, Viewer.failureText(e))
                     return
                 }
             }
@@ -483,12 +483,12 @@ impl Panel
             .audioRangePending = not soundCovers(.audio, 0)
             if not .audioRangePending
             {
-                catch .voice.seekSampleFrame(soundSample(.audio, 0))
+                catch .voice.seekSampleFrame(soundSample(.audio, 0)) as e
                 {
                     .playing = false
                     catch .voice.pause()
                     .refreshTransport()
-                    .services.failed(me, Viewer.failureText(Swag.err))
+                    .services.failed(me, Viewer.failureText(e))
                     return
                 }
 
@@ -594,7 +594,7 @@ impl Panel
     {
         scope
         {
-            Sync.scopedLock(&.queueLock)
+            Sync.scopedLock(ref .queueLock)
             if .sceneViewport == viewport
             {
                 return
@@ -668,7 +668,7 @@ impl Panel
     {
         if not .openFinished
         {
-            catch .completeOpen() { .services.failed(me, Viewer.failureText(Swag.err)) }
+            catch .completeOpen() as e { .services.failed(me, Viewer.failureText(e)) }
             return
         }
 
@@ -677,9 +677,9 @@ impl Panel
             return
         }
 
-        catch .finishMetadata()
+        catch .finishMetadata() as e
         {
-            .services.failed(me, Viewer.failureText(Swag.err))
+            .services.failed(me, Viewer.failureText(e))
             return
         }
 
@@ -722,7 +722,7 @@ impl Panel
             var more: bool
             scope
             {
-                Sync.scopedLock(&.queueLock)
+                Sync.scopedLock(ref .queueLock)
                 depth = .ready.count
                 more  = not .hasFailure and (not count or .nextDecode < count)
             }
@@ -756,7 +756,7 @@ impl Panel
         var failed: bool
         scope
         {
-            Sync.scopedLock(&.queueLock)
+            Sync.scopedLock(ref .queueLock)
             failed = .hasFailure
             if not .ready.isEmpty()
             {
@@ -861,7 +861,7 @@ impl Panel
     }
 }
 
-private func scaleScenePlane(source: const [*] u8, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] u8, width, height: s32)
+private func scaleScenePlane(source: [*] const u8, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] u8, width, height: s32)
 {
     let sw = cast(u64, sourceWidth)
     let sh = cast(u64, sourceHeight)

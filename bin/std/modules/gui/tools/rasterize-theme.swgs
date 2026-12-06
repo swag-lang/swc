@@ -5,7 +5,7 @@
 using Core, Pixel
 
 #[Swag.Propagate]
-func generate(name: string, sizes: const [..] s32, units: f32, limit: s32) fail
+func generate(name: string, sizes: [..] const s32, units: f32, limit: s32) fail
 {
     let folder  = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../src/theme")
     let source  = File.readAllText(Path.combine(folder.toString(), Format.toString("%.svg", name).toString()))

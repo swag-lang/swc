@@ -98,9 +98,9 @@ func day8A()
         }
     }
 
-    for &antenna0, a in antennas
+    for ref antenna0, a in antennas
     {
-        for &antenna1, b in antennas
+        for ref antenna1, b in antennas
         {
             if a == b or antenna0.f != antenna1.f
             {

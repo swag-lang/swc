@@ -41,7 +41,7 @@ impl MainWindow
     const VaultEditIds = [VaultCommands.ChangePassword, VaultCommands.ChangeKeyFiles, VaultCommands.Resize]
 
     // The lens and the row's context menu draw from the same command groups.
-    const VaultCommandGroups: [5] const [..] WndId = [
+    const VaultCommandGroups: [5] [..] const WndId = [
         [VaultCommands.Mount, VaultCommands.OpenDrive, VaultCommands.Unmount, VaultCommands.ForceUnmount],
         [VaultCommands.ReadOnly, VaultCommands.ProtectHidden, VaultCommands.AtStartup],
         VaultEditIds,
@@ -109,8 +109,8 @@ impl MainWindow
     // Answers the lens with the vaults the list knows; choosing one unfolds it.
     mtd describeVaults(results: *Lens.Results)
     {
-        var section: *Lens.Section?
-        for &vault in .vaults
+        var section: maybe *Lens.Section
+        for ref vault in .vaults
         {
             let path  = vault.path.toString()
             let name  = Path.fileName(path) orelse path
@@ -463,7 +463,7 @@ impl MainWindow
         // during this run. Serialization remains the only path from this state to disk.
         with var options: FileDlgOptions
         {
-            .state = &me.fileDlgState
+            .state = ref me.fileDlgState
             .mode  = .SelectFile
             .title = appStrings().dlg_TitleOpen
             .confirmButtonText = appStrings().dlg_BtnOpen
@@ -537,7 +537,7 @@ impl MainWindow
             .startupVaults.removeAtOrdered(known)
         }
 
-        for &one, index in .vaults where one.path == path
+        for ref one, index in .vaults where one.path == path
         {
             .vaults.removeAtOrdered(index)
             break
@@ -583,7 +583,7 @@ impl MainWindow
     // States the key files the new vault will need besides its password.
     mtd chooseCreateKeyFiles()
     {
-        if .chooseKeyFiles(&.createKeyFiles, canGenerate: true)
+        if .chooseKeyFiles(ref .createKeyFiles, canGenerate: true)
         {
             .createPage.setKeyFileCount(.createKeyFiles.count)
         }

@@ -14,9 +14,9 @@ public struct MessageDlg
         readonly
         {
             late label:    *Label          // Rich message label.
-            detailLabel:   *Label?         // Mono faint line carrying the technical detail, when there is one.
-            extension:     *Wnd?           // Optional caller-owned extension docked below the message.
-            messageScroll: *ScrollWnd?     // Scrollable message viewport, created when the fitted text exceeds the available height.
+            detailLabel:   maybe *Label         // Mono faint line carrying the technical detail, when there is one.
+            extension:     maybe *Wnd           // Optional caller-owned extension docked below the message.
+            messageScroll: maybe *ScrollWnd     // Scrollable message viewport, created when the fitted text exceeds the available height.
         }
     }
 }
@@ -53,7 +53,7 @@ public struct MessageDlgOptions
 
         textHorizontalAlignment = StringHorzAlignment.Left     // Horizontal message alignment.
         textVerticalAlignment   = StringVertAlignment.Top      // Vertical message alignment.
-        onCreated: (func||(*MessageDlg))?     // Optional callback invoked before layout.
+        onCreated: maybe func||(*MessageDlg)     // Optional callback invoked before layout.
     }
 }
 
@@ -239,7 +239,7 @@ public impl MessageDlg
                 .messageScroll     = scroll
                 scroll.hookOnEvent = func(wnd, evt)
                 {
-                    let key = catch cast(*KeyEvent?, evt) orelse null
+                    let key = catch cast(maybe *KeyEvent, evt) orelse null
                     if not key or key.kind != .Pressed or key.modifiers != .None
                     {
                         return false
@@ -394,7 +394,7 @@ public impl MessageDlg
     //
     // `question` is set under `message` as its own paragraph; when it is `null`, the standard
     // confirmation line is set there in bold.
-    func confirm(from: *Surface, message: string, question: string? = null, defaultId = Dialog.BtnNo, options: MessageDlgOptions = {})->WndId
+    func confirm(from: *Surface, message: string, question: maybe string = null, defaultId = Dialog.BtnNo, options: MessageDlgOptions = {})->WndId
     {
         // The box is composed as one markup sentence, so the standard line can be set in bold;
         // literal text given by the caller is escaped into it.
@@ -437,7 +437,7 @@ public impl MessageDlg
     // hands it in; when it is a `Swag.SystemError`, its message is the technical detail, set on a
     // mono faint line under the sentence unless [[Gui.MessageDlgOptions.detail]] already names
     // one.
-    func error(from: *Surface, message: string? = null, err: any? = null, options: MessageDlgOptions = {})
+    func error(from: *Surface, message: maybe string = null, err: maybe any = null, options: MessageDlgOptions = {})
     {
         var opt = options
         opt.failure = true

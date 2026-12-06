@@ -61,7 +61,7 @@ func resetArrayDropTrace()
 }
 
 // Owned strings and their expected literals have different types, which 'Slice.equals' does not compare.
-func sameStrings(values: const [..] String, expected: const [..] string)->bool
+func sameStrings(values: [..] const String, expected: [..] const string)->bool
 {
     if values.count != expected.count
     {
@@ -78,7 +78,7 @@ func sameStrings(values: const [..] String, expected: const [..] string)->bool
 
 func visitStructArray(values: *Array!{ArrayVisitProbe})->s32
 {
-    for value, index in values[] where value.value != 12
+    for value, index in deref values where value.value != 12
     {
         if index == 0
         {
@@ -106,16 +106,16 @@ func visitStructArrayReverse(values: *Array!{ArrayVisitProbe})->s32
     return score
 }
 
-func assertConstArrayBorrows(values: const *Array!{s32})->s32
+func assertConstArrayBorrows(values: *const Array!{s32})->s32
 {
     var total = 0
-    for &item, index in values[]
+    for ref item, index in deref values
     {
-        #assert(#typeof(item) == const *s32)
-        total += item[] + cast(s32, index)
+        #assert(#typeof(item) == *const s32)
+        total += deref item + cast(s32, index)
     }
 
-    for item, index in values[].reversed()
+    for item, index in (deref values).reversed()
     {
         #assert(#typeof(item) == s32)
         total += item + cast(s32, index)
@@ -133,36 +133,13 @@ func inspectFwdArrayPlane(value: #fwd FwdArrayPlane)->bool
            not value.samples.buffer
 }
 
-func storedFwdArrayPlaneMatches(value: const *FwdArrayPlane, width, height: u32)->bool
+func storedFwdArrayPlaneMatches(value: *const FwdArrayPlane, width, height: u32)->bool
 {
-    return value[].width == width and
-           value[].height == height and
-           value[].samples.count == 0 and
-           value[].samples.capacity == 0 and
-           not value[].samples.buffer
-}
-
-func(T) assertConstArrayEnds(values: const *Array!{T})->T
-{
-    let front = values[].frontPtr()
-    let back  = values[].backPtr()
-    #assert(#typeof(front) == const *T)
-    #assert(#typeof(back) == const *T)
-    return front[] + back[]
-}
-
-#[Swag.Safety(.BoundCheck, true), Swag.Safety(.Overflow, false)]
-func callArrayPtr2(values: *Array!{s32}, x, y, w: u64)
-{
-    #assert(#safety(Swag.SafetyWhat.BoundCheck))
-    #assert(not #safety(Swag.SafetyWhat.Overflow))
-    discard values[].ptr2(x, y, w)
-}
-
-func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
-{
-    let result = Swag.catchPanic(func|values, x, y, w|() { callArrayPtr2(values, x, y, w) })
-    return result.raised
+    return (deref value).width == width and
+           (deref value).height == height and
+           (deref value).samples.count == 0 and
+           (deref value).samples.capacity == 0 and
+           not (deref value).samples.buffer
 }
 
 #test
@@ -194,10 +171,33 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     {
         let width  = cast(u32, index + 7)
         let height = cast(u32, index + 9)
-        Swag.require(storedFwdArrayPlaneMatches(&reserved[index], width, height))
-        Swag.require(storedFwdArrayPlaneMatches(&growing[index], width, height))
-        Swag.require(storedFwdArrayPlaneMatches(&copied[index], width, height))
+        Swag.require(storedFwdArrayPlaneMatches(ref reserved[index], width, height))
+        Swag.require(storedFwdArrayPlaneMatches(ref growing[index], width, height))
+        Swag.require(storedFwdArrayPlaneMatches(ref copied[index], width, height))
     }
+}
+
+func assertConstArrayEnds!{T}(values: *const Array!{T})->T
+{
+    let front = (deref values).frontPtr()
+    let back  = (deref values).backPtr()
+    #assert(#typeof(front) == *const T)
+    #assert(#typeof(back) == *const T)
+    return deref front + deref back
+}
+
+#[Swag.Safety(.BoundCheck, true), Swag.Safety(.Overflow, false)]
+func callArrayPtr2(values: *Array!{s32}, x, y, w: u64)
+{
+    #assert(#safety(Swag.SafetyWhat.BoundCheck))
+    #assert(not #safety(Swag.SafetyWhat.Overflow))
+    discard (deref values).ptr2(x, y, w)
+}
+
+func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
+{
+    let result = Swag.catchPanic(func|values, x, y, w|() { callArrayPtr2(values, x, y, w) })
+    return result.raised
 }
 
 #test
@@ -256,9 +256,9 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     values.add(10)
 
     let oldAllocator = values.allocator
-    values.allocator = &reject
+    values.allocator = ref reject
     let replacement: [2] s32 = [20, 30]
-    let failed = Swag.catchPanic(func|&values, replacement|()
+    let failed = Swag.catchPanic(func|ref values, replacement|()
     {
         values.opSet(replacement)
     })
@@ -275,9 +275,9 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     values.add(1)
     values.add(2)
     var candidate = 3
-    values.addOnceBorrowed(&candidate)
-    values.addOnceBorrowed(&candidate)
-    values.addOnceBorrowed(&values[0])
+    values.addOnceBorrowed(ref candidate)
+    values.addOnceBorrowed(ref candidate)
+    values.addOnceBorrowed(ref values[0])
 
     Swag.require(Slice.equals(values.toSlice(), [1, 2, 3]))
 
@@ -305,7 +305,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
 #test
 {
     var values: Array!{s32}
-    let result = Swag.catchPanic(func|&values|() { values.reserve(Swag.U64.Max) })
+    let result = Swag.catchPanic(func|ref values|() { values.reserve(Swag.U64.Max) })
     Swag.require(result.raised)
     Swag.require(result.message() == "Array capacity exceeds addressable memory")
 }
@@ -339,17 +339,17 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     Swag.require(asSlice[3] == 2)
 
     let first = values.ptr1(0)
-    first[] = 9
+    deref first = 9
 
     let bottomRight = values.ptr2(1, 1, 2)
-    bottomRight[] = 7
+    deref bottomRight = 7
 
     #static if #safety(Swag.SafetyWhat.BoundCheck)
     {
-        let rejectedRowOverflow      = arrayPtr2Rejects(&values, Swag.U64.Max, 1, 2)
-        let rejectedColumnOverflow   = arrayPtr2Rejects(&values, 1, Swag.U64.Max / 2 + 1, 2)
-        let rejectedColumnOutsideRow = arrayPtr2Rejects(&values, 2, 0, 2)
-        let rejectedZeroWidth        = arrayPtr2Rejects(&values, 0, 0, 0)
+        let rejectedRowOverflow      = arrayPtr2Rejects(ref values, Swag.U64.Max, 1, 2)
+        let rejectedColumnOverflow   = arrayPtr2Rejects(ref values, 1, Swag.U64.Max / 2 + 1, 2)
+        let rejectedColumnOutsideRow = arrayPtr2Rejects(ref values, 2, 0, 2)
+        let rejectedZeroWidth        = arrayPtr2Rejects(ref values, 0, 0, 0)
         Swag.require(rejectedRowOverflow and
                      rejectedColumnOverflow and
                      rejectedColumnOutsideRow and
@@ -367,9 +367,9 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
 
     Swag.require(weightedSum == 48)
 
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
-        value[] -= cast(s32, ordinal)
+        deref value -= cast(s32, ordinal)
     }
 
     let expectedVisited: [4] s32 = [9, 0, 1, 4]
@@ -472,7 +472,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     values.add(seed)
 
     Swag.require(values.count == 4)
-    let raw = cast(const [*] s32, values.storage())
+    let raw = cast([*] const s32, values.storage())
     Swag.require(raw[0] == 5)
     Swag.require(raw[3] == 3)
 
@@ -482,7 +482,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     let expectedAssigned: [4] s32 = [5, 9, 5, 3]
     Swag.require(Slice.equals(values.toSlice(), expectedAssigned))
 
-    var none: [..] s32? = null
+    var none: maybe [..] s32 = null
     values.add(none)
     Swag.require(Slice.equals(values.toSlice(), expectedAssigned))
 
@@ -511,8 +511,8 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     var copy: Array!{s32} = values
     let frontPtr = copy.frontPtr()
     let backPtr  = copy.backPtr()
-    frontPtr[] = 9
-    backPtr[]  = 7
+    deref frontPtr = 9
+    deref backPtr  = 7
 
     let expectedOriginal: [3] s32 = [1, 2, 3]
     let expectedCopy:     [3] s32 = [9, 2, 7]
@@ -539,7 +539,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     values.add({value: 2})
     values.add({value: 3})
 
-    for &value in values
+    for ref value in values
     {
         value.value += 10
     }
@@ -547,7 +547,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     Swag.require(values[0].value == 11)
     Swag.require(values[1].value == 12)
     Swag.require(values[2].value == 13)
-    Swag.require(visitStructArrayReverse(&values) == 28)
+    Swag.require(visitStructArrayReverse(ref values) == 28)
 }
 
 #test
@@ -580,7 +580,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     let seed:   [4] s32 = [10, 20, 30, 40]
     values.add(seed)
 
-    Swag.require(assertConstArrayBorrows(&values) == 212)
+    Swag.require(assertConstArrayBorrows(ref values) == 212)
 
     var reverseIndex = Swag.U64.Max
     for value, index in values.reversed()
@@ -702,12 +702,12 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     values.fill(7)
     let frontPtr = values.frontPtr()
     let backPtr  = values.backPtr()
-    frontPtr[] = 1
-    backPtr[]  = 9
+    deref frontPtr = 1
+    deref backPtr  = 9
 
     Swag.require(values.front() == 1)
     Swag.require(values.back() == 9)
-    Swag.require(assertConstArrayEnds(&values) == 10)
+    Swag.require(assertConstArrayEnds(ref values) == 10)
 
     values.reserve(0)
     Swag.require(values.isEmpty())
@@ -779,13 +779,13 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     alloc.setup()
     alloc.configure(false, false, false, false, false)
 
-    let backing: IAllocator = &alloc
+    let backing: IAllocator = ref alloc
     scratch.setCapacity(64 * 1024, backing)
     defer scratch.release()
 
     let context = Swag.getContext()
     let originalAllocator      = context.allocator
-    let scratchItf: IAllocator = &scratch
+    let scratchItf: IAllocator = ref scratch
     context.allocator = scratchItf
     defer context.allocator = originalAllocator
 

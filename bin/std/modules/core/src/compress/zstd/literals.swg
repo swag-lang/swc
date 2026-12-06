@@ -18,7 +18,7 @@ impl HuffmanTable
     const PairMask      = PairCount - 1
     const PairThreshold = 2048_u64
 
-    mtd read(source: const [..] u8)->u64 fail
+    mtd read(source: [..] const u8)->u64 fail
     {
         if not source.count
         {
@@ -181,14 +181,14 @@ impl HuffmanTable
         return cast #wrap (u8, entry)
     }
 
-    mtd const decode(output: [..] u8, source: const [..] u8) fail
+    mtd const decode(output: [..] u8, source: [..] const u8) fail
     {
         var bits: ReverseBits
         try bits.init(source)
         let mask = (1_u32 << .log) - 1
         for index in output.count
         {
-            output[index] = try .decodeByte(&bits, mask)
+            output[index] = try .decodeByte(ref bits, mask)
         }
 
         if bits.remaining
@@ -258,17 +258,17 @@ impl HuffmanTable
 
             for groups
             {
-                at0 += .decodePair(&bits[0], output + at0)
-                at1 += .decodePair(&bits[1], output1 + at1)
-                at2 += .decodePair(&bits[2], output2 + at2)
-                at3 += .decodePair(&bits[3], output3 + at3)
+                at0 += .decodePair(ref bits[0], output + at0)
+                at1 += .decodePair(ref bits[1], output1 + at1)
+                at2 += .decodePair(ref bits[2], output2 + at2)
+                at3 += .decodePair(ref bits[3], output3 + at3)
             }
         }
 
         return [at0, at1, at2, at3]
     }
 
-    mtd decodeFour(output: [..] u8, source: const [..] u8) fail
+    mtd decodeFour(output: [..] u8, source: [..] const u8) fail
     {
         let segment = (output.count + 3) / 4
         if source.count < 6 or segment * 3 > output.count
@@ -322,10 +322,10 @@ impl HuffmanTable
                 let end = position + Math.min(run, common - position)
                 for index in position until end
                 {
-                    output0[index] = .decodeFullByte(&bits[0], width, mask)
-                    output1[index] = .decodeFullByte(&bits[1], width, mask)
-                    output2[index] = .decodeFullByte(&bits[2], width, mask)
-                    output3[index] = .decodeFullByte(&bits[3], width, mask)
+                    output0[index] = .decodeFullByte(ref bits[0], width, mask)
+                    output1[index] = .decodeFullByte(ref bits[1], width, mask)
+                    output2[index] = .decodeFullByte(ref bits[2], width, mask)
+                    output3[index] = .decodeFullByte(ref bits[3], width, mask)
                 }
 
                 position = end
@@ -340,7 +340,7 @@ impl HuffmanTable
             let start = output.buffer + stream * segment
             for index in decoded[stream] until end
             {
-                start[index] = try .decodeByte(&bits[stream], mask)
+                start[index] = try .decodeByte(ref bits[stream], mask)
             }
         }
 
@@ -359,7 +359,7 @@ struct LiteralDecoder
 
 impl LiteralDecoder
 {
-    mtd decode(source: const [..] u8, limit: u64)->{ literals: const [..] u8, consumed: u64 } fail
+    mtd decode(source: [..] const u8, limit: u64)->{ literals: [..] const u8, consumed: u64 } fail
     {
         if not source.count
         {

@@ -37,7 +37,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(960, 680)
 
-    let view = HtmlView.createFile(&host.root, fileName)
+    let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(960, 680)
     view.applyLayout()
     let revealed = view.revealFileOffset(offset, query)
@@ -86,7 +86,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
-    let view = HtmlView.createFile(&host.root, fileName)
+    let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(640, 360)
     view.applyLayout()
     let firstParseCount = view.sheet.parseCount
@@ -116,7 +116,7 @@ using Core, Pixel
     host.setup(960, 680)
 
     let path = guiFixturePath("html.rustdoc-large.html")
-    let view = HtmlView.createFile(&host.root, path)
+    let view = HtmlView.createFile(ref host.root, path)
     view.resize(960, 680)
     view.applyLayout()
 
@@ -163,7 +163,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
     let prefix = "<html><head><meta charset=\"windows-1252\"></head><body>"
     let suffix = "</body></html>"
     var stream = expect File.open(fileName, .CreateNew, .Write, .Zero)
-    try stream.writeAll(cast(const [..] u8, prefix))
+    try stream.writeAll(cast([..] const u8, prefix))
 
     // Windows-1252 byte 0x80 decodes to a three-byte UTF-8 euro sign. Closed comments keep
     // that expanded source out of the document tree while still exercising the real decoder,
@@ -186,8 +186,8 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
     }
 
     let blockDecodedSize = 7 + EuroBytes * 3
-    let prefixSize       = cast(const [..] u8, prefix).count
-    let suffixSize       = cast(const [..] u8, suffix).count
+    let prefixSize       = cast([..] const u8, prefix).count
+    let suffixSize       = cast([..] const u8, suffix).count
     var remaining        = decodedSize - prefixSize - suffixSize
     var fullBlocks       = remaining / blockDecodedSize
     var tailSize         = remaining - fullBlocks * blockDecodedSize
@@ -224,10 +224,10 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
     let trailingSpaces = (tailSize - 7) % 3
     for trailingSpaces
     {
-        try stream.writeAll(cast(const [..] u8, " "))
+        try stream.writeAll(cast([..] const u8, " "))
     }
 
-    try stream.writeAll(cast(const [..] u8, suffix))
+    try stream.writeAll(cast([..] const u8, suffix))
     stream.close()
 }
 
@@ -248,7 +248,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
         var host: Testing.HeadlessHost
         host.setup(640, 360)
 
-        let view = HtmlView.createFile(&host.root, path)
+        let view = HtmlView.createFile(ref host.root, path)
         view.resize(640, 360)
         view.applyLayout()
         Swag.require(view.encoding == Text.Encoding.Windows1252 and not view.virtualSource)
@@ -291,7 +291,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
     var host: Testing.HeadlessHost
     host.setup(720, 480)
 
-    let view = HtmlView.createFile(&host.root, fileName)
+    let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     Swag.require(view.virtualSource and not view.virtualPreformatted)
@@ -332,7 +332,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = HtmlView.createFile(&host.root, fileName)
+    let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     Swag.require(view.virtualSource and view.virtualHeight > 0)
@@ -410,7 +410,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(320, 240)
     view.applyLayout()
     view.rebuild()

@@ -15,7 +15,7 @@ func assertSha256Digest(digest: Hash.Sha256.Digest, e0, e1, e2, e3, e4, e5, e6, 
     Swag.require(digest[7] == e7)
 }
 
-func assertSha256(buffer: const [..] u8, e0, e1, e2, e3, e4, e5, e6, e7: u32)
+func assertSha256(buffer: [..] const u8, e0, e1, e2, e3, e4, e5, e6, e7: u32)
 {
     assertSha256Digest(Hash.Sha256.compute(buffer), e0, e1, e2, e3, e4, e5, e6, e7)
 

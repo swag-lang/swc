@@ -92,7 +92,7 @@ impl Grid
     mtd const inBounds(r, c: s32)->bool => r >= 0 and c >= 0 and cast(u32, r) < .height and cast(u32, c) < .width
 }
 
-func parseGrid(bytes: const [..] u8)->Grid
+func parseGrid(bytes: [..] const u8)->Grid
 {
     var result: #returntype
     var col:    u32
@@ -240,7 +240,7 @@ func checkAdjacentSymbol(grid: Grid, entry: NumberEntry)->bool
 // Generic min/max
 // ---------------------------------------------------------------------------
 
-func(T) minOf(a, b: T)->T
+func minOf!{T}(a, b: T)->T
 {
     if a < b
     {
@@ -249,7 +249,7 @@ func(T) minOf(a, b: T)->T
     return b
 }
 
-func(T) maxOf(a, b: T)->T
+func maxOf!{T}(a, b: T)->T
 {
     if a > b
     {
@@ -490,7 +490,7 @@ func solveWithLanguageFeatures(grid: Grid)->EngineResult
 
 #test
 {
-    let grid = parseGrid(cast(const [..] u8, SampleInput))
+    let grid = parseGrid(cast([..] const u8, SampleInput))
     Swag.require(grid.width == 10_u32)
     Swag.require(grid.height == 10_u32)
     Swag.require(grid.at(0, 0) == '4'_u8)
@@ -511,7 +511,7 @@ func solveWithLanguageFeatures(grid: Grid)->EngineResult
 
 #test
 {
-    let grid = parseGrid(cast(const [..] u8, TinyInput))
+    let grid = parseGrid(cast([..] const u8, TinyInput))
     Swag.require(grid.width == 4_u32)
     Swag.require(grid.height == 3_u32)
 
@@ -528,7 +528,7 @@ func solveWithLanguageFeatures(grid: Grid)->EngineResult
 
 #test
 {
-    let grid  = parseGrid(cast(const [..] u8, EdgeInput))
+    let grid  = parseGrid(cast([..] const u8, EdgeInput))
     let clean = solveClean(grid)
     // Both 100s are adjacent to '*'
     Swag.require(clean.partNumberSum == 200_u64)
@@ -542,7 +542,7 @@ func solveWithLanguageFeatures(grid: Grid)->EngineResult
 
 #test
 {
-    let grid  = parseGrid(cast(const [..] u8, SingleDigitInput))
+    let grid  = parseGrid(cast([..] const u8, SingleDigitInput))
     let clean = solveClean(grid)
     // 5 adjacent to '*', 3 adjacent to '*'
     Swag.require(clean.partNumberSum == 8_u64)

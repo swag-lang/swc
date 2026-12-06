@@ -13,7 +13,7 @@ struct WarehouseReport
 
 func lineWidth(line: string)->u32
 {
-    return cast(u32, cast(const [..] u8, line).count)
+    return cast(u32, cast([..] const u8, line).count)
 }
 
 func cellIndex(x, y, width: u32)->u32
@@ -26,23 +26,23 @@ func moveDelta(outDx: *s32, outDy: *s32, instruction: u8)
     switch instruction
     {
     case '<'_u8:
-        outDx[] = -1
-        outDy[] = 0
+        deref outDx = -1
+        deref outDy = 0
         break
 
     case '>'_u8:
-        outDx[] = 1
-        outDy[] = 0
+        deref outDx = 1
+        deref outDy = 0
         break
 
     case '^'_u8:
-        outDx[] = 0
-        outDy[] = -1
+        deref outDx = 0
+        deref outDy = -1
         break
 
     case 'v'_u8:
-        outDx[] = 0
-        outDy[] = 1
+        deref outDx = 0
+        deref outDy = 1
         break
 
     default:
@@ -51,7 +51,7 @@ func moveDelta(outDx: *s32, outDy: *s32, instruction: u8)
     }
 }
 
-func simulateWarehouse(layout: const [..] string, instructions: string)->WarehouseReport
+func simulateWarehouse(layout: [..] const string, instructions: string)->WarehouseReport
 {
     let height     = cast(u32, layout.count)
     let width      = lineWidth(layout[0])
@@ -67,7 +67,7 @@ func simulateWarehouse(layout: const [..] string, instructions: string)->Warehou
     {
         Swag.assert(lineWidth(layout[rowIndex]) == width)
 
-        let row = cast(const [..] u8, layout[rowIndex])
+        let row = cast([..] const u8, layout[rowIndex])
         for idx in width
         {
             let x     = cast(u32, idx)
@@ -87,14 +87,14 @@ func simulateWarehouse(layout: const [..] string, instructions: string)->Warehou
         }
     }
 
-    let moveBytes = cast(const [..] u8, instructions)
+    let moveBytes = cast([..] const u8, instructions)
     var result: WarehouseReport
 
     for instruction in moveBytes
     {
         var dx: s32
         var dy: s32
-        moveDelta(&dx, &dy, instruction)
+        moveDelta(ref dx, ref dy, instruction)
 
         let nextX     = robotX + dx
         let nextY     = robotY + dy

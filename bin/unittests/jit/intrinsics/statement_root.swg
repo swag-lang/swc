@@ -8,7 +8,7 @@ var Sink: u32 = 0
 #test
 {
     var storage: [16] u8
-    cast(*u32, storage.buffer)[] = 0x0102_0304
+    deref cast(*u32, storage.buffer) = 0x0102_0304
     Swag.require(storage[0] == 4)
     Swag.require(storage[3] == 1)
 }
@@ -31,7 +31,7 @@ var Sink: u32 = 0
 {
     // The parenthesized and the bound-to-a-local spellings keep working.
     var storage: [4] u8
-    cast(*u32, (storage.buffer))[] = 0x0102_0304
+    deref cast(*u32, (storage.buffer)) = 0x0102_0304
     let p = storage.buffer
     p[0] = 9
     Swag.require(storage[0] == 9)

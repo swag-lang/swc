@@ -6,14 +6,14 @@ var drops:  u32
 var target: u32 = 12
 struct Owner
 {
-    data:     *u32?
+    data:     maybe *u32
     reserved: [16] u64
 }
 impl Owner
 {
     mtd opDrop()
     {
-        Swag.assert(.data == null or .data == &target)
+        Swag.assert(.data == null or .data == ref target)
         if .data
         {
             drops += 1
@@ -27,7 +27,7 @@ func load(ok: bool)->Owner fail
     {
         fail 7
     }
-    return {data: &target}
+    return {data: ref target}
 }
 #[Swag.NoInline]
 func fallback(ok: bool)->Owner
@@ -47,7 +47,7 @@ func inlineFallback(ok: bool)->Owner => catch load(ok) orelse Owner{}
         scope
         {
             let result = fallback(index % 2 == 0)
-            Swag.require(result.data == (index % 2 == 0 ? &target : null))
+            Swag.require(result.data == (index % 2 == 0 ? ref target : null))
             let expressionResult = expressionFallback(index % 2 == 0)
             Swag.require(expressionResult.data == result.data)
             let inlineResult = inlineFallback(index % 2 == 0)

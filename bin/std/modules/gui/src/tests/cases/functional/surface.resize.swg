@@ -10,27 +10,27 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(2048, 64)
 
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.rt.colorBuffer.width == 2048)
 
     host.surface.setPosition({0, 0, 2049, 64})
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     let capacity = host.surface.rt.colorBuffer.width
     Swag.require(capacity >= 2049 and capacity < 2049 + 256)
     let handle = host.surface.rt.handle
 
     host.surface.setPosition({0, 0, 2050, 64})
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.rt.handle == handle)
 
     host.surface.setPosition({0, 0, 512, 257})
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.rt.colorBuffer.width == capacity)
     Swag.require(host.surface.rt.colorBuffer.height >= 257 and host.surface.rt.colorBuffer.height < 257 + 256)
     let tallerHandle = host.surface.rt.handle
 
     host.surface.setPosition({0, 0, 2049, 257})
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(host.surface.rt.handle == tallerHandle)
 }
 

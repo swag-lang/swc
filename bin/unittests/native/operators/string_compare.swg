@@ -13,7 +13,7 @@ func stringNe(a: string, b: string)->bool
 }
 
 #[Swag.NoInline]
-func classifyLiteral(value: string?)->u8
+func classifyLiteral(value: maybe string)->u8
 {
     if value == ""
     {

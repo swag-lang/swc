@@ -63,7 +63,7 @@ private func tap6Center16(inner, outer, edges: Simd.S16x8)->Simd.S16x8
 // stride of one this is the horizontal filter, reading the same bytes the
 // scalar loop touches.
 #[Swag.Inline]
-private func tap6Row16(line: const [*] u8, stride: u64)->Simd.U8x16
+private func tap6Row16(line: [*] const u8, stride: u64)->Simd.U8x16
 {
     let r0 = Simd.load(line)
     let r1 = Simd.load(line + stride)
@@ -80,7 +80,7 @@ private func tap6Row16(line: const [*] u8, stride: u64)->Simd.U8x16
 // Eight six-tap half-samples in the low lanes: one sixteen-byte load per tap
 // covers the thirteen bytes the shifted lanes read.
 #[Swag.Inline]
-private func tap6Row8(line: const [*] u8, stride: u64)->Simd.U8x16
+private func tap6Row8(line: [*] const u8, stride: u64)->Simd.U8x16
 {
     let r0 = Simd.load(line)
     let r1 = Simd.load(line + stride)
@@ -205,7 +205,7 @@ private func halfHorizontalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
 // registers, so each output row loads and widens one new source row instead of
 // all six.
 #[Swag.Inline]
-private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: const [*] u8, srcStride: u64, anchor: const [*] u8, anchorStride: u64, averaged: bool, width, height: s32)
+private func halfVerticalRows(dst: [*] u8, dstStride: u64, src: [*] const u8, srcStride: u64, anchor: [*] const u8, anchorStride: u64, averaged: bool, width, height: s32)
 {
     var line  = src - 2 * srcStride
     var out   = dst
@@ -383,7 +383,7 @@ private func halfCenter(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64
 // Eight unclipped horizontal six-tap sums of one row, in the low lanes of the widened
 // bytes: the sixteen-byte loads cover the thirteen bytes the shifted lanes read.
 #[Swag.Inline]
-private func centerSums8(line: const [*] u8)->Simd.S16x8
+private func centerSums8(line: [*] const u8)->Simd.S16x8
 {
     let r0 = Simd.widenLow(Simd.load(line))
     let r1 = Simd.widenLow(Simd.load(line + 1))
@@ -458,8 +458,8 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
     case 8:
         for cast(u64, height)
         {
-            let a0 = cast(const [*] u64, pa)[0]
-            let b0 = cast(const [*] u64, pb)[0]
+            let a0 = cast([*] const u64, pa)[0]
+            let b0 = cast([*] const u64, pb)[0]
             let av = cast #bit(Simd.U8x16, Simd.splat(a0))
             let bv = cast #bit(Simd.U8x16, Simd.splat(b0))
             cast([*] u64, pd)[0] = cast #bit(Simd.U64x2, Simd.average(av, bv))[0]
@@ -471,8 +471,8 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
     case 4:
         for cast(u64, height)
         {
-            let a0 = cast(const [*] u32, pa)[0]
-            let b0 = cast(const [*] u32, pb)[0]
+            let a0 = cast([*] const u32, pa)[0]
+            let b0 = cast([*] const u32, pb)[0]
             let av = cast #bit(Simd.U8x16, Simd.splat(a0))
             let bv = cast #bit(Simd.U8x16, Simd.splat(b0))
             cast([*] u32, pd)[0] = cast #bit(Simd.U32x4, Simd.average(av, bv))[0]
@@ -650,7 +650,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
     case 8:
         for cast(u64, height)
         {
-            cast([*] u64, d)[0] = cast(const [*] u64, s)[0]
+            cast([*] u64, d)[0] = cast([*] const u64, s)[0]
             d += dstStride
             s += srcStride
         }
@@ -658,7 +658,7 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
     case 4:
         for cast(u64, height)
         {
-            cast([*] u32, d)[0] = cast(const [*] u32, s)[0]
+            cast([*] u32, d)[0] = cast([*] const u32, s)[0]
             d += dstStride
             s += srcStride
         }
@@ -734,8 +734,8 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
             var outR      = dstR
             for cast(u64, height)
             {
-                cast([*] u64, outB)[0] = cast(const [*] u64, inB)[0]
-                cast([*] u64, outR)[0] = cast(const [*] u64, inR)[0]
+                cast([*] u64, outB)[0] = cast([*] const u64, inB)[0]
+                cast([*] u64, outR)[0] = cast([*] const u64, inR)[0]
                 inB                    += srcStride
                 inR                    += srcStride
                 outB                   += dstStride
@@ -754,8 +754,8 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
             var outR      = dstR
             for cast(u64, height)
             {
-                cast([*] u32, outB)[0] = cast(const [*] u32, inB)[0]
-                cast([*] u32, outR)[0] = cast(const [*] u32, inR)[0]
+                cast([*] u32, outB)[0] = cast([*] const u32, inB)[0]
+                cast([*] u32, outR)[0] = cast([*] const u32, inR)[0]
                 inB                    += srcStride
                 inR                    += srcStride
                 outB                   += dstStride
@@ -774,8 +774,8 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
             var outR      = dstR
             for cast(u64, height)
             {
-                cast([*] u16, outB)[0] = cast(const [*] u16, inB)[0]
-                cast([*] u16, outR)[0] = cast(const [*] u16, inR)[0]
+                cast([*] u16, outB)[0] = cast([*] const u16, inB)[0]
+                cast([*] u16, outR)[0] = cast([*] const u16, inR)[0]
                 inB                    += srcStride
                 inR                    += srcStride
                 outB                   += dstStride
@@ -1014,7 +1014,7 @@ private func storeWeightedRow(dst: [*] u8, width: s32, value: Simd.U8x16)
     case 16: Simd.store(dst, value)
     case 8:  Simd.storeLow8(dst, value)
     case 4:  Simd.storeLow4(dst, value)
-    case 2:  cast(*u16, dst)[] = cast #bit(Simd.U16x8, value)[0]
+    case 2:  deref cast(*u16, dst) = cast #bit(Simd.U16x8, value)[0]
     default: Swag.assert(false)
     }
 }
@@ -1022,7 +1022,7 @@ private func storeWeightedRow(dst: [*] u8, width: s32, value: Simd.U8x16)
 func weightUni(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, height: s32, logDenom, weight, offset: s32)
 {
     #[Swag.Inline]
-    func(const Width: s32) weightRows(dst: [*] u8, src: const [*] u8, dstStride, srcStride: u64, height, logDenom, weight, offset: s32)
+    func weightRows!{Width: s32}(dst: [*] u8, src: [*] const u8, dstStride, srcStride: u64, height, logDenom, weight, offset: s32)
     {
         let shift    = cast(u32, logDenom)
         let rounding = logDenom > 0 ? 1_s16 << (shift - 1) : 0_s16

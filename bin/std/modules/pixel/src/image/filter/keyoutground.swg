@@ -48,9 +48,9 @@ public impl Image
                 inverseLength: 1.0 / ((foregroundValue.r - groundValue.r) * (foregroundValue.r - groundValue.r) +
                                       (foregroundValue.g - groundValue.g) * (foregroundValue.g - groundValue.g) +
                                       (foregroundValue.b - groundValue.b) * (foregroundValue.b - groundValue.b))}
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let params = cast(const *#decltype(context), unwrap userData)[]
+                let params = deref cast(*const #decltype(context), unwrap userData)
                 let amount = ((value.r - params.ground.r) * params.dr +
                               (value.g - params.ground.g) * params.dg +
                               (value.b - params.ground.b) * params.db) * params.inverseLength
@@ -80,7 +80,7 @@ public impl Image
         front[2] = bgra ? foreground.r : foreground.b
 
         var params = {axis: axis, front: front}
-        .visitPixels(&params)
+        .visitPixels(ref params)
         {
             let p = cast(*#decltype(params), unwrap userData)
             let t = ((cast(f32, pix[0]) - p.axis[0]) * p.axis[3] +

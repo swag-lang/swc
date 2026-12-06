@@ -35,19 +35,19 @@ private func x11Cardinals(context: *LinuxDesktop.Context, name: string)->Array!{
     return result
 }
 
-private func x11Monitor(bounds: Math.Rectangle, workArea: const *Math.Rectangle?)->Monitor
+private func x11Monitor(bounds: Math.Rectangle, workArea: maybe *const Math.Rectangle)->Monitor
 {
     var work = bounds
     if workArea
     {
-        work.intersect(workArea[])
+        work.intersect(deref workArea)
     }
 
     return {bounds: bounds, workArea: work, scaleFactor: 1,
             physicalBounds: bounds, physicalWorkArea: work}
 }
 
-private func x11RandrMonitors(context: *LinuxDesktop.Context, workArea: const *Math.Rectangle?)->Array!{Monitor} fail
+private func x11RandrMonitors(context: *LinuxDesktop.Context, workArea: maybe *const Math.Rectangle)->Array!{Monitor} fail
 {
     let library = LinuxDesktop.randrLibrary(context)
     if not library
@@ -96,7 +96,7 @@ private func x11RandrMonitors(context: *LinuxDesktop.Context, workArea: const *M
             result.add(x11Monitor({cast(f32, info.x), cast(f32, info.y), cast(f32, info.width), cast(f32, info.height)}, workArea))
         }
 
-        next(&current)
+        next(ref current)
     }
 
     return result
@@ -114,14 +114,14 @@ public func getMonitors()->Array!{Monitor}
     let desktop   = x11Cardinals(context, "_NET_CURRENT_DESKTOP")
     let workAreas = x11Cardinals(context, "_NET_WORKAREA")
     var workStorage: Math.Rectangle
-    var workArea:    const *Math.Rectangle?
+    var workArea:    maybe *const Math.Rectangle
     if desktop.count and cast(u64, desktop[0]) * 4 + 3 < workAreas.count
     {
         let offset = cast(u64, desktop[0]) * 4
         workStorage = Math.Rectangle{cast(f32, cast #bit(s32, workAreas[offset])),
                                      cast(f32, cast #bit(s32, workAreas[offset + 1])),
                                      cast(f32, workAreas[offset + 2]), cast(f32, workAreas[offset + 3])}
-        workArea = &workStorage
+        workArea = ref workStorage
     }
 
     var result: Array!{Monitor}

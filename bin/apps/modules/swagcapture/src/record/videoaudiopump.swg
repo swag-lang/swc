@@ -112,7 +112,7 @@ impl VideoAudioPump
                 continue
             }
 
-            if .queue.pop(&.samples, &.block)
+            if .queue.pop(ref .samples, ref .block)
             {
                 .hasBlock = true
                 .offset   = 0
@@ -144,7 +144,7 @@ impl VideoAudioPump
         while remaining
         {
             let count = Math.min(remaining, 1_024_u64)
-            try .session.addAudioFrames(Swag.makeSlice(&.zeros[0], count * .channels), .trackIndex)
+            try .session.addAudioFrames(Swag.makeSlice(ref .zeros[0], count * .channels), .trackIndex)
             .nextSample      += count
             .syntheticFrames += count
             remaining        -= count

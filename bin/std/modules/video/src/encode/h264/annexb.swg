@@ -36,7 +36,7 @@ impl AnnexBAccessUnit
     // The input is borrowed only for this call. Leading and trailing zero bytes around start codes
     // are removed. Empty NAL units, broken headers, incomplete SPS/PPS pairs and units too large
     // for MP4's 32-bit NAL lengths are rejected.
-    func parse(bytes: const [..] u8)->AnnexBAccessUnit fail
+    func parse(bytes: [..] const u8)->AnnexBAccessUnit fail
     {
         if bytes.count < 4 or bytes.count > Swag.U32.Max - 8
         {
@@ -116,7 +116,7 @@ impl AnnexBAccessUnit
 
         if sequenceCount or pictureCount
         {
-            try buildConfig(&result.decoderConfig, bytes, nals.toSlice(), sequenceCount, pictureCount)
+            try buildConfig(ref result.decoderConfig, bytes, nals.toSlice(), sequenceCount, pictureCount)
         }
 
         return result
@@ -125,7 +125,7 @@ impl AnnexBAccessUnit
 
 private impl AnnexBAccessUnit
 {
-    func findStart(bytes: const [..] u8, from: u64)->u64
+    func findStart(bytes: [..] const u8, from: u64)->u64
     {
         var offset = from
         while offset + 3 <= bytes.count
@@ -141,7 +141,7 @@ private impl AnnexBAccessUnit
         return Swag.U64.Max
     }
 
-    func buildConfig(config: *Array!{u8}, bytes: const [..] u8, nals: const [..] AnnexNal, sequenceCount, pictureCount: u32) fail
+    func buildConfig(config: *Array!{u8}, bytes: [..] const u8, nals: [..] const AnnexNal, sequenceCount, pictureCount: u32) fail
     {
         if not sequenceCount or not pictureCount or sequenceCount > 31 or pictureCount > 255
         {

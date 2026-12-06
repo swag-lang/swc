@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.Inline]
-func inlineCopy(dest: [*] void, src: const [*] void, size: u64)
+func inlineCopy(dest: [*] void, src: [*] const void, size: u64)
 {
     if size
     {
@@ -9,7 +9,7 @@ func inlineCopy(dest: [*] void, src: const [*] void, size: u64)
     }
 }
 
-func copyWithRuntimeTypeSize(dest: [*] void, src: const [*] void, valueType: typeinfo)
+func copyWithRuntimeTypeSize(dest: [*] void, src: [*] const void, valueType: typeinfo)
 {
     let size = valueType.sizeof
     inlineCopy(dest, src, size)
@@ -23,8 +23,8 @@ func copyWithRuntimeTypeSize(dest: [*] void, src: const [*] void, valueType: typ
     src[1] = 20
     src[2] = 30
 
-    let dest = cast([*] u8, &dst[0])
-    let from = cast([*] u8, &src[1])
+    let dest = cast([*] u8, ref dst[0])
+    let from = cast([*] u8, ref src[1])
     let size = #sizeof(s32)
 
     inlineCopy(dest, from, size)
@@ -38,8 +38,8 @@ func copyWithRuntimeTypeSize(dest: [*] void, src: const [*] void, valueType: typ
     src[0] = 10
     src[1] = 20
 
-    let dest = cast([*] u8, &dst[0])
-    let from = cast([*] u8, &src[1])
+    let dest = cast([*] u8, ref dst[0])
+    let from = cast([*] u8, ref src[1])
 
     copyWithRuntimeTypeSize(dest, from, #typeof(s32))
     Swag.require(dst[0] == 20)

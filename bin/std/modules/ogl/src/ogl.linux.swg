@@ -6,14 +6,14 @@
 using Core
 
 // Resolves an OpenGL entry point through the EGL client API dispatcher.
-internal func getExtensionAddress(name: const [*]u8)->const *void? => Linux.eglGetProcAddress(name)
+internal func getExtensionAddress(name: [*] const u8)->maybe *const void => Linux.eglGetProcAddress(name)
 
 namespace Platform.Xcb
 {
     private struct DisplayOwner
     {
         display:    Linux.EGLDisplay
-        connection: *void?
+        connection: maybe *void
         screen:     s32
         contexts:   u32
     }
@@ -45,11 +45,11 @@ namespace Platform.Xcb
         return false
     }
 
-    private func displayFor(connection: *void?, screen: s32, offscreen: bool)->Linux.EGLDisplay fail
+    private func displayFor(connection: maybe *void, screen: s32, offscreen: bool)->Linux.EGLDisplay fail
     {
         g_DisplayLock.lock()
         defer g_DisplayLock.unlock()
-        for &owner in g_Displays where owner.connection == connection and owner.screen == screen
+        for ref owner in g_Displays where owner.connection == connection and owner.screen == screen
         {
             owner.contexts += 1
             return owner.display
@@ -66,7 +66,7 @@ namespace Platform.Xcb
             fail Swag.SystemError{extension}
         }
 
-        let getDisplay = cast(Linux.eglGetPlatformDisplayEXT_fn?, Linux.eglGetProcAddress("eglGetPlatformDisplayEXT".buffer))
+        let getDisplay = cast(maybe Linux.eglGetPlatformDisplayEXT_fn, Linux.eglGetProcAddress("eglGetPlatformDisplayEXT".buffer))
         if not getDisplay
         {
             fail Swag.SystemError{"EGL has no eglGetPlatformDisplayEXT entry point"}
@@ -75,14 +75,14 @@ namespace Platform.Xcb
         let attributes: [3]s32 = [Linux.EGL_PLATFORM_XCB_SCREEN_EXT, screen, Linux.EGL_NONE]
         let display = getDisplay(offscreen ? Linux.EGL_PLATFORM_SURFACELESS_MESA : Linux.EGL_PLATFORM_XCB_EXT,
                                  connection,
-                                 offscreen ? null : &attributes[0])
+                                 offscreen ? null : ref attributes[0])
         if not display
         {
             fail Swag.SystemError{"cannot obtain the requested EGL display"}
         }
 
         var major, minor: s32
-        try check(Linux.eglInitialize(display, &major, &minor), "eglInitialize")
+        try check(Linux.eglInitialize(display, ref major, ref minor), "eglInitialize")
         defer #fail discard Linux.eglTerminate(display)
         if major < 1 or (major == 1 and minor < 4)
         {
@@ -102,7 +102,7 @@ namespace Platform.Xcb
     {
         g_DisplayLock.lock()
         defer g_DisplayLock.unlock()
-        for &owner, index in g_Displays where owner.display == display
+        for ref owner, index in g_Displays where owner.display == display
         {
             Swag.assert(owner.contexts != 0)
             owner.contexts -= 1
@@ -124,7 +124,7 @@ namespace Platform.Xcb
         }
 
         let attributes: [5]s32 = [Linux.EGL_WIDTH, width, Linux.EGL_HEIGHT, height, Linux.EGL_NONE]
-        let result = Linux.eglCreatePbufferSurface(display, config, &attributes[0])
+        let result = Linux.eglCreatePbufferSurface(display, config, ref attributes[0])
         try check(result != null ? 1 : 0, "eglCreatePbufferSurface")
         return result
     }
@@ -144,7 +144,7 @@ namespace Platform.Xcb
         context:    Linux.EGLContext
         thread:     s32
         config:     Linux.EGLConfig
-        connection: *void?
+        connection: maybe *void
         screen:     s32
     }
 
@@ -164,27 +164,27 @@ namespace Platform.Xcb
     private func createWindowSurface(display: Linux.EGLDisplay, config: Linux.EGLConfig, drawable: Env.XcbDrawable)->Linux.EGLSurface fail
     {
         var visual: s32
-        try check(Linux.eglGetConfigAttrib(display, config, Linux.EGL_NATIVE_VISUAL_ID, &visual), "eglGetConfigAttrib")
+        try check(Linux.eglGetConfigAttrib(display, config, Linux.EGL_NATIVE_VISUAL_ID, ref visual), "eglGetConfigAttrib")
         if cast(u32, visual) != drawable.visual
         {
             fail Errors.BadParameterError{"drawable visual does not match the EGL context"}
         }
 
-        let createSurface = cast(Linux.eglCreatePlatformWindowSurfaceEXT_fn?, Linux.eglGetProcAddress("eglCreatePlatformWindowSurfaceEXT".buffer))
+        let createSurface = cast(maybe Linux.eglCreatePlatformWindowSurfaceEXT_fn, Linux.eglGetProcAddress("eglCreatePlatformWindowSurfaceEXT".buffer))
         if not createSurface
         {
             fail Swag.SystemError{"EGL has no eglCreatePlatformWindowSurfaceEXT entry point"}
         }
 
         var window       = drawable.window
-        let nativeWindow = nativeWindowHandle(&window)
+        let nativeWindow = nativeWindowHandle(ref window)
         let result       = createSurface(display, config, nativeWindow, null)
         try check(result != null ? 1 : 0, "eglCreatePlatformWindowSurfaceEXT")
         return result
     }
 
     // EGL_EXT_platform_xcb borrows the address of an xcb_window_t for surface creation.
-    internal func nativeWindowHandle(window: *u32)->*void? => cast(*void?, window)
+    internal func nativeWindowHandle(window: *u32)->maybe *void => cast(maybe *void, window)
 
     // Creates a context for an open XCB window and makes it current on its owning thread.
     //
@@ -220,7 +220,7 @@ namespace Platform.Xcb
                                    Linux.EGL_BLUE_SIZE, 8, Linux.EGL_ALPHA_SIZE, 8,
                                    Linux.EGL_STENCIL_SIZE, 8, Linux.EGL_NONE]
         var count: s32
-        try check(Linux.eglChooseConfig(result.display, &attributes[0], null, 0, &count), "eglChooseConfig")
+        try check(Linux.eglChooseConfig(result.display, ref attributes[0], null, 0, ref count), "eglChooseConfig")
         if count <= 0
         {
             fail Swag.SystemError{"EGL has no OpenGL window configuration with RGB8, alpha8 and stencil8"}
@@ -228,12 +228,12 @@ namespace Platform.Xcb
 
         var configs: Array!{Linux.EGLConfig}
         configs.resize(cast(u64, count))
-        try check(Linux.eglChooseConfig(result.display, &attributes[0], configs.buffer, count, &count), "eglChooseConfig")
+        try check(Linux.eglChooseConfig(result.display, ref attributes[0], configs.buffer, count, ref count), "eglChooseConfig")
         var config: Linux.EGLConfig
         for candidate in configs.toSlice()[0 until cast(u64, count)]
         {
             var visual: s32
-            try check(Linux.eglGetConfigAttrib(result.display, candidate, Linux.EGL_NATIVE_VISUAL_ID, &visual), "eglGetConfigAttrib")
+            try check(Linux.eglGetConfigAttrib(result.display, candidate, Linux.EGL_NATIVE_VISUAL_ID, ref visual), "eglGetConfigAttrib")
             if cast(u32, visual) == drawable.visual
             {
                 config = candidate
@@ -256,7 +256,7 @@ namespace Platform.Xcb
                                          Linux.EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,
                                          Linux.EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT_KHR,
                                          Linux.EGL_NONE]
-        result.context = Linux.eglCreateContext(result.display, config, null, &contextAttributes[0])
+        result.context = Linux.eglCreateContext(result.display, config, null, ref contextAttributes[0])
         try check(result.context != null ? 1 : 0, "eglCreateContext")
         try result.makeCurrent()
         return result
@@ -524,7 +524,7 @@ namespace Platform.Egl
                                    Linux.EGL_BLUE_SIZE, 8, Linux.EGL_ALPHA_SIZE, 8,
                                    Linux.EGL_STENCIL_SIZE, 8, Linux.EGL_NONE]
         var count: s32
-        try Ogl.Platform.Xcb.check(Linux.eglChooseConfig(result.display, &attributes[0], &result.config, 1, &count), "eglChooseConfig")
+        try Ogl.Platform.Xcb.check(Linux.eglChooseConfig(result.display, ref attributes[0], ref result.config, 1, ref count), "eglChooseConfig")
         if count == 0
         {
             fail Swag.SystemError{"EGL has no offscreen OpenGL configuration with RGB8, alpha8 and stencil8"}
@@ -537,7 +537,7 @@ namespace Platform.Egl
         let contextAttributes: [7]s32 = [Linux.EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
                                          Linux.EGL_CONTEXT_MINOR_VERSION_KHR, 3, Linux.EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,
                                          Linux.EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT_KHR, Linux.EGL_NONE]
-        result.context = Linux.eglCreateContext(result.display, result.config, null, &contextAttributes[0])
+        result.context = Linux.eglCreateContext(result.display, result.config, null, ref contextAttributes[0])
         try Ogl.Platform.Xcb.check(result.context != null ? 1 : 0, "eglCreateContext")
         try result.makeCurrent()
         return result

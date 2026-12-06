@@ -1,7 +1,7 @@
 #global private
 
 // 'catch e orelse V' evaluates V only when e fails and converts it to the result type.
-// V can read 'Swag.err' for this failure.
+// V can read the error that 'as e' names for this failure.
 
 struct FallbackError
 {
@@ -48,7 +48,7 @@ func fallbackItem(ok: bool)->*FallbackItem fail
     {
         fail FallbackError{base: Swag.BaseError{"no item"}, code: 13}
     }
-    return &g_fallbackItem
+    return ref g_fallbackItem
 }
 
 func fallbackTuple(ok: bool)->{value: s32, valid: bool} fail
@@ -66,7 +66,7 @@ func fallbackValue(value: s32)->s32
     return value
 }
 
-func fallbackCode(err: any?)->s32 => err == null ? 0 : assume cast(FallbackError, err).code
+func fallbackCode(err: maybe any)->s32 => err == null ? 0 : assume cast(FallbackError, err).code
 
 #test
 {
@@ -80,10 +80,10 @@ func fallbackCode(err: any?)->s32 => err == null ? 0 : assume cast(FallbackError
 // The fallback reads the capture bound by the same handler.
 #test
 {
-    let value = catch fallbackCount(false) orelse fallbackCode(Swag.err)
+    let value = catch fallbackCount(false) as e orelse fallbackCode(e)
     Swag.require(value == 11)
 
-    let other = catch fallbackCount(true) orelse fallbackCode(Swag.err)
+    let other = catch fallbackCount(true) as e orelse fallbackCode(e)
     Swag.require(other == 4)
 }
 
@@ -106,10 +106,10 @@ func fallbackCode(err: any?)->s32 => err == null ? 0 : assume cast(FallbackError
 // 'orelse' supplies a non-null pointer on failure.
 #test
 {
-    let item = catch fallbackItem(false) orelse &g_fallbackOther
+    let item = catch fallbackItem(false) orelse ref g_fallbackOther
     Swag.require(item.value == 9)
 
-    let found = catch fallbackItem(true) orelse &g_fallbackOther
+    let found = catch fallbackItem(true) orelse ref g_fallbackOther
     Swag.require(found.value == 3)
 }
 
@@ -120,7 +120,7 @@ func fallbackCode(err: any?)->s32 => err == null ? 0 : assume cast(FallbackError
     Swag.require(value == 21)
 }
 
-func(T) fallbackProduce(ok: bool, value: T)->T fail
+func fallbackProduce!{T}(ok: bool, value: T)->T fail
 {
     if not ok
     {
@@ -129,7 +129,7 @@ func(T) fallbackProduce(ok: bool, value: T)->T fail
     return value
 }
 
-func(T) fallbackGeneric(ok: bool, value: T, fallback: T)->T => catch fallbackProduce(ok, value) orelse fallback
+func fallbackGeneric!{T}(ok: bool, value: T, fallback: T)->T => catch fallbackProduce(ok, value) orelse fallback
 
 #test
 {

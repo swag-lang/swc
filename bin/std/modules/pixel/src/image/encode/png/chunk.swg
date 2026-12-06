@@ -5,7 +5,7 @@
 
 using Core
 
-internal func writeFramedChunk(sink: *ByteSink, kind: const [4] u8, payload: const [..] u8, prefix: const [..] u8 = "") fail
+internal func writeFramedChunk(sink: *ByteSink, kind: [4] const u8, payload: [..] const u8, prefix: [..] const u8 = "") fail
 {
     let length = prefix.count + payload.count
     try validateChunkLength(length)

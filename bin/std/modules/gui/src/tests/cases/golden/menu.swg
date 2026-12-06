@@ -24,10 +24,10 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
 
     host.notify(.ThemeChanged)
 
-    let sub = MenuCtrl.createPopup(&host.root)
+    let sub = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Child command", Menu_Open)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Checked option", Menu_New, checked: true)
     let selectedRadio = popup.addRadioItem("Selected choice", Menu_Open, checked: true)
     let clearRadio    = popup.addRadioItem("Available choice", Menu_Quit)
@@ -41,18 +41,18 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     popup.setSubmenuDirection(.Left)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, golden, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, golden, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, golden)
+        Pixel.Testing.assertImageGolden(ref image, golden)
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        captured[] = true
+        deref captured = true
     }
 
     discard popup.doModal({24, 20}, .TopLeft, autoDestroy: true)
@@ -69,7 +69,7 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     host.theme.setDark()
     host.notify(.ThemeChanged)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Edit tags", Menu_Open, icon: host.theme.icon(.Edit, 16))
     popup.addSeparator()
 
@@ -102,16 +102,16 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     popup.addWidget(choices)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.widget-choice.encre")
-        captured[] = true
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.widget-choice.encre")
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -143,7 +143,7 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Capture Full Screen", Menu_Open, icon: host.theme.icon(.FullScreen, 16))
     popup.addSeparator()
 
@@ -176,16 +176,16 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     popup.addWidget(choices)
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.widget-choice.paper")
-        captured[] = true
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.widget-choice.paper")
+        deref captured = true
         Swag.require(host.dismissPopupMenu())
     }
 
@@ -203,7 +203,7 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Names", Menu_Open, host.theme.icon(.Search, 16))
     popup.addItem("Details", Menu_New, host.theme.icon(.Options, 16))
     popup.addSeparator()
@@ -212,17 +212,17 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     popup.addItem("Grid", "Menu.Grid", host.theme.icon(.Shuffle, 16))
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
 
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.section-label.light")
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.section-label.light")
         Swag.require(host.dismissPopupMenu())
-        captured[] = true
+        deref captured = true
     }
 
     discard popup.doModal({24, 20}, .TopLeft, autoDestroy: true)
@@ -237,18 +237,18 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     var host: Testing.HeadlessHost
     host.setup(360, 240)
 
-    let button = IconButton.create(&host.root, host.theme.icon(.Options, 20), {24, 6, 48, 36}, flags: .CenterContent)
+    let button = IconButton.create(ref host.root, host.theme.icon(.Options, 20), {24, 6, 48, 36}, flags: .CenterContent)
     button.setArrowPosition(.RightDownward)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Match case", Menu_Open, checked: true)
     popup.addItem("Match whole words", Menu_New)
     popup.addItem("Use regular expression", Menu_Quit)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, button, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, button, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -259,10 +259,10 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
         Swag.require(popup.getPopupBodyRect().y == popup.getPopupBarAnchorHeight() + popup.themeMetrics().menuPopup_ShadowSize)
         Swag.require(popup.position.y + popup.getPopupBodyRect().y == anchor.bottom() + popup.themeMetrics().menuPopup_AnchorGap)
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.icon-anchor")
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.icon-anchor")
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal(button, autoDestroy: true)
@@ -277,19 +277,19 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     var host: Testing.HeadlessHost
     host.setup(360, 240)
 
-    let button = IconButton.create(&host.root, host.theme.icon(.Redo, 20), {24, 198, 52, 36}, flags: .CenterContent)
+    let button = IconButton.create(ref host.root, host.theme.icon(.Redo, 20), {24, 198, 52, 36}, flags: .CenterContent)
     button.setArrowPosition(.RightUpward)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Rotate counter-clockwise", Menu_Open, host.theme.icon(.Undo, 16))
     popup.addItem("Rotate clockwise", Menu_New, host.theme.icon(.Redo, 16))
     popup.addSeparator()
     popup.addItem("Reset transform", Menu_Quit, host.theme.icon(.Update, 16))
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, button, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, button, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -298,10 +298,10 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
         Swag.require(popup.popupAnchorButton == button and popup.popupButtonOpensUp)
         Swag.require(popup.position.y + popup.getPopupBodyRect().bottom() == anchor.y - popup.themeMetrics().menuPopup_AnchorGap)
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.icon-anchor-up")
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.icon-anchor-up")
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal(button, autoDestroy: true)
@@ -319,21 +319,21 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     host.theme.setLight()
     host.notify(.ThemeChanged)
 
-    let button = IconButton.createQuiet(&host.root)
+    let button = IconButton.createQuiet(ref host.root)
     button.setArrowPosition(.RightUpward)
     button.setQuietText("1931 × 1615")
     button.setPosition({24, 218, button.position.width, 28})
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Resize Image…", Menu_Open)
     popup.addItem("Expand Image…", Menu_New)
     popup.addItem("Expand Capture…", Menu_Quit)
     popup.addItem("Trim Capture", "Menu.Trim")
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, button, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, button, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -342,9 +342,9 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
         Swag.require(popup.presentationOpacity == 1 and popup.presentationOffset == Math.Point{})
         Swag.require(popup.position.y + popup.getPopupBodyRect().bottom() == button.surfaceRect().y - popup.themeMetrics().menuPopup_AnchorGap)
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.quiet-anchor-up.light")
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.quiet-anchor-up.light")
         Swag.require(host.dismissPopupMenu())
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal(button, autoDestroy: true)
@@ -361,16 +361,16 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     var host: Testing.HeadlessHost
     host.setup(360, 240)
 
-    let button = IconButton.create(&host.root, host.theme.icon(.Filter, 20), {312, 6, 48, 36}, flags: .CenterContent)
+    let button = IconButton.create(ref host.root, host.theme.icon(.Filter, 20), {312, 6, 48, 36}, flags: .CenterContent)
     button.setArrowPosition(.RightDownward)
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Search", Menu_Open, checked: true)
     popup.addItem("Filter", Menu_New)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, popup, button, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, popup, button, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -379,10 +379,10 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
         Swag.require(popup.popupAnchorButton == button)
         Swag.require(popup.position.right() - shadow <= host.root.clientRect().right() - popup.themeMetrics().menuPopup_WindowMargin)
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.icon-anchor-right")
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.icon-anchor-right")
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal(button, autoDestroy: true)
@@ -398,8 +398,8 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     var host: Testing.HeadlessHost
     host.setup(360, 220)
 
-    let popup = MenuCtrl.createPopup(&host.root)
-    let sub   = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
+    let sub   = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Sans serif", Menu_Open, checked: true)
     sub.addItem("Monospace", Menu_Quit)
     popup.addItem("Current choice", Menu_New, checked: true, rightName: "Ctrl Enter")
@@ -407,18 +407,18 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     popup.setSubmenuDirection(.Left)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.left")
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.left")
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal({348, 204}, .AnchorBottomCenter, autoDestroy: true)
@@ -434,19 +434,19 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     var host: Testing.HeadlessHost
     host.setup(360, 220)
 
-    let sub = MenuCtrl.createPopup(&host.root)
+    let sub = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Sans serif", Menu_Open)
     sub.addItem("Monospace", Menu_Quit)
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     discard popup.addPopup("Typography", sub)
     popup.addItem("Plain item", Menu_New)
     popup.setSubmenuDirection(.Left)
     popup.computeLayoutPopup()
 
-    let iconSub = MenuCtrl.createPopup(&host.root)
+    let iconSub = MenuCtrl.createPopup(ref host.root)
     iconSub.addItem("Sans serif", Menu_Open)
-    let iconPopup = MenuCtrl.createPopup(&host.root)
+    let iconPopup = MenuCtrl.createPopup(ref host.root)
     iconPopup.addPopup("Typography", iconSub, icon: host.theme.icon(.Appearance, 16))
     iconPopup.addItem("Plain item", Menu_New)
     iconPopup.setSubmenuDirection(.Left)
@@ -458,18 +458,18 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     Swag.require(Math.abs(iconPopup.position.width - popup.position.width - metrics.menuPopup_IconSize - metrics.menuPopup_IconTextMargin) < 0.01)
 
     var checked: bool
-    host.app.sigFrame += func|host = &host, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
 
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, "menu.popup.left.no-icons")
+        Pixel.Testing.assertImageGolden(ref image, "menu.popup.left.no-icons")
         let menuDismissed = host.dismissPopupMenu()
         Swag.require(menuDismissed)
-        checked[] = true
+        deref checked = true
     }
 
     discard popup.doModal({348, 204}, .AnchorBottomCenter, autoDestroy: true)
@@ -485,8 +485,8 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     host.setup(320, 200)
     let metrics   = host.root.themeMetrics()
     let barHeight = metrics.menuBar_Height + 12
-    let bar       = MenuCtrl.createBar(&host.root, Math.Rectangle{0, 0, 300, barHeight})
-    let sub       = MenuCtrl.createPopup(&host.root)
+    let bar       = MenuCtrl.createBar(ref host.root, Math.Rectangle{0, 0, 300, barHeight})
+    let sub       = MenuCtrl.createPopup(ref host.root)
     sub.addItem("Open", Menu_Open)
     bar.addPopup("File", sub)
 
@@ -513,7 +513,7 @@ func assertMenuMarkerGolden(palette: MenuMarkerPalette, golden: string)
     Swag.require(Math.abs(localAnchor.bottom() + metrics.menuPopup_AnchorGap - body.y) <= metrics.wnd_BorderSize)
 
     var image = host.render()
-    Pixel.Testing.assertImageGolden(&image, "menu.popup.text-anchor.tall")
+    Pixel.Testing.assertImageGolden(ref image, "menu.popup.text-anchor.tall")
 
     host.mouseUp({0, 0})
 }

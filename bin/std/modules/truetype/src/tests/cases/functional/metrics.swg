@@ -24,7 +24,7 @@ using Swag, Core
     Swag.require(expect face.getAdvanceWidth(lastGlyph) == expectedLast)
 
     var invalid: Swag.Error
-    discard catch face.getAdvanceWidth(face.glyphCount) as invalid
+    discard catch face.getAdvanceWidth(face.glyphCount) into invalid
     Swag.require(invalid.value() != null)
 }
 
@@ -40,7 +40,7 @@ using Swag, Core
     cffFace.outlineSource   = .Cff
     cffFace.cff.block       = CffIndexBytes
     cffFace.cff.charStrings = expect readCffIndex(CffIndexBytes, 0)
-    expect buildCharstringMetrics(&cffFace, &cffFace.programTables.advances)
+    expect buildCharstringMetrics(ref cffFace, ref cffFace.programTables.advances)
     Swag.require(expect cffFace.face.getAdvanceWidth(0) == 50)
     Swag.require(expect cffFace.face.getAdvanceWidth(1) == 0)
 
@@ -62,7 +62,7 @@ using Swag, Core
     type1Zero.add(14_u8)      // endchar
     type1Face.type1.charstrings.add(type1Face.type1.storeCode(type1Zero.toSlice(), -1))
 
-    expect buildCharstringMetrics(&type1Face, &type1Face.programTables.advances)
+    expect buildCharstringMetrics(ref type1Face, ref type1Face.programTables.advances)
     Swag.require(expect type1Face.face.getAdvanceWidth(0) == 50)
     Swag.require(expect type1Face.face.getAdvanceWidth(1) == 0)
 }

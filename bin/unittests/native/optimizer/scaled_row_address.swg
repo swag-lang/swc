@@ -2,7 +2,7 @@
 using Swag
 
 // A row of a matrix is read as `[base + (row + j) * size]`. The loop starts
-// its row once, `&[base + row * size]`, and walks it with the induction alone.
+// its row once, `ref [base + row * size]`, and walks it with the induction alone.
 // Rows of every element width and an index that moves before a read keep
 // their results.
 
@@ -71,7 +71,7 @@ func shiftedPairs(values: [*] u16, rows, cols: u64)->u64
     {
         b[i] = cast(f64, i % 7) - 2.0
     }
-    multiply(&a[0], &b[0], &c[0], 3, 4, 5)
+    multiply(ref a[0], ref b[0], ref c[0], 3, 4, 5)
     for i in 3
     {
         for j in 5
@@ -93,7 +93,7 @@ func shiftedPairs(values: [*] u16, rows, cols: u64)->u64
         values[i] = cast(u32, i * i)
     }
     var sums: [4] u64
-    rowSums(&values[0], 4, 6, &sums[0])
+    rowSums(ref values[0], 4, 6, ref sums[0])
     Swag.require(sums[0] == 55)
     Swag.require(sums[1] == 451)
     Swag.require(sums[3] == 2539)
@@ -111,5 +111,5 @@ func shiftedPairs(values: [*] u16, rows, cols: u64)->u64
             expected = expected * 7 + pairs[i * 5 + j] + pairs[i * 5 + j + 1]
         }
     }
-    Swag.require(shiftedPairs(&pairs[0], 3, 5) == expected)
+    Swag.require(shiftedPairs(ref pairs[0], 3, 5) == expected)
 }

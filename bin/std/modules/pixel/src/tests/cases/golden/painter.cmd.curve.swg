@@ -18,9 +18,9 @@ using Swag, Core
     path.close()
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "curve.bezier.quadratic")
+    Testing.assertGolden(ref painter, "curve.bezier.quadratic")
 }
 
 #[Swag.TestTag("golden")]
@@ -34,9 +34,9 @@ using Swag, Core
     path.close()
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "curve.bezier.cubic")
+    Testing.assertGolden(ref painter, "curve.bezier.cubic")
 }
 
 #[Swag.TestTag("golden")]
@@ -49,9 +49,9 @@ using Swag, Core
     path.arcTo(50, 50, 40, 40, 180.0_deg, 180.0_deg)
 
     painter.begin()
-    painter.drawPath(&path, Pen.createSolid(Color.fromArgb(Argb.Red), 2))
+    painter.drawPath(ref path, Pen.createSolid(Color.fromArgb(Argb.Red), 2))
     painter.end()
-    Testing.assertGolden(&painter, "curve.arc.half")
+    Testing.assertGolden(ref painter, "curve.arc.half")
 }
 
 #[Swag.TestTag("golden")]
@@ -61,7 +61,7 @@ using Swag, Core
     painter.begin()
     painter.drawArc(50, 50, 40, 0.0_deg, 90.0_deg, Color.fromArgb(Argb.Red), 2)
     painter.end()
-    Testing.assertGolden(&painter, "curve.arc.quarter")
+    Testing.assertGolden(ref painter, "curve.arc.quarter")
 }
 
 // The three quality levels must produce three different segment counts for the same circle. A
@@ -74,7 +74,7 @@ using Swag, Core
     painter.setQuality(.Draft)
     painter.fillCircle(50, 50, 40, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "curve.circle.draft")
+    Testing.assertGolden(ref painter, "curve.circle.draft")
 }
 
 #[Swag.TestTag("golden")]
@@ -85,7 +85,7 @@ using Swag, Core
     painter.setQuality(.Normal)
     painter.fillCircle(50, 50, 40, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "curve.circle.normal")
+    Testing.assertGolden(ref painter, "curve.circle.normal")
 }
 
 #[Swag.TestTag("golden")]
@@ -96,7 +96,7 @@ using Swag, Core
     painter.setQuality(.High)
     painter.fillCircle(50, 50, 40, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "curve.circle.high")
+    Testing.assertGolden(ref painter, "curve.circle.high")
 }
 
 // A larger radius needs more segments for the same tolerance, so flattening must be radius
@@ -108,7 +108,7 @@ using Swag, Core
     painter.begin()
     painter.fillCircle(200, 200, 190, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "curve.circle.large")
+    Testing.assertGolden(ref painter, "curve.circle.large")
 }
 
 #[Swag.TestTag("golden")]
@@ -118,7 +118,7 @@ using Swag, Core
     painter.begin()
     painter.drawLine(10, 10, 90, 60, Color.fromArgb(Argb.Red), 3)
     painter.end()
-    Testing.assertGolden(&painter, "curve.line")
+    Testing.assertGolden(ref painter, "curve.line")
 }
 
 #[Swag.TestTag("golden")]
@@ -128,5 +128,5 @@ using Swag, Core
     painter.begin()
     painter.drawBezier(10, 80, 90, 80, 50, 10, Pen.createSolid(Color.fromArgb(Argb.Red), 3))
     painter.end()
-    Testing.assertGolden(&painter, "curve.bezier.stroked")
+    Testing.assertGolden(ref painter, "curve.bezier.stroked")
 }

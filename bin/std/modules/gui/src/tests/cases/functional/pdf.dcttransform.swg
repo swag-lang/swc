@@ -2,12 +2,12 @@
 
 using Core, Pixel, Pdf
 
-func dctParametersDocument(width, height: s32, space, filters: string, samples: const [..] u8)->Document
+func dctParametersDocument(width, height: s32, space, filters: string, samples: [..] const u8)->Document
 {
     var objects: Array!{u8}
     let dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /Device% /BitsPerComponent 8 %", width, height, space, filters)
-    addStreamObject(&objects, 5, dictionary.toString(), samples)
-    let content = cast(const [..] u8, "q 10 0 0 10 0 0 cm /Im Do Q")
+    addStreamObject(ref objects, 5, dictionary.toString(), samples)
+    let content = cast([..] const u8, "q 10 0 0 10 0 0 cm /Im Do Q")
     let pdf     = singlePagePdf("/XObject << /Im 5 0 R >>", content, objects.toSlice())
     return expect Document.decode(pdf.toSlice())
 }

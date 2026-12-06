@@ -27,7 +27,7 @@ func day2B()
     var total: u32
     for l in lines
     {
-        discard r.match(l[])
+        discard r.match(deref l)
 
         let firstPosition  = expect StrConv.toS32(r.getCapture(1)) - 1
         let secondPosition = expect StrConv.toS32(r.getCapture(2)) - 1

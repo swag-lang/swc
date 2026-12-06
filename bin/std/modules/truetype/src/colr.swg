@@ -3,7 +3,7 @@ using Swag, Core
 // Two full validation vectors plus the leading glyph.
 private const PackedBaseMinimum = 17
 
-func readColorGlyphLayers(faceData: const *FaceImpl, baseGlyph: u32, paletteIndex: u16)->Array!{ColorGlyphLayer} fail
+func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteIndex: u16)->Array!{ColorGlyphLayer} fail
 {
     var result: Array!{ColorGlyphLayer}
     if baseGlyph >= faceData.face.glyphCount
@@ -58,7 +58,7 @@ func readColorGlyphLayers(faceData: const *FaceImpl, baseGlyph: u32, paletteInde
     }
 
     let records = colr.buffer + baseRecordsOffset
-    var selected: const [*] u8?
+    var selected: maybe [*] const u8
     if baseGlyphCount < PackedBaseMinimum
     {
         selected = try scanColorBases(records, baseGlyphCount, faceData.face.glyphCount, baseGlyph)
@@ -66,7 +66,7 @@ func readColorGlyphLayers(faceData: const *FaceImpl, baseGlyph: u32, paletteInde
     else
     {
         // Concurrent first queries can validate the same immutable records independently.
-        let validated = &faceData.colorBaseGlyphsValidated
+        let validated = ref faceData.colorBaseGlyphsValidated
         if not validated.isRaised()
         {
             try validateColorBases(records, baseGlyphCount, faceData.face.glyphCount)
@@ -185,9 +185,9 @@ func readColorGlyphLayers(faceData: const *FaceImpl, baseGlyph: u32, paletteInde
     return result
 }
 
-private func scanColorBases(records: const [*] u8, count: u16, glyphCount, baseGlyph: u32)->const [*] u8? fail
+private func scanColorBases(records: [*] const u8, count: u16, glyphCount, baseGlyph: u32)->maybe [*] const u8 fail
 {
-    var selected:      const [*] u8?
+    var selected:      maybe [*] const u8
     var entry = records
     var previousGlyph: u16
     for index in count
@@ -210,7 +210,7 @@ private func scanColorBases(records: const [*] u8, count: u16, glyphCount, baseG
     return selected
 }
 
-private func findColorBaseGlyph(records: const [*] u8, count: u16, baseGlyph: u32)->const [*] u8?
+private func findColorBaseGlyph(records: [*] const u8, count: u16, baseGlyph: u32)->maybe [*] const u8
 {
     var low  = 0_u64
     var high = cast(u64, count)
@@ -237,7 +237,7 @@ private func findColorBaseGlyph(records: const [*] u8, count: u16, baseGlyph: u3
     return null
 }
 
-private func validateColorBases(records: const [*] u8, count: u16, glyphCount: u32) fail
+private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u32) fail
 {
     var previousGlyph = Math.make16(records[0], records[1])
     var entry         = records + 6

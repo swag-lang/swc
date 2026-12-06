@@ -12,7 +12,7 @@ func infallible()->s32 => 42
     let value = assume 42     // swc-expected-error {{sema_err_error_mgmt_operand_not_fallible}}
 }
 
-func nullableResult()->*s32? fail { return null }
+func nullableResult()->maybe *s32 fail { return null }
 
 #test
 {

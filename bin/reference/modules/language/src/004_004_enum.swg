@@ -167,8 +167,8 @@ Enums can store array constants.
 */
 #test
 {
-    enum Value: const [2] s32 { A = [1, 2], B = [10, 20] }
-    #assert(#typeof(Value).rawType == const [2] s32)
+    enum Value: [2] const s32 { A = [1, 2], B = [10, 20] }
+    #assert(#typeof(Value).rawType == [2] const s32)
 }
 
 /**
@@ -178,9 +178,9 @@ Enums can also store slices.
 */
 #test
 {
-    enum Value: const [..] s32 { A = [1, 2], B = [10, 20, 30] }
-    let a = cast(const [..] s32, Value.A)
-    let b = cast(const [..] s32, Value.B)
+    enum Value: [..] const s32 { A = [1, 2], B = [10, 20, 30] }
+    let a = cast([..] const s32, Value.A)
+    let b = cast([..] const s32, Value.B)
     #assert(a.count == 2)
     #assert(b.count == 3)
     Swag.require(b[2] == 30)

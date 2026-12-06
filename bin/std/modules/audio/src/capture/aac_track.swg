@@ -69,7 +69,7 @@ impl CaptureAacTrack
     }
 
     // Returns the two-byte AAC-LC AudioSpecificConfig for a container track.
-    mtd const decoderConfig()->const [..] u8 => .encoder.decoderConfig()
+    mtd const decoderConfig()->[..] const u8 => .encoder.decoderConfig()
 
     // Returns the packet sample rate in frames per second.
     mtd const sampleRateHz()->u32 => .encoder.sampleRateHz()
@@ -141,7 +141,7 @@ private impl CaptureAacTrack
             if .gapFrames
             {
                 let frames   = Math.min(.gapFrames, 1_024_u64)
-                let consumed = try .encoder.push(Swag.makeSlice(&.zeros[0], frames * .channels), packet)
+                let consumed = try .encoder.push(Swag.makeSlice(ref .zeros[0], frames * .channels), packet)
                 .gapFrames         -= consumed
                 .nextInputSample   += consumed
                 .syntheticInPacket += cast(u32, consumed)
@@ -170,7 +170,7 @@ private impl CaptureAacTrack
                 continue
             }
 
-            if .queue.pop(&.captured, &.current)
+            if .queue.pop(ref .captured, ref .current)
             {
                 .capturedOffset = .nextInputSample > .current.startSample ?
                                   Math.min(.nextInputSample - .current.startSample, .current.frameCount) : 0

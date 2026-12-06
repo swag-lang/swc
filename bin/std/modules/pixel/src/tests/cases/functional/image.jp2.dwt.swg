@@ -47,11 +47,11 @@ using Swag, Core, Core.Errors
 {
     var values: [2] s32 = [Swag.S32.Max, Swag.S32.Min]
     var error:  Swag.Error
-    catch { try Jp2.inverse53(values, 3, 1, 0, 0, 1) } as error
+    catch { try Jp2.inverse53(values, 3, 1, 0, 0, 1) } into error
     Swag.require(error.value() is InvalidFormatError)
-    catch { try Jp2.inverse53(values, 2, 1, 0, 0, 33) } as error
+    catch { try Jp2.inverse53(values, 2, 1, 0, 0, 33) } into error
     Swag.require(error.value() is InvalidFormatError)
-    catch { try Jp2.inverse53(values, 2, 1, 0, 0, 1) } as error
+    catch { try Jp2.inverse53(values, 2, 1, 0, 0, 1) } into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -67,7 +67,7 @@ using Swag, Core, Core.Errors
 
     var overflow: [8] s32 = [Swag.S32.Max, Swag.S32.Max, 0, 0, Swag.S32.Min, Swag.S32.Min, 0, 0]
     var error:    Swag.Error
-    catch { try Jp2.inverse53(overflow, 4, 2, 0, 0, 1) } as error
+    catch { try Jp2.inverse53(overflow, 4, 2, 0, 0, 1) } into error
     Swag.require(error.value() is InvalidFormatError)
 }
 

@@ -25,7 +25,7 @@ func workerTimerBlocked(_: *Time.Timer)
     g_workerTimerCalls.add(1)
 }
 
-func workerTimerRelease(thread: const *Threading.Thread)
+func workerTimerRelease(thread: *const Threading.Thread)
 {
     let timer = cast(*Time.Timer, unwrap thread.userParam)
     g_workerTimerReleaseStarted.raise()
@@ -49,7 +49,7 @@ func waitForWorkerTimer(flag: *Swag.AtomicFlag)->bool
 #test
 {
     g_workerTimerCalls.store(0)
-    var timer  = expect Time.Timer.create(60_s, &workerTimerCount)
+    var timer  = expect Time.Timer.create(60_s, ref workerTimerCount)
     let before = Time.monotonicTicks()
     timer.release()
     timer.release()
@@ -67,8 +67,8 @@ func waitForWorkerTimer(flag: *Swag.AtomicFlag)->bool
     g_workerTimerContinue.reset()
     g_workerTimerReleaseStarted.reset()
     g_workerTimerReleased.reset()
-    var timer   = expect Time.Timer.create(1_ms, &workerTimerBlocked, periodic: true)
-    let entered = waitForWorkerTimer(&g_workerTimerEntered)
+    var timer   = expect Time.Timer.create(1_ms, ref workerTimerBlocked, periodic: true)
+    let entered = waitForWorkerTimer(ref g_workerTimerEntered)
     if not entered
     {
         g_workerTimerContinue.raise()
@@ -80,9 +80,9 @@ func waitForWorkerTimer(flag: *Swag.AtomicFlag)->bool
     Threading.Thread.sleep(10_ms)
     let entriesBeforeRelease = g_workerTimerEntries.load()
     var releaser: Threading.Thread
-    expect releaser.init(&workerTimerRelease, &timer)
+    expect releaser.init(ref workerTimerRelease, ref timer)
     expect releaser.start()
-    let releaseStarted = waitForWorkerTimer(&g_workerTimerReleaseStarted)
+    let releaseStarted = waitForWorkerTimer(ref g_workerTimerReleaseStarted)
     Threading.Thread.sleep(10_ms)
     let releasedEarly = g_workerTimerReleased.isRaised()
     g_workerTimerContinue.raise()

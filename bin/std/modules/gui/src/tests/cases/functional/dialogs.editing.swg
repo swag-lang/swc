@@ -10,9 +10,9 @@ using Core
     host.setup(700, 500)
     for multiline in [false, true]
     {
-        let dlg       = multiline ? EditDlg.createMultiLine(&host.surface) : EditDlg.createSingleLine(&host.surface)
+        let dlg       = multiline ? EditDlg.createMultiLine(ref host.surface) : EditDlg.createSingleLine(ref host.surface)
         var cancelled = 0
-        dlg.validateResult = func|&cancelled|(_, id)
+        dlg.validateResult = func|ref cancelled|(_, id)
         {
             if id == Dialog.BtnCancel
             {
@@ -50,10 +50,10 @@ using Core
     defer discard catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
     host.setup(800, 600)
-    let dlg       = FileDlg.create(&host.surface, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false})
+    let dlg       = FileDlg.create(ref host.surface, {mode: .SelectFolder, initialFolder: root, showLocationsPane: false})
     let browser   = dlg.browser
     var cancelled = 0
-    dlg.validateResult = func|&cancelled|(_, id)
+    dlg.validateResult = func|ref cancelled|(_, id)
     {
         if id == Dialog.BtnCancel
         {

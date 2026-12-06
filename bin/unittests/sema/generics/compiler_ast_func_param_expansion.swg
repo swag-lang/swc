@@ -1,6 +1,6 @@
 #global private
 
-struct(T) Signal {}
+struct Signal!{T} {}
 
 impl Signal
 {

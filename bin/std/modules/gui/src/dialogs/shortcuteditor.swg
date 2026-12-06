@@ -9,10 +9,10 @@ internal struct ShortcutCommand
     defaults: Array!{KeyShortcut}
 }
 
-internal func addShortcutCommand(commands: *Array!{ShortcutCommand}, owner: *Wnd, id: WndId, chord: const *KeyShortcut?, system = false)
+internal func addShortcutCommand(commands: *Array!{ShortcutCommand}, owner: *Wnd, id: WndId, chord: maybe *const KeyShortcut, system = false)
 {
-    var command: *ShortcutCommand?
-    for &existing in commands[] where existing.id == id
+    var command: maybe *ShortcutCommand
+    for ref existing in deref commands where existing.id == id
     {
         command = existing
         break
@@ -34,16 +34,16 @@ internal func addShortcutCommand(commands: *Array!{ShortcutCommand}, owner: *Wnd
 
     if let binding = chord
     {
-        if command.system == system and not hasShortcutChord(command.defaults.toSlice(), binding[])
+        if command.system == system and not hasShortcutChord(command.defaults.toSlice(), deref binding)
         {
-            command.defaults.add(binding[])
+            command.defaults.add(deref binding)
         }
     }
 }
 
 internal func collectShortcutCommands(owner: *Wnd, commands: *Array!{ShortcutCommand})
 {
-    for &chord in owner.keyShortcuts
+    for ref chord in owner.keyShortcuts
     {
         addShortcutCommand(commands, owner, chord.id, chord)
     }
@@ -57,7 +57,7 @@ internal func collectShortcutCommands(owner: *Wnd, commands: *Array!{ShortcutCom
 private struct ShortcutEditor
 {
     using wnd:   Wnd
-    commands:    const [..] ShortcutCommand = []
+    commands:    [..] const ShortcutCommand = []
     late draft:  *Array!{ShortcutOverride}
     late list:   *ListCtrl
     late filter: *EditBox
@@ -68,7 +68,7 @@ private struct ShortcutEditor
 
 impl ShortcutEditor
 {
-    func create(dialog: *Dialog, commands: const [..] ShortcutCommand, draft: *Array!{ShortcutOverride})->*ShortcutEditor
+    func create(dialog: *Dialog, commands: [..] const ShortcutCommand, draft: *Array!{ShortcutOverride})->*ShortcutEditor
     {
         let result = Wnd.create!{ShortcutEditor}(dialog.createContentView())
         result.dockStyle = .Center
@@ -129,10 +129,10 @@ impl ShortcutEditor
         return result
     }
 
-    mtd selected()->const *ShortcutCommand?
+    mtd selected()->maybe *const ShortcutCommand
     {
         let row = .list.selectedLine()
-        return row ? cast(const *ShortcutCommand?, row.userData0) : null
+        return row ? cast(maybe *const ShortcutCommand, row.userData0) : null
     }
 
     mtd updateActions()
@@ -143,7 +143,7 @@ impl ShortcutEditor
         .reset.enable(selected != null and shortcutOverride(.draft.toSlice(), selected.id) != null)
     }
 
-    mtd bindingText(command: const *ShortcutCommand)->String
+    mtd bindingText(command: *const ShortcutCommand)->String
     {
         if let custom = shortcutOverride(.draft.toSlice(), command.id)
         {
@@ -178,7 +178,7 @@ impl ShortcutEditor
         var index: u32
         var restore  = Swag.U32.Max
         .list.clear()
-        for &command in .commands
+        for ref command in .commands
         {
             let chord = .bindingText(command)
             var reach = text.shortcuts_Local
@@ -235,9 +235,9 @@ impl ShortcutEditor
         }
 
         let text = strings()
-        var conflicts: Array!{const *ShortcutCommand}
+        var conflicts: Array!{*const ShortcutCommand}
         var names:     String
-        for &command in .commands where command.id != selected.id
+        for ref command in .commands where command.id != selected.id
         {
             let custom = shortcutOverride(.draft.toSlice(), command.id)
             let taken  = custom ? custom.key == chord.key and custom.modifiers == chord.modifiers :
@@ -287,7 +287,7 @@ impl ShortcutEditor
         {
             for chord in selected.defaults
             {
-                for &other in .commands where other.id != selected.id
+                for ref other in .commands where other.id != selected.id
                 {
                     if let custom = shortcutOverride(.draft.toSlice(), other.id)
                     {
@@ -357,7 +357,7 @@ private func addSystemShortcutPicker(dialog: *Dialog, body: *Wnd, choices: *Arra
     keys.setSelectedIndex(0, notify: false)
     keys.sigChanged += func|result, apply, choices|(_, index)
     {
-        result.key = choices[][index]
+        result.key = (deref choices)[index]
         apply.enable(result.key != .None)
     }
 
@@ -382,7 +382,7 @@ private func captureShortcut(surface: *Surface, system: bool)->KeyShortcut
     let field  = EditBox.create(body, "", {0, 0, 0, height}, flags: .ReadOnly)
     field.dockStyle = .Top
     field.setPlaceholder(text.shortcuts_Press)
-    field.hookOnEvent = func|dialog, system, &result|(_, event)->bool
+    field.hookOnEvent = func|dialog, system, ref result|(_, event)->bool
     {
         if event is KeyEvent as key where key.kind == .Pressed
         {
@@ -406,7 +406,7 @@ private func captureShortcut(surface: *Surface, system: bool)->KeyShortcut
 
     if system
     {
-        height += addSystemShortcutPicker(dialog, body, &choices, &result)
+        height += addSystemShortcutPicker(dialog, body, ref choices, ref result)
     }
 
     dialog.fitHeightToContent(height)
@@ -418,7 +418,7 @@ private func captureShortcut(surface: *Surface, system: bool)->KeyShortcut
     return result
 }
 
-internal func editKeyboardShortcuts(surface: *Surface, commands: const [..] ShortcutCommand)
+internal func editKeyboardShortcuts(surface: *Surface, commands: [..] const ShortcutCommand)
 {
     let app   = surface.app
     let text  = strings()
@@ -430,15 +430,15 @@ internal func editKeyboardShortcuts(surface: *Surface, commands: const [..] Shor
         let dialog = Dialog.create(surface, cast(s32, width), cast(s32, height), title: text.shortcuts_Title, flags: .Resizable)
         dialog.addButton(text.dlg_Cancel, Dialog.BtnCancel)
         dialog.addButton(text.shortcuts_Save, Dialog.BtnOk, true)
-        discard ShortcutEditor.create(dialog, commands, &draft)
+        discard ShortcutEditor.create(dialog, commands, ref draft)
         if dialog.doModal() != Dialog.BtnOk
         {
             return
         }
 
-        catch app.updateShortcuts(draft)
+        catch app.updateShortcuts(draft) as e
         {
-            MessageDlg.error(surface, text.shortcuts_Failed, Swag.err)
+            MessageDlg.error(surface, text.shortcuts_Failed, e)
             continue
         }
 

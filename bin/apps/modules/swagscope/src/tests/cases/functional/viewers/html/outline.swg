@@ -26,7 +26,7 @@ using Core, Gui, Gui.Testing, Viewers
 
     var host: HeadlessHost
     host.setup(880, 560)
-    var result    = openTestViewer(Html.viewerPlugin(), &host.root, fileName)
+    var result    = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
     let panel     = assume cast(*Html.Panel, result.view)
     let isLoading = unwrap result.isLoading
     for 100 where isLoading()
@@ -44,7 +44,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(headings.count == 9 and outline.rows.count == 9)
 
     var chosen = 0
-    outline.sigSelected += func|&chosen|(_, _) { chosen += 1 }
+    outline.sigSelected += func|ref chosen|(_, _) { chosen += 1 }
 
     // Opened over the top of the page, the outline marks its first heading before any scroll.
     outline.toggle.setChecked(true)

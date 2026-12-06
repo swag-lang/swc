@@ -23,7 +23,7 @@ namespace InjectExprCloneSupport
         }
 
         #[Macro]
-        mtd(ptr: bool) opVisit(stmt: #code(item: *InjectExprCloneSupport.VisitProbe, index: u64))
+        mtd opVisit!{ptr: bool}(stmt: #code(item: *InjectExprCloneSupport.VisitProbe, index: u64))
         {
             var cursor: u64 = 0
 
@@ -37,7 +37,7 @@ namespace InjectExprCloneSupport
 
                 scope(Down)
                 {
-                    #inject(stmt, item = cast(*InjectExprCloneSupport.VisitProbe, &.values[cursor]), index = cursor, break = break to Up, continue = break to Down)
+                    #inject(stmt, item = cast(*InjectExprCloneSupport.VisitProbe, ref .values[cursor]), index = cursor, break = break to Up, continue = break to Down)
                 }
 
                 cursor += 1
@@ -69,7 +69,7 @@ namespace InjectExprCloneSupport
     #[Macro]
     func assignInjectedS32(out: *s32, expr: #code->s32)
     {
-        out[] = #inject(expr)
+        deref out = #inject(expr)
     }
 }
 
@@ -80,13 +80,13 @@ namespace InjectExprCloneSupport
     values.add(InjectExprCloneSupport.VisitProbe{value: 2})
     values.add(InjectExprCloneSupport.VisitProbe{value: 3})
 
-    for &value in values
+    for ref value in values
     {
         value.value += 10
     }
 
     var direct = 0
-    InjectExprCloneSupport.assignInjectedS32(&direct, InjectExprCloneSupport.visitStructBuffer(&values))
+    InjectExprCloneSupport.assignInjectedS32(ref direct, InjectExprCloneSupport.visitStructBuffer(ref values))
     Swag.require(direct == 123)
-    Swag.require(InjectExprCloneSupport.visitStructBuffer(&values) == 123)
+    Swag.require(InjectExprCloneSupport.visitStructBuffer(ref values) == 123)
 }

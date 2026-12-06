@@ -5,9 +5,9 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-func(SampleBytes: u64) decodeUncompressedYuvSubsampled(encoded: const [..] u8, origin: u64, raster: const *Layout, budget: u64)->Image fail
+func decodeUncompressedYuvSubsampled!{SampleBytes: u64}(encoded: [..] const u8, origin: u64, raster: *const Layout, budget: u64)->Image fail
 {
-    let layout = &raster.uncompressed
+    let layout = ref raster.uncompressed
     if layout.columns != 1 or layout.rows != 1 or layout.compression.unit == 3 or raster.identityMatrix
     {
         fail UnsupportedFormatError{"HEIF subsampled planes require one tile, a YCbCr matrix, and whole-tile compression"}
@@ -50,7 +50,7 @@ func(SampleBytes: u64) decodeUncompressedYuvSubsampled(encoded: const [..] u8, o
     var input = encoded
     if layout.compression.method
     {
-        try expandUncompressedPayload(&expanded, encoded, origin, &layout.compression, 1, tileBytes)
+        try expandUncompressedPayload(ref expanded, encoded, origin, ref layout.compression, 1, tileBytes)
         input = expanded.toSlice()
     }
 
@@ -129,7 +129,7 @@ func(SampleBytes: u64) decodeUncompressedYuvSubsampled(encoded: const [..] u8, o
     }
 
     var image: Image
-    planes.convertToRgb(&image)
+    planes.convertToRgb(ref image)
     return #move image
 }
 
@@ -151,13 +151,13 @@ func uncompressedPlaneOffsets(positions: [4] u8, lumaBytes, chromaBytes: u64)->[
     return offsets
 }
 
-private func splitUncompressedChroma(even, odd: [*] u8, input: const [*] u8, count: u64)
+private func splitUncompressedChroma(even, odd: [*] u8, input: [*] const u8, count: u64)
 {
     let mask = Math.Simd.splat(255_u16)
     var x: u64
     while x + 16 <= count
     {
-        let words = cast(const [*] u16, input + 2 * x)
+        let words = cast([*] const u16, input + 2 * x)
         let first = Math.Simd.load(words)
         let next  = Math.Simd.load(words + 8)
         let low   = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x8, first & mask), cast #bit(Math.Simd.S16x8, next & mask))
@@ -195,7 +195,7 @@ private func gatherPacked422Chroma(first, second, third, fourth, order: Math.Sim
     return cast #bit(Math.Simd.U8x16, Math.Simd.interleaveLow(left, right))
 }
 
-private func splitPacked422(luma, cb, cr: [*] u8, input: const [*] u8, count: u64, order: [4] u8)
+private func splitPacked422(luma, cb, cr: [*] u8, input: [*] const u8, count: u64, order: [4] u8)
 {
     let y0     = order[0]
     let y1     = order[3]

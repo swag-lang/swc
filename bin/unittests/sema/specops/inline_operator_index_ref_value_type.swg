@@ -10,7 +10,7 @@ impl InlineRefIndexBox
     #[Swag.Inline]
     mtd opIndexPtr(index: s32)->*s32
     {
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 }
 

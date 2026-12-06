@@ -5,7 +5,6 @@
 //
 // `m[row, column]` addresses an element. Matrices transform row vectors, so
 // [[Core.Math.Matrix3x3.multiplied]] applies `A` first and then `B`.
-#[Serialization.Final]
 struct Matrix3x3
 {
     public m: [3, 3] f32     // Matrix elements addressed by row, then column.
@@ -150,7 +149,7 @@ impl Matrix3x3
     {
         let det = .determinant()
         Swag.assert(det != 0)
-        let src = me[]
+        let src = deref me
         let a00 = src.m[0, 0]
         let a01 = src.m[0, 1]
         let a02 = src.m[0, 2]
@@ -174,7 +173,7 @@ impl Matrix3x3
     // Returns the inverse matrix; its determinant must be nonzero.
     mtd const inverted()->Matrix3x3
     {
-        var result = me[]
+        var result = deref me
         result.invert()
         return result
     }

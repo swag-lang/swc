@@ -21,7 +21,7 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
     let fileBytes = source.size()
 
     var packets:     Array!{SoundPacket}
-    var window:      const [..] u8 = []
+    var window:      [..] const u8 = []
     var windowStart: u64
     var byteOffset   = 0_u64
     var totalFrames  = 0_u64

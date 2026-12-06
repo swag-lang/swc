@@ -24,7 +24,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.fillRect(0, 0, 100, 100, Brush.createSolid(Color.fromArgb(Argb.Red)))
     painter.end()
-    Testing.assertGolden(&painter, "brush.solid")
+    Testing.assertGolden(ref painter, "brush.solid")
 }
 
 #[Swag.TestTag("golden")]
@@ -36,7 +36,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.fillRect(0, 0, 100, 100, brush)
     painter.end()
-    Testing.assertGolden(&painter, "brush.gradient.linear")
+    Testing.assertGolden(ref painter, "brush.gradient.linear")
 }
 
 #[Swag.TestTag("golden")]
@@ -48,7 +48,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.fillRect(0, 0, 100, 100, brush)
     painter.end()
-    Testing.assertGolden(&painter, "brush.gradient.linear.mirror")
+    Testing.assertGolden(ref painter, "brush.gradient.linear.mirror")
 }
 
 // Stops are kept sorted by offset whatever the insertion order, so the golden pins both the
@@ -64,7 +64,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.fillRect(0, 0, 100, 100, brush)
     painter.end()
-    Testing.assertGolden(&painter, "brush.gradient.stops")
+    Testing.assertGolden(ref painter, "brush.gradient.stops")
 }
 
 #[Swag.TestTag("golden")]
@@ -76,7 +76,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.fillRect(0, 0, 100, 100, brush)
     painter.end()
-    Testing.assertGolden(&painter, "brush.gradient.radial")
+    Testing.assertGolden(ref painter, "brush.gradient.radial")
 }
 
 #[Swag.TestTag("golden")]
@@ -88,7 +88,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.fillRect(0, 0, 100, 100, brush)
     painter.end()
-    Testing.assertGolden(&painter, "brush.gradient.sweep")
+    Testing.assertGolden(ref painter, "brush.gradient.sweep")
 }
 
 // A hatch brush always samples with Pixel interpolation, whatever the painter state says.
@@ -102,7 +102,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.setInterpolationMode(.Linear)
     painter.fillRect(0, 0, 100, 100, brush)
     painter.end()
-    Testing.assertGolden(&painter, "brush.hatch")
+    Testing.assertGolden(ref painter, "brush.hatch")
 }
 
 #[Swag.TestTag("golden")]
@@ -114,7 +114,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.drawTexture(10, 10, 64, 32, texture)
     painter.end()
-    Testing.assertGolden(&painter, "brush.texture.fill")
+    Testing.assertGolden(ref painter, "brush.texture.fill")
 }
 
 // A sub-rectangle brush computes normalized texture coordinates inset by half a texel.
@@ -127,7 +127,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.begin()
     painter.drawTexture(10, 10, 32, 16, {16, 8, 32, 16}, texture)
     painter.end()
-    Testing.assertGolden(&painter, "brush.texture.subrect")
+    Testing.assertGolden(ref painter, "brush.texture.subrect")
 }
 
 #[Swag.TestTag("golden")]
@@ -141,7 +141,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.setInterpolationMode(.Linear)
     painter.fillRect(0, 0, 200, 100, brush)
     painter.end()
-    Testing.assertGolden(&painter, "brush.texture.tiled")
+    Testing.assertGolden(ref painter, "brush.texture.tiled")
 }
 
 // Two different textures get two different indices, in first-use order.
@@ -157,5 +157,5 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.drawTexture(0, 40, 16, 16, second)
     painter.drawTexture(0, 60, 64, 32, first)
     painter.end()
-    Testing.assertGolden(&painter, "brush.texture.remap")
+    Testing.assertGolden(ref painter, "brush.texture.remap")
 }

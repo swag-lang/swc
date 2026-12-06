@@ -7,7 +7,7 @@ private func workspaceMarkdownAnchor(line: string)->String
 {
     var result: #returntype
     var start = 1_u64
-    Utf8.visitRunes(cast(const [..] u8, line[start until line.count])) #code(value, charIndex, byteIndex)
+    Utf8.visitRunes(cast([..] const u8, line[start until line.count])) #code(value, charIndex, byteIndex)
     {
         discard charIndex, byteIndex
         result += value

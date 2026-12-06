@@ -29,7 +29,7 @@ impl VideoCaptureProducer
         try .worker.start()
     }
 
-    private mtd run(thread: const *Threading.Thread)
+    private mtd run(thread: *const Threading.Thread)
     {
         var waiter: CaptureFrameWaiter
         waiter.open()
@@ -38,7 +38,7 @@ impl VideoCaptureProducer
             .session.primeSource()
             while not thread.requestEnd.isRaised()
             {
-                if Atomic.get(&.paused)
+                if Atomic.get(ref .paused)
                 {
                     Threading.Thread.sleep(1_ms)
                     continue
@@ -46,16 +46,16 @@ impl VideoCaptureProducer
 
                 scope
                 {
-                    Sync.scopedLock(&.positionMutex)
+                    Sync.scopedLock(ref .positionMutex)
                     .session.source.x = .x
                     .session.source.y = .y
                 }
 
                 let fresh = try .session.captureAt(Time.monotonicMicroseconds())
-                Atomic.exchange(&.missedSlots, .session.missedFrameSlotCount())
+                Atomic.exchange(ref .missedSlots, .session.missedFrameSlotCount())
                 if .session.hasCaptureOrigin()
                 {
-                    Atomic.exchange(&.ready, 1)
+                    Atomic.exchange(ref .ready, 1)
                 }
 
                 if not fresh
@@ -65,28 +65,28 @@ impl VideoCaptureProducer
                     waiter.waitUntil(nextTick)
                 }
             }
-        }
+        } as e
         {
-            .error.capture(Swag.err)
-            Atomic.exchange(&.failed, 1)
+            .error.capture(e)
+            Atomic.exchange(ref .failed, 1)
         }
     }
 
     mtd setPosition(x, y: s32)
     {
-        Sync.scopedLock(&.positionMutex)
+        Sync.scopedLock(ref .positionMutex)
         .x = x
         .y = y
     }
 
     mtd setPaused(paused: bool)
     {
-        discard Atomic.exchange(&.paused, paused ? 1_u32 : 0_u32)
+        discard Atomic.exchange(ref .paused, paused ? 1_u32 : 0_u32)
     }
 
-    mtd const hasOrigin()->bool => Atomic.get(&.ready) != 0
-    mtd const hasFailed()->bool => Atomic.get(&.failed) != 0
-    mtd const missedFrameSlotCount()->u64 => Atomic.get(&.missedSlots)
+    mtd const hasOrigin()->bool => Atomic.get(ref .ready) != 0
+    mtd const hasFailed()->bool => Atomic.get(ref .failed) != 0
+    mtd const missedFrameSlotCount()->u64 => Atomic.get(ref .missedSlots)
 
     mtd close()
     {

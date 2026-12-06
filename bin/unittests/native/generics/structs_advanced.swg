@@ -1,42 +1,42 @@
 #global private
 
 // Generic struct with using (embedded field)
-struct(T) Base
+struct Base!{T}
 {
     value: T
 }
 
-struct(T) Extended
+struct Extended!{T}
 {
     using base: Base!{T}
     extra:      s32
 }
 
 // Deep nesting: 3 levels
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T) MiddleBox
+struct MiddleBox!{T}
 {
     inner: Box!{T}
 }
 
-struct(T) OuterBox
+struct OuterBox!{T}
 {
     middle: MiddleBox!{T}
 }
 
 // Generic struct holding two different instantiations
-struct(A, B) HeteroHolder
+struct HeteroHolder!{A, B}
 {
     left:  Box!{A}
     right: Box!{B}
 }
 
 // Generic struct with pointer to generic
-struct(T) RefBox
+struct RefBox!{T}
 {
     ptr: *Box!{T}
 }
@@ -51,19 +51,19 @@ struct MultiBox
 }
 
 // Generic struct of generic struct (nested type parameter)
-struct(T) BoxOfBox
+struct BoxOfBox!{T}
 {
     inner: Box!{Box!{T}}
 }
 
 // Generic struct with array of generic structs
-struct(T, N: s32) BoxList
+struct BoxList!{T, N: s32}
 {
     items: [N] Box!{T}
 }
 
 // Generic struct with two const params used in expressions
-struct(T, Rows: s32, Cols: s32) Matrix
+struct Matrix!{T, Rows: s32, Cols: s32}
 {
     data: [Rows * Cols] T
 }
@@ -119,9 +119,9 @@ impl Matrix
 #test
 {
     var box:  Box!{s32}    = {value: 77}
-    let refb: RefBox!{s32} = {ptr: &box}
-    Swag.require(refb.ptr[] == box)
-    Swag.require(refb.ptr[].value == 77)
+    let refb: RefBox!{s32} = {ptr: ref box}
+    Swag.require(deref refb.ptr == box)
+    Swag.require((deref refb.ptr).value == 77)
 }
 
 // Non-generic struct with many generic instantiations
@@ -197,7 +197,7 @@ impl Matrix
     #assert(#typeof(bb.inner.value.value) == u8)
 }
 
-struct(T) GenericAnonymousStructHolder
+struct GenericAnonymousStructHolder!{T}
 {
     using data: struct
     {
@@ -206,7 +206,7 @@ struct(T) GenericAnonymousStructHolder
     }
 }
 
-struct(T) GenericAnonymousUnionHolder
+struct GenericAnonymousUnionHolder!{T}
 {
     using data: union
     {

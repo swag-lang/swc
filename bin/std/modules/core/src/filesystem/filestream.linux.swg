@@ -25,16 +25,16 @@ public impl FileStream
 
 internal impl FileStream
 {
-    mtd writePrefixed(prefix, body: const [..] u8) fail
+    mtd writePrefixed(prefix, body: [..] const u8) fail
     {
         // The C iovec type also serves readv. writev only reads the buffers.
-        var vectors: [2] Linux.iovec = [{iov_base: cast #unconst([*] void?, prefix.buffer), iov_len: prefix.count},
-                                        {iov_base: cast #unconst([*] void?, body.buffer), iov_len: body.count}]
+        var vectors: [2] Linux.iovec = [{iov_base: cast #unconst(maybe [*] void, prefix.buffer), iov_len: prefix.count},
+                                        {iov_base: cast #unconst(maybe [*] void, body.buffer), iov_len: body.count}]
         try .writeVectors(vectors)
     }
 
     // Writes the borrowed bucket chain in bounded groups without flattening it.
-    mtd writeBuckets(buffer: const *ConcatBuffer) fail
+    mtd writeBuckets(buffer: *const ConcatBuffer) fail
     {
         Swag.assert(.isOpen() and .canWrite)
         var vectors: [WriteSpanBatchSize] Linux.iovec
@@ -57,7 +57,7 @@ internal impl FileStream
     }
 
     // Writes a bounded batch of borrowed byte spans in order.
-    mtd writeSpans(spans: const [..] WriteSpan) fail
+    mtd writeSpans(spans: [..] const WriteSpan) fail
     {
         Swag.assert(.isOpen() and .canWrite and spans.count <= WriteSpanBatchSize)
         if spans.count == 1
@@ -75,7 +75,7 @@ internal impl FileStream
         var count = 0_u64
         for span in spans where span.count
         {
-            vectors[count] = {iov_base: cast #unconst([*] void?, span.buffer), iov_len: span.count}
+            vectors[count] = {iov_base: cast #unconst(maybe [*] void, span.buffer), iov_len: span.count}
             count += 1
         }
 
@@ -144,7 +144,7 @@ internal impl FileStream
         }
     }
 
-    mtd writeNative(buffer: const *void, length: u32)->u32 fail
+    mtd writeNative(buffer: *const void, length: u32)->u32 fail
     {
         for
         {
@@ -206,7 +206,7 @@ internal impl FileStream
     // A discontinuous read can leave the actual native cursor where it was.
     mtd readFileRangeTrackingPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
     {
-        if position[] == offset
+        if deref position == offset
         {
             return try .readExactFromTrackedPosition(offset, buffer, position)
         }
@@ -234,7 +234,7 @@ internal impl FileStream
     }
 
     // Rewrites a file range without disturbing the caller's known append position.
-    mtd writeAllAtKeepingPosition(offset: u64, buffer: const [..] u8, _: u64) fail
+    mtd writeAllAtKeepingPosition(offset: u64, buffer: [..] const u8, _: u64) fail
     {
         try checkFileRange(offset, buffer.count)
 

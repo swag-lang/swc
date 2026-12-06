@@ -35,7 +35,7 @@ func createCommandStatePage(parent: *Wnd)
     let stateBtn = PushButton.create(left, "Open state menu", {24, 104, 230})
     stateBtn.setForm(.Default)
     stateBtn.setIcon(app.theme.icon(.Options, 18))
-    stateBtn.sigPressed += &showStateMenuFrom
+    stateBtn.sigPressed += ref showStateMenuFrom
 
     discard createActionButton(left, "Toggle grid", {24, 166, 230}, MenuCmd.ToggleGrid, .Options)
     discard createActionButton(left, "Toggle guides", {24, 220, 230}, MenuCmd.ToggleGuides, .Options)

@@ -15,7 +15,7 @@ func depMixinAccumulateTwice(value: s32)
 }
 
 #[Swag.NoInline, Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Optimize(false), Swag.Warning("all", .Disable)]
-func(T) depMirror(value: T)->T => value
+func depMirror!{T}(value: T)->T => value
 
 #[Swag.Inline, Swag.ConstExpr]
 {

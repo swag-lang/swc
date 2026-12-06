@@ -36,11 +36,11 @@ var borrowGlobalValue:  s32
 
 #test
 {
-    func makeView()->const [..] u8
+    func makeView()->[..] const u8
     {
         // var buf: [4] u8
-        // return cast(const [..] u8, buf)  // Uncomment: error, the view outlives 'buf'
-        return cast(const [..] u8, borrowGlobalBuffer)     // A global's storage is fine
+        // return cast([..] const u8, buf)  // Uncomment: error, the view outlives 'buf'
+        return cast([..] const u8, borrowGlobalBuffer)     // A global's storage is fine
     }
 
     Swag.require(makeView().count == 4)
@@ -85,11 +85,11 @@ function does not hide the borrow.
     func caller()->*s32
     {
         // var v: s32
-        // return wrapper(&v)  // Uncomment: error, borrows a local through the chain
-        return wrapper(&borrowGlobalValue)     // Caller-owned data flows through
+        // return wrapper(ref v)  // Uncomment: error, borrows a local through the chain
+        return wrapper(ref borrowGlobalValue)     // Caller-owned data flows through
     }
 
-    Swag.require(caller() == &borrowGlobalValue)
+    Swag.require(caller() == ref borrowGlobalValue)
 }
 
 /**
@@ -108,9 +108,9 @@ independently; a dynamic index conservatively overlaps every element.
 
     var local: s32
     var views: Views
-    views.local     = &local
-    views.globalPtr = &borrowGlobalValue
-    Swag.require(views.globalPtr == &borrowGlobalValue)
+    views.local     = ref local
+    views.globalPtr = ref borrowGlobalValue
+    Swag.require(views.globalPtr == ref borrowGlobalValue)
 }
 
 /**
@@ -118,7 +118,7 @@ independently; a dynamic index conservatively overlaps every element.
 
 A callee that stores its parameter into storage outliving the call makes any borrowed
 argument escape, whatever happens to the call result. Storing one parameter into storage
-reachable from ANOTHER — 'container.add(&item)' — is summarized as a pair, and the call
+reachable from ANOTHER — 'container.add(ref item)' — is summarized as a pair, and the call
 site errors whenever the container provably outlives what was stored in it: a global
 container, or a local container declared in a shallower scope than the borrowed source.
 
@@ -140,7 +140,7 @@ for line in lines
 A plain '*T' field is deliberately not treated this way: a single-object pointer inside
 an owner is just as often a back-reference to something it does not own.
 */
-var borrowGlobalStash: *s32?
+var borrowGlobalStash: maybe *s32
 
 func borrowStash(p: *s32)
 {
@@ -152,12 +152,12 @@ func borrowStash(p: *s32)
     func caller()
     {
         // var v: s32
-        // borrowStash(&v)  // Uncomment: error, the callee keeps the borrow
-        borrowStash(&borrowGlobalValue)     // A global outlives everything
+        // borrowStash(ref v)  // Uncomment: error, the callee keeps the borrow
+        borrowStash(ref borrowGlobalValue)     // A global outlives everything
     }
 
     caller()
-    Swag.require(borrowGlobalStash == &borrowGlobalValue)
+    Swag.require(borrowGlobalStash == ref borrowGlobalValue)
 }
 
 /**

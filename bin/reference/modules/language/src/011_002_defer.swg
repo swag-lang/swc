@@ -113,7 +113,7 @@ release logic stay close together and cleanup always happens.
 {
     func createResource() => true
 
-    func releaseResource(resource: *bool) { resource[] = false }
+    func releaseResource(resource: *bool) { deref resource = false }
 
     func isResourceCreated(b: bool) => b
 
@@ -124,7 +124,7 @@ release logic stay close together and cleanup always happens.
         defer
         {
             Swag.require(resource.isResourceCreated())
-            releaseResource(&resource)
+            releaseResource(ref resource)
         }
 
         if index == 2
@@ -147,7 +147,7 @@ to errors. This pattern creates robust, error-resilient code.
 
     func releaseResource(resource: *bool)
     {
-        resource[] = false
+        deref resource = false
     }
 
     func isResourceCreated(b: bool) => b
@@ -155,7 +155,7 @@ to errors. This pattern creates robust, error-resilient code.
     func performTask()->bool
     {
         var resource = createResource()
-        defer releaseResource(&resource)     // Always release resource.
+        defer releaseResource(ref resource)     // Always release resource.
 
         if not resource.isResourceCreated()
         {

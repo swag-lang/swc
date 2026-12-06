@@ -24,10 +24,10 @@ using Audio, Gui
     journey.waitForFile(other, right)
     workspace.selectView(1)
 
-    var input = Testing.DesktopInput.create(&journey.app, journey.surface)
+    var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
     input.click(left.cellCaption.title)
     Swag.require(workspace.activeDocument() == left)
-    journey.chooseFile(left, film, input: &input)
+    journey.chooseFile(left, film, input: ref input)
     Swag.require(workspace.scenes.count == 1 and workspace.scene() == scene and scene.layout == .SideBySide)
     journey.waitForFile(film, left)
     Swag.require(left.currentView is Viewers.Film.Panel and scene.views[1].document == right)

@@ -9,7 +9,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
     var block:  Array!{s16}
     var info:   CaptureBlock
     var expected = 0_u64
-    while queue.pop(&block, &info)
+    while queue.pop(ref block, ref info)
     {
         Swag.require(info.startSample == expected and info.gapFrames == 0)
         expected += info.frameCount
@@ -23,7 +23,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
 #test
 {
     var queue  = expect CaptureQueue.create(48_000, 2, 0, 10_000_000, slots: 8)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 48_000, 1)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 48_000, 1)
     var source: [1_024] s16
     for frame in source.count
     {
@@ -32,9 +32,9 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
                                                             1_000.0 * frame / 48_000.0)))
     }
 
-    expect feeder.pushPcm16(Swag.makeSlice(&source[0], source.count), 0, 0)
+    expect feeder.pushPcm16(Swag.makeSlice(ref source[0], source.count), 0, 0)
     expect feeder.finish()
-    let output = collectCaptureSamples(&queue)
+    let output = collectCaptureSamples(ref queue)
     Swag.require(output.count == 2 * 1_024 and queue.sampleEnd() == 1_024)
     var sourcePower = 0.0_f64
     var outputPower = 0.0_f64
@@ -54,7 +54,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
 #test
 {
     var queue  = expect CaptureQueue.create(48_000, 1, 0, 10_000_000, slots: 8)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 48_000, 2)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 48_000, 2)
     var source: [1_024 * 2] f32
     for frame in 1_024
     {
@@ -62,9 +62,9 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
         source[frame * 2 + 1] = -0.2
     }
 
-    expect feeder.pushFloat32(Swag.makeSlice(&source[0], source.count), 0, 0)
+    expect feeder.pushFloat32(Swag.makeSlice(ref source[0], source.count), 0, 0)
     expect feeder.finish()
-    let output = collectCaptureSamples(&queue)
+    let output = collectCaptureSamples(ref queue)
     Swag.require(output.count == 1_024 and queue.sampleEnd() == 1_024)
     for frame in 200 until 800
     {
@@ -76,16 +76,16 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
 #test
 {
     var stereo = expect CaptureQueue.create(48_000, 2, 0, 10_000_000, slots: 8)
-    var upmix  = expect CaptureResampledFeeder.create(&stereo, 48_000, 1)
+    var upmix  = expect CaptureResampledFeeder.create(ref stereo, 48_000, 1)
     var one: [1_024] f32
     for frame in one.count
     {
         one[frame] = 0.125
     }
 
-    expect upmix.pushFloat32(Swag.makeSlice(&one[0], one.count), 0, 0)
+    expect upmix.pushFloat32(Swag.makeSlice(ref one[0], one.count), 0, 0)
     expect upmix.finish()
-    let doubled = collectCaptureSamples(&stereo)
+    let doubled = collectCaptureSamples(ref stereo)
     Swag.require(doubled.count == 2 * 1_024)
     for frame in 200 until 800
     {
@@ -94,7 +94,7 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
     }
 
     var mono    = expect CaptureQueue.create(48_000, 1, 0, 10_000_000, slots: 8)
-    var downmix = expect CaptureResampledFeeder.create(&mono, 48_000, 2)
+    var downmix = expect CaptureResampledFeeder.create(ref mono, 48_000, 2)
     var two: [1_024 * 2] s16
     for frame in 1_024
     {
@@ -102,9 +102,9 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
         two[frame * 2 + 1] = -6_000
     }
 
-    expect downmix.pushPcm16(Swag.makeSlice(&two[0], two.count), 0, 0)
+    expect downmix.pushPcm16(Swag.makeSlice(ref two[0], two.count), 0, 0)
     expect downmix.finish()
-    let averaged = collectCaptureSamples(&mono)
+    let averaged = collectCaptureSamples(ref mono)
     Swag.require(averaged.count == 1_024)
     for frame in 200 until 800
     {
@@ -117,10 +117,10 @@ func collectCaptureSamples(queue: *CaptureQueue)->Array!{s16}
 {
     var queue = expect CaptureQueue.create(48_000, 1, 0, 10_000_000)
     var rejected: Swag.Error
-    discard catch CaptureResampledFeeder.create(&queue, 48_000, 3) as rejected
+    discard catch CaptureResampledFeeder.create(ref queue, 48_000, 3) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    var feeder = expect CaptureResampledFeeder.create(&queue, 48_000, 2)
+    var feeder = expect CaptureResampledFeeder.create(ref queue, 48_000, 2)
     const Odd: [3] s16 = [1, 2, 3]
-    discard catch feeder.pushPcm16(Swag.makeSlice(&Odd[0], Odd.count), 0, 0) as rejected
+    discard catch feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0, 0) into rejected
     Swag.require(rejected.value() is BadParameterError and queue.sampleEnd() == 0)
 }

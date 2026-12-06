@@ -44,7 +44,7 @@ const MaxEdges = 4096_u32
 
 struct Graph
 {
-    adj:      [*] bool?             // MaxNodes * MaxNodes adjacency matrix
+    adj:      maybe [*] bool             // MaxNodes * MaxNodes adjacency matrix
     names:    [MaxEdges] [2] u8     // node names (2 chars each)
     nodeUsed: [MaxNodes] bool
     count:    u32
@@ -53,7 +53,7 @@ struct Graph
 func graphInit()->Graph
 {
     var g: Graph
-    g.adj = cast([*] bool?, testAlloc(cast(u64, MaxNodes) * MaxNodes * #sizeof(bool)))
+    g.adj = cast(maybe [*] bool, testAlloc(cast(u64, MaxNodes) * MaxNodes * #sizeof(bool)))
     let adj = unwrap g.adj
     for index in MaxNodes * MaxNodes { adj[index] = false }
     return g
@@ -113,7 +113,7 @@ impl Graph
 func parseGraph(text: string)->Graph
 {
     var g     = graphInit()
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos: u32
 
     for
@@ -317,7 +317,7 @@ func findLargestClique(g: *Graph)->CliqueState
     }
 
     var emptyExcl: [1] u32
-    bronKerbosch(g, &state, &nodes[0], nn, &emptyExcl[0], 0)
+    bronKerbosch(g, ref state, ref nodes[0], nn, ref emptyExcl[0], 0)
     return state
 }
 
@@ -381,13 +381,13 @@ struct SolveResult
 func solve(text: string)->SolveResult
 {
     var g = parseGraph(text)
-    defer graphFree(&g)
+    defer graphFree(ref g)
 
     var result: SolveResult
-    result.part1 = countTrianglesWithT(&g)
+    result.part1 = countTrianglesWithT(ref g)
 
-    var clique = findLargestClique(&g)
-    result.part2Len = formatClique(&clique, &result.part2Buf[0], 128)
+    var clique = findLargestClique(ref g)
+    result.part2Len = formatClique(ref clique, ref result.part2Buf[0], 128)
     return result
 }
 
@@ -408,7 +408,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var g = parseGraph(SampleInput)
-    defer graphFree(&g)
+    defer graphFree(ref g)
     Swag.require(g.count > 0_u32)
 
     // kh-tc edge exists
@@ -426,7 +426,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var g = parseGraph(SampleInput)
-    defer graphFree(&g)
+    defer graphFree(ref g)
     Swag.require(g.startsWithT(nameToIdx('t', 'c')))
     Swag.require(g.startsWithT(nameToIdx('t', 'a')))
     Swag.require(not g.startsWithT(nameToIdx('k', 'h')))
@@ -436,20 +436,20 @@ func solve(text: string)->SolveResult
 #test
 {
     var g = graphInit()
-    defer graphFree(&g)
+    defer graphFree(ref g)
     // ta-tb, tb-tc, ta-tc → 1 triangle with all t-nodes
     g.addEdge(nameToIdx('t', 'a'), nameToIdx('t', 'b'))
     g.addEdge(nameToIdx('t', 'b'), nameToIdx('t', 'c'))
     g.addEdge(nameToIdx('t', 'a'), nameToIdx('t', 'c'))
     Swag.require(g.count == 3_u32)
-    Swag.require(countTrianglesWithT(&g) == 1_u64)
+    Swag.require(countTrianglesWithT(ref g) == 1_u64)
 }
 
 // Node count
 #test
 {
     var g = parseGraph(SampleInput)
-    defer graphFree(&g)
+    defer graphFree(ref g)
     Swag.require(g.count == 16_u32)
 }
 
@@ -457,7 +457,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var g = parseGraph(SampleInput)
-    defer graphFree(&g)
+    defer graphFree(ref g)
 
     var nodes: [MaxEdges] u32
     var nn:    u32
@@ -503,8 +503,8 @@ func solve(text: string)->SolveResult
 #test
 {
     var g = parseGraph(SampleInput)
-    defer graphFree(&g)
-    let tc = countTrianglesWithT(&g)
+    defer graphFree(ref g)
+    let tc = countTrianglesWithT(ref g)
     // With the 26-edge sample, there are 4 triangles with 't'
     Swag.require(tc == 4_u64)
 }
@@ -521,7 +521,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var sr: SolveResult
-    with &sr
+    with ref sr
     {
         .part1    = 42
         .part2Len = 0
@@ -554,9 +554,9 @@ struct NameBuf
 impl NameBuf
 {
     #[Swag.Inline]
-    mtd asSlice()->const [..] u8
+    mtd asSlice()->[..] const u8
     {
-        return Swag.makeSlice(&me.data[0], cast(u64, me.len))
+        return Swag.makeSlice(ref me.data[0], cast(u64, me.len))
     }
 }
 

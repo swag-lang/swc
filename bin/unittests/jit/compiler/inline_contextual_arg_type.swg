@@ -2,7 +2,7 @@
 
 var InlineContextualTypeSize: u64
 
-func(T) recordInlineContextualType(value: T)
+func recordInlineContextualType!{T}(value: T)
 {
     InlineContextualTypeSize += #sizeof(T)
 }

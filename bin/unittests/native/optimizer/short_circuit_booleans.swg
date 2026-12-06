@@ -16,7 +16,7 @@ func eitherAbove(a, b: u32, c: u32)->bool => a > c or b > c
 func isDigit(c: u8)->bool => c >= '0' and c <= '9'
 
 #[Swag.Optimize(true), Swag.NoInline]
-func countBoth(values: const [*] s32, count: u64, low, high: s32)->u64
+func countBoth(values: [*] const s32, count: u64, low, high: s32)->u64
 {
     var total = 0_u64
     for i in count
@@ -71,5 +71,5 @@ func countBoth(values: const [*] s32, count: u64, low, high: s32)->u64
     }
 
     let values = [1_s32, 5, 9, -2, 7]
-    Swag.require(countBoth(&values[0], 5, 0, 8) == 2 + 2 + 1 + 1 + 2)
+    Swag.require(countBoth(ref values[0], 5, 0, 8) == 2 + 2 + 1 + 1 + 2)
 }

@@ -3,14 +3,14 @@
 using Swag, Core.Errors
 
 // Reject overflow before touching the destination, and return the consumed byte count.
-private func(T) storeParsedNumber(destination: *u8, parsed: {value: T, eat: u32, ovf: bool})->u32 fail
+private func storeParsedNumber!{T}(destination: *u8, parsed: {value: T, eat: u32, ovf: bool})->u32 fail
 {
     if parsed.ovf
     {
         fail OverflowError{}
     }
 
-    cast(*T, destination)[] = parsed.value
+    deref cast(*T, destination) = parsed.value
     return parsed.eat
 }
 
@@ -56,7 +56,7 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     // Static array
     if Reflection.isStaticArray(type)
     {
-        let arrayType = assume cast(const *TypeInfoArray, type)
+        let arrayType = assume cast(*const TypeInfoArray, type)
         var addrVal   = cast([*] u8, addr)
         var cpt       = 0_u64
         while one.count and one[0] != '#'
@@ -84,7 +84,7 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     // Enum
     if Reflection.isEnum(type)
     {
-        let enumType = assume cast(const *TypeInfoEnum, type)
+        let enumType = assume cast(*const TypeInfoEnum, type)
         let rawType  = unwrap enumType.rawType
         if rawType != string and enumType.sizeof > 8
         {
@@ -96,10 +96,10 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
         {
             switch enumType.sizeof
             {
-            case 1: cast(*u8, patch)[] = 0
-            case 2: cast(*u16, patch)[] = 0
-            case 4: cast(*u32, patch)[] = 0
-            case 8: cast(*u64, patch)[] = 0
+            case 1: deref cast(*u8, patch) = 0
+            case 2: deref cast(*u16, patch) = 0
+            case 4: deref cast(*u32, patch) = 0
+            case 8: deref cast(*u64, patch) = 0
             }
         }
 
@@ -117,26 +117,26 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
 
             if enumType.rawType == string
             {
-                cast(*string, patch)[] = cast(const *string, enumValue)[]
+                deref cast(*string, patch) = deref cast(*const string, enumValue)
             }
             else if not enumFlags
             {
                 switch enumType.sizeof
                 {
-                case 1: cast(*u8, patch)[] = cast(const *u8, enumValue)[]
-                case 2: cast(*u16, patch)[] = cast(const *u16, enumValue)[]
-                case 4: cast(*u32, patch)[] = cast(const *u32, enumValue)[]
-                case 8: cast(*u64, patch)[] = cast(const *u64, enumValue)[]
+                case 1: deref cast(*u8, patch) = deref cast(*const u8, enumValue)
+                case 2: deref cast(*u16, patch) = deref cast(*const u16, enumValue)
+                case 4: deref cast(*u32, patch) = deref cast(*const u32, enumValue)
+                case 8: deref cast(*u64, patch) = deref cast(*const u64, enumValue)
                 }
             }
             else
             {
                 switch enumType.sizeof
                 {
-                case 1: cast(*u8, patch)[] |= cast(const *u8, enumValue)[]
-                case 2: cast(*u16, patch)[] |= cast(const *u16, enumValue)[]
-                case 4: cast(*u32, patch)[] |= cast(const *u32, enumValue)[]
-                case 8: cast(*u64, patch)[] |= cast(const *u64, enumValue)[]
+                case 1: deref cast(*u8, patch) |= deref cast(*const u8, enumValue)
+                case 2: deref cast(*u16, patch) |= deref cast(*const u16, enumValue)
+                case 4: deref cast(*u32, patch) |= deref cast(*const u32, enumValue)
+                case 8: deref cast(*u64, patch) |= deref cast(*const u64, enumValue)
                 }
             }
 
@@ -187,7 +187,7 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     // was already given the whole text above.
     if Reflection.isStruct(type) and type != String
     {
-        let structType = assume cast(const *TypeInfoStruct, type)
+        let structType = assume cast(*const TypeInfoStruct, type)
         if not one.count or one[0] != '{'
         {
             fail InvalidFormatError{Errors.mkString(Format.toString("missing [[{]] for struct [[%]]", type.name))}
@@ -236,7 +236,7 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
         fail UnsupportedFormatError{Errors.mkString(Format.toString("unsupported type [[%]]", type.name))}
     }
 
-    let nativeType = assume cast(const *TypeInfoNative, type)
+    let nativeType = assume cast(*const TypeInfoNative, type)
     switch nativeType.nativeKind
     {
     case .S8:
@@ -272,12 +272,12 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     case .Bool:
         var val: bool
         {value: val, eat}    = try parseBool(one)
-        cast(*bool, patch)[] = val
+        deref cast(*bool, patch) = val
 
     case .Rune:
         var val: rune
         {value: val, eat}    = try parseRune(one)
-        cast(*rune, patch)[] = val
+        deref cast(*rune, patch) = val
 
     default:
         fail UnsupportedFormatError{Errors.mkString(Format.toString("unsupported type [[%]]", type.name))}

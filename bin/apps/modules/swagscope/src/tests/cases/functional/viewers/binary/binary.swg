@@ -53,109 +53,109 @@ internal func buildPeFixture()->Array!{u8}
     var bytes: #returntype
     bytes.resize(FixtureSize)
 
-    pokeText(&bytes, 0, "MZ")
-    pokeText(&bytes, 0x40, "This program cannot be run in DOS mode.$")
-    poke(&bytes, 0x3C, FixturePeAt, 4)
+    pokeText(ref bytes, 0, "MZ")
+    pokeText(ref bytes, 0x40, "This program cannot be run in DOS mode.$")
+    poke(ref bytes, 0x3C, FixturePeAt, 4)
 
-    pokeText(&bytes, FixturePeAt, "PE")
+    pokeText(ref bytes, FixturePeAt, "PE")
     let fileAt = FixturePeAt + 4
-    poke(&bytes, fileAt, 0x8664, 2)                // Machine: x64.
-    poke(&bytes, fileAt + 2, 2, 2)                 // NumberOfSections.
-    poke(&bytes, fileAt + 4, 1_600_000_000, 4)     // TimeDateStamp.
-    poke(&bytes, fileAt + 16, 240, 2)              // SizeOfOptionalHeader.
-    poke(&bytes, fileAt + 18, 0x2022, 2)           // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE | DLL.
+    poke(ref bytes, fileAt, 0x8664, 2)                // Machine: x64.
+    poke(ref bytes, fileAt + 2, 2, 2)                 // NumberOfSections.
+    poke(ref bytes, fileAt + 4, 1_600_000_000, 4)     // TimeDateStamp.
+    poke(ref bytes, fileAt + 16, 240, 2)              // SizeOfOptionalHeader.
+    poke(ref bytes, fileAt + 18, 0x2022, 2)           // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE | DLL.
 
     let optAt = fileAt + 20
-    poke(&bytes, optAt, 0x20B, 2)                  // PE32+.
-    poke(&bytes, optAt + 2, 14, 1)                 // Linker major.
-    poke(&bytes, optAt + 4, 0x200, 4)              // SizeOfCode.
-    poke(&bytes, optAt + 16, 0x1000, 4)            // AddressOfEntryPoint.
-    poke(&bytes, optAt + 20, 0x1000, 4)            // BaseOfCode.
-    poke(&bytes, optAt + 24, 0x180000000, 8)       // ImageBase.
-    poke(&bytes, optAt + 32, 0x1000, 4)            // SectionAlignment.
-    poke(&bytes, optAt + 36, 0x200, 4)             // FileAlignment.
-    poke(&bytes, optAt + 40, 6, 2)                 // OperatingSystemVersion major.
-    poke(&bytes, optAt + 48, 6, 2)                 // SubsystemVersion major.
-    poke(&bytes, optAt + 56, 0x3000, 4)            // SizeOfImage.
-    poke(&bytes, optAt + 60, FixtureTextAt, 4)     // SizeOfHeaders.
-    poke(&bytes, optAt + 68, 3, 2)                 // Subsystem: Windows console.
-    poke(&bytes, optAt + 70, 0x0160, 2)            // DYNAMIC_BASE | NX_COMPAT | HIGH_ENTROPY_VA.
-    poke(&bytes, optAt + 72, 0x100000, 8)          // SizeOfStackReserve.
-    poke(&bytes, optAt + 108, 16, 4)               // NumberOfRvaAndSizes.
+    poke(ref bytes, optAt, 0x20B, 2)                  // PE32+.
+    poke(ref bytes, optAt + 2, 14, 1)                 // Linker major.
+    poke(ref bytes, optAt + 4, 0x200, 4)              // SizeOfCode.
+    poke(ref bytes, optAt + 16, 0x1000, 4)            // AddressOfEntryPoint.
+    poke(ref bytes, optAt + 20, 0x1000, 4)            // BaseOfCode.
+    poke(ref bytes, optAt + 24, 0x180000000, 8)       // ImageBase.
+    poke(ref bytes, optAt + 32, 0x1000, 4)            // SectionAlignment.
+    poke(ref bytes, optAt + 36, 0x200, 4)             // FileAlignment.
+    poke(ref bytes, optAt + 40, 6, 2)                 // OperatingSystemVersion major.
+    poke(ref bytes, optAt + 48, 6, 2)                 // SubsystemVersion major.
+    poke(ref bytes, optAt + 56, 0x3000, 4)            // SizeOfImage.
+    poke(ref bytes, optAt + 60, FixtureTextAt, 4)     // SizeOfHeaders.
+    poke(ref bytes, optAt + 68, 3, 2)                 // Subsystem: Windows console.
+    poke(ref bytes, optAt + 70, 0x0160, 2)            // DYNAMIC_BASE | NX_COMPAT | HIGH_ENTROPY_VA.
+    poke(ref bytes, optAt + 72, 0x100000, 8)          // SizeOfStackReserve.
+    poke(ref bytes, optAt + 108, 16, 4)               // NumberOfRvaAndSizes.
 
     let dirAt = optAt + 112
-    poke(&bytes, dirAt, 0x2000, 4)          // Export directory address.
-    poke(&bytes, dirAt + 4, 0x80, 4)        // Export directory size.
-    poke(&bytes, dirAt + 8, 0x2100, 4)      // Import directory address.
-    poke(&bytes, dirAt + 12, 0x28, 4)       // Import directory size.
-    poke(&bytes, dirAt + 48, 0x2180, 4)     // Debug directory address.
-    poke(&bytes, dirAt + 52, 28, 4)         // Debug directory size.
+    poke(ref bytes, dirAt, 0x2000, 4)          // Export directory address.
+    poke(ref bytes, dirAt + 4, 0x80, 4)        // Export directory size.
+    poke(ref bytes, dirAt + 8, 0x2100, 4)      // Import directory address.
+    poke(ref bytes, dirAt + 12, 0x28, 4)       // Import directory size.
+    poke(ref bytes, dirAt + 48, 0x2180, 4)     // Debug directory address.
+    poke(ref bytes, dirAt + 52, 28, 4)         // Debug directory size.
 
     let sectionAt = optAt + 240
-    pokeText(&bytes, sectionAt, ".text")
-    poke(&bytes, sectionAt + 8, 0x100, 4)              // VirtualSize.
-    poke(&bytes, sectionAt + 12, 0x1000, 4)            // VirtualAddress.
-    poke(&bytes, sectionAt + 16, 0x200, 4)             // SizeOfRawData.
-    poke(&bytes, sectionAt + 20, FixtureTextAt, 4)     // PointerToRawData.
-    poke(&bytes, sectionAt + 36, 0x60000020, 4)        // CNT_CODE | MEM_EXECUTE | MEM_READ.
+    pokeText(ref bytes, sectionAt, ".text")
+    poke(ref bytes, sectionAt + 8, 0x100, 4)              // VirtualSize.
+    poke(ref bytes, sectionAt + 12, 0x1000, 4)            // VirtualAddress.
+    poke(ref bytes, sectionAt + 16, 0x200, 4)             // SizeOfRawData.
+    poke(ref bytes, sectionAt + 20, FixtureTextAt, 4)     // PointerToRawData.
+    poke(ref bytes, sectionAt + 36, 0x60000020, 4)        // CNT_CODE | MEM_EXECUTE | MEM_READ.
 
-    pokeText(&bytes, sectionAt + 40, ".rdata")
-    poke(&bytes, sectionAt + 48, 0x200, 4)
-    poke(&bytes, sectionAt + 52, 0x2000, 4)
-    poke(&bytes, sectionAt + 56, 0x200, 4)
-    poke(&bytes, sectionAt + 60, FixtureDataAt, 4)
-    poke(&bytes, sectionAt + 76, 0x40000040, 4)     // CNT_INITIALIZED_DATA | MEM_READ.
+    pokeText(ref bytes, sectionAt + 40, ".rdata")
+    poke(ref bytes, sectionAt + 48, 0x200, 4)
+    poke(ref bytes, sectionAt + 52, 0x2000, 4)
+    poke(ref bytes, sectionAt + 56, 0x200, 4)
+    poke(ref bytes, sectionAt + 60, FixtureDataAt, 4)
+    poke(ref bytes, sectionAt + 76, 0x40000040, 4)     // CNT_INITIALIZED_DATA | MEM_READ.
 
     // `.rdata` starts at file offset 0x600 and is mapped at 0x2000, so an address in it is its file
     // offset plus 0x1A00.
-    poke(&bytes, FixtureDataAt + 12, 0x2060, 4)     // Export Name.
-    poke(&bytes, FixtureDataAt + 16, 1, 4)          // Export Base.
-    poke(&bytes, FixtureDataAt + 20, 1, 4)          // NumberOfFunctions.
-    poke(&bytes, FixtureDataAt + 24, 1, 4)          // NumberOfNames.
-    poke(&bytes, FixtureDataAt + 28, 0x2028, 4)     // AddressOfFunctions.
-    poke(&bytes, FixtureDataAt + 32, 0x202C, 4)     // AddressOfNames.
-    poke(&bytes, FixtureDataAt + 36, 0x2030, 4)     // AddressOfNameOrdinals.
-    poke(&bytes, FixtureDataAt + 40, 0x1000, 4)     // The one exported address.
-    poke(&bytes, FixtureDataAt + 44, 0x2040, 4)     // Address of its name.
-    poke(&bytes, FixtureDataAt + 48, 0, 2)          // Its ordinal, biased by Base.
-    pokeText(&bytes, FixtureDataAt + 64, "swagExport")
-    pokeText(&bytes, FixtureDataAt + 96, "fixture.dll")
+    poke(ref bytes, FixtureDataAt + 12, 0x2060, 4)     // Export Name.
+    poke(ref bytes, FixtureDataAt + 16, 1, 4)          // Export Base.
+    poke(ref bytes, FixtureDataAt + 20, 1, 4)          // NumberOfFunctions.
+    poke(ref bytes, FixtureDataAt + 24, 1, 4)          // NumberOfNames.
+    poke(ref bytes, FixtureDataAt + 28, 0x2028, 4)     // AddressOfFunctions.
+    poke(ref bytes, FixtureDataAt + 32, 0x202C, 4)     // AddressOfNames.
+    poke(ref bytes, FixtureDataAt + 36, 0x2030, 4)     // AddressOfNameOrdinals.
+    poke(ref bytes, FixtureDataAt + 40, 0x1000, 4)     // The one exported address.
+    poke(ref bytes, FixtureDataAt + 44, 0x2040, 4)     // Address of its name.
+    poke(ref bytes, FixtureDataAt + 48, 0, 2)          // Its ordinal, biased by Base.
+    pokeText(ref bytes, FixtureDataAt + 64, "swagExport")
+    pokeText(ref bytes, FixtureDataAt + 96, "fixture.dll")
 
     let importAt = FixtureDataAt + 0x100
-    poke(&bytes, importAt, 0x2120, 4)                  // OriginalFirstThunk.
-    poke(&bytes, importAt + 12, 0x2140, 4)             // Name.
-    poke(&bytes, importAt + 16, 0x2160, 4)             // FirstThunk.
-    poke(&bytes, FixtureDataAt + 0x120, 0x2150, 8)     // One lookup entry, then the zero after it.
-    pokeText(&bytes, FixtureDataAt + 0x140, "KERNEL32.dll")
-    poke(&bytes, FixtureDataAt + 0x150, 7, 2)     // Hint.
-    pokeText(&bytes, FixtureDataAt + 0x152, "ExitProcess")
-    poke(&bytes, FixtureDataAt + 0x160, 0x2150, 8)     // The bound address table.
+    poke(ref bytes, importAt, 0x2120, 4)                  // OriginalFirstThunk.
+    poke(ref bytes, importAt + 12, 0x2140, 4)             // Name.
+    poke(ref bytes, importAt + 16, 0x2160, 4)             // FirstThunk.
+    poke(ref bytes, FixtureDataAt + 0x120, 0x2150, 8)     // One lookup entry, then the zero after it.
+    pokeText(ref bytes, FixtureDataAt + 0x140, "KERNEL32.dll")
+    poke(ref bytes, FixtureDataAt + 0x150, 7, 2)     // Hint.
+    pokeText(ref bytes, FixtureDataAt + 0x152, "ExitProcess")
+    poke(ref bytes, FixtureDataAt + 0x160, 0x2150, 8)     // The bound address table.
 
     // One debug entry pointing at a CodeView record, which is what pairs an image with its symbol
     // file. The four fields between the version and the payload are the ones easiest to misplace,
     // so the fixture carries values that make a shift by one field visible.
     let debugAt = FixtureDataAt + 0x180
-    poke(&bytes, debugAt + 4, 1_600_000_000, 4)     // TimeDateStamp.
-    poke(&bytes, debugAt + 12, 2, 4)                // Type: CODEVIEW.
-    poke(&bytes, debugAt + 16, 36, 4)               // SizeOfData.
-    poke(&bytes, debugAt + 20, 0x21A0, 4)           // AddressOfRawData.
-    poke(&bytes, debugAt + 24, FixtureDataAt + 0x1A0, 4)
+    poke(ref bytes, debugAt + 4, 1_600_000_000, 4)     // TimeDateStamp.
+    poke(ref bytes, debugAt + 12, 2, 4)                // Type: CODEVIEW.
+    poke(ref bytes, debugAt + 16, 36, 4)               // SizeOfData.
+    poke(ref bytes, debugAt + 20, 0x21A0, 4)           // AddressOfRawData.
+    poke(ref bytes, debugAt + 24, FixtureDataAt + 0x1A0, 4)
 
     let codeViewAt = FixtureDataAt + 0x1A0
-    pokeText(&bytes, codeViewAt, "RSDS")
+    pokeText(ref bytes, codeViewAt, "RSDS")
     for index in 16
     {
         bytes[codeViewAt + 4 + index] = cast(u8, index + 1)
     }
 
-    poke(&bytes, codeViewAt + 20, 1, 4)     // Age.
-    pokeText(&bytes, codeViewAt + 24, "fixture.pdb")
+    poke(ref bytes, codeViewAt + 20, 1, 4)     // Age.
+    pokeText(ref bytes, codeViewAt + 24, "fixture.pdb")
 
     return bytes
 }
 
 // Writes `bytes` to a uniquely named temporary file and returns its path.
-internal func writeFixture(name: string, bytes: const [..] u8)->String
+internal func writeFixture(name: string, bytes: [..] const u8)->String
 {
     let prefix   = Format.toString("viewer_binary_%_", name)
     let fileName = Testing.tempFilePath(prefix, ".bin")
@@ -164,7 +164,7 @@ internal func writeFixture(name: string, bytes: const [..] u8)->String
 }
 
 // Returns the first row carrying `label`, or `null` when the report never wrote one.
-func findRow(report: const *Binary.Report, label: string)->const *Binary.Row?
+func findRow(report: *const Binary.Report, label: string)->maybe *const Binary.Row
 {
     for row in report.rows where row.label == label
     {
@@ -174,13 +174,13 @@ func findRow(report: const *Binary.Report, label: string)->const *Binary.Row?
     return null
 }
 
-func rowValue(report: const *Binary.Report, label: string)->string
+func rowValue(report: *const Binary.Report, label: string)->string
 {
     let row = findRow(report, label)
     return row ? row.value.toString() : ""
 }
 
-func rowDetail(report: const *Binary.Report, label: string)->string
+func rowDetail(report: *const Binary.Report, label: string)->string
 {
     let row = findRow(report, label)
     return row ? row.detail.toString() : ""
@@ -205,40 +205,40 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(not doc.image.truncated)
 
     // The header block, read field by field.
-    Swag.require(rowDetail(&doc.report, "Machine") == "x64")
-    Swag.require(rowValue(&doc.report, "NumberOfSections") == "2")
-    Swag.require(rowValue(&doc.report, "AddressOfEntryPoint") == "0x00001000")
-    Swag.require(rowValue(&doc.report, "ImageBase") == "0x0000000180000000")
-    Swag.require(rowDetail(&doc.report, "Subsystem") == "Windows console")
-    Swag.require(Utf8.contains(rowDetail(&doc.report, "DllCharacteristics"), "NX_COMPAT"))
-    Swag.require(Utf8.contains(rowDetail(&doc.report, "Characteristics"), "DLL"))
-    Swag.require(Utf8.contains(rowDetail(&doc.report, "TimeDateStamp"), "2020-09-13"))
+    Swag.require(rowDetail(ref doc.report, "Machine") == "x64")
+    Swag.require(rowValue(ref doc.report, "NumberOfSections") == "2")
+    Swag.require(rowValue(ref doc.report, "AddressOfEntryPoint") == "0x00001000")
+    Swag.require(rowValue(ref doc.report, "ImageBase") == "0x0000000180000000")
+    Swag.require(rowDetail(ref doc.report, "Subsystem") == "Windows console")
+    Swag.require(Utf8.contains(rowDetail(ref doc.report, "DllCharacteristics"), "NX_COMPAT"))
+    Swag.require(Utf8.contains(rowDetail(ref doc.report, "Characteristics"), "DLL"))
+    Swag.require(Utf8.contains(rowDetail(ref doc.report, "TimeDateStamp"), "2020-09-13"))
 
     // The two sections, and the one directory each of them carries.
-    let text = findRow(&doc.report, ".text")
+    let text = findRow(ref doc.report, ".text")
     Swag.require(text != null)
     Swag.require(text.offset == FixtureTextAt and text.length == 0x200)
-    Swag.require(findRow(&doc.report, ".rdata") != null)
+    Swag.require(findRow(ref doc.report, ".rdata") != null)
 
-    let exported = findRow(&doc.report, "swagExport")
+    let exported = findRow(ref doc.report, "swagExport")
     Swag.require(exported != null)
     Swag.require(exported.value == "ordinal 1")
 
-    let module = findRow(&doc.report, "KERNEL32.dll")
+    let module = findRow(ref doc.report, "KERNEL32.dll")
     Swag.require(module != null)
     Swag.require(module.value == "1 symbol")
 
-    let imported = findRow(&doc.report, "ExitProcess")
+    let imported = findRow(ref doc.report, "ExitProcess")
     Swag.require(imported != null)
     Swag.require(imported.detail == "hint 7")
 
     // The debug entry names the symbol file, and the pair only holds when the identity and the age
     // both match. Reading either from the wrong field would still print something plausible.
-    Swag.require(findRow(&doc.report, "CODEVIEW") != null)
-    Swag.require(rowValue(&doc.report, "Type") == "2")
-    Swag.require(rowValue(&doc.report, "GUID") == "04030201-0605-0807-090A-0B0C0D0E0F10")
-    Swag.require(rowValue(&doc.report, "Age") == "1")
-    Swag.require(rowValue(&doc.report, "PDB") == "fixture.pdb")
+    Swag.require(findRow(ref doc.report, "CODEVIEW") != null)
+    Swag.require(rowValue(ref doc.report, "Type") == "2")
+    Swag.require(rowValue(ref doc.report, "GUID") == "04030201-0605-0807-090A-0B0C0D0E0F10")
+    Swag.require(rowValue(ref doc.report, "Age") == "1")
+    Swag.require(rowValue(ref doc.report, "PDB") == "fixture.pdb")
 }
 
 // The binary view exposes every image in an ICO instead of silently keeping only its largest one.
@@ -252,14 +252,14 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.kind == .Icon)
     Swag.require(doc.previews.count > 1)
     Swag.require(doc.previews[0].image.isValid())
-    Swag.require(rowValue(&doc.report, "ImageCount") == "9")
+    Swag.require(rowValue(ref doc.report, "ImageCount") == "9")
 
     var host: Testing.HeadlessHost
     host.setup(860, 520)
-    let commands      = Wnd.create!{Wnd}(&host.root, {0, 0, 36, 36})
-    var viewerSession = openTestViewer(Binary.viewerPlugin(), &host.root, fileName, actionParent: commands)
+    let commands      = Wnd.create!{Wnd}(ref host.root, {0, 0, 36, 36})
+    var viewerSession = openTestViewer(Binary.viewerPlugin(), ref host.root, fileName, actionParent: commands)
     let view          = assume cast(*Binary.Panel, viewerSession.view)
-    finishBinaryViewer(&host, view)
+    finishBinaryViewer(ref host, view)
     view.resize(860, 520)
     view.applyLayout()
     view.layoutPreviews()
@@ -340,14 +340,14 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 {
     var bytes: Array!{u8}
     bytes.resize(0x100)
-    poke(&bytes, 0, 0x8664, 2)     // Machine.
-    poke(&bytes, 2, 1, 2)          // NumberOfSections.
-    poke(&bytes, 8, 0x60, 4)       // PointerToSymbolTable.
-    poke(&bytes, 12, 1, 4)         // NumberOfSymbols.
-    pokeText(&bytes, 20, ".text")
-    poke(&bytes, 20 + 16, 0x20, 4)     // SizeOfRawData.
-    pokeText(&bytes, 0x60, "main")
-    poke(&bytes, 0x60 + 16, 2, 1)     // Storage class: external.
+    poke(ref bytes, 0, 0x8664, 2)     // Machine.
+    poke(ref bytes, 2, 1, 2)          // NumberOfSections.
+    poke(ref bytes, 8, 0x60, 4)       // PointerToSymbolTable.
+    poke(ref bytes, 12, 1, 4)         // NumberOfSymbols.
+    pokeText(ref bytes, 20, ".text")
+    poke(ref bytes, 20 + 16, 0x20, 4)     // SizeOfRawData.
+    pokeText(ref bytes, 0x60, "main")
+    poke(ref bytes, 0x60 + 16, 2, 1)     // Storage class: external.
 
     let fileName = writeFixture("obj", bytes.toSlice())
     defer discard catch File.delete(fileName)
@@ -357,10 +357,10 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(documentOpened)
     Swag.require(doc.kind == .CoffObject)
     Swag.require(doc.report.formatName == "COFF")
-    Swag.require(rowDetail(&doc.report, "Machine") == "x64")
-    Swag.require(findRow(&doc.report, ".text") != null)
+    Swag.require(rowDetail(ref doc.report, "Machine") == "x64")
+    Swag.require(findRow(ref doc.report, ".text") != null)
 
-    let symbol = findRow(&doc.report, "main")
+    let symbol = findRow(ref doc.report, "main")
     Swag.require(symbol != null)
     Swag.require(Utf8.contains(symbol.detail.toSlice(), "EXTERNAL"))
 }
@@ -370,15 +370,15 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 {
     var bytes: Array!{u8}
     bytes.resize(0x100)
-    pokeText(&bytes, 0, "!<arch>\n")
+    pokeText(ref bytes, 0, "!<arch>\n")
 
     // One member of sixteen bytes, with the fixed sixty-byte header every member carries.
-    pokeText(&bytes, 8, "greeting.o      ")
-    pokeText(&bytes, 8 + 16, "1600000000  ")
-    pokeText(&bytes, 8 + 40, "100644  ")
-    pokeText(&bytes, 8 + 48, "16        ")
-    pokeText(&bytes, 8 + 58, "`\n")
-    pokeText(&bytes, 8 + 60, "0123456789abcde")
+    pokeText(ref bytes, 8, "greeting.o      ")
+    pokeText(ref bytes, 8 + 16, "1600000000  ")
+    pokeText(ref bytes, 8 + 40, "100644  ")
+    pokeText(ref bytes, 8 + 48, "16        ")
+    pokeText(ref bytes, 8 + 58, "`\n")
+    pokeText(ref bytes, 8 + 60, "0123456789abcde")
     bytes.resize(8 + 60 + 16)
 
     let fileName = writeFixture("lib", bytes.toSlice())
@@ -389,7 +389,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(documentOpened)
     Swag.require(doc.kind == .Archive)
 
-    let member = findRow(&doc.report, "greeting.o")
+    let member = findRow(ref doc.report, "greeting.o")
     Swag.require(member != null)
     Swag.require(member.offset == 68 and member.length == 16)
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "1 member"))
@@ -431,10 +431,10 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.kind == .Scc)
     Swag.require(doc.report.formatName == "SCC")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "2 chunks"))
-    Swag.require(rowValue(&doc.report, "FormatMajor") == Format.toString("%", Scc.FormatMajor))
-    Swag.require(rowValue(&doc.report, Binary.texts().scc_Manifest) == "fixture container")
-    Swag.require(rowValue(&doc.report, "StoredSize") == "0x0000000000000008 (8)")
-    Swag.require(rowValue(&doc.report, Binary.texts().scc_Tags) == "probe")
+    Swag.require(rowValue(ref doc.report, "FormatMajor") == Format.toString("%", Scc.FormatMajor))
+    Swag.require(rowValue(ref doc.report, Binary.texts().scc_Manifest) == "fixture container")
+    Swag.require(rowValue(ref doc.report, "StoredSize") == "0x0000000000000008 (8)")
+    Swag.require(rowValue(ref doc.report, Binary.texts().scc_Tags) == "probe")
 
     var foundKnown   = false
     var foundUnknown = false
@@ -451,8 +451,8 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     }
 
     Swag.require(foundKnown and foundUnknown)
-    Swag.require(findRow(&doc.report, knownId.toString()) != null)
-    Swag.require(findRow(&doc.report, unknownId.toString()) != null)
+    Swag.require(findRow(ref doc.report, knownId.toString()) != null)
+    Swag.require(findRow(ref doc.report, unknownId.toString()) != null)
 }
 
 // A Mach-O image is read down to the segment it maps and the library it needs.
@@ -463,38 +463,38 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 
     let segmentSize = 72 + 80_u64
     let dylibSize   = 56_u64
-    poke(&bytes, 0, 0xFEEDFACF, 4)      // MH_MAGIC_64.
-    poke(&bytes, 4, 0x01000007, 4)      // cputype: x86-64.
-    poke(&bytes, 12, 2, 4)              // filetype: MH_EXECUTE.
-    poke(&bytes, 16, 2, 4)              // ncmds.
-    poke(&bytes, 20, segmentSize + dylibSize, 4)     // sizeofcmds.
-    poke(&bytes, 24, 0x00200085, 4)     // NOUNDEFS | DYLDLINK | TWOLEVEL | PIE.
+    poke(ref bytes, 0, 0xFEEDFACF, 4)      // MH_MAGIC_64.
+    poke(ref bytes, 4, 0x01000007, 4)      // cputype: x86-64.
+    poke(ref bytes, 12, 2, 4)              // filetype: MH_EXECUTE.
+    poke(ref bytes, 16, 2, 4)              // ncmds.
+    poke(ref bytes, 20, segmentSize + dylibSize, 4)     // sizeofcmds.
+    poke(ref bytes, 24, 0x00200085, 4)     // NOUNDEFS | DYLDLINK | TWOLEVEL | PIE.
 
     let segmentAt = 32_u64
-    poke(&bytes, segmentAt, 0x19, 4)     // LC_SEGMENT_64.
-    poke(&bytes, segmentAt + 4, segmentSize, 4)
-    pokeText(&bytes, segmentAt + 8, "__TEXT")
-    poke(&bytes, segmentAt + 24, 0x100000000, 8)     // vmaddr.
-    poke(&bytes, segmentAt + 32, 0x1000, 8)          // vmsize.
-    poke(&bytes, segmentAt + 48, 0x1000, 8)          // filesize.
-    poke(&bytes, segmentAt + 56, 5, 4)               // maxprot: READ | EXECUTE.
-    poke(&bytes, segmentAt + 60, 5, 4)               // initprot.
-    poke(&bytes, segmentAt + 64, 1, 4)               // nsects.
+    poke(ref bytes, segmentAt, 0x19, 4)     // LC_SEGMENT_64.
+    poke(ref bytes, segmentAt + 4, segmentSize, 4)
+    pokeText(ref bytes, segmentAt + 8, "__TEXT")
+    poke(ref bytes, segmentAt + 24, 0x100000000, 8)     // vmaddr.
+    poke(ref bytes, segmentAt + 32, 0x1000, 8)          // vmsize.
+    poke(ref bytes, segmentAt + 48, 0x1000, 8)          // filesize.
+    poke(ref bytes, segmentAt + 56, 5, 4)               // maxprot: READ | EXECUTE.
+    poke(ref bytes, segmentAt + 60, 5, 4)               // initprot.
+    poke(ref bytes, segmentAt + 64, 1, 4)               // nsects.
 
     let sectionAt = segmentAt + 72
-    pokeText(&bytes, sectionAt, "__text")
-    pokeText(&bytes, sectionAt + 16, "__TEXT")
-    poke(&bytes, sectionAt + 32, 0x100000F00, 8)     // addr.
-    poke(&bytes, sectionAt + 40, 0x40, 8)            // size.
-    poke(&bytes, sectionAt + 48, 0xF00, 4)           // offset.
-    poke(&bytes, sectionAt + 64, 0x80000400, 4)      // flags.
+    pokeText(ref bytes, sectionAt, "__text")
+    pokeText(ref bytes, sectionAt + 16, "__TEXT")
+    poke(ref bytes, sectionAt + 32, 0x100000F00, 8)     // addr.
+    poke(ref bytes, sectionAt + 40, 0x40, 8)            // size.
+    poke(ref bytes, sectionAt + 48, 0xF00, 4)           // offset.
+    poke(ref bytes, sectionAt + 64, 0x80000400, 4)      // flags.
 
     let dylibAt = segmentAt + segmentSize
-    poke(&bytes, dylibAt, 0x0C, 4)     // LC_LOAD_DYLIB.
-    poke(&bytes, dylibAt + 4, dylibSize, 4)
-    poke(&bytes, dylibAt + 8, 24, 4)     // Offset of the name inside the command.
-    poke(&bytes, dylibAt + 16, 0x00010203, 4)     // current_version 1.2.3.
-    pokeText(&bytes, dylibAt + 24, "/usr/lib/libSystem.B.dylib")
+    poke(ref bytes, dylibAt, 0x0C, 4)     // LC_LOAD_DYLIB.
+    poke(ref bytes, dylibAt + 4, dylibSize, 4)
+    poke(ref bytes, dylibAt + 8, 24, 4)     // Offset of the name inside the command.
+    poke(ref bytes, dylibAt + 16, 0x00010203, 4)     // current_version 1.2.3.
+    pokeText(ref bytes, dylibAt + 24, "/usr/lib/libSystem.B.dylib")
 
     let fileName = writeFixture("macho", bytes.toSlice())
     defer discard catch File.delete(fileName)
@@ -506,22 +506,22 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.report.formatName == "Mach-O 64")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "x86-64"))
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "MH_EXECUTE"))
-    Swag.require(Utf8.contains(rowDetail(&doc.report, "flags"), "PIE"))
+    Swag.require(Utf8.contains(rowDetail(ref doc.report, "flags"), "PIE"))
 
-    let segment = findRow(&doc.report, "segname")
+    let segment = findRow(ref doc.report, "segname")
     Swag.require(segment != null)
     Swag.require(segment.value == "__TEXT")
     Swag.require(Utf8.contains(segment.detail.toSlice(), "EXECUTE"))
 
-    let section = findRow(&doc.report, "__text")
+    let section = findRow(ref doc.report, "__text")
     Swag.require(section != null)
     Swag.require(section.offset == 0xF00 and section.length == 0x40)
 
-    let library = findRow(&doc.report, "name")
+    let library = findRow(ref doc.report, "name")
     Swag.require(library != null)
     Swag.require(library.value == "/usr/lib/libSystem.B.dylib")
-    Swag.require(rowValue(&doc.report, "current_version") == "1.2.3")
-    Swag.require(findRow(&doc.report, Binary.texts().shr_Libraries) != null)
+    Swag.require(rowValue(ref doc.report, "current_version") == "1.2.3")
+    Swag.require(findRow(ref doc.report, Binary.texts().shr_Libraries) != null)
 }
 
 // A locally compiled field-station ELF exercises a real linker layout and dynamic runtime table.
@@ -532,10 +532,10 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.kind == .Elf and doc.report.formatName == "ELF64")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "ET_DYN") and
                  Utf8.contains(doc.report.summary.toSlice(), "x86-64"))
-    Swag.require(findRow(&doc.report, "PT_LOAD") != null)
-    Swag.require(findRow(&doc.report, "PT_INTERP") != null)
-    Swag.require(findRow(&doc.report, "DT_NEEDED") != null)
-    Swag.require(findRow(&doc.report, ".text") != null)
+    Swag.require(findRow(ref doc.report, "PT_LOAD") != null)
+    Swag.require(findRow(ref doc.report, "PT_INTERP") != null)
+    Swag.require(findRow(ref doc.report, "DT_NEEDED") != null)
+    Swag.require(findRow(ref doc.report, ".text") != null)
 }
 
 // A ZIP archive is read through the index it keeps of itself, without decompressing anything.
@@ -547,25 +547,25 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     var bytes: Array!{u8}
     bytes.resize(128)
 
-    pokeText(&bytes, 0, "PK\x03\x04")
-    pokeText(&bytes, 30, "hello.txt")
-    pokeText(&bytes, 39, "hello world!")
+    pokeText(ref bytes, 0, "PK\x03\x04")
+    pokeText(ref bytes, 30, "hello.txt")
+    pokeText(ref bytes, 39, "hello world!")
 
-    pokeText(&bytes, entryAt, "PK\x01\x02")
-    poke(&bytes, entryAt + 10, 0, 2)         // Method: store.
-    poke(&bytes, entryAt + 12, 25536, 2)     // 12:30:00.
-    poke(&bytes, entryAt + 14, 20687, 2)     // 2020-06-15.
-    poke(&bytes, entryAt + 16, 0x1C291CA3, 4)
-    poke(&bytes, entryAt + 20, 12, 4)     // CompressedSize.
-    poke(&bytes, entryAt + 24, 12, 4)     // UncompressedSize.
-    poke(&bytes, entryAt + 28, 9, 2)      // NameLength.
-    pokeText(&bytes, entryAt + 46, "hello.txt")
+    pokeText(ref bytes, entryAt, "PK\x01\x02")
+    poke(ref bytes, entryAt + 10, 0, 2)         // Method: store.
+    poke(ref bytes, entryAt + 12, 25536, 2)     // 12:30:00.
+    poke(ref bytes, entryAt + 14, 20687, 2)     // 2020-06-15.
+    poke(ref bytes, entryAt + 16, 0x1C291CA3, 4)
+    poke(ref bytes, entryAt + 20, 12, 4)     // CompressedSize.
+    poke(ref bytes, entryAt + 24, 12, 4)     // UncompressedSize.
+    poke(ref bytes, entryAt + 28, 9, 2)      // NameLength.
+    pokeText(ref bytes, entryAt + 46, "hello.txt")
 
-    pokeText(&bytes, endAt, "PK\x05\x06")
-    poke(&bytes, endAt + 8, 1, 2)            // Entries on this disk.
-    poke(&bytes, endAt + 10, 1, 2)           // Total entries.
-    poke(&bytes, endAt + 12, 55, 4)          // DirectorySize.
-    poke(&bytes, endAt + 16, entryAt, 4)     // DirectoryOffset.
+    pokeText(ref bytes, endAt, "PK\x05\x06")
+    poke(ref bytes, endAt + 8, 1, 2)            // Entries on this disk.
+    poke(ref bytes, endAt + 10, 1, 2)           // Total entries.
+    poke(ref bytes, endAt + 12, 55, 4)          // DirectorySize.
+    poke(ref bytes, endAt + 16, entryAt, 4)     // DirectoryOffset.
 
     let fileName = writeFixture("zip", bytes.toSlice())
     defer discard catch File.delete(fileName)
@@ -577,12 +577,12 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.report.formatName == "ZIP")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "1 entry"))
 
-    let entry = findRow(&doc.report, "hello.txt")
+    let entry = findRow(ref doc.report, "hello.txt")
     Swag.require(entry != null)
     Swag.require(entry.detail == "store")
-    Swag.require(rowValue(&doc.report, "Modified") == "2020-06-15 12:30:00")
-    Swag.require(rowValue(&doc.report, "UncompressedSize") == "0x0000000C (12)")
-    Swag.require(rowValue(&doc.report, "TotalEntries") == "1")
+    Swag.require(rowValue(ref doc.report, "Modified") == "2020-06-15 12:30:00")
+    Swag.require(rowValue(ref doc.report, "UncompressedSize") == "0x0000000C (12)")
+    Swag.require(rowValue(ref doc.report, "TotalEntries") == "1")
 }
 
 // A WebAssembly module is a chain of sections, and the two that name things are decoded.
@@ -591,27 +591,27 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     var bytes: Array!{u8}
     bytes.resize(64)
 
-    pokeText(&bytes, 0, "\0asm")
-    poke(&bytes, 4, 1, 4)
+    pokeText(ref bytes, 0, "\0asm")
+    poke(ref bytes, 4, 1, 4)
 
     // One import of `env.puts`, then one export of `memory`.
-    poke(&bytes, 8, 2, 1)
-    poke(&bytes, 9, 12, 1)
-    poke(&bytes, 10, 1, 1)
-    poke(&bytes, 11, 3, 1)
-    pokeText(&bytes, 12, "env")
-    poke(&bytes, 15, 4, 1)
-    pokeText(&bytes, 16, "puts")
-    poke(&bytes, 20, 0, 1)
-    poke(&bytes, 21, 0, 1)
+    poke(ref bytes, 8, 2, 1)
+    poke(ref bytes, 9, 12, 1)
+    poke(ref bytes, 10, 1, 1)
+    poke(ref bytes, 11, 3, 1)
+    pokeText(ref bytes, 12, "env")
+    poke(ref bytes, 15, 4, 1)
+    pokeText(ref bytes, 16, "puts")
+    poke(ref bytes, 20, 0, 1)
+    poke(ref bytes, 21, 0, 1)
 
-    poke(&bytes, 22, 7, 1)
-    poke(&bytes, 23, 10, 1)
-    poke(&bytes, 24, 1, 1)
-    poke(&bytes, 25, 6, 1)
-    pokeText(&bytes, 26, "memory")
-    poke(&bytes, 32, 2, 1)
-    poke(&bytes, 33, 0, 1)
+    poke(ref bytes, 22, 7, 1)
+    poke(ref bytes, 23, 10, 1)
+    poke(ref bytes, 24, 1, 1)
+    poke(ref bytes, 25, 6, 1)
+    pokeText(ref bytes, 26, "memory")
+    poke(ref bytes, 32, 2, 1)
+    poke(ref bytes, 33, 0, 1)
     bytes.resize(34)
 
     let fileName = writeFixture("wasm", bytes.toSlice())
@@ -622,14 +622,14 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(documentOpened)
     Swag.require(doc.kind == .Wasm)
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "2 sections"))
-    Swag.require(findRow(&doc.report, "import") != null)
-    Swag.require(findRow(&doc.report, "export") != null)
+    Swag.require(findRow(ref doc.report, "import") != null)
+    Swag.require(findRow(ref doc.report, "export") != null)
 
-    let imported = findRow(&doc.report, "env.puts")
+    let imported = findRow(ref doc.report, "env.puts")
     Swag.require(imported != null)
     Swag.require(imported.detail == Binary.texts().wasm_Function)
 
-    let exported = findRow(&doc.report, "memory")
+    let exported = findRow(ref doc.report, "memory")
     Swag.require(exported != null)
     Swag.require(exported.detail == Binary.texts().wasm_Memory)
 }
@@ -640,21 +640,21 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     var bytes: Array!{u8}
     bytes.resize(52)
 
-    pokeText(&bytes, 0, "RIFF")
-    poke(&bytes, 4, 44, 4)
-    pokeText(&bytes, 8, "WAVE")
+    pokeText(ref bytes, 0, "RIFF")
+    poke(ref bytes, 4, 44, 4)
+    pokeText(ref bytes, 8, "WAVE")
 
-    pokeText(&bytes, 12, "fmt ")
-    poke(&bytes, 16, 16, 4)
-    poke(&bytes, 20, 1, 2)         // PCM.
-    poke(&bytes, 22, 2, 2)         // Channels.
-    poke(&bytes, 24, 44100, 4)     // Sample rate.
-    poke(&bytes, 28, 176400, 4)
-    poke(&bytes, 32, 4, 2)
-    poke(&bytes, 34, 16, 2)     // Bits per sample.
+    pokeText(ref bytes, 12, "fmt ")
+    poke(ref bytes, 16, 16, 4)
+    poke(ref bytes, 20, 1, 2)         // PCM.
+    poke(ref bytes, 22, 2, 2)         // Channels.
+    poke(ref bytes, 24, 44100, 4)     // Sample rate.
+    poke(ref bytes, 28, 176400, 4)
+    poke(ref bytes, 32, 4, 2)
+    poke(ref bytes, 34, 16, 2)     // Bits per sample.
 
-    pokeText(&bytes, 36, "data")
-    poke(&bytes, 40, 8, 4)
+    pokeText(ref bytes, 36, "data")
+    poke(ref bytes, 40, 8, 4)
 
     let fileName = writeFixture("riff", bytes.toSlice())
     defer discard catch File.delete(fileName)
@@ -665,11 +665,11 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.kind == .Riff)
     Swag.require(doc.report.formatName == "RIFF WAVE")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "2 chunks"))
-    Swag.require(rowDetail(&doc.report, "wFormatTag") == "PCM")
-    Swag.require(rowValue(&doc.report, "nChannels") == "2")
-    Swag.require(rowValue(&doc.report, "nSamplesPerSec") == "44100")
+    Swag.require(rowDetail(ref doc.report, "wFormatTag") == "PCM")
+    Swag.require(rowValue(ref doc.report, "nChannels") == "2")
+    Swag.require(rowValue(ref doc.report, "nSamplesPerSec") == "44100")
 
-    let data = findRow(&doc.report, "data")
+    let data = findRow(ref doc.report, "data")
     Swag.require(data != null)
     Swag.require(data.offset == 44 and data.length == 8)
 }
@@ -680,23 +680,23 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     var bytes: Array!{u8}
     bytes.resize(32)
 
-    pokeText(&bytes, 0, "RIFF")
-    poke(&bytes, 4, 24, 4)
-    pokeText(&bytes, 8, "WAVE")
-    pokeText(&bytes, 12, "LIST")
-    poke(&bytes, 16, 2, 4)
-    pokeText(&bytes, 20, "AB")
-    pokeText(&bytes, 22, "data")
-    poke(&bytes, 26, 2, 4)
-    pokeText(&bytes, 30, "xy")
+    pokeText(ref bytes, 0, "RIFF")
+    poke(ref bytes, 4, 24, 4)
+    pokeText(ref bytes, 8, "WAVE")
+    pokeText(ref bytes, 12, "LIST")
+    poke(ref bytes, 16, 2, 4)
+    pokeText(ref bytes, 20, "AB")
+    pokeText(ref bytes, 22, "data")
+    poke(ref bytes, 26, 2, 4)
+    pokeText(ref bytes, 30, "xy")
 
     let fileName = writeFixture("riff-short-list", bytes.toSlice())
     defer discard catch File.delete(fileName)
 
     var doc: Binary.Document
     Swag.require(doc.open(fileName))
-    Swag.require(rowValue(&doc.report, "LIST") == StrConv.toDisplaySize(2))
-    let data = findRow(&doc.report, "data")
+    Swag.require(rowValue(ref doc.report, "LIST") == StrConv.toDisplaySize(2))
+    let data = findRow(ref doc.report, "data")
     Swag.require(data != null and data.offset == 30 and data.length == 2)
 }
 
@@ -706,12 +706,12 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     var bytes: Array!{u8}
     bytes.resize(22)
 
-    pokeText(&bytes, 0, "MThd")
-    pokeBig(&bytes, 4, 6, 4)
-    pokeBig(&bytes, 8, 1, 2)        // Format 1.
-    pokeBig(&bytes, 10, 1, 2)       // One track.
-    pokeBig(&bytes, 12, 480, 2)     // Ticks per quarter note.
-    pokeText(&bytes, 14, "MTrk")
+    pokeText(ref bytes, 0, "MThd")
+    pokeBig(ref bytes, 4, 6, 4)
+    pokeBig(ref bytes, 8, 1, 2)        // Format 1.
+    pokeBig(ref bytes, 10, 1, 2)       // One track.
+    pokeBig(ref bytes, 12, 480, 2)     // Ticks per quarter note.
+    pokeText(ref bytes, 14, "MTrk")
 
     const Track = [0_u8, 0xFF, 0x03, 5, 'P'_u8, 'i'_u8, 'a'_u8, 'n'_u8, 'o'_u8,
                    0, 0xFF, 0x51, 3, 0x07, 0xA1, 0x20,
@@ -722,7 +722,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
                    0, 0x90, 60, 96,
                    0x83, 0x60, 60, 0,
                    0, 0xFF, 0x2F, 0]
-    pokeBig(&bytes, 18, Track.count, 4)
+    pokeBig(ref bytes, 18, Track.count, 4)
     bytes.add(Track)
 
     let fileName = writeFixture("midi", bytes.toSlice())
@@ -733,15 +733,15 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(documentOpened)
     Swag.require(doc.kind == .Midi)
     Swag.require(doc.report.formatName == Binary.texts().midi_File)
-    Swag.require(rowDetail(&doc.report, "Division") == "480 ticks per quarter note")
-    Swag.require(rowValue(&doc.report, "Sequence/Track Name") == "Piano")
-    Swag.require(rowValue(&doc.report, "Set Tempo") == "120 BPM")
-    Swag.require(rowValue(&doc.report, "Time Signature") == "4/4")
-    Swag.require(rowValue(&doc.report, "Key Signature") == "E-flat minor")
-    Swag.require(findRow(&doc.report, "System Exclusive") != null)
-    Swag.require(rowValue(&doc.report, "Program Change") == "40")
+    Swag.require(rowDetail(ref doc.report, "Division") == "480 ticks per quarter note")
+    Swag.require(rowValue(ref doc.report, "Sequence/Track Name") == "Piano")
+    Swag.require(rowValue(ref doc.report, "Set Tempo") == "120 BPM")
+    Swag.require(rowValue(ref doc.report, "Time Signature") == "4/4")
+    Swag.require(rowValue(ref doc.report, "Key Signature") == "E-flat minor")
+    Swag.require(findRow(ref doc.report, "System Exclusive") != null)
+    Swag.require(rowValue(ref doc.report, "Program Change") == "40")
 
-    let note = findRow(&doc.report, "Note On")
+    let note = findRow(ref doc.report, "Note On")
     Swag.require(note != null and note.value == "60 · velocity 96")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "9 events"))
     Swag.require(not doc.image.truncated)
@@ -756,25 +756,25 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     var bytes: Array!{u8}
     bytes.resize(128)
 
-    pokeBig(&bytes, 0, 0x00010000, 4)
-    pokeBig(&bytes, 4, 2, 2)     // numTables.
+    pokeBig(ref bytes, 0, 0x00010000, 4)
+    pokeBig(ref bytes, 4, 2, 2)     // numTables.
 
-    pokeText(&bytes, 12, "head")
-    pokeBig(&bytes, 20, headAt, 4)
-    pokeBig(&bytes, 24, 54, 4)
-    pokeText(&bytes, 28, "name")
-    pokeBig(&bytes, 36, nameAt, 4)
-    pokeBig(&bytes, 40, 26, 4)
+    pokeText(ref bytes, 12, "head")
+    pokeBig(ref bytes, 20, headAt, 4)
+    pokeBig(ref bytes, 24, 54, 4)
+    pokeText(ref bytes, 28, "name")
+    pokeBig(ref bytes, 36, nameAt, 4)
+    pokeBig(ref bytes, 40, 26, 4)
 
-    pokeBig(&bytes, headAt + 18, 2048, 2)     // unitsPerEm.
+    pokeBig(ref bytes, headAt + 18, 2048, 2)     // unitsPerEm.
 
-    pokeBig(&bytes, nameAt + 2, 1, 2)      // One naming record.
-    pokeBig(&bytes, nameAt + 4, 18, 2)     // Where the strings begin.
-    pokeBig(&bytes, nameAt + 6, 1, 2)      // Platform: Macintosh, so the name is one byte per letter.
-    pokeBig(&bytes, nameAt + 12, 1, 2)     // nameID: family.
-    pokeBig(&bytes, nameAt + 14, 7, 2)     // Length.
-    pokeBig(&bytes, nameAt + 16, 0, 2)     // Offset within the strings.
-    pokeText(&bytes, nameAt + 18, "Fixtura")
+    pokeBig(ref bytes, nameAt + 2, 1, 2)      // One naming record.
+    pokeBig(ref bytes, nameAt + 4, 18, 2)     // Where the strings begin.
+    pokeBig(ref bytes, nameAt + 6, 1, 2)      // Platform: Macintosh, so the name is one byte per letter.
+    pokeBig(ref bytes, nameAt + 12, 1, 2)     // nameID: family.
+    pokeBig(ref bytes, nameAt + 14, 7, 2)     // Length.
+    pokeBig(ref bytes, nameAt + 16, 0, 2)     // Offset within the strings.
+    pokeText(ref bytes, nameAt + 18, "Fixtura")
 
     let fileName = writeFixture("font", bytes.toSlice())
     defer discard catch File.delete(fileName)
@@ -784,10 +784,10 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(documentOpened)
     Swag.require(doc.kind == .Font)
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "Fixtura"))
-    Swag.require(rowValue(&doc.report, Binary.texts().font_UnitsPerEm) == "2048")
-    Swag.require(rowValue(&doc.report, Binary.texts().font_Family) == "Fixtura")
+    Swag.require(rowValue(ref doc.report, Binary.texts().font_UnitsPerEm) == "2048")
+    Swag.require(rowValue(ref doc.report, Binary.texts().font_Family) == "Fixtura")
 
-    let table = findRow(&doc.report, "head")
+    let table = findRow(ref doc.report, "head")
     Swag.require(table != null)
     Swag.require(table.offset == headAt and table.length == 54)
 }
@@ -797,7 +797,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 {
     var bytes: Array!{u8}
     bytes.resize(64)
-    pokeText(&bytes, 0, "GIF89a")
+    pokeText(ref bytes, 0, "GIF89a")
 
     let fileName = writeFixture("gif", bytes.toSlice())
     defer discard catch File.delete(fileName)
@@ -810,10 +810,10 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.image.region.isOpen() and doc.image.bytes.count == bytes.count)
 
     // A run of zeros carries no information at all, and the reading says so.
-    let entropy = findRow(&doc.report, Binary.texts().rep_Entropy)
+    let entropy = findRow(ref doc.report, Binary.texts().rep_Entropy)
     Swag.require(entropy != null)
     Swag.require(entropy.detail == Binary.texts().rep_EntropyLow)
-    Swag.require(findRow(&doc.report, Binary.texts().rep_FirstBytes) != null)
+    Swag.require(findRow(ref doc.report, Binary.texts().rep_FirstBytes) != null)
 }
 
 // A signature is compared byte for byte, those above 0x7F included.
@@ -842,10 +842,10 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.open(fileName) and doc.kind == .Png and doc.image.bigEndian)
     Swag.require(doc.report.formatName == "PNG" and Utf8.contains(doc.report.summary.toSlice(), "5000 × 367"))
 
-    let header = findRow(&doc.report, "IHDR")
+    let header = findRow(ref doc.report, "IHDR")
     Swag.require(header != null and header.offset == 8 and header.length == 25)
-    Swag.require(rowValue(&doc.report, "Width") == "5000" and rowValue(&doc.report, "Colour type") == "6")
-    Swag.require(findRow(&doc.report, "IEND") != null and findRow(&doc.report, Binary.texts().png_Malformed) == null)
+    Swag.require(rowValue(ref doc.report, "Width") == "5000" and rowValue(ref doc.report, "Colour type") == "6")
+    Swag.require(findRow(ref doc.report, "IEND") != null and findRow(ref doc.report, Binary.texts().png_Malformed) == null)
 }
 
 // PNG fields and chunk descriptions are rebuilt in French for an open report.
@@ -853,15 +853,15 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 {
     var host: Testing.HeadlessHost
     host.setup(1100, 640)
-    let view = binaryTestViewer(&host, scopeTestDataPath("title.png"), 1100, 600)
+    let view = binaryTestViewer(ref host, scopeTestDataPath("title.png"), 1100, 600)
     defer expect host.app.setLanguage(ReferenceLanguage)
-    Swag.require(rowDetail(&view.doc.report, "IHDR") == "image header")
-    Swag.require(rowValue(&view.doc.report, "Width") == "5000")
+    Swag.require(rowDetail(ref view.doc.report, "IHDR") == "image header")
+    Swag.require(rowValue(ref view.doc.report, "Width") == "5000")
 
     expect host.app.setLanguage("fr")
-    finishBinaryViewer(&host, view)
-    Swag.require(rowDetail(&view.doc.report, "IHDR") == "en-tête de l’image")
-    Swag.require(rowValue(&view.doc.report, "Largeur") == "5000")
+    finishBinaryViewer(ref host, view)
+    Swag.require(rowDetail(ref view.doc.report, "IHDR") == "en-tête de l’image")
+    Swag.require(rowValue(ref view.doc.report, "Largeur") == "5000")
 }
 
 // A file the reader cannot open crosses the viewer boundary without a local error view.
@@ -874,14 +874,14 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
 
     var host: Testing.HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(Binary.viewerPlugin(), &host.root, "this-file-does-not-exist.bin", commandParent: &host.root, actionParent: &host.root)
+    var result = openTestViewer(Binary.viewerPlugin(), ref host.root, "this-file-does-not-exist.bin", commandParent: ref host.root, actionParent: ref host.root)
     Swag.require(result.view != null and
                  result.actions == null and
                  result.commands != null and
                  result.collectMatches != null and
                  result.isLoading != null)
     let view = assume cast(*Binary.Panel, result.view)
-    finishBinaryViewer(&host, view)
+    finishBinaryViewer(ref host, view)
     Swag.require(not view.failureReason.isEmpty())
 }
 
@@ -902,7 +902,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     var host: Testing.HeadlessHost
     host.setup(1100, 640)
 
-    let view = binaryTestViewer(&host, fileName, 1100, 600)
+    let view = binaryTestViewer(ref host, fileName, 1100, 600)
 
     // A copy replaces whatever the clipboard held, a picture included, so pasting gives the text.
     Clipboard.addImage(Image.create(4, 4, .RGB8))
@@ -922,10 +922,10 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     // The lens offers the same copies as the context menu.
     discard catch Clipboard.resetFake()
     var results: Lens.Results
-    var entries = Viewer.LensEntries.create(&results, "Binary", host.theme)
-    view.describeLens(&entries)
+    var entries = Viewer.LensEntries.create(ref results, "Binary", host.theme)
+    view.describeLens(ref entries)
     var copies = 0
-    for &entry in results.sections[0]!.entries
+    for ref entry in results.sections[0]!.entries
     {
         if entry.title == Binary.texts().ui_MenuBack
         {
@@ -954,9 +954,9 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     var host: Testing.HeadlessHost
     host.setup(1100, 640)
 
-    let view = binaryTestViewer(&host, fileName, 1100, 600)
+    let view = binaryTestViewer(ref host, fileName, 1100, 600)
     var matches: Array!{Viewer.SearchMatch}
-    view.collectMatches("file offset of the PE signature", {}, &matches)
+    view.collectMatches("file offset of the PE signature", {}, ref matches)
     Swag.require(matches.count == 1)
     Swag.require(matches[0].minor == cast(u64, Binary.Column.Detail))
     let revealed = view.revealMatch(matches[0], "")
@@ -968,7 +968,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     Swag.require(not item.colorBk.a)
 
     var bounds: Math.Rectangle
-    let bounded = view.searchBounds(&bounds)
+    let bounded = view.searchBounds(ref bounds)
     Swag.require(bounded)
     let rowWidth = view.list.listView.clientRect().width
     Swag.require(bounds.width > 0 and bounds.width < rowWidth * 0.5)
@@ -988,7 +988,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     var host: Testing.HeadlessHost
     host.setup(1100, 640)
 
-    let view = binaryTestViewer(&host, fileName, 1100, 600)
+    let view = binaryTestViewer(ref host, fileName, 1100, 600)
     view.applyFilter("file offset of the PE signature", {})
     while view.filterTimer
     {
@@ -1006,7 +1006,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     Swag.require(view.list.lineCount() < view.doc.report.rows.count)
 
     var matches: Array!{Viewer.SearchMatch}
-    view.collectMatches("e_lfanew", {}, &matches)
+    view.collectMatches("e_lfanew", {}, ref matches)
     Swag.require(matches.count == 1 and matches[0].major == matched)
 
     view.applyFilter("", {})
@@ -1032,17 +1032,17 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     host.setup(1100, 640)
     defer expect host.app.setLanguage(ReferenceLanguage)
 
-    let view = binaryTestViewer(&host, fileName, 1100, 600)
-    Swag.require(findRow(&view.doc.report, "File") != null)
+    let view = binaryTestViewer(ref host, fileName, 1100, 600)
+    Swag.require(findRow(ref view.doc.report, "File") != null)
     let revealed = view.revealOffset(FixtureTextAt)
     Swag.require(revealed)
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
-    finishBinaryViewer(&host, view)
+    finishBinaryViewer(ref host, view)
 
-    Swag.require(findRow(&view.doc.report, "Fichier") != null)
-    Swag.require(findRow(&view.doc.report, "En-tête DOS") != null)
+    Swag.require(findRow(ref view.doc.report, "Fichier") != null)
+    Swag.require(findRow(ref view.doc.report, "En-tête DOS") != null)
     Swag.require(view.list.header.itemAt(cast(u32, Binary.Column.Detail)).name.text == "Signification")
     Swag.require(view.list.selectedLine() != null)
     Swag.require(binaryCellText(unwrap view.list.selectedLine(), .Field) == ".text")
@@ -1058,7 +1058,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     var host: Testing.HeadlessHost
     host.setup(1100, 640)
 
-    let view    = binaryTestViewer(&host, fileName, 1100, 600)
+    let view    = binaryTestViewer(ref host, fileName, 1100, 600)
     var reached = view.goToTypedOffset("400")
     Swag.require(reached)
     Swag.require(binaryCellText(unwrap view.list.selectedLine(), .Field) == ".text")
@@ -1089,7 +1089,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     Swag.require(doc.report.formatName == Binary.texts().font_Font)
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "Swag Scope Arabic Fixture"))
     Swag.require(not Utf8.contains(doc.report.summary.toSlice(), ".S.e"))
-    Swag.require(rowValue(&doc.report, Binary.texts().font_Family) == "Swag Scope Arabic Fixture")
+    Swag.require(rowValue(ref doc.report, Binary.texts().font_Family) == "Swag Scope Arabic Fixture")
 }
 
 // A colon and an offset in the lens select the report row that covers it.
@@ -1099,7 +1099,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     let fileName = writeFixture("pe_lens_offset", bytes.toSlice())
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, fileName, true)
+    let window = framedViewerWindow(ref host, fileName, true)
     Swag.require(window.choices[window.activeChoiceIndex].key == "binary")
     let view = assume cast(*Binary.Panel, window.currentView)
 

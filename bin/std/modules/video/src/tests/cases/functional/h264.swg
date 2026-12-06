@@ -3,6 +3,68 @@
 
 using Core, Core.Errors, Pixel
 
+struct ProgressWaitProbe
+{
+    frame:  *H264.Frame
+    rows:   s32
+    ready:  s32
+    pixels: bool
+}
+
+func waitForFrameProgress(thread: *const Threading.Thread)
+{
+    let probe = cast(*ProgressWaitProbe, unwrap thread.userParam)
+    probe.ready = probe.pixels ? probe.frame.awaitProgress(probe.rows) : probe.frame.awaitParsedRows(probe.rows)
+}
+
+// A completed row releases its borrower before the picture's final validation. Discarding
+// the picture must also release waiters that still need its whole metadata or its pixels.
+#test
+{
+    var frame: H264.Frame
+    frame.prepare(2, 2, 1)
+    var row    = ProgressWaitProbe{ref frame, 1, 0, false}
+    var full   = ProgressWaitProbe{ref frame, frame.progressComplete(), 0, false}
+    var pixels = ProgressWaitProbe{ref frame, 1, 0, true}
+    var rowReader, fullReader, pixelReader: Threading.Thread
+    expect rowReader.init(ref waitForFrameProgress, ref row)
+    expect fullReader.init(ref waitForFrameProgress, ref full)
+    expect pixelReader.init(ref waitForFrameProgress, ref pixels)
+    expect rowReader.start()
+    expect fullReader.start()
+    expect pixelReader.start()
+
+    var wait: Time.Stopwatch
+    wait.start()
+    while true
+    {
+        frame.progressLock.lock()
+        let allWaiting = frame.progressWaiters == 3
+        frame.progressLock.unlock()
+        if allWaiting
+        {
+            break
+        }
+
+        Swag.require(wait.elapsedMilliseconds() < 5_000)
+        Threading.Thread.yield()
+    }
+
+    frame.publishParsedRows(1)
+    Swag.require(expect rowReader.waitFor(Time.Duration.fromSeconds(5)))
+    Swag.require(row.ready == 1)
+    frame.publishParsedRows(2)
+    Swag.require(not (expect fullReader.waitFor(Time.Duration.fromMilliseconds(0))))
+
+    var decoder: H264.Decoder
+    decoder.current = ref frame
+    decoder.discardAccessUnit()
+    Swag.require(expect fullReader.waitFor(Time.Duration.fromSeconds(5)))
+    Swag.require(expect pixelReader.waitFor(Time.Duration.fromSeconds(5)))
+    Swag.require(full.ready == H264.FrameProgressFailed)
+    Swag.require(pixels.ready == H264.FrameProgressFailed)
+}
+
 // The first slice has covered macroblock zero in a two-macroblock picture. A second slice that
 // restarts at first_mb_in_slice zero must be rejected before it can overwrite that coverage.
 #test
@@ -12,18 +74,18 @@ using Core, Core.Errors, Pixel
     sps.mbHeight = 1
 
     var decoder: H264.Decoder
-    decoder.sps = &sps
+    decoder.sps = ref sps
     decoder.mbInfo.resize(2)
     decoder.mbInfo[0].sliceId = 1
 
     var secondSlice: H264.Slice
-    secondSlice.dec            = &decoder
+    secondSlice.dec            = ref decoder
     secondSlice.sliceId        = 2
     secondSlice.header.firstMb = 0
     secondSlice.header.type    = H264.SliceTypeI
 
     var rejected: Swag.Error
-    discard catch secondSlice.decodeData() as rejected
+    discard catch secondSlice.decodeData() into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -38,13 +100,13 @@ using Core, Core.Errors, Pixel
     sps.pocCycle.add(0)
 
     var decoder: H264.Decoder
-    decoder.sps = &sps
+    decoder.sps = ref sps
     decoder.isRefPicture = true
 
     var header: H264.SliceHeader
     header.frameNum  = 1
     header.deltaPoc1 = -5
-    Swag.require(decoder.computePoc(&header) == -3)
+    Swag.require(decoder.computePoc(ref header) == -3)
 }
 
 // With no POC cycle, type 1 still applies the non-reference and per-picture offsets.
@@ -57,14 +119,14 @@ using Core, Core.Errors, Pixel
     sps.offsetForTopToBottom = 3
 
     var decoder: H264.Decoder
-    decoder.sps = &sps
+    decoder.sps = ref sps
     decoder.isRefPicture = false
 
     var header: H264.SliceHeader
     header.frameNum  = 5
     header.deltaPoc0 = 1
     header.deltaPoc1 = -5
-    Swag.require(decoder.computePoc(&header) == -3)
+    Swag.require(decoder.computePoc(ref header) == -3)
 }
 
 // The rebased top field seeds POC type 0 after MMCO 5, including across the half-modulo boundary.
@@ -75,25 +137,25 @@ using Core, Core.Errors, Pixel
     sps.log2MaxPocLsb   = 4
 
     var decoder: H264.Decoder
-    decoder.sps          = &sps
+    decoder.sps          = ref sps
     decoder.isRefPicture = true
     decoder.prevPocLsb   = 6
 
     var header: H264.SliceHeader
     header.pocLsb = 10
-    Swag.require(decoder.computePoc(&header) == 10)
+    Swag.require(decoder.computePoc(ref header) == 10)
     decoder.resetOrderAfterMarking(header.deltaPocBottom)
     header.pocLsb = 2
-    Swag.require(decoder.computePoc(&header) == 2)
+    Swag.require(decoder.computePoc(ref header) == 2)
 
     decoder.prevPocLsb    = 6
     header.pocLsb         = 10
     header.deltaPocBottom = -2
-    Swag.require(decoder.computePoc(&header) == 8)
+    Swag.require(decoder.computePoc(ref header) == 8)
     decoder.resetOrderAfterMarking(header.deltaPocBottom)
     header.pocLsb         = 9
     header.deltaPocBottom = 0
-    Swag.require(decoder.computePoc(&header) == 9)
+    Swag.require(decoder.computePoc(ref header) == 9)
 }
 
 // A picture of several slices is filtered by a wavefront over its macroblock rows. Two workers
@@ -114,8 +176,8 @@ using Core, Core.Errors, Pixel
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-pyramid.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
     Swag.require(decoder.video.sampleAspectWidth == 1 and decoder.video.sampleAspectHeight == 1)
 
     var expectedSync = cast(u64, decoder.video.avc.sampleAtRank[57])
@@ -129,7 +191,7 @@ using Core, Core.Errors, Pixel
 
     let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-pyramid.yuv").toString())
     var frame: Image
-    expect idecoder.decodeFrame(&source, &frame)
+    expect idecoder.decodeFrame(ref source, ref frame)
     videoAssertReferenceFrame(frame, reference.toSlice(), 57, 96, 64)
 }
 
@@ -138,20 +200,20 @@ using Core, Core.Errors, Pixel
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-pyramid.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
     decoder.video.avc.laneCount = 1
 
     let offset = decoder.video.avc.frames[0].offset
     decoder.video.avc.frames[0].offset = source.size()
     var rejected: Swag.Error
     var frame:    Image
-    discard catch idecoder.decodeFrame(&source, &frame) as rejected
+    discard catch idecoder.decodeFrame(ref source, ref frame) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
     decoder.video.avc.frames[0].offset = offset
     decoder.video.avc.seekTo(57)
-    expect idecoder.decodeFrame(&source, &frame)
+    expect idecoder.decodeFrame(ref source, ref frame)
     Swag.require(frame.width == 96 and frame.height == 64)
 }
 
@@ -180,7 +242,7 @@ using Core, Core.Errors, Pixel
             let bytes = [cast(u8, (lookahead >> 8)), cast(u8, (lookahead & 255))]
             var bits: BitReader
             bits.init(bytes)
-            let actual = H264.matchCoeffToken(&bits, table)
+            let actual = H264.matchCoeffToken(ref bits, table)
             Swag.require(actual == expected and bits.bitPos == consumed and not bits.overran)
         }
     }
@@ -202,13 +264,13 @@ using Core, Core.Errors, Pixel
 
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-pyramid.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
 
     var frame: Image
     for 20
     {
-        expect idecoder.decodeFrame(&source, &frame)
+        expect idecoder.decodeFrame(ref source, ref frame)
     }
 
     decoder.video.avc.stopFrameThreads()
@@ -274,7 +336,7 @@ func assertReference422(name: string, workers: u32)
     for index in [0_u64, 1, 2, 3, 4, 5, 6, 7, 5, 2, 7]
     {
         Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) <= 0.000000001)
-        expect reader.decodeFramePlanesInto(&picture, index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
         Swag.require(picture.isValid() and picture.chromaShift == 1 and picture.fullHeightChroma)
         Swag.require(picture.strideLuma == 50 and picture.strideChroma == 25 and picture.chromaHeight() == 35)
         let reference = bytes.storage() + index * FrameSize
@@ -298,7 +360,7 @@ func assertReference422(name: string, workers: u32)
     }
 
     var image: Image
-    expect reader.decodeFrameInto(&image, 3)
+    expect reader.decodeFrameInto(ref image, 3)
     let expected = videoReferenceFrame(bytes.toSlice(), 3, 50, 35, 1, chromaFullHeight: true)
     Swag.require(image.width == 50 and image.height == 35 and image.pixelFormat == .RGB8)
     Swag.require(image.byteCount == expected.byteCount)
@@ -356,13 +418,13 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
 
     var source = expect ByteSource.openFile(path)
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
     Swag.require(decoder.video.avc.frames.count == 8)
     Swag.require(decoder.video.avc.decoders[0].nalLengthSize == 4)
     for sampleIndex in [0_u64, 4]
     {
-        assertAvc3ParameterSets(&source,
+        assertAvc3ParameterSets(ref source,
                                 decoder.video.avc.frames[sampleIndex],
                                 decoder.video.avc.decoders[0].nalLengthSize)
     }
@@ -383,7 +445,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
     for index in [0_u64, 1, 2, 3, 4, 5, 6, 7, 7, 0, 4, 2]
     {
         Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) <= 0.000000001)
-        expect reader.decodeFramePlanesInto(&picture, index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
         Swag.require(picture.isValid() and picture.chromaShift == 1 and not picture.fullHeightChroma)
         Swag.require(picture.strideLuma == 64 and picture.strideChroma == 32 and picture.chromaHeight() == 24)
 
@@ -431,15 +493,15 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-pyramid.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
 
     var frame: Image
     var index = 0_u64
     while index < 60
     {
-        expect idecoder.seekFrame(&source, index)
-        expect idecoder.decodeFrame(&source, &frame)
+        expect idecoder.seekFrame(ref source, index)
+        expect idecoder.decodeFrame(ref source, ref frame)
         index += 3
     }
 
@@ -458,7 +520,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
     var frame: Image
     for index in Frames
     {
-        expect reader.decodeFrameInto(&frame, index)
+        expect reader.decodeFrameInto(ref frame, index)
         videoAssertReferenceFrame(frame, reference.toSlice(), index, 64, 48)
     }
 }
@@ -479,14 +541,14 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
     // A picture before the first sample the container marks cannot be reconstructed, and is
     // answered with the first that can. Asking for one is also what settles where that is.
     var early: PlanarFrame
-    expect reader.decodeFramePlanesInto(&early, 0)
+    expect reader.decodeFramePlanesInto(ref early, 0)
     let first = reader.syncFrameAt(0)
     Swag.require(first > 0)
 
     var frame: PlanarFrame
     for rank in 12_u64
     {
-        expect reader.decodeFramePlanesInto(&frame, first + rank)
+        expect reader.decodeFramePlanesInto(ref frame, first + rank)
         for y in 64_u64
         {
             for x in 96_u64
@@ -496,7 +558,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
         }
     }
 
-    expect reader.decodeFramePlanesInto(&frame, first)
+    expect reader.decodeFramePlanesInto(ref frame, first)
     for y in 64_u64
     {
         for x in 96_u64

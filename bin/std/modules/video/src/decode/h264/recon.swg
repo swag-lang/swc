@@ -99,7 +99,7 @@ impl Decoder
             let decoder = me
             try parallel for |decoder| index in mbCount
             {
-                let mb = &decoder.parsedMbs[index]
+                let mb = ref decoder.parsedMbs[index]
                 if mb.class == MbClassInter
                 {
                     try decoder.pictureSlices[mb.sliceIndex].reconstructMb(mb)
@@ -109,7 +109,7 @@ impl Decoder
 
         for index in mbCount
         {
-            let mb = &.parsedMbs[index]
+            let mb = ref .parsedMbs[index]
             if mb.class != MbClassInter
             {
                 try .pictureSlices[mb.sliceIndex].reconstructMb(mb)
@@ -138,7 +138,7 @@ impl Slice
         }
     }
 
-    private func(const Bypass: bool) reconstructResidual(me, mb: *Mb) fail
+    private func reconstructResidual!{Bypass: bool}(me, mb: *Mb) fail
     {
         let dec     = unwrap .dec
         let pps     = unwrap .pps
@@ -262,7 +262,7 @@ impl Slice
 
     // Runs the intra prediction of one colour plane, interleaved with the residual for the
     // 4x4 and 8x8 classes whose later blocks predict from earlier reconstructed ones.
-    func(const Bypass: bool) predictIntraPlane(me, mb: *Mb, frame: *Frame, plane: u32)
+    func predictIntraPlane!{Bypass: bool}(me, mb: *Mb, frame: *Frame, plane: u32)
     {
         let stride        = frame.planeStride(plane)
         let hasLeftMb     = .intraMbAvailable(mb.mbX - 1, mb.mbY)
@@ -568,7 +568,7 @@ impl Slice
         hadamard2x2(dc.buffer)
 
         // One row of the scaling table serves every block of this plane.
-        let table = cast([*] u32, &pps.dequant4[listDc, cast(u64, qpc), 0])
+        let table = cast([*] u32, ref pps.dequant4[listDc, cast(u64, qpc), 0])
 
         // The AC levels are already dequantized in place, so the DC completes each block.
         let counts = plane == 0 ? (mb.nzCb).buffer : (mb.nzCr).buffer
@@ -684,7 +684,7 @@ impl Slice
         // a macroblock always tile it, so the merged job covers exactly the same samples.
         if mb.jobCount > 1
         {
-            let first   = &mb.firstJob
+            let first   = ref mb.firstJob
             var uniform = true
             for jobIndex in 1_u32 until mb.jobCount
             {
@@ -761,7 +761,7 @@ impl Slice
                     {
                         var tempA: [16 * 16] u8
                         .mcPlaneList(mb, job, list, reference, plane, tempA.buffer, 16)
-                        let entry  = &.refs[list, cast(u64, job.refIdx[list])]
+                        let entry  = ref .refs[list, cast(u64, job.refIdx[list])]
                         let denom  = plane == 0 ? cast(s32, .lumaLog2Denom) : cast(s32, .chromaLog2Denom)
                         var weight = entry.lumaWeight
                         var offset = entry.lumaOffset
@@ -804,7 +804,7 @@ impl Slice
     }
 
     // Compensates the two colour planes of one subsampled prediction region.
-    func(const ShiftY: s32) compensateChroma(me, mb: *Mb, job: *McJob, frame: *Frame, ref0, ref1: *Frame?)
+    func compensateChroma!{ShiftY: s32}(me, mb: *Mb, job: *McJob, frame: *Frame, ref0, ref1: maybe *Frame)
     {
         // Subsampled chroma. An eighth of a sample in 4:2:0 is a quarter in 4:2:2 on Y.
         let chromaWidth  = job.width / 2
@@ -839,7 +839,7 @@ impl Slice
                 {
                     var tempA: [(16 >> ShiftY) * 16] u8
                     .mcChromaList!{ShiftY}(mb, job, list, reference, plane, tempA.buffer, 16)
-                    let entry  = &.refs[list, cast(u64, job.refIdx[list])]
+                    let entry  = ref .refs[list, cast(u64, job.refIdx[list])]
                     let weight = plane == 0 ? entry.cbWeight : entry.crWeight
                     let offset = plane == 0 ? entry.cbOffset : entry.crOffset
                     weightUni(chromaDst, frame.strideChroma, tempA.buffer, 16, chromaWidth, chromaHeight, cast(s32, .chromaLog2Denom), weight, offset)
@@ -860,7 +860,7 @@ impl Slice
     #[Swag.Inline]
     mtd prefetchMotion(mb: *Mb, list: u32)
     {
-        let job    = &mb.firstJob
+        let job    = ref mb.firstJob
         let refIdx = job.refIdx[list]
         if refIdx < 0
         {
@@ -920,7 +920,7 @@ impl Slice
         let lumaLast = mb.mbY * 16 + job.y + (mvY >> 2) + job.height + 3
         let rows     = lumaLast >= reference.mbHeight * 16 ? reference.progressComplete() : (Math.max(lumaLast, 0) >> 4) + 1
 
-        let entry = &.refs[list, cast(u64, job.refIdx[list])]
+        let entry = ref .refs[list, cast(u64, job.refIdx[list])]
         if rows <= entry.readyRows
         {
             return
@@ -950,7 +950,7 @@ impl Slice
     }
 
     // Interpolates one chroma plane of one job for one list.
-    func(const ShiftY: s32) mcChromaList(me, mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] u8, dstStride: u64)
+    func mcChromaList!{ShiftY: s32}(me, mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] u8, dstStride: u64)
     {
         let mvX = cast(s32, job.mv[list, 0])
         let mvY = cast(s32, job.mv[list, 1])
@@ -964,8 +964,8 @@ impl Slice
     {
         if .useWeights
         {
-            let entry0 = &.refs[0, cast(u64, job.refIdx[0])]
-            let entry1 = &.refs[1, cast(u64, job.refIdx[1])]
+            let entry0 = ref .refs[0, cast(u64, job.refIdx[0])]
+            let entry1 = ref .refs[1, cast(u64, job.refIdx[1])]
             var denom, w0, w1, o0, o1: s32
             if luma
             {
@@ -1018,7 +1018,7 @@ private func reconstructBand(decoder: *Decoder, first, end: u32) fail
             return
         }
 
-        let mb = &decoder.parsedMbs[index]
+        let mb = ref decoder.parsedMbs[index]
         if mb.class == MbClassInter
         {
             try decoder.pictureSlices[mb.sliceIndex].reconstructMb(mb)
@@ -1029,7 +1029,7 @@ private func reconstructBand(decoder: *Decoder, first, end: u32) fail
 // Adds spatial residuals in sample order, section 8.5.15. A vertical or horizontal intra
 // mode first restores its differences across the full prediction block. Coefficients stay
 // in the entropy decoder's transposed blocks, with separate first samples for DC syntax.
-private func(const Size: u64, const Block: u64, const SeparateDc: bool) addBypassResidual(destination: [*] u8, stride: u64, residual: const [*] s16, mode: u32, dc: const [*] s16? = null)
+private func addBypassResidual!{Size: u64, Block: u64, SeparateDc: bool}(destination: [*] u8, stride: u64, residual: [*] const s16, mode: u32, dc: maybe [*] const s16 = null)
 {
     const BlocksPerRow = Size / Block
     var columns: [Size] s32
@@ -1068,7 +1068,7 @@ private func(const Size: u64, const Block: u64, const SeparateDc: bool) addBypas
 
 // The dequantized DC of the intra 16x16 block at `raster`, from the transformed DC block.
 #[Swag.Inline]
-private func intra16Dc(dcBlock: const [*] s16, raster: s32, scale: s32)->s32
+private func intra16Dc(dcBlock: [*] const s16, raster: s32, scale: s32)->s32
 {
     return Math.clamp((cast(s32, dcBlock[cast(u64, raster)]) * scale + 32) >> 6, -32768, 32767)
 }

@@ -130,27 +130,27 @@ struct ForeachTrackedValues
 impl ForeachTrackedValues
 {
     #[Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item, index))
+    func opVisit!{ptr: bool}(me, stmt: #code(item, index))
     {
         #static if ptr
         {
-            #inject(stmt, item = &me.item, index = 0)
+            #inject(stmt, item = ref me.item, index = 0)
         }
         else
         {
-            #inject(stmt, item = cast(*Tracked, &me.item), index = 0)
+            #inject(stmt, item = cast(*Tracked, ref me.item), index = 0)
         }
     }
 }
 
 func assignTracked(dst: *Tracked, src: #move Tracked)
 {
-    dst[] = #move src
+    deref dst = #move src
 }
 
 func assignTracked(dst: *Tracked, src: Tracked)
 {
-    dst[] = src
+    deref dst = src
 }
 
 func takeTracked(src: Tracked)->s32
@@ -160,7 +160,7 @@ func takeTracked(src: Tracked)->s32
 
 func takeLargeTrackedAddress(src: LargeTracked)->s32
 {
-    let ptr: const *LargeTracked = &src
+    let ptr: *const LargeTracked = ref src
     return ptr.item.value
 }
 
@@ -205,7 +205,7 @@ func dropRelocateInfo()->LifecycleInfo
     resetLifecycleHooks()
     var dst = Tracked{8}
     var src = Tracked{3}
-    Swag.drop(&dst)
+    Swag.drop(ref dst)
     dst = #relocate src
     return LifecycleInfo{dst.value, src.value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
@@ -240,7 +240,7 @@ func moveRefAssignInfo()->LifecycleInfo
     resetLifecycleHooks()
     var dst = Tracked{6}
     var src = Tracked{4}
-    assignTracked(&dst, #move src)
+    assignTracked(ref dst, #move src)
     return LifecycleInfo{dst.value, src.value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
 
@@ -249,8 +249,8 @@ func sliceMoveRefAssignInfo()->LifecycleInfo
     resetLifecycleHooks()
     var dst: Tracked
     var src: [2] Tracked = [Tracked{1}, Tracked{2}]
-    let slice = Swag.makeSlice(&src[0], 2)
-    assignTracked(&dst, #move slice[0])
+    let slice = Swag.makeSlice(ref src[0], 2)
+    assignTracked(ref dst, #move slice[0])
     return LifecycleInfo{dst.value, src[0].value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
 
@@ -259,7 +259,7 @@ func overloadCopyInfo()->LifecycleInfo
     resetLifecycleHooks()
     var dst: Tracked
     var src = Tracked{9}
-    assignTracked(&dst, src)
+    assignTracked(ref dst, src)
     return LifecycleInfo{dst.value, src.value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
 
@@ -268,7 +268,7 @@ func overloadMoveInfo()->LifecycleInfo
     resetLifecycleHooks()
     var dst: Tracked
     var src = Tracked{9}
-    assignTracked(&dst, #move src)
+    assignTracked(ref dst, #move src)
     return LifecycleInfo{dst.value, src.value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
 
@@ -279,7 +279,7 @@ func foreachOverloadCopyInfo()->LifecycleInfo
     resetLifecycleHooks()
     for value in values
     {
-        assignTracked(&dst, value)
+        assignTracked(ref dst, value)
     }
     return LifecycleInfo{dst.value, values.item.value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
@@ -291,7 +291,7 @@ func foreachOverloadMoveInfo()->LifecycleInfo
     resetLifecycleHooks()
     for value in values
     {
-        assignTracked(&dst, #move value[])
+        assignTracked(ref dst, #move deref value)
     }
     return LifecycleInfo{dst.value, values.item.value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }

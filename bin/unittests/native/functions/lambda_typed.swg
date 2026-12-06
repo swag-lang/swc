@@ -213,10 +213,10 @@ func squareValue(value: s32)->s32 => value * value
 
 #test
 {
-    var cb: LambdaUnary?
+    var cb: maybe LambdaUnary
     Swag.require(cb == null)
 
-    cb = &plusTen
+    cb = ref plusTen
     Swag.require(cb(5) == 15)
 
     cb = func(value) => value - 3
@@ -354,7 +354,7 @@ func squareValue(value: s32)->s32 => value * value
     {
         return value * 4
     }
-    callbacks[2] = &squareValue
+    callbacks[2] = ref squareValue
 
     Swag.require(callbacks[0](4) == 5)
     Swag.require(callbacks[1](4) == 16)

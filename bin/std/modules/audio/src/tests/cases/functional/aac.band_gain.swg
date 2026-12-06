@@ -4,7 +4,7 @@
 using Swag, Core
 
 // Fourier amplitude in a steady 0.5-second window after the AAC priming packet.
-func decodedToneAmplitude(samples: const [..] s16, channel: u64, frequency: f64)->f64
+func decodedToneAmplitude(samples: [..] const s16, channel: u64, frequency: f64)->f64
 {
     var sine   = 0.0_f64
     var cosine = 0.0_f64
@@ -44,7 +44,7 @@ func decodedToneAmplitude(samples: const [..] s16, channel: u64, frequency: f64)
     while cursor < 48_000
     {
         let count = Math.min(1_024_u64, 48_000_u64 - cursor)
-        cursor += expect encoder.push(Swag.makeSlice(&source[cursor * 2], count * 2), &packet)
+        cursor += expect encoder.push(Swag.makeSlice(ref source[cursor * 2], count * 2), ref packet)
         if packet.count
         {
             packets.add({encoded.count, cast(u32, packet.count), 1_024})
@@ -52,7 +52,7 @@ func decodedToneAmplitude(samples: const [..] s16, channel: u64, frequency: f64)
         }
     }
 
-    while expect encoder.finish(&packet)
+    while expect encoder.finish(ref packet)
     {
         packets.add({encoded.count, cast(u32, packet.count), 1_024})
         encoded.add(packet.toSlice())
@@ -61,7 +61,7 @@ func decodedToneAmplitude(samples: const [..] s16, channel: u64, frequency: f64)
     discard expect File.writeAllBytes(path.toString(), encoded.toSlice())
     let sound = expect SoundFile.openPacketStream(path.toString(), .AacLc, 48_000, 2, packets.count * 1_024, packets.toSlice(), encoder.decoderConfig())
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

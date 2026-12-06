@@ -1,7 +1,7 @@
 #global private
 using Swag
 
-func slicesEqual(lhs, rhs: const [..] s32?)->bool
+func slicesEqual(lhs, rhs: maybe [..] const s32)->bool
 {
     if lhs.count != rhs.count
     {

@@ -21,10 +21,10 @@ func blend(first, second: Color, weight: u32)->Color
     let source = Image.create(2, 2, .BGRA8, Bytes)
     var cpu: RenderCpu
     cpu.begin(16, 16)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
     var painter: Painter
     painter.begin()
     painter.setColorMaskFull()
@@ -33,7 +33,7 @@ func blend(first, second: Color, weight: u32)->Color
     painter.setBlendingMode(.Copy)
     painter.drawTexture({0, 0, 16, 16}, texture)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
     let image = cpu.surfaceImage()
     for y in 16
@@ -69,12 +69,12 @@ func blend(first, second: Color, weight: u32)->Color
     let source = Image.create(2, 2, .BGRA8, Bytes)
     var cpu: RenderCpu
     cpu.begin(Width, Height)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
-    defer renderer.removeTexture(&texture)
+    defer renderer.removeTexture(ref texture)
 
-    var painter = Painter.createScanline(&cpu)
+    var painter = Painter.createScanline(ref cpu)
     painter.begin()
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.White))
@@ -84,7 +84,7 @@ func blend(first, second: Color, weight: u32)->Color
     painter.setTransform(Math.Transform2{-Width, 0, 0, -Height, Width, Height})
     painter.drawTexture({0, 0, 1, 1}, texture)
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
     let image = cpu.surfaceImage()
 
     func overWhite(channel, alpha: u8)->u8
@@ -151,12 +151,12 @@ func blend(first, second: Color, weight: u32)->Color
 
         var cpu: RenderCpu
         cpu.begin(Width, Height)
-        let renderer: IRenderer = &cpu
+        let renderer: IRenderer = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(source)
-        defer renderer.removeTexture(&texture)
+        defer renderer.removeTexture(ref texture)
 
-        var painter = Painter.createScanline(&cpu)
+        var painter = Painter.createScanline(ref cpu)
         painter.begin()
         painter.setColorMaskFull()
         painter.clear(Color.fromArgb(Argb.White))
@@ -166,7 +166,7 @@ func blend(first, second: Color, weight: u32)->Color
         painter.setTransform(Math.Transform2{-Width, 0, 0, -Height, Width, Height})
         painter.drawTexture({0, 0, 1, 1}, texture)
         painter.end()
-        expect renderer.draw(&painter)
+        expect renderer.draw(ref painter)
         let image = cpu.surfaceImage()
 
         func overWhite(channel, alpha: u8)->u8

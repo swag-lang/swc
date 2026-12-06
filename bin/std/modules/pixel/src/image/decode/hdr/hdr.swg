@@ -37,13 +37,13 @@ private struct Axis
 
 private struct Input
 {
-    bytes:  const [..] u8
+    bytes:  [..] const u8
     offset: u64
 }
 
 private impl Input
 {
-    mtd read(count: u64)->const [..] u8 fail
+    mtd read(count: u64)->[..] const u8 fail
     {
         if count > .bytes.count - .offset
         {
@@ -82,12 +82,12 @@ private impl Input
 
 private func readAxis(line: string, offset: *u64)->Axis fail
 {
-    while offset[] < line.count and Latin1.isSpace(line[offset[]])
+    while deref offset < line.count and Latin1.isSpace(line[deref offset])
     {
-        offset[] += 1
+        deref offset += 1
     }
 
-    let start = offset[]
+    let start = deref offset
     if line.count - start < 3 or
        (line[start] != '+' and line[start] != '-') or
        (line[start + 1] != 'X' and line[start + 1] != 'Y') or
@@ -96,16 +96,16 @@ private func readAxis(line: string, offset: *u64)->Axis fail
         fail InvalidFormatError{"Radiance resolution is missing an axis"}
     }
 
-    offset[] += 3
-    while offset[] < line.count and Latin1.isSpace(line[offset[]])
+    deref offset += 3
+    while deref offset < line.count and Latin1.isSpace(line[deref offset])
     {
-        offset[] += 1
+        deref offset += 1
     }
 
     var length: s32
-    while offset[] < line.count
+    while deref offset < line.count
     {
-        let byte = line[offset[]]
+        let byte = line[deref offset]
         if byte < '0' or byte > '9'
         {
             break
@@ -118,10 +118,10 @@ private func readAxis(line: string, offset: *u64)->Axis fail
         }
 
         length   = length * 10 + digit
-        offset[] += 1
+        deref offset += 1
     }
 
-    if not length or (offset[] < line.count and not Latin1.isSpace(line[offset[]]))
+    if not length or (deref offset < line.count and not Latin1.isSpace(line[deref offset]))
     {
         fail InvalidFormatError{"Radiance dimension is invalid"}
     }
@@ -182,7 +182,7 @@ private func decodePlane(input: *Input, dst: [*] u8, width: u64) fail
     input.offset = cursor
 }
 
-private func decodeScanline(input: *Input, first: const [..] u8, dst: [*] f32, step: s64, width: u64) fail
+private func decodeScanline(input: *Input, first: [..] const u8, dst: [*] f32, step: s64, width: u64) fail
 {
     var pixel = first
     var index, shift: u64
@@ -236,7 +236,7 @@ impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"HDR - Radiance", ".hdr;.rgbe"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         var input = Input{bytes: buffer}
         let magic = try input.readLine()
@@ -295,8 +295,8 @@ impl IImageDecoder for Decoder
 
         let resolution = try input.readLine()
         var at: u64
-        let major      = try readAxis(resolution, &at)
-        let minor      = try readAxis(resolution, &at)
+        let major      = try readAxis(resolution, ref at)
+        let minor      = try readAxis(resolution, ref at)
         while at < resolution.count and Latin1.isSpace(resolution[at])
         {
             at += 1
@@ -362,7 +362,7 @@ impl IImageDecoder for Decoder
                 let packed = planes.storage()
                 for channel in 4
                 {
-                    try decodePlane(&input, packed + channel * scanWidth, scanWidth)
+                    try decodePlane(ref input, packed + channel * scanWidth, scanWidth)
                 }
 
                 let green     = packed + scanWidth
@@ -375,7 +375,7 @@ impl IImageDecoder for Decoder
             }
             else
             {
-                try decodeScanline(&input, first, dst, step, scanWidth)
+                try decodeScanline(ref input, first, dst, step, scanWidth)
             }
         }
 

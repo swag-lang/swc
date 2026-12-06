@@ -2,7 +2,7 @@
 
 using Core, Core.Compress
 
-func encode(input: const [..] u8, preset: string)->Array!{u8}
+func encode(input: [..] const u8, preset: string)->Array!{u8}
 {
     switch preset
     {
@@ -16,6 +16,8 @@ func encode(input: const [..] u8, preset: string)->Array!{u8}
         return expect Lz4.compress(input)
     case "lz4-fast":
         return expect Lz4.compressFast(input)
+    case "lz4-fastest":
+        return expect Lz4.compressFastest(input)
     case "lz4-compact":
         return expect Lz4.compressCompact(input)
     case "zstd-fast":
@@ -36,13 +38,13 @@ func encode(input: const [..] u8, preset: string)->Array!{u8}
     return {}
 }
 
-func decode(input: const [..] u8, output: [..] u8, preset: string)
+func decode(input: [..] const u8, output: [..] u8, preset: string)
 {
     switch preset
     {
     case "snappy", "snappy-fast", "snappy-fastest":
         Swag.require(expect Snappy.decompressInto(output, input) == output.count)
-    case "lz4", "lz4-fast", "lz4-compact":
+    case "lz4", "lz4-fast", "lz4-fastest", "lz4-compact":
         expect Lz4.decompressInto(output, input)
     case "zstd-fast", "zstd-balanced", "zstd-compact", "zstd-best":
         Swag.require(expect Zstd.decompressInto(output, input) == output.count)
@@ -54,13 +56,13 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
     }
 }
 
-func decodeOwned(input: const [..] u8, preset: string, size: u64)->Array!{u8}
+func decodeOwned(input: [..] const u8, preset: string, size: u64)->Array!{u8}
 {
     switch preset
     {
     case "snappy", "snappy-fast", "snappy-fastest":
         return expect Snappy.decompress(input)
-    case "lz4", "lz4-fast", "lz4-compact":
+    case "lz4", "lz4-fast", "lz4-fastest", "lz4-compact":
         return expect Lz4.decompress(input, size)
     case "zstd-fast", "zstd-balanced", "zstd-compact", "zstd-best":
         return expect Zstd.decompress(input, Swag.U64.Max)

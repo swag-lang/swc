@@ -28,7 +28,7 @@ impl Volume
     mtd serializeHeader()->Array!{u8} fail
     {
         var result: #returntype
-        var writer = ByteStream.openWrite(&result)
+        var writer = ByteStream.openWrite(ref result)
 
         writer.writeBytes(HeaderMagic)
         writer.writeLittleEndian(FormatVersion)
@@ -87,10 +87,10 @@ impl Volume
 
     // Rebuilds the volume from a header, its metadata pages, and any journal
     // records written after the checkpoint that header describes.
-    mtd restore(plain: const [..] u8) fail
+    mtd restore(plain: [..] const u8) fail
     {
         var reader = ByteStream.openRead(plain)
-        .sequence     = try readHeaderPrefix(&reader)
+        .sequence     = try readHeaderPrefix(ref reader)
         .checkpointAt = .sequence
         if .sequence == Swag.U64.Max
         {
@@ -210,7 +210,7 @@ impl Volume
     }
 
     // Reads the node table out of a decrypted metadata image.
-    mtd loadNodes(image: const [..] u8) fail
+    mtd loadNodes(image: [..] const u8) fail
     {
         var reader    = ByteStream.openRead(image)
         let nodeCount = try reader.readLittleEndian!{u64}()
@@ -222,10 +222,10 @@ impl Volume
         .nodes.reserve(nodeCount)
         for nodeCount
         {
-            let node      = try Node.deserialize(&reader, .blockCount)
+            let node      = try Node.deserialize(ref reader, .blockCount)
             let nodeIndex = .nodes.count
             .nodes.add(#move node)
-            if not .nodeLookup.add(&.nodes[nodeIndex], nodeIndex)
+            if not .nodeLookup.add(ref .nodes[nodeIndex], nodeIndex)
             {
                 fail volumeError(.Corrupted)
             }
@@ -275,7 +275,7 @@ impl Volume
             }
         }
 
-        .blocks.rebuild(&used, .blockCount)
+        .blocks.rebuild(ref used, .blockCount)
     }
 
     // Reads the record of block `physical` and decrypts it into `destination`, failing as
@@ -286,7 +286,7 @@ impl Volume
         var record: [BlockRecordSize] u8
         scope
         {
-            Sync.scopedLock(&.ioLock)
+            Sync.scopedLock(ref .ioLock)
             if not (try .file.readExactAt(DataOffset + physical * BlockRecordSize, record))
             {
                 fail volumeError(.Io)
@@ -296,7 +296,7 @@ impl Volume
         let nonce      = record[0 until Crypto.NonceSize]
         let ciphertext = record[Crypto.NonceSize until Crypto.NonceSize + BlockSize]
         let tag        = record[Crypto.NonceSize + BlockSize until BlockRecordSize]
-        if not (try Crypto.open(&.keys, kind, physical, nonce, ciphertext, tag, destination))
+        if not (try Crypto.open(ref .keys, kind, physical, nonce, ciphertext, tag, destination))
         {
             fail volumeError(.Corrupted)
         }
@@ -309,15 +309,15 @@ impl Volume
     }
 
     // Encrypts a metadata page under a fresh nonce and stores it at block `physical`.
-    mtd writeMetadataPage(physical: u64, source: const [..] u8) fail
+    mtd writeMetadataPage(physical: u64, source: [..] const u8) fail
     {
         Swag.assert(source.count == BlockSize)
         var record: [BlockRecordSize] u8
         let nonce      = record[0 until Crypto.NonceSize]
         let ciphertext = record[Crypto.NonceSize until Crypto.NonceSize + BlockSize]
         let tag        = record[Crypto.NonceSize + BlockSize until BlockRecordSize]
-        try Crypto.seal(&.keys, MetadataPageKind, physical, source, nonce, ciphertext, tag)
-        Sync.scopedLock(&.ioLock)
+        try Crypto.seal(ref .keys, MetadataPageKind, physical, source, nonce, ciphertext, tag)
+        Sync.scopedLock(ref .ioLock)
         try .file.writeAllAt(DataOffset + physical * BlockRecordSize, record)
     }
 
@@ -422,7 +422,7 @@ impl Volume
     // The locator is key-dependent, so the area carries no signature a scanner
     // could recognize, and the padding is random so two writes of the same
     // record never look alike.
-    mtd writeFramedRecord(offset, area: u64, locatorKind, recordKind: u32, recordId: u64, plain: const [..] u8) fail
+    mtd writeFramedRecord(offset, area: u64, locatorKind, recordKind: u32, recordId: u64, plain: [..] const u8) fail
     {
         let used = HeaderRecordPrefixSize + plain.count + Crypto.TagSize
         if used > area
@@ -439,14 +439,14 @@ impl Volume
 
         var locator = try Crypto.recordLocator(.keys.locator, locatorKind, recordId)
         defer Core.Crypto.secureClear(locator)
-        Swag.memcpy(record.storage(), &locator[0], HeaderLocatorCheckSize)
-        Crypto.store32(unwrap (record.buffer + HeaderLocatorCheckSize), cast(u32, plain.count) ^ Crypto.load32(&locator[HeaderLocatorCheckSize]))
+        Swag.memcpy(record.storage(), ref locator[0], HeaderLocatorCheckSize)
+        Crypto.store32(unwrap (record.buffer + HeaderLocatorCheckSize), cast(u32, plain.count) ^ Crypto.load32(ref locator[HeaderLocatorCheckSize]))
 
         let nonce      = record[Crypto.RecordLocatorSize until HeaderRecordPrefixSize]
         let ciphertext = record[HeaderRecordPrefixSize until HeaderRecordPrefixSize + plain.count]
         let tag        = record[HeaderRecordPrefixSize + plain.count until used]
-        try Crypto.seal(&.keys, recordKind, recordId, plain, nonce, ciphertext, tag)
-        Sync.scopedLock(&.ioLock)
+        try Crypto.seal(ref .keys, recordKind, recordId, plain, nonce, ciphertext, tag)
+        Sync.scopedLock(ref .ioLock)
         try .file.writeAllAt(offset, record.toSlice())
         try .file.flush()
     }
@@ -470,7 +470,7 @@ impl Volume
             return result
         }
 
-        let plainSize = Crypto.load32(&prefix[HeaderLocatorCheckSize]) ^ Crypto.load32(&locator[HeaderLocatorCheckSize])
+        let plainSize = Crypto.load32(ref prefix[HeaderLocatorCheckSize]) ^ Crypto.load32(ref locator[HeaderLocatorCheckSize])
         if not plainSize or plainSize > maximumPlain
         {
             return result
@@ -488,7 +488,7 @@ impl Volume
         let nonce      = record[0 until Crypto.NonceSize]
         let ciphertext = record[Crypto.NonceSize until Crypto.NonceSize + plainSize]
         let tag        = record[Crypto.NonceSize + plainSize until record.count]
-        if not (try Crypto.open(&.keys, recordKind, recordId, nonce, ciphertext, tag, plain.toSlice()))
+        if not (try Crypto.open(ref .keys, recordKind, recordId, nonce, ciphertext, tag, plain.toSlice()))
         {
             return result
         }
@@ -502,11 +502,11 @@ impl Volume
     mtd serializeNodes()->Array!{u8}
     {
         var result: #returntype
-        var writer = ByteStream.openWrite(&result)
+        var writer = ByteStream.openWrite(ref result)
         writer.writeLittleEndian(.nodes.count)
         for node in .nodes
         {
-            node.serialize(&writer)
+            node.serialize(ref writer)
         }
 
         return result
@@ -721,7 +721,7 @@ impl Volume
 
             var decodeErrorOutcome: Swag.Error
             var record: #decltype(expect JournalRecord.decode(plain.toSlice(), .blockCount))
-            catch { record = try JournalRecord.decode(plain.toSlice(), .blockCount) } as decodeErrorOutcome
+            catch { record = try JournalRecord.decode(plain.toSlice(), .blockCount) } into decodeErrorOutcome
             let decodeError = decodeErrorOutcome.value()
             if decodeError != null or record.sequence != expected
             {
@@ -742,7 +742,7 @@ impl Volume
     }
 
     // Replays one journal record: removes, replaces, and patches the nodes it names.
-    mtd applyJournal(record: const *JournalRecord) fail
+    mtd applyJournal(record: *const JournalRecord) fail
     {
         for id in record.removed
         {
@@ -765,10 +765,10 @@ impl Volume
                 fail volumeError(.Corrupted)
             }
 
-            var copy   = node[]
+            var copy   = deref node
             let target = .nodes.count
             .nodes.add(#move copy)
-            if not .nodeLookup.add(&.nodes[target], target)
+            if not .nodeLookup.add(ref .nodes[target], target)
             {
                 fail volumeError(.Corrupted)
             }

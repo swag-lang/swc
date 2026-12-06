@@ -55,16 +55,16 @@ namespace Simd
         //
         // The lane type of the pointer selects the vector shape, so a byte pointer
         // reads a [[Simd.U8x16]], a `s16` pointer a [[Simd.S16x8]], and so on.
-        func load(source: const [*] u8)->U8x16  => cast(const [*] U8x16, source)[0]
-        func load(source: const [*] s8)->S8x16  => cast(const [*] S8x16, source)[0]
-        func load(source: const [*] u16)->U16x8 => cast(const [*] U16x8, source)[0]
-        func load(source: const [*] s16)->S16x8 => cast(const [*] S16x8, source)[0]
-        func load(source: const [*] u32)->U32x4 => cast(const [*] U32x4, source)[0]
-        func load(source: const [*] s32)->S32x4 => cast(const [*] S32x4, source)[0]
-        func load(source: const [*] u64)->U64x2 => cast(const [*] U64x2, source)[0]
-        func load(source: const [*] s64)->S64x2 => cast(const [*] S64x2, source)[0]
-        func load(source: const [*] f32)->F32x4 => cast(const [*] F32x4, source)[0]
-        func load(source: const [*] f64)->F64x2 => cast(const [*] F64x2, source)[0]
+        func load(source: [*] const u8)->U8x16  => cast([*] const U8x16, source)[0]
+        func load(source: [*] const s8)->S8x16  => cast([*] const S8x16, source)[0]
+        func load(source: [*] const u16)->U16x8 => cast([*] const U16x8, source)[0]
+        func load(source: [*] const s16)->S16x8 => cast([*] const S16x8, source)[0]
+        func load(source: [*] const u32)->U32x4 => cast([*] const U32x4, source)[0]
+        func load(source: [*] const s32)->S32x4 => cast([*] const S32x4, source)[0]
+        func load(source: [*] const u64)->U64x2 => cast([*] const U64x2, source)[0]
+        func load(source: [*] const s64)->S64x2 => cast([*] const S64x2, source)[0]
+        func load(source: [*] const f32)->F32x4 => cast([*] const F32x4, source)[0]
+        func load(source: [*] const f64)->F64x2 => cast([*] const F64x2, source)[0]
 
         // Writes one vector to memory; the pointer needs no particular alignment.
         func store(destination: [*] u8, value: U8x16) { cast([*] U8x16, destination)[0] = value; }
@@ -281,7 +281,7 @@ namespace Simd
         // Result lane `i` is `base[indices[i]]`. The caller owns the bounds contract:
         // every index must be at most `s32.Max` and designate a readable element of
         // `base`. The supported x86-64-v3 baseline uses an AVX2 hardware gather.
-        func gather(base: const [*] s32, indices: U32x4)->S32x4 => Swag.vecGather(base, indices)
+        func gather(base: [*] const s32, indices: U32x4)->S32x4 => Swag.vecGather(base, indices)
 
         // Narrows two vectors into one with unsigned saturation.
         //
@@ -453,10 +453,10 @@ namespace Simd
     func transpose4x4(rows: *[4] U32x4)
     {
         // Adjacent rows first, which pairs the lanes.
-        let low0  = Swag.vecInterleaveLo(rows[][0], rows[][1])
-        let low1  = Swag.vecInterleaveLo(rows[][2], rows[][3])
-        let high0 = Swag.vecInterleaveHi(rows[][0], rows[][1])
-        let high1 = Swag.vecInterleaveHi(rows[][2], rows[][3])
+        let low0  = Swag.vecInterleaveLo((deref rows)[0], (deref rows)[1])
+        let low1  = Swag.vecInterleaveLo((deref rows)[2], (deref rows)[3])
+        let high0 = Swag.vecInterleaveHi((deref rows)[0], (deref rows)[1])
+        let high1 = Swag.vecInterleaveHi((deref rows)[2], (deref rows)[3])
 
         // Then the same in 64-bit halves, which finishes the transposition.
         let pair0 = cast #bit (U64x2, low0)
@@ -464,10 +464,10 @@ namespace Simd
         let pair2 = cast #bit (U64x2, high0)
         let pair3 = cast #bit (U64x2, high1)
 
-        rows[][0] = cast #bit (U32x4, Swag.vecInterleaveLo(pair0, pair1))
-        rows[][1] = cast #bit (U32x4, Swag.vecInterleaveHi(pair0, pair1))
-        rows[][2] = cast #bit (U32x4, Swag.vecInterleaveLo(pair2, pair3))
-        rows[][3] = cast #bit (U32x4, Swag.vecInterleaveHi(pair2, pair3))
+        (deref rows)[0] = cast #bit (U32x4, Swag.vecInterleaveLo(pair0, pair1))
+        (deref rows)[1] = cast #bit (U32x4, Swag.vecInterleaveHi(pair0, pair1))
+        (deref rows)[2] = cast #bit (U32x4, Swag.vecInterleaveLo(pair2, pair3))
+        (deref rows)[3] = cast #bit (U32x4, Swag.vecInterleaveHi(pair2, pair3))
     }
 
     // Transposes eight rows of eight 16-bit lanes in place, through three
@@ -481,14 +481,14 @@ namespace Simd
     func transpose8x8(rows: *[8] U16x8)
     {
         // Adjacent rows first, which pairs the lanes.
-        let word0 = Swag.vecInterleaveLo(rows[][0], rows[][1])
-        let word1 = Swag.vecInterleaveLo(rows[][2], rows[][3])
-        let word2 = Swag.vecInterleaveLo(rows[][4], rows[][5])
-        let word3 = Swag.vecInterleaveLo(rows[][6], rows[][7])
-        let word4 = Swag.vecInterleaveHi(rows[][0], rows[][1])
-        let word5 = Swag.vecInterleaveHi(rows[][2], rows[][3])
-        let word6 = Swag.vecInterleaveHi(rows[][4], rows[][5])
-        let word7 = Swag.vecInterleaveHi(rows[][6], rows[][7])
+        let word0 = Swag.vecInterleaveLo((deref rows)[0], (deref rows)[1])
+        let word1 = Swag.vecInterleaveLo((deref rows)[2], (deref rows)[3])
+        let word2 = Swag.vecInterleaveLo((deref rows)[4], (deref rows)[5])
+        let word3 = Swag.vecInterleaveLo((deref rows)[6], (deref rows)[7])
+        let word4 = Swag.vecInterleaveHi((deref rows)[0], (deref rows)[1])
+        let word5 = Swag.vecInterleaveHi((deref rows)[2], (deref rows)[3])
+        let word6 = Swag.vecInterleaveHi((deref rows)[4], (deref rows)[5])
+        let word7 = Swag.vecInterleaveHi((deref rows)[6], (deref rows)[7])
 
         // Then in 32-bit groups, which brings the lanes together four by four.
         let quad0 = Swag.vecInterleaveLo(cast #bit (U32x4, word0), cast #bit (U32x4, word1))
@@ -501,14 +501,14 @@ namespace Simd
         let quad7 = Swag.vecInterleaveHi(cast #bit (U32x4, word6), cast #bit (U32x4, word7))
 
         // And a last round in 64-bit halves.
-        rows[][0] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad0), cast #bit (U64x2, quad2)))
-        rows[][1] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad0), cast #bit (U64x2, quad2)))
-        rows[][2] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad1), cast #bit (U64x2, quad3)))
-        rows[][3] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad1), cast #bit (U64x2, quad3)))
-        rows[][4] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad4), cast #bit (U64x2, quad6)))
-        rows[][5] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad4), cast #bit (U64x2, quad6)))
-        rows[][6] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad5), cast #bit (U64x2, quad7)))
-        rows[][7] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad5), cast #bit (U64x2, quad7)))
+        (deref rows)[0] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad0), cast #bit (U64x2, quad2)))
+        (deref rows)[1] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad0), cast #bit (U64x2, quad2)))
+        (deref rows)[2] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad1), cast #bit (U64x2, quad3)))
+        (deref rows)[3] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad1), cast #bit (U64x2, quad3)))
+        (deref rows)[4] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad4), cast #bit (U64x2, quad6)))
+        (deref rows)[5] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad4), cast #bit (U64x2, quad6)))
+        (deref rows)[6] = cast #bit (U16x8, Swag.vecInterleaveLo(cast #bit (U64x2, quad5), cast #bit (U64x2, quad7)))
+        (deref rows)[7] = cast #bit (U16x8, Swag.vecInterleaveHi(cast #bit (U64x2, quad5), cast #bit (U64x2, quad7)))
     }
 }
 

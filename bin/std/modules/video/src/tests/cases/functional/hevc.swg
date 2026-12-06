@@ -35,7 +35,7 @@ using Core, Core.Errors, Pixel
         let bytes = [0xFF_u8, second]
         var reader:   Hevc.CabacReader
         var rejected: Swag.Error
-        catch reader.start(bytes.buffer, bytes.count) as rejected
+        catch reader.start(bytes.buffer, bytes.count) into rejected
         Swag.require(rejected.value() is InvalidFormatError)
     }
 }
@@ -46,36 +46,36 @@ using Core, Core.Errors, Pixel
     var sps:      Hevc.Sps
     var standard: BitReader
     standard.init([14_u8])
-    Hevc.readSampleAspectRatio(&standard, &sps)
+    Hevc.readSampleAspectRatio(ref standard, ref sps)
     Swag.require(sps.sampleAspectWidth == 4 and sps.sampleAspectHeight == 3)
 
     var extended: BitReader
     extended.init([255_u8, 0x03, 0x00, 0x02, 0x00])
-    Hevc.readSampleAspectRatio(&extended, &sps)
+    Hevc.readSampleAspectRatio(ref extended, ref sps)
     Swag.require(sps.sampleAspectWidth == 768 and sps.sampleAspectHeight == 512)
 }
 
-private func assertInvalidPocLsbMinus4(payload: const [..] u8)
+private func assertInvalidPocLsbMinus4(payload: [..] const u8)
 {
     var reader: BitReader
     reader.init(payload)
     var sps:      Hevc.Sps
     var rejected: Swag.Error
-    discard catch sps.read(&reader) as rejected
+    discard catch sps.read(ref reader) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
-private func assertInvalidSpsCrop(payload: const [..] u8)
+private func assertInvalidSpsCrop(payload: [..] const u8)
 {
     var reader: BitReader
     reader.init(payload)
     var sps:      Hevc.Sps
     var rejected: Swag.Error
-    discard catch sps.read(&reader) as rejected
+    discard catch sps.read(ref reader) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
-private func assertInvalidDefaultReferences(payload: const [..] u8)
+private func assertInvalidDefaultReferences(payload: [..] const u8)
 {
     var reader: BitReader
     reader.init(payload)
@@ -86,11 +86,11 @@ private func assertInvalidDefaultReferences(payload: const [..] u8)
 
     var pps:      Hevc.Pps
     var rejected: Swag.Error
-    discard catch pps.read(&reader, &sps) as rejected
+    discard catch pps.read(ref reader, ref sps) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
-private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInCtbs: u32)
+private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInCtbs: u32)
 {
     var reader: BitReader
     reader.init(payload)
@@ -101,7 +101,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 
     var pps:      Hevc.Pps
     var rejected: Swag.Error
-    discard catch pps.read(&reader, &sps) as rejected
+    discard catch pps.read(ref reader, ref sps) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
@@ -142,7 +142,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     var reader: BitReader
     reader.init([0xFF_u8, 0xFF, 0xF8])
     var rejected: Swag.Error
-    discard catch Hevc.readShortTermRps(&reader, &sets[0], 1, 2) as rejected
+    discard catch Hevc.readShortTermRps(ref reader, ref sets[0], 1, 2) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
@@ -154,11 +154,11 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 
     let accessUnit  = [0_u8, 0, 0, 2, 0x02, 0x01]
     let truncated   = [0_u8, 0, 0, 2, 0x02, 0x01, 0x00]
-    let isReference = expect stream.isReferenceAccessUnit(cast(const [..] u8, accessUnit))
+    let isReference = expect stream.isReferenceAccessUnit(cast([..] const u8, accessUnit))
     Swag.require(isReference)
 
     var failure: Swag.Error
-    discard catch stream.isReferenceAccessUnit(cast(const [..] u8, truncated)) as failure
+    discard catch stream.isReferenceAccessUnit(cast([..] const u8, truncated)) into failure
     Swag.require(failure.value() is Errors.InvalidFormatError)
 }
 
@@ -169,21 +169,21 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     var decoder:  Hevc.Decoder
     var rejected: Swag.Error
 
-    discard catch decoder.readNalUnit([0x02_u8, 0x01]) as rejected
+    discard catch decoder.readNalUnit([0x02_u8, 0x01]) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 
-    discard catch decoder.readNalUnit([0x80_u8, 0x01, 0x00]) as rejected
+    discard catch decoder.readNalUnit([0x80_u8, 0x01, 0x00]) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 
     // The decoder supports only layer zero, and temporal_id_plus1 cannot be zero.
-    discard catch decoder.readNalUnit([0x02_u8, 0x09, 0x00]) as rejected
+    discard catch decoder.readNalUnit([0x02_u8, 0x09, 0x00]) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 
-    discard catch decoder.readNalUnit([0x02_u8, 0x00, 0x00]) as rejected
+    discard catch decoder.readNalUnit([0x02_u8, 0x00, 0x00]) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 
     // IDR_W_RADL, temporal_id_plus1 = 1, first segment, no prior-picture flag, PPS id zero.
-    discard catch decoder.readNalUnit([0x26_u8, 0x01, 0xA0]) as rejected
+    discard catch decoder.readNalUnit([0x26_u8, 0x01, 0xA0]) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
@@ -207,7 +207,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     var validReader: BitReader
     validReader.init(ValidSps)
     var valid: Hevc.Sps
-    expect valid.read(&validReader)
+    expect valid.read(ref validReader)
     Swag.require(valid.valid and valid.log2MaxPocLsb == 8)
 
     assertInvalidPocLsbMinus4(PocLsbTooWide)
@@ -251,7 +251,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     pps.tilesEnabled = true
     var header, previous: Hevc.SliceHeader
     var rejected:         Swag.Error
-    discard catch header.read(&reader, &sps, &pps, Hevc.NalIdrWRadl, &previous) as rejected
+    discard catch header.read(ref reader, ref sps, ref pps, Hevc.NalIdrWRadl, ref previous) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
     Swag.require(header.numEntryPointOffsets == 1 and reader.bitPos == 53)
 }
@@ -276,11 +276,11 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-hevc-main.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
 
     const WindowCount = 9_u64
-    let stream  = &decoder.video.hevc
+    let stream  = ref decoder.video.hevc
     let samples = stream.frames.toSlice()
     var first, following: Array!{SampleEntry}
     first.add(samples[0 until WindowCount])
@@ -296,7 +296,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
             expect stream.appendFrames(following.toSlice())
         }
 
-        expect stream.decodeNext(&source, &frame)
+        expect stream.decodeNext(ref source, ref frame)
         videoAssertReferenceFrame(frame, reference.toSlice(), index, 96, 64)
     }
 }
@@ -314,8 +314,8 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-hevc-main.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
     Swag.require(decoder.video.sampleAspectWidth == 1 and decoder.video.sampleAspectHeight == 1)
 
     var expectedSync = cast(u64, decoder.video.hevc.sampleAtRank[47])
@@ -329,7 +329,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 
     let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-main.yuv").toString())
     var frame: Image
-    expect idecoder.decodeFrame(&source, &frame)
+    expect idecoder.decodeFrame(ref source, ref frame)
     videoAssertReferenceFrame(frame, reference.toSlice(), 47, 96, 64)
     Swag.require(decoder.video.hevc.skippedNonReference > 0)
 }
@@ -339,20 +339,20 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-hevc-main.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
     decoder.video.hevc.laneCount = 1
 
     let offset = decoder.video.hevc.frames[0].offset
     decoder.video.hevc.frames[0].offset = source.size()
     var rejected: Swag.Error
     var frame:    Image
-    discard catch idecoder.decodeFrame(&source, &frame) as rejected
+    discard catch idecoder.decodeFrame(ref source, ref frame) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 
     decoder.video.hevc.frames[0].offset = offset
     decoder.video.hevc.seekTo(47)
-    expect idecoder.decodeFrame(&source, &frame)
+    expect idecoder.decodeFrame(ref source, ref frame)
     Swag.require(frame.width == 96 and frame.height == 64)
 }
 
@@ -362,16 +362,16 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-hevc-main.mp4").toString())
     var decoder:  Mp4.Decoder
-    let idecoder: IDecoder = &decoder
-    discard expect idecoder.open(&source)
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
 
     let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-main.yuv").toString())
     var frame: Image
     var index     = 0_u64
     while index < 60
     {
-        expect idecoder.seekFrame(&source, index)
-        expect idecoder.decodeFrame(&source, &frame)
+        expect idecoder.seekFrame(ref source, index)
+        expect idecoder.decodeFrame(ref source, ref frame)
         videoAssertReferenceFrame(frame, reference.toSlice(), index, 96, 64)
         index += 3
     }
@@ -405,9 +405,9 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     sps.fullRange          = true
 
     var current, reference0, reference1: Hevc.Frame
-    current.prepare(&sps)
-    reference0.prepare(&sps)
-    reference1.prepare(&sps)
+    current.prepare(ref sps)
+    reference0.prepare(ref sps)
+    reference1.prepare(ref sps)
     for y in 32_s32
     {
         for x in 32_s32
@@ -431,13 +431,13 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     var pps: Hevc.Pps
     pps.weightedBipred = true
     var decoder: Hevc.Decoder
-    decoder.activeSps            = &sps
-    decoder.activePps            = &pps
-    decoder.current              = &current
+    decoder.activeSps            = ref sps
+    decoder.activePps            = ref pps
+    decoder.current              = ref current
     decoder.header.sliceType     = Hevc.SliceTypeB
     decoder.header.hasWeights    = true
-    decoder.refList.frames[0, 0] = &reference0
-    decoder.refList.frames[1, 0] = &reference1
+    decoder.refList.frames[0, 0] = ref reference0
+    decoder.refList.frames[1, 0] = ref reference1
     for list in Hevc.ListCount
     {
         decoder.header.weights[list, 0].lumaWeight      = 1
@@ -456,12 +456,12 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
         {
             for blockX in 32 / blockWidth
             {
-                decoder.interPredict(cast(s32, (blockX * blockWidth)), cast(s32, (blockY * blockWidth)), blockWidth, blockWidth, &motion)
+                decoder.interPredict(cast(s32, (blockX * blockWidth)), cast(s32, (blockY * blockWidth)), blockWidth, blockWidth, ref motion)
             }
         }
 
         var picture: PlanarFrame
-        current.writePlanar(&picture)
+        current.writePlanar(ref picture)
         Swag.require(picture.matrix == .Bt709 and not picture.studioRange)
         for y in 32_s32
         {
@@ -503,7 +503,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
             {
                 for blockX in 32 / blockWidth
                 {
-                    decoder.interPredict(cast(s32, (blockX * blockWidth)), cast(s32, (blockY * blockWidth)), blockWidth, blockWidth, &motion)
+                    decoder.interPredict(cast(s32, (blockX * blockWidth)), cast(s32, (blockY * blockWidth)), blockWidth, blockWidth, ref motion)
                 }
             }
 
@@ -533,7 +533,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
             {
                 for blockX in 32 / blockWidth
                 {
-                    decoder.interPredict(cast(s32, (blockX * blockWidth)), cast(s32, (blockY * blockWidth)), blockWidth, blockWidth, &motion)
+                    decoder.interPredict(cast(s32, (blockX * blockWidth)), cast(s32, (blockY * blockWidth)), blockWidth, blockWidth, ref motion)
                 }
             }
 
@@ -561,7 +561,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
             motion.mv[0, 0] = motionX
             for blockWidth in [5_u32, 7, 12, 13]
             {
-                decoder.interPredict(0, 0, blockWidth, blockWidth, &motion)
+                decoder.interPredict(0, 0, blockWidth, blockWidth, ref motion)
                 for y in cast(s32, blockWidth)
                 {
                     for x in cast(s32, blockWidth)
@@ -598,7 +598,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 decoder.residual[index] = 0x35353535
             }
 
-            decoder.interPredict(0, 0, blockWidth, blockWidth, &motion)
+            decoder.interPredict(0, 0, blockWidth, blockWidth, ref motion)
             for y in cast(s32, blockWidth)
             {
                 for x in cast(s32, blockWidth)
@@ -633,8 +633,8 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     sps.bitDepthChroma  = 8
 
     var current, reference: Hevc.Frame
-    current.prepare(&sps)
-    reference.prepare(&sps)
+    current.prepare(ref sps)
+    reference.prepare(ref sps)
     for y in 64_s32
     {
         for x in 64_s32
@@ -655,15 +655,15 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     var pps: Hevc.Pps
     pps.weightedBipred = true
     var decoder: Hevc.Decoder
-    decoder.activeSps                            = &sps
-    decoder.activePps                            = &pps
-    decoder.current                              = &current
+    decoder.activeSps                            = ref sps
+    decoder.activePps                            = ref pps
+    decoder.current                              = ref current
     decoder.header.sliceType                     = Hevc.SliceTypeB
     decoder.header.hasWeights                    = true
     decoder.header.weights[0, 0].lumaWeight      = 2
     decoder.header.weights[0, 0].chromaWeight[0] = 2
     decoder.header.weights[0, 0].chromaWeight[1] = 2
-    decoder.refList.frames[0, 0]                 = &reference
+    decoder.refList.frames[0, 0]                 = ref reference
 
     var motion: Hevc.PuMotion
     motion.predFlags = 1
@@ -681,7 +681,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 decoder.predSamples[index] = 0x5A5A
             }
 
-            decoder.interPredict(0, 0, 64, height, &motion)
+            decoder.interPredict(0, 0, 64, height, ref motion)
             for y in cast(s32, height)
             {
                 for x in 64_s32
@@ -724,7 +724,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
             reference.setCorner(cast(u16, corner))
             reference.setTop(63, cast(u16, top))
             reference.setLeft(63, cast(u16, left))
-            Hevc.smoothStrongReference(&reference, cast(u16, corner), cast(u16, top), cast(u16, left))
+            Hevc.smoothStrongReference(ref reference, cast(u16, corner), cast(u16, top), cast(u16, left))
             for index in 63_u32
             {
                 let weight       = index + 1
@@ -747,7 +747,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 {
     var sps:     Hevc.Sps
     var decoder: Hevc.Decoder
-    decoder.activeSps = &sps
+    decoder.activeSps = ref sps
     var reference: Hevc.IntraReference
     var original:  [129] u16
     var seed = 0xAB72D851_u32
@@ -769,7 +769,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                     original[index] = cast(u16, value)
                 }
 
-                decoder.filterReference(&reference, size, log2Size, 0, 0, bitDepth)
+                decoder.filterReference(ref reference, size, log2Size, 0, 0, bitDepth)
                 Swag.require(reference.samples[0] == original[0])
                 for index in 1 until reference.count - 1
                 {
@@ -800,7 +800,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     sps.bitDepthChroma       = 8
     var pps:   Hevc.Pps
     var frame: Hevc.Frame
-    frame.prepare(&sps)
+    frame.prepare(ref sps)
     for y in 64_s32
     {
         for x in 64_s32
@@ -819,9 +819,9 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     }
 
     var decoder: Hevc.Decoder
-    decoder.activeSps = &sps
-    decoder.activePps = &pps
-    decoder.current   = &frame
+    decoder.activeSps = ref sps
+    decoder.activePps = ref pps
+    decoder.current   = ref frame
     decoder.gridWidth = 16
     decoder.zScan.resize(16 * 16)
     decoder.ctbRsToTs.resize(1)
@@ -840,7 +840,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 let x = component == 0 ? xLuma : xLuma / 2
                 let y = component == 0 ? yLuma : yLuma / 2
                 var reference: Hevc.IntraReference
-                decoder.gatherReference(&reference, x, y, xLuma, yLuma, size, component, 8)
+                decoder.gatherReference(ref reference, x, y, xLuma, yLuma, size, component, 8)
                 let step  = component == 0 ? 4_u32 : 2_u32
                 let scale = component == 0 ? 1_s32 : 2_s32
                 for index in 2 * size
@@ -924,7 +924,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 }
 
                 let count = extended ? 2 * size : size
-                Hevc.prepareAngularMain(&reference, &main[0], size, vertical, extended)
+                Hevc.prepareAngularMain(ref reference, ref main[0], size, vertical, extended)
                 Swag.require(main[0] == reference.corner())
                 for index in count
                 {
@@ -968,7 +968,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                         decoder.residual[index] = 0x35353535
                     }
 
-                    decoder.predictAngular(&reference, size, component, mode, bitDepth)
+                    decoder.predictAngular(ref reference, size, component, mode, bitDepth)
                     for index in size * size
                     {
                         expected[index] = decoder.predSamples[index]
@@ -979,7 +979,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                         decoder.residual[index] = -0x5A5A5A5A
                     }
 
-                    decoder.predictAngular(&reference, size, component, mode, bitDepth)
+                    decoder.predictAngular(ref reference, size, component, mode, bitDepth)
                     for index in size * size
                     {
                         Swag.require(decoder.predSamples[index] == expected[index])
@@ -1011,7 +1011,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 }
 
                 output[size * size] = 0x5A5A
-                Hevc.predictAngularVertical(&main[64], &output[0], size, angle)
+                Hevc.predictAngularVertical(ref main[64], ref output[0], size, angle)
                 for row in size
                 {
                     let step  = cast(s32, (row + 1)) * angle
@@ -1030,15 +1030,15 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 Swag.require(output[size * size] == 0x5A5A)
                 if angle == 0
                 {
-                    Hevc.predictAngularHorizontalZero(&main[64], &output[0], size)
+                    Hevc.predictAngularHorizontalZero(ref main[64], ref output[0], size)
                 }
                 else if size == 4
                 {
-                    Hevc.predictAngularHorizontal4(&main[64], &output[0], angle)
+                    Hevc.predictAngularHorizontal4(ref main[64], ref output[0], angle)
                 }
                 else
                 {
-                    Hevc.predictAngularHorizontalPacked(&main[64], &output[0], size, angle)
+                    Hevc.predictAngularHorizontalPacked(ref main[64], ref output[0], size, angle)
                 }
 
                 for column in size
@@ -1095,7 +1095,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 }
 
                 output[size] = 0x5A5A
-                Hevc.blendAngularTopEdge(&reference, &output[0], size, maximum)
+                Hevc.blendAngularTopEdge(ref reference, ref output[0], size, maximum)
                 for x in size
                 {
                     let expected = Math.clamp(left + ((cast(s32, reference.top(x)) - corner) >> 1), 0, maximum)
@@ -1108,7 +1108,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                     output[index] = 0x5A5A
                 }
 
-                Hevc.blendAngularLeftEdge(&reference, &output[0], size, maximum)
+                Hevc.blendAngularLeftEdge(ref reference, ref output[0], size, maximum)
                 let top = cast(s32, reference.top(0))
                 for y in size
                 {
@@ -1158,7 +1158,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 for component in [0_u32, 1, 2]
                 {
                     decoder.predSamples[size * size] = 0x5A5A
-                    decoder.predictDc(&reference, size, log2Size, component)
+                    decoder.predictDc(ref reference, size, log2Size, component)
                     for y in size
                     {
                         for x in size
@@ -1220,11 +1220,11 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                 destination[size * size] = 0x5A5A
                 if size == 4
                 {
-                    Hevc.predictPlanar4(&reference, &destination[0])
+                    Hevc.predictPlanar4(ref reference, ref destination[0])
                 }
                 else
                 {
-                    Hevc.predictPlanarPacked(&reference, &destination[0], size, log2Size)
+                    Hevc.predictPlanarPacked(ref reference, ref destination[0], size, log2Size)
                 }
 
                 let right  = cast(u32, reference.top(size))
@@ -1252,8 +1252,8 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     var sps:     Hevc.Sps
     var pps:     Hevc.Pps
     var decoder: Hevc.Decoder
-    decoder.activeSps = &sps
-    decoder.activePps = &pps
+    decoder.activeSps = ref sps
+    decoder.activePps = ref pps
     var seed = 0x825B9F31_u32
     for bitDepth in [8_u32, 10]
     {
@@ -1286,7 +1286,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
             }
 
             block.bypass = true
-            decoder.reconstructResidual(&block)
+            decoder.reconstructResidual(ref block)
             for index in count
             {
                 Swag.require(decoder.residual[index] == cast(s32, decoder.coefficients[index]))
@@ -1299,7 +1299,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 
             block.bypass        = false
             block.transformSkip = true
-            decoder.reconstructResidual(&block)
+            decoder.reconstructResidual(ref block)
             let tsShift = 5 + cast(s32, log2Size)
             let bdShift = 20 - cast(s32, bitDepth)
             for index in count
@@ -1329,10 +1329,10 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     sps.bitDepthLuma    = 8
     sps.bitDepthChroma  = 8
     var frame: Hevc.Frame
-    frame.prepare(&sps)
+    frame.prepare(ref sps)
     var decoder: Hevc.Decoder
-    decoder.activeSps = &sps
-    decoder.current   = &frame
+    decoder.activeSps = ref sps
+    decoder.current   = ref frame
     var seed = 0x2A72F8D5_u32
     for bitDepth in [8_u32, 10]
     {
@@ -1374,7 +1374,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                     }
                 }
 
-                decoder.addResidualInPlace(&block)
+                decoder.addResidualInPlace(ref block)
                 for y in 6_u64
                 {
                     for x in 6_u64
@@ -1391,7 +1391,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                     }
                 }
 
-                decoder.addResidual(&block, true)
+                decoder.addResidual(ref block, true)
                 for y in 6_u64
                 {
                     for x in 6_u64
@@ -1400,7 +1400,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                     }
                 }
 
-                decoder.addResidual(&block, false)
+                decoder.addResidual(ref block, false)
                 for y in 4_u64
                 {
                     for x in 4_u64
@@ -1446,7 +1446,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                     expected[2 * Stride + 1 + lane] = cast(u16, Math.clamp(q0 - delta, 0, maximum))
                 }
 
-                Hevc.filterChromaPair(&samples[2 * Stride + 1], cast(s64, Stride), tc, maximum)
+                Hevc.filterChromaPair(ref samples[2 * Stride + 1], cast(s64, Stride), tc, maximum)
                 Swag.require(samples == expected)
             }
         }
@@ -1486,7 +1486,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                     expected[base + 2] = cast(u16, Math.clamp(q0 - delta, 0, maximum))
                 }
 
-                Hevc.filterChromaVerticalPair(&samples[2], cast(s64, Stride), tc, maximum)
+                Hevc.filterChromaVerticalPair(ref samples[2], cast(s64, Stride), tc, maximum)
                 Swag.require(samples == expected)
             }
         }
@@ -1568,7 +1568,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
                                 }
                             }
 
-                            decoder.filterLumaVerticalQuad(&samples[5], cast(s64, Stride), strong, filterP, filterQ, tc, maximum)
+                            decoder.filterLumaVerticalQuad(ref samples[5], cast(s64, Stride), strong, filterP, filterQ, tc, maximum)
                             Swag.require(samples == expected)
                         }
                     }
@@ -1596,7 +1596,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
     var frame: PlanarFrame
     for rank in 12_u64
     {
-        expect reader.decodeFramePlanesInto(&frame, Skipped + rank)
+        expect reader.decodeFramePlanesInto(ref frame, Skipped + rank)
         for y in 64_u64
         {
             for x in 96_u64
@@ -1608,7 +1608,7 @@ private func assertInvalidTilePps(payload: const [..] u8, widthInCtbs, heightInC
 
     // Every rank the skipped pictures would have taken answers with the first one that is shown.
     var early: PlanarFrame
-    expect reader.decodeFramePlanesInto(&early, 0)
+    expect reader.decodeFramePlanesInto(ref early, 0)
     for y in 64_u64
     {
         for x in 96_u64

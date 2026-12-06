@@ -7,7 +7,7 @@ using Swag, Core, Core.Errors, Pixel
 
 private struct YuvWordLayout
 {
-    y, cb, cr:     const [*] u8
+    y, cb, cr:     [*] const u8
     lumaStride, chromaStride, chromaStep: u64
     width, height: s32
 }
@@ -29,9 +29,9 @@ private func yuvWordFactors(matrix: YuvMatrix, studio: bool)->YuvWordFactors
     }
 }
 
-func convertUncompressedYuv16(input: const [*] u8, raster: const *Layout, lumaStride, chromaStride, lumaBytes, chromaBytes: u64, mixed: bool)->Image fail
+func convertUncompressedYuv16(input: [*] const u8, raster: *const Layout, lumaStride, chromaStride, lumaBytes, chromaBytes: u64, mixed: bool)->Image fail
 {
-    let layout   = &raster.uncompressed
+    let layout   = ref raster.uncompressed
     let vertical = layout.sampling == 2
     if (raster.width & 1) or (vertical and (raster.height & 1))
     {
@@ -60,16 +60,16 @@ func convertUncompressedYuv16(input: const [*] u8, raster: const *Layout, lumaSt
     let factors = yuvWordFactors(raster.matrix, raster.hasColor and not raster.fullRange)
     if layout.littleEndian
     {
-        return vertical ? (try convertYuvWordRows!{true, true}(&source, &factors)) :
-               (try convertYuvWordRows!{true, false}(&source, &factors))
+        return vertical ? (try convertYuvWordRows!{true, true}(ref source, ref factors)) :
+               (try convertYuvWordRows!{true, false}(ref source, ref factors))
     }
 
-    return vertical ? (try convertYuvWordRows!{false, true}(&source, &factors)) :
-           (try convertYuvWordRows!{false, false}(&source, &factors))
+    return vertical ? (try convertYuvWordRows!{false, true}(ref source, ref factors)) :
+           (try convertYuvWordRows!{false, false}(ref source, ref factors))
 }
 
 #[Swag.Inline]
-private func(Little: bool) readYuvWord(input: const [*] u8)->u32
+private func readYuvWord!{Little: bool}(input: [*] const u8)->u32
 {
     #static if Little
     {
@@ -87,7 +87,7 @@ private struct YuvWordChromaPair
 }
 
 #[Swag.Inline]
-private func(Little: bool, Vertical: bool) loadYuvWordChroma(cb, cr, cbNext, crNext: const [*] u8, at: u64)->YuvWordChromaPair
+private func loadYuvWordChroma!{Little: bool, Vertical: bool}(cb, cr, cbNext, crNext: [*] const u8, at: u64)->YuvWordChromaPair
 {
     let b = readYuvWord!{Little}(cb + at)
     let r = readYuvWord!{Little}(cr + at)
@@ -102,7 +102,7 @@ private func(Little: bool, Vertical: bool) loadYuvWordChroma(cb, cr, cbNext, crN
 }
 
 #[Swag.Inline]
-private func writeYuvWordPixel(output: [*] u16, lumaSample: u32, cb, cr: s64, factors: const *YuvWordFactors)
+private func writeYuvWordPixel(output: [*] u16, lumaSample: u32, cb, cr: s64, factors: *const YuvWordFactors)
 {
     let luma  = Math.max(0_s64, cast(s64, lumaSample) - factors.offset)
     let value = luma * factors.luma + 32768
@@ -112,7 +112,7 @@ private func writeYuvWordPixel(output: [*] u16, lumaSample: u32, cb, cr: s64, fa
 }
 
 #[Swag.Inline]
-private func(Little: bool, Vertical: bool) interpolateEightYuvWords(first, next: const [*] u8)->Math.Simd.U16x8
+private func interpolateEightYuvWords!{Little: bool, Vertical: bool}(first, next: [*] const u8)->Math.Simd.U16x8
 {
     using Math.Simd
     const Middle = cast(U32x4, [1_u32, 2, 3, 4])
@@ -136,7 +136,7 @@ private func(Little: bool, Vertical: bool) interpolateEightYuvWords(first, next:
     return interleaveLow(pairs, permute(pairs, Odd))
 }
 
-private func(Little: bool, Vertical: bool) convertYuvWordRows(source: const *YuvWordLayout, factors: const *YuvWordFactors)->Image fail
+private func convertYuvWordRows!{Little: bool, Vertical: bool}(source: *const YuvWordLayout, factors: *const YuvWordFactors)->Image fail
 {
     var result        = Image.create(source.width, source.height, .RGB16)
     let width         = cast(u64, source.width)
@@ -174,7 +174,7 @@ private func(Little: bool, Vertical: bool) convertYuvWordRows(source: const *Yuv
                     let cb   = interpolateEightYuvWords!{Little, Vertical}(cbRow + at, cbNext + at)
                     let cr   = interpolateEightYuvWords!{Little, Vertical}(crRow + at, crNext + at)
                     let luma = loadYuvWords!{Little}(yRow + 4 * column)
-                    convertEightYuvWords(cast([*] u8, output + 6 * column), luma, cb, cr, &vectorFactors)
+                    convertEightYuvWords(cast([*] u8, output + 6 * column), luma, cb, cr, ref vectorFactors)
                     column += 4
                 }
 
@@ -205,7 +205,7 @@ private func(Little: bool, Vertical: bool) convertYuvWordRows(source: const *Yuv
     return #move result
 }
 
-func decodeUncompressedYuv444Words(input: const [..] u8, raster: const *Layout, tiling: const *UncompressedYuvTiles)->Image fail
+func decodeUncompressedYuv444Words(input: [..] const u8, raster: *const Layout, tiling: *const UncompressedYuvTiles)->Image fail
 {
     if raster.identityMatrix
     {
@@ -222,9 +222,9 @@ func decodeUncompressedYuv444Words(input: const [..] u8, raster: const *Layout, 
            (try decodeYuv444WordTiles!{false, false}(input, raster, tiling))
 }
 
-private func(Little: bool, Alpha: bool) decodeYuv444WordTiles(input: const [..] u8, raster: const *Layout, tiling: const *UncompressedYuvTiles)->Image fail
+private func decodeYuv444WordTiles!{Little: bool, Alpha: bool}(input: [..] const u8, raster: *const Layout, tiling: *const UncompressedYuvTiles)->Image fail
 {
-    let layout        = &raster.uncompressed
+    let layout        = ref raster.uncompressed
     let factors       = yuvWordFactors(raster.matrix, raster.hasColor and not raster.fullRange)
     let channels      = Alpha ? 4_u64 : 3_u64
     let step          = tiling.planar ? 2_u64 : 2 * channels
@@ -233,7 +233,7 @@ private func(Little: bool, Alpha: bool) decodeYuv444WordTiles(input: const [..] 
     let cbOffset      = layout.order[1] * component
     let crOffset      = layout.order[2] * component
     let alphaOffset   = layout.order[3] * component
-    let vectorFactors = makeYuvWordVectorFactors(&factors)
+    let vectorFactors = makeYuvWordVectorFactors(ref factors)
     let height        = cast(u64, raster.height)
     var result        = Image.create(raster.width, raster.height, Alpha ? .RGBA16 : .RGB16)
     let stride        = cast(u64, result.rowStride)
@@ -261,11 +261,11 @@ private func(Little: bool, Alpha: bool) decodeYuv444WordTiles(input: const [..] 
                         #static if Alpha
                         {
                             let a = loadYuvWords!{Little}(at + alphaOffset)
-                            convertEightYuvaWords(output + 4 * column, y, cb, cr, a, &vectorFactors)
+                            convertEightYuvaWords(output + 4 * column, y, cb, cr, a, ref vectorFactors)
                         }
                         else
                         {
-                            convertEightYuvWords(cast([*] u8, output + 3 * column), y, cb, cr, &vectorFactors)
+                            convertEightYuvWords(cast([*] u8, output + 3 * column), y, cb, cr, ref vectorFactors)
                         }
 
                         column += 8
@@ -279,7 +279,7 @@ private func(Little: bool, Alpha: bool) decodeYuv444WordTiles(input: const [..] 
                     let cb     = cast(s64, readYuvWord!{Little}(at + cbOffset)) - 32768
                     let cr     = cast(s64, readYuvWord!{Little}(at + crOffset)) - 32768
                     let target = output + channels * column
-                    writeYuvWordPixel(target, y, cb, cr, &factors)
+                    writeYuvWordPixel(target, y, cb, cr, ref factors)
                     #static if Alpha
                     {
                         target[3] = cast(u16, readYuvWord!{Little}(at + alphaOffset))
@@ -311,7 +311,7 @@ private func splitYuvWordFactor(value: s64)->SplitYuvWordFactor
     return {cast(s32, integral), cast(s32, value - (integral << 16))}
 }
 
-private func makeYuvWordVectorFactors(factors: const *YuvWordFactors)->YuvWordVectorFactors
+private func makeYuvWordVectorFactors(factors: *const YuvWordFactors)->YuvWordVectorFactors
 {
     return {splitYuvWordFactor(factors.luma), splitYuvWordFactor(factors.red),
             splitYuvWordFactor(factors.greenCb), splitYuvWordFactor(factors.greenCr),
@@ -319,10 +319,10 @@ private func makeYuvWordVectorFactors(factors: const *YuvWordFactors)->YuvWordVe
 }
 
 #[Swag.Inline]
-private func(Little: bool) loadYuvWords(input: const [*] u8)->Math.Simd.U16x8
+private func loadYuvWords!{Little: bool}(input: [*] const u8)->Math.Simd.U16x8
 {
     using Math.Simd
-    let words = load(cast(const [*] u16, input))
+    let words = load(cast([*] const u16, input))
     #static if Little == Core.BIG_ENDIAN
     {
         return (words << 8) | (words >> 8)
@@ -339,7 +339,7 @@ private struct RgbWordVectors
 }
 
 #[Swag.Inline]
-private func convertFourYuvWords(y, cb, cr: Math.Simd.U32x4, factors: const *YuvWordVectorFactors)->RgbWordVectors
+private func convertFourYuvWords(y, cb, cr: Math.Simd.U32x4, factors: *const YuvWordVectorFactors)->RgbWordVectors
 {
     using Math.Simd
     let luma = Math.max(cast #bit(S32x4, y) - factors.offset, splat(0_s32))
@@ -358,7 +358,7 @@ private func convertFourYuvWords(y, cb, cr: Math.Simd.U32x4, factors: const *Yuv
 }
 
 #[Swag.Inline]
-private func convertEightYuvWords(output: [*] u8, y, cb, cr: Math.Simd.U16x8, factors: const *YuvWordVectorFactors)
+private func convertEightYuvWords(output: [*] u8, y, cb, cr: Math.Simd.U16x8, factors: *const YuvWordVectorFactors)
 {
     using Math.Simd
     let low  = convertFourYuvWords(widenLow(y), widenLow(cb), widenLow(cr), factors)
@@ -370,7 +370,7 @@ private func convertEightYuvWords(output: [*] u8, y, cb, cr: Math.Simd.U16x8, fa
 }
 
 #[Swag.Inline]
-private func convertEightYuvaWords(output: [*] u16, y, cb, cr, alpha: Math.Simd.U16x8, factors: const *YuvWordVectorFactors)
+private func convertEightYuvaWords(output: [*] u16, y, cb, cr, alpha: Math.Simd.U16x8, factors: *const YuvWordVectorFactors)
 {
     using Math.Simd
     let low    = convertFourYuvWords(widenLow(y), widenLow(cb), widenLow(cr), factors)

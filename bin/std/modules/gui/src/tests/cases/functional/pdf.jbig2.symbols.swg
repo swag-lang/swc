@@ -12,8 +12,8 @@ using Core, Core.Errors, Pixel, Pdf
     var bytes = expect Base64.decode(Encoded)
 
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, Properties, bytes.toSlice())
-    let pdf      = singlePagePdf(Resources, cast(const [..] u8, Content), objects.toSlice(), "[0 0 399 400]")
+    addStreamObject(ref objects, 5, Properties, bytes.toSlice())
+    let pdf      = singlePagePdf(Resources, cast([..] const u8, Content), objects.toSlice(), "[0 0 399 400]")
     let document = expect Document.decode(pdf.toSlice())
     let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
     Swag.require(image.pixelFormat == .Gray8 and image.width == 399 and image.height == 400)
@@ -21,10 +21,10 @@ using Core, Core.Errors, Pixel, Pdf
 
     var error: Swag.Error
     var budget = 1_u64
-    discard catch Jbig2.decodeSymbolDictionary(bytes.toSlice()[41 until 317], &budget) as error
+    discard catch Jbig2.decodeSymbolDictionary(bytes.toSlice()[41 until 317], ref budget) into error
     Swag.require(error.value() is UnsupportedFormatError and budget == 1)
 
     bytes[323] = 0     // Refer to the page-information segment, which does not define symbols.
-    discard catch decodeJbig2Bitmap(bytes.toSlice(), 399, 400) as error
+    discard catch decodeJbig2Bitmap(bytes.toSlice(), 399, 400) into error
     Swag.require(error.value() is InvalidFormatError)
 }

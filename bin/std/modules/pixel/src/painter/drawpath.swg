@@ -44,8 +44,8 @@ struct Context
     normal:          Math.Vector2
     prim1, prim2:    u64
     prev:            Math.Vector2
-    late path:       const *LinePath
-    late pen:        const *Pen
+    late path:       *const LinePath
+    late pen:        *const Pen
     offsetPath:      f32
 
     // Squared distance below which a contour point is not worth a segment of its own,
@@ -64,7 +64,7 @@ struct Context
     patternSourceCount:  s32
     error:               f32
     divError:            f32
-    late pattern:        const [*] f32
+    late pattern:        [*] const f32
     patternCount:        s32
 }
 
@@ -183,7 +183,7 @@ impl Painter
 {
     // All fragments enter the same nonzero fill with the same orientation. This
     // makes crossing stroke segments combine once even when their coverage overlaps.
-    private mtd recordStrokeContour(points: const [..] Math.Vector2)
+    private mtd recordStrokeContour(points: [..] const Math.Vector2)
     {
         let origin = points[0]
         var signedArea: f32
@@ -214,7 +214,7 @@ impl Painter
         .scanContourEnds.add(.scanPoints.count)
         var low  = .scanStrokeLow
         var high = .scanStrokeHigh
-        for &point in points
+        for ref point in points
         {
             low.x  = Math.min(low.x, point.x)
             low.y  = Math.min(low.y, point.y)
@@ -384,9 +384,9 @@ impl Painter
         switch #complete capStyle
         {
         case .None:     break
-        case .Triangle: .drawCapTriangle(p, d, sens, cxt.pen[], cxt.outline)
-        case .Round:    .drawCapRound(p, d, sens, cxt.pen[], cxt.outline)
-        case .Square:   .drawCapSquare(p, d, sens, cxt.pen[], cxt.outline)
+        case .Triangle: .drawCapTriangle(p, d, sens, deref cxt.pen, cxt.outline)
+        case .Round:    .drawCapRound(p, d, sens, deref cxt.pen, cxt.outline)
+        case .Square:   .drawCapSquare(p, d, sens, deref cxt.pen, cxt.outline)
         }
     }
 
@@ -646,10 +646,10 @@ impl Painter
         switch #complete cxt.pen.joinStyle
         {
         case .None:       break
-        case .Bevel:      .drawJoinBevel(p, d1, d2, cxt.pen[])
-        case .Round:      .drawJoinRound(p, d1, d2, cxt.pen[])
-        case .Miter:      .drawJoinMiter(p, d1, d2, true, cxt.pen[])
-        case .MiterBevel: .drawJoinMiter(p, d1, d2, false, cxt.pen[])
+        case .Bevel:      .drawJoinBevel(p, d1, d2, deref cxt.pen)
+        case .Round:      .drawJoinRound(p, d1, d2, deref cxt.pen)
+        case .Miter:      .drawJoinMiter(p, d1, d2, true, deref cxt.pen)
+        case .MiterBevel: .drawJoinMiter(p, d1, d2, false, deref cxt.pen)
         }
     }
 
@@ -675,7 +675,7 @@ impl Painter
         return 0
     }
 
-    private mtd tryRecordDashOutline(cxt: *Context, pieces: const [..] ScanDashPiece, endCap: DashCapStyle)->bool
+    private mtd tryRecordDashOutline(cxt: *Context, pieces: [..] const ScanDashPiece, endCap: DashCapStyle)->bool
     {
         if pieces.count < 2 or pieces.count > 4
         {
@@ -1176,7 +1176,7 @@ impl Painter
             return
 
         case .Pattern:
-            cxt.pattern      = cast(const [*] f32, cxt.pen.pattern.storage())
+            cxt.pattern      = cast([*] const f32, cxt.pen.pattern.storage())
             cxt.patternCount = cast(s32, cxt.pen.pattern.count)
             if cxt.patternCount != 0
             {
@@ -1509,7 +1509,7 @@ impl Painter
                 n.normalizeOrZero()
                 var c = n.cross(1)
                 c *= cxt.capSize2
-                .drawLineCap(cxt.pen.begCapStyle, v1, c, 1.0, cxt.pen[], true, cxt.outline)
+                .drawLineCap(cxt.pen.begCapStyle, v1, c, 1.0, deref cxt.pen, true, cxt.outline)
             }
 
             // Draw end cap
@@ -1521,7 +1521,7 @@ impl Painter
                 n.normalizeOrZero()
                 var c = n.cross(1)
                 c *= cxt.capSize2
-                .drawLineCap(cxt.pen.endCapStyle, v1, c, -1.0, cxt.pen[], false, cxt.outline)
+                .drawLineCap(cxt.pen.endCapStyle, v1, c, -1.0, deref cxt.pen, false, cxt.outline)
             }
         }
 
@@ -1652,9 +1652,9 @@ private func promoteHairline(pen: Pen, deviceScale: f32)->Pen
             }
             else
             {
-                for &value in result.pattern
+                for ref value in result.pattern
                 {
-                    value[] *= ratio
+                    deref value *= ratio
                 }
             }
         }
@@ -1711,7 +1711,7 @@ public impl Painter
 
         if pen.size * deviceScale >= 1
         {
-            if not .recordScanLine(path, &pen)
+            if not .recordScanLine(path, ref pen)
             {
                 .strokePath(path, pen)
             }
@@ -1720,14 +1720,14 @@ public impl Painter
         }
 
         let promoted = promoteHairline(pen, deviceScale)
-        if not .recordScanLine(path, &promoted)
+        if not .recordScanLine(path, ref promoted)
         {
             .strokePath(path, promoted)
         }
     }
 
     // A flat-ended line is one four-edge outline with no join or dash state.
-    private mtd recordScanLine(path: const *LinePath, pen: const *Pen)->bool
+    private mtd recordScanLine(path: *const LinePath, pen: *const Pen)->bool
     {
         if not .canRecordScanPath() or
            path.isClosed or
@@ -1738,7 +1738,7 @@ public impl Painter
            pen.begCapStyle != .None or
            pen.endCapStyle != .None or
            pen.plotOffset != 0 or
-           strokeHasOutline(pen[])
+           strokeHasOutline(deref pen)
         {
             return false
         }
@@ -1808,12 +1808,12 @@ public impl Painter
     {
         var cxt: Context
         cxt.path    = path
-        cxt.pen     = &pen
+        cxt.pen     = ref pen
         cxt.outline = outline
-        .setMinifiedStrokeLimits(&cxt, pen)
+        .setMinifiedStrokeLimits(ref cxt, pen)
         if pen.dashStyle != .None
         {
-            preparePattern(&cxt)
+            preparePattern(ref cxt)
         }
 
         if outline == 0 and
@@ -1841,7 +1841,7 @@ public impl Painter
                               pen.dashEndCapStyle != .Triangle and
                               .curState.transform.m12 == 0 and
                               .curState.transform.m21 == 0
-            .drawPath(&cxt)
+            .drawPath(ref cxt)
             .emitScanFill(first, .scanStrokeLow, .scanStrokeHigh, pen.brush.color, .NonZero, stroke: true)
             return
         }
@@ -1854,7 +1854,7 @@ public impl Painter
         .resetTextureFont()
 
         .startOverlapMode(pen)
-        .drawPath(&cxt)
+        .drawPath(ref cxt)
         .stopOverlapMode()
     }
 
@@ -2016,17 +2016,17 @@ public impl Painter
 
         var cxt: Context
         cxt.outline = outline
-        .setMinifiedStrokeLimits(&cxt, pen)
+        .setMinifiedStrokeLimits(ref cxt, pen)
         for p in pathList.paths
         {
             cxt.path = p
-            cxt.pen  = &pen
+            cxt.pen  = ref pen
             if pen.dashStyle != .None
             {
-                preparePattern(&cxt)
+                preparePattern(ref cxt)
             }
 
-            .drawPath(&cxt)
+            .drawPath(ref cxt)
         }
 
         .stopOverlapMode()

@@ -27,7 +27,7 @@ func raiseNativeError(code: u32) fail
 // Produces no value, so its expansion records no register. A caller consuming the expansion's
 // payload must read that as 'already emitted', not as 'not emitted yet'.
 #[Swag.Inline]
-func unmapView(_: const [*] void?) fail
+func unmapView(_: maybe [*] const void) fail
 {
     g_Unmapped += 1
     if not processId()
@@ -38,8 +38,8 @@ func unmapView(_: const [*] void?) fail
 
 struct Region
 {
-    view:       *void?
-    nativeView: *void?
+    view:       maybe *void
+    nativeView: maybe *void
     mapHandle:  u64
     fileHandle: u64
     length:     u64
@@ -84,7 +84,7 @@ var g_Storage: u64
     g_Released = 0
     g_Unmapped = 0
 
-    var region = Region{&g_Storage, &g_Storage, 11, 22, 96, true}
+    var region = Region{ref g_Storage, ref g_Storage, 11, 22, 96, true}
     region.closeNative()
 
     Swag.require(g_Unmapped == 1)

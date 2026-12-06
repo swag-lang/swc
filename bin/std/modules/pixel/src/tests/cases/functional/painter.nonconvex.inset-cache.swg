@@ -49,11 +49,11 @@ private func requireSamePoint(actual, expected: Math.Vector2)
 #test
 {
     var path: LinePath
-    buildConcavePath(&path, 256)
+    buildConcavePath(ref path, 256)
 
     var painter: Painter
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
 
     Swag.require(not path.polygon.isConvex)
@@ -80,35 +80,35 @@ private func verifyMeshInset(painter: *Painter, path: *LinePath, firstVertex: u6
 #test
 {
     var path: LinePath
-    buildConcavePath(&path, 256)
+    buildConcavePath(ref path, 256)
     var painter: Painter
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyMeshInset(&painter, &path, 0, 0.5)
+    verifyMeshInset(ref painter, ref path, 0, 0.5)
 
     painter.begin()
     painter.setTransform(Math.Transform2.createScale(2, 2, 0, 0))
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyMeshInset(&painter, &path, 0, 0.25)
+    verifyMeshInset(ref painter, ref path, 0, 0.25)
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyMeshInset(&painter, &path, 0, 0.5)
+    verifyMeshInset(ref painter, ref path, 0, 0.5)
 }
 
 #test
 {
     var path: LinePath
-    buildConcavePath(&path, 128)
+    buildConcavePath(ref path, 128)
     var painter: Painter
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyMeshInset(&painter, &path, 0, 0.5)
+    verifyMeshInset(ref painter, ref path, 0, 0.5)
     Swag.require(path.triangles.vertices.count != 0)
 
     path.transform(Math.Transform2.createTranslation(9, 7))
@@ -116,32 +116,32 @@ private func verifyMeshInset(painter: *Painter, path: *LinePath, firstVertex: u6
     Swag.require(path.triangleOffsets.isEmpty())
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyMeshInset(&painter, &path, 0, 0.5)
+    verifyMeshInset(ref painter, ref path, 0, 0.5)
     Swag.require(path.triangles.vertices.count != 0)
 }
 
 #test
 {
     var paths: LinePathList
-    buildRuleContours(&paths)
+    buildRuleContours(ref paths)
     var painter: Painter
 
     let nonZero = paths.normalizedFill(.NonZero, byDirection: false)
     painter.begin()
-    painter.fillPath(&paths, Color.fromArgb(Argb.Red), .NonZero)
+    painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .NonZero)
     painter.end()
     let nonZeroMesh = nonZero.paths[nonZero.paths.count - 1]
-    verifyMeshInset(&painter, nonZeroMesh, 0, 0.5)
+    verifyMeshInset(ref painter, nonZeroMesh, 0, 0.5)
     let nonZeroVertices = nonZeroMesh.triangles.vertices.count
 
     let evenOdd = paths.normalizedFill(.EvenOdd, byDirection: false)
     painter.begin()
-    painter.fillPath(&paths, Color.fromArgb(Argb.Red), .EvenOdd)
+    painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .EvenOdd)
     painter.end()
     let evenOddMesh = evenOdd.paths[evenOdd.paths.count - 1]
-    verifyMeshInset(&painter, evenOddMesh, 0, 0.5)
+    verifyMeshInset(ref painter, evenOddMesh, 0, 0.5)
     Swag.require(evenOddMesh.triangles.vertices.count != 0)
     Swag.require(nonZeroVertices != 0)
 }
@@ -159,39 +159,39 @@ private func verifyRawMeshVertices(painter: *Painter, path: *LinePath)
 #test
 {
     var path: LinePath
-    buildConcavePath(&path, 128)
+    buildConcavePath(ref path, 128)
     var painter: Painter
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyMeshInset(&painter, &path, 0, 0.5)
+    verifyMeshInset(ref painter, ref path, 0, 0.5)
 
     painter.begin()
     painter.removeParams(.Antialiased)
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyRawMeshVertices(&painter, &path)
+    verifyRawMeshVertices(ref painter, ref path)
 }
 
 #[Swag.TestTag("nonconvex.inset.cache.fallback")]
 #test
 {
     var path: LinePath
-    buildConcavePath(&path, 128)
+    buildConcavePath(ref path, 128)
     var painter: Painter
 
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
-    verifyMeshInset(&painter, &path, 0, 0.5)
+    verifyMeshInset(ref painter, ref path, 0, 0.5)
     Swag.require(path.triangleOffsets.count == path.triangles.vertices.count)
 
     // Exercise the documented no-offset fallback after warming the candidate inset cache.
     path.triangleOffsets.clear()
     painter.begin()
-    painter.fillPath(&path, Color.fromArgb(Argb.Red))
+    painter.fillPath(ref path, Color.fromArgb(Argb.Red))
     painter.end()
     Swag.require(path.triangleOffsets.isEmpty())
-    verifyRawMeshVertices(&painter, &path)
+    verifyRawMeshVertices(ref painter, ref path)
 }

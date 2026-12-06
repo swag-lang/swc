@@ -7,17 +7,17 @@ struct MissingConstUnaryMe
 
 impl MissingConstUnaryMe
 {
-    mtd(op: Swag.Operator) opUnary()->MissingConstUnaryMe { return {}; }     // swc-expected-error {{sema_err_spec_op_signature}}
+    mtd opUnary!{op: Swag.Operator}()->MissingConstUnaryMe { return {}; }     // swc-expected-error {{sema_err_spec_op_signature}}
 }
 
-struct(T) GenericMissingConstUnaryMe
+struct GenericMissingConstUnaryMe!{T}
 {
     value: T
 }
 
 impl GenericMissingConstUnaryMe
 {
-    mtd(op: Swag.Operator) opUnary()->GenericMissingConstUnaryMe!{T} { return {}; }     // swc-expected-error {{sema_err_spec_op_signature}}
+    mtd opUnary!{op: Swag.Operator}()->GenericMissingConstUnaryMe!{T} { return {}; }     // swc-expected-error {{sema_err_spec_op_signature}}
 }
 
 struct BadMultiIndexGet {}
@@ -38,7 +38,7 @@ impl BadMultiIndexSet
 
 impl BadMultiIndexAssign
 {
-    mtd(op: Swag.Operator) opIndexAssign(row: s32, col: u32, value: s32) {}     // swc-expected-error {{sema_err_spec_op_signature}}
+    mtd opIndexAssign!{op: Swag.Operator}(row: s32, col: u32, value: s32) {}     // swc-expected-error {{sema_err_spec_op_signature}}
 }
 
 // 'opIndexPtr' must hand back a non-null single-value pointer: the element's address.
@@ -49,7 +49,7 @@ impl BadIndexPtrValueReturn
 
 impl BadIndexPtrNullableReturn
 {
-    mtd opIndexPtr(index: u64)->*s32? { discard index; return null }     // swc-expected-error {{sema_err_spec_op_signature}}
+    mtd opIndexPtr(index: u64)->maybe *s32 { discard index; return null }     // swc-expected-error {{sema_err_spec_op_signature}}
 }
 
 #test

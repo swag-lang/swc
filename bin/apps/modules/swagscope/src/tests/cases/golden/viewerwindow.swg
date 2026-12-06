@@ -20,7 +20,7 @@ func lensEntryOnFirstPage(window: *ViewerWindow, title: string)->bool
     let listHeight = room - fixed
     for row in window.lens.rows where row.entry < row.section.entries.count
     {
-        let entry = &row.section.entries[row.entry]
+        let entry = ref row.section.entries[row.entry]
         if entry.title == title
         {
             return row.top + row.height <= listHeight
@@ -48,7 +48,7 @@ func completeLensExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
 // A golden can look plausibly rounded at fit-to-window scale while a square child has actually
 // repainted its corner. Pin the document panel's own antialiased transition as well as its image.
-func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
+func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
 {
     let rect    = panel.surfaceRect()
     let radius  = cast(s32, panel.themeRects().panel_Bk.radius)
@@ -89,18 +89,18 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 {
     var host: Testing.HeadlessHost
     host.setup(900, 700)
-    shipFrame(&host)
+    shipFrame(ref host)
 
     let appIcon = expect Image.decode(".png", AppIcon)
     host.app.setAppIcon(appIcon)
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     let dialog = window.createAboutDialog({year: 2026, month: 9, day: 1}, version: "1.2.3")
     dialog.applyLayout()
 
     let surface = unwrap dialog.surface
     var image   = host.renderSurface(surface)
-    Pixel.Testing.assertImageGolden(&image, "about")
+    Pixel.Testing.assertImageGolden(ref image, "about")
     surface.destroy()
 }
 
@@ -115,12 +115,12 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     host.theme.setDark()
     host.notify(.ThemeChanged)
 
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(640, 420)
     window.currentFile = "broken.png"
     for key in ["image", "hex", "binary"]
     {
-        for &plugin, index in window.index.plugins where plugin.key == key
+        for ref plugin, index in window.index.plugins where plugin.key == key
         {
             window.choices.add(ViewerPluginChoice{pluginIndex: cast(u32, index), key: key})
         }
@@ -144,7 +144,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     Testing.assertContentFits(view)
 
     var image = host.render(window)
-    Pixel.Testing.assertImageGolden(&image, "error")
+    Pixel.Testing.assertImageGolden(ref image, "error")
 }
 
 // Progressive content keeps streaming without covering useful output. A viewer asks for the
@@ -154,7 +154,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 {
     var host: Testing.HeadlessHost
     host.setup(800, 560)
-    shipFrame(&host)
+    shipFrame(ref host)
 
     let fileName = goldenTempFile("scope-loading.html")
     expect File.writeAllText(fileName, "<p>ready</p>")
@@ -162,7 +162,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .currentFile = fileName
         .choices.add(ViewerPluginChoice{pluginIndex: 0, key: "html"})
@@ -217,7 +217,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     Swag.require(window.loadingOverlay.label.position.width > 0 and window.loadingOverlay.label.position.height > 0)
     Swag.require(Math.abs(window.loadingOverlay.label.position.center().y - window.loadingOverlay.spinner.position.center().y) <= 0.5)
     var image = host.render(window)
-    Pixel.Testing.assertImageGolden(&image, "loading")
+    Pixel.Testing.assertImageGolden(ref image, "loading")
 
     // A newly selected progressive viewer loads behind the preceding document. The activity
     // mark belongs over that preserved document until the replacement can publish its first frame.
@@ -258,11 +258,11 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
 
     var index  = createViewerPluginRegistry()
-    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
     let datas = scopeTestDataDirectory()
     window.systemPlaces.clear()
@@ -274,7 +274,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     host.theme.metrics.surfaceWnd_CornerRadius = 0
     host.notify(.ThemeChanged)
     window.home.refresh()
-    completeHomeFolders(&host, window.home)
+    completeHomeFolders(ref host, window.home)
     window.applyLayout()
 
     let home = window.home
@@ -285,7 +285,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     let chips = home.placeRect(1).right() - home.placeRect(0).x
     Swag.require(Math.abs(home.placeRect(0).x + chips * 0.5 - home.clientRect().horzCenter()) <= 1)
     var image = host.renderSettled(window)
-    Pixel.Testing.assertImageGolden(&image, "surface")
+    Pixel.Testing.assertImageGolden(ref image, "surface")
 }
 
 // Pins the open-document composition in Encre: the document and its faint readings, nothing above
@@ -295,7 +295,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    shipFrame(&host)
+    shipFrame(ref host)
 
     host.theme.setDark()
     host.theme.metrics.surfaceWnd_ShadowSize   = 0
@@ -304,14 +304,14 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 
     var index = createViewerPluginRegistry()
 
-    with let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, #move index)
     {
         .resize(960, 680)
         .openFile(viewerFixturePath())
     }
 
-    completeQueuedViewerFile(&host, window)
-    completeViewerStatistics(&host, window)
+    completeQueuedViewerFile(ref host, window)
+    completeViewerStatistics(ref host, window)
     window.applyLayout()
     host.settleAnimations(window, 4)
 
@@ -321,16 +321,16 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     Swag.require(window.currentCommands == null and not window.viewerBar.isLocallyVisible())
     Swag.require(window.searchBox.isEnabled() and not window.searchBar.isLocallyVisible())
     var image = host.render(window)
-    assertViewerPanelCorner(&image, window.documentPanel)
-    Pixel.Testing.assertImageGolden(&image, "viewer.dark")
+    assertViewerPanelCorner(ref image, window.documentPanel)
+    Pixel.Testing.assertImageGolden(ref image, "viewer.dark")
 
     window.showSearch()
     window.searchBox.setText("verification marker")
-    completeViewerSearch(&host, window)
+    completeViewerSearch(ref host, window)
     discard host.render(window)
     host.fireTimers()
     var search = host.render(window)
-    Pixel.Testing.assertImageGolden(&search, "search.dark")
+    Pixel.Testing.assertImageGolden(ref search, "search.dark")
     window.searchBox.setText("")
     window.hideSearch()
 }
@@ -349,18 +349,18 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.theme.setDark()
     host.notify(.ThemeChanged)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 680)
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.lens.open()
     host.finishAnimations()
 
-    var fileSection: *Lens.Section?
-    var viewSection: *Lens.Section?
+    var fileSection: maybe *Lens.Section
+    var viewSection: maybe *Lens.Section
     for section in window.lens.results.sections
     {
         if section
@@ -406,7 +406,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     window.applyLayout()
 
     var image = host.render(window)
-    Pixel.Testing.assertImageGolden(&image, "viewer.lens.markdown.encre")
+    Pixel.Testing.assertImageGolden(ref image, "viewer.lens.markdown.encre")
 }
 
 // Entering folder exploration puts its common actions in the lens without a command query.
@@ -423,19 +423,19 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    shipFrame(&host)
+    shipFrame(ref host)
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 680)
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.exploreFolder()
     let explorer = unwrap window.explorer
-    completeLensExplorer(&host, explorer)
+    completeLensExplorer(ref host, explorer)
     Swag.require(explorer.entries.count == 1)
     var selected = Swag.U64.Max
-    for &entry, index in explorer.entries where entry.name == Path.fileName(fileName)
+    for ref entry, index in explorer.entries where entry.name == Path.fileName(fileName)
     {
         selected = index
     }
@@ -445,8 +445,8 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     window.lens.open()
     host.finishAnimations()
 
-    var folderSection: *Lens.Section?
-    var fileSection:   *Lens.Section?
+    var folderSection: maybe *Lens.Section
+    var fileSection:   maybe *Lens.Section
     for section in window.lens.results.sections where section and section.label == appStrings().lens_Folder
     {
         folderSection = section
@@ -475,5 +475,5 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 
     var image = host.render(window)
     image.crop(window.lens.body())
-    Pixel.Testing.assertImageGolden(&image, "viewer.lens.explorer.paper")
+    Pixel.Testing.assertImageGolden(ref image, "viewer.lens.explorer.paper")
 }

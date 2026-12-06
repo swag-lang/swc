@@ -7,7 +7,7 @@ using Core
 #test
 {
     let pcm     = expect File.readAllBytes(audioGetTestDataPath("flac-quad-20bit-250000.pcm"))
-    let samples = Swag.makeSlice(cast(const [*] s16, pcm.storage()), pcm.count / #sizeof(s16))
+    let samples = Swag.makeSlice(cast([*] const s16, pcm.storage()), pcm.count / #sizeof(s16))
     for extension in [".flac", ".oga"]
     {
         let untagged = Format.toString("flac-quad-20bit-250000%", extension)
@@ -19,7 +19,7 @@ using Core
             let mask  = index ? 0x0107_u32 : 0x0033_u32
             Swag.require(sound.numChannels() == 4 and sound.speakerChannelMask() == mask, name)
             var decoded: Array!{s16}
-            expect sound.decodePcm16(func|&decoded|(part)
+            expect sound.decodePcm16(func|ref decoded|(part)
             {
                 decoded.add(part)
                 return true

@@ -79,7 +79,7 @@ func prefixSums(lanes: *WordLanes)
         lanes.right[i] = 0xFFFF_0000 + cast(u32, i)
     }
 
-    xorWords(&lanes)
+    xorWords(ref lanes)
     for i in 8
     {
         Swag.require(lanes.result[i] == ((cast(u32, i) * 0x0101_0101) ^ (0xFFFF_0000 + cast(u32, i))))
@@ -95,13 +95,13 @@ func prefixSums(lanes: *WordLanes)
         lanes.right[i] = 2.0_f32
     }
 
-    scaleAndBias(&lanes)
+    scaleAndBias(ref lanes)
     for i in 8
     {
         Swag.require(lanes.result[i] == (cast(f32, i) - 3.0_f32) * 2.0_f32 + 1.5_f32)
     }
 
-    magnitudes(&lanes)
+    magnitudes(ref lanes)
     Swag.require(lanes.result[0] == 3.0_f32 and
                  lanes.result[1] == 2.0_f32 and
                  lanes.result[2] == 1.0_f32 and
@@ -119,7 +119,7 @@ func prefixSums(lanes: *WordLanes)
         lanes.result[i] = 99
     }
 
-    addSixWords(&lanes)
+    addSixWords(ref lanes)
     for i in 6
     {
         Swag.require(lanes.result[i] == cast(u32, i) * 4 + 0x8000_0001)
@@ -135,7 +135,7 @@ func prefixSums(lanes: *WordLanes)
         lanes.left[i] = cast(u32, i) + 1
     }
 
-    prefixSums(&lanes)
+    prefixSums(ref lanes)
     var expected = 0_u32
     for i in 8
     {

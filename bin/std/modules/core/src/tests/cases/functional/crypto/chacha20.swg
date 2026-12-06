@@ -16,7 +16,7 @@ func testKey()->[Crypto.ChaCha20KeySize] u8
 
 func testNonce()->[Crypto.ChaCha20NonceSize] u8 => [0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x4A, 0x00, 0x00, 0x00, 0x00]
 
-func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, initialCounter: u32)
+func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, initialCounter: u32)
 {
     var offset  = 0_u64
     var counter = initialCounter
@@ -148,7 +148,7 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
     let nonce = testNonce()
 
     var sourceBacking: [TestCount + 8] u8
-    let sourceBase   = cast(u64, cast(const [*] u8, sourceBacking.buffer))
+    let sourceBase   = cast(u64, cast([*] const u8, sourceBacking.buffer))
     let sourceOffset = (1 + 8 - (sourceBase & 7)) & 7
     var source       = sourceBacking[sourceOffset to sourceOffset + TestCount]
     for i in TestCount
@@ -156,16 +156,16 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
         source[i] = cast(u8, ((i * 37 + 11) & 0xFF))
     }
 
-    Swag.require((cast(u64, cast(const [*] u8, source.buffer)) & 7) == 1)
+    Swag.require((cast(u64, cast([*] const u8, source.buffer)) & 7) == 1)
 
     var expected: [TestCount] u8
     scalarChaCha20Xor(key, nonce, source[until TestCount], expected[until TestCount], 17)
 
     var destinationBacking: [TestCount + 8] u8
-    let destinationBase   = cast(u64, cast(const [*] u8, destinationBacking.buffer))
+    let destinationBase   = cast(u64, cast([*] const u8, destinationBacking.buffer))
     let destinationOffset = (3 + 8 - (destinationBase & 7)) & 7
     var destination       = destinationBacking[destinationOffset to destinationOffset + TestCount]
-    Swag.require((cast(u64, cast(const [*] u8, destination.buffer)) & 7) == 3)
+    Swag.require((cast(u64, cast([*] const u8, destination.buffer)) & 7) == 3)
     expect Crypto.chacha20Xor(key, nonce, source, destination, 17)
     for i in TestCount
     {
@@ -173,11 +173,11 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
     }
 
     var inPlaceBacking: [TestCount + 8] u8
-    let inPlaceBase   = cast(u64, cast(const [*] u8, inPlaceBacking.buffer))
+    let inPlaceBase   = cast(u64, cast([*] const u8, inPlaceBacking.buffer))
     let inPlaceOffset = (1 + 8 - (inPlaceBase & 7)) & 7
     var inPlace       = inPlaceBacking[inPlaceOffset to inPlaceOffset + TestCount]
-    Memory.copy(cast([*] void, inPlace.buffer), cast(const [*] void, source.buffer), TestCount)
-    Swag.require((cast(u64, cast(const [*] u8, inPlace.buffer)) & 7) == 1)
+    Memory.copy(cast([*] void, inPlace.buffer), cast([*] const void, source.buffer), TestCount)
+    Swag.require((cast(u64, cast([*] const u8, inPlace.buffer)) & 7) == 1)
     expect Crypto.chacha20Xor(key, nonce, inPlace, inPlace, 17)
     for i in TestCount
     {
@@ -234,7 +234,7 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
     Memory.set(actual.storage(), 0xA5, actual.count)
     let tooLong = actual.toSlice()[until 65537]
     var overflowErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Xor(key, nonce, source.toSlice()[until 65537], tooLong, Swag.U32.Max - 1023) as overflowErrorOutcome
+    discard catch Crypto.chacha20Xor(key, nonce, source.toSlice()[until 65537], tooLong, Swag.U32.Max - 1023) into overflowErrorOutcome
     let overflowError = overflowErrorOutcome.value()
     Swag.require((overflowError is Errors.OverflowError))
     for index in actual.count
@@ -247,13 +247,13 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
     let input     = source.toSlice()[1 until Capacity - 1]
     let reference = expected.toSlice()[1 until Capacity - 1]
     let first     = Swag.U32.Max - cast(u32, ((input.count - 1) / Crypto.ChaCha20BlockSize))
-    let keyPtr    = &key
-    let noncePtr  = &nonce
+    let keyPtr    = ref key
+    let noncePtr  = ref nonce
     parallel for |keyPtr, noncePtr, input, reference, first| 3
     {
         var encrypted: Array!{u8}
         encrypted.resize(input.count)
-        expect Crypto.chacha20Xor(keyPtr[], noncePtr[], input, encrypted.toSlice(), first)
+        expect Crypto.chacha20Xor(deref keyPtr, deref noncePtr, input, encrypted.toSlice(), first)
         Swag.require(Slice.equals(encrypted.toSlice(), reference))
     }
 }
@@ -270,7 +270,7 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
 
     var twoBlocks: [Crypto.ChaCha20BlockSize + 1] u8
     var overflowErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Xor(key, nonce, twoBlocks, twoBlocks, Swag.U32.Max) as overflowErrorOutcome
+    discard catch Crypto.chacha20Xor(key, nonce, twoBlocks, twoBlocks, Swag.U32.Max) into overflowErrorOutcome
     let overflowError = overflowErrorOutcome.value()
     Swag.require((overflowError is Errors.OverflowError))
 }
@@ -284,17 +284,17 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
 
     var out: [16] u8
     var keyErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Block(key[until 31], 0, nonce) as keyErrorOutcome
+    discard catch Crypto.chacha20Block(key[until 31], 0, nonce) into keyErrorOutcome
     let keyError = keyErrorOutcome.value()
     Swag.require((keyError is Errors.BadParameterError))
     var nonceErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Block(key, 0, nonce[until 11]) as nonceErrorOutcome
+    discard catch Crypto.chacha20Block(key, 0, nonce[until 11]) into nonceErrorOutcome
     let nonceError = nonceErrorOutcome.value()
     Swag.require((nonceError is Errors.BadParameterError))
 
     var shorter: [8] u8
     var sizeErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Xor(key, nonce, out, shorter) as sizeErrorOutcome
+    discard catch Crypto.chacha20Xor(key, nonce, out, shorter) into sizeErrorOutcome
     let sizeError = sizeErrorOutcome.value()
     Swag.require((sizeError is Errors.BadParameterError))
 

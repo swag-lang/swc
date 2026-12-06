@@ -12,12 +12,12 @@ using Core, Pixel, Gui, Viewers
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     let view = assume cast(*PlainText.Panel, window.currentView)
-    completeTextReads(&host, view)
-    completeTextStatistics(&host, view)
+    completeTextReads(ref host, view)
+    completeTextStatistics(ref host, view)
     Swag.require(view.statistics.longestLine == 2)
 
     view.describeInformation(window.infoSheet)

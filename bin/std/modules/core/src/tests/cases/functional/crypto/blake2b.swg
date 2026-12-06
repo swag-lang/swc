@@ -27,7 +27,7 @@ func hexDigit(value: u8)->u8
     return (value - 'a') + 10
 }
 
-func assertBlake2b(data: const [..] u8, expected: string)
+func assertBlake2b(data: [..] const u8, expected: string)
 {
     let reference = hexBytes(expected)
 
@@ -106,29 +106,29 @@ func assertBlake2b(data: const [..] u8, expected: string)
     var uninitialized:        Hash.Blake2b
     var emptyOutput:          Array!{u8}
     var uninitializedOutcome: Swag.Error
-    discard catch uninitialized.finalize(emptyOutput.toSlice()) as uninitializedOutcome
+    discard catch uninitialized.finalize(emptyOutput.toSlice()) into uninitializedOutcome
     Swag.require(uninitializedOutcome.value() is Errors.BadParameterError)
 
     var emptyDigestOutcome: Swag.Error
-    discard catch Hash.Blake2b.create(0) as emptyDigestOutcome
+    discard catch Hash.Blake2b.create(0) into emptyDigestOutcome
     let emptyDigest = emptyDigestOutcome.value()
     Swag.require(emptyDigest != null)
     var hugeDigestOutcome: Swag.Error
-    discard catch Hash.Blake2b.create(Hash.Blake2bMaxDigestSize + 1) as hugeDigestOutcome
+    discard catch Hash.Blake2b.create(Hash.Blake2bMaxDigestSize + 1) into hugeDigestOutcome
     let hugeDigest = hugeDigestOutcome.value()
     Swag.require(hugeDigest != null)
 
     var hash = expect Hash.Blake2b.create(32)
     var wrong: [16] u8
     var lengthMismatchOutcome: Swag.Error
-    discard catch hash.finalize(wrong) as lengthMismatchOutcome
+    discard catch hash.finalize(wrong) into lengthMismatchOutcome
     let lengthMismatch = lengthMismatchOutcome.value()
     Swag.require(lengthMismatch != null)
 
     var oversizedKey:   [Hash.Blake2bMaxKeySize + 1] u8
     var digest:         [32] u8
     var hugeKeyOutcome: Swag.Error
-    discard catch Hash.Blake2b.computeKeyed(oversizedKey, "abc", digest) as hugeKeyOutcome
+    discard catch Hash.Blake2b.computeKeyed(oversizedKey, "abc", digest) into hugeKeyOutcome
     let hugeKey = hugeKeyOutcome.value()
     Swag.require(hugeKey != null)
 }
@@ -159,7 +159,7 @@ func assertBlake2b(data: const [..] u8, expected: string)
 
     var wrongLength:     [16] u8
     var mismatchOutcome: Swag.Error
-    discard catch hash.finalize(wrongLength) as mismatchOutcome
+    discard catch hash.finalize(wrongLength) into mismatchOutcome
     let mismatch = mismatchOutcome.value()
     Swag.require(mismatch is Errors.BadParameterError)
 
@@ -167,7 +167,7 @@ func assertBlake2b(data: const [..] u8, expected: string)
     expect hash.finalize(digest)
     var emptyOutput:      Array!{u8}
     var finalizedOutcome: Swag.Error
-    discard catch hash.finalize(emptyOutput.toSlice()) as finalizedOutcome
+    discard catch hash.finalize(emptyOutput.toSlice()) into finalizedOutcome
     Swag.require(finalizedOutcome.value() is Errors.BadParameterError)
     let expected = hexBytes("bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319")
     Swag.require(Crypto.constantTimeEqual(digest, expected.toSlice()))

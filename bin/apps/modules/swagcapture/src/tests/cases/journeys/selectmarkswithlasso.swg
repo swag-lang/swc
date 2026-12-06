@@ -27,7 +27,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("reopen restored marks", func|main, &path|()->bool
+    journey.waitFor("reopen restored marks", func|main, ref path|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and opened and opened.file == path and opened.forms.count == 2

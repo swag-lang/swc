@@ -54,7 +54,7 @@ namespace GenericReallocDefaultArgsCodegen
 
     namespace LocalMemory
     {
-        func free(buffer: [*] void?, size: u64, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+        func free(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
         {
             if not buffer
             {
@@ -68,10 +68,10 @@ namespace GenericReallocDefaultArgsCodegen
             req.address   = buffer
 
             let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-            talloc.free(&req)
+            talloc.free(ref req)
         }
 
-        func realloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null, alignment: u16 = 0, hint: string? = null, loc = #callerlocation)->[*] void?
+        func realloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null, alignment: u16 = 0, hint: maybe string = null, loc = #callerlocation)->maybe [*] void
         {
             gLastCaller       = loc
             gLastHintWasNull  = hint == null
@@ -87,7 +87,7 @@ namespace GenericReallocDefaultArgsCodegen
             req.alignment = alignment
 
             let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-            talloc.realloc(&req)
+            talloc.realloc(ref req)
             return req.address
         }
     }
@@ -98,10 +98,10 @@ namespace GenericReallocDefaultArgsCodegen
         right: s32
     }
 
-    struct(T) Buffer
+    struct Buffer!{T}
     {
-        allocator: IAllocator?
-        buffer:    [*] T?
+        allocator: maybe IAllocator
+        buffer:    maybe [*] T
         count:     u64
         capacity:  u64
     }
@@ -123,7 +123,7 @@ namespace GenericReallocDefaultArgsCodegen
                 return
             }
 
-            .buffer   = cast([*] T?, LocalMemory.realloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
+            .buffer   = cast(maybe [*] T, LocalMemory.realloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
             .capacity = newCapacity
         }
 
@@ -148,7 +148,7 @@ namespace GenericReallocDefaultArgsCodegen
                 .allocator = Swag.getContext().allocator
             }
 
-            .buffer   = cast([*] T?, LocalMemory.realloc(buffer: .buffer, newSize: newCapacity * #sizeof(T), oldSize: .capacity * #sizeof(T), allocator: .allocator))
+            .buffer   = cast(maybe [*] T, LocalMemory.realloc(buffer: .buffer, newSize: newCapacity * #sizeof(T), oldSize: .capacity * #sizeof(T), allocator: .allocator))
             .capacity = newCapacity
         }
 
@@ -199,7 +199,7 @@ namespace GenericReallocDefaultArgsCodegen
         }
     }
 
-    struct(T) Nested
+    struct Nested!{T}
     {
         values: Buffer!{T}
     }
@@ -226,7 +226,7 @@ namespace GenericReallocDefaultArgsCodegen
         }
     }
 
-    func(T, N: s32) runPositional(items: [N] T)->bool
+    func runPositional!{T, N: s32}(items: [N] T)->bool
     {
         resetTracker()
 
@@ -247,7 +247,7 @@ namespace GenericReallocDefaultArgsCodegen
         return ok
     }
 
-    func(T, N: s32) runNamed(items: [N] T)->bool
+    func runNamed!{T, N: s32}(items: [N] T)->bool
     {
         resetTracker()
 
@@ -268,7 +268,7 @@ namespace GenericReallocDefaultArgsCodegen
         return ok
     }
 
-    func(T) runNested(a, b, c: T)->bool
+    func runNested!{T}(a, b, c: T)->bool
     {
         var nested: Nested!{T}
         let ok = nested.runMixed(a, b, c)

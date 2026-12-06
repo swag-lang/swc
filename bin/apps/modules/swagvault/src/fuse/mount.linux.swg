@@ -6,7 +6,7 @@ namespace Fuse
 {
     struct Runtime
     {
-        library:       *void?
+        library:       maybe *void
         references:    u64
         late create:   Linux.fuse_new_fn
         late mount:    Linux.fuse_mount_fn
@@ -18,7 +18,7 @@ namespace Fuse
         late freeArgs: Linux.fuse_opt_free_args_fn
     }
 
-    private var g_Runtime:      *Runtime?
+    private var g_Runtime:      maybe *Runtime
     private var g_RuntimeMutex: Swag.Mutex
 
     func acquireRuntime()->*Runtime fail
@@ -31,7 +31,7 @@ namespace Fuse
             return unwrap g_Runtime
         }
 
-        func(T) symbol(library: *void, name: string)->T fail
+        func symbol!{T}(library: *void, name: string)->T fail
         {
             let address = Linux.dlsym(library, name.buffer)
             if not address
@@ -96,8 +96,8 @@ namespace Fuse
     {
         volume:             Volume
         volumeOpen:         bool
-        runtime:            *Runtime?
-        native:             *void?
+        runtime:            maybe *Runtime
+        native:             maybe *void
         mounted:            bool
         createdDestination: bool
         destination:        String
@@ -111,7 +111,7 @@ namespace Fuse
 
     impl MountedVolume
     {
-        mtd start(path: string, password: const [..]u8, target: string, readOnly: bool, protectionPassword: const [..]u8) fail
+        mtd start(path: string, password: [..] const u8, target: string, readOnly: bool, protectionPassword: [..] const u8) fail
         {
             if target.count == 0 or target[0] != '/' or not Utf8.isValid(target)
             {
@@ -138,7 +138,7 @@ namespace Fuse
             }
 
             var info: Linux.stat
-            if Linux.fstatat(Linux.AT_FDCWD, unwrap .destination.buffer, &info, Linux.AT_SYMLINK_NOFOLLOW) != 0 or
+            if Linux.fstatat(Linux.AT_FDCWD, unwrap .destination.buffer, ref info, Linux.AT_SYMLINK_NOFOLLOW) != 0 or
                (info.st_mode & Linux.S_IFMT) != Linux.S_IFDIR or
                info.st_uid != .uid or
                (info.st_mode & (Linux.S_IWGRP | Linux.S_IWOTH)) != 0
@@ -163,11 +163,11 @@ namespace Fuse
                 options += ",ro"
             }
 
-            var arguments: [3](*u8?) = [cast(*u8?, program.buffer), cast(*u8?, flag.buffer), cast(*u8?, options.buffer)]
-            var args = Linux.fuse_args{argc: 3, argv: &arguments[0]}
-            defer (.runtime!.freeArgs)(&args)
+            var arguments: [3]maybe *u8 = [cast(maybe *u8, program.buffer), cast(maybe *u8, flag.buffer), cast(maybe *u8, options.buffer)]
+            var args = Linux.fuse_args{argc: 3, argv: ref arguments[0]}
+            defer (.runtime!.freeArgs)(ref args)
             let operations = makeOperations()
-            .native = (.runtime.create)(&args, &operations, #sizeof(Linux.fuse_operations), me)
+            .native = (.runtime.create)(ref args, ref operations, #sizeof(Linux.fuse_operations), me)
             if not .native
             {
                 fail volumeError(.DriverUnavailable)
@@ -179,17 +179,17 @@ namespace Fuse
             }
 
             .mounted = true
-            Atomic.exchange(&.ready, 0)
-            try .worker.init(&serve, me)
+            Atomic.exchange(ref .ready, 0)
+            try .worker.init(ref serve, me)
             try .worker.start()
             .workerStarted = true
             let deadline = Time.monotonicMilliseconds() + 5000
-            while Atomic.get(&.ready) == 0 and Time.monotonicMilliseconds() < deadline
+            while Atomic.get(ref .ready) == 0 and Time.monotonicMilliseconds() < deadline
             {
                 Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
             }
 
-            if Atomic.get(&.ready) != 1
+            if Atomic.get(ref .ready) != 1
             {
                 fail volumeError(.DriverUnavailable)
             }
@@ -288,15 +288,15 @@ namespace Fuse
         mtd opDrop() { discard catch .close(force: true) }
     }
 
-    private func serve(thread: const *Threading.Thread)
+    private func serve(thread: *const Threading.Thread)
     {
         let owner = cast(*MountedVolume, unwrap thread.userParam)
         discard (owner.runtime!.loop)(unwrap owner.native)
-        Atomic.exchange(&owner.ready, 2)
+        Atomic.exchange(ref owner.ready, 2)
     }
 }
 
-func mountVaultNative(path: string, password: const [..]u8, destination: string, readOnly: bool, protectionPassword: const [..]u8)->*void fail
+func mountVaultNative(path: string, password: [..] const u8, destination: string, readOnly: bool, protectionPassword: [..] const u8)->*void fail
 {
     let owner = Memory.new!{Fuse.MountedVolume}()
     defer #fail Memory.delete(owner)
@@ -304,11 +304,11 @@ func mountVaultNative(path: string, password: const [..]u8, destination: string,
     return owner
 }
 
-func unmountVaultNative(handle: *(*void?), force: bool) fail
+func unmountVaultNative(handle: *maybe *void, force: bool) fail
 {
-    let owner = cast(*Fuse.MountedVolume, unwrap handle[])
+    let owner = cast(*Fuse.MountedVolume, unwrap deref handle)
     try owner.prepareStop(force)
-    handle[] = null
+    deref handle = null
     defer Memory.delete(owner)
     try owner.close(force: true)
 }

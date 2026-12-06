@@ -23,14 +23,14 @@ var globalValue: s32
 func freeFrameAddress()
 {
     var value: s32
-    heapFree(&value, 4)     // swc-expected-error {{sanity_err_free_borrowed}}
+    heapFree(ref value, 4)     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
 func freeElementAddress()
 {
     var values: [4] s32
-    heapFree(&values[1], 4)     // swc-expected-error {{sanity_err_free_borrowed}}
+    heapFree(ref values[1], 4)     // swc-expected-error {{sanity_err_free_borrowed}}
 }
 
 // A global outlives every scope, so the borrow rules leave it alone - and its address is
@@ -38,7 +38,7 @@ func freeElementAddress()
 #[Swag.Sanity(.Lifecycle, true)]
 func freeGlobalAddress()
 {
-    heapFree(&globalValue, 4)     // swc-expected-error {{sanity_err_free_global}}
+    heapFree(ref globalValue, 4)     // swc-expected-error {{sanity_err_free_global}}
 }
 
 var globalTable: [4] s32
@@ -46,7 +46,7 @@ var globalTable: [4] s32
 #[Swag.Sanity(.Lifecycle, true)]
 func freeGlobalElementAddress()
 {
-    heapFree(&globalTable[2], 4)     // swc-expected-error {{sanity_err_free_global}}
+    heapFree(ref globalTable[2], 4)     // swc-expected-error {{sanity_err_free_global}}
 }
 
 // --- Sound ---
@@ -62,19 +62,19 @@ func freeOwnAllocation()
 #[Swag.Sanity(.Lifecycle, true)]
 func borrowGlobalWithoutFreeing()->*s32
 {
-    return &globalValue
+    return ref globalValue
 }
 
 // What a global HOLDS is a different question from where the global lives: releasing an
 // allocation a global points at is exactly what a global owner is for.
-var globalOwned: *s32?
+var globalOwned: maybe *s32
 
 #[Swag.Sanity(.Lifecycle, true)]
 func freeWhatAGlobalHolds()->s32
 {
     globalOwned    = cast(*s32, heapAlloc(4))
-    globalOwned![] = 6
-    let value = globalOwned![]
+    deref unwrap globalOwned = 6
+    let value = deref unwrap globalOwned
     heapFree(unwrap globalOwned, 4)
     globalOwned = null
     return value
@@ -92,6 +92,6 @@ func freeWhatAGlobalHolds()->s32
 #test
 {
     freeOwnAllocation()
-    Swag.require(borrowGlobalWithoutFreeing() == &globalValue)
+    Swag.require(borrowGlobalWithoutFreeing() == ref globalValue)
     Swag.require(freeWhatAGlobalHolds() == 6)
 }

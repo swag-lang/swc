@@ -65,7 +65,7 @@ using Core, Gui, Gui.Testing, Viewers
     for picture in ["\\wmetafile8 01020304", "\\pngblip zz", "\\pngblip 123", "\\jpegblip 01020304"]
     {
         let source = Format.toString("{\\rtf1\\ansi {\\pict %}\\par Still readable.\\par}", picture)
-        let path   = writeTempFile("unsupported-picture.rtf", cast(const [..] u8, source.toString()))
+        let path   = writeTempFile("unsupported-picture.rtf", cast([..] const u8, source.toString()))
         defer discard catch File.delete(path)
         let document = expect Rtf.Document.load(path)
         Swag.require(document.images == 0 and document.omittedObjects == 1)
@@ -95,10 +95,10 @@ using Core, Gui, Gui.Testing, Viewers
 {
     for source in ["{\\rtf1 {\\pict\\pngblip 1234", "{\\rtf1 {\\pict\\pngblip\\bin100 x}}", "{\\rtf1 {\\pict\\pngblip\\bin-1 x}}"]
     {
-        let path = writeTempFile("damaged-picture.rtf", cast(const [..] u8, source))
+        let path = writeTempFile("damaged-picture.rtf", cast([..] const u8, source))
         defer discard catch File.delete(path)
         var error: Swag.Error
-        discard catch Rtf.Document.load(path) as error
+        discard catch Rtf.Document.load(path) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -107,7 +107,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = "{\\rtf1 {\\object {\\pict\\pngblip 010203}}{\\*\\unknown {\\pict\\pngblip 010203}} Visible.\\par}"
-    let path   = writeTempFile("ignored-picture.rtf", cast(const [..] u8, source))
+    let path   = writeTempFile("ignored-picture.rtf", cast([..] const u8, source))
     defer discard catch File.delete(path)
     let document = expect Rtf.Document.load(path)
     Swag.require(document.images == 0 and document.omittedObjects == 1)

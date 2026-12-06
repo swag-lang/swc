@@ -24,6 +24,6 @@ using Swag, Core, Core.Errors
     Swag.require(samples[0] == 0 and samples[14 * 512] == 0x1234)
 
     var error: Swag.Error
-    discard catch Raw.decodePanasonicC4(samples, strip[until strip.count - 1], 14, 513) as error
+    discard catch Raw.decodePanasonicC4(samples, strip[until strip.count - 1], 14, 513) into error
     Swag.require(error.value() is InvalidFormatError)
 }

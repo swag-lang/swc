@@ -20,11 +20,11 @@ private func intraKeyFixture(width, height: s32)->Nv12Frame fail
 
     let image = Image.create(width, height, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
-private func requireSameIntraPicture(a, b: const *PlanarFrame)
+private func requireSameIntraPicture(a, b: *const PlanarFrame)
 {
     Swag.require(a.width == b.width and a.height == b.height)
     Swag.require(Memory.compare(a.luma.storage(), b.luma.storage(), a.luma.count) == 0)
@@ -42,7 +42,7 @@ private impl Nv12Frame
         }
     }
 
-    mtd setIntraDecoded(frame: const *PlanarFrame)
+    mtd setIntraDecoded(frame: *const PlanarFrame)
     {
         .width  = frame.width
         .height = frame.height
@@ -66,29 +66,29 @@ private impl Nv12Frame
     let source  = expect intraKeyFixture(64, 64)
     var encoder = expect H264.Encoder.create(64, 64, quantizationQp: 36)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&source, 0, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref source, 0, 3_000))
     expect writer.flush()
     var decodedSource: Nv12Frame
     scope
     {
         var prefix = expect Reader.open(path)
         var picture: PlanarFrame
-        expect prefix.decodeFramePlanesInto(&picture, 0)
-        decodedSource.setIntraDecoded(&picture)
+        expect prefix.decodeFramePlanesInto(ref picture, 0)
+        decodedSource.setIntraDecoded(ref picture)
         Swag.require(Memory.compare(decodedSource.bytes.storage(), source.bytes.storage(), source.bytes.count) != 0)
     }
 
-    let held = expect encoder.encode(&decodedSource, 3_000, 3_000)
+    let held = expect encoder.encode(ref decodedSource, 3_000, 3_000)
     Swag.require(held.bytes.count <= 20)
     expect writer.addPacket(held)
-    expect writer.addPacket(expect encoder.encode(&source, 6_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref source, 6_000, 3_000))
     expect writer.end()
     var reader = expect Reader.open(path)
     var keyFrame, heldFrame, changedFrame: PlanarFrame
-    expect reader.decodeFramePlanesInto(&keyFrame, 0)
-    expect reader.decodeFramePlanesInto(&heldFrame, 1)
-    requireSameIntraPicture(&keyFrame, &heldFrame)
-    expect reader.decodeFramePlanesInto(&changedFrame, 2)
+    expect reader.decodeFramePlanesInto(ref keyFrame, 0)
+    expect reader.decodeFramePlanesInto(ref heldFrame, 1)
+    requireSameIntraPicture(ref keyFrame, ref heldFrame)
+    expect reader.decodeFramePlanesInto(ref changedFrame, 2)
     Swag.require(changedFrame.width == 64 and changedFrame.height == 64)
 }
 
@@ -100,15 +100,15 @@ private impl Nv12Frame
     defer discard catch File.delete(path)
     let source  = expect intraKeyFixture(64, 64)
     var legacy  = expect H264.Encoder.create(64, 64, quantizationQp: 0)
-    let pcm     = expect legacy.encode(&source, 0, 3_000)
+    let pcm     = expect legacy.encode(ref source, 0, 3_000)
     var encoder = expect H264.Encoder.create(64, 64, quantizationQp: 36)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-    let key     = expect encoder.encode(&source, 0, 3_000)
+    let key     = expect encoder.encode(ref source, 0, 3_000)
     Swag.require(key.isKeyFrame and key.bytes.count < pcm.bytes.count / 2)
     expect writer.addPacket(key)
     for index in 1_u64 until 4
     {
-        let held = expect encoder.encode(&source, index * 3_000, 3_000)
+        let held = expect encoder.encode(ref source, index * 3_000, 3_000)
         Swag.require(held.bytes.count <= 20)
         expect writer.addPacket(held)
     }
@@ -117,7 +117,7 @@ private impl Nv12Frame
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 4)
     var keyFrame, heldFrame: PlanarFrame
-    expect reader.decodeFramePlanesInto(&keyFrame, 0)
+    expect reader.decodeFramePlanesInto(ref keyFrame, 0)
     var squaredError = 0_u64
     for index in keyFrame.luma.count
     {
@@ -128,8 +128,8 @@ private impl Nv12Frame
     Swag.require(squaredError > 0 and squaredError < keyFrame.luma.count * 1_000)
     for index in 1_u64 until 4
     {
-        expect reader.decodeFramePlanesInto(&heldFrame, index)
-        requireSameIntraPicture(&keyFrame, &heldFrame)
+        expect reader.decodeFramePlanesInto(ref heldFrame, index)
+        requireSameIntraPicture(ref keyFrame, ref heldFrame)
     }
 }
 
@@ -141,14 +141,14 @@ private impl Nv12Frame
     let source  = expect intraKeyFixture(34, 18)
     var encoder = expect H264.Encoder.create(34, 18, quantizationQp: 36)
     var writer  = expect Mp4.FragmentedWriter.create(path, 34, 18, 90_000, encoder.decoderConfig())
-    expect writer.addPacket(expect encoder.encode(&source, 0, 3_000))
-    expect writer.addPacket(expect encoder.encode(&source, 3_000, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref source, 0, 3_000))
+    expect writer.addPacket(expect encoder.encode(ref source, 3_000, 3_000))
     expect writer.end()
     var reader = expect Reader.open(path)
     var first, held: PlanarFrame
-    expect reader.decodeFramePlanesInto(&first, 0)
-    expect reader.decodeFramePlanesInto(&held, 1)
-    requireSameIntraPicture(&first, &held)
+    expect reader.decodeFramePlanesInto(ref first, 0)
+    expect reader.decodeFramePlanesInto(ref held, 1)
+    requireSameIntraPicture(ref first, ref held)
 }
 
 // Each slice starts its own prediction and CAVLC contexts, including at a new IDR
@@ -165,22 +165,22 @@ private impl Nv12Frame
         shifted.shiftIntraLuma()
         var encoder = expect H264.Encoder.create(64, 64, 3, qp, 2)
         var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
-        expect writer.addPacket(expect encoder.encode(&initial, 0, 3_000))
-        expect writer.addPacket(expect encoder.encode(&shifted, 3_000, 3_000))
-        let held = expect encoder.encode(&shifted, 6_000, 3_000)
+        expect writer.addPacket(expect encoder.encode(ref initial, 0, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref shifted, 3_000, 3_000))
+        let held = expect encoder.encode(ref shifted, 6_000, 3_000)
         Swag.require(held.bytes.count <= 32)
         expect writer.addPacket(held)
-        expect writer.addPacket(expect encoder.encode(&shifted, 9_000, 3_000))
-        expect writer.addPacket(expect encoder.encode(&shifted, 12_000, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref shifted, 9_000, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref shifted, 12_000, 3_000))
         expect writer.end()
         var reader = expect Reader.open(path)
         Swag.require(reader.frameCount() == 5)
         var beforeKey, heldFrame, afterKey, afterHeld: PlanarFrame
-        expect reader.decodeFramePlanesInto(&beforeKey, 1)
-        expect reader.decodeFramePlanesInto(&heldFrame, 2)
-        requireSameIntraPicture(&beforeKey, &heldFrame)
-        expect reader.decodeFramePlanesInto(&afterKey, 3)
-        expect reader.decodeFramePlanesInto(&afterHeld, 4)
-        requireSameIntraPicture(&afterKey, &afterHeld)
+        expect reader.decodeFramePlanesInto(ref beforeKey, 1)
+        expect reader.decodeFramePlanesInto(ref heldFrame, 2)
+        requireSameIntraPicture(ref beforeKey, ref heldFrame)
+        expect reader.decodeFramePlanesInto(ref afterKey, 3)
+        expect reader.decodeFramePlanesInto(ref afterHeld, 4)
+        requireSameIntraPicture(ref afterKey, ref afterHeld)
     }
 }

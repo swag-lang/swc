@@ -11,22 +11,22 @@ func idleAllocator(allocator: *Allocator)->IAllocator
 {
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    return Swag.makeInterface(allocator, #typeof(allocator[]), IAllocator)
+    return Swag.makeInterface(allocator, #typeof(deref allocator), IAllocator)
 }
 
-func allocOne(itf: IAllocator, size: u64)->*void?
+func allocOne(itf: IAllocator, size: u64)->maybe *void
 {
     var request: AllocatorRequest
     request.size = size
-    itf.alloc(&request)
+    itf.alloc(ref request)
     return request.address
 }
 
-func freeOne(itf: IAllocator, address: *void?)
+func freeOne(itf: IAllocator, address: maybe *void)
 {
     var request: AllocatorRequest
     request.address = address
-    itf.free(&request)
+    itf.free(ref request)
 }
 
 const HeldCount = 2100
@@ -34,29 +34,29 @@ const HeldCount = 2100
 // Fills the first two pages of the 64-byte class and one block past them, so that the third page
 // is the current one and freeing everything keeps the first as the class's spare and retires the
 // second. Returns the second page.
-func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPage
+func fillFirstPages(itf: IAllocator, held: *[HeldCount] maybe *void)->*AllocatorPage
 {
     // The first page of a segment holds fewer blocks than the next, so each page is filled by
     // its own capacity; the block past a full page opens the next one.
-    held[][0] = allocOne(itf, 64)
+    (deref held)[0] = allocOne(itf, 64)
     var count = 1_u64
-    let first = unwrap allocatorPageOf(cast(u64, held[][0]))
+    let first = unwrap allocatorPageOf(cast(u64, (deref held)[0]))
     for first.capacityBytes() / first.blockSize
     {
-        held[][count] = allocOne(itf, 64)
+        (deref held)[count] = allocOne(itf, 64)
         count         += 1
     }
 
-    let second = unwrap allocatorPageOf(cast(u64, held[][count - 1]))
+    let second = unwrap allocatorPageOf(cast(u64, (deref held)[count - 1]))
     Swag.assert(second != first)
     for second.capacityBytes() / second.blockSize
     {
         Swag.assert(count < HeldCount)
-        held[][count] = allocOne(itf, 64)
+        (deref held)[count] = allocOne(itf, 64)
         count         += 1
     }
 
-    Swag.assert(allocatorPageOf(cast(u64, held[][count - 1])) != second)
+    Swag.assert(allocatorPageOf(cast(u64, (deref held)[count - 1])) != second)
     return second
 }
 
@@ -65,11 +65,11 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
 #test
 {
     var allocator: Allocator
-    let itf = idleAllocator(&allocator)
+    let itf = idleAllocator(ref allocator)
     defer allocator.releaseAll()
 
-    var held: [HeldCount] (*void?)
-    let page    = fillFirstPages(itf, &held)
+    var held: [HeldCount] maybe *void
+    let page    = fillFirstPages(itf, ref held)
     let segment = allocatorSegmentOf(page)
     let bit     = 1_u64 << (page.unitIndex >> segment.unitShift)
     let filled  = allocator.stats()
@@ -84,13 +84,13 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
     let emptied = allocator.stats()
     Swag.require(emptied.countPage == 2)
     Swag.require(emptied.countOsDecommit == filled.countOsDecommit)
-    Swag.require(atomicGet(&segment.idleMask) & bit)
+    Swag.require(atomicGet(ref segment.idleMask) & bit)
     Swag.require(allocatorIdleBytes() >= page.capacityBytes())
 
     let other = allocOne(itf, 200)
     Swag.require(allocatorPageOf(cast(u64, other)) == page)
     Swag.require(allocator.stats().countOsCommit == emptied.countOsCommit)
-    Swag.require((atomicGet(&segment.idleMask) & bit) == 0)
+    Swag.require((atomicGet(ref segment.idleMask) & bit) == 0)
     freeOne(itf, other)
 }
 
@@ -99,18 +99,18 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
 #test
 {
     var allocator: Allocator
-    let itf = idleAllocator(&allocator)
+    let itf = idleAllocator(ref allocator)
     defer allocator.releaseAll()
 
-    var held: [HeldCount] (*void?)
-    let page    = fillFirstPages(itf, &held)
+    var held: [HeldCount] maybe *void
+    let page    = fillFirstPages(itf, ref held)
     let segment = allocatorSegmentOf(page)
     let bit     = 1_u64 << (page.unitIndex >> segment.unitShift)
     for block in held where block
     {
         freeOne(itf, block)
     }
-    Swag.require(atomicGet(&segment.idleMask) & bit)
+    Swag.require(atomicGet(ref segment.idleMask) & bit)
 
     allocator.purgeDeadline = 0
     allocator.maybePurge()
@@ -119,12 +119,12 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
     let decommits = allocator.stats().countOsDecommit
     allocator.maybePurge()
     Swag.require(allocator.stats().countOsDecommit == decommits)
-    Swag.require(atomicGet(&segment.idleMask) & bit)
+    Swag.require(atomicGet(ref segment.idleMask) & bit)
 
     allocator.purgeDeadline = 1
     allocator.maybePurge()
     Swag.require(allocator.stats().countOsDecommit > decommits)
-    Swag.require((atomicGet(&segment.idleMask) & bit) == 0)
+    Swag.require((atomicGet(ref segment.idleMask) & bit) == 0)
     Swag.require(allocator.purgeDeadline == 0)
 }
 
@@ -142,7 +142,7 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
 
         #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
         {
-            func CreateThread(lpThreadAttributes: *void?, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
+            func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
             func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
             func CloseHandle(handle: HANDLE)
         }
@@ -150,8 +150,8 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
 
     struct IdleOwner
     {
-        itf:       IAllocator?
-        blocks:    [8] (*void?)
+        itf:       maybe IAllocator
+        blocks:    [8] maybe *void
         allocated: s32
         release:   s32
     }
@@ -165,8 +165,8 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
         {
             owner.blocks[i] = allocOne(unwrap owner.itf, 64)
         }
-        discard Swag.atomicExchange(&owner.allocated, 1)
-        while Swag.atomicCompareExchange(&owner.release, 0, 0) == 0 {}
+        discard Swag.atomicExchange(ref owner.allocated, 1)
+        while Swag.atomicCompareExchange(ref owner.release, 0, 0) == 0 {}
 
         releaseAllocatorThreadCache()
         return 0
@@ -178,15 +178,15 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
     #test
     {
         var allocator: Allocator
-        let itf = idleAllocator(&allocator)
+        let itf = idleAllocator(ref allocator)
         defer allocator.releaseAll()
 
         var owner: IdleOwner
         owner.itf = itf
         var tid: Th.DWORD
-        let thread = Th.CreateThread(null, 0, &idleOwnerThread, &owner, 0, &tid)
+        let thread = Th.CreateThread(null, 0, ref idleOwnerThread, ref owner, 0, ref tid)
         Swag.require(thread != null)
-        while Swag.atomicCompareExchange(&owner.allocated, 0, 0) == 0 {}
+        while Swag.atomicCompareExchange(ref owner.allocated, 0, 0) == 0 {}
         Swag.require(allocator.stats().countAlloc == owner.blocks.count)
 
         for block in owner.blocks
@@ -201,7 +201,7 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] (*void?))->*AllocatorPag
         allocator.trim()
         Swag.require(allocator.stats().countPage == 1)
 
-        discard Swag.atomicExchange(&owner.release, 1)
+        discard Swag.atomicExchange(ref owner.release, 1)
         discard Th.WaitForSingleObject(thread, Th.INFINITE)
         Th.CloseHandle(thread)
         Swag.require(allocator.stats().countPage == 0)

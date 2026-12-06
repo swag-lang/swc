@@ -14,7 +14,7 @@ struct CsvPreview
 
 func countRows(csv: string)->u32
 {
-    let bytes = cast(const [..] u8, csv)
+    let bytes = cast([..] const u8, csv)
     if not bytes.count
     {
         return 0
@@ -34,7 +34,7 @@ func countRows(csv: string)->u32
 
 func countColumns(csv: string)->u32
 {
-    let bytes = cast(const [..] u8, csv)
+    let bytes = cast([..] const u8, csv)
     if not bytes.count
     {
         return 0
@@ -59,7 +59,7 @@ func countColumns(csv: string)->u32
 
 func countNumericCells(csv: string)->u32
 {
-    let bytes = cast(const [..] u8, csv)
+    let bytes = cast([..] const u8, csv)
 
     var result:   u32
     var rowIndex: u32
@@ -90,7 +90,7 @@ func countNumericCells(csv: string)->u32
 
 func longestLineLength(csv: string)->u32
 {
-    let bytes = cast(const [..] u8, csv)
+    let bytes = cast([..] const u8, csv)
 
     var best:    u32
     var current: u32
@@ -121,7 +121,7 @@ func longestLineLength(csv: string)->u32
 
 func hasQuotedField(csv: string)->bool
 {
-    let bytes = cast(const [..] u8, csv)
+    let bytes = cast([..] const u8, csv)
     for ch in bytes
     {
         if ch == '"'_u8
@@ -135,7 +135,7 @@ func hasQuotedField(csv: string)->bool
 
 func buildCsvPreview(csv: string)->CsvPreview
 {
-    let bytes = cast(const [..] u8, csv)
+    let bytes = cast([..] const u8, csv)
 
     var result: CsvPreview
     result.rowCount          = countRows(csv)

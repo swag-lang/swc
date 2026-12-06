@@ -22,7 +22,7 @@ func day4A()
     var total = 0
     for l in lines
     {
-        let s = Tokenize.split(l[], " ")
+        let s = Tokenize.split(deref l, " ")
         let set: HashSet!{string} = s[to]
         if set.count == s.count
         {

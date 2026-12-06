@@ -30,8 +30,8 @@ private impl RichEditCtrl
             re += 1
         }
 
-        rankBeg[] = rb
-        rankEnd[] = re
+        deref rankBeg = rb
+        deref rankEnd = re
         return true
     }
 
@@ -76,7 +76,7 @@ private impl RichEditCtrl
 
         if ptBeg.x > ptEnd.x
         {
-            swap(&ptBeg, &ptEnd)
+            swap(ref ptBeg, ref ptEnd)
         }
 
         .selRectangle.x = ptBeg.x
@@ -91,8 +91,8 @@ impl RichEditCtrl
     // Selects the complete document.
     mtd selectAll()
     {
-        .moveCursorStartFile(&.selBeg)
-        .moveCursorEndFile(&.cursorPos)
+        .moveCursorStartFile(ref .selBeg)
+        .moveCursorEndFile(ref .cursorPos)
         .setRectangularSelection(false)
         .reportCaretMove()
     }
@@ -303,12 +303,12 @@ impl RichEditCtrl
 
         if .isSelectionEmpty()
         {
-            .moveCursorLeft(&.cursorPos)
+            .moveCursorLeft(ref .cursorPos)
         }
         else if .hasSelRect and .selBeg.charPosInLine == .cursorPos.charPosInLine
         {
             var cp = .cursorPos
-            .moveCursorLeft(&cp)
+            .moveCursorLeft(ref cp)
             if cp.lineIndex == .cursorPos.lineIndex
             {
                 .cursorPos = cp
@@ -326,7 +326,7 @@ impl RichEditCtrl
         .pushUndo()
         if .isSelectionEmpty() or (.hasSelRect and .selBeg.charPosInLine == .cursorPos.charPosInLine)
         {
-            .moveCursorRight(&.selBeg)
+            .moveCursorRight(ref .selBeg)
             .computeRectangularSelection(.selectionStart(), .selectionEnd())
         }
 
@@ -339,7 +339,7 @@ impl RichEditCtrl
     {
         .pushUndo()
         .deleteSelection()
-        .moveCursorWordLeft(&.cursorPos)
+        .moveCursorWordLeft(ref .cursorPos)
         .deleteSelection()
         .clearSelection()
         .popUndo()
@@ -350,7 +350,7 @@ impl RichEditCtrl
     {
         .pushUndo()
         .deleteSelection()
-        .moveCursorWordRight(&.cursorPos, true)
+        .moveCursorWordRight(ref .cursorPos, true)
         .deleteSelection()
         .clearSelection()
         .popUndo()
@@ -417,14 +417,14 @@ impl RichEditCtrl
         var end = .selectionEnd()
         if end.charPosInLine == 0 and beg.lineIndex != end.lineIndex
         {
-            .moveCursorLeft(&end)
+            .moveCursorLeft(ref end)
         }
 
         beg.charPosInLine = 0
         end.charPosInLine = .lines[end.lineIndex]!.length()
         .selBeg           = beg
         .cursorPos        = end
-        .moveCursorRight(&.cursorPos)
+        .moveCursorRight(ref .cursorPos)
         .copyToClipboard()
         .deleteSelection()
         .popUndo()
@@ -539,7 +539,7 @@ impl RichEditCtrl
         var pos        = .caretRect(.cursorPos)
         while pos.bottom() > sy + clientRect.height
         {
-            if not .moveCursorUp(&.cursorPos)
+            if not .moveCursorUp(ref .cursorPos)
             {
                 break
             }
@@ -564,7 +564,7 @@ impl RichEditCtrl
         var pos = .caretRect(.cursorPos)
         while pos.y < sy
         {
-            if not .moveCursorDown(&.cursorPos)
+            if not .moveCursorDown(ref .cursorPos)
             {
                 break
             }

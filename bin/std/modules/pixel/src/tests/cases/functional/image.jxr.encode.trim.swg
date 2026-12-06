@@ -23,7 +23,7 @@ using Swag, Core
     Swag.require(Slice.equals(spatial.pixels.toSlice(), frequency.pixels.toSlice()))
     Swag.require(not Slice.equals(spatial.pixels.toSlice(), image.pixels.toSlice()))
 
-    let output = cast(const [*]u16, spatial.pixels.storage())
+    let output = cast([*] const u16, spatial.pixels.storage())
     for pixel in image.byteCount / 8
     {
         Swag.require(output[pixel * 4 + 3] == source[pixel * 4 + 3])

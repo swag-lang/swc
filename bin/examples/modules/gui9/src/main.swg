@@ -8,10 +8,10 @@ const W = 960
 const H = 680
 
 var app:           Application
-var g_Surface:     *Surface?
-var g_View:        *Wnd?
-var g_Browser:     *FileBrowserCtrl?
-var g_ThemeButton: *PushButton?
+var g_Surface:     maybe *Surface
+var g_View:        maybe *Wnd
+var g_Browser:     maybe *FileBrowserCtrl
+var g_ThemeButton: maybe *PushButton
 var g_DarkTheme:   bool
 
 // Shared by every file dialog of the session: each one reopens with the previous
@@ -112,7 +112,7 @@ func showFileDialog(mode: FileDlgMode)
     with var options: FileDlgOptions
     {
         .mode  = mode
-        .state = &g_FileState
+        .state = ref g_FileState
         switch mode
         {
         case .SelectFile, .SelectFiles:
@@ -216,16 +216,16 @@ func createRootView()
         .spacing   = 6
         .setAllPaddings(16)
 
-        addDlgButton(stack, "About", &onAbout)
-        addDlgButton(stack, "Message: OK", &onMsgOk)
-        addDlgButton(stack, "Message: OK / Cancel", &onMsgOkCancel)
-        addDlgButton(stack, "Message: Yes / No", &onMsgYesNo)
-        addDlgButton(stack, "Message: Yes / No / Cancel", &onMsgYesNoCancel)
-        addDlgButton(stack, "Message: Confirm", &onMsgConfirm)
-        addDlgButton(stack, "Message: Error", &onMsgError)
-        addDlgButton(stack, "Edit Single Line…", &onEditSingle)
-        addDlgButton(stack, "Edit Multiple Lines…", &onEditMulti)
-        addDlgButton(stack, "Form…", &onForm)
+        addDlgButton(stack, "About", ref onAbout)
+        addDlgButton(stack, "Message: OK", ref onMsgOk)
+        addDlgButton(stack, "Message: OK / Cancel", ref onMsgOkCancel)
+        addDlgButton(stack, "Message: Yes / No", ref onMsgYesNo)
+        addDlgButton(stack, "Message: Yes / No / Cancel", ref onMsgYesNoCancel)
+        addDlgButton(stack, "Message: Confirm", ref onMsgConfirm)
+        addDlgButton(stack, "Message: Error", ref onMsgError)
+        addDlgButton(stack, "Edit Single Line…", ref onEditSingle)
+        addDlgButton(stack, "Edit Multiple Lines…", ref onEditMulti)
+        addDlgButton(stack, "Form…", ref onForm)
         addDlgButton(stack, "Open File…", func(_) { showFileDialog(.SelectFile) })
         addDlgButton(stack, "Open Multiple Files…", func(_) { showFileDialog(.SelectFiles) })
         addDlgButton(stack, "Save File…", func(_) { showFileDialog(.CreateFile) })
@@ -233,7 +233,7 @@ func createRootView()
 
         with g_ThemeButton = PushButton.create(stack, "Switch to Encre", {0, 0, 220, 32})
         {
-            .sigPressed += &toggleTheme
+            .sigPressed += ref toggleTheme
         }
     }
 
@@ -280,7 +280,7 @@ func onRootEvent(_: *Wnd, evt: IEvent)->bool
     surface.setTitle("GUI9 dialogs showcase")
 
     createRootView()
-    g_View!.hookOnEvent = &onRootEvent
+    g_View!.hookOnEvent = ref onRootEvent
 
     // In automated test mode we just exercise the composite/build and exit;
     // the modal dialogs require interaction so they are not auto-opened.

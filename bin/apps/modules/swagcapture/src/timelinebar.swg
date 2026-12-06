@@ -17,12 +17,12 @@ struct TimelineBar
     late main:       *MainWnd
     late panel:      *FloatingPanel     // The floating ground the bar stands on, placed by the main window.
     late playButton: *IconButton
-    playTimer:       *Gui.Timer?
-    seekTimer:       *Gui.Timer?
+    playTimer:       maybe *Gui.Timer
+    seekTimer:       maybe *Gui.Timer
     playStart:       u64     // Monotonic time playback started, in microseconds.
     playFrom:        u64     // Capture time playback started from, in microseconds.
-    audioReader:     *Video.Reader?
-    audioVoices:     [2] (*Voice?)
+    audioReader:     maybe *Video.Reader
+    audioVoices:     [2] maybe *Voice
     audioVoiceCount: u32
     audioPath:       String
     silentPath:      String     // The video last found to have no sound, until the audio is disposed.
@@ -34,11 +34,11 @@ struct TimelineBar
     dragFromEnd:     u64
     viewStart:       u64         // First time visible on the track.
     zoom:            f32 = 1     // One shows the whole recording.
-    readingFont:     *Font?      // The font and duration `readingWidth` was measured for.
+    readingFont:     maybe *Font      // The font and duration `readingWidth` was measured for.
     readingDuration: u64
     readingWidth:    f32
-    viewCapture:     *Capture?
-    thumbReader:     *TimedReader?
+    viewCapture:     maybe *Capture
+    thumbReader:     maybe *TimedReader
     thumbTextures:   [TimelineThumbnails] Texture
     thumbStart:      u64
     thumbSpan:       u64
@@ -61,7 +61,7 @@ impl IWnd for TimelineBar
 {
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(&.seekTimer)
+        .stopTimer(ref .seekTimer)
         .decoder.close()
         .disposeAudio()
         .clearThumbnails()
@@ -238,13 +238,13 @@ impl IWnd for TimelineBar
             let capture = .capture()
             if not capture or not capture.frames or .decoder.hasFailed()
             {
-                .stopTimer(&.seekTimer)
+                .stopTimer(ref .seekTimer)
                 return
             }
 
             if .decoder.present(capture, .decoder.firstFrame)
             {
-                .stopTimer(&.seekTimer)
+                .stopTimer(ref .seekTimer)
                 .revealTime(capture.frames.timeOf(capture.playhead))
                 .invalidate()
             }
@@ -381,7 +381,7 @@ impl TimelineBar
 
         if not Swag.jit()
         {
-            result.decoder.start(result.taskNotifier(&result.decoder.task))
+            result.decoder.start(result.taskNotifier(ref result.decoder.task))
         }
 
         return result
@@ -411,7 +411,7 @@ impl TimelineBar
     }
 
     // Returns the capture the bar shows the time of.
-    mtd capture()->*Capture?
+    mtd capture()->maybe *Capture
     {
         let current = .main.getCapture()
         if current != .viewCapture
@@ -454,9 +454,9 @@ impl TimelineBar
     // Disposes the six visible thumbnails and their independent decoder.
     private mtd clearThumbnails()
     {
-        for &texture in .thumbTextures
+        for ref texture in .thumbTextures
         {
-            if texture[].isValid()
+            if (deref texture).isValid()
             {
                 .app().renderer.removeTexture(texture)
             }
@@ -485,12 +485,12 @@ impl TimelineBar
         {
             let reader = catch TimedReader.open(Capture.mediaPathOf(capture.file, capture.media), capture.media) { return; }
             .thumbReader   = Memory.new!{TimedReader}()
-            .thumbReader[] = #move reader
+            deref .thumbReader = #move reader
         }
 
-        for &texture in .thumbTextures
+        for ref texture in .thumbTextures
         {
-            if texture[].isValid()
+            if (deref texture).isValid()
             {
                 .app().renderer.removeTexture(texture)
             }
@@ -502,7 +502,7 @@ impl TimelineBar
             let at      = .viewStart + span * (2 * slot + 1) / (2 * TimelineThumbnails)
             let frame   = frames.frameAt(Math.min(at, capture.timeline.duration - 1))
             let picture = catch frames.read(frame) { continue; }
-            let image   = picture[].resized(48, 12, .Bilinear)
+            let image   = (deref picture).resized(48, 12, .Bilinear)
             .thumbTextures[slot] = .app().renderer.addImage(image)
         }
 
@@ -533,7 +533,7 @@ impl TimelineBar
         .playFrom = capture.frames.timeOf(frame)
         if capture.media == .Video and not Swag.jit()
         {
-            .stopTimer(&.seekTimer)
+            .stopTimer(ref .seekTimer)
             .decoder.request(capture, frame)
             .playStart = 0
         }
@@ -551,8 +551,8 @@ impl TimelineBar
     // Stops playback, leaving the playhead where it is.
     mtd stop(materialize = true)
     {
-        .stopTimer(&.playTimer)
-        .stopTimer(&.seekTimer)
+        .stopTimer(ref .playTimer)
+        .stopTimer(ref .seekTimer)
         .stopAudio()
         .decoder.stop()
         let capture = .main.getCapture()
@@ -598,7 +598,7 @@ impl TimelineBar
             }
 
             let stored = Memory.new!{Video.Reader}()
-            stored[]     = #move reader
+            deref stored     = #move reader
             .audioReader = stored
             .audioPath   = path
         }

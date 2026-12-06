@@ -61,10 +61,10 @@ impl RefCountedRuntime
 
 #test
 {
-    func countSlice(value: const [..] u8)->u64 { return value.count }
+    func countSlice(value: [..] const u8)->u64 { return value.count }
 
     const data: [6] u8 = [0, 0, 0, 0, 0, 0]
-    const V0 = #run countSlice(cast(const [..] u8, data))
+    const V0 = #run countSlice(cast([..] const u8, data))
     #assert(V0 == 6_u64)
 }
 
@@ -160,16 +160,16 @@ impl RefCountedRuntime
     func countStringRef()->u64
     {
         var text = "hello"
-        var textRef: *string = &text
-        return (textRef[]).count
+        var textRef: *string = ref text
+        return (deref textRef).count
     }
 
     func loopStringRef()->u64
     {
         var text         = "hello"
-        let textRef: const *string = &text
+        let textRef: *const string = ref text
         var count:   u64 = 0
-        for textRef[]
+        for deref textRef
         {
             count += 1
         }
@@ -187,18 +187,18 @@ impl RefCountedRuntime
     func countCStringRef()->u64
     {
         var valueData: [5] u8   = ['a'_u8, 'b'_u8, 'c'_u8, 'd'_u8, 0]
-        var value:     cstring  = cast(cstring, &valueData[0])
-        var valueRef:  *cstring = &value
-        return (valueRef[]).count
+        var value:     cstring  = cast(cstring, ref valueData[0])
+        var valueRef:  *cstring = ref value
+        return (deref valueRef).count
     }
 
     func loopCStringRef()->u64
     {
         var valueData: [5] u8   = ['a'_u8, 'b'_u8, 'c'_u8, 'd'_u8, 0]
-        var value:     cstring  = cast(cstring, &valueData[0])
-        let valueRef:  *cstring = &value
+        var value:     cstring  = cast(cstring, ref valueData[0])
+        let valueRef:  *cstring = ref value
         var count:     u64      = 0
-        for valueRef[]
+        for deref valueRef
         {
             count += 1
         }
@@ -216,21 +216,21 @@ impl RefCountedRuntime
     func countArrayAndSliceRef()->u64
     {
         var array:    [2, 3] u8
-        var arrayRef: *[2, 3] u8 = &array
+        var arrayRef: *[2, 3] u8 = ref array
 
         var flat:     [6] u8         = [1, 2, 3, 4, 5, 6]
         let slice = cast([..] u8, flat)
-        let sliceRef: const *[..] u8 = &slice
-        return (arrayRef[]).count + (sliceRef[]).count
+        let sliceRef: *const ([..] u8) = ref slice
+        return (deref arrayRef).count + (deref sliceRef).count
     }
 
     func loopSliceRef()->u64
     {
         var flat:     [6] u8         = [1, 2, 3, 4, 5, 6]
         let slice                    = cast([..] u8, flat)
-        let sliceRef: const *[..] u8 = &slice
+        let sliceRef: *const ([..] u8) = ref slice
         var count:    u64            = 0
-        for sliceRef[]
+        for deref sliceRef
         {
             count += 1
         }
@@ -248,16 +248,16 @@ impl RefCountedRuntime
     func countUnsignedRef()->u32
     {
         var value:    u32  = 7
-        var valueRef: *u32 = &value
-        return (valueRef[]).count
+        var valueRef: *u32 = ref value
+        return (deref valueRef).count
     }
 
     func loopUnsignedRef()->u32
     {
         var value:    u32  = 7
-        let valueRef: *u32 = &value
+        let valueRef: *u32 = ref value
         var count:    u32  = 0
-        for valueRef[]
+        for deref valueRef
         {
             count += 1
         }
@@ -276,16 +276,16 @@ impl RefCountedRuntime
     func countSignedRef()->s32
     {
         var value:    s32  = 7
-        var valueRef: *s32 = &value
-        return (valueRef[]).count
+        var valueRef: *s32 = ref value
+        return (deref valueRef).count
     }
 
     func loopSignedRef()->s32
     {
         var value:    s32  = 7
-        let valueRef: *s32 = &value
+        let valueRef: *s32 = ref value
         var count:    s32  = 0
-        for valueRef[]
+        for deref valueRef
         {
             count += 1
         }
@@ -304,15 +304,15 @@ impl RefCountedRuntime
     func countEnumRef()->u64
     {
         var kind = RefCountKind.C
-        var kindRef: *RefCountKind = &kind
-        return (kindRef[]).count
+        var kindRef: *RefCountKind = ref kind
+        return (deref kindRef).count
     }
 
     func countSpecRef()->u64
     {
         let value = RefCountedRuntime{count: 11}
-        let valueRef: const *RefCountedRuntime = &value
-        return (valueRef[]).count
+        let valueRef: *const RefCountedRuntime = ref value
+        return (deref valueRef).count
     }
 
     const V0 = #run countEnumRef()

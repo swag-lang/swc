@@ -147,7 +147,7 @@ impl HintLine
 {
     // Creates an empty hint line floating over `parent`.
     #[Swag.Discardable]
-    func create(parent: *Wnd, id: WndId? = null)->*HintLine
+    func create(parent: *Wnd, id: maybe WndId = null)->*HintLine
     {
         with let result = Wnd.create!{HintLine}(parent, null, {}, id)
         {
@@ -175,7 +175,7 @@ impl HintLine
     }
 
     // Sets the faint mono reading that leads the line, or removes it with `null`.
-    mtd setReading(reading: string?)
+    mtd setReading(reading: maybe string)
     {
         .reading = reading orelse ""
         .relayout()

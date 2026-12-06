@@ -13,14 +13,14 @@ const ExifBox     = 0x45786966_u32
 
 struct CodestreamView
 {
-    bytes: const [..] u8 = ""
-    exif:  const [..] u8 = ""
+    bytes: [..] const u8 = ""
+    exif:  [..] const u8 = ""
 }
 
 #[Swag.Inline]
-func boxWord(data: const [*] u8)->u32 => Math.bigEndianToNative(cast(const [*] u32, data)[0])
+func boxWord(data: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, data)[0])
 
-func openContainer(data: const [..] u8, joined: *Array!{u8})->CodestreamView fail
+func openContainer(data: [..] const u8, joined: *Array!{u8})->CodestreamView fail
 {
     if data.count >= 2 and data[0] == 255 and data[1] == 10
     {
@@ -128,7 +128,7 @@ const JxlFileType: [20] u8 = [0, 0, 0, 20, 'f', 't', 'y', 'p', 'j', 'x', 'l', ' 
 func appendBoxWord(output: *ConcatBuffer, value: u32)
 {
     let word = Math.nativeToBigEndian(value)
-    output.addBytes(Swag.makeSlice(cast(const [*] u8, &word), 4))
+    output.addBytes(Swag.makeSlice(cast([*] const u8, ref word), 4))
 }
 
 func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
@@ -143,11 +143,11 @@ func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
         appendBoxWord(output, 1)
         appendBoxWord(output, kind)
         let size = Math.nativeToBigEndian(count + 16)
-        output.addBytes(Swag.makeSlice(cast(const [*] u8, &size), 8))
+        output.addBytes(Swag.makeSlice(cast([*] const u8, ref size), 8))
     }
 }
 
-func writeContainer(output: *ConcatBuffer, exif: const [..] u8, codestream: *ConcatBuffer)
+func writeContainer(output: *ConcatBuffer, exif: [..] const u8, codestream: *ConcatBuffer)
 {
     output.addBytes(SignatureBox)
     output.addBytes(JxlFileType)
@@ -155,7 +155,7 @@ func writeContainer(output: *ConcatBuffer, exif: const [..] u8, codestream: *Con
     appendBoxWord(output, 0)     // TIFF starts immediately after the offset field.
     output.addBytes(exif)
     appendBoxHeader(output, CompleteBox, codestream.count())
-    for bucket in codestream[] where bucket.count
+    for bucket in deref codestream where bucket.count
     {
         output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
     }

@@ -4,15 +4,15 @@ using Swag
 
 #[Extension, Swag.PlaceHolder]
 {
-    func glBindBuffersBase(target: GLenum, first: GLuint, count: GLsizei, buffers: const *GLuint?)
-    func glBindBuffersRange(target: GLenum, first: GLuint, count: GLsizei, buffers: const *GLuint?, offsets: const *GLintptr?, sizes: const *GLsizeiptr?)
-    func glBindImageTextures(first: GLuint, count: GLsizei, textures: const *GLuint?)
-    func glBindSamplers(first: GLuint, count: GLsizei, samplers: const *GLuint?)
-    func glBindTextures(first: GLuint, count: GLsizei, textures: const *GLuint?)
-    func glBindVertexBuffers(first: GLuint, count: GLsizei, buffers: const *GLuint?, offsets: const *GLintptr?, strides: const *GLsizei?)
-    func glBufferStorage(target: GLenum, size: GLsizeiptr, data: const *void?, flags: GLbitfield)
-    func glClearTexImage(texture: GLuint, level: GLint, format: GLenum, type: GLenum, data: const *void?)
-    func glClearTexSubImage(texture: GLuint, level: GLint, xoffset: GLint, yoffset: GLint, zoffset: GLint, width: GLsizei, height: GLsizei, depth: GLsizei, format: GLenum, type: GLenum, data: const *void?)
+    func glBindBuffersBase(target: GLenum, first: GLuint, count: GLsizei, buffers: maybe *const GLuint)
+    func glBindBuffersRange(target: GLenum, first: GLuint, count: GLsizei, buffers: maybe *const GLuint, offsets: maybe *const GLintptr, sizes: maybe *const GLsizeiptr)
+    func glBindImageTextures(first: GLuint, count: GLsizei, textures: maybe *const GLuint)
+    func glBindSamplers(first: GLuint, count: GLsizei, samplers: maybe *const GLuint)
+    func glBindTextures(first: GLuint, count: GLsizei, textures: maybe *const GLuint)
+    func glBindVertexBuffers(first: GLuint, count: GLsizei, buffers: maybe *const GLuint, offsets: maybe *const GLintptr, strides: maybe *const GLsizei)
+    func glBufferStorage(target: GLenum, size: GLsizeiptr, data: maybe *const void, flags: GLbitfield)
+    func glClearTexImage(texture: GLuint, level: GLint, format: GLenum, type: GLenum, data: maybe *const void)
+    func glClearTexSubImage(texture: GLuint, level: GLint, xoffset: GLint, yoffset: GLint, zoffset: GLint, width: GLsizei, height: GLsizei, depth: GLsizei, format: GLenum, type: GLenum, data: maybe *const void)
 }
 
 const GL_PRIMITIVE_RESTART_FOR_PATCHES_SUPPORTED = 0x8221

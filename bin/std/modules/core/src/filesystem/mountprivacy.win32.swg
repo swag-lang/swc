@@ -70,13 +70,13 @@ internal impl MountPrivacyPublisher
         }
 
         let data  = assume cast(*MountPrivacyData, view)
-        let flags = Atomic.get(&data.flags)
-        if flags & 2 or Atomic.compareExchange(&data.flags, flags, 3) != flags
+        let flags = Atomic.get(ref data.flags)
+        if flags & 2 or Atomic.compareExchange(ref data.flags, flags, 3) != flags
         {
             fail Errors.BadParameterError{}
         }
 
-        Atomic.exchange(&data.sequence, 0)
+        Atomic.exchange(ref data.sequence, 0)
         .handle = handle
         .data   = data
     }
@@ -107,7 +107,7 @@ internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bo
     }
 
     let data = assume cast(*MountPrivacyData, view)
-    if (Atomic.get(&data.flags) & 2) == 0 or not readMountPrivacyData(data, result)
+    if (Atomic.get(ref data.flags) & 2) == 0 or not readMountPrivacyData(data, result)
     {
         return false
     }

@@ -15,9 +15,9 @@ internal struct OglContext
 {
     public
     {
-        hDC:        const *void?     // Platform device context.
-        hRC:        const *void?     // OpenGL rendering context.
-        hWnd:       const *void?     // Associated drawable, or `null` for an externally supplied context.
+        hDC:        maybe *const void     // Platform device context.
+        hRC:        maybe *const void     // OpenGL rendering context.
+        hWnd:       maybe *const void     // Associated drawable, or `null` for an externally supplied context.
         width:      s32              // Drawable width, in pixels.
         height:     s32              // Drawable height, in pixels.
         ownsDC:     bool             // Whether dropping the context must release `hDC`.
@@ -35,14 +35,14 @@ impl IRenderer for RenderOgl
 {
     mtd const impl needsNativeWindow()->bool => not .offscreen
 
-    mtd impl createContext(renderHandle: const *void?, width, height: s32, shared: *RenderContext? = null)->RenderContext fail
+    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
     {
         Swag.assert(.offscreen or renderHandle != null, "window-backed OpenGL contexts need a platform drawable")
         Swag.assert(width > 0 and height > 0, "renderer context dimensions must be positive")
 
         if shared
         {
-            let sharedOgl = oglContext(shared[])
+            let sharedOgl = oglContext(deref shared)
             Swag.assert(.nativeContext == sharedOgl.hRC, "shared context belongs to another renderer")
         }
 
@@ -63,7 +63,7 @@ impl IRenderer for RenderOgl
         }
 
         let storage = Memory.new!{OglContext}()
-        storage[]     = ogl
+        deref storage     = ogl
         .contextCount += 1
         .contexts.add(storage)
         return RenderContext{renderHandle, storage, width, height}
@@ -73,11 +73,11 @@ impl IRenderer for RenderOgl
     {
         if not context.data
         {
-            context[] = {}
+            deref context = {}
             return
         }
 
-        let ogl = oglContext(context[])
+        let ogl = oglContext(deref context)
         Swag.assert(.contextCount > 0)
         .contextCount -= 1
         for registered, index in .contexts where registered == ogl
@@ -88,7 +88,7 @@ impl IRenderer for RenderOgl
 
         if not .contextCount and not .deviceLost
         {
-            .native.setCurrentContext(ogl[])
+            .native.setCurrentContext(deref ogl)
             .releaseTextureSamplers()
             .releaseFontTextures()
             .releaseClipMasks()
@@ -100,7 +100,7 @@ impl IRenderer for RenderOgl
             .gradientUploadValid     = false
         }
 
-        .native.dropContext(ogl[])
+        .native.dropContext(deref ogl)
         Memory.delete(ogl)
 
         if not .contextCount
@@ -111,10 +111,10 @@ impl IRenderer for RenderOgl
             .generation.release()
         }
 
-        context[] = {}
+        deref context = {}
     }
 
-    mtd impl fontCache()->*FontCache => &.fonts
+    mtd impl fontCache()->*FontCache => ref .fonts
 
     mtd impl init()
     {
@@ -159,12 +159,12 @@ impl IRenderer for RenderOgl
         painter.markSubmitted()
     }
 
-    mtd impl bindRenderTarget(target: *RenderTarget, vp: *Math.Rectangle? = null)
+    mtd impl bindRenderTarget(target: *RenderTarget, vp: maybe *Math.Rectangle = null)
     {
         .bindRenderTargetImpl(target, vp)
     }
 
-    mtd impl readRenderTarget(target: const *RenderTarget, x, y, width, height: s32)->Image => .readRenderTargetImpl(target, x, y, width, height)
+    mtd impl readRenderTarget(target: *const RenderTarget, x, y, width, height: s32)->Image => .readRenderTargetImpl(target, x, y, width, height)
 
     mtd impl unbindRenderTargetToImage(x, y, width, height: s32)->Image => .unbindRenderTargetToImageImpl(x, y, width, height)
 
@@ -182,13 +182,13 @@ impl IRenderer for RenderOgl
 
     mtd impl addImage(fullName: string)->Texture fail => try .addImageImpl(fullName)
 
-    mtd impl addImage(image: Image)->Texture => .addImageImpl(&image)
+    mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
-    mtd impl addImage(view: const *YuvPlanarView)->Texture => .addImageImpl(view)
+    mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
 
-    mtd impl updateTexture(texture: Texture, view: const *YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
 
-    mtd impl updateTexture(texture: Texture, pixels: const *u8)->bool => .updateTextureImpl(texture, pixels)
+    mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .updateTextureImpl(texture, pixels)
 
     mtd impl readTexturePixels(texture: Texture, pixelFormat: PixelFormat)->Array!{u8} => .readTexturePixelsImpl(texture, pixelFormat)
 
@@ -229,7 +229,7 @@ impl IRenderer for RenderOgl
 
     mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget => .acquireRenderTargetImpl(width, height)
 
-    mtd impl releaseRenderTarget(target: *RenderTarget?)
+    mtd impl releaseRenderTarget(target: maybe *RenderTarget)
     {
         .releaseRenderTargetImpl(target)
     }

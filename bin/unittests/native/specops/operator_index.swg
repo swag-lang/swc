@@ -33,13 +33,13 @@ impl RuntimeRefIndexBox
     mtd opIndexPtr(index: s32)->*s32
     {
         .reads += 1
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 
     #[Swag.NoInline]
-    mtd const opIndexPtr(index: s32)->const *s32
+    mtd const opIndexPtr(index: s32)->*const s32
     {
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 }
 
@@ -258,7 +258,7 @@ func readRuntimeWideIndexedSlot(values: [128] bool, slot: RuntimeWideIndexedSlot
 
     var index = cast(StrictRuntimeIndexedSlot, RuntimeIndexedSlot.Second)
     Swag.require(values[index])
-    Swag.require(readStrictRuntimeIndexedSlot(&values, index))
+    Swag.require(readStrictRuntimeIndexedSlot(ref values, index))
 }
 
 #test
@@ -277,11 +277,11 @@ func readRuntimeWideIndexedSlot(values: [128] bool, slot: RuntimeWideIndexedSlot
     var holder: RuntimeIndexedHolder
 
     holder.state.values[RuntimeIndexedSlot.Second] = true
-    Swag.require(readRuntimeIndexedSlot(&holder, RuntimeIndexedSlot.Second))
+    Swag.require(readRuntimeIndexedSlot(ref holder, RuntimeIndexedSlot.Second))
     Swag.require(holder.readSlot(RuntimeIndexedSlot.Second))
 
     var index = RuntimeIndexedSlot.Second
-    Swag.require(readRuntimeIndexedSlot(&holder, index))
+    Swag.require(readRuntimeIndexedSlot(ref holder, index))
     Swag.require(holder.readSlot(index))
 }
 
@@ -291,10 +291,10 @@ func readRuntimeWideIndexedSlot(values: [128] bool, slot: RuntimeWideIndexedSlot
 
     values[cast(u64, RuntimeWideIndexedSlot.Mid)] = true
     Swag.require(values[cast(u64, RuntimeWideIndexedSlot.Mid)])
-    Swag.require(readRuntimeWideIndexedSlot(&values, RuntimeWideIndexedSlot.Mid))
+    Swag.require(readRuntimeWideIndexedSlot(ref values, RuntimeWideIndexedSlot.Mid))
 
     var index = RuntimeWideIndexedSlot.Mid
-    Swag.require(readRuntimeWideIndexedSlot(&values, index))
+    Swag.require(readRuntimeWideIndexedSlot(ref values, index))
 }
 
 #test

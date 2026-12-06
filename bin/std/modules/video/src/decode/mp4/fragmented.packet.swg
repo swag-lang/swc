@@ -29,7 +29,7 @@ struct FragmentedAudioInfo
 {
     public sampleRate:    u32     // Track ticks and sound sample frames per second.
     public channelCount:  u16     // One or two channels.
-    public decoderConfig: const [..] u8     // Borrowed MPEG-4 AudioSpecificConfig.
+    public decoderConfig: [..] const u8     // Borrowed MPEG-4 AudioSpecificConfig.
     public packetCount:   u64     // Number of complete AAC-LC access units.
 }
 
@@ -59,7 +59,7 @@ impl FragmentedPacketReader
     {
         var result: #returntype
         result.source = try ByteSource.openFile(fileName)
-        try result.layout.parse(&result.source)
+        try result.layout.parse(ref result.source)
         if not result.layout.hasFragments or not result.layout.track.isAvc
         {
             fail UnsupportedFormatError{"MP4 packet reader needs fragmented H.264 video"}
@@ -81,7 +81,7 @@ impl FragmentedPacketReader
     mtd const timescale()->u32 => .layout.track.timescale
 
     // Borrows the video AVCDecoderConfigurationRecord until the reader closes.
-    mtd const avcConfig()->const [..] u8 => .layout.track.videoConfig.toSlice()
+    mtd const avcConfig()->[..] const u8 => .layout.track.videoConfig.toSlice()
 
     // Returns the number of complete video access units.
     mtd const packetCount()->u64 => .layout.fragments.count
@@ -133,7 +133,7 @@ impl FragmentedPacketReader
             fail BadParameterError{"fragmented MP4 audio track index is outside the movie"}
         }
 
-        let track = &.layout.audioTracks[trackIndex]
+        let track = ref .layout.audioTracks[trackIndex]
         return FragmentedAudioInfo{track.sampleRate, cast(u16, track.channelCount),
                                    track.aacConfig.toSlice(), .layout.audioFragments[trackIndex].samples.count}
     }

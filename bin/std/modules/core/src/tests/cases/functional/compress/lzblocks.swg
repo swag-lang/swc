@@ -11,7 +11,7 @@ const SnappyBlock: [?] u8 = [50, 8, 'a', 'b', 'c', 166, 3, 0, 16, '1', '2', '3',
 
 #test
 {
-    let expected      = cast(const [..] u8, Sample)
+    let expected      = cast([..] const u8, Sample)
     let lz4Decoded    = expect Lz4.decompress(Lz4Block, expected.count)
     let snappyDecoded = expect Snappy.decompress(SnappyBlock)
     Swag.require(Slice.equals(lz4Decoded.toSlice(), expected))
@@ -38,7 +38,7 @@ const SnappyBlock: [?] u8 = [50, 8, 'a', 'b', 'c', 166, 3, 0, 16, '1', '2', '3',
     output[Expected.count + 1] = 0xA5
     let target = output[1 until Expected.count + 1]
     expect Lz4.decompressInto(target, Block)
-    Swag.require(Slice.equals(target, cast(const [..] u8, Expected)))
+    Swag.require(Slice.equals(target, cast([..] const u8, Expected)))
     Swag.require(output[0] == 0xA5 and output[Expected.count + 1] == 0xA5)
 }
 
@@ -74,7 +74,7 @@ const SnappyBlock: [?] u8 = [50, 8, 'a', 'b', 'c', 166, 3, 0, 16, '1', '2', '3',
     }
 }
 
-func checkRoundTrip(input: const [..] u8)
+func checkRoundTrip(input: [..] const u8)
 {
     let lz4Packed  = expect Lz4.compress(input)
     let lz4Decoded = expect Lz4.decompress(lz4Packed.toSlice(), input.count)
@@ -83,6 +83,10 @@ func checkRoundTrip(input: const [..] u8)
     let lz4FastPacked  = expect Lz4.compressFast(input)
     let lz4FastDecoded = expect Lz4.decompress(lz4FastPacked.toSlice(), input.count)
     Swag.require(Slice.equals(lz4FastDecoded.toSlice(), input))
+
+    let lz4FastestPacked  = expect Lz4.compressFastest(input)
+    let lz4FastestDecoded = expect Lz4.decompress(lz4FastestPacked.toSlice(), input.count)
+    Swag.require(Slice.equals(lz4FastestDecoded.toSlice(), input))
 
     let compact        = expect Lz4.compressCompact(input)
     let compactDecoded = expect Lz4.decompress(compact.toSlice(), input.count)
@@ -153,7 +157,7 @@ func checkRoundTrip(input: const [..] u8)
     output[Expected.count + 1] = 0xA5
     let written = expect Snappy.decompressInto(output[1 to], packed.toSlice())
     Swag.require(written == Expected.count)
-    Swag.require(Slice.equals(output[1 until written + 1], cast(const [..] u8, Expected)))
+    Swag.require(Slice.equals(output[1 until written + 1], cast([..] const u8, Expected)))
     Swag.require(output[0] == 0xA5 and output[Expected.count + 1] == 0xA5)
 
     packed.resize(26)
@@ -161,7 +165,7 @@ func checkRoundTrip(input: const [..] u8)
     output[29] = 0xA5
     let tailWritten = expect Snappy.decompressInto(output[1 until 29], packed.toSlice())
     Swag.require(tailWritten == 28 and output[29] == 0xA5)
-    Swag.require(Slice.equals(output[1 until 29], cast(const [..] u8, "abcdefghijklmnopqrstabcdefgh")))
+    Swag.require(Slice.equals(output[1 until 29], cast([..] const u8, "abcdefghijklmnopqrstabcdefgh")))
 }
 
 #test
@@ -169,7 +173,7 @@ func checkRoundTrip(input: const [..] u8)
     // Legal Snappy blocks may carry both short and 32-bit copy offsets.
     const ShortCopy: [?] u8 = [5, 0, 'x', 1, 1]
     let shortDecoded = expect Snappy.decompress(ShortCopy)
-    Swag.require(Slice.equals(shortDecoded.toSlice(), cast(const [..] u8, "xxxxx")))
+    Swag.require(Slice.equals(shortDecoded.toSlice(), cast([..] const u8, "xxxxx")))
 
     // A one-byte offset can carry high bits in the tag before another sequence.
     const PrefixHeader: [?] u8 = [0x88, 2, 0xF4, 0, 1]
@@ -200,14 +204,14 @@ func checkRoundTrip(input: const [..] u8)
     for size in Lz4Block.count
     {
         var error: Swag.Error
-        discard catch Lz4.decompress(Lz4Block[until size], Sample.count) as error
+        discard catch Lz4.decompress(Lz4Block[until size], Sample.count) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
     for size in SnappyBlock.count
     {
         var error: Swag.Error
-        discard catch Snappy.decompress(SnappyBlock[until size]) as error
+        discard catch Snappy.decompress(SnappyBlock[until size]) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 
@@ -218,13 +222,13 @@ func checkRoundTrip(input: const [..] u8)
     const SnappyExtraToken:   [?] u8 = [0, 0, 'x']
 
     var zeroLz4, shortTail, zeroSnappy, overflow, extraToken, limit: Swag.Error
-    discard catch Lz4.decompress(Lz4ZeroOffset, 18) as zeroLz4
-    discard catch Lz4.decompress(Lz4ShortTail, 17) as shortTail
-    discard catch Snappy.decompress(SnappyZeroOffset) as zeroSnappy
-    discard catch Snappy.decompress(SnappySizeOverflow) as overflow
-    discard catch Snappy.decompress(SnappyExtraToken) as extraToken
-    discard catch Snappy.decompress(SnappyBlock, maxOutputSize: Sample.count - 1) as limit
-    for &error in [zeroLz4, shortTail, zeroSnappy, overflow, extraToken]
+    discard catch Lz4.decompress(Lz4ZeroOffset, 18) into zeroLz4
+    discard catch Lz4.decompress(Lz4ShortTail, 17) into shortTail
+    discard catch Snappy.decompress(SnappyZeroOffset) into zeroSnappy
+    discard catch Snappy.decompress(SnappySizeOverflow) into overflow
+    discard catch Snappy.decompress(SnappyExtraToken) into extraToken
+    discard catch Snappy.decompress(SnappyBlock, maxOutputSize: Sample.count - 1) into limit
+    for ref error in [zeroLz4, shortTail, zeroSnappy, overflow, extraToken]
     {
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
@@ -236,8 +240,8 @@ func checkRoundTrip(input: const [..] u8)
 {
     var output: [64] u8
     var lz4Error, snappyError: Swag.Error
-    catch Lz4.decompressInto(output[until Sample.count], output[1 to]) as lz4Error
-    discard catch Snappy.decompressInto(output[until Sample.count], output[1 to]) as snappyError
+    catch Lz4.decompressInto(output[until Sample.count], output[1 to]) into lz4Error
+    discard catch Snappy.decompressInto(output[until Sample.count], output[1 to]) into snappyError
     Swag.require(lz4Error.value() is Errors.BadParameterError)
     Swag.require(snappyError.value() is Errors.BadParameterError)
 }

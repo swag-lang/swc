@@ -3,7 +3,7 @@
 using Swag
 
 // A key stored in a [[Core.HashSet]].
-struct(K) HashSetEntry
+struct HashSetEntry!{K}
 {
     hash: u32
 
@@ -19,14 +19,14 @@ struct(K) HashSetEntry
 // moves every key and invalidates every entry pointer borrowed from it.
 // Keys are compared with `==` after their hashes match, so equal keys must produce the same
 // [[Core.Hash.hash32]]. Do not mutate data that affects hashing or equality while a key is stored.
-struct(K) HashSet
+struct HashSet!{K}
 {
     // Special hash values to indicate the state of a slot in the table.
     const HASH_FREE    = 0_u32
     const HASH_DELETED = 1_u32
     const HASH_FIRST   = 2_u32
 
-    internal allocator: IAllocator?
+    internal allocator: maybe IAllocator
 
     // Sizes are reported, never set: the set grows itself when it needs to.
 
@@ -41,23 +41,23 @@ struct(K) HashSet
 
     private
     {
-        table:   [*] HashSetEntry?     // Contiguous memory block for the slots.
+        table:   maybe [*] HashSetEntry     // Contiguous memory block for the slots.
         deleted: u64     // The number of slots marked as deleted.
     }
 }
 
 // Iterates a borrowed hash set by descending storage slot, exposing keys only through const access.
 #[Swag.Opaque]
-struct(K) ReversedHashSet
+struct ReversedHashSet!{K}
 {
-    source: const *HashSet!{K}
+    source: *const HashSet!{K}
 }
 
 impl ReversedHashSet
 {
     // Visits borrowed set elements in descending storage-slot order.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key))
     {
         let table  = .source.constTablePtr()
         var remain = .source.count
@@ -75,14 +75,14 @@ impl ReversedHashSet
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -131,10 +131,10 @@ impl HashSet
 
     private mtd tablePtr()->[*] HashSetEntry => .table orelse cast([*] HashSetEntry!{K}, 1_u64)
 
-    private mtd const constTablePtr()->const [*] HashSetEntry
+    private mtd const constTablePtr()->[*] const HashSetEntry
     {
         let table = .table orelse cast([*] HashSetEntry!{K}, 1_u64)
-        return cast(const [*] HashSetEntry!{K}, table)
+        return cast([*] const HashSetEntry!{K}, table)
     }
 
     // Returns the number of elements in the set.
@@ -152,7 +152,7 @@ impl HashSet
     }
 
     // Replaces the content with copies of the keys in `slice`, ignoring duplicates.
-    mtd opSet(slice: const [..] K)
+    mtd opSet(slice: [..] const K)
         where Reflection.canCopy(K)
     {
         if not slice.count
@@ -168,7 +168,7 @@ impl HashSet
             replacement.add(v)
         }
 
-        Core.swap(me, &replacement)
+        Core.swap(me, ref replacement)
     }
 
     #static if Reflection.canCopy(K)
@@ -227,7 +227,7 @@ impl HashSet
     // The order is unspecified and changes when the set grows. Visiting by address binds a
     // constant pointer so a key cannot be changed without updating its hash position.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(key))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key))
     {
         if not .count
         {
@@ -249,14 +249,14 @@ impl HashSet
                 #static if ptr
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             break = break to Up,
                             continue = break to Down)
                 }
                 else if Reflection.isStruct(K)
                 {
                     #inject(stmt,
-                            key = cast(const *K, &table[tableIndex].key),
+                            key = cast(*const K, ref table[tableIndex].key),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -317,7 +317,7 @@ impl HashSet
             {
                 if table[i].hash >= HashSet.HASH_DELETED
                 {
-                    Swag.drop(&table[i].key)
+                    Swag.drop(ref table[i].key)
                 }
             }
         }
@@ -392,11 +392,11 @@ impl HashSet
             let h = oldTablePtr[i].hash
             if h >= HashSet.HASH_FIRST
             {
-                .emplaceInternal(h, &oldTablePtr[i].key)
+                .emplaceInternal(h, ref oldTablePtr[i].key)
             }
             else if h == HashSet.HASH_DELETED
             {
-                Swag.drop(&oldTablePtr[i].key)
+                Swag.drop(ref oldTablePtr[i].key)
             }
         }
 
@@ -410,7 +410,7 @@ impl HashSet
     // Both loops test the cached hash first: an occupied slot that does not match is by far
     // the most frequent outcome, and it must cost a single compare. A set that has never seen
     // a removal takes the shorter loop, which has no deleted slot to remember.
-    private mtd getNewIndex(key: const *K, idx: u64, hashVal: u64)->u64
+    private mtd getNewIndex(key: *const K, idx: u64, hashVal: u64)->u64
     {
         let mask  = .capacity - 1
         var index = idx
@@ -423,7 +423,7 @@ impl HashSet
                 let entryHash = table[index].hash
                 if entryHash == hashVal
                 {
-                    if table[index].key == key[]
+                    if table[index].key == deref key
                     {
                         return index
                     }
@@ -443,7 +443,7 @@ impl HashSet
             let entryHash = table[index].hash
             if entryHash == hashVal
             {
-                if table[index].key == key[]
+                if table[index].key == deref key
                 {
                     return index
                 }
@@ -480,7 +480,7 @@ impl HashSet
         let hashVal = hashKey(key)
         var index   = cast(u64, hashVal) & (.capacity - 1)
 
-        index = .getNewIndex(&key, index, hashVal)
+        index = .getNewIndex(ref key, index, hashVal)
         scope
         {
             let table = .tablePtr()
@@ -543,7 +543,7 @@ impl HashSet
 
         if table[index].hash == HashSet.HASH_FREE
         {
-            table[index].key = #relocate key[]
+            table[index].key = #relocate deref key
         }
         else
         {
@@ -552,8 +552,8 @@ impl HashSet
                 .deleted -= 1
             }
 
-            Swag.drop(&table[index].key)
-            table[index].key = #relocate key[]
+            Swag.drop(ref table[index].key)
+            table[index].key = #relocate deref key
         }
 
         table[index].hash = hashVal
@@ -705,7 +705,7 @@ impl HashSet
                 let hashVal = table[i].hash
                 if hashVal >= HashSet.HASH_DELETED
                 {
-                    Swag.drop(&table[i].key)
+                    Swag.drop(ref table[i].key)
                 }
 
                 if hashVal == HashSet.HASH_DELETED
@@ -731,7 +731,7 @@ impl HashSet
 
 impl StrConv.IConvert for HashSet
 {
-    mtd const impl convert(buf: *ConcatBuffer, convFormat: StrConv.ConvertFormat, strFormat: string?)
+    mtd const impl convert(buf: *ConcatBuffer, convFormat: StrConv.ConvertFormat, strFormat: maybe string)
     {
         buf.addBytes("[")
         var first = true

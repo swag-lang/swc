@@ -50,11 +50,11 @@ struct DibHeader
 // Decodes Windows icon containers and selects their embedded BMP or PNG image.
 internal struct Decoder
 {
-    bytes:      const [..] u8?
+    bytes:      maybe [..] const u8
     entryCount: u32
 }
 
-func checkBuffer(ptr, last: const [*] u8, size: u64) fail
+func checkBuffer(ptr, last: [*] const u8, size: u64) fail
 {
     if ptr + size > last
     {
@@ -73,7 +73,7 @@ func checkEntryDimensions(entry: IconDirEntry, width, height: s32) fail
     }
 }
 
-func isPngSignature(p: const [*] u8, size: u64)->bool
+func isPngSignature(p: [*] const u8, size: u64)->bool
 {
     if size < 8
     {
@@ -92,7 +92,7 @@ func isPngSignature(p: const [*] u8, size: u64)->bool
 
 func rowStride32(widthBits: u64)->u64 => ((widthBits + 31) / 32) * 4
 
-func packedIndex(src: const [*] u8, bitCount: u16, x: s32)->u32
+func packedIndex(src: [*] const u8, bitCount: u16, x: s32)->u32
 {
     switch bitCount
     {
@@ -108,7 +108,7 @@ func packedIndex(src: const [*] u8, bitCount: u16, x: s32)->u32
     }
 }
 
-func maskBit(andRow: const [*] u8, x: s32)->u32 => cast(u32, ((andRow[x / 8] >> cast(u32, (7 - (x & 7)))) & 1))
+func maskBit(andRow: [*] const u8, x: s32)->u32 => cast(u32, ((andRow[x / 8] >> cast(u32, (7 - (x & 7)))) & 1))
 
 private const DibAlpha  = 0xFF000000_u32
 private const DibColors = 0x00FFFFFF_u32
@@ -116,7 +116,7 @@ private const AndFirst  = cast(Math.Simd.U32x4, [128_u32, 64, 32, 16])
 private const AndLast   = cast(Math.Simd.U32x4, [8_u32, 4, 2, 1])
 private const BgrToBgra = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
 
-func hasDibAlpha(pixels: const [*] u32, count: u64)->bool
+func hasDibAlpha(pixels: [*] const u32, count: u64)->bool
 {
     if count and (pixels[0] & DibAlpha)
     {
@@ -160,11 +160,11 @@ func hasDibAlpha(pixels: const [*] u32, count: u64)->bool
 }
 
 #[Swag.Inline]
-func(BIT_COUNT: u16) loadDibColors(source: const [*] u8)->Math.Simd.U32x4
+func loadDibColors!{BIT_COUNT: u16}(source: [*] const u8)->Math.Simd.U32x4
 {
     #static if BIT_COUNT == 32
     {
-        return Math.Simd.load(cast(const [*] u32, source))
+        return Math.Simd.load(cast([*] const u32, source))
     }
     else
     {
@@ -172,7 +172,7 @@ func(BIT_COUNT: u16) loadDibColors(source: const [*] u8)->Math.Simd.U32x4
     }
 }
 
-func(BIT_COUNT: u16, MASKED: bool) decodeTrueColorDib(result: *Image, xorData, andData: const [*] u8, xorStride, andStride: u64)
+func decodeTrueColorDib!{BIT_COUNT: u16, MASKED: bool}(result: *Image, xorData, andData: [*] const u8, xorStride, andStride: u64)
 {
     const Step = BIT_COUNT / 8
 
@@ -208,29 +208,29 @@ func(BIT_COUNT: u16, MASKED: bool) decodeTrueColorDib(result: *Image, xorData, a
 }
 
 #[Swag.Inline]
-func(BIT_COUNT: u16) loadDibIndices(source: const [*] u8)->Math.Simd.U16x8
+func loadDibIndices!{BIT_COUNT: u16}(source: [*] const u8)->Math.Simd.U16x8
 {
     #static if BIT_COUNT == 4
     {
         let nibble = Math.Simd.splat(15_u8)
-        let pairs  = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u32, source)[0]))
+        let pairs  = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u32, source)[0]))
         let upper  = cast #bit(Math.Simd.U8x16, (cast #bit(Math.Simd.U16x8, pairs) >> 4)) & nibble
         return Math.Simd.widenLow(Math.Simd.interleaveLow(upper, pairs & nibble))
     }
     else
     {
-        let bytes = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast(const [*] u64, source)[0]))
+        let bytes = cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u64, source)[0]))
         return Math.Simd.widenLow(bytes)
     }
 }
 
-func(BIT_COUNT: u16, CHECK_INDEX: bool) decodeIndexedDib(result: *Image, palette, xorData, andData: const [*] u8, xorStride, andStride: u64, hasAndMask: bool, paletteCount: u32) fail
+func decodeIndexedDib!{BIT_COUNT: u16, CHECK_INDEX: bool}(result: *Image, palette, xorData, andData: [*] const u8, xorStride, andStride: u64, hasAndMask: bool, paletteCount: u32) fail
 {
     let colors     = Math.Simd.splat(DibColors)
     let alpha      = Math.Simd.splat(DibAlpha)
     let zero       = Math.Simd.splat(0_u32)
-    let entries    = cast(const [*] s32, palette)
-    let words      = cast(const [*] u32, palette)
+    let entries    = cast([*] const s32, palette)
+    let words      = cast([*] const u32, palette)
     let first      = Math.Simd.splat(BIT_COUNT == 1 ? words[0] & DibColors : 0_u32)
     let difference = Math.Simd.splat(BIT_COUNT == 1 ? (words[0] ^ words[1]) & DibColors : 0_u32)
     let limit      = Math.Simd.splat(CHECK_INDEX ? cast(u16, paletteCount) : 0_u16)
@@ -289,7 +289,7 @@ func(BIT_COUNT: u16, CHECK_INDEX: bool) decodeIndexedDib(result: *Image, palette
 }
 
 // Decode the embedded BITMAPINFOHEADER icon image into a BGRA8 result.
-func decodeDib(result: *Image, dib: DibHeader, src, last: const [*] u8) fail
+func decodeDib(result: *Image, dib: DibHeader, src, last: [*] const u8) fail
 {
     if dib.bitCount != 1 and
        dib.bitCount != 4 and
@@ -337,7 +337,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: const [*] u8) fail
     {
         // A nonzero alpha byte means native alpha. The older all-zero
         // layout takes its transparency from the AND mask.
-        let pixels = cast(const [*] u32, xorData)
+        let pixels = cast([*] const u32, xorData)
         if not hasAndMask or hasDibAlpha(pixels, cast(u64, width) * cast(u64, height))
         {
             Memory.copy(result.pixels.storage(), xorData, result.byteCount)
@@ -402,7 +402,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: const [*] u8) fail
         }
     }
 
-    let words  = cast(const [*] u32, palette)
+    let words  = cast([*] const u32, palette)
     let output = cast([*] u32, result.pixels.storage())
     for y in height
     {
@@ -423,9 +423,9 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: const [*] u8) fail
 }
 
 #[Swag.Inline]
-func directoryEntries(buffer: const [..] u8)->const [*] IconDirEntry => cast(const [*] IconDirEntry, buffer.buffer + #sizeof(IconDir))
+func directoryEntries(buffer: [..] const u8)->[*] const IconDirEntry => cast([*] const IconDirEntry, buffer.buffer + #sizeof(IconDir))
 
-func readDirectory(buffer: const [..] u8)->const [..] IconDirEntry fail
+func readDirectory(buffer: [..] const u8)->[..] const IconDirEntry fail
 {
     let base = buffer.buffer
     if buffer.count < #sizeof(IconDir)
@@ -433,7 +433,7 @@ func readDirectory(buffer: const [..] u8)->const [..] IconDirEntry fail
         fail InvalidFormatError{"invalid source buffer"}
     }
 
-    let dir = cast(const *IconDir, base)[]
+    let dir = deref cast(*const IconDir, base)
     if dir.type != 1 and dir.type != 2
     {
         fail InvalidFormatError{"not an icon"}
@@ -448,7 +448,7 @@ func readDirectory(buffer: const [..] u8)->const [..] IconDirEntry fail
     return Swag.makeSlice(directoryEntries(buffer), dir.count)
 }
 
-func representativeIndex(entries: const [..] IconDirEntry)->u32
+func representativeIndex(entries: [..] const IconDirEntry)->u32
 {
     // The largest area wins, with bit depth breaking ties.
     var bestIndex: u32
@@ -468,7 +468,7 @@ func representativeIndex(entries: const [..] IconDirEntry)->u32
     return bestIndex
 }
 
-func checkPngEntryGeometry(entry: IconDirEntry, image: const [*] u8, size: u64) fail
+func checkPngEntryGeometry(entry: IconDirEntry, image: [*] const u8, size: u64) fail
 {
     // PNG validates the full IHDR and its checksum before decoding. Check the
     // directory geometry as soon as its fixed-size PNG header is available.
@@ -477,7 +477,7 @@ func checkPngEntryGeometry(entry: IconDirEntry, image: const [*] u8, size: u64) 
         return
     }
 
-    let header = cast(const [*] u32, image + 8)
+    let header = cast([*] const u32, image + 8)
     if Math.bigEndianToNative(header[0]) != 13 or Math.bigEndianToNative(header[1]) != 0x49484452
     {
         return
@@ -491,7 +491,7 @@ func checkPngEntryGeometry(entry: IconDirEntry, image: const [*] u8, size: u64) 
     }
 }
 
-func decodeEntry(buffer: const [..] u8, options: DecodeOptions, entry: IconDirEntry)->Image fail
+func decodeEntry(buffer: [..] const u8, options: DecodeOptions, entry: IconDirEntry)->Image fail
 {
     if cast(u64, entry.imageOffset) + entry.bytesInRes > buffer.count
     {
@@ -510,7 +510,7 @@ func decodeEntry(buffer: const [..] u8, options: DecodeOptions, entry: IconDirEn
         }
 
         var pngDec: Png.Decoder
-        let itf    = Swag.makeInterface(&pngDec, #typeof(Png.Decoder), IImageDecoder)
+        let itf    = Swag.makeInterface(ref pngDec, #typeof(Png.Decoder), IImageDecoder)
         var result = #move try itf.decode(Swag.makeSlice(imgPtr, imgLen), options)
         try checkEntryDimensions(entry, result.width, result.height)
         return #move result
@@ -522,7 +522,7 @@ func decodeEntry(buffer: const [..] u8, options: DecodeOptions, entry: IconDirEn
         fail InvalidFormatError{"invalid source buffer"}
     }
 
-    let dib = cast(const *DibHeader, imgPtr)[]
+    let dib = deref cast(*const DibHeader, imgPtr)
     if dib.size < #sizeof(DibHeader)
     {
         fail UnsupportedFormatError{"unsupported icon header"}
@@ -555,7 +555,7 @@ func decodeEntry(buffer: const [..] u8, options: DecodeOptions, entry: IconDirEn
         fail InvalidFormatError{"icon DIB header is truncated"}
     }
 
-    try decodeDib(&result, dib, imgPtr + dib.size, imgPtr + imgLen)
+    try decodeDib(ref result, dib, imgPtr + dib.size, imgPtr + imgLen)
     return result
 }
 
@@ -563,14 +563,14 @@ impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"ICO - Windows Icon and Cursor", ".ico;.cur"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let entries = try readDirectory(buffer)
         return try decodeEntry(buffer, options, entries[representativeIndex(entries)])
     }
 }
 
-func describeEntry(buffer: const [..] u8, options: DecodeOptions, entry: IconDirEntry)->ImageFrameInfo fail
+func describeEntry(buffer: [..] const u8, options: DecodeOptions, entry: IconDirEntry)->ImageFrameInfo fail
 {
     let probe = try decodeEntry(buffer, options, entry)
     return {kind: ImageFrameKind.Variant, width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat}
@@ -578,7 +578,7 @@ func describeEntry(buffer: const [..] u8, options: DecodeOptions, entry: IconDir
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         let entries      = try readDirectory(buffer)
         let selected     = representativeIndex(entries)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark the closed, TagBin v1-compatible corpus against competing encodings."""
+"""Benchmark the closed, closed-schema corpus against competing encodings."""
 
 import argparse
 import json
@@ -164,7 +164,7 @@ def main():
         ("FlatBuffers static schema", flatbuffers_encode, flatbuffers_decode),
     ]
     print(f"Python {__import__('sys').version.split()[0]}, static rows={len(data['rows'])}, rounds={args.rounds}, iterations/round={args.iterations}")
-    print("TagBin v1-compatible common fields only: id/name/active/scores and 48-byte payload represented as Array<u8> in JSON/Swag.")
+    print("closed-schema common fields only: id/name/active/scores and 48-byte payload represented as Array<u8> in JSON/Swag.")
     print("Python binding conversion is included; use encoded sizes for cross-format comparison, not cross-language timing rankings.")
     for label, encode, decode in methods:
         encoded = encode(data)

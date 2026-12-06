@@ -1,10 +1,10 @@
 #global private
 
 #[Swag.Strict]
-alias CoalescingFirstPointer  = const *u32
+alias CoalescingFirstPointer  = *const u32
 
 #[Swag.Strict]
-alias CoalescingSecondPointer = const *u32
+alias CoalescingSecondPointer = *const u32
 
 func differentCoalescingAliases(first: CoalescingFirstPointer, second: CoalescingSecondPointer)
 {
@@ -28,8 +28,8 @@ const CannotCastSwitchPointerBytes  = ['x'_u8, 'y'_u8]
     let msg = c.getMessage()
     let cfg = c.getBuildCfg()
     c.compileString("")
-    #assert(#typeof(msg) == const *Swag.CompilerMessage?)
-    #assert(#typeof(cfg) == *Swag.Build.Config?)
+    #assert(#typeof(msg) == maybe *const Swag.CompilerMessage)
+    #assert(#typeof(cfg) == maybe *Swag.Build.Config)
 }
 
 #test
@@ -60,14 +60,14 @@ const CannotCastSwitchPointerBytes  = ['x'_u8, 'y'_u8]
 {
     var value: s64     = 0
     var data:  [2] s32 = [10, 20]
-    let ptr            = cast([*] s32, &data[0])
+    let ptr            = cast([*] s32, ref data[0])
     value += ptr     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 #test
 {
     var data: [2] s32 = [10, 20]
-    var ptr           = cast([*] s32, &data[0])
+    var ptr           = cast([*] s32, ref data[0])
     let other         = ptr + 1
     ptr -= other     // swc-expected-error {{sema_err_cannot_cast}}
 }
@@ -105,15 +105,15 @@ func consumeCannotCastExactGrid(grid: [2, 3] s16) { discard grid }
 #test
 {
     var values: [4] s32        = [1, 2, 3, 4]
-    let view:   const [..] s32 = cast(const [..] s32, values)
+    let view:   [..] const s32 = cast([..] const s32, values)
     consumeCannotCastExact4(view)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 #test
 {
-    switch &CannotCastSwitchPointerValues[0]
+    switch ref CannotCastSwitchPointerValues[0]
     {
-    case &CannotCastSwitchPointerBytes[0]:     // swc-expected-error {{sema_err_cannot_cast}}
+    case ref CannotCastSwitchPointerBytes[0]:     // swc-expected-error {{sema_err_cannot_cast}}
         break
     default:
         break
@@ -126,7 +126,7 @@ func consumeCannotCastExactGrid(grid: [2, 3] s16) { discard grid }
     struct MoveBindVec { x: s32 }
     func takeMoveBind(v: #move MoveBindVec) { discard v }
     var value: MoveBindVec
-    takeMoveBind(&value)     // swc-expected-error {{sema_err_cannot_cast}}
+    takeMoveBind(ref value)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 #test
@@ -146,7 +146,7 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
 #test
 {
     // The else branch of a truthiness guard is exactly where the value IS null.
-    var p: *NarrowLimitNode?
+    var p: maybe *NarrowLimitNode
     if p {}
     else
     {
@@ -157,7 +157,7 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
 #test
 {
     // A guard whose branch does not terminate proves nothing afterwards.
-    var p: *NarrowLimitNode?
+    var p: maybe *NarrowLimitNode
     if p {}
     narrowLimitTakes(p)     // swc-expected-error {{sema_err_cannot_cast}}
 }
@@ -166,7 +166,7 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
 {
     // Reassigning from a nullable source re-nullifies inside the guarded block.
     var storage: NarrowLimitNode
-    var p:       *NarrowLimitNode? = &storage
+    var p:       maybe *NarrowLimitNode = ref storage
     if p
     {
         p = null
@@ -178,11 +178,11 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
 {
     // Taking the address of the guarded variable drops its narrowing.
     var storage: NarrowLimitNode
-    var p:       *NarrowLimitNode? = &storage
+    var p:       maybe *NarrowLimitNode = ref storage
     if p
     {
-        let pp = &p
-        pp[] = null
+        let pp = ref p
+        deref pp = null
         narrowLimitTakes(p)     // swc-expected-error {{sema_err_cannot_cast}}
     }
 }
@@ -192,7 +192,7 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
     // A loop body that reassigns the variable cannot rely on an outer guard: the
     // reassignment flows back through the loop's back edge.
     var storage: NarrowLimitNode
-    var p:       *NarrowLimitNode? = &storage
+    var p:       maybe *NarrowLimitNode = ref storage
     var i = 0
     if p
     {
@@ -209,7 +209,7 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
 {
     // A defer body runs at scope exit: narrowing at the declaration point does not hold.
     var storage: NarrowLimitNode
-    var p:       *NarrowLimitNode? = &storage
+    var p:       maybe *NarrowLimitNode = ref storage
     if p
     {
         defer narrowLimitTakes(p)     // swc-expected-error {{sema_err_cannot_cast}}
@@ -219,7 +219,7 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
 #test
 {
     // `a or b` proves nothing about either operand when taken.
-    var p, q: *NarrowLimitNode?
+    var p, q: maybe *NarrowLimitNode
     if p or q
     {
         narrowLimitTakes(p)     // swc-expected-error {{sema_err_cannot_cast}}

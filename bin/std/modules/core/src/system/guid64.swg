@@ -16,26 +16,26 @@ tls
 // Packs a timestamp and counter that remain ordered when one millisecond exhausts its counter.
 internal func nextTimestampedGuidKey(nowMilliseconds: u64, lastMilliseconds: *u64, counter: *u32, initialized: *bool)->u64
 {
-    if not initialized[] or nowMilliseconds > lastMilliseconds[]
+    if not deref initialized or nowMilliseconds > deref lastMilliseconds
     {
-        lastMilliseconds[] = nowMilliseconds
-        counter[]          = 0
-        initialized[]      = true
+        deref lastMilliseconds = nowMilliseconds
+        deref counter          = 0
+        deref initialized      = true
     }
     else
     {
-        if counter[] == 0xFFF
+        if deref counter == 0xFFF
         {
-            lastMilliseconds[] += 1
-            counter[] = 0
+            deref lastMilliseconds += 1
+            deref counter = 0
         }
         else
         {
-            counter[] += 1
+            deref counter += 1
         }
     }
 
-    return (lastMilliseconds[] << 12) | cast(u64, counter[])
+    return (deref lastMilliseconds << 12) | cast(u64, deref counter)
 }
 
 // Seeds the generator of the calling thread on first use, from the clocks, the MAC address, and
@@ -86,7 +86,7 @@ impl Guid64
         let dateTicks = Time.dateToTicks(now.year, now.month, now.day) +
                         Time.timeToTicks(now.hour, now.minute, now.second, now.millisecond)
         let nowMilliseconds = cast(u64, (dateTicks - Time.DaysTo1970 * Time.TicksPerDay) / Time.TicksPerMillisecond)
-        let key             = nextTimestampedGuidKey(nowMilliseconds, &g_TimestampedMilliseconds, &g_Counter, &g_TimestampedInitialized)
+        let key             = nextTimestampedGuidKey(nowMilliseconds, ref g_TimestampedMilliseconds, ref g_Counter, ref g_TimestampedInitialized)
         let timestamp       = cast(u32, (key >> 12) / 1000)
         let millisecond     = cast(u16, (key >> 12) % 1000)
         let counter         = cast(u64, key & 0xFFF)
@@ -170,7 +170,7 @@ impl Guid64
     func parse(str: string)->Guid64 fail
     {
         var result: #returntype
-        if not tryParse(str, &result)
+        if not tryParse(str, ref result)
         {
             fail InvalidFormatError{"invalid 64-bit identifier"}
         }
@@ -229,7 +229,7 @@ impl Guid64
 // Formats a [[Core.Guid64]] as 16 uppercase hexadecimal digits.
 impl StrConv.IConvert for Guid64
 {
-    mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, _: string?)
+    mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, _: maybe string)
     {
         buf.addBytes(.toString())
     }
@@ -238,5 +238,5 @@ impl StrConv.IConvert for Guid64
 // Hashes the 8 bytes of a [[Core.Guid64]] with CRC-32, so it can key a hash table or a set.
 impl Hash.IHash32 for Guid64
 {
-    mtd const impl compute()->u32 => Hash.Crc32.compute(Swag.makeSlice(cast(const [*] u8, &.value), #sizeof(u64)))
+    mtd const impl compute()->u32 => Hash.Crc32.compute(Swag.makeSlice(cast([*] const u8, ref .value), #sizeof(u64)))
 }

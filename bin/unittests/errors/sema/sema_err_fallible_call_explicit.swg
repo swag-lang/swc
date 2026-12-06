@@ -67,7 +67,7 @@ func bareCallback(callback: func()->s32 fail)->s32 fail
     return callback()     // swc-expected-error {{sema_err_fallible_call_requires_handler}}
 }
 
-func(T) bareGeneric(value: T)->s32 fail
+func bareGeneric!{T}(value: T)->s32 fail
 {
     return fallibleValue()     // swc-expected-error {{sema_err_fallible_call_requires_handler}}
 }
@@ -104,12 +104,12 @@ func bareInterface(reader: FallibleReader)->s32 fail
 
 // A differently shaped overload must not hide an error in the selected generic body.
 #[Swag.Optimize(false)]
-func(T) overloadedDefer(value: T) fail
+func overloadedDefer!{T}(value: T) fail
 {
     defer #nofail fallibleVoid()     // swc-expected-error {{sema_err_fallible_call_requires_handler}}
 }
 
-func(T) overloadedDefer(value, other: T) fail {}
+func overloadedDefer!{T}(value, other: T) fail {}
 
 func instantiateOverloadedDefer() fail
 {

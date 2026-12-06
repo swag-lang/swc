@@ -18,7 +18,7 @@ impl KeyboardStateNative
     {
         if not GetKeyboardState(.nativeState)
         {
-            Memory.clear(&.nativeState, #sizeof(.nativeState))
+            Memory.clear(ref .nativeState, #sizeof(.nativeState))
         }
     }
 

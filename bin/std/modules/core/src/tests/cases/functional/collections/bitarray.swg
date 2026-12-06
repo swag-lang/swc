@@ -12,7 +12,7 @@ impl Swag.IAllocator for RejectBitArrayGrowthAllocator
     mtd impl free(_: *Swag.AllocatorRequest) {}
 }
 
-func assertBitArray(values: BitArray, expected: const [..] bool)->bool
+func assertBitArray(values: BitArray, expected: [..] const bool)->bool
 {
     if values.count != expected.count
     {
@@ -186,9 +186,9 @@ func assertBitArray(values: BitArray, expected: const [..] bool)->bool
     var values: BitArray
     values.resize(1, true)
     let oldAllocator = values.allocator
-    values.allocator = &reject
+    values.allocator = ref reject
 
-    let failed = Swag.catchPanic(func|&values|() { values.resize(65) })
+    let failed = Swag.catchPanic(func|ref values|() { values.resize(65) })
     values.allocator = oldAllocator
 
     Swag.require(failed.raised)

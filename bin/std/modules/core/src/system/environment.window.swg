@@ -62,11 +62,11 @@ struct WindowCallbacks
 {
     public
     {
-        onPaint:        WindowPaintCallback?            // Invoked for a paint request.
-        onResize:       WindowResizeCallback?           // Invoked with the new client size in physical pixels.
-        onFocus:        WindowFocusCallback?            // Invoked when native keyboard focus is gained or lost.
-        onPointer:      WindowPointerCallback?          // Invoked for mouse movement, buttons, or wheel input.
-        onCloseRequest: WindowCloseRequestCallback?     // Invoked when the desktop asks to close this window.
+        onPaint:        maybe WindowPaintCallback            // Invoked for a paint request.
+        onResize:       maybe WindowResizeCallback           // Invoked with the new client size in physical pixels.
+        onFocus:        maybe WindowFocusCallback            // Invoked when native keyboard focus is gained or lost.
+        onPointer:      maybe WindowPointerCallback          // Invoked for mouse movement, buttons, or wheel input.
+        onCloseRequest: maybe WindowCloseRequestCallback     // Invoked when the desktop asks to close this window.
     }
 }
 
@@ -122,7 +122,7 @@ struct Window
 {
     internal
     {
-        nativeHandle:    const *void?     // Opaque platform window storage.
+        nativeHandle:    maybe *const void     // Opaque platform window storage.
         stopLoopOnClose: bool = true      // Creation policy retained through ownership moves.
     }
 
@@ -176,7 +176,7 @@ impl Window
     // Only a platform rendering adapter should interpret this value. Obtain it on the owning
     // window thread; the borrowed descriptor may then be read by a rendering worker while the
     // window stays open. Closing the window invalidates it; moving the owner does not.
-    mtd nativeRenderHandle()->const *void?
+    mtd nativeRenderHandle()->maybe *const void
     {
         if .isOpen()
         {
@@ -316,7 +316,7 @@ func createWindow(options: WindowOptions)->Window fail
     var result: #returntype
     result.stopLoopOnClose = options.stopLoopOnClose
     defer #fail catch result.close()
-    try createWindowNative(&result, options)
+    try createWindowNative(ref result, options)
     try result.setClientSize(options.width, options.height)
     return result
 }

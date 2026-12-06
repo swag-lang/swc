@@ -55,7 +55,7 @@ func testProfileVersion(file: string)->u32
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -79,9 +79,9 @@ func testProfileVersion(file: string)->u32
 
     let bar = unwrap main.timeline
     var inspected: bool
-    host.app.sigFrame += func|host = &host, capture = capture, shape = shape, inspected = &inspected|(_)
+    host.app.sigFrame += func|host = ref host, capture = capture, shape = shape, inspected = ref inspected|(_)
     {
-        if inspected[]
+        if deref inspected
         {
             return
         }
@@ -142,7 +142,7 @@ func testProfileVersion(file: string)->u32
         menu.updateState()
         Swag.require(not menu.items[4]!.disabled and not menu.items[5]!.disabled)
         Swag.require(not menu.items[8]!.disabled and not menu.items[9]!.disabled)
-        inspected[] = true
+        deref inspected = true
         Swag.require(host.clickPopupMenuItem(ActionTimeline.TrimStart))
     }
 
@@ -191,7 +191,7 @@ func testProfileVersion(file: string)->u32
     expect capture.adoptRecording()
     fixture.editView.setCapture(capture)
 
-    let bar = TimelineBar.create(fixture.main, &fixture.gui.root)
+    let bar = TimelineBar.create(fixture.main, ref fixture.gui.root)
     bar.resize(800, TimelineHeight)
     let track  = bar.trackRect()
     let center = track.horzCenter()
@@ -227,7 +227,7 @@ func testProfileVersion(file: string)->u32
     shape.timeEnd   = 200_000
     capture.selection.add(0)
 
-    let bar = TimelineBar.create(fixture.main, &fixture.gui.root)
+    let bar = TimelineBar.create(fixture.main, ref fixture.gui.root)
     bar.resize(800, TimelineHeight)
     let track = bar.trackRect()
     let y     = track.y + track.height * 0.8
@@ -286,7 +286,7 @@ func testProfileVersion(file: string)->u32
     Swag.require(capture.isTimed())
     Swag.require(capture.width == 64 and capture.height == 48)
     Swag.require(capture.timeline.frameCount == 3 and capture.timeline.duration == 300_000)
-    Swag.require(testSamePixels(&capture.backImg, &first))
+    Swag.require(testSamePixels(ref capture.backImg, ref first))
 
     let mediaBefore = expect File.readAllBytes(media)
     discard testAddShape(capture, 4, 4, 20, 10)
@@ -304,11 +304,11 @@ func testProfileVersion(file: string)->u32
     Swag.require(loaded.media == .Animation and not loaded.mediaMissing)
     Swag.require(loaded.timeline.frameCount == 3 and loaded.timeline.duration == 300_000)
     Swag.require(loaded.forms.count == 1)
-    Swag.require(testSamePixels(&loaded.backImg, &first))
+    Swag.require(testSamePixels(ref loaded.backImg, ref first))
 
     expect loaded.showFrame(2)
     Swag.require(loaded.playhead == 2)
-    Swag.require(testSamePixels(&loaded.backImg, &last))
+    Swag.require(testSamePixels(ref loaded.backImg, ref last))
 
     let preview = expect Capture.load(file, preview: true)
     defer Memory.delete(preview)
@@ -556,7 +556,7 @@ func testProfileVersion(file: string)->u32
     defer capture.closeMedia()
     f.editView.setCapture(capture)
     f.capture = capture
-    let bar = TimelineBar.create(f.main, &f.gui.root)
+    let bar = TimelineBar.create(f.main, ref f.gui.root)
     bar.resize(800, TimelineHeight)
 
     capture.setTrim(50_000, 250_000)

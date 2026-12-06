@@ -134,8 +134,8 @@ An empty string or slice is present. A pointer to a zero-valued object is presen
 
 #test
 {
-    func readText()->string?   => "string"
-    func readAbsent()->string? => null
+    func readText()->maybe string   => "string"
+    func readAbsent()->maybe string => null
 
     var matched = false
     if let text = readText() where text[0] == 's'
@@ -145,7 +145,7 @@ An empty string or slice is present. A pointer to a zero-valued object is presen
 
     Swag.require(matched)
 
-    let empty: string? = ""
+    let empty: maybe string = ""
     if let text = empty
     {
         Swag.require(text.count == 0)
@@ -184,13 +184,13 @@ A false guard continues to the next branch. `else if` accepts the same binding f
 #test
 {
     let value: const any = 42_s32
-    if value is s32 as number where number[] > 0
+    if value is s32 as number where deref number > 0
     {
-        Swag.require(number[] == 42)
+        Swag.require(deref number == 42)
     }
     else if value is string as text
     {
-        Swag.require(text[].count != 0)
+        Swag.require((deref text).count != 0)
     }
     else
     {

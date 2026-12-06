@@ -17,16 +17,16 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     painter.resetTransform()
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
     glActiveTexture(GL_TEXTURE1)
     var sampler: GLint
-    glGetIntegerv(GL_SAMPLER_BINDING, &sampler)
+    glGetIntegerv(GL_SAMPLER_BINDING, ref sampler)
     Swag.require(sampler != 0, "font drawing must leave its unit-1 sampler selected")
     var wrap, mag, min: GLint
-    glGetSamplerParameteriv(cast(GLuint, sampler), GL_TEXTURE_WRAP_S, &wrap)
-    glGetSamplerParameteriv(cast(GLuint, sampler), GL_TEXTURE_MAG_FILTER, &mag)
-    glGetSamplerParameteriv(cast(GLuint, sampler), GL_TEXTURE_MIN_FILTER, &min)
+    glGetSamplerParameteriv(cast(GLuint, sampler), GL_TEXTURE_WRAP_S, ref wrap)
+    glGetSamplerParameteriv(cast(GLuint, sampler), GL_TEXTURE_MAG_FILTER, ref mag)
+    glGetSamplerParameteriv(cast(GLuint, sampler), GL_TEXTURE_MIN_FILTER, ref min)
     Swag.require(wrap == GL_CLAMP_TO_EDGE)
     if mode == .Msdf
     {
@@ -46,9 +46,9 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IRenderer = &renderer
+    let gpu: IRenderer = ref renderer
     var first = expect gpu.createContext(null, 64, 32)
-    defer gpu.deleteContext(&first)
+    defer gpu.deleteContext(ref first)
     gpu.setCurrentContext(first)
     gpu.init()
 
@@ -56,36 +56,36 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     let bitmapFont  = gpu.fontCache().createFont(face, 20, .Bitmap)
     let msdfFont    = gpu.fontCache().createFont(face, 20, .Msdf)
     var firstTarget = gpu.createRenderTarget(64, 32)
-    defer gpu.deleteRenderTarget(&firstTarget)
-    let bitmapBaseline = renderFontSamplerScene(gpu, bitmapFont, .Bitmap, &firstTarget)
-    let msdfBaseline   = renderFontSamplerScene(gpu, msdfFont, .Msdf, &firstTarget)
+    defer gpu.deleteRenderTarget(ref firstTarget)
+    let bitmapBaseline = renderFontSamplerScene(gpu, bitmapFont, .Bitmap, ref firstTarget)
+    let msdfBaseline   = renderFontSamplerScene(gpu, msdfFont, .Msdf, ref firstTarget)
 
     // A caller may change unit 1 between submissions. Each font mode must override that state
     // while drawing; the text sampler remains selected until a later font draw changes it.
     var externalSampler: GLuint
-    glGenSamplers(1, &externalSampler)
+    glGenSamplers(1, ref externalSampler)
     glSamplerParameteri(externalSampler, GL_TEXTURE_WRAP_S, cast(GLint, GL_REPEAT))
     glSamplerParameteri(externalSampler, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
     glSamplerParameteri(externalSampler, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_NEAREST))
     glBindSampler(1, externalSampler)
-    let bitmapExternal = renderFontSamplerScene(gpu, bitmapFont, .Bitmap, &firstTarget)
+    let bitmapExternal = renderFontSamplerScene(gpu, bitmapFont, .Bitmap, ref firstTarget)
     Swag.require(bitmapExternal.sampler == bitmapBaseline.sampler)
     Swag.require(Slice.equals(bitmapBaseline.image.pixels.toSlice(), bitmapExternal.image.pixels.toSlice()))
 
     glBindSampler(1, externalSampler)
-    let msdfExternal = renderFontSamplerScene(gpu, msdfFont, .Msdf, &firstTarget)
+    let msdfExternal = renderFontSamplerScene(gpu, msdfFont, .Msdf, ref firstTarget)
     Swag.require(msdfExternal.sampler == msdfBaseline.sampler)
     Swag.require(Slice.equals(msdfBaseline.image.pixels.toSlice(), msdfExternal.image.pixels.toSlice()))
 
-    var second = expect gpu.createContext(null, 64, 32, &first)
-    defer gpu.deleteContext(&second)
+    var second = expect gpu.createContext(null, 64, 32, ref first)
+    defer gpu.deleteContext(ref second)
     gpu.setCurrentContext(second)
     var secondTarget = gpu.createRenderTarget(64, 32)
-    defer gpu.deleteRenderTarget(&secondTarget)
+    defer gpu.deleteRenderTarget(ref secondTarget)
     glBindSampler(1, externalSampler)
-    let msdfSecond = renderFontSamplerScene(gpu, msdfFont, .Msdf, &secondTarget)
+    let msdfSecond = renderFontSamplerScene(gpu, msdfFont, .Msdf, ref secondTarget)
     Swag.require(msdfSecond.sampler == msdfBaseline.sampler)
     Swag.require(Slice.equals(msdfBaseline.image.pixels.toSlice(), msdfSecond.image.pixels.toSlice()))
     gpu.setCurrentContext(first)
-    glDeleteSamplers(1, &externalSampler)
+    glDeleteSamplers(1, ref externalSampler)
 }

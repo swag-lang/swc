@@ -8,7 +8,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -17,9 +17,9 @@ using Swag, Core, Gui, Pixel
 
     host.theme.setDark()
     host.notify(.ThemeChanged)
-    let panel = testOpenResidentPanel(&host, main, .Centered)
+    let panel = testOpenResidentPanel(ref host, main, .Centered)
     var image = host.renderSurface(unwrap panel.surface)
-    Pixel.Testing.assertImageGolden(&image, "resident.hub.encre")
+    Pixel.Testing.assertImageGolden(ref image, "resident.hub.encre")
 }
 
 // The keyboard selects the active-window capture beside the latest copied image in Papier.
@@ -27,7 +27,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -37,15 +37,15 @@ using Swag, Core, Gui, Pixel
     host.theme.setLight()
     host.notify(.ThemeChanged)
     main.clipboardPreview = testFramePicture(80, 8)
-    let panel = testOpenResidentPanel(&host, main, .Centered)
+    let panel = testOpenResidentPanel(ref host, main, .Centered)
     var home  = KeyEvent{kind: .Pressed, key: .Home}
     var down  = KeyEvent{kind: .Pressed, key: .Down}
-    panel.sendEvent(&home)
-    panel.sendEvent(&down)
-    panel.sendEvent(&down)
+    panel.sendEvent(ref home)
+    panel.sendEvent(ref down)
+    panel.sendEvent(ref down)
     Swag.require(down.accepted)
     var image = host.renderSurface(unwrap panel.surface)
-    Pixel.Testing.assertImageGolden(&image, "resident.hub.keyboard.papier")
+    Pixel.Testing.assertImageGolden(ref image, "resident.hub.keyboard.papier")
 }
 
 // The same home opened from the notification-area icon, in French and Papier on two monitors.
@@ -53,7 +53,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -69,9 +69,9 @@ using Swag, Core, Gui, Pixel
     main.captureOptions.captureCursor = true
     main.clipboardPreview             = testFramePicture(135, 30)
 
-    let panel = testOpenResidentPanel(&host, main, .AtPointer)
+    let panel = testOpenResidentPanel(ref host, main, .AtPointer)
     var image = host.renderSurface(unwrap panel.surface)
-    Pixel.Testing.assertImageGolden(&image, "resident.menu.papier")
+    Pixel.Testing.assertImageGolden(ref image, "resident.menu.papier")
 }
 
 // The second page groups the extra targets, and distinguishes individual displays from video.
@@ -79,7 +79,7 @@ using Swag, Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let main = testSetupSurfaceMain(&host)
+    let main = testSetupSurfaceMain(ref host)
     defer
     {
         host.shutdown()
@@ -91,8 +91,8 @@ using Swag, Core, Gui, Pixel
     testAddMonitorAt(main, {1440, 0, 1440, 900})
     main.captureOptions.pictureDestination = .Clipboard
 
-    let panel = testOpenResidentPanel(&host, main, .Centered)
+    let panel = testOpenResidentPanel(ref host, main, .Centered)
     panel.choose(ResidentPanel.MoreCaptures)
     var image = host.renderSurface(unwrap panel.surface)
-    Pixel.Testing.assertImageGolden(&image, "resident.othercaptures.encre")
+    Pixel.Testing.assertImageGolden(ref image, "resident.othercaptures.encre")
 }

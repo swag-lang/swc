@@ -56,7 +56,7 @@ impl Voice
         return Math.min(targetBytes, .decodedBufferCapacity())
     }
 
-    mtd readBuffer()->{ buffer: [*] void?, size: u64 } fail
+    mtd readBuffer()->{ buffer: maybe [*] void, size: u64 } fail
     {
         let file = unwrap .file
 

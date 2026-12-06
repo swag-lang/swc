@@ -30,16 +30,16 @@ struct Layout
 internal struct Decoder {}
 
 #[Swag.Inline]
-func read16(source: const [*] u8, bigEndian: bool)->u16
+func read16(source: [*] const u8, bigEndian: bool)->u16
 {
-    let value = cast(const [*] u16, source)[0]
+    let value = cast([*] const u16, source)[0]
     return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
 }
 
 #[Swag.Inline]
-func read32(source: const [*] u8, bigEndian: bool)->u32
+func read32(source: [*] const u8, bigEndian: bool)->u32
 {
-    let value = cast(const [*] u32, source)[0]
+    let value = cast([*] const u32, source)[0]
     return bigEndian ? Math.bigEndianToNative(value) : Math.littleEndianToNative(value)
 }
 
@@ -58,7 +58,7 @@ func outputFormat(channels: u64, depth: u8)->PixelFormat
     return channels == 1 ? .Gray16 : (channels == 3 ? .RGB16 : .RGBA16)
 }
 
-func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
+func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
 {
     if bytes.count < ElementOffset + ElementSize
     {
@@ -197,7 +197,7 @@ func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
 }
 
 #[Swag.Inline]
-func(Bits: u32) normalize(value: u32)->u16
+func normalize!{Bits: u32}(value: u32)->u16
 {
     const Shift   = 16 - Bits
     const Maximum = (1_u32 << Bits) - 1
@@ -209,7 +209,7 @@ func(Bits: u32) normalize(value: u32)->u16
 }
 
 #[Swag.Inline]
-func(Bits: u32) normalizeWords(samples: Math.Simd.U16x8)->Math.Simd.U16x8
+func normalizeWords!{Bits: u32}(samples: Math.Simd.U16x8)->Math.Simd.U16x8
 {
     using Math.Simd
     #static if Bits == 10
@@ -227,7 +227,7 @@ func(Bits: u32) normalizeWords(samples: Math.Simd.U16x8)->Math.Simd.U16x8
     }
 }
 
-func(Big: bool, Pad: u32, Gray: bool) decodeFilled10(source: const [*] u8, target: [*] u16, count: u64)
+func decodeFilled10!{Big: bool, Pad: u32, Gray: bool}(source: [*] const u8, target: [*] u16, count: u64)
 {
     const FirstShift = Gray ? Pad : Pad + 20
     const LastShift  = Gray ? Pad + 20 : Pad
@@ -287,7 +287,7 @@ func(Big: bool, Pad: u32, Gray: bool) decodeFilled10(source: const [*] u8, targe
     }
 }
 
-func(Big: bool, Bits: u32) decodePacked(source: const [*] u8, target: [*] u16, count: u64)
+func decodePacked!{Big: bool, Bits: u32}(source: [*] const u8, target: [*] u16, count: u64)
 {
     const Mask = (1_u64 << Bits) - 1
     var word: u64
@@ -308,7 +308,7 @@ func(Big: bool, Bits: u32) decodePacked(source: const [*] u8, target: [*] u16, c
     }
 }
 
-func(Big: bool, Shift: u32) decodeFilled12(source: const [*] u8, target: [*] u16, count: u64)
+func decodeFilled12!{Big: bool, Shift: u32}(source: [*] const u8, target: [*] u16, count: u64)
 {
     using Math.Simd
     const Swap = cast(U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
@@ -333,7 +333,7 @@ func(Big: bool, Shift: u32) decodeFilled12(source: const [*] u8, target: [*] u16
     }
 }
 
-func(Depth: u8) swapSampleBytes(source: const [*] u8, target: [*] u8, count: u64)
+func swapSampleBytes!{Depth: u8}(source: [*] const u8, target: [*] u8, count: u64)
 {
     using Math.Simd
     const Bytes = Depth / 8
@@ -369,16 +369,16 @@ func(Depth: u8) swapSampleBytes(source: const [*] u8, target: [*] u8, count: u64
     {
         #static if Depth == 16
         {
-            cast([*] u16, target)[index] = Swag.byteSwap(cast(const [*] u16, source)[index])
+            cast([*] u16, target)[index] = Swag.byteSwap(cast([*] const u16, source)[index])
         }
         else
         {
-            cast([*] u32, target)[index] = Swag.byteSwap(cast(const [*] u32, source)[index])
+            cast([*] u32, target)[index] = Swag.byteSwap(cast([*] const u32, source)[index])
         }
     }
 }
 
-func(T) reorderAbgr(row: [*] u8, pixels: u64)
+func reorderAbgr!{T}(row: [*] u8, pixels: u64)
 {
     using Math.Simd
     const PixelBytes      = 4 * #sizeof(T)
@@ -408,12 +408,12 @@ func(T) reorderAbgr(row: [*] u8, pixels: u64)
     for x in i until pixels
     {
         let pixel = output + 4 * x
-        swap(&pixel[0], &pixel[3])
-        swap(&pixel[1], &pixel[2])
+        swap(ref pixel[0], ref pixel[3])
+        swap(ref pixel[1], ref pixel[2])
     }
 }
 
-func decodeBilevel(source: const [*] u8, target: [*] u8, count: u64)
+func decodeBilevel(source: [*] const u8, target: [*] u8, count: u64)
 {
     let words  = cast([*] u64, target)
     let groups = count / 8
@@ -431,7 +431,7 @@ func decodeBilevel(source: const [*] u8, target: [*] u8, count: u64)
     }
 }
 
-func(Big: bool) decodeRow(layout: const *Layout, source: const [*] u8, target: [*] u8)
+func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: [*] u8)
 {
     let count = layout.rowSamples
     let words = cast([*] u16, target)
@@ -515,7 +515,7 @@ func(Big: bool) decodeRow(layout: const *Layout, source: const [*] u8, target: [
     }
 }
 
-func(Big: bool) decodePixels(layout: const *Layout, bytes: const [..] u8, image: *Image)
+func decodePixels!{Big: bool}(layout: *const Layout, bytes: [..] const u8, image: *Image)
 {
     let target        = image.pixels.storage()
     let stride        = cast(u64, image.rowStride)
@@ -558,7 +558,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"DPX - Digital Picture Exchange", ".dpx"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let layout = try readLayout(buffer, options)
         if not options.decodePixels
@@ -569,11 +569,11 @@ internal impl IImageDecoder for Decoder
         var image = Image.create(layout.width, layout.height, layout.format)
         if layout.bigEndian
         {
-            decodePixels!{true}(&layout, buffer, &image)
+            decodePixels!{true}(ref layout, buffer, ref image)
         }
         else
         {
-            decodePixels!{false}(&layout, buffer, &image)
+            decodePixels!{false}(ref layout, buffer, ref image)
         }
 
         return #move image

@@ -183,7 +183,7 @@ struct ViewerReadingLine
     using wnd: Wnd
 
     late details: *Label
-    caption:      *ViewerFileCaption?
+    caption:      maybe *ViewerFileCaption
 }
 
 impl IWnd for ViewerReadingLine
@@ -229,7 +229,7 @@ impl ViewerReadingLine
     {
         var result: #returntype
         for child in .children where child != cast(*Wnd, .details) and
-                                     child != cast(*Wnd?, .caption) and
+                                     child != cast(maybe *Wnd, .caption) and
                                      child.isLocallyVisible()
         {
             result.add(child)
@@ -510,7 +510,7 @@ impl ViewerLoadingOverlay
 
         .show()
 
-        let animator = &.app().animator
+        let animator = ref .app().animator
         if animator.isActive(.fadeAni)
         {
             animator.cancel(.fadeAni)
@@ -532,7 +532,7 @@ impl ViewerLoadingOverlay
     // Hides the mark at once; a wait that ends is not announced.
     mtd conceal()
     {
-        let animator = &.app().animator
+        let animator = ref .app().animator
         if animator.isActive(.fadeAni)
         {
             animator.cancel(.fadeAni)
@@ -621,7 +621,7 @@ impl ViewerErrorView
         .retranslate(window)
     }
 
-    mtd retranslate(window: *ViewerWindow? = null)
+    mtd retranslate(window: maybe *ViewerWindow = null)
     {
         .summaryLabel.setText(.summaryText())
         if not window or not .actions.isLocallyVisible()

@@ -23,8 +23,8 @@ using Swag, Core, Core.Errors
     }
 
     var error: Swag.Error
-    discard catch Raw.decodePanasonicC7(samples, Packed[until 31], 9, 2) as error
+    discard catch Raw.decodePanasonicC7(samples, Packed[until 31], 9, 2) into error
     Swag.require(error.value() is InvalidFormatError)
-    discard catch Raw.decodePanasonicC7(samples, Packed, 8, 2) as error
+    discard catch Raw.decodePanasonicC7(samples, Packed, 8, 2) into error
     Swag.require(error.value() is InvalidFormatError)
 }

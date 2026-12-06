@@ -8,7 +8,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false)
+    let main = testSetupEditorSurface(ref host, dark: false)
     defer
     {
         main.libWnd.requestClose()
@@ -33,7 +33,7 @@ using Swag, Core
     host.finishAnimations()
 
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "lens.paper")
+    Pixel.Testing.assertImageGolden(ref image, "lens.paper")
     main.recentWnd.recentView.items.clear()
     main.lens.close()
 }
@@ -44,7 +44,7 @@ using Swag, Core
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false)
+    let main = testSetupEditorSurface(ref host, dark: false)
     defer
     {
         main.libWnd.requestClose()
@@ -76,7 +76,7 @@ using Swag, Core
     Swag.require(main.lens.chosenPicture == 1)
     host.finishAnimations()
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "lens.recent.paper")
+    Pixel.Testing.assertImageGolden(ref image, "lens.recent.paper")
     host.keyPress(.Right)
     host.keyPress(.Right)
     Swag.require(main.lens.chosenPicture == 2)

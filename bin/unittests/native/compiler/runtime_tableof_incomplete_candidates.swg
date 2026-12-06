@@ -21,7 +21,7 @@ impl ITableProbe for TableProbe
     mtd impl score()->s32 => .value
 }
 
-func runtimeTableOf(objectType, interfaceType: typeinfo)->const *void?
+func runtimeTableOf(objectType, interfaceType: typeinfo)->maybe *const void
 {
     return Swag.tableOf(objectType, interfaceType)
 }

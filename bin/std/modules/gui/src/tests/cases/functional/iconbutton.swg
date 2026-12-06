@@ -32,7 +32,7 @@ func iconButtonHeadlessReset()
     defer host.shutdown()
     host.theme.setDark()
 
-    let choice = IconButton.create(&host.root, {}, {20, 20, 48, 24}, flags: .Radio)
+    let choice = IconButton.create(ref host.root, {}, {20, 20, 48, 24}, flags: .Radio)
     choice.setForm(.RoundedRectangle)
     choice.setCheckIndicator(.Frame)
     host.pump()
@@ -65,7 +65,7 @@ func iconButtonHeadlessReset()
     var host: Testing.HeadlessHost
     host.setup(400, 100)
 
-    let row = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 400, 40})
+    let row = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 400, 40})
     let btn = IconButton.createQuiet(row, menu: false)
     btn.setQuietText("Open")
     btn.preferredSize.x = 0
@@ -89,7 +89,7 @@ func iconButtonHeadlessReset()
     var host: Testing.HeadlessHost
     host.setup(400, 100)
 
-    let row  = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 400, 40})
+    let row  = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 400, 40})
     let icon = host.root.theme().icon(ThemeIcons.Play, 32)
     let btn  = IconButton.createQuiet(row, menu: false)
     btn.setIcon(icon)
@@ -115,7 +115,7 @@ func iconButtonHeadlessReset()
     var host: Testing.HeadlessHost
     host.setup(400, 100)
 
-    let row  = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 400, 40})
+    let row  = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 400, 40})
     let icon = host.root.theme().icon(ThemeIcons.Play, 32)
     let btn  = IconButton.createQuiet(row, menu: false)
     btn.setIcon(icon)
@@ -150,7 +150,7 @@ func iconButtonHeadlessReset()
     host.theme.setDark()
 
     let metrics = host.root.themeMetrics()
-    let reading = IconButton.create(&host.root, {}, {20, 20, 120, 32}, flags: .CenterContent)
+    let reading = IconButton.create(ref host.root, {}, {20, 20, 120, 32}, flags: .CenterContent)
     reading.setText("18 %")
     let words = reading.itf.measureContent({}).x
     reading.setArrowPosition(.RightUpward)
@@ -158,7 +158,7 @@ func iconButtonHeadlessReset()
     Swag.require(whole == words + metrics.btnIcon_ArrowSize + metrics.quiet_ChevronGap,
                  "the chevron of a value follows its words closely")
     reading.resize(Math.ceil(whole), 32)
-    reading.sigPressed += &iconButtonHeadlessPressed
+    reading.sigPressed += ref iconButtonHeadlessPressed
     host.pump()
 
     // The words stand left of the chevron, and the chevron on the right edge, inside the padding.
@@ -179,7 +179,7 @@ func iconButtonHeadlessReset()
     host.click(onArrow)
     Swag.require(IconButtonHeadlessPressedCount == 2, "a press on the chevron opens the same menu")
 
-    let action = IconButton.create(&host.root, host.root.theme().icon(ThemeIcons.Settings, 16), {20, 20, 120, 32}, flags: .CenterContent)
+    let action = IconButton.create(ref host.root, host.root.theme().icon(ThemeIcons.Settings, 16), {20, 20, 120, 32}, flags: .CenterContent)
     let glyph  = action.itf.measureContent({}).x
     action.setArrowPosition(.RightUpward)
     Swag.require(action.itf.measureContent({}).x == glyph + metrics.btnIcon_ArrowSize + metrics.btnIcon_SpacingArrowH,
@@ -194,8 +194,8 @@ func iconButtonHeadlessReset()
     host.recordCommands()
     iconButtonHeadlessReset()
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40})
-    btn.sigPressed += &iconButtonHeadlessPressed
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40})
+    btn.sigPressed += ref iconButtonHeadlessPressed
 
     host.click({40, 40})
     Swag.require(IconButtonHeadlessPressedCount == 1)
@@ -210,9 +210,9 @@ func iconButtonHeadlessReset()
     host.recordCommands()
     iconButtonHeadlessReset()
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40}, IconButtonHeadless_Command)
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, IconButtonHeadless_Command)
     btn.updateFlags(.Toggle)
-    btn.sigCheckedChanged += &iconButtonHeadlessChecked
+    btn.sigCheckedChanged += ref iconButtonHeadlessChecked
 
     host.click({40, 40})
     Swag.require(btn.isChecked)
@@ -231,9 +231,9 @@ func iconButtonHeadlessReset()
     host.recordCommands()
     iconButtonHeadlessReset()
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40})
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40})
     btn.updateFlags(.Radio)
-    btn.sigCheckedChanged += &iconButtonHeadlessChecked
+    btn.sigCheckedChanged += ref iconButtonHeadlessChecked
 
     host.click({40, 40})
     Swag.require(btn.isChecked)
@@ -251,8 +251,8 @@ func iconButtonHeadlessReset()
     host.setup(180, 120)
     iconButtonHeadlessReset()
 
-    let toggle = IconButton.create(&host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
-    toggle.sigCheckedChanged += &iconButtonHeadlessChecked
+    let toggle = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
+    toggle.sigCheckedChanged += ref iconButtonHeadlessChecked
     toggle.setChecked(true)
     Swag.require(toggle.isChecked)
     Swag.require(IconButtonHeadlessCheckCount == 0)
@@ -261,8 +261,8 @@ func iconButtonHeadlessReset()
     Swag.require(not toggle.isChecked)
     Swag.require(IconButtonHeadlessCheckCount == 0)
 
-    let radio = IconButton.create(&host.root, {}, {80, 20, 40, 40}, flags: .Radio)
-    radio.sigCheckedChanged += &iconButtonHeadlessChecked
+    let radio = IconButton.create(ref host.root, {}, {80, 20, 40, 40}, flags: .Radio)
+    radio.sigCheckedChanged += ref iconButtonHeadlessChecked
     radio.setChecked(true)
     Swag.require(radio.isChecked)
     Swag.require(IconButtonHeadlessCheckCount == 0)
@@ -276,8 +276,8 @@ func iconButtonHeadlessReset()
     host.recordCommands()
     iconButtonHeadlessReset()
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40}, IconButtonHeadless_Command, .Toggle)
-    btn.sigCheckedChanged += &iconButtonHeadlessChecked
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, IconButtonHeadless_Command, .Toggle)
+    btn.sigCheckedChanged += ref iconButtonHeadlessChecked
     host.keyPress(.Tab)
 
     host.keyPress(Input.Key.Space)
@@ -289,7 +289,7 @@ func iconButtonHeadlessReset()
 }
 
 // Number of pixels painted in one exact color.
-func iconButtonColorCount(image: const *Image, color: Color)->s32
+func iconButtonColorCount(image: *const Image, color: Color)->s32
 {
     var result = 0
     for y in cast(s32, image.height)
@@ -317,7 +317,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
     var host: Testing.HeadlessHost
     host.setup(80, 80)
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
     btn.setForm(.Rectangle)
     btn.setChecked(true)
 
@@ -329,7 +329,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
         btn.setCheckIndicator(indicator)
         host.finishAnimations()
         var image = host.render()
-        Swag.require(iconButtonColorCount(&image, rule) == 0)
+        Swag.require(iconButtonColorCount(ref image, rule) == 0)
     }
 
     for indicator in [IconButtonCheckIndicator.Bottom, .Top, .Left, .Right]
@@ -337,7 +337,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
         btn.setCheckIndicator(indicator)
         host.finishAnimations()
         var image = host.render()
-        Swag.require(iconButtonColorCount(&image, rule) > 0)
+        Swag.require(iconButtonColorCount(ref image, rule) > 0)
     }
 
     // A full mark and a frame are the selection ground and an Arc ring around the whole cell.
@@ -350,7 +350,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
         host.finishAnimations()
         var marked = host.render()
         Swag.require(not Slice.equals(marked.pixels.toSlice(), unmarked.pixels.toSlice()))
-        Swag.require(iconButtonColorCount(&marked, rule) == 0)
+        Swag.require(iconButtonColorCount(ref marked, rule) == 0)
     }
 }
 
@@ -364,7 +364,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
     var host: Testing.HeadlessHost
     host.setup(80, 80)
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
     btn.setCheckIndicator(.Frame)
     btn.setChecked(true)
 
@@ -398,7 +398,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
     var host: Testing.HeadlessHost
     host.setup(80, 80)
 
-    let btn = IconButton.create(&host.root, host.theme.icon(.Filter, 24), {20, 20, 40, 40}, flags: .Toggle)
+    let btn = IconButton.create(ref host.root, host.theme.icon(.Filter, 24), {20, 20, 40, 40}, flags: .Toggle)
     btn.setChecked(true)
 
     for light in [false, true]
@@ -421,7 +421,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
             var image = host.render()
             let glyph = host.theme.colors.btnIcon_CheckedIcon
             Swag.require(glyph == host.theme.colors.arc)
-            Swag.require(iconButtonColorCount(&image, glyph) > 0)
+            Swag.require(iconButtonColorCount(ref image, glyph) > 0)
         }
     }
 }
@@ -433,7 +433,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
     var host: Testing.HeadlessHost
     host.setup(80, 80)
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, flags: .Toggle)
     btn.setForm(.Rectangle)
     btn.setChecked(true)
 
@@ -442,12 +442,12 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
     btn.setCheckIndicator(.None)
     host.finishAnimations()
     var pressed = host.render()
-    Swag.require(iconButtonColorCount(&pressed, colors.btnIcon_CheckedPressedBk) > 0)
+    Swag.require(iconButtonColorCount(ref pressed, colors.btnIcon_CheckedPressedBk) > 0)
 
     btn.setCheckIndicator(.Ink)
     host.finishAnimations()
     var ink = host.render()
-    Swag.require(iconButtonColorCount(&ink, colors.btnIcon_CheckedPressedBk) == 0)
+    Swag.require(iconButtonColorCount(ref ink, colors.btnIcon_CheckedPressedBk) == 0)
 }
 
 // Hiding a button resets both its pointer state and its animated overlay state.
@@ -455,7 +455,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
 {
     var host: Testing.HeadlessHost
     host.setup(120, 120)
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40})
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40})
     btn.isHot          = true
     btn.isPressed      = true
     btn.aniBk.themeCrc = 42_u32
@@ -472,7 +472,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
 {
     var host: Testing.HeadlessHost
     host.setup(120, 120)
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40})
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40})
     btn.isHot              = true
     btn.isIn               = true
     btn.isPressed          = true
@@ -500,7 +500,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
     host.setup(320, 200)
 
     let icon = host.root.theme().icon(ThemeIcons.Play, 18)
-    let btn  = IconButton.create(&host.root, icon, {0, 0, 80, 30}, IconButtonHeadless_Command)
+    let btn  = IconButton.create(ref host.root, icon, {0, 0, 80, 30}, IconButtonHeadless_Command)
     btn.setText("Save")
     btn.setTextPosition(.Right)
 
@@ -530,7 +530,7 @@ func iconButtonColorCount(image: const *Image, color: Color)->s32
     host.setup(240, 240)
     defer host.shutdown()
 
-    let btn = IconButton.create(&host.root, {}, {20, 20, 40, 40}, flags: .Popup)
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, flags: .Popup)
     btn.sigPopupRequested += func(b)
     {
         discard (assume cast(*IconButton, b)).createAnchorPopup(80, 60)

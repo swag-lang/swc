@@ -90,32 +90,32 @@ alias CompoundStrictS32Ptr = [*] s32
 
 func addAssign(a: *s32, b: s32)
 {
-    a[] += b
+    deref a += b
 }
 
 func mulAssign(a: *s32, b: s32)
 {
-    a[] *= b
+    deref a *= b
 }
 
 // Compound assignment through reference parameters
 #test
 {
     var x: s32 = 10
-    addAssign(&x, 32)
+    addAssign(ref x, 32)
     Swag.require(x == 42)
-    mulAssign(&x, 2)
+    mulAssign(ref x, 2)
     Swag.require(x == 84)
 }
 
 func addAssignStrict(a: *CompoundStrictS32, b: CompoundStrictS32)
 {
-    a[] += b
+    deref a += b
 }
 
 func mulAssignStrict(a: *CompoundStrictS32, b: CompoundStrictS32)
 {
-    a[] *= b
+    deref a *= b
 }
 
 #test
@@ -149,8 +149,8 @@ func mulAssignStrict(a: *CompoundStrictS32, b: CompoundStrictS32)
     Swag.require(shift == cast(CompoundStrictU32, 8_u32))
 
     var throughRef = cast(CompoundStrictS32, 10)
-    addAssignStrict(&throughRef, cast(CompoundStrictS32, 32))
-    mulAssignStrict(&throughRef, cast(CompoundStrictS32, 2))
+    addAssignStrict(ref throughRef, cast(CompoundStrictS32, 32))
+    mulAssignStrict(ref throughRef, cast(CompoundStrictS32, 2))
     Swag.require(throughRef == cast(CompoundStrictS32, 84))
 
     var wrapped = cast(CompoundStrictS32, 0x7FFF_FFFF)
@@ -165,9 +165,9 @@ func mulAssignStrict(a: *CompoundStrictS32, b: CompoundStrictS32)
 #test
 {
     var data: [3] s32 = [10, 20, 30]
-    var ptr = cast(CompoundStrictS32Ptr, &data[0])
+    var ptr = cast(CompoundStrictS32Ptr, ref data[0])
     ptr += cast(CompoundStrictS32, 1)
-    Swag.require(ptr[] == 20)
+    Swag.require(deref ptr == 20)
     ptr -= cast(CompoundStrictS32, 1)
-    Swag.require(ptr[] == 10)
+    Swag.require(deref ptr == 10)
 }

@@ -8,23 +8,23 @@ func buildTgaPage() fail
     var rle: Tga.EncodeOptions
     rle.rle = true
 
-    encodeCard(&g_Cards[PageTga][0],
+    encodeCard(ref g_Cards[PageTga][0],
                "variant.tga",
                "RGB input",
                "24-bit true-color",
                sourceVariant(source, .RGB8))
-    encodeCard(&g_Cards[PageTga][1],
+    encodeCard(ref g_Cards[PageTga][1],
                "variant.tga",
                "BGR input with RLE",
                "24-bit true-color, RLE packets",
                sourceVariant(source, .BGR8),
                rle)
-    encodeCard(&g_Cards[PageTga][2],
+    encodeCard(ref g_Cards[PageTga][2],
                "variant.tga",
                "RGBA with alpha",
                "32-bit true-color, soft alpha border",
                sourceVariant(source, .RGBA8, true))
-    encodeCard(&g_Cards[PageTga][3],
+    encodeCard(ref g_Cards[PageTga][3],
                "variant.tga",
                "BGRA with alpha and RLE",
                "32-bit true-color, RLE packets",

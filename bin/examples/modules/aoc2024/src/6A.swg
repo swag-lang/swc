@@ -129,7 +129,7 @@ func day6A()
             break
         }
 
-        if arr.ptr2(sx + dx, sy + dy, w)[] == '#'
+        if deref arr.ptr2(sx + dx, sy + dy, w) == '#'
         {
             if dx == 0 and dy == -1
             {
@@ -158,10 +158,10 @@ func day6A()
         sx += dx
         sy += dy
 
-        if arr.ptr2(sx, sy, w)[] != 'O'
+        if deref arr.ptr2(sx, sy, w) != 'O'
         {
             total += 1
-            arr.ptr2(sx, sy, w)[] = 'O'
+            deref arr.ptr2(sx, sy, w) = 'O'
         }
     }
 

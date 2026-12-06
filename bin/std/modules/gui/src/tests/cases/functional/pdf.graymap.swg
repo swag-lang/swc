@@ -26,9 +26,9 @@ using Core, Pixel, Pdf
         {
             var objects: Array!{u8}
             let dictionary = Format.toString("/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 11 /Height 2 /BitsPerComponent % %", bits, extra)
-            addStreamObject(&objects, 5, dictionary.toString(), packed[0 until Height * rowBytes])
+            addStreamObject(ref objects, 5, dictionary.toString(), packed[0 until Height * rowBytes])
             const Content = "q 11 0 0 2 0 0 cm /Image Do Q"
-            let bytes    = singlePagePdf("/XObject << /Image 5 0 R >>", cast(const [..] u8, Content), objects.toSlice())
+            let bytes    = singlePagePdf("/XObject << /Image 5 0 R >>", cast([..] const u8, Content), objects.toSlice())
             let document = expect Document.decode(bytes.toSlice())
             let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
             let low      = i ? 1.12_f32 : 0.12_f32

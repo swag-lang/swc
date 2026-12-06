@@ -94,7 +94,7 @@ func referenceWeighted64(values: [*] u8, count: u64)->u64
 
     for count in [0_u64, 1, 7, 32, 64]
     {
-        Swag.require(weighted64(&values[0], count) == referenceWeighted64(&values[0], count))
+        Swag.require(weighted64(ref values[0], count) == referenceWeighted64(ref values[0], count))
     }
 }
 

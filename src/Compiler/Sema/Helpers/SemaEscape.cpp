@@ -1396,7 +1396,7 @@ namespace
     SemaEscapeInfo unaryEscapeInfo(Sema& sema, AstNodeRef unaryRef, const AstUnaryExpr& unary, uint32_t& budget)
     {
         const Token& tok = sema.token(sema.node(unaryRef).codeRef());
-        if (tok.id == TokenId::SymAmpersand)
+        if (tok.id == TokenId::KwdRef)
         {
             const AstNodeRef operandRef = sema.resolvedNodeRef(unary.nodeExprRef);
             const auto*      index      = operandRef.isValid() ? sema.node(operandRef).safeCast<AstIndexExpr>() : nullptr;
@@ -5797,7 +5797,7 @@ namespace SemaEscape
         if (resolvedRef.isInvalid())
             return;
         const AstNode&       address  = sema.node(resolvedRef);
-        const AstNodeRef     ownerRef = address.is(AstNodeId::UnaryExpr) && sema.token(address.codeRef()).id == TokenId::SymAmpersand ? address.cast<AstUnaryExpr>().nodeExprRef : resolvedRef;
+        const AstNodeRef     ownerRef = address.is(AstNodeId::UnaryExpr) && sema.token(address.codeRef()).id == TokenId::KwdRef ? address.cast<AstUnaryExpr>().nodeExprRef : resolvedRef;
         SemaEscapeProjection projection;
         if (!storageProjection(sema, ownerRef, projection))
             return;

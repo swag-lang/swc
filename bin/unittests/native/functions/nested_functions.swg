@@ -34,7 +34,7 @@ func runLocalFunctionPointer()->s32
         return value + 7
     }
 
-    let cb: NestedUnary = &addBias
+    let cb: NestedUnary = ref addBias
     return cb(5)
 }
 
@@ -52,9 +52,9 @@ func runLocalRecursion(value: s32)->s32
     return factorial(value)
 }
 
-func(Base: u64) runLocalGenericFunction()->u64
+func runLocalGenericFunction!{Base: u64}()->u64
 {
-    func(InnerDelta: u64) inner()->u64 => Base + InnerDelta
+    func inner!{InnerDelta: u64}()->u64 => Base + InnerDelta
     return inner!{7}()
 }
 

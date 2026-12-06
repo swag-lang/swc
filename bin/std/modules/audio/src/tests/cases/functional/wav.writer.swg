@@ -15,9 +15,9 @@ using Swag, Core, Core.Errors
         Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
 
         const Samples: [4] s16 = [Swag.S16.Min, -1, 0, Swag.S16.Max]
-        expect writer.addFrames(Swag.makeSlice(&Samples[0], 2))
+        expect writer.addFrames(Swag.makeSlice(ref Samples[0], 2))
         expect writer.flush()
-        expect writer.addFrames(Swag.makeSlice(&Samples[2], 2))
+        expect writer.addFrames(Swag.makeSlice(ref Samples[2], 2))
         expect writer.flush()
         Swag.require(writer.sampleFrameCount() == 4 / channels and writer.writtenByteCount() == 52)
         expect writer.end()
@@ -27,12 +27,12 @@ using Swag, Core, Core.Errors
         Swag.require(complete.sampleRateHz() == 44_100 and complete.numChannels() == channels)
         Swag.require(complete.sampleFrameCount() == 4 / channels)
         var decoded: Array!{s16}
-        expect complete.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+        expect complete.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
         {
             decoded.add(part)
             return true
         })
-        Swag.require(Slice.equals(decoded.toSlice(), Swag.makeSlice(&Samples[0], 4)))
+        Swag.require(Slice.equals(decoded.toSlice(), Swag.makeSlice(ref Samples[0], 4)))
     }
 }
 
@@ -53,7 +53,7 @@ using Swag, Core, Core.Errors
     {
         var writer = expect Wav.Writer.create(path.toString(), 1, 48_000)
         const Prefix: [2] s16 = [123, -456]
-        expect writer.addFrames(Swag.makeSlice(&Prefix[0], 2))
+        expect writer.addFrames(Swag.makeSlice(ref Prefix[0], 2))
         expect writer.flush()
     }
 
@@ -68,22 +68,22 @@ using Swag, Core, Core.Errors
                             Format.toString("audio-writer-invalid-%.wav", Guid128.random()))
     defer discard catch File.delete(path)
     var rejected: Swag.Error
-    discard catch Wav.Writer.create(path.toString(), 0, 44_100) as rejected
+    discard catch Wav.Writer.create(path.toString(), 0, 44_100) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(not File.exists(path))
-    discard catch Wav.Writer.create(path.toString(), 2, 0) as rejected
+    discard catch Wav.Writer.create(path.toString(), 2, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(not File.exists(path))
-    discard catch Wav.Writer.create(path.toString(), 2, 1_073_741_824) as rejected
+    discard catch Wav.Writer.create(path.toString(), 2, 1_073_741_824) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(not File.exists(path))
     var writer = expect Wav.Writer.create(path.toString(), 2, 48_000)
     const Partial: [3] s16 = [1, 2, 3]
-    discard catch writer.addFrames(Swag.makeSlice(&Partial[0], 3)) as rejected
+    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 3)) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
     expect writer.end()
-    discard catch writer.addFrames(Swag.makeSlice(&Partial[0], 2)) as rejected
+    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 2)) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
@@ -113,9 +113,9 @@ using Swag, Core, Core.Errors
     scope
     {
         var writer = expect Wav.Writer.create(path.toString(), 1, 48_000)
-        expect writer.addFrames(Swag.makeSlice(&First[0], 2))
+        expect writer.addFrames(Swag.makeSlice(ref First[0], 2))
         expect writer.flush()
-        expect writer.addFrames(Swag.makeSlice(&Lost[0], 2))
+        expect writer.addFrames(Swag.makeSlice(ref Lost[0], 2))
     }
 
     var tail = expect ByteSink.openAppendFile(path.toString())
@@ -125,7 +125,7 @@ using Swag, Core, Core.Errors
 
     var resumed = expect Wav.Writer.resume(path.toString())
     Swag.require(resumed.sampleFrameCount() == 2 and resumed.writtenByteCount() == 48)
-    expect resumed.addFrames(Swag.makeSlice(&Lost[0], 1))
+    expect resumed.addFrames(Swag.makeSlice(ref Lost[0], 1))
     expect resumed.end()
     var complete = expect Wav.Writer.resume(path.toString())
     Swag.require(complete.sampleFrameCount() == 3 and complete.writtenByteCount() == 50)
@@ -133,7 +133,7 @@ using Swag, Core, Core.Errors
     let sound = expect SoundFile.load(path.toString())
     Swag.require(sound.sampleFrameCount() == 3)
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true
@@ -149,12 +149,12 @@ using Swag, Core, Core.Errors
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 1, 48_000)
     const Samples: [2] s16 = [12, 34]
-    expect writer.addFrames(Swag.makeSlice(&Samples[0], 2))
+    expect writer.addFrames(Swag.makeSlice(ref Samples[0], 2))
     expect writer.end()
     let complete = expect File.readAllBytes(path)
     discard expect File.writeAllBytes(path, complete.toSlice()[until complete.count - 1])
     var rejected: Swag.Error
-    discard catch Wav.Writer.resume(path.toString()) as rejected
+    discard catch Wav.Writer.resume(path.toString()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require((expect File.info(path)).size == complete.count - 1)
 }
@@ -167,14 +167,14 @@ using Swag, Core, Core.Errors
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 2, 48_000)
     var rejected: Swag.Error
-    discard catch writer.addSilence(Swag.U64.Max) as rejected
+    discard catch writer.addSilence(Swag.U64.Max) into rejected
     Swag.require(rejected.value() is OverflowError)
     Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
     const First: [2] s16 = [123, -123]
     const Last:  [2] s16 = [456, -456]
-    expect writer.addFrames(Swag.makeSlice(&First[0], 2))
+    expect writer.addFrames(Swag.makeSlice(ref First[0], 2))
     expect writer.addSilence(20_000)
-    expect writer.addFrames(Swag.makeSlice(&Last[0], 2))
+    expect writer.addFrames(Swag.makeSlice(ref Last[0], 2))
     expect writer.end()
     Swag.require(writer.sampleFrameCount() == 20_002)
     let sound = expect SoundFile.load(path.toString(), preloadData: false)
@@ -189,7 +189,7 @@ using Swag, Core, Core.Errors
 
     let end = expect sound.readPayload(80_004, 4)
     Swag.require(Slice.equals(end.toSlice(), [200_u8, 1, 56, 254]))
-    discard catch writer.addSilence(0) as rejected
+    discard catch writer.addSilence(0) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
@@ -201,14 +201,14 @@ using Swag, Core, Core.Errors
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 1, 48_000)
     const First: [2] s16 = [100, 200]
-    expect writer.addFrames(Swag.makeSlice(&First[0], 2))
+    expect writer.addFrames(Swag.makeSlice(ref First[0], 2))
     expect writer.end()
 
     var interrupted = expect ByteSink.openAppendFile(path.toString())
     expect interrupted.writeLittleEndian(300_s16)
     expect interrupted.writeLittleEndian(400_s16)
     var nextRiffSize = Math.nativeToLittleEndian(44_u32)
-    expect interrupted.patch(4, Swag.makeSlice(cast(const [*] u8, &nextRiffSize), 4))
+    expect interrupted.patch(4, Swag.makeSlice(cast([*] const u8, ref nextRiffSize), 4))
     expect interrupted.close()
     Swag.require((expect File.info(path)).size == 52)
 
@@ -219,7 +219,7 @@ using Swag, Core, Core.Errors
     let sound = expect SoundFile.load(path.toString())
     Swag.require(sound.sampleFrameCount() == 3 and sound.payloadSize() == 6)
     var decoded: Array!{s16}
-    expect sound.decodePcm16(func|decoded = &decoded|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {
         decoded.add(part)
         return true

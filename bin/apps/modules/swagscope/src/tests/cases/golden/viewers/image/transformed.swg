@@ -9,7 +9,7 @@ private func assertTransformedImageReading(light: bool, golden: string)
     defer discardIsolatedScopeFixture(file)
 
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, light, 400, 600)
+    let window = framedViewerWindow(ref host, file, light, 400, 600)
     Swag.require(window.choices[window.activeChoiceIndex].key == "image")
     let view = assume cast(*Picture.Panel, window.currentView)
     view.imageView.setZoom(3)
@@ -26,12 +26,12 @@ private func assertTransformedImageReading(light: bool, golden: string)
     Swag.require(view.info.itf.measureContent({400, 600}).x <= 84)
     Swag.require(view.zoomLabel.isLocallyVisible() and view.zoomLabel.text() == Viewer.zoomText(300))
     var results = Testing.lensResults("Zoom")
-    var entries = Viewer.LensEntries.create(&results, "Image", host.theme)
-    view.describeLens(&entries)
-    var foundIn:   *Lens.Entry?
-    var foundOut:  *Lens.Entry?
-    var foundMenu: *Lens.Entry?
-    for &entry in results.sections[0]!.entries
+    var entries = Viewer.LensEntries.create(ref results, "Image", host.theme)
+    view.describeLens(ref entries)
+    var foundIn:   maybe *Lens.Entry
+    var foundOut:  maybe *Lens.Entry
+    var foundMenu: maybe *Lens.Entry
+    for ref entry in results.sections[0]!.entries
     {
         if entry.title == appStrings().cmd_ZoomIn
         {
@@ -61,7 +61,7 @@ private func assertTransformedImageReading(light: bool, golden: string)
     host.paint(window)
     Swag.drainWork()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, golden)
+    assertScopeImageGolden(ref image, golden)
 }
 
 // The transformed reading remains legible at a narrow width in both shipped themes.

@@ -4,7 +4,7 @@
 // Kernel effects belong to an open descriptor. Native storage avoids borrowing a caller allocator.
 private struct EvdevRumble
 {
-    next:          *EvdevRumble?
+    next:          maybe *EvdevRumble
     index:         u32
     descriptor:    s32
     effect:        s16
@@ -14,7 +14,7 @@ private struct EvdevRumble
 }
 
 private var g_RumbleMutex:    Swag.Mutex
-private var g_RumbleEffects:  *EvdevRumble?
+private var g_RumbleEffects:  maybe *EvdevRumble
 private var g_RumbleStopping: bool
 
 #init
@@ -27,10 +27,10 @@ private var g_RumbleStopping: bool
 // Caller holds the mutex. Closing the evdev file removes all effects created through that file.
 private func removeEvdevRumble(index: u32)
 {
-    var link = &g_RumbleEffects
+    var link = ref g_RumbleEffects
     for
     {
-        let state = link[]
+        let state = deref link
         if not state
         {
             return
@@ -38,13 +38,13 @@ private func removeEvdevRumble(index: u32)
 
         if state.index == index
         {
-            link[] = state.next
+            deref link = state.next
             discard Linux.close(state.descriptor)
             Linux.free(state)
             return
         }
 
-        link = &state.next
+        link = ref state.next
     }
 }
 
@@ -93,7 +93,7 @@ public impl Gamepad
         }
 
         var capabilities: [16] u8
-        discard try evdevIoctl(device.descriptor, Linux.EVIOCGBIT(Linux.EV_FF, capabilities.count), &capabilities)
+        discard try evdevIoctl(device.descriptor, Linux.EVIOCGBIT(Linux.EV_FF, capabilities.count), ref capabilities)
         if not evdevHasBit(capabilities, Linux.FF_RUMBLE)
         {
             try Errors.failLinuxError(Linux.ENOTSUP)
@@ -108,7 +108,7 @@ public impl Gamepad
         }
 
         var identity: Linux.stat
-        if Linux.fstat(device.descriptor, &identity) != 0
+        if Linux.fstat(device.descriptor, ref identity) != 0
         {
             try Errors.failLinuxError(Linux.errno())
         }
@@ -155,10 +155,10 @@ public impl Gamepad
         effect.id   = active.effect
 
         // A zero replay length requests continuous playback; closing the descriptor stops it.
-        let rumble = cast(*Linux.ff_rumble_effect, cast(*void, &effect.u))
+        let rumble = cast(*Linux.ff_rumble_effect, cast(*void, ref effect.u))
         rumble.strong_magnitude = strong
         rumble.weak_magnitude   = weak
-        discard try evdevIoctl(active.descriptor, Linux.EVIOCSFF, &effect)
+        discard try evdevIoctl(active.descriptor, Linux.EVIOCSFF, ref effect)
         if effect.id < 0
         {
             try Errors.failLinuxError(Linux.EIO)
@@ -168,7 +168,7 @@ public impl Gamepad
         var event = Linux.input_event{type: Linux.EV_FF, code: cast(u16, effect.id), value: 1}
         for
         {
-            let written = Linux.write(active.descriptor, &event, #sizeof(event))
+            let written = Linux.write(active.descriptor, ref event, #sizeof(event))
             if written == #sizeof(event)
             {
                 return

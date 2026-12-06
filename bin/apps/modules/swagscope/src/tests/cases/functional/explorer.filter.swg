@@ -8,14 +8,14 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false, width: 960, height: 640)
+    let window   = boardWindow(ref host, false, films: false, width: 960, height: 640)
     let explorer = unwrap window.explorer
     for name in ["Alpha.txt", "Beta.md", "Alpine.png"]
     {
         explorer.entries.add({name: name, attempted: true})
     }
 
-    showBoard(&host, window, "Documents", "Notes")
+    showBoard(ref host, window, "Documents", "Notes")
 
     Swag.require(not window.searchGroup.isVisible() and explorer.searchButton.isVisible())
     host.keyPress(.F, .Control)
@@ -63,14 +63,14 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false, width: 960, height: 640)
+    let window   = boardWindow(ref host, false, films: false, width: 960, height: 640)
     let explorer = unwrap window.explorer
     for name in ["Alpha.txt", "alpha.md", "Alphabet.png", "Beta.txt"]
     {
         explorer.entries.add({name: name, attempted: true})
     }
 
-    showBoard(&host, window, "Documents", "Notes")
+    showBoard(ref host, window, "Documents", "Notes")
     Swag.require(not window.searchOptionsButton.isVisible())
     window.sendCommandEvent(ViewerCommands.Find)
     Swag.require(window.searchOptionsButton.isLocallyVisible())
@@ -96,9 +96,9 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, true, films: false, scale: 1.5, width: 960, height: 640)
+    let window   = boardWindow(ref host, true, films: false, scale: 1.5, width: 960, height: 640)
     let explorer = unwrap window.explorer
-    showBoard(&host, window, "Documents", "Notes")
+    showBoard(ref host, window, "Documents", "Notes")
     explorer.revealFilter()
     window.resize(ViewerWindow.MinWidth, 640)
 
@@ -116,14 +116,14 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false, width: 960, height: 640)
+    let window   = boardWindow(ref host, false, films: false, width: 960, height: 640)
     let explorer = unwrap window.explorer
     for name in ["Alpha.txt", "Beta.md", "Alpine.png"]
     {
         explorer.entries.add({name: name, attempted: true})
     }
 
-    showBoard(&host, window, "Documents", "Notes")
+    showBoard(ref host, window, "Documents", "Notes")
     Swag.require(not window.searchGroup.isVisible() and
                  not explorer.queryChip.isLocallyVisible() and
                  not explorer.kindChip.isLocallyVisible())

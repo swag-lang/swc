@@ -8,7 +8,7 @@ using Swag, Core
 {
     var cpu: RenderCpu
     cpu.begin(91, 75)
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     assertSvgMaskRaster(renderer, 64, "white")
     assertSvgMaskRaster(renderer, 64, "black")
@@ -37,7 +37,7 @@ using Swag, Core
         </svg>
         """
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -45,7 +45,7 @@ using Swag, Core
     {
         let drawing   = expect Svg.Drawing.parse(Source)
         let reference = expect Svg.Drawing.parse(Source)
-        let direct    = drawing.rasterizeWithSampleTileSide(renderer, 91, 73, samples, 32, &cpu)
+        let direct    = drawing.rasterizeWithSampleTileSide(renderer, 91, 73, samples, 32, ref cpu)
         let readback  = reference.rasterizeWithSampleTileSide(renderer, 91, 73, samples, 32)
         Swag.require(direct.isValid() and readback.isValid())
         Swag.require(direct.pixelColor(0, 0).a == 0)
@@ -67,7 +67,7 @@ using Swag, Core
 {
     let drawing = expect Svg.Drawing.parse("<svg width='96' height='96'><rect width='96' height='96' fill='white'/><defs><clipPath id='outer'><rect x='4' y='4' width='88' height='88'/></clipPath><clipPath id='inner'><circle cx='48' cy='48' r='40'/></clipPath></defs><g clip-path='url(#outer)'><g clip-path='url(#inner)'><rect width='48' height='96' fill='#204060'/><rect x='48' width='48' height='96' fill='#806040'/></g></g></svg>")
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     cpu.begin(96, 96)
     defer renderer.end()
     let tiled = drawing.rasterizeWithSampleTileSide(renderer, 96, 96, 2, 64)

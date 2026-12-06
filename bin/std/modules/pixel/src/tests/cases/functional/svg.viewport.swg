@@ -62,16 +62,16 @@ private const ViewportSource = #raw """
 """
 
 // Renders `width` by `height` pixels of a drawing, optionally under a clipping rectangle.
-private func renderViewport(drawing: const *Svg.Drawing, width, height: s32, x, y, scale: f32, clip: Math.Rectangle, useClip: bool, transform = Math.Transform2.Identity)->Image
+private func renderViewport(drawing: *const Svg.Drawing, width, height: s32, x, y, scale: f32, clip: Math.Rectangle, useClip: bool, transform = Math.Transform2.Identity)->Image
 {
     var cpu:      RenderCpu
-    let renderer: IRenderer = &cpu
+    let renderer: IRenderer = ref cpu
     cpu.begin(width, height)
 
     var target  = renderer.createRenderTarget(width, height)
     var painter = Painter.create(renderer)
     painter.begin()
-    painter.bindRenderTarget(&target, paintAlpha: false)
+    painter.bindRenderTarget(ref target, paintAlpha: false)
     painter.setColorMaskFull()
     painter.clear(Color.fromArgb(Argb.Zero))
     painter.setTransform(transform)
@@ -80,7 +80,7 @@ private func renderViewport(drawing: const *Svg.Drawing, width, height: s32, x, 
         painter.pushClippingSurfaceRect(clip)
     }
 
-    drawing.paint(&painter, x, y, scale)
+    drawing.paint(ref painter, x, y, scale)
     if useClip
     {
         painter.popClippingRect()
@@ -88,10 +88,10 @@ private func renderViewport(drawing: const *Svg.Drawing, width, height: s32, x, 
 
     painter.unbindRenderTarget()
     painter.end()
-    expect renderer.draw(&painter)
+    expect renderer.draw(ref painter)
 
-    var result: #returntype = renderer.readRenderTarget(&target, 0, 0, width, height)
-    renderer.deleteRenderTarget(&target)
+    var result: #returntype = renderer.readRenderTarget(ref target, 0, 0, width, height)
+    renderer.deleteRenderTarget(ref target)
     renderer.end()
     return result
 }
@@ -102,7 +102,7 @@ private func renderViewport(drawing: const *Svg.Drawing, width, height: s32, x, 
 // its own scratch plane and clears it across whatever the scissor allows, so the alpha a
 // target is left holding depends on the clipping rectangle by construction; the document
 // paints its own opaque ground, so a missing element shows in the colors.
-private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
+private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 {
     var result = 0_u64
     for y in cast(s32, rect.y) until cast(s32, rect.bottom())
@@ -140,9 +140,9 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
         for offset in [0.0_f32, -180, -420, -700]
         {
             let clip    = Math.Rectangle{20, 30, 150, 190}
-            let clipped = renderViewport(&drawing, Width, Height, 0, offset, scale, clip, true)
-            let whole   = renderViewport(&drawing, Width, Height, 0, offset, scale, clip, false)
-            Swag.require(differingPixels(&clipped, &whole, clip) == 0)
+            let clipped = renderViewport(ref drawing, Width, Height, 0, offset, scale, clip, true)
+            let whole   = renderViewport(ref drawing, Width, Height, 0, offset, scale, clip, false)
+            Swag.require(differingPixels(ref clipped, ref whole, clip) == 0)
         }
     }
 }
@@ -163,7 +163,7 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
         <rect x='22' y='1988' width='6' height='18' fill='blue'/>\
         <rect x='40' y='1990' width='16' height='10' fill='lime'/></svg>"""
     let drawing = expect Svg.Drawing.parse(source.toString())
-    let image   = renderViewport(&drawing, 96, 64, 0, -1980, 1, {0, 0, 96, 64}, true)
+    let image   = renderViewport(ref drawing, 96, 64, 0, -1980, 1, {0, 0, 96, 64}, true)
     Swag.require(image.pixelColor(14, 14).a == 0)
     Swag.require(image.pixelColor(18, 14) == Color.fromRgb(255, 0, 0))
     Swag.require(image.pixelColor(24, 14) == Color.fromRgb(0, 0, 255))
@@ -171,9 +171,9 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
 
     let clip      = Math.Rectangle{0, 0, 96, 64}
     let mirror    = Math.Transform2.createScale(-1, 1, 48, 0)
-    let reflected = renderViewport(&drawing, 96, 64, 0, -1980, 1, clip, true, mirror)
-    let whole     = renderViewport(&drawing, 96, 64, 0, -1980, 1, clip, false, mirror)
-    Swag.require(differingPixels(&reflected, &whole, clip) == 0)
+    let reflected = renderViewport(ref drawing, 96, 64, 0, -1980, 1, clip, true, mirror)
+    let whole     = renderViewport(ref drawing, 96, 64, 0, -1980, 1, clip, false, mirror)
+    Swag.require(differingPixels(ref reflected, ref whole, clip) == 0)
 }
 
 // Shown smaller than its own units, a document still draws the picture it draws at full
@@ -215,7 +215,7 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
     const Height = 100_s32
 
     let clip     = Math.Rectangle{0, 0, cast(f32, Width), cast(f32, Height)}
-    let minified = renderViewport(&drawing, Width, Height, 0, 0, Scale, clip, true)
+    let minified = renderViewport(ref drawing, Width, Height, 0, 0, Scale, clip, true)
     let detailed = drawing.rasterize(Width, Height, 1)
 
     // Rasterizing reads its target back bottom-up, and so does the viewport render, so the
@@ -256,11 +256,11 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
     const Height = 260_s32
 
     let clip  = Math.Rectangle{0, 0, cast(f32, Width), cast(f32, Height)}
-    let first = renderViewport(&drawing, Width, Height, 0, -300, 1, clip, true)
-    discard renderViewport(&drawing, Width, Height, 0, 0, 0.28, clip, true)
-    discard renderViewport(&drawing, Width, Height, 0, -700, 1, clip, true)
-    let again = renderViewport(&drawing, Width, Height, 0, -300, 1, clip, true)
-    Swag.require(differingPixels(&first, &again, clip) == 0)
+    let first = renderViewport(ref drawing, Width, Height, 0, -300, 1, clip, true)
+    discard renderViewport(ref drawing, Width, Height, 0, 0, 0.28, clip, true)
+    discard renderViewport(ref drawing, Width, Height, 0, -700, 1, clip, true)
+    let again = renderViewport(ref drawing, Width, Height, 0, -300, 1, clip, true)
+    Swag.require(differingPixels(ref first, ref again, clip) == 0)
 }
 
 // A text block measured outside the first viewport appears when a later viewport reaches it.
@@ -278,11 +278,11 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
 
     let drawing = expect Svg.Drawing.parse(source.toString(), options)
     let clip    = Math.Rectangle{8, 4, 104, 48}
-    discard renderViewport(&drawing, 120, 56, 0, 0, 1, clip, true)
+    discard renderViewport(ref drawing, 120, 56, 0, 0, 1, clip, true)
 
-    let clipped = renderViewport(&drawing, 120, 56, 0, -10560, 1, clip, true)
-    let whole   = renderViewport(&drawing, 120, 56, 0, -10560, 1, clip, false)
-    Swag.require(differingPixels(&clipped, &whole, clip) == 0)
+    let clipped = renderViewport(ref drawing, 120, 56, 0, -10560, 1, clip, true)
+    let whole   = renderViewport(ref drawing, 120, 56, 0, -10560, 1, clip, false)
+    Swag.require(differingPixels(ref clipped, ref whole, clip) == 0)
 
     var covered = 0_u64
     for y in 4 until 52
@@ -314,7 +314,7 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
         let drawing = expect Svg.Drawing.parse(source.toString())
         let clip    = Math.Rectangle{0, 0, 40, 64}
         let mirror  = Math.Transform2{m11: 1, m22: -1, ty: 12240}
-        let image   = renderViewport(&drawing, 40, 64, 0, 0, 1, clip, true, mirror)
+        let image   = renderViewport(ref drawing, 40, 64, 0, 0, 1, clip, true, mirror)
         Swag.require(image.pixelColor(8, 30).r > 240)
         Swag.require(image.pixelColor(8, 10).r == 0)
         Swag.require(image.pixelColor(8, 50).r == 0)
@@ -343,7 +343,7 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
         """)
     let clip    = Math.Rectangle{8, 7, 184, 86}
     let mirror  = Math.Transform2.createScale(-1, 1, 100, 50)
-    let image   = renderViewport(&drawing, 200, 100, 0, 0, 1, clip, true, mirror)
+    let image   = renderViewport(ref drawing, 200, 100, 0, 0, 1, clip, true, mirror)
     for y in image.height
     {
         for x in image.width
@@ -365,8 +365,8 @@ private func differingPixels(a, b: const *Image, rect: Math.Rectangle)->u64
 
     source += "M3 2H517V91H3Z M200 24H263V62H200Z'/></svg>"
     let drawing = expect Svg.Drawing.parse(source.toString())
-    let wide    = renderViewport(&drawing, 520, 96, 0, 0, 1, {0, 0, 520, 96}, true)
-    let narrow  = renderViewport(&drawing, 96, 96, -192, 0, 1, {0, 0, 96, 96}, true)
+    let wide    = renderViewport(ref drawing, 520, 96, 0, 0, 1, {0, 0, 520, 96}, true)
+    let narrow  = renderViewport(ref drawing, 96, 96, -192, 0, 1, {0, 0, 96, 96}, true)
     Swag.require(narrow.pixelColor(40, 15).r > 0)
     for y in 96
     {

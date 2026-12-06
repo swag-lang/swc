@@ -3,13 +3,13 @@
 
 using Swag
 
-func assertConstStringByteBorrows(value: const *String)->u64
+func assertConstStringByteBorrows(value: *const String)->u64
 {
     var count = 0_u64
-    for &byte, index in value[]
+    for ref byte, index in deref value
     {
-        #assert(#typeof(byte) == const *u8)
-        Swag.require(byte[] == value[][index])
+        #assert(#typeof(byte) == *const u8)
+        Swag.require(deref byte == (deref value)[index])
         count += 1
     }
 
@@ -134,19 +134,19 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     Swag.require(value.isEmpty())
     Swag.require(value.isNullOrEmpty())
     Swag.require(assertString(value, ""))
-    let emptyCstr = cast(cstring?, value)
+    let emptyCstr = cast(maybe cstring, value)
     Swag.require(emptyCstr.count == 0)
 
     value = "abc"
     Swag.require(assertString(value, "abc"))
-    let cstr = cast(cstring?, value)
+    let cstr = cast(maybe cstring, value)
     Swag.require(cstr.count == 3)
 
-    let nullText: string? = null
+    let nullText: maybe string = null
     value = nullText
     Swag.require(value.isEmpty())
     Swag.require(assertString(value, ""))
-    let nullCstr = cast(cstring?, value)
+    let nullCstr = cast(maybe cstring, value)
     Swag.require(nullCstr.count == 0)
 }
 
@@ -179,11 +179,11 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     }
 
     Swag.require(visitedCount == expectedText.count)
-    Swag.require(assertConstStringByteBorrows(&value) == expectedText.count)
+    Swag.require(assertConstStringByteBorrows(ref value) == expectedText.count)
 
-    for &byte in value
+    for ref byte in value
     {
-        byte[] += 1_u8
+        deref byte += 1_u8
     }
 
     Swag.require(assertString(value, "b[defg"))
@@ -324,7 +324,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 #test
 {
     var value: String = "one fish, two fish"
-    let nullReplacement: string? = null
+    let nullReplacement: maybe string = null
     value.replace("fish", nullReplacement)
     Swag.require(assertString(value, "one , two "))
 }
@@ -338,7 +338,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     Swag.require(value.contains(cast(string, "Caf")))
 
     let needle: [3] u8 = ['a'_u8, 'f'_u8, 0xC3]
-    Swag.require(value.contains(cast(const [..] u8, needle)))
+    Swag.require(value.contains(cast([..] const u8, needle)))
 
     Swag.require(value.startsWith("Core"))
     Swag.require(value.startsWith("core", Utf8.ComparisonType.Latin1NoCase))
@@ -368,7 +368,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     var empty: String
 
     Swag.require(not value.contains(""))
-    Swag.require(value.contains(cast(const [..] u8, "")))
+    Swag.require(value.contains(cast([..] const u8, "")))
     Swag.require(value.indexOf("") == Swag.U64.Max)
     Swag.require(value.startsWith(""))
     Swag.require(value.endsWith(""))
@@ -391,10 +391,10 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 
     #static if #safety(Swag.SafetyWhat.BoundCheck)
     {
-        let emptyStringStart = Swag.catchPanic(func|&empty|() { discard empty.indexOf("x", 1) })
-        let emptyRuneStart   = Swag.catchPanic(func|&empty|() { discard empty.indexOf('x', 1) })
-        let stringStart      = Swag.catchPanic(func|&text|() { discard text.indexOf("x", text.count + 1) })
-        let runeStart        = Swag.catchPanic(func|&text|() { discard text.indexOf('x', text.count + 1) })
+        let emptyStringStart = Swag.catchPanic(func|ref empty|() { discard empty.indexOf("x", 1) })
+        let emptyRuneStart   = Swag.catchPanic(func|ref empty|() { discard empty.indexOf('x', 1) })
+        let stringStart      = Swag.catchPanic(func|ref text|() { discard text.indexOf("x", text.count + 1) })
+        let runeStart        = Swag.catchPanic(func|ref text|() { discard text.indexOf('x', text.count + 1) })
         Swag.require(emptyStringStart.raised and emptyRuneStart.raised)
         Swag.require(stringStart.raised and runeStart.raised)
     }
@@ -403,10 +403,10 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 #test
 {
     var value: String = "alpha"
-    let ptr = cast(const *String, &value)
+    let ptr = cast(*const String, ref value)
 
     Swag.require(ptr.toString() == "alpha")
-    Swag.require(ptr[] == "alpha")
+    Swag.require(deref ptr == "alpha")
 }
 
 #test
@@ -486,7 +486,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     truncated.reserve(0)
     Swag.require(truncated.isEmpty())
     Swag.require(truncated.storage()[0] == 0)
-    Swag.require(cast(cstring?, truncated).count == 0)
+    Swag.require(cast(maybe cstring, truncated).count == 0)
 
     var heapTruncated = makePatternString(80)
     heapTruncated.reserve(4)
@@ -497,13 +497,13 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     heapShrunk.reserve(32)
     Swag.require(heapShrunk.length == 31)
     Swag.require(heapShrunk.storage()[heapShrunk.length] == 0)
-    Swag.require(cast(cstring?, heapShrunk).count == 31)
+    Swag.require(cast(maybe cstring, heapShrunk).count == 31)
 
     var allocatedEmpty: String
     allocatedEmpty.reserve(64)
     Swag.require(allocatedEmpty.isEmpty())
     Swag.require(allocatedEmpty.storage()[0] == 0)
-    Swag.require(cast(cstring?, allocatedEmpty).count == 0)
+    Swag.require(cast(maybe cstring, allocatedEmpty).count == 0)
 }
 
 #test
@@ -658,4 +658,39 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     Swag.require(first != Item{String.from("other text"), 7})
     Swag.require(first != Item{String.from("same text"), 8})
     Swag.require(Item{String{}, 0} == Item{String.from(""), 0})
+}
+
+// Content equality of separate buffers across every size class the runtime compares in place
+// (1 to 3 bytes, 4 to 7, 8 to 15, 16 to 32) and the memcmp fallback above them. A difference is
+// placed at each position, so the head and the tail of an overlapping read are both exercised.
+#test
+{
+    for count in 49
+    {
+        let left  = makePatternString(count)
+        let right = makePatternString(count)
+        Swag.require(count == 0 or left.toString().buffer != right.toString().buffer)
+        Swag.require(left.toString() == right.toString())
+        Swag.require(not (left.toString() != right.toString()))
+
+        for at in count
+        {
+            let flipped = left[at] ^ 0x20
+            var changed: String
+            for i in count
+            {
+                changed.append(i == at ? flipped : left[i])
+            }
+
+            Swag.require(left.toString() != changed.toString())
+            Swag.require(not (left.toString() == changed.toString()))
+        }
+
+        // A shorter prefix is never equal, even when every byte it holds matches.
+        if count
+        {
+            let prefix = makePatternString(count - 1)
+            Swag.require(left.toString() != prefix.toString())
+        }
+    }
 }

@@ -34,7 +34,7 @@ func wrapDial(position: s32)->s32
 
 func parseRotation(text: string)->Rotation
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
 
     var result: Rotation
     result.turnLeft = bytes[0] == 'L'
@@ -47,7 +47,7 @@ func parseRotation(text: string)->Rotation
     return result
 }
 
-func auditRotations(lines: const [..] string, startPosition: s32)->SafeAudit
+func auditRotations(lines: [..] const string, startPosition: s32)->SafeAudit
 {
     var result: SafeAudit
     var current = startPosition

@@ -85,7 +85,7 @@ struct ItemReference
 
 struct Container
 {
-    bytes:         const [..] u8
+    bytes:         [..] const u8
     primary:       u32
     itemData:      Mp4.Box
     items:         HashTable!{u32, Item}
@@ -107,7 +107,7 @@ private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or
 
 private func isSequenceBrand(kind: u32)->bool => kind == boxType("msf1") or kind == boxType("hevc") or kind == boxType("hevx")
 
-func openContainer(bytes: const [..] u8, allowSequence = false)->Container fail
+func openContainer(bytes: [..] const u8, allowSequence = false)->Container fail
 {
     var result = Container{bytes: bytes}
     var source = ByteSource.openMemory(bytes)
@@ -115,7 +115,7 @@ func openContainer(bytes: const [..] u8, allowSequence = false)->Container fail
     var matchesBrand, sequence, movie: bool
     while source.position() < bytes.count
     {
-        let box = try Mp4.readBox(&source, bytes.count)
+        let box = try Mp4.readBox(ref source, bytes.count)
         switch box.kind
         {
         case FileTypeId:
@@ -180,7 +180,7 @@ impl Container
         return #move source
     }
 
-    mtd const requireItem(id: u32)->const *Item fail
+    mtd const requireItem(id: u32)->*const Item fail
     {
         let entry = .items.tryFind(id)
         if not entry or
@@ -195,7 +195,7 @@ impl Container
             fail UnsupportedFormatError{"HEIF uses an unsupported image item storage method"}
         }
 
-        return &entry.value
+        return ref entry.value
     }
 
     private mtd ensureItem(id: u32)->*Item fail
@@ -213,10 +213,10 @@ impl Container
                 fail UnsupportedFormatError{"HEIF exceeds the image item limit"}
             }
 
-            return &entry.value
+            return ref entry.value
         }
 
-        return &.items.findOrAdd(id).value
+        return ref .items.findOrAdd(id).value
     }
 
     private mtd readMetadata(meta: Mp4.Box, requirePrimary: bool) fail
@@ -231,7 +231,7 @@ impl Container
         var hasReferences: bool
         while source.position() < meta.end
         {
-            let box = try Mp4.readBox(&source, meta.end)
+            let box = try Mp4.readBox(ref source, meta.end)
             switch box.kind
             {
             case PrimaryItemId:
@@ -276,13 +276,13 @@ impl Container
     private mtd readPrimaryItem(box: Mp4.Box) fail
     {
         var stream  = .reader(box)
-        let version = try readVersion(&stream, 1)
+        let version = try readVersion(ref stream, 1)
         if .primary
         {
             fail InvalidFormatError{"HEIF contains multiple primary image items"}
         }
 
-        .primary = try readItemId(&stream, version != 0)
+        .primary = try readItemId(ref stream, version != 0)
         if not .primary
         {
             fail InvalidFormatError{"HEIF primary image item identifier is zero"}
@@ -292,8 +292,8 @@ impl Container
     private mtd readItemInfo(box: Mp4.Box) fail
     {
         var stream  = .reader(box)
-        let version = try readVersion(&stream, 2)
-        let count   = try readItemId(&stream, version != 0)
+        let version = try readVersion(ref stream, 2)
+        let count   = try readItemId(ref stream, version != 0)
         if count > MaxItems
         {
             fail UnsupportedFormatError{"HEIF exceeds the image item limit"}
@@ -302,14 +302,14 @@ impl Container
         var source = try .boxSource(box, version == 0 ? 6 : 8)
         for count
         {
-            let entry = try Mp4.readBox(&source, box.end)
+            let entry = try Mp4.readBox(ref source, box.end)
             if entry.kind == ItemEntryId
             {
                 var info        = .reader(entry)
-                let infoVersion = try readVersion(&info, 3)
+                let infoVersion = try readVersion(ref info, 3)
                 if infoVersion >= 2
                 {
-                    let item = try .ensureItem(try readItemId(&info, infoVersion == 3))
+                    let item = try .ensureItem(try readItemId(ref info, infoVersion == 3))
                     if item.kind
                     {
                         fail InvalidFormatError{"HEIF repeats an image item definition"}
@@ -327,7 +327,7 @@ impl Container
     private mtd readLocations(box: Mp4.Box) fail
     {
         var stream     = .reader(box)
-        let version    = try readVersion(&stream, 2)
+        let version    = try readVersion(ref stream, 2)
         let sizes      = try stream.readBigEndian!{u16}()
         let offsetSize = cast(u32, sizes >> 12)
         let lengthSize = cast(u32, (sizes >> 8) & 15)
@@ -338,7 +338,7 @@ impl Container
             fail UnsupportedFormatError{"HEIF item location fields exceed 64 bits"}
         }
 
-        let count       = try readItemId(&stream, version == 2)
+        let count       = try readItemId(ref stream, version == 2)
         var extentTotal = 0_u32
         if count > MaxItems
         {
@@ -347,7 +347,7 @@ impl Container
 
         for count
         {
-            let item = try .ensureItem(try readItemId(&stream, version == 2))
+            let item = try .ensureItem(try readItemId(ref stream, version == 2))
             if item.hasLocation
             {
                 fail InvalidFormatError{"HEIF repeats an image item location"}
@@ -356,7 +356,7 @@ impl Container
             item.hasLocation   = true
             item.construction  = version != 0 ? (try stream.readBigEndian!{u16}()) & 15 : 0_u16
             item.dataReference = try stream.readBigEndian!{u16}()
-            let base        = try readSized(&stream, baseSize)
+            let base        = try readSized(ref stream, baseSize)
             let extentCount = cast(u32, try stream.readBigEndian!{u16}())
             extentTotal += extentCount
             if extentTotal > MaxReferences
@@ -366,9 +366,9 @@ impl Container
 
             for extentCount
             {
-                discard try readSized(&stream, indexSize)
-                let offset = try readSized(&stream, offsetSize)
-                let length = try readSized(&stream, lengthSize)
+                discard try readSized(ref stream, indexSize)
+                let offset = try readSized(ref stream, offsetSize)
+                let length = try readSized(ref stream, lengthSize)
                 if offset > U64.Max - base
                 {
                     fail InvalidFormatError{"HEIF item location overflows its offset"}
@@ -382,12 +382,12 @@ impl Container
     private mtd readReferences(box: Mp4.Box) fail
     {
         var stream  = .reader(box)
-        let version = try readVersion(&stream, 1)
+        let version = try readVersion(ref stream, 1)
         var source  = try .boxSource(box, 4)
         var total   = 0_u32
         while source.position() < box.end
         {
-            let reference = try Mp4.readBox(&source, box.end)
+            let reference = try Mp4.readBox(ref source, box.end)
             try source.seek(reference.end)
             if reference.kind != DerivedImageId and
                reference.kind != AuxiliaryId and
@@ -399,7 +399,7 @@ impl Container
             }
 
             var entries = .reader(reference)
-            let from    = try readItemId(&entries, version != 0)
+            let from    = try readItemId(ref entries, version != 0)
             let count   = cast(u32, try entries.readBigEndian!{u16}())
             total += count
             if total > MaxReferences
@@ -412,22 +412,22 @@ impl Container
                 let item = try .ensureItem(from)
                 for count
                 {
-                    item.sources.add(try readItemId(&entries, version != 0))
+                    item.sources.add(try readItemId(ref entries, version != 0))
                 }
             }
             else
             {
-                var list = &.descriptions
+                var list = ref .descriptions
                 switch reference.kind
                 {
-                case AuxiliaryId:     list = &.auxiliary
-                case PremultipliedId: list = &.premultiplied
-                case ThumbnailId:     list = &.thumbnails
+                case AuxiliaryId:     list = ref .auxiliary
+                case PremultipliedId: list = ref .premultiplied
+                case ThumbnailId:     list = ref .thumbnails
                 }
 
                 for count
                 {
-                    list.add(ItemReference{from, try readItemId(&entries, version != 0)})
+                    list.add(ItemReference{from, try readItemId(ref entries, version != 0)})
                 }
             }
         }
@@ -438,7 +438,7 @@ impl Container
         var source = try .boxSource(box, 0)
         while source.position() < box.end
         {
-            let child = try Mp4.readBox(&source, box.end)
+            let child = try Mp4.readBox(ref source, box.end)
             if child.kind == PropertyIdsId
             {
                 if .properties.count
@@ -454,7 +454,7 @@ impl Container
                         fail UnsupportedFormatError{"HEIF exceeds the item property limit"}
                     }
 
-                    let property = try Mp4.readBox(&entries, child.end)
+                    let property = try Mp4.readBox(ref entries, child.end)
                     .properties.add(property)
                     try entries.seek(property.end)
                 }
@@ -487,7 +487,7 @@ impl Container
         let wide = (header & 1) != 0
         for count
         {
-            let item = try .ensureItem(try readItemId(&stream, version != 0))
+            let item = try .ensureItem(try readItemId(ref stream, version != 0))
             let associationCount = try stream.readNative!{u8}()
             if item.associations.count + cast(u64, associationCount) > 255
             {
@@ -510,7 +510,7 @@ impl Container
     }
 
     // Borrow one extent directly or assemble an optional prefix and the image item extents.
-    mtd const itemBytes(item: const *Item, storage: *Array!{u8}, prefix: const [..] u8 = "")->const [..] u8 fail
+    mtd const itemBytes(item: *const Item, storage: *Array!{u8}, prefix: [..] const u8 = "")->[..] const u8 fail
     {
         if not item.extents.count
         {

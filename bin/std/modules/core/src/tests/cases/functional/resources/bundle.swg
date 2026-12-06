@@ -36,7 +36,7 @@ const EmbeddedOther = [111_u8, 107]
     Swag.require(bytes[0] == 'h'_u8)
 
     var errOutcome: Swag.Error
-    discard catch bundle.load("lang/de/app.tweak") as errOutcome
+    discard catch bundle.load("lang/de/app.tweak") into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require((err is Errors.FileNotFoundError))
@@ -146,7 +146,7 @@ const EmbeddedOther = [111_u8, 107]
     discard expect File.writeAllBytes(Path.combine(root.toString(), "keep.bin"), [1_u8])
 
     var errOutcome: Swag.Error
-    discard catch Directory.delete(root) as errOutcome
+    discard catch Directory.delete(root) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Directory.exists(root))
@@ -209,6 +209,6 @@ const EmbeddedOther = [111_u8, 107]
     }
 
     var errorOutcome: Swag.Error
-    discard catch bundle.load(name.toString()) as errorOutcome
+    discard catch bundle.load(name.toString()) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.FileNotFoundError)
 }

@@ -37,8 +37,8 @@ struct BoardAudit
 
 func stringLess(left, right: string)->bool
 {
-    let leftBytes    = cast(const [..] u8, left)
-    let rightBytes   = cast(const [..] u8, right)
+    let leftBytes    = cast([..] const u8, left)
+    let rightBytes   = cast([..] const u8, right)
     let commonLength = Swag.min(leftBytes.count, rightBytes.count)
 
     for idx in commonLength
@@ -59,7 +59,7 @@ func stringLess(left, right: string)->bool
 
 func parseWireIndex(name: string)->u32
 {
-    let bytes = cast(const [..] u8, name)
+    let bytes = cast([..] const u8, name)
     Swag.assert(bytes.count == 3)
     Swag.assert(bytes[1] >= '0' and bytes[1] <= '9')
     Swag.assert(bytes[2] >= '0' and bytes[2] <= '9')
@@ -68,7 +68,7 @@ func parseWireIndex(name: string)->u32
 
 func startsWith(name: string, prefix: u8)->bool
 {
-    let bytes = cast(const [..] u8, name)
+    let bytes = cast([..] const u8, name)
     return bytes.count == 3 and bytes[0] == prefix
 }
 
@@ -100,7 +100,7 @@ func evaluateGate(leftValue, rightValue: u8, op: GateOp)->u8
     return leftValue ^ rightValue
 }
 
-func findWireIndex(wireNames: const [..] string, wireCount: u32, name: string)->u32
+func findWireIndex(wireNames: [..] const string, wireCount: u32, name: string)->u32
 {
     for idx in wireCount
     {
@@ -116,7 +116,7 @@ func findWireIndex(wireNames: const [..] string, wireCount: u32, name: string)->
 
 func registerSuspect(suspects: [..] string, suspectCount: *u32, name: string)
 {
-    for idx in suspectCount[]
+    for idx in deref suspectCount
     {
         let index = cast(u32, idx)
         if suspects[index] == name
@@ -125,12 +125,12 @@ func registerSuspect(suspects: [..] string, suspectCount: *u32, name: string)
         }
     }
 
-    Swag.assert(suspectCount[] < MaxSuspects)
-    suspects[suspectCount[]] = name
-    suspectCount[] += 1
+    Swag.assert(deref suspectCount < MaxSuspects)
+    suspects[deref suspectCount] = name
+    deref suspectCount += 1
 }
 
-func hasConsumerOp(gates: const [..] LogicGate, wireName: string, op: GateOp)->bool
+func hasConsumerOp(gates: [..] const LogicGate, wireName: string, op: GateOp)->bool
 {
     for gate in gates
     {
@@ -143,7 +143,7 @@ func hasConsumerOp(gates: const [..] LogicGate, wireName: string, op: GateOp)->b
     return false
 }
 
-func highestOutputBit(gates: const [..] LogicGate)->u32
+func highestOutputBit(gates: [..] const LogicGate)->u32
 {
     var result: u32
 
@@ -185,7 +185,7 @@ func sortSuspects(suspects: [..] string, suspectCount: u32)
     }
 }
 
-func suspectsMatch(audit: BoardAudit, expected: const [..] string)->bool
+func suspectsMatch(audit: BoardAudit, expected: [..] const string)->bool
 {
     if audit.suspectCount != cast(u32, expected.count)
     {
@@ -204,7 +204,7 @@ func suspectsMatch(audit: BoardAudit, expected: const [..] string)->bool
     return true
 }
 
-func auditBoard(initialWires: const [..] WireValue, gates: const [..] LogicGate)->BoardAudit
+func auditBoard(initialWires: [..] const WireValue, gates: [..] const LogicGate)->BoardAudit
 {
     var result:        BoardAudit        = BoardAudit{outputValue: 0, suspectCount: 0, suspects: ""}
     var wireNames:     [MaxWires] string = ""
@@ -285,7 +285,7 @@ func auditBoard(initialWires: const [..] WireValue, gates: const [..] LogicGate)
            parseWireIndex(gate.output) != highestZ and
            gate.op != GateOp.Xor
         {
-            registerSuspect(suspectSlice, &result.suspectCount, gate.output)
+            registerSuspect(suspectSlice, ref result.suspectCount, gate.output)
         }
 
         if not isOutputWire(gate.output) and
@@ -293,14 +293,14 @@ func auditBoard(initialWires: const [..] WireValue, gates: const [..] LogicGate)
            not isInputWire(gate.left) and
            not isInputWire(gate.right)
         {
-            registerSuspect(suspectSlice, &result.suspectCount, gate.output)
+            registerSuspect(suspectSlice, ref result.suspectCount, gate.output)
         }
 
         if gate.op == GateOp.And and
            not isLeastSignificantInputPair(gate.left, gate.right) and
            not hasConsumerOp(gates, gate.output, GateOp.Or)
         {
-            registerSuspect(suspectSlice, &result.suspectCount, gate.output)
+            registerSuspect(suspectSlice, ref result.suspectCount, gate.output)
         }
 
         if gate.op == GateOp.Xor and
@@ -309,7 +309,7 @@ func auditBoard(initialWires: const [..] WireValue, gates: const [..] LogicGate)
            not isLeastSignificantInputPair(gate.left, gate.right) and
            not hasConsumerOp(gates, gate.output, GateOp.Xor)
         {
-            registerSuspect(suspectSlice, &result.suspectCount, gate.output)
+            registerSuspect(suspectSlice, ref result.suspectCount, gate.output)
         }
     }
 

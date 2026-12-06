@@ -31,11 +31,11 @@ public struct SurfaceWnd
     {
         using base:    FrameWnd                // Frame hosting the surface view.
         icon:          Icon                    // Glyph at the leading corner, drawn in the chrome's one ink; an invalid one shows the application glyph.
-        minimizeBtn:   *IconButton?            // Caption minimize button, present with [[Gui.SurfaceFlags.MinimizeButton]].
-        maximizeBtn:   *IconButton?            // Caption maximize button, present with [[Gui.SurfaceFlags.MaximizeButton]].
-        closeBtn:      *IconButton?            // Caption close button, present with [[Gui.SurfaceFlags.CloseButton]].
+        minimizeBtn:   maybe *IconButton            // Caption minimize button, present with [[Gui.SurfaceFlags.MinimizeButton]].
+        maximizeBtn:   maybe *IconButton            // Caption maximize button, present with [[Gui.SurfaceFlags.MaximizeButton]].
+        closeBtn:      maybe *IconButton            // Caption close button, present with [[Gui.SurfaceFlags.CloseButton]].
         movingSurface: bool                    // Whether a pointer drag is moving or resizing the surface.
-        groundHitTest: GroundHitTest?          // Answers, under the strip, whether a surface position is ground that drags the window.
+        groundHitTest: maybe GroundHitTest          // Answers, under the strip, whether a surface position is ground that drags the window.
         sizingBorder:  SizingBorder = None     // Border under the pointer, or being dragged.
 
         sigCaptionPressed: SigArray!{func||(*SurfaceWnd)}     // Emitted when the primary button presses the draggable title strip, before a possible window move.
@@ -45,7 +45,7 @@ public struct SurfaceWnd
 
     captionButtons:             Array!{*IconButton}     // Application actions immediately before the native caption controls.
     leadingCaptionButtons:      Array!{*IconButton}     // Application actions after the app glyph and before the title.
-    appearanceButton:           *AppearanceButton?      // Appearance command owner on this surface, if present.
+    appearanceButton:           maybe *AppearanceButton      // Appearance command owner on this surface, if present.
     appearanceActionRegistered: bool                    // Whether this surface already routes appearance commands.
     stripLeadingRoom:           f32                     // Room the view's own strip controls take after the leading actions.
     captionConcealed:           bool
@@ -391,7 +391,7 @@ impl SurfaceWnd
         sf.vertAlignment = .Center
         sf.flags         = .Ellipsis
         sf.palette[0]    = colors.wnd_CaptionText
-        painter.drawRichString(Math.Rectangle{center - halfSpan, strip.y, 2 * halfSpan, strip.height}, &.name, sf)
+        painter.drawRichString(Math.Rectangle{center - halfSpan, strip.y, 2 * halfSpan, strip.height}, ref .name, sf)
     }
 
     // Returns the logical caption area left between the application mark and visible buttons,
@@ -505,7 +505,7 @@ impl SurfaceWnd
     // The palette is copied and affects only the chrome, including controls recreated after a
     // full-screen transition. Pass `null` to follow the application theme again. The content
     // and application theme remain independently styled.
-    public mtd setChromePalette(palette: const *ThemePalette?)
+    public mtd setChromePalette(palette: maybe *const ThemePalette)
     {
         if not palette and not .hasChromePalette
         {
@@ -515,7 +515,7 @@ impl SurfaceWnd
         .hasChromePalette = palette != null
         if palette
         {
-            .chromePalette = palette[]
+            .chromePalette = deref palette
         }
 
         .style.dirty = true
@@ -730,7 +730,7 @@ impl SurfaceWnd
 
     // The empty tail of a path in the title strip belongs to the caption. The path still
     // owns its levels, chevrons, overflow menu, and editor.
-    internal mtd captionPathAt(surfacePos: Math.Point, target: *Wnd?)->*PathBar?
+    internal mtd captionPathAt(surfacePos: Math.Point, target: maybe *Wnd)->maybe *PathBar
     {
         if target is BreadcrumbCtrl as breadcrumb
         {
@@ -793,7 +793,7 @@ impl SurfaceWnd
             // A sheet has no visible caption. Its whole ground can move it, while controls keep
             // pointer input. Walk ancestors too: a child of an interactive composite is part of
             // that control even when the child itself does not take focus.
-            var wnd: *Wnd? = target
+            var wnd: maybe *Wnd = target
             while wnd and wnd != me and wnd != .view
             {
                 if wnd.focusPolicy != .None or wnd is Button
@@ -850,7 +850,7 @@ impl SurfaceWnd
         // A window keeps the pointer when it, or a composite it belongs to, is a control set in
         // the strip. The view itself is the ground the strip floats over, so it never counts.
         let stripBottom = .surfaceRect().y + strip
-        var wnd: *Wnd?  = target
+        var wnd: maybe *Wnd  = target
         while wnd and wnd != me and wnd != .view
         {
             let isControl = wnd.focusPolicy != .None or wnd is Button
@@ -957,7 +957,7 @@ impl SurfaceWnd
                 {
                     .setForm(.RoundedRectangle)
                     .focusPolicy = .None
-                    .sigPressed  += &onMinimize
+                    .sigPressed  += ref onMinimize
                     .style.addStyleSheetColors(ChromeButtonColors)
                 }
             }
@@ -976,7 +976,7 @@ impl SurfaceWnd
                 {
                     .setForm(.RoundedRectangle)
                     .focusPolicy = .None
-                    .sigPressed  += &onMaximize
+                    .sigPressed  += ref onMaximize
                     .style.addStyleSheetColors(ChromeButtonColors)
                 }
             }
@@ -995,7 +995,7 @@ impl SurfaceWnd
                 {
                     .setForm(.RoundedRectangle)
                     .focusPolicy = .None
-                    .sigPressed  += &onClose
+                    .sigPressed  += ref onClose
                     .style.addStyleSheetColors(CloseButtonColors)
                 }
             }
@@ -1012,7 +1012,7 @@ impl SurfaceWnd
         }
     }
 
-    mtd create(userView: *Wnd?, hook: HookEvent?)
+    mtd create(userView: maybe *Wnd, hook: maybe HookEvent)
     {
         .computeStyle()
 

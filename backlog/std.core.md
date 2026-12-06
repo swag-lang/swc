@@ -158,7 +158,7 @@ outcomes owned by `core` together.
 
 ### std.core.038 — TagBin stores an enum by its rank, which ties stored data to declaration order
 
-- Evidence: `serialization/helpers.swg` identifies an enum by its underlying type and writes its
+- Evidence: `serialization/tagbin/typed.swg` identifies an enum by its underlying type and writes its
   value, which for an ordinary enum is the rank of its case. Inserting, reordering or removing a
   case changes the meaning of every stored value: Swag Capture had to put
   `LibraryContentFilter.Animations` last instead of where the filter menu shows it, and
@@ -297,48 +297,17 @@ outcomes owned by `core` together.
 
 ### std.core.056 — Evolve TagBin into a portable, extensible value format
 
-- Evidence: TagBin v1 writes several framing words and eligible raw POD payloads in native
-  byte order, uses process/compiler-derived type CRCs in its shape table, and cannot skip or
-  preserve every unknown scalar because those payloads are not length-delimited. It has no
-  generic owned value representation for forwarding unknown extension types. SCC provides
-  independently addressable opaque chunks around TagBin metadata, but consumers still need a
-  portable value format inside those chunks. Relevant consumers include Swag Capture documents,
-  Swag Scope's SCC inspector, and GUI application state. The independent Python prototype and the
-  experimental Core value model/TagBin2 codec have golden vectors and focused tests for the
-  proposed little-endian envelope, stable IDs, length-delimited values, limits, and unknown-value
-  relay. The format is still a draft, not an approved standard. The repeatable benchmark has a rich
-  dynamic corpus and a TagBin v1-compatible corpus; v1 is 38% smaller and about 2x faster than
-  Swag JSON on the tested static corpus, but 35% larger than the MessagePack and CBOR Python
-  encodings. The TagBin2 prototype is 13% smaller than v1 and 2% smaller than FlatBuffers on that
-  corpus, while its generic Value codec remains about 5.5x slower to encode and 3.9x slower to
-  decode than v1. Cross-language competitor timings are not treated as format rankings.
-- Done: every field kind is on the flat typed fast path (`serialization/tagbin2fast*.swg`, used by
-  `encodeTyped`, `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll`): scalars, `rune`, enums
-  and enum arrays, `String`, borrowed `string` and `string?`, bytes, packed numeric, boolean and
-  string arrays, static arrays, nested records, the unknown-field sidecar, and tuples. A tuple
-  field goes through the generic `Value` conversion on its own, so its content keeps the `Value`
-  rules and its bytes do not change, while the other fields of its record follow the direct
-  readers' rules (a `null` node for a `Core.String` outside the tuple now decodes there instead of
-  being rejected). `Encoder.writeAll` and `Decoder.readAll` still reject tuples, as before. On the
-  same shared host the typed decode (118-208 µs) sits between Protobuf parse (158-283 µs) and
-  FlatBuffers' verified `UnPack` (73-103 µs); its packed `s32` loop and per-field frame are bound by
-  the generated code quality.
-- Done: the generic `Value` tree no longer deep-copies subtrees while decoding. Record fields and
-  map entries are moved into place, `preserveNode` updates a node through a pointer, packed scalar
-  items are built in place, and the writer reads a node's payload directly once its kind is known.
-  On the static corpus decode went from 5.3 ms to 1.2-1.5 ms and encode from 0.74-0.90 ms to
-  0.43-0.45 ms (varints and length reservations now grow the output once, not per byte); on the
-  rich corpus decode went from 13.8-14.7 ms to 4.0-4.6 ms.
+- Evidence: the independent Python reference and the Core TagBin codec share golden vectors
+  for the portable envelope, stable IDs, length-delimited values, resource limits, and
+  unknown-value relay. Capture documents and application state use SCC around TagBin metadata,
+  with large pixel payloads in separate SCC blocks. The wire major remains 2.
 - Next: the generic `Value` tree is still about 10 times slower than the typed path: each node is a
   large struct with its own arrays and strings, and the writer appends output byte by byte. A
   compact node layout (one tagged payload, children in a shared arena) is the next step.
-- Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.
-  Continue optimizing allocation-heavy paths and benchmark v2 on matching static and dynamic
-  corpora; compare native same-language codecs when their official toolchains are available. Define
-  the limits of “arbitrary” values (registered codecs for user types; no implicit pointer, resource,
-  or object-graph identity), add older/newer-schema compatibility fixtures, and keep v1 readable.
-- Done when: v1 data remains readable, independent implementations pass the same golden and
-  unknown-value round-trip corpus, malformed lengths and resource limits are covered, SCC readers
-  can inspect/preserve unfamiliar payload chunks, and repeatable benchmarks report size plus
-  encode/decode throughput for compact, nested, large-binary, and evolving-schema corpora.
+- Next: define the compression, type/field registry, and floating-point policies. Continue
+  optimizing allocation-heavy paths and benchmark matching static and dynamic corpora.
+- Done when: independent implementations pass the same golden and unknown-value round-trip
+  corpus, malformed lengths and resource limits are covered, SCC readers can inspect and
+  preserve unfamiliar payload chunks, and benchmarks report size and throughput for compact,
+  nested, large-binary, and evolving-schema corpora.
 - Related: std.core.038, app.capture, app.scope.binary

@@ -56,13 +56,13 @@ func day6B()
     var map: HashTable!{string, string}
     for l in lines
     {
-        let split = Tokenize.split(l[], ')'_u8)
+        let split = Tokenize.split(deref l, ')'_u8)
         map.add(split[1], split[0])
     }
 
     var you, san: Array!{string}
-    var ity:      const *HashTableEntry!{string, string}? = map.find("YOU")
-    var its:      const *HashTableEntry!{string, string}? = map.tryFind("SAN")
+    var ity:      maybe *const HashTableEntry!{string, string} = map.find("YOU")
+    var its:      maybe *const HashTableEntry!{string, string} = map.tryFind("SAN")
 
     while ity
     {

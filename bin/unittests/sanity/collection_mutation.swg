@@ -55,13 +55,13 @@ impl CollMutVec
     }
 
     #[Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(me, stmt: #code(item, index: u64))
     {
         for idx in me.count
         {
             #static if ptr
             {
-                #inject(stmt, item = cast(*s32, &me.buffer[idx]), index = idx)
+                #inject(stmt, item = cast(*s32, ref me.buffer[idx]), index = idx)
             }
             else
             {
@@ -89,9 +89,9 @@ func collMutRemoveDuringIter()
     var v: CollMutVec
     v.add(1)
     v.add(2)
-    for &x in v
+    for ref x in v
     {
-        x[] += 1
+        deref x += 1
         v.remove()     // swc-expected-error {{sanity_err_collection_mutated}}
     }
 }
@@ -101,7 +101,7 @@ func collMutThroughAlias()
 {
     var v: CollMutVec
     v.add(1)
-    let p = &v
+    let p = ref v
     for x in v
     {
         p.add(x)     // swc-expected-error {{sanity_err_collection_mutated}}
@@ -230,7 +230,7 @@ func collMutElementMethodDuringIter()
     var entries: [2] CollMutEntry
     var total = 0_u64
 
-    for &entry in entries
+    for ref entry in entries
     {
         entry.seen += 1
         total      += entry.name.measure()
@@ -244,7 +244,7 @@ func collMutDirectElementMethodDuringIter()
 {
     var names: [2] CollMutName
     var total = 0_u64
-    for &name in names
+    for ref name in names
     {
         total += name.measure()
     }

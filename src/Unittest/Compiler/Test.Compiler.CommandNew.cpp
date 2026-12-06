@@ -168,7 +168,7 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_SmokeScriptRunsNativeWithModuleSetup)
     const fs::path                    outputDir = directory.path() / "output";
     SWC_RESULT(CompilerTestFile::writeText(source, SOURCE));
     const fs::path supportApi = directory.path() / "smoke_support" / "export" / "devmode" / "x86_64" / "support.swg";
-    SWC_RESULT(CompilerTestFile::writeText(supportApi, "#global public\nnamespace SmokeSupport { func arguments()->const [..] string => Swag.args() }\n"));
+    SWC_RESULT(CompilerTestFile::writeText(supportApi, "#global public\nnamespace SmokeSupport { func arguments()->[..] const string => Swag.args() }\n"));
 
     std::string           output;
     Os::ProcessRunOptions options;
@@ -240,7 +240,7 @@ func mix(seed: u64)->u64
     return value
 }
 
-var Callback: func(u64)->u64 = &mix
+var Callback: func(u64)->u64 = ref mix
 var Phase: s32
 
 #init

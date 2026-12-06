@@ -21,7 +21,7 @@ struct Cell
 }
 
 var g_Grid:       [GridSize, GridSize] Cell
-var g_FontCell:   *Font?
+var g_FontCell:   maybe *Font
 var g_Lost:       bool
 var g_Win:        bool
 var g_NumMines:   s32
@@ -35,7 +35,7 @@ func fillGrid()
     rng.seedAutomatically()
 
     // Put a mine at random
-    for &g in g_Grid
+    for ref g in g_Grid
     {
         Swag.init(g)
         if rng.nextU32(0, 100) < g_Density
@@ -226,7 +226,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
                     rsf.horzAlignment = .Center
                     rsf.vertAlignment = .Center
                     rsf.palette[0]    = Argb.Black
-                    painter.drawRichString(rect, &rs, rsf)
+                    painter.drawRichString(rect, ref rs, rsf)
                 }
             }
         }
@@ -237,5 +237,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(cast(s32, BoardExtent), cast(s32, (BoardExtent + ControlRow)), title: "Minesweeper", canSize: false, hook: &onEvent)
+    try runExample(cast(s32, BoardExtent), cast(s32, (BoardExtent + ControlRow)), title: "Minesweeper", canSize: false, hook: ref onEvent)
 }

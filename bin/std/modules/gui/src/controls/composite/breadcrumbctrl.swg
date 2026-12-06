@@ -37,7 +37,7 @@ struct BreadcrumbCtrl
 
         // With fit-to-width layout, keeps the menu button visible and adds this command after
         // the hidden levels. The command uses the usual menu command routing.
-        overflowCommand: WndId?
+        overflowCommand: maybe WndId
 
         // Keeps the overflow button standing even when every level fits.
         //
@@ -78,7 +78,7 @@ impl BreadcrumbCtrl
 {
     // Creates an empty breadcrumb control.
     #[Swag.Discardable]
-    func create(parent: *Wnd, position: Math.Rectangle = {}, id: WndId? = null)->*BreadcrumbCtrl
+    func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*BreadcrumbCtrl
     {
         Swag.assert(parent != null)
         var pos = position
@@ -107,7 +107,7 @@ impl BreadcrumbCtrl
 
     // Appends a level and returns its index.
     #[Swag.Discardable]
-    mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: string? = null)->u64
+    mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: maybe string = null)->u64
     {
         let index = .items.count
         with var it: BreadcrumbItem
@@ -129,7 +129,7 @@ impl BreadcrumbCtrl
     mtd const itemAt(index: u64)->*BreadcrumbItem
     {
         Swag.assert(index < .items.count, "breadcrumb item index is out of range")
-        return &.items[index]
+        return ref .items[index]
     }
 
     // Removes `index` and every level after it.
@@ -173,7 +173,7 @@ impl BreadcrumbCtrl
         let client = .clientRect()
 
         var x = client.x
-        for &it in .items
+        for ref it in .items
         {
             let w = .bodyWidth(it)
             it.bodyRect = Math.Rectangle{x, client.y, w, client.height}
@@ -220,7 +220,7 @@ impl BreadcrumbCtrl
 
         .overflowRect = {client.x, client.y, persistent or .firstVisible > 0 ? overflowWidth : 0, client.height}
         x = .overflowRect.right()
-        for &it, index in .items
+        for ref it, index in .items
         {
             if index < .firstVisible
             {
@@ -259,7 +259,7 @@ impl BreadcrumbCtrl
     }
 
     // Returns the width of the body of `item`: its icon, its name, and their padding.
-    private mtd bodyWidth(item: const *BreadcrumbItem)->f32
+    private mtd bodyWidth(item: *const BreadcrumbItem)->f32
     {
         var width = .padX
         if item.icon.isValid()
@@ -339,7 +339,7 @@ private impl BreadcrumbCtrl
         defer menu.destroy()
         for index in 0 until .firstVisible
         {
-            let item = &.items[index]
+            let item = ref .items[index]
             menu.addItem(item.name, Format.toString("%.%", AncestorCommandGroup, index), item.icon.isValid() ? item.icon : .ancestorIcon)
         }
 
@@ -374,7 +374,7 @@ impl IWnd for BreadcrumbCtrl
     mtd impl measureContent(_: Math.Point)->Math.Point
     {
         var width: f32
-        for &it in .items
+        for ref it in .items
         {
             width += .bodyWidth(it)
             if it.hasArrow

@@ -73,24 +73,24 @@ using Core, Viewers
 #test
 {
     var rootError: Swag.Error
-    discard catch Docx.EndnoteCatalog.parse("<document/>") as rootError
+    discard catch Docx.EndnoteCatalog.parse("<document/>") into rootError
     Swag.require(rootError.value() is Errors.InvalidFormatError)
 
     var duplicateError: Swag.Error
     discard catch Docx.EndnoteCatalog.parse("""<endnotes>
         <endnote id="1"><p>first</p></endnote><endnote id="1"><p>duplicate</p></endnote>
-    </endnotes>""") as duplicateError
+    </endnotes>""") into duplicateError
     Swag.require(duplicateError.value() is Errors.InvalidFormatError)
 
     var negativeError: Swag.Error
-    discard catch Docx.EndnoteCatalog.parse("<endnotes><endnote id=\"-4\"><p>unknown</p></endnote></endnotes>") as negativeError
+    discard catch Docx.EndnoteCatalog.parse("<endnotes><endnote id=\"-4\"><p>unknown</p></endnote></endnotes>") into negativeError
     Swag.require(negativeError.value() is Errors.InvalidFormatError)
 
     var specialError: Swag.Error
-    discard catch Docx.EndnoteCatalog.parse("<endnotes><endnote type=\"separator\" id=\"-4\"/></endnotes>") as specialError
+    discard catch Docx.EndnoteCatalog.parse("<endnotes><endnote type=\"separator\" id=\"-4\"/></endnotes>") into specialError
     Swag.require(specialError.value() is Errors.InvalidFormatError)
 
     var damagedError: Swag.Error
-    discard catch Docx.EndnoteCatalog.parse("<endnotes><endnote id=\"1\"><p><r><t>truncated") as damagedError
+    discard catch Docx.EndnoteCatalog.parse("<endnotes><endnote id=\"1\"><p><r><t>truncated") into damagedError
     Swag.require(damagedError.value() is Errors.InvalidFormatError)
 }

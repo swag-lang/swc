@@ -28,7 +28,7 @@ impl Angle
     // This is what lets `90_deg` and `1.57_rad` initialize an angle. Any other suffix is rejected
     // at compile time.
     #[ConstExpr, Implicit, Inline]
-    mtd(suffix: string) opSetLiteral(value: f32)
+    mtd opSetLiteral!{suffix: string}(value: f32)
     {
         #static switch suffix
         {
@@ -52,7 +52,7 @@ impl Angle
 
     // Adds or subtracts another angle, preserving radians as the stored unit.
     #[Inline]
-    mtd(op: Swag.Operator) const opBinary(other: Angle)->Angle
+    mtd const opBinary!{op: Swag.Operator}(other: Angle)->Angle
         where op == .Add or op == .Sub
     {
         #static switch op
@@ -64,7 +64,7 @@ impl Angle
 
     // Reverses the direction of this angle.
     #[Inline]
-    mtd(op: Swag.Operator) const opUnary()->Angle
+    mtd const opUnary!{op: Swag.Operator}()->Angle
         where op == .Neg
     {
         return Angle.fromRadians(-.radians)
@@ -72,7 +72,7 @@ impl Angle
 
     // Scales this angle by `factor`.
     #[Inline, Swag.Commutative(.Mul)]
-    mtd(op: Swag.Operator) const opBinary(factor: f32)->Angle
+    mtd const opBinary!{op: Swag.Operator}(factor: f32)->Angle
         where op == .Mul or op == .Div
     {
         #static switch op
@@ -84,7 +84,7 @@ impl Angle
 
     // Applies angle addition, subtraction, or scalar multiplication and division in place.
     #[Inline]
-    mtd(op: Swag.Operator) opAssign(value: Angle)
+    mtd opAssign!{op: Swag.Operator}(value: Angle)
         where op == .AddAssign or op == .SubAssign
     {
         #static switch op
@@ -95,7 +95,7 @@ impl Angle
     }
 
     #[Inline]
-    mtd(op: Swag.Operator) opAssign(factor: f32)
+    mtd opAssign!{op: Swag.Operator}(factor: f32)
         where op == .MulAssign or op == .DivAssign
     {
         #static switch op

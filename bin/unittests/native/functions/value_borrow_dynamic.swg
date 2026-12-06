@@ -23,9 +23,9 @@ func inner(state: *State, thing: Thing)->u64
 #test
 {
     var state: State = State{thing: Thing{value: 10}}
-    mustReject(func|&state|() { discard inner(&state, state.thing) })
+    mustReject(func|ref state|() { discard inner(ref state, state.thing) })
     Swag.require(state.thing.value == 10)
-    Swag.require(inner(&state, #copy state.thing) == 10)
+    Swag.require(inner(ref state, #copy state.thing) == 10)
     Swag.require(state.thing.value == 0)
 }
 
@@ -58,11 +58,11 @@ func restoreAfterWrite(thing: Thing, destination: *Thing)->u64
 #test
 {
     var thing: Thing = Thing{value: 23}
-    mustReject(func|&thing|() { discard restoreAfterWrite(thing, &thing) })
+    mustReject(func|ref thing|() { discard restoreAfterWrite(thing, ref thing) })
     Swag.require(thing.value == 23)
 }
 
-struct SelfReferential { value, padding: u64; target: *SelfReferential? }
+struct SelfReferential { value, padding: u64; target: maybe *SelfReferential }
 #[Swag.NoInline]
 func mutateSelf(value: SelfReferential)->u64
 {
@@ -73,8 +73,8 @@ func mutateSelf(value: SelfReferential)->u64
 #test
 {
     var value: SelfReferential = SelfReferential{value: 29}
-    value.target = &value
-    mustReject(func|&value|() { discard mutateSelf(value) })
+    value.target = ref value
+    mustReject(func|ref value|() { discard mutateSelf(value) })
     Swag.require(value.value == 29)
     // A shallow copy points back to the original, which is now outside the borrow.
     Swag.require(mutateSelf(#copy value) == 29)
@@ -91,12 +91,12 @@ func throughCallback(value: Thing, callback: func||())->u64
 #test
 {
     var value: Thing = Thing{value: 31}
-    mustReject(func|&value|() {
-        discard throughCallback(value, func|&value|() { value.value = 0 })
+    mustReject(func|ref value|() {
+        discard throughCallback(value, func|ref value|() { value.value = 0 })
     })
     Swag.require(value.value == 31)
     var other: Thing
-    Swag.require(throughCallback(value, func|&other|() { other.value = 37 }) == 31)
+    Swag.require(throughCallback(value, func|ref other|() { other.value = 37 }) == 31)
     Swag.require(other.value == 37)
 }
 
@@ -110,22 +110,22 @@ func inlineMutation(value: Thing, destination: *Thing)->u64
 #test
 {
     var value: Thing = Thing{value: 41}
-    mustReject(func|&value|() { discard inlineMutation(value, &value) })
+    mustReject(func|ref value|() { discard inlineMutation(value, ref value) })
     Swag.require(value.value == 41)
-    Swag.require(inlineMutation(#copy value, &value) == 41)
+    Swag.require(inlineMutation(#copy value, ref value) == 41)
 }
 
 #[Swag.NoInline]
 func erasedMutation(value: Thing, address: u64)->u64
 {
-    cast(*u64, address)[] = 0
+    deref cast(*u64, address) = 0
     return value.value
 }
 
 #test
 {
     var value: Thing = Thing{value: 43}
-    mustReject(func|&value|() { discard erasedMutation(value, cast(u64, &value.value)) })
+    mustReject(func|ref value|() { discard erasedMutation(value, cast(u64, ref value.value)) })
     Swag.require(value.value == 43)
 }
 
@@ -136,8 +136,8 @@ func byteMutation(value: Thing, destination: *void, operation: u32)->u64
     switch operation
     {
     case 0: Swag.memset(destination, 0, #sizeof(Thing))
-    case 1: Swag.memcpy(destination, &source, #sizeof(Thing))
-    case 2: Swag.memmove(destination, &source, #sizeof(Thing))
+    case 1: Swag.memcpy(destination, ref source, #sizeof(Thing))
+    case 2: Swag.memmove(destination, ref source, #sizeof(Thing))
     case 3: discard Swag.atomicExchange(cast(*u64, destination), 0)
     case 4: Swag.atomicStore(cast(*u64, destination), 0)
     }
@@ -149,10 +149,10 @@ func byteMutation(value: Thing, destination: *void, operation: u32)->u64
     for operation in 5_u32
     {
         var value: Thing = Thing{value: 47}
-        mustReject(func|&value, operation|() { discard byteMutation(value, &value, operation) })
+        mustReject(func|ref value, operation|() { discard byteMutation(value, ref value, operation) })
         Swag.require(value.value == 47)
         var other: Thing
-        Swag.require(byteMutation(value, &other, operation) == 47)
+        Swag.require(byteMutation(value, ref other, operation) == 47)
     }
 }
 
@@ -169,16 +169,16 @@ func readBeside(value: Thing, other: u64)->u64 => value.value + other
 #test
 {
     var value: Thing = Thing{value: 53}
-    mustReject(func|&value|() { discard readBeside(value, laterArgument(&value)) })
+    mustReject(func|ref value|() { discard readBeside(value, laterArgument(ref value)) })
     Swag.require(value.value == 53)
-    Swag.require(readBeside(#copy value, laterArgument(&value)) == 54)
+    Swag.require(readBeside(#copy value, laterArgument(ref value)) == 54)
 }
 
 // Disjoint fields of one parent are not overlapping storage.
 #test
 {
     var state: State = State{thing: Thing{value: 59}, other: Thing{value: 61}}
-    Swag.require(inner(&state, state.other) == 61)
+    Swag.require(inner(ref state, state.other) == 61)
     state.other.value = 67
     Swag.require(state.thing.value == 0 and state.other.value == 67)
 }
@@ -196,7 +196,7 @@ func nestedCatch(value: Thing, destination: *Thing)->u64
 #test
 {
     var value: Thing = Thing{value: 71}
-    mustReject(func|&value|() { discard nestedCatch(value, &value) })
+    mustReject(func|ref value|() { discard nestedCatch(value, ref value) })
     Swag.require(value.value == 71)
     value.value = 73
     Swag.require(value.value == 73)
@@ -208,14 +208,14 @@ func nestedCatch(value: Thing, destination: *Thing)->u64
     for 32
     {
         var value: Thing = Thing{value: 79}
-        mustReject(func|&value|() { discard restoreAfterWrite(value, &value) })
+        mustReject(func|ref value|() { discard restoreAfterWrite(value, ref value) })
         value.value = 83
         Swag.require(value.value == 83)
     }
 }
 
 struct PublishedCopy { first, second, third: u64 }
-var publishedCopy: *PublishedCopy?
+var publishedCopy: maybe *PublishedCopy
 impl PublishedCopy
 {
     mtd opPostCopy() { publishedCopy = me }
@@ -231,7 +231,7 @@ func mutatePublished(value: PublishedCopy)->u64
 #test
 {
     var value: PublishedCopy = PublishedCopy{first: 89}
-    mustReject(func|&value|() { discard mutatePublished(#copy value) })
+    mustReject(func|ref value|() { discard mutatePublished(#copy value) })
     Swag.require(value.first == 89)
     publishedCopy = null
 }
@@ -250,7 +250,7 @@ func mutatePublishedField(value: NestedPublished)->u64
 #test
 {
     var value: NestedPublished = NestedPublished{field: PublishedCopy{first: 97}}
-    mustReject(func|&value|() { discard mutatePublishedField(#copy value) })
+    mustReject(func|ref value|() { discard mutatePublishedField(#copy value) })
     Swag.require(value.field.first == 97)
     publishedCopy = null
 }
@@ -270,10 +270,10 @@ func readBesideNestedCopy(value: Thing, other: NestedCopy)->u64 => value.value +
 {
     globalThing.value = 101
     var other: SideEffectCopy
-    mustReject(func|&other|() { discard readBesideCopy(globalThing, #copy other) })
+    mustReject(func|ref other|() { discard readBesideCopy(globalThing, #copy other) })
     Swag.require(globalThing.value == 101)
     var nested: NestedCopy
-    mustReject(func|&nested|() { discard readBesideNestedCopy(globalThing, #copy nested) })
+    mustReject(func|ref nested|() { discard readBesideNestedCopy(globalThing, #copy nested) })
     Swag.require(globalThing.value == 101)
 }
 
@@ -288,8 +288,8 @@ func writeCarrier(value: Thing, carrier: Carrier)->u64
 #test
 {
     var value:   Thing   = Thing{value: 103}
-    let carrier: Carrier = Carrier{target: &value}
-    mustReject(func|&value, carrier|() { discard writeCarrier(value, #copy carrier) })
+    let carrier: Carrier = Carrier{target: ref value}
+    mustReject(func|ref value, carrier|() { discard writeCarrier(value, #copy carrier) })
     Swag.require(value.value == 103)
 }
 
@@ -297,13 +297,13 @@ func writeCarrier(value: Thing, carrier: Carrier)->u64
 func mutateBox(value: Thing, boxed: any)->u64
 {
     let target = assume cast(*u64, boxed)
-    target[] = 0
+    deref target = 0
     return value.value
 }
 #test
 {
     var value: Thing = Thing{value: 107}
-    mustReject(func|&value|() { discard mutateBox(value, value.value) })
+    mustReject(func|ref value|() { discard mutateBox(value, value.value) })
     Swag.require(value.value == 107)
     let observed = mutateBox(value, #copy value.value)
     Swag.require(observed == 107 and value.value == 107)
@@ -325,7 +325,7 @@ func lifecycleMutation(value: Thing, target: *Thing, operation: u32)->u64
     for operation in 3_u32
     {
         var value: Thing = Thing{value: 109}
-        mustReject(func|&value, operation|() { discard lifecycleMutation(value, &value, operation) })
+        mustReject(func|ref value, operation|() { discard lifecycleMutation(value, ref value, operation) })
         Swag.require(value.value == 109)
     }
 }
@@ -344,16 +344,16 @@ func growInPlace(value: Thing, request: *Swag.AllocatorRequest)->u64
     let allocator = unwrap Swag.getContext().allocator
     var request: Swag.AllocatorRequest
     request.size = #sizeof(Thing)
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     let address = unwrap request.address
-    defer allocator.free(&request)
+    defer allocator.free(ref request)
     let value = cast(*Thing, address)
     Swag.init(value)
     value.value = 127
     // The host allocator exposes no spare capacity in padded JIT builds.
     // Native allocation rounds this block up, so its growth stays in place.
     request.size = Swag.jit() ? #sizeof(Thing) : 32
-    let observed = growInPlace(value[], &request)
+    let observed = growInPlace(deref value, ref request)
     Swag.require(observed == 127 and request.address == address)
 }
 
@@ -361,7 +361,7 @@ func growInPlace(value: Thing, request: *Swag.AllocatorRequest)->u64
 #test
 {
     var value: Thing = Thing{value: 131}
-    mustReject(func|&value|() { Swag.assert(readBeside(value, laterArgument(&value)) == 132) })
+    mustReject(func|ref value|() { Swag.assert(readBeside(value, laterArgument(ref value)) == 132) })
     Swag.require(value.value == 131)
 }
 
@@ -370,7 +370,7 @@ func inlineReadBeside(value: Thing, other: u64)->u64 => value.value + other
 #test
 {
     var value: Thing = Thing{value: 137}
-    mustReject(func|&value|() { discard inlineReadBeside(value, laterArgument(&value)) })
+    mustReject(func|ref value|() { discard inlineReadBeside(value, laterArgument(ref value)) })
     Swag.require(value.value == 137)
 }
 
@@ -389,22 +389,22 @@ func useLocallyCheckedWrite(value: Thing, target: *Thing)->u64
 #test
 {
     var value: Thing = Thing{value: 139}
-    mustReject(func|&value|() { discard useLocallyCheckedWrite(value, &value) })
+    mustReject(func|ref value|() { discard useLocallyCheckedWrite(value, ref value) })
     Swag.require(value.value == 139)
 }
 
 #[Swag.NoInline]
 func exchangeIfEqual(value: Thing, target: *Thing, expected: u64)->u64
 {
-    discard Swag.atomicCompareExchange(&target.value, expected, 0)
+    discard Swag.atomicCompareExchange(ref target.value, expected, 0)
     return value.value
 }
 #test
 {
     var value: Thing = Thing{value: 149}
-    let observed     = exchangeIfEqual(value, &value, 0)
+    let observed     = exchangeIfEqual(value, ref value, 0)
     Swag.require(observed == 149 and value.value == 149)
-    mustReject(func|&value|() { discard exchangeIfEqual(value, &value, 149) })
+    mustReject(func|ref value|() { discard exchangeIfEqual(value, ref value, 149) })
     Swag.require(value.value == 149)
 }
 
@@ -417,20 +417,20 @@ func destructure(value: Thing, target: *Thing)->u64
 #test
 {
     var value: Thing = Thing{value: 151}
-    mustReject(func|&value|() { discard destructure(value, &value) })
+    mustReject(func|ref value|() { discard destructure(value, ref value) })
     Swag.require(value.value == 151)
 }
 
 #[Swag.NoInline]
 func moveFrom(value: Thing, target: *Thing)->u64
 {
-    let moved = #move target[]
+    let moved = #move deref target
     return value.value + moved.value
 }
 #test
 {
     var value: Thing = Thing{value: 157}
-    mustReject(func|&value|() { discard moveFrom(value, &value) })
+    mustReject(func|ref value|() { discard moveFrom(value, ref value) })
     Swag.require(value.value == 157)
 }
 
@@ -443,9 +443,9 @@ func variadicMutation(target: *Thing, values: ...)->u64
 #test
 {
     var value: Thing = Thing{value: 163}
-    mustReject(func|&value|() { discard variadicMutation(&value, value) })
+    mustReject(func|ref value|() { discard variadicMutation(ref value, value) })
     Swag.require(value.value == 163)
-    let observed = variadicMutation(&value, #copy value)
+    let observed = variadicMutation(ref value, #copy value)
     Swag.require(observed == 163 and value.value == 0)
 }
 
@@ -459,11 +459,11 @@ func initializeRange(value: Thing, target: [*] Thing, count: u64)->u64
 {
     var values: [3] Thing
     values[1].value = 167
-    let unchanged = initializeRange(values[1], &values[0], 0)
+    let unchanged = initializeRange(values[1], ref values[0], 0)
     Swag.require(unchanged == 167)
-    mustReject(func|&values|() { discard initializeRange(values[1], &values[0], 3) })
+    mustReject(func|ref values|() { discard initializeRange(values[1], ref values[0], 3) })
     // Multiplying this count by sizeof(Thing) wraps to zero without a guarded extent.
-    mustReject(func|&values|() { discard initializeRange(values[1], &values[0], 1_u64 << 61) })
+    mustReject(func|ref values|() { discard initializeRange(values[1], ref values[0], 1_u64 << 61) })
     Swag.require(values[1].value == 167)
 }
 
@@ -486,8 +486,8 @@ func laterThing(destination: *Thing)->Thing
 {
     var value:  Thing         = Thing{value: 173}
     let reader: IndexedReader = IndexedReader{bias: 2}
-    mustReject(func|&value, reader|() { discard reader[value, laterThing(&value)] })
+    mustReject(func|ref value, reader|() { discard reader[value, laterThing(ref value)] })
     Swag.require(value.value == 173)
-    let observed = reader[#copy value, laterThing(&value)]
+    let observed = reader[#copy value, laterThing(ref value)]
     Swag.require(observed == 176 and value.value == 0)
 }

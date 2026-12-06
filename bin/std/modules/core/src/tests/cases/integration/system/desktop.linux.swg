@@ -5,7 +5,7 @@
 var g_DesktopResizeCount:   u32
 var g_DesktopWidth:         s32
 var g_DesktopHeight:        s32
-var g_DesktopCallbackOwner: *Env.Window?
+var g_DesktopCallbackOwner: maybe *Env.Window
 
 func recordDesktopResize(owner: *Env.Window, width, height: s32)
 {
@@ -34,16 +34,16 @@ func returnedDesktopWindow()->Env.Window fail
     let renderHandle = returned.nativeRenderHandle()
     var window       = #move returned
     Swag.require(window.isOpen() and window.nativeRenderHandle() == renderHandle)
-    let drawable = cast(const *Env.XcbDrawable, unwrap renderHandle)[]
+    let drawable = deref cast(*const Env.XcbDrawable, unwrap renderHandle)
     Swag.require(drawable == (expect window.xcbDrawable()))
     let context = expect LinuxDesktop.ensure()
     let native  = unwrap context.windows
-    Swag.require(native.owner == &window)
-    window.callbacks.onResize = &recordDesktopResize
+    Swag.require(native.owner == ref window)
+    window.callbacks.onResize = ref recordDesktopResize
     g_DesktopResizeCount      = 0
     expect window.setClientSize(240, 120)
     expect window.showOffScreen()
-    Swag.require(g_DesktopCallbackOwner == &window and g_DesktopResizeCount > 0)
+    Swag.require(g_DesktopCallbackOwner == ref window and g_DesktopResizeCount > 0)
     Swag.require(g_DesktopWidth == 240 and g_DesktopHeight == 120)
     Swag.require(window.dpiScale() == 1)
     Swag.require(Env.processWindowMessages())
@@ -81,7 +81,7 @@ func returnedDesktopWindow()->Env.Window fail
                                                              0,
                                                              native.id,
                                                              0,
-                                                             cast(const [*]u8, &message)))
+                                                             cast([*] const u8, ref message)))
     Swag.require(not Env.processWindowMessages())
     Swag.require(window.isOpen())
     expect window.close()
@@ -90,7 +90,7 @@ func returnedDesktopWindow()->Env.Window fail
 
     // Callback closure must not leave a dangling owner in event dispatch.
     var callbackWindow = expect returnedDesktopWindow()
-    callbackWindow.callbacks.onPaint = &closeDesktopPaint
+    callbackWindow.callbacks.onPaint = ref closeDesktopPaint
     expect callbackWindow.showOffScreen()
     callbackWindow.requestPaint()
     Swag.require(not Env.processWindowMessages())
@@ -109,11 +109,11 @@ func returnedDesktopWindow()->Env.Window fail
 #test
 {
     var outcome: Swag.Error
-    discard catch Env.createWindow({identifier: "invalid", title: "invalid", width: 0, height: 10}) as outcome
+    discard catch Env.createWindow({identifier: "invalid", title: "invalid", width: 0, height: 10}) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
-    discard catch Env.createWindow({identifier: "invalid", title: "invalid", width: 10, height: 65536}) as outcome
+    discard catch Env.createWindow({identifier: "invalid", title: "invalid", width: 10, height: 65536}) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
-    discard catch Env.createWindow({identifier: "invalid", title: "bad\0title", width: 10, height: 10}) as outcome
+    discard catch Env.createWindow({identifier: "invalid", title: "bad\0title", width: 10, height: 10}) into outcome
     Swag.require(outcome.value() is Errors.BadParameterError)
 }
 
@@ -136,7 +136,7 @@ func returnedDesktopWindow()->Env.Window fail
         }
 
         var outcome: Swag.Error
-        discard catch returnedDesktopWindow() as outcome
+        discard catch returnedDesktopWindow() into outcome
         Swag.require(outcome.value() is Swag.SystemError)
     }
 }

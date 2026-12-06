@@ -181,7 +181,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
                 trail.curveTo(point.x, point.y)
             }
 
-            painter.drawPath(&trail, Argb.Red, 2)
+            painter.drawPath(ref trail, Argb.Red, 2)
         }
 
         // Pendulum
@@ -198,5 +198,5 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
 
 #main
 {
-    try runExample(900, 500, title: "Pendulum", hook: &onEvent)
+    try runExample(900, 500, title: "Pendulum", hook: ref onEvent)
 }

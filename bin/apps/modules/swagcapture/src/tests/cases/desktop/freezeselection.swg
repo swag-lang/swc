@@ -22,7 +22,7 @@ using Core, Gui, Pixel
                     main.freezeSel and main.taskStrip.frozenPanel.isLocallyVisible())
     Swag.require(capture.selection.isEmpty() and capture.forms[0].freeze)
 
-    input.click(&main.taskStrip.frozenButton.wnd)
+    input.click(ref main.taskStrip.frozenButton.wnd)
     journey.waitFor("desktop pointer releases selection", func|main|()->bool =>
                     not main.freezeSel and not main.taskStrip.frozenPanel.isLocallyVisible())
 }

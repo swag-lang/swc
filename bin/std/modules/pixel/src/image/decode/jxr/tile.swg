@@ -10,12 +10,12 @@ internal struct Quantization
     inherits: [3] bool
 }
 
-internal func startTile(stream: const *StreamHeader, index: u64, input: *BitInput) fail
+internal func startTile(stream: *const StreamHeader, index: u64, input: *BitInput) fail
 {
     let position = stream.offsets[index] + stream.tailBytes
     let end      = stream.packetEnds[index]
 
-    input[] = BitInput{data: stream.fileData[position until end], bulk: true}
+    deref input = BitInput{data: stream.fileData[position until end], bulk: true}
     if (try input.read(24)) != 1
     {
         fail InvalidFormatError{"missing JPEG XR tile packet marker"}
@@ -24,7 +24,7 @@ internal func startTile(stream: const *StreamHeader, index: u64, input: *BitInpu
     discard try input.read(8)
 }
 
-internal func readTileQuantizers(input: *BitInput, plane: const *PlaneHeader, band: u32, quant: *Quantization) fail
+internal func readTileQuantizers(input: *BitInput, plane: *const PlaneHeader, band: u32, quant: *Quantization) fail
 {
     quant.counts[band] = 1
     if plane.uniform[band]
@@ -45,7 +45,7 @@ internal func readTileQuantizers(input: *BitInput, plane: const *PlaneHeader, ba
     quant.counts[band] = cast(u8, count)
     for index in count
     {
-        try readQuantizers(input, plane.channels, &quant.values[band][index])
+        try readQuantizers(input, plane.channels, ref quant.values[band][index])
     }
 }
 

@@ -3,7 +3,7 @@
 
 using Win32
 
-internal func resolveNative(host: string, service: const [*]u8?, port: u16, options: ResolveOptions)->Array!{SocketEndpoint} fail
+internal func resolveNative(host: string, service: maybe [*] const u8, port: u16, options: ResolveOptions)->Array!{SocketEndpoint} fail
 {
     try startup()
     defer discard WSACleanup()
@@ -17,8 +17,8 @@ internal func resolveNative(host: string, service: const [*]u8?, port: u16, opti
     hints.ai_addr      = null
     hints.ai_canonname = null
     hints.ai_next      = null
-    var result: *ADDRINFOA?
-    let code = getaddrinfo(host.buffer, service, &hints, &result)
+    var result: maybe *ADDRINFOA
+    let code = getaddrinfo(host.buffer, service, ref hints, ref result)
     if code != 0
     {
         fail NetworkError{"host name resolution failed", code: code}
@@ -28,7 +28,7 @@ internal func resolveNative(host: string, service: const [*]u8?, port: u16, opti
     defer freeaddrinfo(first)
 
     var endpoints: Array!{SocketEndpoint}
-    var current:   *ADDRINFOA? = result
+    var current:   maybe *ADDRINFOA = result
     while current
     {
         let item = current

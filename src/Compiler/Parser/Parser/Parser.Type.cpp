@@ -85,8 +85,11 @@ AstNodeRef Parser::parseSingleType()
 
         case TokenId::SymLeftParen:
         {
-            const TokenRef   openRef  = consume();
-            const AstNodeRef firstRef = parseType();
+            const TokenRef openRef     = consume();
+            const TokenRef savedParen  = parenTypeInnerRef_;
+            parenTypeInnerRef_         = ref();
+            const AstNodeRef firstRef  = parseType();
+            parenTypeInnerRef_         = savedParen;
             if (consumeIf(TokenId::SymComma).isValid())
             {
                 SmallVector<AstNodeRef> children;
@@ -115,6 +118,192 @@ AstNodeRef Parser::parseSingleType()
     return AstNodeRef::invalid();
 }
 
+TokenRef Parser::lastConsumedRef() const
+{
+    auto result = static_cast<TokenRef>(static_cast<uint32_t>(curToken_ - firstToken_) - 1);
+#if SWC_HAS_REF_DEBUG_INFO
+    result.dbgPtr = curToken_ - 1;
+#endif
+
+    return result;
+}
+
+// 'maybe' is a contextual prefix: it starts a type only when a type follows it on the same
+// line, so it stays an ordinary identifier everywhere else. In an expression, '*' and '['
+// are also binary and index operators, so they count only in their type-looking spellings.
+bool Parser::isMaybeType(const bool inExpression) const
+{
+    if (!is(TokenId::Identifier) || curToken_ + 1 >= lastToken_)
+        return false;
+
+    const Token& next = curToken_[1];
+    if (next.hasFlag(TokenFlagsE::EolBefore))
+        return false;
+
+    bool startsType = Token::isType(next.id);
+    if (!startsType)
+    {
+        switch (next.id)
+        {
+            case TokenId::Identifier:
+            case TokenId::KwdConst:
+            case TokenId::KwdFunc:
+            case TokenId::KwdMtd:
+            case TokenId::KwdStruct:
+            case TokenId::KwdUnion:
+            case TokenId::CompilerDeclType:
+            case TokenId::ModifierMove:
+            case TokenId::ModifierSimd:
+                startsType = true;
+                break;
+
+            case TokenId::SymLeftCurly:
+            case TokenId::SymLeftParen:
+                startsType = !inExpression;
+                break;
+
+            case TokenId::SymAsterisk:
+                startsType = !inExpression || (next.hasFlag(TokenFlagsE::BlankBefore) && curToken_ + 2 < lastToken_ && !curToken_[2].hasFlag(TokenFlagsE::BlankBefore));
+                break;
+
+            case TokenId::SymLeftBracket:
+                startsType = !inExpression || (curToken_ + 2 < lastToken_ && (curToken_[2].id == TokenId::SymDotDot || curToken_[2].id == TokenId::SymQuestion || curToken_[2].id == TokenId::SymAsterisk));
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    return startsType && ast_->srcView().tokenString(ref()) == "maybe";
+}
+
+// A token that opens a type constructor: '*T', '[N] T', '[..] T', '[*] T' or '#move T'.
+bool Parser::isTypeConstructorStart() const
+{
+    return isAny(TokenId::SymAsterisk, TokenId::SymLeftBracket, TokenId::ModifierMove);
+}
+
+AstNodeRef Parser::wrapConstType(const AstNodeRef typeRef, const TokenRef constRef)
+{
+    if (constRef.isInvalid())
+        return typeRef;
+
+    auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::QualifiedType>(constRef);
+    nodePtr->nodeTypeRef    = typeRef;
+    nodePtr->addFlag(AstQualifiedTypeFlagsE::Const);
+    return nodeRef;
+}
+
+// The suffix '?' was replaced by the prefix 'maybe'. The notes give the exact edit:
+// 'maybe' goes in front of the type that starts at 'startRef', and the parentheses
+// that only wrapped that type go away.
+void Parser::reportNullableSuffix(const TokenRef startRef, const TokenRef questionRef)
+{
+    Diagnostic diag = reportError(DiagnosticId::parser_err_nullable_suffix, questionRef);
+
+    const SourceView& srcView = ast_->srcView();
+    diag.addElement(DiagnosticId::parser_note_maybe_goes_here);
+    diag.last().addSpan(srcView.tokenCodeRange(*ctx_, startRef), "");
+
+    // Parentheses that only wrapped the nullable type: '*(T?)', '(func())?' or '((func())?)'. A
+    // comma at the top of a group makes it a tuple, which keeps its parentheses.
+    SmallVector<TokenRef> parens;
+    if (parenTypeInnerRef_.isValid() && parenTypeInnerRef_ == startRef && is(TokenId::SymRightParen))
+    {
+        parens.push_back(static_cast<TokenRef>(startRef.get() - 1));
+        parens.push_back(ref());
+    }
+
+    if (srcView.token(startRef).id == TokenId::SymLeftParen)
+    {
+        uint32_t depth    = 0;
+        bool     tuple    = false;
+        uint32_t closeIdx = 0;
+        for (uint32_t i = startRef.get(); i < questionRef.get(); ++i)
+        {
+            const TokenId id = srcView.token(static_cast<TokenRef>(i)).id;
+            if (id == TokenId::SymLeftParen || id == TokenId::SymLeftBracket || id == TokenId::SymLeftCurly)
+                ++depth;
+            else if (id == TokenId::SymRightParen || id == TokenId::SymRightBracket || id == TokenId::SymRightCurly)
+            {
+                if (--depth == 0)
+                {
+                    closeIdx = i;
+                    break;
+                }
+            }
+            else if (id == TokenId::SymComma && depth == 1)
+                tuple = true;
+        }
+
+        if (!tuple && closeIdx && closeIdx + 1 == questionRef.get())
+        {
+            parens.push_back(startRef);
+            parens.push_back(static_cast<TokenRef>(closeIdx));
+        }
+    }
+
+    for (const TokenRef parenRef : parens)
+    {
+        diag.addElement(DiagnosticId::parser_note_maybe_parens);
+        diag.last().addSpan(srcView.tokenCodeRange(*ctx_, parenRef), "");
+    }
+
+    diag.report(*ctx_);
+}
+
+// 'const' written in front of a type constructor. The notes give the exact edit: 'const'
+// moves in front of the operand type of that constructor, which is the type it makes
+// read-only, and the operand gets parentheses when it is a constructor itself.
+void Parser::reportConstBeforeConstructor(const TokenRef constRef)
+{
+    Diagnostic diag = reportError(DiagnosticId::parser_err_const_before_constructor, constRef);
+
+    const SourceView& srcView = ast_->srcView();
+    diag.addElement(DiagnosticId::parser_note_const_moves_here);
+    diag.last().addSpan(srcView.tokenCodeRange(*ctx_, typeOperandStartRef_), "");
+    diag.addElement(DiagnosticId::parser_note_const_operand_ends_here);
+    diag.last().addSpan(srcView.tokenCodeRange(*ctx_, typeOperandEndRef_), "");
+    diag.report(*ctx_);
+}
+
+// The operand of a type constructor. A 'const' written right after the constructor makes the
+// operand read-only, which the type carries as a flag on the constructor itself: the caller
+// wraps the constructor type it builds with 'wrapConstType'.
+AstNodeRef Parser::parseTypeOperand(TokenRef& outConstRef)
+{
+    outConstRef = consumeIf(TokenId::KwdConst);
+    while (is(TokenId::KwdConst))
+    {
+        const Diagnostic diag = reportError(DiagnosticId::parser_err_duplicate_type_qualifier, ref());
+        diag.report(*ctx_);
+        consume();
+    }
+
+    const bool     beforeConstructor = outConstRef.isValid() && isTypeConstructorStart();
+    const TokenRef startRef          = ref();
+    const AstNodeRef child           = parseSubType(false);
+    if (child.isInvalid())
+        return AstNodeRef::invalid();
+
+    const TokenRef endRef = lastConsumedRef();
+    if (beforeConstructor)
+    {
+        // The old order: 'const' sat in front of the constructor it was meant to qualify.
+        reportConstBeforeConstructor(outConstRef);
+        const AstNodeRef wrapped = wrapConstType(child, outConstRef);
+        outConstRef              = TokenRef::invalid();
+        typeOperandStartRef_     = startRef;
+        typeOperandEndRef_       = endRef;
+        return wrapped;
+    }
+
+    typeOperandStartRef_ = startRef;
+    typeOperandEndRef_   = endRef;
+    return child;
+}
+
 AstNodeRef Parser::parseSubType()
 {
     return parseSubType(true);
@@ -122,6 +311,30 @@ AstNodeRef Parser::parseSubType()
 
 AstNodeRef Parser::parseSubType(const bool allowNullableSuffix)
 {
+    const TokenRef startRef = ref();
+
+    // 'maybe T': nullability is a prefix on the type that follows, like every other
+    // type constructor, so '*maybe T' and 'maybe *T' need no precedence rule.
+    if (isMaybeType(false))
+    {
+        const TokenRef maybeRef = consume();
+        while (isMaybeType(false))
+        {
+            const Diagnostic diag = reportError(DiagnosticId::parser_err_duplicate_type_qualifier, ref());
+            diag.report(*ctx_);
+            consume();
+        }
+
+        const AstNodeRef child = parseSubType(false);
+        if (child.isInvalid())
+            return AstNodeRef::invalid();
+
+        auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::QualifiedType>(maybeRef);
+        nodePtr->nodeTypeRef    = child;
+        nodePtr->addFlag(AstQualifiedTypeFlagsE::Nullable);
+        return nodeRef;
+    }
+
     const TokenRef constRef = consumeIf(TokenId::KwdConst);
     while (is(TokenId::KwdConst))
     {
@@ -130,28 +343,29 @@ AstNodeRef Parser::parseSubType(const bool allowNullableSuffix)
         consume();
     }
 
+    const bool constBeforeConstructor = constRef.isValid() && isTypeConstructorStart();
+
     AstNodeRef subNodeRef = parseSubTypeNoQualifiers();
     if (subNodeRef.isInvalid())
         return AstNodeRef::invalid();
 
-    if (constRef.isValid())
-    {
-        auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::QualifiedType>(constRef);
-        nodePtr->nodeTypeRef    = subNodeRef;
-        nodePtr->addFlag(AstQualifiedTypeFlagsE::Const);
-        subNodeRef = nodeRef;
-    }
+    // The old order: 'const' sat in front of the constructor it was meant to qualify.
+    if (constBeforeConstructor)
+        reportConstBeforeConstructor(constRef);
 
-    // Nullability is a suffix on the complete type. Prefix type constructors parse their
-    // operand without that suffix, so '*T?' is a nullable pointer and '*(T?)' is a pointer
-    // to a nullable value.
-    const TokenRef nullableRef = allowNullableSuffix && is(TokenId::SymQuestion) && !tok().flags.has(TokenFlagsE::BlankBefore) ? consume() : TokenRef::invalid();
-    if (nullableRef.isValid())
+    subNodeRef = wrapConstType(subNodeRef, constRef);
+
+    // The old nullable suffix: '*T?' made the whole type nullable. It stays parsed so the
+    // report can name the exact edit.
+    if (allowNullableSuffix && is(TokenId::SymQuestion) && !tok().flags.has(TokenFlagsE::BlankBefore))
     {
-        auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::QualifiedType>(nullableRef);
-        nodePtr->nodeTypeRef    = subNodeRef;
+        const TokenRef nullableRef = consume();
+        auto [nodeRef, nodePtr]    = ast_->makeNode<AstNodeId::QualifiedType>(nullableRef);
+        nodePtr->nodeTypeRef       = subNodeRef;
         nodePtr->addFlag(AstQualifiedTypeFlagsE::Nullable);
         subNodeRef = nodeRef;
+
+        reportNullableSuffix(startRef, nullableRef);
 
         while (is(TokenId::SymQuestion) && !tok().flags.has(TokenFlagsE::BlankBefore))
         {
@@ -170,13 +384,14 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
     const TokenRef tokMoveRef = consumeIf(TokenId::ModifierMove);
     if (tokMoveRef.isValid())
     {
-        const AstNodeRef child = parseSubType(false);
+        TokenRef         constRef;
+        const AstNodeRef child = parseTypeOperand(constRef);
         if (child.isInvalid())
             return AstNodeRef::invalid();
 
         auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::MoveRefType>(tokMoveRef);
         nodePtr->nodePointeeTypeRef = child;
-        return nodeRef;
+        return wrapConstType(nodeRef, constRef);
     }
 
     // Forwarding parameter type: '#fwd T' declares a parameter emitted in two variants,
@@ -230,12 +445,13 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
     const TokenRef tokStarRef = consumeIf(TokenId::SymAsterisk);
     if (tokStarRef.isValid())
     {
-        const AstNodeRef child = parseSubType(false);
+        TokenRef         constRef;
+        const AstNodeRef child = parseTypeOperand(constRef);
         if (child.isInvalid())
             return AstNodeRef::invalid();
         auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::ValuePointerType>(tokStarRef);
         nodePtr->nodePointeeTypeRef = child;
-        return nodeRef;
+        return wrapConstType(nodeRef, constRef);
     }
 
     // Array or slice
@@ -249,12 +465,13 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
         {
             if (expectAndConsumeClosing(TokenId::SymRightBracket, leftBracket).isInvalid())
                 return AstNodeRef::invalid();
-            const AstNodeRef child = parseSubType(false);
+            TokenRef         constRef;
+            const AstNodeRef child = parseTypeOperand(constRef);
             if (child.isInvalid())
                 return AstNodeRef::invalid();
             auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::BlockPointerType>(startTok);
             nodePtr->nodePointeeTypeRef = child;
-            return nodeRef;
+            return wrapConstType(nodeRef, constRef);
         }
 
         // [..] Slice
@@ -262,12 +479,13 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
         {
             if (expectAndConsumeClosing(TokenId::SymRightBracket, leftBracket).isInvalid())
                 return AstNodeRef::invalid();
-            const AstNodeRef child = parseSubType(false);
+            TokenRef         constRef;
+            const AstNodeRef child = parseTypeOperand(constRef);
             if (child.isInvalid())
                 return AstNodeRef::invalid();
             auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::SliceType>(startTok);
             nodePtr->nodePointeeTypeRef = child;
-            return nodeRef;
+            return wrapConstType(nodeRef, constRef);
         }
 
         // [?] Static array deduced size
@@ -275,13 +493,14 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
         {
             if (expectAndConsumeClosing(TokenId::SymRightBracket, leftBracket).isInvalid())
                 return AstNodeRef::invalid();
-            const AstNodeRef child = parseSubType(false);
+            TokenRef         constRef;
+            const AstNodeRef child = parseTypeOperand(constRef);
             if (child.isInvalid())
                 return AstNodeRef::invalid();
             auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::ArrayType>(startTok);
             nodePtr->spanDimensionsRef.setInvalid();
             nodePtr->nodePointeeTypeRef = child;
-            return nodeRef;
+            return wrapConstType(nodeRef, constRef);
         }
 
         // []
@@ -315,14 +534,15 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
             return AstNodeRef::invalid();
 
         // Recursively parse the rest of the type (handles chaining like [X][Y])
-        const AstNodeRef child = parseSubType(false);
+        TokenRef         constRef;
+        const AstNodeRef child = parseTypeOperand(constRef);
         if (child.isInvalid())
             return AstNodeRef::invalid();
 
         auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::ArrayType>(startTok);
         nodePtr->spanDimensionsRef  = ast_->pushSpan(dimensions.span());
         nodePtr->nodePointeeTypeRef = child;
-        return nodeRef;
+        return wrapConstType(nodeRef, constRef);
     }
 
     return parseSingleType();

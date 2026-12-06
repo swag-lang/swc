@@ -77,9 +77,9 @@ private func makeDissolveRows()->[DissolveRowCount] u32
     var rows:   #returntype
     var random: DissolveRandom
     random.seed(314159265)
-    for &seed in rows
+    for ref seed in rows
     {
-        seed[] = random.nextWord()
+        deref seed = random.nextWord()
     }
 
     return rows

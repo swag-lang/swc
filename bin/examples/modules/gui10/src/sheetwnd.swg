@@ -54,9 +54,9 @@ struct SheetView
     // building one per swatch per frame is not.
     grounds: [ThemeVariantCount] Color
 
-    fontName: *Font?     // Face the names are listed in.
-    fontMono: *Font?     // Face the values are listed in, so digits line up.
-    fontHead: *Font?     // Face a family head is set in.
+    fontName: maybe *Font     // Face the names are listed in.
+    fontMono: maybe *Font     // Face the values are listed in, so digits line up.
+    fontHead: maybe *Font     // Face a family head is set in.
 }
 
 impl SheetView
@@ -74,7 +74,7 @@ impl SheetView
         }
 
         var height = 2 * SheetPadding
-        for &row in .rows
+        for ref row in .rows
         {
             height += row.group ? GroupHeight : RowHeight
         }
@@ -150,8 +150,8 @@ impl SheetView
 
     private mtd buildColors()
     {
-        let colors = &app.theme.colors
-        let type   = assume cast(const *Swag.TypeInfoStruct, #typeof(ThemeColors))
+        let colors = ref app.theme.colors
+        let type   = assume cast(*const Swag.TypeInfoStruct, #typeof(ThemeColors))
 
         for field in type.fields
         {
@@ -163,7 +163,7 @@ impl SheetView
 
             .openFamily(familyOf(name))
 
-            let value = cast(const *Color, (cast([*] u8, colors) + field.offset))[]
+            let value = deref cast(*const Color, (cast([*] u8, colors) + field.offset))
 
             with var row: SheetRow
             {
@@ -185,7 +185,7 @@ impl SheetView
             .grounds[i] = palettes[i].ground
         }
 
-        let type = assume cast(const *Swag.TypeInfoStruct, #typeof(ThemeColors))
+        let type = assume cast(*const Swag.TypeInfoStruct, #typeof(ThemeColors))
         for field in type.fields
         {
             let name = unwrap field.name
@@ -198,7 +198,7 @@ impl SheetView
             row.name = name
             for i in ThemeVariantCount
             {
-                row.colors[i] = cast(const *Color, (cast([*] u8, &palettes[i]) + field.offset))[]
+                row.colors[i] = deref cast(*const Color, (cast([*] u8, ref palettes[i]) + field.offset))
             }
 
             .openFamily(familyOf(name))
@@ -208,8 +208,8 @@ impl SheetView
 
     private mtd buildMetrics()
     {
-        let metrics = &app.theme.metrics
-        let type    = assume cast(const *Swag.TypeInfoStruct, #typeof(ThemeMetrics))
+        let metrics = ref app.theme.metrics
+        let type    = assume cast(*const Swag.TypeInfoStruct, #typeof(ThemeMetrics))
 
         for field in type.fields
         {
@@ -228,15 +228,15 @@ impl SheetView
                 .name = name
                 if field.pointedType == #typeof(f32)
                 {
-                    .text = Format.toString("%", cast(const *f32, raw)[])
+                    .text = Format.toString("%", deref cast(*const f32, raw))
                 }
                 else if field.pointedType == #typeof(u32)
                 {
-                    .text = Format.toString("%", cast(const *u32, raw)[])
+                    .text = Format.toString("%", deref cast(*const u32, raw))
                 }
                 else
                 {
-                    let vec = cast(const *Math.Vector4, raw)[]
+                    let vec = deref cast(*const Math.Vector4, raw)
                     .text = Format.toString("% % % %", vec.x, vec.y, vec.z, vec.w)
                 }
             }
@@ -287,14 +287,14 @@ impl IWnd for SheetView
         .ensureFonts()
 
         let painter = evt.paintContext.painter
-        let colors  = &app.theme.colors
+        let colors  = ref app.theme.colors
         let client  = .paddedClientRect()
         let width   = Math.max(client.width - 2 * SheetPadding, 1.0)
         let top     = .scrollPos.y + client.y
         let bottom  = .scrollPos.y + client.bottom()
 
         var y = client.y + SheetPadding
-        for &row in .rows
+        for ref row in .rows
         {
             if y >= bottom
             {

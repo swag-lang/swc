@@ -66,7 +66,7 @@ internal impl IWnd for PropertiesView
 
         .computeLayout()
 
-        var lastItem: *PropertiesItem?
+        var lastItem: maybe *PropertiesItem
         for itemIt in .ed.items
         {
             let item = unwrap itemIt

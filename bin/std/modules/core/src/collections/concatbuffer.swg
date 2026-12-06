@@ -5,8 +5,8 @@ struct ConcatBufferBucket
 {
     public readonly
     {
-        data:        [*] u8?     // Pointer to the raw memory of the bucket.
-        next:        *ConcatBufferBucket?     // Pointer to the next bucket in the chain.
+        data:        maybe [*] u8     // Pointer to the raw memory of the bucket.
+        next:        maybe *ConcatBufferBucket     // Pointer to the next bucket in the chain.
         count:       u64         // Number of bytes used in this bucket.
         size:        u64         // Total allocated size of this bucket in bytes.
         countBefore: u64         // Total number of bytes in all preceding buckets.
@@ -20,8 +20,8 @@ struct ConcatBufferPosition
 {
     public readonly
     {
-        bucket:  *ConcatBufferBucket?     // The bucket containing the position.
-        pointer: [*] u8?     // The exact memory address of the position.
+        bucket:  maybe *ConcatBufferBucket     // The bucket containing the position.
+        pointer: maybe [*] u8     // The exact memory address of the position.
     }
 }
 
@@ -34,7 +34,7 @@ struct ConcatBuffer
 {
     public
     {
-        allocator:   Swag.IAllocator?     // The allocator to use for all memory operations.
+        allocator:   maybe Swag.IAllocator     // The allocator to use for all memory operations.
         granularity: u64 = 1024           // The default size for newly allocated buckets.
     }
 
@@ -43,10 +43,10 @@ struct ConcatBuffer
 
     private
     {
-        firstBucket:         *ConcatBufferBucket?     // The first bucket in the chain.
-        curBucket:           *ConcatBufferBucket?     // The bucket the cursor is located in.
-        lastBucket:          *ConcatBufferBucket?     // The last bucket in the chain.
-        currentSP:           [*] u8?                  // The cursor inside `curBucket`.
+        firstBucket:         maybe *ConcatBufferBucket     // The first bucket in the chain.
+        curBucket:           maybe *ConcatBufferBucket     // The bucket the cursor is located in.
+        lastBucket:          maybe *ConcatBufferBucket     // The last bucket in the chain.
+        currentSP:           maybe [*] u8                  // The cursor inside `curBucket`.
         isAtEnd:             bool = true              // Whether the cursor is at the very end.
         embeddedFirstBucket: ConcatBufferBucket       // Embedded header for storage supplied by the caller.
         usesEmbeddedBucket:  bool                     // The first bucket header lives inside this value.
@@ -57,14 +57,14 @@ struct ConcatBuffer
 #[Swag.Opaque]
 struct ReversedConcatBuffer
 {
-    source: const *ConcatBuffer
+    source: *const ConcatBuffer
 }
 
 impl ReversedConcatBuffer
 {
     // Visits borrowed buckets from the last bucket to the first.
     #[Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(bucket))
+    mtd const opVisit!{ptr: bool}(stmt: #code(bucket))
     {
         if not .source.firstBucket
         {
@@ -112,7 +112,7 @@ impl ConcatBuffer
         }
 
         let previousFirst = .firstBucket
-        .firstBucket = &.embeddedFirstBucket
+        .firstBucket = ref .embeddedFirstBucket
         if .curBucket == previousFirst
         {
             .curBucket = .firstBucket
@@ -128,7 +128,7 @@ impl ConcatBuffer
     //
     // Spare buckets retained past the last one by [[clear]] or [[truncate]] are not visited.
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(bucket))
+    mtd const opVisit!{ptr: bool}(stmt: #code(bucket))
     {
         if not .firstBucket
         {
@@ -270,7 +270,7 @@ impl ConcatBuffer
             let bucket  = ptr
             let nextPtr = bucket.next
             Memory.free(bucket.data, bucket.size, .allocator)
-            if bucket != &.embeddedFirstBucket
+            if bucket != ref .embeddedFirstBucket
             {
                 Memory.free(bucket, #sizeof(ConcatBufferBucket), .allocator)
             }
@@ -303,7 +303,7 @@ impl ConcatBuffer
     }
 
     // Writes the bytes of the native value `val` at the cursor, overwriting or extending the buffer as needed.
-    mtd(T) addNative(val: T)
+    mtd addNative!{T}(val: T)
     {
         if not .isAtEnd
         {
@@ -316,11 +316,11 @@ impl ConcatBuffer
                currentSP > data + curBucket.count - #sizeof(T)
             {
                 var v = val
-                .addBytes(Swag.makeSlice(cast([*] u8, &v), #sizeof(T)), false)
+                .addBytes(Swag.makeSlice(cast([*] u8, ref v), #sizeof(T)), false)
                 return
             }
 
-            Memory.copy(currentSP, &val, #sizeof(T))
+            Memory.copy(currentSP, ref val, #sizeof(T))
             .currentSP += #sizeof(T)
             .setIsAtEnd()
         }
@@ -329,7 +329,7 @@ impl ConcatBuffer
             .grow(#sizeof(T))
             let curBucket = unwrap .curBucket
             let currentSP = unwrap .currentSP
-            Memory.copy(currentSP, &val, #sizeof(T))
+            Memory.copy(currentSP, ref val, #sizeof(T))
             .currentSP      += #sizeof(T)
             curBucket.count += #sizeof(T)
         }
@@ -337,9 +337,9 @@ impl ConcatBuffer
 
     // Writes the raw bytes of the struct `val` contiguously at the cursor, like [[addBytes]].
     #[Swag.Inline]
-    mtd(T) addStruct(val: T)
+    mtd addStruct!{T}(val: T)
     {
-        .addBytes(Swag.makeSlice(cast(const [*] u8, &val), #sizeof(T)))
+        .addBytes(Swag.makeSlice(cast([*] const u8, ref val), #sizeof(T)))
     }
 
     // Writes `bytes` at the cursor, overwriting existing bytes and extending the buffer as needed.
@@ -347,7 +347,7 @@ impl ConcatBuffer
     // A contiguous write occupies one bucket; crossing existing buckets merges the buffer and
     // invalidates its borrowed positions and pointers. With `contiguous` false, bytes may span
     // buckets. Input borrowed from this buffer is copied before an overwrite can invalidate it.
-    mtd addBytes(bytes: const [..] u8?, contiguous = true)
+    mtd addBytes(bytes: maybe [..] const u8, contiguous = true)
     {
         var num = bytes.count
         if not num
@@ -579,7 +579,7 @@ impl ConcatBuffer
     // A buffer is linear when a single bucket holds its content. Returns null when no bucket has
     // been allocated or when several buckets hold content. The slice borrows the buffer. See
     // [[makeLinear]].
-    mtd toSlice()->[..] u8?
+    mtd toSlice()->maybe [..] u8
     {
         if not .firstBucket or .lastBucket != .firstBucket
         {
@@ -591,7 +591,7 @@ impl ConcatBuffer
     }
 
     // Returns the content as an immutable slice when the buffer is linear, or null otherwise.
-    mtd const toSlice()->const [..] u8?
+    mtd const toSlice()->maybe [..] const u8
     {
         if not .firstBucket or .lastBucket != .firstBucket
         {
@@ -599,7 +599,7 @@ impl ConcatBuffer
         }
 
         let firstBucket = .firstBucket
-        return Swag.makeSlice(cast(const [*] u8?, firstBucket.data), firstBucket.count)
+        return Swag.makeSlice(cast(maybe [*] const u8, firstBucket.data), firstBucket.count)
     }
 
     // Initializes the buffer by taking ownership of the storage of `data` as its first bucket.
@@ -615,11 +615,11 @@ impl ConcatBuffer
             .allocator = Swag.getContext().allocator
         }
 
-        Swag.init(&.embeddedFirstBucket, 1)
+        Swag.init(ref .embeddedFirstBucket, 1)
         .embeddedFirstBucket.data = data.buffer
         .embeddedFirstBucket.size = data.count
         .usesEmbeddedBucket       = true
-        .firstBucket, .lastBucket, .curBucket = &.embeddedFirstBucket
+        .firstBucket, .lastBucket, .curBucket = ref .embeddedFirstBucket
         .currentSP = .embeddedFirstBucket.data
     }
 
@@ -627,7 +627,7 @@ impl ConcatBuffer
     //
     // The buffer remains valid after this call.
     // See [[Core.ConcatBuffer.moveToString]] to reuse linear storage when possible.
-    mtd const toString(alloc: Swag.IAllocator? = null)->String
+    mtd const toString(alloc: maybe Swag.IAllocator = null)->String
     {
         var result: #returntype
         if not .firstBucket
@@ -654,7 +654,7 @@ impl ConcatBuffer
     //
     // A null allocator selects the current context allocator. The buffer's buckets, cursor,
     // and borrowed positions remain unchanged. An empty result allocates no storage.
-    mtd const toArray(alloc: Swag.IAllocator? = null)->Array!{u8}
+    mtd const toArray(alloc: maybe Swag.IAllocator = null)->Array!{u8}
     {
         var result: #returntype
         result.allocator = alloc
@@ -698,7 +698,7 @@ impl ConcatBuffer
         }
 
         // We can only steal the storage when the buffer owns a single heap bucket.
-        if .lastBucket != .firstBucket or .firstBucket == &.embeddedFirstBucket
+        if .lastBucket != .firstBucket or .firstBucket == ref .embeddedFirstBucket
         {
             return .toString(.allocator)
         }
@@ -725,7 +725,7 @@ impl ConcatBuffer
     // A null `alloc` selects the current context allocator. A transfer empties the
     // buffer and invalidates its borrows. Multiple buckets, embedded storage, or a
     // different allocator require a copy and leave the source unchanged.
-    mtd moveToArray(alloc: Swag.IAllocator? = null)->Array!{u8}
+    mtd moveToArray(alloc: maybe Swag.IAllocator = null)->Array!{u8}
     {
         let target = alloc ? alloc : Swag.getContext().allocator
         if not .count() or .lastBucket != .firstBucket or .usesEmbeddedBucket or .allocator != target

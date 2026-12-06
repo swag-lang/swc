@@ -27,7 +27,7 @@ impl Encoder
         .writeByte(cast(u8, (w & 0xFF)))
     }
 
-    mtd writeBytes(s: const [..] u8)
+    mtd writeBytes(s: [..] const u8)
     {
         // Everything the encoder emits goes through the staging buffer, so a bulk segment has to
         // hand over what is already staged before appending itself.
@@ -43,13 +43,13 @@ impl Encoder
             return
         }
 
-        .stream!.addBytes(Swag.makeSlice(cast(const [*] u8, &.outBuf[0]), cast(u64, .outCount)))
+        .stream!.addBytes(Swag.makeSlice(cast([*] const u8, ref .outBuf[0]), cast(u64, .outCount)))
         .outCount = 0
     }
 
     // Split a code at the word boundary and carry its unwritten suffix into the next word.
     #[Swag.Inline]
-    mtd(Raw: bool = false) writePackedCode(code: u32)
+    mtd writePackedCode!{Raw: bool = false}(code: u32)
     {
         .appendEntropyBits!{Raw}(code >> PackedLengthShift, code & PackedBitsMask)
     }
@@ -63,7 +63,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd(Raw: bool = false) appendEntropyBits(length: u32, bits: u32)
+    mtd appendEntropyBits!{Raw: bool = false}(length: u32, bits: u32)
     {
         let total = .bitCount + length
         if total < 64
@@ -108,7 +108,7 @@ impl Encoder
     #[Swag.Inline]
     private mtd stageEntropyWord(word: u64)
     {
-        cast([*] u64, &.outBuf[.outCount])[] = Math.nativeToBigEndian(word)
+        deref cast([*] u64, ref .outBuf[.outCount]) = Math.nativeToBigEndian(word)
         .outCount += 8
         if .outCount == OutBufSize
         {
@@ -153,9 +153,9 @@ impl Encoder
     }
 
     // The accumulator carries a fixed alignment through every full raw word.
-    mtd appendRawEntropy(bytes: const [*] u8, count: u64)
+    mtd appendRawEntropy(bytes: [*] const u8, count: u64)
     {
-        let input     = cast(const [*] u64, bytes)
+        let input     = cast([*] const u64, bytes)
         let words     = count / 8
         let alignment = .bitCount
         if alignment == 0
@@ -185,7 +185,7 @@ impl Encoder
         }
     }
 
-    mtd(Raw: bool = false) flushEntropyBytes()
+    mtd flushEntropyBytes!{Raw: bool = false}()
     {
         while .bitCount >= 8
         {
@@ -202,7 +202,7 @@ impl Encoder
         }
     }
 
-    mtd writeMetadata(image: const *Image) fail
+    mtd writeMetadata(image: *const Image) fail
     {
         for md in image.metadata
         {
@@ -247,7 +247,7 @@ impl Encoder
         .writeBytes(.dqtInfo.tableCb)
     }
 
-    mtd writeFrameHeader(image: const *Image, progressive, grayscale: bool, lumaSampling: u8)
+    mtd writeFrameHeader(image: *const Image, progressive, grayscale: bool, lumaSampling: u8)
     {
         .writeWord(progressive ? 0xFFC2_u16 : SOF0info.marker)
         .writeWord(grayscale ? 11_u16 : SOF0info.length)

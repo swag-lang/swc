@@ -32,7 +32,7 @@ impl IWnd for LibraryFactsProbe
         }
 
         host.notify(.ThemeChanged)
-        let probe = Wnd.create!{LibraryFactsProbe}(&host.root, {0, 0, 120, 30})
+        let probe = Wnd.create!{LibraryFactsProbe}(ref host.root, {0, 0, 120, 30})
         let plain = host.renderSettled()
         let font  = host.theme.createDefaultFontFs(host.theme.metrics.fileTile_FactsFontSize)
         let left  = cast(s32, Math.ceil(Painter.measureString(" · ", font).width))

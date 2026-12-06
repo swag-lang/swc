@@ -39,20 +39,20 @@ func triangleBatchCount(painter: *Painter)->u64
 
     var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IRenderer = &ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, ImageWidth, ImageHeight)
-    defer gpu.deleteContext(&context)
+    defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
     var target = gpu.createRenderTarget(ImageWidth, ImageHeight)
-    defer gpu.deleteRenderTarget(&target)
+    defer gpu.deleteRenderTarget(ref target)
     var layer = gpu.createRenderTarget(ImageWidth, ImageHeight)
-    defer gpu.deleteRenderTarget(&layer)
+    defer gpu.deleteRenderTarget(ref layer)
 
     var painter = Painter.create(gpu)
     painter.begin()
-    painter.bindRenderTarget(&target)
+    painter.bindRenderTarget(ref target)
     painter.removeParams(.Antialiased)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
@@ -60,16 +60,16 @@ func triangleBatchCount(painter: *Painter)->u64
 
     painter.setTransform(Transform2.Identity)
     painter.fillRect({0, 0, 2, 2}, Argb.Red)
-    let firstTransformCount = transformCommandCount(&painter)
+    let firstTransformCount = transformCommandCount(ref painter)
     for x in 1 until 4
     {
         painter.setTransform(Transform2.Identity)
-        Swag.require(transformCommandCount(&painter) == firstTransformCount,
+        Swag.require(transformCommandCount(ref painter) == firstTransformCount,
                      "an identical transform emitted a redundant command")
         painter.fillRect({cast(f32, x * 4), 0, 2, 2}, Argb.Red)
     }
 
-    Swag.require(triangleBatchCount(&painter) == 1,
+    Swag.require(triangleBatchCount(ref painter) == 1,
                  "identical transforms split a contiguous triangle batch")
 
     // Every matrix component participates in equality. The alternating transforms must be
@@ -105,7 +105,7 @@ func triangleBatchCount(painter: *Painter)->u64
     let translated = Transform2.createTranslation(4, 20)
     painter.setTransform(translated)
     painter.fillRect({0, 0, 2, 2}, Argb.Red)
-    painter.bindRenderTarget(&layer)
+    painter.bindRenderTarget(ref layer)
     painter.removeParams(.Antialiased)
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
@@ -119,10 +119,10 @@ func triangleBatchCount(painter: *Painter)->u64
     painter.fillRect({4, 0, 2, 2}, Argb.Blue)
     painter.unbindRenderTarget()
     painter.end()
-    expect gpu.draw(&painter)
+    expect gpu.draw(ref painter)
 
-    let actual     = gpu.readRenderTarget(&target, 0, 0, ImageWidth, ImageHeight)
-    let layerImage = gpu.readRenderTarget(&layer, 0, 0, ImageWidth, ImageHeight)
+    let actual     = gpu.readRenderTarget(ref target, 0, 0, ImageWidth, ImageHeight)
+    let layerImage = gpu.readRenderTarget(ref layer, 0, 0, ImageWidth, ImageHeight)
     Swag.require(actual.pixelColor(0, 0) == Color.fromArgb(Argb.Red) and
                  actual.pixelColor(8, 0) == Color.fromArgb(Argb.Red),
                  "identical transforms changed grouped geometry")
@@ -153,21 +153,21 @@ func triangleBatchCount(painter: *Painter)->u64
     {
         reused.begin()
         reused.setTransform(Transform2.Identity)
-        let first = transformCommandCount(&reused)
+        let first = transformCommandCount(ref reused)
         reused.setTransform(Transform2.Identity)
-        Swag.require(transformCommandCount(&reused) == first,
+        Swag.require(transformCommandCount(ref reused) == first,
                      "a new stream did not reset its transform memo")
-        reused.bindRenderTarget(&target)
+        reused.bindRenderTarget(ref target)
         reused.removeParams(.Antialiased)
         reused.setColorMaskFull()
         reused.setBlendingMode(.Copy)
         reused.fillRect({cast(f32, 44 + pass * 4), 24, 2, 2}, Argb.Yellow)
         reused.unbindRenderTarget()
         reused.end()
-        expect gpu.draw(&reused)
+        expect gpu.draw(ref reused)
     }
 
-    let separateStreams = gpu.readRenderTarget(&target, 0, 0, ImageWidth, ImageHeight)
+    let separateStreams = gpu.readRenderTarget(ref target, 0, 0, ImageWidth, ImageHeight)
     Swag.require(separateStreams.pixelColor(44, 24) == Color.fromArgb(Argb.Yellow) and
                  separateStreams.pixelColor(48, 24) == Color.fromArgb(Argb.Yellow),
                  "transform state leaked between Painter submissions")

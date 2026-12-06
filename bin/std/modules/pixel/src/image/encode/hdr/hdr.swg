@@ -53,7 +53,7 @@ private func encodePixel(red, green, blue: f32, target: [*] u8) fail
     target[3] = cast(u8, biasedExponent)
 }
 
-private func writePlaneRle(result: *ConcatBuffer, row: const [*] u8, width: u64, channel: u64)
+private func writePlaneRle(result: *ConcatBuffer, row: [*] const u8, width: u64, channel: u64)
 {
     var x: u64
     while x < width
@@ -103,7 +103,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"Radiance HDR - RGBE", ".hdr;.rgbe"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         if options
         {
@@ -129,7 +129,7 @@ internal impl IImageEncoder for Encoder
 
         result.addBytes("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n")
         Format.append(result, "-Y % +X %\n", cast(u32, height), cast(u32, width))
-        let source       = cast(const [*] f32, image.pixels.storage())
+        let source       = cast([*] const f32, image.pixels.storage())
         let sourceStride = cast(u64, image.rowStride) / 4
         let channels     = image.pixelFormat == .GrayF32 ? 1_u64 : 3_u64
         var rowBytes: Array!{u8}

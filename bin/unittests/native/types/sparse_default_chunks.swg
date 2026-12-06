@@ -17,7 +17,7 @@ struct FiveChunks
 }
 
 #[Swag.NoInline]
-func checkFour(value: const *FourChunks)
+func checkFour(value: *const FourChunks)
 {
     Swag.assert(value.head == 0xFEDCBA9876543210)
     Swag.assert(value.middle == 0x0102030405060708)
@@ -37,9 +37,9 @@ func checkFour(value: const *FourChunks)
 #test
 {
     var sparse: FourChunks
-    checkFour(&sparse)
+    checkFour(ref sparse)
 
     var dense: FiveChunks
-    checkFour(&dense.base)
+    checkFour(ref dense.base)
     Swag.require(dense.extra == 0x1020304050607080)
 }

@@ -26,5 +26,5 @@ struct DWM_BLURBEHIND
 {
     func DwmFlush()->HRESULT
     func DwmSetWindowAttribute(hwnd: HWND, dwAttribute: DWORD, pvAttribute: LPCVOID, cbAttribute: DWORD)->HRESULT
-    func DwmEnableBlurBehindWindow(hWnd: HWND, pBlurBehind: const *DWM_BLURBEHIND)->HRESULT
+    func DwmEnableBlurBehindWindow(hWnd: HWND, pBlurBehind: *const DWM_BLURBEHIND)->HRESULT
 }

@@ -8,7 +8,7 @@ private const TreeWidth = 380.0
 // Orders archive tree rows with directories before files at every level, then by natural name.
 //
 // Directory rows carry no entry payload, including empty explicit directories.
-func compareTreeLines(a, b: *ListLine?, column: u32, descending: bool)->s32
+func compareTreeLines(a, b: maybe *ListLine, column: u32, descending: bool)->s32
 {
     if not a or not b
     {
@@ -25,9 +25,9 @@ func compareTreeLines(a, b: *ListLine?, column: u32, descending: bool)->s32
     let sortColumn = column < a.items.count and column < b.items.count ? column : 0
     let aItem      = a.itemAt(sortColumn)
     let bItem      = b.itemAt(sortColumn)
-    let aText      = aItem.sortKey.isEmpty() ? &aItem.name.text : &aItem.sortKey
-    let bText      = bItem.sortKey.isEmpty() ? &bItem.name.text : &bItem.sortKey
-    var result     = Text.compareNames(aText[], bText[])
+    let aText      = aItem.sortKey.isEmpty() ? ref aItem.name.text : ref aItem.sortKey
+    let bText      = bItem.sortKey.isEmpty() ? ref bItem.name.text : ref bItem.sortKey
+    var result     = Text.compareNames(deref aText, deref bText)
     if descending
     {
         result *= -1
@@ -73,15 +73,15 @@ func viewerPlugin()->Viewer.Plugin
         .key         = "archive"
         .staticName  = "Archive"
         .resolveName = func()->string => texts().ui_Name
-        .attach      = &registerTexts
+        .attach      = ref registerTexts
         .iconAtlas   = viewerIcons()
         .iconIndex   = cast(s32, ViewerIcons.Archive)
-        .create      = &createViewer
+        .create      = ref createViewer
 
         // Interactive archives use Explorer. The thumbnail fallback owns one reading line
         // for either its listing or the open entry, never both at once.
         .showReadingLine = false
-        .probe           = &pluginProbe
+        .probe           = ref pluginProbe
         .smokeFixture    = "viewer.archive.zip"
         .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp")
     }
@@ -103,11 +103,11 @@ impl ZipEntryExtract
 {
     // Extracts `entry` of the archive to `destination` on the worker task. `owner` receives a
     // [[Gui.TaskEvent]] when it ends; [[ZipEntryExtract.finish]] then hands over the error.
-    mtd start(archiveFileName: string, entry: const *ZipEntry, destination: string, owner: *Wnd? = null)
+    mtd start(archiveFileName: string, entry: *const ZipEntry, destination: string, owner: maybe *Wnd = null)
     {
         Swag.assert(not .started)
         .archiveFileName = archiveFileName
-        .entry           = entry[]
+        .entry           = deref entry
         .destination     = destination
         .error.clear()
 
@@ -115,7 +115,7 @@ impl ZipEntryExtract
         .submit(func|operation|()
         {
             var extractErrorOutcome: Swag.Error
-            catch Zip.extractEntry(operation.archiveFileName, &operation.entry, operation.destination) as extractErrorOutcome
+            catch Zip.extractEntry(operation.archiveFileName, ref operation.entry, operation.destination) into extractErrorOutcome
             let extractError = extractErrorOutcome.value()
             operation.error = Viewer.failureText(extractError)
         },
@@ -173,10 +173,10 @@ struct Panel
 
     late embedded:      Viewer.Embedded
     archive:            Zip
-    entryLines:         Array!{*ListLine?}
+    entryLines:         Array!{maybe *ListLine}
     load:               Viewer.BackgroundLoad!{Zip}
     extract:            ZipEntryExtract
-    previewTimer:       *Timer?
+    previewTimer:       maybe *Timer
     pendingPreview:     u64 = Swag.U64.Max
     sortColumn:         u32
     descending:         bool
@@ -206,7 +206,7 @@ private impl IWnd for Panel
             return
         }
 
-        .failureReason = .load.finish(&.archive)
+        .failureReason = .load.finish(ref .archive)
         if not .failureReason.isEmpty()
         {
             .services.failed(me, .failureReason)
@@ -221,7 +221,7 @@ private impl IWnd for Panel
     {
         if evt.timer == .previewTimer
         {
-            .stopTimer(&.previewTimer)
+            .stopTimer(ref .previewTimer)
             .continuePreview()
             return
         }
@@ -272,7 +272,7 @@ private impl Panel
         return result
     }
 
-    mtd fileIcon(entry: const *ZipEntry)->Icon => .lineGlyph(entry.path, entry.isDirectory)
+    mtd fileIcon(entry: *const ZipEntry)->Icon => .lineGlyph(entry.path, entry.isDirectory)
 
     // Fills the entry tree from the archive listing, creating each folder once even when the
     // archive records only the files inside it, then expands the top-level folders and sorts by
@@ -284,11 +284,11 @@ private impl Panel
         .entryLines.resize(.archive.entries.count)
 
         var folders: HashTable!{String, *ListLine}
-        for &entry, entryIndex in .archive.entries
+        for ref entry, entryIndex in .archive.entries
         {
             let parts = Tokenize.split(entry.path, '/'_rune)
             var prefix: String
-            var parent: *ListLine?
+            var parent: maybe *ListLine
             for part, partIndex in parts where part.count
             {
                 if not prefix.isEmpty()
@@ -322,7 +322,7 @@ private impl Panel
                 line.setItem(0, part, .fileIcon(entry))
                 let size = line.setItem(1, StrConv.toDisplaySize(entry.uncompressedSize))
                 size.sortKey   = Format.toString("%{X016}", entry.uncompressedSize)
-                line.userData0 = cast(*void?, entryIndex + 1)
+                line.userData0 = cast(maybe *void, entryIndex + 1)
                 .entryLines[entryIndex] = line
             }
         }
@@ -486,10 +486,10 @@ private impl Panel
             }
             else
             {
-                let entry = &.archive.entries[.activePreview]
-                catch .embedded.open(.previewFile, entry.path)
+                let entry = ref .archive.entries[.activePreview]
+                catch .embedded.open(.previewFile, entry.path) as e
                 {
-                    .showPreviewStatus(Format.toString("%\n%", texts().ui_PreviewError, Viewer.failureText(Swag.err)))
+                    .showPreviewStatus(Format.toString("%\n%", texts().ui_PreviewError, Viewer.failureText(e)))
                     return
                 }
 
@@ -512,7 +512,7 @@ private impl Panel
         let index = .pendingPreview
         .pendingPreview = Swag.U64.Max
         .activePreview  = index
-        let entry     = &.archive.entries[index]
+        let entry     = ref .archive.entries[index]
         var extension = String.from(Path.extension(entry.path) orelse ".bin")
         let safeName  = Format.toString("entry%", extension)
         if extension.length > 24 or not Path.isValidFileName(safeName)
@@ -596,9 +596,9 @@ private impl Panel
     internal mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
     {
         var matcher = catch Viewer.createNameMatcher(text, options) { return; }
-        for &entry, index in .archive.entries
+        for ref entry, index in .archive.entries
         {
-            Viewer.collectTextMatches(entry.path, &matcher, index, 0, 0, result)
+            Viewer.collectTextMatches(entry.path, ref matcher, index, 0, 0, result)
         }
     }
 
@@ -632,7 +632,7 @@ private impl Panel
             return false
         }
 
-        .stopTimer(&.previewTimer)
+        .stopTimer(ref .previewTimer)
 
         .clearPreviewFile()
         return true
@@ -721,7 +721,7 @@ private impl Panel
             return false
         }
 
-        result.load.start(host.fileName(), &Zip.load, result)
+        result.load.start(host.fileName(), ref Zip.load, result)
         result.applyLayout()
         return result
     }
@@ -738,7 +738,7 @@ private impl Panel
         with .list = ListCtrl.createMultiColumns(me.treePane)
         {
             .dockStyle    = .Center
-            .compareLines = &compareTreeLines
+            .compareLines = ref compareTreeLines
             .setSelectionMode(.Single)
             .setIconSize(themeRowIconSize(me.themeMetrics()))
             .updateFlags(.HotTrack | .Ellipsis)

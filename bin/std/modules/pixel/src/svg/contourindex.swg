@@ -45,7 +45,7 @@ struct ContourIndex
 
 impl ContourIndex
 {
-    mtd build(paths: const *LinePathList)
+    mtd build(paths: *const LinePathList)
     {
         let count = paths.paths.count
         .order.reserve(count)
@@ -60,7 +60,7 @@ impl ContourIndex
         .bounds.resize(count)
         for path, index in paths.paths
         {
-            let points = &path.polygon.points
+            let points = ref path.polygon.points
             if points.isEmpty()
             {
                 continue
@@ -146,7 +146,7 @@ impl ContourIndex
 
     private mtd appendOverlaps(index: u64, query: ContourBounds)
     {
-        let node = &.nodes[index]
+        let node = ref .nodes[index]
         if not node.bounds.overlaps(query)
         {
             return
@@ -171,7 +171,7 @@ impl ContourIndex
     }
 
     #[Swag.Inline]
-    mtd candidateContainers(point: Vector2)->const [..] u64
+    mtd candidateContainers(point: Vector2)->[..] const u64
     {
         if .nodes.isEmpty()
         {
@@ -184,7 +184,7 @@ impl ContourIndex
     }
 
     #[Swag.Inline]
-    mtd candidateHoles(pathIndex: u64)->const [..] u64
+    mtd candidateHoles(pathIndex: u64)->[..] const u64
     {
         if .nodes.isEmpty()
         {

@@ -33,7 +33,7 @@ const MaxFormCacheRefresh = 3
 // [Capture.pruneFormCaches] before the form's memory can be recycled.
 struct FormCache
 {
-    form:        IForm?             // The rendered form; the key of this entry. Set at creation.
+    form:        maybe IForm             // The rendered form; the key of this entry. Set at creation.
     layer:       Layer              // Retained sharp content at the current view zoom.
     shadow:      Layer              // Blurred mask retained across view zooms.
     shadowScale: f32                // Capture-to-mask scale used for the shadow bake.
@@ -115,7 +115,6 @@ struct CaptureTimeline
 
 // Small profile header read by the library without touching the editable document or pixels.
 #[Serialization.Version(1)]
-#[Serialization.Schema("swag.capture.library-metadata")]
 struct CaptureLibraryMetadata
 {
     width, height:     s32
@@ -185,7 +184,6 @@ impl CaptureLibraryMetadata
 
 // Editable capture state stored independently from the large background images.
 #[Serialization.Version(1)]
-#[Serialization.Schema("swag.capture.document")]
 struct CaptureFileModel
 {
     width, height:       s32
@@ -256,7 +254,7 @@ struct Capture
     #[NoSerialize]
     {
         // Frames of a timed capture, open for seeks, exports, and editable RGB pictures.
-        frames:   *TimedReader?
+        frames:   maybe *TimedReader
         playhead: u64
 
         // The frame file of a timed capture is missing, unreadable or was replaced.
@@ -265,7 +263,6 @@ struct Capture
         // Anomalies the tolerant load had to swallow: reset fields, unknown types,
         // corrupt payloads. Nonzero means the file did not fully match the current
         // schema and a save would not preserve everything it held.
-        loadIssues: u32
 
         // Loaded for the library: its metadata and its preview, without its pictures.
         previewOnly: bool
@@ -275,7 +272,7 @@ struct Capture
 
         changed:   bool
         mouseMode: MouseMode = .None
-        editView:  *EditView?
+        editView:  maybe *EditView
         gizmo:     GizmoRect
         undoMgr:   UndoManager
         hotForm:   u64       = Swag.U64.Max
@@ -328,7 +325,7 @@ struct CaptureLoadJob
 {
     task:     Swag.Task
     file:     String
-    capture:  *Capture?
+    capture:  maybe *Capture
     error:    Swag.Error
     revision: File.FileInfo
 }
@@ -339,7 +336,7 @@ struct CaptureDuplicateJob
     task:     Swag.Task
     source:   String
     target:   String
-    snapshot: *CaptureSaveJob?
+    snapshot: maybe *CaptureSaveJob
     error:    Swag.Error
 }
 
@@ -377,14 +374,22 @@ struct CaptureSaveJob
     task:       Swag.Task     // Runtime task; it borrows this value until the save is collected.
     file:       String        // Destination path, atomically replaced when the write lands.
     manifest:   Scc.Manifest
-    modelBytes: Array!{u8}     // Document model, already TagBin-encoded: forms are only safe to read on the interface thread.
-    backImg:    Image          // Owned pixel copies, because a later crop or flatten must not race the encoder.
+    modelBytes: Array!{u8}     // Encoded on the interface thread, where it is safe to read forms.
+    formImages: Array!{CaptureFormImageChunk}
+    backImg:    Image     // Owned pixel copies, because a later crop or flatten must not race the encoder.
     backOrig:   Image
     backChunk:  Guid128     // Identifiers of the background chunks, chosen with the snapshot.
     origChunk:  Guid128
     reuseBack:  bool     // Copy those chunks from the current file instead of encoding the images.
     preview:    Image
     failed:     bool     // Set by the worker when producing or replacing the file failed.
+}
+
+// Detached pixel storage for an image referenced by the encoded document model.
+struct CaptureFormImageChunk
+{
+    id:    Guid128
+    image: Image
 }
 
 // One library edit owns its values until the file worker has written them.
@@ -409,8 +414,8 @@ struct CaptureMetadataJob
 // behind it and run in request order. Readers, moves and deletions flush the affected file first.
 struct CaptureSaveQueue
 {
-    pending:         *CaptureSaveJob?
-    metadataPending: *CaptureMetadataJob?
+    pending:         maybe *CaptureSaveJob
+    metadataPending: maybe *CaptureMetadataJob
     metadataWaiting: Array!{*CaptureMetadataJob}
 }
 
@@ -527,7 +532,7 @@ impl CaptureSaveQueue
     // Waits for the automatic save and queued metadata edits that precede `file` (all files when
     // null). Returns the automatic save's failed file, empty otherwise; metadata failures are
     // reported by their owner.
-    mtd flush(file: string? = null)->String
+    mtd flush(file: maybe string = null)->String
     {
         var failed: String
         if .pending and (file == null or .pending.file == file or .metadataTargets(file))
@@ -559,7 +564,7 @@ impl CaptureSaveQueue
 // form without advancing `idx` — the exact contract needed to pair `idx` with arrays
 // built by a previous, identically-filtered pass — and `break` stops the visit.
 #[Swag.Macro]
-func(T) foreachSelected(capture: *Capture, selection: Array!{u64}, stmt: #code(form: *T, itf: IForm, idx: u64))
+func foreachSelected!{T}(capture: *Capture, selection: Array!{u64}, stmt: #code(form: *T, itf: IForm, idx: u64))
 {
     var visitIdx = 0_u64
     for s in selection
@@ -609,7 +614,6 @@ struct CaptureClipboardForm
 }
 
 // The forms a copy puts on the clipboard, as a typed value only Swag Capture reads back.
-#[Serialization.Schema("swag.capture.clipboard-forms")]
 struct CaptureClipboardForms
 {
     forms: Array!{CaptureClipboardForm}
@@ -624,39 +628,39 @@ impl CaptureClipboardForm
         {
         case FormArrow as form:
             .kind  = .Arrow
-            .arrow = form[]
+            .arrow = deref form
 
         case FormDraw as form:
             .kind = .Draw
-            .draw = form[]
+            .draw = deref form
 
         case FormImage as form:
             .kind  = .Image
-            .image = form[]
+            .image = deref form
 
         case FormLine as form:
             .kind = .Line
-            .line = form[]
+            .line = deref form
 
         case FormPolygon as form:
             .kind    = .Polygon
-            .polygon = form[]
+            .polygon = deref form
 
         case FormShape as form:
             .kind  = .Shape
-            .shape = form[]
+            .shape = deref form
 
         case FormStep as form:
             .kind = .Step
-            .step = form[]
+            .step = deref form
 
         case FormText as form:
             .kind = .Text
-            .text = form[]
+            .text = deref form
 
         case FormCallout as form:
             .kind    = .Callout
-            .callout = form[]
+            .callout = deref form
 
         default:
             .kind = .None
@@ -664,46 +668,46 @@ impl CaptureClipboardForm
     }
 
     // Creates a new form from the stored copy, set up for `capture`.
-    mtd toForm(capture: *Capture)->IForm?
+    mtd toForm(capture: *Capture)->maybe IForm
     {
         var result: #returntype
 
         switch .kind
         {
         case .Arrow: let form = Memory.new!{FormArrow}()
-            form[] = .arrow
+            deref form = .arrow
             result = form
 
         case .Draw: let form = Memory.new!{FormDraw}()
-            form[] = .draw
+            deref form = .draw
             result = form
 
         case .Image: let form = Memory.new!{FormImage}()
-            form[] = .image
+            deref form = .image
             result = form
 
         case .Line: let form = Memory.new!{FormLine}()
-            form[] = .line
+            deref form = .line
             result = form
 
         case .Polygon: let form = Memory.new!{FormPolygon}()
-            form[] = .polygon
+            deref form = .polygon
             result = form
 
         case .Shape: let form = Memory.new!{FormShape}()
-            form[] = .shape
+            deref form = .shape
             result = form
 
         case .Step: let form = Memory.new!{FormStep}()
-            form[] = .step
+            deref form = .step
             result = form
 
         case .Text: let form = Memory.new!{FormText}()
-            form[] = .text
+            deref form = .text
             result = form
 
         case .Callout: let form = Memory.new!{FormCallout}()
-            form[] = .callout
+            deref form = .callout
             result = form
 
         case .None: return result
@@ -729,7 +733,7 @@ impl CaptureClipboardForms
     mtd toForms(capture: *Capture)->Array!{IForm}
     {
         var result: #returntype
-        for &item in .forms
+        for ref item in .forms
         {
             let form = item.toForm(capture)
             if form
@@ -787,7 +791,7 @@ impl Capture
     {
         if .backTexture.isValid()
         {
-            .editView!.app().renderer.removeTexture(&.backTexture)
+            .editView!.app().renderer.removeTexture(ref .backTexture)
         }
 
         freeForms(.forms)
@@ -799,7 +803,7 @@ impl Capture
     {
         if .backTexture.isValid()
         {
-            .editView!.app().renderer.removeTexture(&.backTexture)
+            .editView!.app().renderer.removeTexture(ref .backTexture)
         }
 
         while .formCaches.count

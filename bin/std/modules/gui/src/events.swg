@@ -11,7 +11,7 @@ struct Event
 {
     public
     {
-        target:   *Wnd?     // Current routing target; changes while an event bubbles.
+        target:   maybe *Wnd     // Current routing target; changes while an event bubbles.
         accepted: bool      // Whether propagation has been handled and must stop.
     }
 }
@@ -21,7 +21,7 @@ impl Event
     // Allocates an event of type `T` for [[Gui.Wnd.postEvent]] or [[Gui.Application.postEvent]].
     //
     // Posting transfers the event to the queue, which releases it after dispatch.
-    func(T) create()->*T => Memory.new!{T}()
+    func create!{T}()->*T => Memory.new!{T}()
 }
 
 impl IEvent for Event {}
@@ -37,7 +37,7 @@ struct CommandEvent
     {
         using base: Event          // Routing state shared by every GUI event.
         id:         WndId = ""     // Command identifier.
-        source:     *Wnd?          // Window that originated the command, when known.
+        source:     maybe *Wnd          // Window that originated the command, when known.
     }
 
     private
@@ -129,7 +129,7 @@ struct CommandStateEvent
         using base: Event          // Routing state shared by every GUI event.
         kind:       Kind           // Whether state is being computed or applied.
         id:         WndId = ""     // Command identifier.
-        source:     *Wnd?          // Window that requested the state, when known.
+        source:     maybe *Wnd          // Window that requested the state, when known.
 
         icon:          Icon              // Command icon when `UpdatedFields.Icon` is set.
         name:          String            // Compact command label when `UpdatedFields.Name` is set.
@@ -170,7 +170,7 @@ struct TaskEvent
     public
     {
         using base: Event           // Routing state shared by every GUI event.
-        late task:  const *void     // The task that finished, as given to [[Gui.Wnd.taskNotifier]].
+        late task:  *const void     // The task that finished, as given to [[Gui.Wnd.taskNotifier]].
         submission: u64             // The submission that finished.
     }
 }
@@ -358,7 +358,7 @@ struct FocusEvent
 
         using base: Event         // Routing state shared by every GUI event.
         kind:       Kind          // Focus event kind.
-        other:      *Wnd?         // Window at the other end of the focus transition.
+        other:      maybe *Wnd         // Window at the other end of the focus transition.
         canChangeFocus = true     // Whether the queried focus transition is allowed.
     }
 }
@@ -424,7 +424,7 @@ struct ThemeEvent
     {
         using base: Event            // Routing state shared by every GUI event.
         late style: *ThemeStyle      // Style being updated.
-        parent:     *ThemeStyle?     // Parent style inherited by `style`, when any.
+        parent:     maybe *ThemeStyle     // Parent style inherited by `style`, when any.
     }
 }
 
@@ -461,7 +461,7 @@ struct NotifyEvent
         }
 
         kind: Kind      // Notification kind.
-        from: *Wnd?     // Control that originated the notification; the framework's own notifications leave it `null`.
+        from: maybe *Wnd     // Control that originated the notification; the framework's own notifications leave it `null`.
     }
 }
 

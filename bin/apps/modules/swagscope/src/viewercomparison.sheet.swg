@@ -88,7 +88,7 @@ impl ComparisonSheet
         .facts.clear()
         .different = 0
         var data: [2] MediaInfoData
-        for &view, side in scene.views
+        for ref view, side in scene.views
         {
             .names[side] = Path.fileName(view.path) orelse view.path.toString()
             if view.document
@@ -99,7 +99,7 @@ impl ComparisonSheet
 
         var paired: Array!{bool}
         paired.resize(data[1].rows.count)
-        for &row in data[0].rows where not row.group and not row.value.isEmpty()
+        for ref row in data[0].rows where not row.group and not row.value.isEmpty()
         {
             let title = row.label()
             if not title.count
@@ -108,7 +108,7 @@ impl ComparisonSheet
             }
 
             var value: String
-            for &candidate, index in data[1].rows
+            for ref candidate, index in data[1].rows
             {
                 if paired[index] or
                    candidate.group or
@@ -127,7 +127,7 @@ impl ComparisonSheet
             .addFact(title, row.value, value)
         }
 
-        for &row, index in data[1].rows where not paired[index] and not row.group and not row.value.isEmpty()
+        for ref row, index in data[1].rows where not paired[index] and not row.group and not row.value.isEmpty()
         {
             let title = row.label()
             if title.count
@@ -170,7 +170,7 @@ private func comparisonFacts(document: *ViewerWindow)->MediaInfoData
         data.add(.Encoding, text.encodingName())
         if text.hasStatistics
         {
-            data.addTextStatistics(&text.statistics)
+            data.addTextStatistics(ref text.statistics)
         }
 
     case Viewers.Code.Panel as code:
@@ -178,7 +178,7 @@ private func comparisonFacts(document: *ViewerWindow)->MediaInfoData
         data.add(.Encoding, "UTF-8")
         if code.hasStatistics
         {
-            data.addTextStatistics(&code.statistics, withWords: false)
+            data.addTextStatistics(ref code.statistics, withWords: false)
         }
 
     case Viewers.Typeface.Panel as font:
@@ -234,7 +234,7 @@ impl IWnd for ComparisonSheet
             y += pitch
         }
 
-        for &fact, index in .facts
+        for ref fact, index in .facts
         {
             if index == .different
             {

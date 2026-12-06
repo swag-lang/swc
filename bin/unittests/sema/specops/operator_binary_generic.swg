@@ -7,12 +7,12 @@ struct BinaryIntBox
 
 impl BinaryIntBox
 {
-    mtd(op: Swag.Operator) const opBinary(other: BinaryIntBox)->BinaryIntBox
+    mtd const opBinary!{op: Swag.Operator}(other: BinaryIntBox)->BinaryIntBox
     {
         return {value: .value + other.value}
     }
 
-    mtd(op: Swag.Operator) const opBinary(other: u32)->BinaryIntBox
+    mtd const opBinary!{op: Swag.Operator}(other: u32)->BinaryIntBox
     {
         return {value: .value << other}
     }
@@ -26,7 +26,7 @@ struct BinaryRightIntBox
 impl BinaryRightIntBox
 {
     #[Swag.Commutative]
-    mtd(op: Swag.Operator) const opBinary(other: u32)->BinaryRightIntBox
+    mtd const opBinary!{op: Swag.Operator}(other: u32)->BinaryRightIntBox
         where op == .Mul
     {
         return {value: .value * other}
@@ -48,7 +48,7 @@ struct MutatingOtherPtr
     value: u64
 }
 
-struct(T) GenericMissingConstMe
+struct GenericMissingConstMe!{T}
 {
     value: T
 }

@@ -132,7 +132,7 @@ func reference(values: [*] u64, rounds, stop: u32)->u64
         {
             for stop in 14_u32
             {
-                Swag.require(transform(&values[0], rounds, stop) == reference(&values[0], rounds, stop))
+                Swag.require(transform(ref values[0], rounds, stop) == reference(ref values[0], rounds, stop))
             }
         }
     }

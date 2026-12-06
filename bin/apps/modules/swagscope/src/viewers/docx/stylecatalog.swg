@@ -40,7 +40,7 @@ struct StyleCatalog
 
 impl StyleCatalog
 {
-    func parse(source: string, theme: const *Package.OfficeTheme)->StyleCatalog fail
+    func parse(source: string, theme: *const Package.OfficeTheme)->StyleCatalog fail
     {
         var result: #returntype
         result.loaded = source.count != 0
@@ -54,7 +54,7 @@ impl StyleCatalog
         var styleCount  = 0_u64
         var isDefault   = false
         var sawRoot     = false
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -117,22 +117,22 @@ impl StyleCatalog
                 {
                     if inStyle
                     {
-                        current.run.read(&token, theme)
+                        current.run.read(ref token, theme)
                     }
                     else
                     {
-                        result.defaultRun.read(&token, theme)
+                        result.defaultRun.read(ref token, theme)
                     }
                 }
                 else if inParagraph
                 {
                     if inStyle
                     {
-                        current.paragraph.read(&token)
+                        current.paragraph.read(ref token)
                     }
                     else
                     {
-                        result.defaultParagraph.read(&token)
+                        result.defaultParagraph.read(ref token)
                     }
                 }
             }
@@ -216,7 +216,7 @@ impl StyleCatalog
             }
 
             chain.add(current)
-            let style = &.styles[current]
+            let style = ref .styles[current]
             if style.parent.isEmpty()
             {
                 break
@@ -234,15 +234,15 @@ impl StyleCatalog
 
         for offset in chain.count
         {
-            let style = &.styles[chain[chain.count - 1 - offset]]
-            result.run.applyStyle(&style.run)
-            result.paragraph.overlay(&style.paragraph)
+            let style = ref .styles[chain[chain.count - 1 - offset]]
+            result.run.applyStyle(ref style.run)
+            result.paragraph.overlay(ref style.paragraph)
         }
 
         return result
     }
 
-    mtd const lookup(id: String, kind: StyleKind)->const *ResolvedStyle?
+    mtd const lookup(id: String, kind: StyleKind)->maybe *const ResolvedStyle
     {
         let item = .index.tryFind(id)
         if not item or .styles[item.value].kind != kind
@@ -250,6 +250,6 @@ impl StyleCatalog
             return null
         }
 
-        return &.styles[item.value].resolved
+        return ref .styles[item.value].resolved
     }
 }

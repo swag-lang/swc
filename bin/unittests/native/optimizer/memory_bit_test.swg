@@ -1,21 +1,21 @@
 #global private
 
 #[Swag.NoInline]
-func low(p: *u64, a, b: u64)->u64 => (p[] & 1) != 0 ? a : b
+func low(p: *u64, a, b: u64)->u64 => (deref p & 1) != 0 ? a : b
 #[Swag.NoInline]
-func mask(p: *u64, a, b: u64)->u64 => (p[] & 0x65) == 0 ? a : b
+func mask(p: *u64, a, b: u64)->u64 => (deref p & 0x65) == 0 ? a : b
 #[Swag.NoInline]
-func word(p: *u32, a, b: u64)->u64 => (p[] & 3) != 0 ? a : b
+func word(p: *u32, a, b: u64)->u64 => (deref p & 3) != 0 ? a : b
 #[Swag.NoInline]
 func offset(p: [*]u64, a, b: u64)->u64 => (p[31] & 3) != 0 ? a : b
 #[Swag.NoInline]
 func shared(p: *u64, a, b: u64)->u64
 {
-    let value = p[]
+    let value = deref p
     return ((value & 1) != 0 ? a : b) ^ value
 }
 #[Swag.NoInline]
-func high(p: *u64, a, b: u64)->u64 => (p[] & 0x8000000000000000) != 0 ? a : b
+func high(p: *u64, a, b: u64)->u64 => (deref p & 0x8000000000000000) != 0 ? a : b
 
 #test
 {
@@ -26,12 +26,12 @@ func high(p: *u64, a, b: u64)->u64 => (p[] & 0x8000000000000000) != 0 ? a : b
         var cell  = value
         var small = cast(u32, (value & 0xFFFFFFFF))
         displaced[31] = value
-        Swag.require(low(&cell, 17, 29) == ((value & 1) != 0 ? 17 : 29))
-        Swag.require(mask(&cell, 17, 29) == ((value & 0x65) == 0 ? 17 : 29))
-        Swag.require(word(&small, 17, 29) == ((value & 3) != 0 ? 17 : 29))
-        Swag.require(offset(&displaced[0], 17, 29) == ((value & 3) != 0 ? 17 : 29))
-        Swag.require(shared(&cell, 17, 29) == (((value & 1) != 0 ? 17_u64 : 29) ^ value))
-        Swag.require(high(&cell, 17, 29) == ((value & 0x8000000000000000) != 0 ? 17 : 29))
+        Swag.require(low(ref cell, 17, 29) == ((value & 1) != 0 ? 17 : 29))
+        Swag.require(mask(ref cell, 17, 29) == ((value & 0x65) == 0 ? 17 : 29))
+        Swag.require(word(ref small, 17, 29) == ((value & 3) != 0 ? 17 : 29))
+        Swag.require(offset(ref displaced[0], 17, 29) == ((value & 3) != 0 ? 17 : 29))
+        Swag.require(shared(ref cell, 17, 29) == (((value & 1) != 0 ? 17_u64 : 29) ^ value))
+        Swag.require(high(ref cell, 17, 29) == ((value & 0x8000000000000000) != 0 ? 17 : 29))
         Swag.require(cell == value and displaced[31] == value)
     }
 }

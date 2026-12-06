@@ -137,7 +137,7 @@ const MaxGates = 256_u32
 struct Circuit
 {
     // Wire values: index by encoded name
-    wireVal:   [*] u8?     // 0 or 1 or 255 (unset)
+    wireVal:   maybe [*] u8     // 0 or 1 or 255 (unset)
     gates:     [MaxGates] Gate
     gateCount: u32
 
@@ -148,7 +148,7 @@ struct Circuit
 func circuitInit()->Circuit
 {
     var c: Circuit
-    c.wireVal = cast([*] u8?, testAlloc(cast(u64, MaxWireIdx) * #sizeof(u8)))
+    c.wireVal = cast(maybe [*] u8, testAlloc(cast(u64, MaxWireIdx) * #sizeof(u8)))
     let total   = MaxWireIdx
     let wireVal = unwrap c.wireVal
     for index in total { wireVal[index] = 255 }
@@ -191,52 +191,52 @@ impl Circuit
 // ---------------------------------------------------------------------------
 
 #[Swag.Inline]
-func skipWhitespace(bytes: const [..] u8, pos: *u32)
+func skipWhitespace(bytes: [..] const u8, pos: *u32)
 {
     for
     {
-        if pos[] >= bytes.count
+        if deref pos >= bytes.count
         {
             break
         }
-        let ch = bytes[pos[]]
+        let ch = bytes[deref pos]
         if ch != ' ' and ch != '\r' and ch != '\n' and ch != '\t'
         {
             break
         }
-        pos[] += 1
+        deref pos += 1
     }
 }
 
 #[Swag.Inline]
-func skipToNewline(bytes: const [..] u8, pos: *u32)
+func skipToNewline(bytes: [..] const u8, pos: *u32)
 {
     for
     {
-        if pos[] >= bytes.count
+        if deref pos >= bytes.count
         {
             break
         }
-        if bytes[pos[]] == '\n'
+        if bytes[deref pos] == '\n'
         {
             break
         }
-        if bytes[pos[]] == '\r'
+        if bytes[deref pos] == '\r'
         {
             break
         }
-        pos[] += 1
+        deref pos += 1
     }
 }
 
 func parseInitialWires(c: *Circuit, text: string)
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos: u32
 
     for
     {
-        skipWhitespace(bytes, &pos)
+        skipWhitespace(bytes, ref pos)
         if pos >= bytes.count
         {
             break
@@ -259,18 +259,18 @@ func parseInitialWires(c: *Circuit, text: string)
         let idx = encodeWire(c0, c1, c2)
         c.setWire(idx, val)
 
-        skipToNewline(bytes, &pos)
+        skipToNewline(bytes, ref pos)
     }
 }
 
 func parseGates(c: *Circuit, text: string)
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     var pos: u32
 
     for
     {
-        skipWhitespace(bytes, &pos)
+        skipWhitespace(bytes, ref pos)
         if pos >= bytes.count
         {
             break
@@ -362,7 +362,7 @@ func parseGates(c: *Circuit, text: string)
             }
         }
 
-        skipToNewline(bytes, &pos)
+        skipToNewline(bytes, ref pos)
     }
 }
 
@@ -402,7 +402,7 @@ func simulate(c: *Circuit)
         changed = false
         for gi in c.gateCount
         {
-            let g = &c.gates[gi]
+            let g = ref c.gates[gi]
             if c.isSet(g.out)
             {
                 continue
@@ -444,12 +444,12 @@ func readZValue(c: *Circuit)->u64
 func solvePart1(wiresText: string, gatesText: string)->u64
 {
     var c = circuitInit()
-    defer circuitFree(&c)
+    defer circuitFree(ref c)
 
-    parseInitialWires(&c, wiresText)
-    parseGates(&c, gatesText)
-    simulate(&c)
-    return readZValue(&c)
+    parseInitialWires(ref c, wiresText)
+    parseGates(ref c, gatesText)
+    simulate(ref c)
+    return readZValue(ref c)
 }
 
 // ---------------------------------------------------------------------------
@@ -498,7 +498,7 @@ func hasDownstream(c: *Circuit, wireOut: u32, op: GateOp)->bool
 {
     for gi in c.gateCount
     {
-        let g = &c.gates[gi]
+        let g = ref c.gates[gi]
         if g.op == op and (g.inA == wireOut or g.inB == wireOut)
         {
             return true
@@ -513,7 +513,7 @@ func findSwapped(c: *Circuit)->SwappedResult
 
     for gi in c.gateCount
     {
-        let g = &c.gates[gi]
+        let g = ref c.gates[gi]
 
         let outIsZ      = g.nameOut0 == 'z'
         let inputsAreXY = isXY(g.nameA0) and isXY(g.nameB0)
@@ -526,13 +526,13 @@ func findSwapped(c: *Circuit)->SwappedResult
         // Rule 1: z-output gates must be XOR (except highest)
         if outIsZ and not isHighestZ and g.op != GateOp.OpXor
         {
-            addSwapped(&result, g.nameOut0, g.nameOut1, g.nameOut2)
+            addSwapped(ref result, g.nameOut0, g.nameOut1, g.nameOut2)
         }
 
         // Rule 2: non-z output with non-xy inputs must NOT be XOR
         if not outIsZ and not inputsAreXY and g.op == GateOp.OpXor
         {
-            addSwapped(&result, g.nameOut0, g.nameOut1, g.nameOut2)
+            addSwapped(ref result, g.nameOut0, g.nameOut1, g.nameOut2)
         }
 
         // Rule 3: XOR with x/y inputs -> output must feed another XOR
@@ -546,7 +546,7 @@ func findSwapped(c: *Circuit)->SwappedResult
 
             if not isFirstBit and not hasDownstream(c, g.out, GateOp.OpXor)
             {
-                addSwapped(&result, g.nameOut0, g.nameOut1, g.nameOut2)
+                addSwapped(ref result, g.nameOut0, g.nameOut1, g.nameOut2)
             }
         }
 
@@ -560,7 +560,7 @@ func findSwapped(c: *Circuit)->SwappedResult
 
             if not isFirstBit and not hasDownstream(c, g.out, GateOp.OpOr)
             {
-                addSwapped(&result, g.nameOut0, g.nameOut1, g.nameOut2)
+                addSwapped(ref result, g.nameOut0, g.nameOut1, g.nameOut2)
             }
         }
     }
@@ -645,20 +645,20 @@ struct SolveResult
 func solve(wiresText: string, gatesText: string)->SolveResult
 {
     var c = circuitInit()
-    defer circuitFree(&c)
+    defer circuitFree(ref c)
 
-    parseInitialWires(&c, wiresText)
-    parseGates(&c, gatesText)
+    parseInitialWires(ref c, wiresText)
+    parseGates(ref c, gatesText)
 
     var result: SolveResult
 
     // Part 1
-    simulate(&c)
-    result.part1 = readZValue(&c)
+    simulate(ref c)
+    result.part1 = readZValue(ref c)
 
     // Part 2
-    var swapped = findSwapped(&c)
-    result.part2Len = formatSwapped(&swapped, &result.part2Buf[0], 128)
+    var swapped = findSwapped(ref c)
+    result.part2Len = formatSwapped(ref swapped, ref result.part2Buf[0], 128)
 
     return result
 }
@@ -726,9 +726,9 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var c = circuitInit()
-    defer circuitFree(&c)
+    defer circuitFree(ref c)
 
-    parseInitialWires(&c, SampleSmall)
+    parseInitialWires(ref c, SampleSmall)
 
     let x00 = encodeWire('x', '0', '0')
     let x01 = encodeWire('x', '0', '1')
@@ -750,9 +750,9 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var c = circuitInit()
-    defer circuitFree(&c)
+    defer circuitFree(ref c)
 
-    parseGates(&c, SampleSmallGates)
+    parseGates(ref c, SampleSmallGates)
 
     Swag.require(c.gateCount == 3_u32)
     Swag.require(c.gates[0].op == GateOp.OpAnd)
@@ -776,8 +776,8 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var c = circuitInit()
-    defer circuitFree(&c)
-    parseGates(&c, SampleLargeGates)
+    defer circuitFree(ref c)
+    parseGates(ref c, SampleLargeGates)
     // SampleLargeGates has 36 gates
     Swag.require(c.gateCount == 36_u32)
     Swag.require(c.maxZBit == 11_u32)
@@ -789,16 +789,16 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var c = circuitInit()
-    defer circuitFree(&c)
-    parseInitialWires(&c, SampleLarge)
-    parseGates(&c, SampleLargeGates)
-    simulate(&c)
+    defer circuitFree(ref c)
+    parseInitialWires(ref c, SampleLarge)
+    parseGates(ref c, SampleLargeGates)
+    simulate(ref c)
 
     Swag.require(c.getWire(encodeWire('z', '0', '0')) == 0)
     Swag.require(c.getWire(encodeWire('z', '0', '1')) == 0)
     Swag.require(c.getWire(encodeWire('z', '0', '2')) == 1)
 
-    let val = readZValue(&c)
+    let val = readZValue(ref c)
     Swag.require(val == 1956_u64)
 }
 
@@ -806,7 +806,7 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var sr: SolveResult
-    with &sr
+    with ref sr
     {
         .part1    = 99
         .part2Len = 3
@@ -823,7 +823,7 @@ func solve(wiresText: string, gatesText: string)->SolveResult
     c.setWire(0, 1)
     Swag.require(c.isSet(0))
     Swag.require(c.getWire(0) == 1)
-    circuitFree(&c)
+    circuitFree(ref c)
 }
 
 // isXY inline
@@ -839,9 +839,9 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var result: SwappedResult
-    addSwapped(&result, 'z', '0', '1')
-    addSwapped(&result, 'z', '0', '1')     // duplicate
-    addSwapped(&result, 'z', '0', '2')
+    addSwapped(ref result, 'z', '0', '1')
+    addSwapped(ref result, 'z', '0', '1')     // duplicate
+    addSwapped(ref result, 'z', '0', '2')
     Swag.require(result.count == 2_u32)
 }
 
@@ -849,12 +849,12 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var result: SwappedResult
-    addSwapped(&result, 'z', '0', '5')
-    addSwapped(&result, 'a', 'b', 'c')
-    addSwapped(&result, 'z', '0', '1')
+    addSwapped(ref result, 'z', '0', '5')
+    addSwapped(ref result, 'a', 'b', 'c')
+    addSwapped(ref result, 'z', '0', '1')
 
     var buf: [64] u8
-    let len = formatSwapped(&result, &buf[0], 64)
+    let len = formatSwapped(ref result, ref buf[0], 64)
     // Should be sorted: abc,z01,z05
     Swag.require(len == 11_u32)
     Swag.require(buf[0] == 'a')
@@ -874,7 +874,7 @@ func solve(wiresText: string, gatesText: string)->SolveResult
 #test
 {
     var c = circuitInit()
-    defer circuitFree(&c)
+    defer circuitFree(ref c)
     c.maxZBit = 3
 
     // Set z00=1, z01=0, z02=1, z03=1 -> binary 1101 = 13
@@ -883,7 +883,7 @@ func solve(wiresText: string, gatesText: string)->SolveResult
     c.setWire(encodeWire('z', '0', '2'), 1)
     c.setWire(encodeWire('z', '0', '3'), 1)
 
-    let val = readZValue(&c)
+    let val = readZValue(ref c)
     Swag.require(val == 13_u64)
 }
 
@@ -925,7 +925,7 @@ func makeWireInfo(c0: u8, c1: u8, c2: u8)->WireInfo
 #test
 {
     var c = circuitInit()
-    defer circuitFree(&c)
+    defer circuitFree(ref c)
 
     // Add a gate: abc XOR def -> ghi
     c.gates[0].inA = encodeWire('a', 'b', 'c')
@@ -934,9 +934,9 @@ func makeWireInfo(c0: u8, c1: u8, c2: u8)->WireInfo
     c.gates[0].op  = GateOp.OpXor
     c.gateCount    = 1
 
-    Swag.require(hasDownstream(&c, encodeWire('a', 'b', 'c'), GateOp.OpXor))
-    Swag.require(not hasDownstream(&c, encodeWire('a', 'b', 'c'), GateOp.OpAnd))
-    Swag.require(not hasDownstream(&c, encodeWire('z', 'z', 'z'), GateOp.OpXor))
+    Swag.require(hasDownstream(ref c, encodeWire('a', 'b', 'c'), GateOp.OpXor))
+    Swag.require(not hasDownstream(ref c, encodeWire('a', 'b', 'c'), GateOp.OpAnd))
+    Swag.require(not hasDownstream(ref c, encodeWire('z', 'z', 'z'), GateOp.OpXor))
 }
 
 // Full solve with small example
@@ -1017,7 +1017,7 @@ func makeWireInfo(c0: u8, c1: u8, c2: u8)->WireInfo
 #test
 {
     var c = circuitInit()
-    defer circuitFree(&c)
+    defer circuitFree(ref c)
 
     // a=1, b=1; a AND b -> mid; mid XOR a -> out
     let wa = encodeWire('a', 'a', 'a')
@@ -1045,8 +1045,8 @@ func makeWireInfo(c0: u8, c1: u8, c2: u8)->WireInfo
     c.gateCount = 2
     c.maxZBit   = 0
 
-    simulate(&c)
-    let val = readZValue(&c)
+    simulate(ref c)
+    let val = readZValue(ref c)
     // a AND b = 1, then 1 XOR 1 = 0, so z00 = 0
     Swag.require(val == 0_u64)
 }

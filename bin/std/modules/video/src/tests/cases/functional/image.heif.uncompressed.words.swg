@@ -15,7 +15,7 @@ using Swag, Core, Pixel
         let probe  = expect Image.load(path, DecodeOptions{decodePixels: false})
         Swag.require(image.width == 18 and image.height == 6 and image.pixelFormat == format)
         Swag.require(probe.pixelFormat == format and not probe.pixels.count)
-        let words    = cast(const [*] u16, image.pixels.storage())
+        let words    = cast([*] const u16, image.pixels.storage())
         let channels = alpha ? 4_u64 : 3_u64
         for y in image.height
         {

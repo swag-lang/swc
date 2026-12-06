@@ -15,7 +15,7 @@ using Core, Gui, Viewers
 {
     let workbook = expect Ods.load(scopeTestDataPath("viewer.ods"))
     Swag.require(workbook.sheets.count == 2 and workbook.cells >= 16)
-    let sheet = &workbook.sheets[0]
+    let sheet = ref workbook.sheets[0]
     Swag.require(sheet.name == "Reading room budget" and sheet.merges.count == 2 and sheet.hiddenRanges)
     let title = unwrap sheet.cellAt({0, 0})
     Swag.require(Utf8.contains(title.text, "Reading room"))
@@ -29,7 +29,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.ods"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.ods"), false)
     Swag.require(window.choices[window.activeChoiceIndex].key == "ods")
     let panel = assume cast(*Xlsx.Panel, window.currentView)
     Swag.require(panel.grid != null and panel.workbook.sheets.count == 2)

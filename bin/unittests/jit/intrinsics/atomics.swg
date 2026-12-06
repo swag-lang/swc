@@ -40,8 +40,8 @@ alias AtomicStrictU32 = u32
     func runAtomAdd()->bool
     {
         var x = 0_s32
-        let a = atomAddS32(&x, 1)
-        let b = atomAddS32(&x, 2)
+        let a = atomAddS32(ref x, 1)
+        let b = atomAddS32(ref x, 2)
         return a == 0 and b == 1 and x == 3
     }
 
@@ -49,8 +49,8 @@ alias AtomicStrictU32 = u32
     func runAtomAnd()->bool
     {
         var x = 0xFF_u32
-        let a = atomAndU32(&x, 3)
-        let b = atomAndU32(&x, 2)
+        let a = atomAndU32(ref x, 3)
+        let b = atomAndU32(ref x, 2)
         return a == 0xFF and b == 3 and x == 2
     }
 
@@ -58,8 +58,8 @@ alias AtomicStrictU32 = u32
     func runAtomOr()->bool
     {
         var x = 0_u32
-        let a = atomOrU32(&x, 1)
-        let b = atomOrU32(&x, 2)
+        let a = atomOrU32(ref x, 1)
+        let b = atomOrU32(ref x, 2)
         return a == 0 and b == 1 and x == 3
     }
 
@@ -67,8 +67,8 @@ alias AtomicStrictU32 = u32
     func runAtomXor()->bool
     {
         var x = 7_u32
-        let a = atomXorU32(&x, 3)
-        let b = atomXorU32(&x, 4)
+        let a = atomXorU32(ref x, 3)
+        let b = atomXorU32(ref x, 4)
         return a == 7 and b == 4 and x == 0
     }
 
@@ -76,7 +76,7 @@ alias AtomicStrictU32 = u32
     func runAtomXchg()->bool
     {
         var x = 10_u32
-        let a = atomXchgU32(&x, 20)
+        let a = atomXchgU32(ref x, 20)
         return a == 10 and x == 20
     }
 
@@ -84,9 +84,9 @@ alias AtomicStrictU32 = u32
     func runAtomCmpXchg()->bool
     {
         var x = 7_s32
-        let a = atomCmpXchgS32(&x, 7, 3)
-        let b = atomCmpXchgS32(&x, 3, 5)
-        let c = atomCmpXchgS32(&x, 66, 66)
+        let a = atomCmpXchgS32(ref x, 7, 3)
+        let b = atomCmpXchgS32(ref x, 3, 5)
+        let c = atomCmpXchgS32(ref x, 66, 66)
         return a == 7 and b == 3 and c == 5 and x == 5
     }
 
@@ -94,11 +94,11 @@ alias AtomicStrictU32 = u32
     func runAtomStrictAlias()->bool
     {
         var sx = 0_s32
-        let a  = atomAddStrictS32(&sx, cast(AtomicStrictS32, 2))
-        let b  = atomCmpXchgStrictS32(&sx, cast(AtomicStrictS32, 2), cast(AtomicStrictS32, 5))
+        let a  = atomAddStrictS32(ref sx, cast(AtomicStrictS32, 2))
+        let b  = atomCmpXchgStrictS32(ref sx, cast(AtomicStrictS32, 2), cast(AtomicStrictS32, 5))
 
         var ux = 1_u32
-        let c  = atomOrStrictU32(&ux, cast(AtomicStrictU32, 4))
+        let c  = atomOrStrictU32(ref ux, cast(AtomicStrictU32, 4))
 
         #assert(#typeof(a) == AtomicStrictS32)
         #assert(#typeof(b) == AtomicStrictS32)
@@ -115,10 +115,10 @@ alias AtomicStrictU32 = u32
     func runAtomGet()->bool
     {
         var x = 0_u32
-        publishIfZero(&x, 5)
-        let a = atomGetU32(&x)
-        publishIfZero(&x, 9)
-        let b = atomGetU32(&x)
+        publishIfZero(ref x, 5)
+        let a = atomGetU32(ref x)
+        publishIfZero(ref x, 9)
+        let b = atomGetU32(ref x)
         return a == 5 and b == 5 and x == 5
     }
 
@@ -144,7 +144,7 @@ alias AtomicStrictU32 = u32
 #test
 {
     var flag    = 0x100_u32
-    let isClear = func|flag = &flag|()->bool => not Swag.atomicLoad(flag)
+    let isClear = func|flag = ref flag|()->bool => not Swag.atomicLoad(flag)
 
     Swag.require(not isClear())
     flag = 0
@@ -152,7 +152,7 @@ alias AtomicStrictU32 = u32
     flag = 1
     Swag.require(not isClear())
 
-    let waitForFlag = func|flag = &flag|()->u32
+    let waitForFlag = func|flag = ref flag|()->u32
     {
         var turns = 0_u32
         while not Swag.atomicLoad(flag)

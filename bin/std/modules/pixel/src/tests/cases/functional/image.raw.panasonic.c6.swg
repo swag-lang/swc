@@ -18,6 +18,6 @@ using Swag, Core, Core.Errors
     Swag.require(Memory.compare(result.buffer, ExpectedInitialized.buffer, #sizeof(ExpectedInitialized)) == 0)
 
     var error: Swag.Error
-    discard catch Raw.decodePanasonicC6(result, Packed[until 15], 14, 1) as error
+    discard catch Raw.decodePanasonicC6(result, Packed[until 15], 14, 1) into error
     Swag.require(error.value() is InvalidFormatError)
 }

@@ -48,7 +48,7 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var host: Testing.HeadlessHost
-    let window = openHexSearchWindow(&host, fileName)
+    let window = openHexSearchWindow(ref host, fileName)
     let view   = assume cast(*Hex.Panel, window.instances[window.activeChoiceIndex].view)
     window.searchBox.setText("selection: hex: AA BB")
 
@@ -62,7 +62,7 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
                  view.grid.selectionStart() == start and
                  view.grid.selectionLength() == length)
     var plan: Viewer.SearchPlan
-    let parseState = view.prepareSearch("selection: hex: AA BB", &plan)
+    let parseState = view.prepareSearch("selection: hex: AA BB", ref plan)
     Swag.require(parseState == .Valid and plan.byteRange.offset == start and plan.byteRange.length == length)
     window.searchBox.setText("selection: hex: AA BB")
     Swag.require(window.searchByteRange.length == length and window.searchByteRange.offset == start)
@@ -127,7 +127,7 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var host: Testing.HeadlessHost
-    let window = openHexSearchWindow(&host, fileName)
+    let window = openHexSearchWindow(ref host, fileName)
     let view   = assume cast(*Hex.Panel, window.instances[window.activeChoiceIndex].view)
 
     window.searchBox.setText("range: 0x1F : 0x40005 : hex:AA BB")
@@ -160,16 +160,16 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
     Swag.require(window.searchIndex == 1 and window.searchMatch == start + ViewerWindow.SearchChunkSize - 1)
 
     var decimalPlan: Viewer.SearchPlan
-    Swag.require(view.prepareSearch("range:0d31:0d262149:AA", &decimalPlan) == .Valid)
+    Swag.require(view.prepareSearch("range:0d31:0d262149:AA", ref decimalPlan) == .Valid)
     Swag.require(decimalPlan.byteRange.offset == start and decimalPlan.byteRange.length == length)
 
     // Reject zero-length ranges (the shared plan reserves that value for whole-file searches),
     // overflowing numeric tokens, and ranges extending past EOF before opening a stream.
     var plan: Viewer.SearchPlan
-    Swag.require(view.prepareSearch("range:0x1F:0d0:AA", &plan) == .InvalidVisible)
+    Swag.require(view.prepareSearch("range:0x1F:0d0:AA", ref plan) == .InvalidVisible)
     Swag.require(plan.byteRange.length == 0)
-    Swag.require(view.prepareSearch("range:0xFFFFFFFFFFFFFFFF:0d2:AA", &plan) == .InvalidVisible)
-    Swag.require(view.prepareSearch("range:0xFFFFFFFFFFFFFFF0:0d32:AA", &plan) == .InvalidVisible)
+    Swag.require(view.prepareSearch("range:0xFFFFFFFFFFFFFFFF:0d2:AA", ref plan) == .InvalidVisible)
+    Swag.require(view.prepareSearch("range:0xFFFFFFFFFFFFFFF0:0d32:AA", ref plan) == .InvalidVisible)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
     window.searchBox.setText("range:0xFFFFFFFFFFFFFFF0:0d32:AA")
@@ -190,7 +190,7 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var host: Testing.HeadlessHost
-    let window = openHexSearchWindow(&host, fileName)
+    let window = openHexSearchWindow(ref host, fileName)
     window.searchBox.setText("AA")
     Swag.require(window.searchTimer != null and window.searchStream.isOpen())
     Swag.require(window.searchCancelButton.isLocallyVisible() and window.searchCancelButton.isEnabled())

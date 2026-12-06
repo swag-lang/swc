@@ -18,14 +18,14 @@ using Swag, Core, Pixel
     var movie: Movie
     expect movie.load(fileName)
 
-    let view = ImageView.create(&host.root, {0, 0, 300, 200})
-    Swag.require(view.exchangeMovie(&movie))
+    let view = ImageView.create(ref host.root, {0, 0, 300, 200})
+    Swag.require(view.exchangeMovie(ref movie))
     Swag.require(view.movie.isValid() and not movie.isValid())
     Swag.require(view.movie.frameCount == 1 and view.uploadedTexture.isValid())
 
     var replacement: Movie
     expect replacement.load(fileName)
-    Swag.require(view.exchangeMovie(&replacement))
+    Swag.require(view.exchangeMovie(ref replacement))
     Swag.require(view.movie.isValid() and replacement.isValid())
 }
 
@@ -35,7 +35,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
     var image = Image.create(100, 50, .RGBA8)
     image.fill(Argb.White)
     view.setImage(image)
@@ -71,7 +71,7 @@ using Swag, Core, Pixel
 
     let textureHandle = view.uploadedTexture.handle
     image.fill(Argb.Red)
-    view.updateImage(&image)
+    view.updateImage(ref image)
     Swag.require(view.uploadedTexture.handle == textureHandle)
     Swag.require(view.image.pixels[0] == 255 and view.image.pixels[1] == 0)
     Swag.require(view.isFitted)
@@ -85,10 +85,10 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let view    = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view    = ImageView.create(ref host.root, {0, 0, 300, 200})
     var preview = Image.create(64, 48, .RGB8)
     preview.fill(Argb.Blue)
-    view.takeImage(&preview)
+    view.takeImage(ref preview)
     view.setZoom(2)
     view.setPanOffset({21, -17})
     view.rotateClockwise()
@@ -99,7 +99,7 @@ using Swag, Core, Pixel
     var full = Image.create(256, 192, .RGB8)
     full.fill(Argb.Red)
     let pixels = full.pixels.storage()
-    view.takeReplacementImage(&full, 4)
+    view.takeReplacementImage(ref full, 4)
 
     let picture = unwrap view.picture()
     Swag.require(not full.isValid() and picture.pixels.storage() == pixels)
@@ -113,13 +113,13 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
     var image = Image.create(100, 50, .RGBA8)
     image.fill(Argb.White)
     view.setImage(image)
 
     var zoomChanges: u32
-    view.sigZoomChanged += func|&zoomChanges|(_) { zoomChanges += 1 }
+    view.sigZoomChanged += func|ref zoomChanges|(_) { zoomChanges += 1 }
     view.setZoom(2)
     Swag.require(zoomChanges == 1)
     view.setZoom(2)
@@ -143,7 +143,7 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
     var image = Image.create(2, 1, .RGBA8)
     image.fill(Argb.White)
     view.setImage(image)
@@ -163,9 +163,9 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let view = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view = ImageView.create(ref host.root, {0, 0, 300, 200})
     var frameChanges: u32
-    view.sigFrameChanged += func|&frameChanges|(_) { frameChanges += 1 }
+    view.sigFrameChanged += func|ref frameChanges|(_) { frameChanges += 1 }
 
     view.setFrameIndex(0)
     Swag.require(frameChanges == 0)
@@ -188,7 +188,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
     var image = Image.create(100, 50, .RGBA8)
     image.fill(Argb.White)
     view.setImage(image)
@@ -197,7 +197,7 @@ using Swag, Core, Pixel
     var next = Image.create(100, 50, .RGBA8)
     next.fill(Argb.Red)
     let nextPixels = next.pixels.buffer
-    view.exchangeImage(&next)
+    view.exchangeImage(ref next)
 
     // The view shows the new picture, and the caller now owns the one that just left it.
     Swag.require(view.uploadedTexture.handle == textureHandle)
@@ -210,7 +210,7 @@ using Swag, Core, Pixel
     var wider = Image.create(120, 50, .RGBA8)
     wider.fill(Argb.Blue)
     let widerPixels = wider.pixels.buffer
-    view.exchangeImage(&wider)
+    view.exchangeImage(ref wider)
     Swag.require(wider.pixels.buffer == widerPixels)
     Swag.require(view.image.width == 120)
 }
@@ -221,12 +221,12 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
     var image = Image.create(100, 50, .RGBA8)
     image.fill(Argb.Red)
     let pixels = image.pixels.buffer
 
-    view.takeImage(&image)
+    view.takeImage(ref image)
 
     Swag.require(not image.isValid())
     Swag.require(view.image.pixels.buffer == pixels)
@@ -262,7 +262,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     var host: Testing.HeadlessHost
     host.setup(1280, 853)
     let drawing = expect Svg.Drawing.parse(Source)
-    let view    = ImageView.create(&host.root, {0, 0, 1280, 853})
+    let view    = ImageView.create(ref host.root, {0, 0, 1280, 853})
 
     // Different colors distinguish the overview from the rasterized tiles.
     var cache = Image.create(2048, 1365, .BGRA8)
@@ -272,16 +272,16 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 853.0_f32 / 3456, 0.000001))
     let fitted = view.contentRect()
     Swag.require(Math.isEqualEpsilon(fitted.x, 0.25, 0.001) and Math.isEqualEpsilon(fitted.height, 853, 0.001))
-    let fitImage  = host.render(&host.root)
+    let fitImage  = host.render(ref host.root)
     let fittedInk = fitImage.pixelColor(640, 426)
     Swag.require(fittedInk.r > fittedInk.b)
 
     view.setZoom(0.625)
     let magnified = view.contentRect()
     Swag.require(Math.isEqualEpsilon(magnified.width, 3240, 0.001) and Math.isEqualEpsilon(magnified.height, 2160, 0.001))
-    discard host.render(&host.root)
+    discard host.render(ref host.root)
     view.tileRender.task.wait()
-    let zoomImage = host.render(&host.root)
+    let zoomImage = host.render(ref host.root)
     let zoomInk   = zoomImage.pixelColor(640, 426)
     Swag.require(zoomInk.b > zoomInk.r)
     let stripe = zoomImage.pixelColor(600, 426)
@@ -289,20 +289,20 @@ private func edgeSpread(image: *Image, row: s32)->s32
 
     // Successive zooms borrow the last ready detail even while a newer job is pending.
     view.setZoom(1.25)
-    let zooming = host.render(&host.root)
+    let zooming = host.render(ref host.root)
     Swag.require(zooming.pixelColor(640, 426) == zoomInk)
     Swag.require(zooming.pixelColor(565, 426) == stripe)
     view.setZoom(0.4)
-    let zoomingOut = host.render(&host.root)
+    let zoomingOut = host.render(ref host.root)
     Swag.require(zoomingOut.pixelColor(640, 426) == zoomInk)
     Swag.require(zoomingOut.pixelColor(615, 426) == stripe)
     Swag.require(zoomingOut.pixelColor(1270, 426) == fittedInk)
 
     // Let a cancelled job retire before waiting for the current zoom's tiles.
     view.tileRender.task.wait()
-    discard host.render(&host.root)
+    discard host.render(ref host.root)
     view.tileRender.task.wait()
-    let settled     = host.render(&host.root)
+    let settled     = host.render(ref host.root)
     let restoredInk = settled.pixelColor(1270, 426)
     Swag.require(restoredInk.b > restoredInk.r)
     Swag.require(view.tileRender.previous.tiles.count() == 0)
@@ -319,12 +319,12 @@ private func edgeSpread(image: *Image, row: s32)->s32
         """
     var host: Testing.HeadlessHost
     host.setup(470, 160, dpiScale: 1.5)
-    let view    = ImageView.create(&host.root, {10, 10, 450, 140})
+    let view    = ImageView.create(ref host.root, {10, 10, 450, 140})
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     view.setDrawing(#move drawing)
     view.setZoom(ImageView.MaxZoom)
 
-    let zoomed = host.render(&host.root)
+    let zoomed = host.render(ref host.root)
     Swag.require(zoomed.pixelColor(300, 120).argb == Argb.Red)
     for x in 360 until 680
     {
@@ -334,20 +334,20 @@ private func edgeSpread(image: *Image, row: s32)->s32
     let cached = view.tileRender.current.tiles.count()
     Swag.require(cached > 2)
     host.surface.invalidateRect({30, 30, 4, 4})
-    host.surface.paintWnd(&host.root)
+    host.surface.paintWnd(ref host.root)
     Swag.require(view.tileRender.current.tiles.count() == cached)
 
     let tileBounds = Math.Rectangle{4608, 4608, 512, 512}
     let handle     = (unwrap view.tileRender.current.tiles.find(tileBounds)).texture.handle
     view.setPanOffset({12, 0})
-    let panned = host.render(&host.root)
+    let panned = host.render(ref host.root)
     Swag.require(panned.pixelColor(360, 120).argb == Argb.Red)
     Swag.require(panned.pixelColor(400, 120).argb == Argb.Blue)
     Swag.require((unwrap view.tileRender.current.tiles.find(tileBounds)).texture.handle == handle)
 
     view.setZoom(1)
     view.setPanOffset({0, 0})
-    let actual = host.render(&host.root)
+    let actual = host.render(ref host.root)
     Swag.require(actual.pixelColor(260, 120).argb == view.themeColors().view_Bk.argb)
     Swag.require(actual.pixelColor(300, 120).argb == Argb.Red)
 }
@@ -357,16 +357,16 @@ private func edgeSpread(image: *Image, row: s32)->s32
 {
     var host: Testing.HeadlessHost
     host.setup(320, 160)
-    let view   = ImageView.create(&host.root, {0, 0, 320, 160})
+    let view   = ImageView.create(ref host.root, {0, 0, 320, 160})
     var source = Image.create(1280, 640, .BGRA8)
     source.visitPixels()
     {
-        cast(*u32, pix)[] = x < 640 ? 0xFFFF0000_u32 : 0xFF0000FF_u32
+        deref cast(*u32, pix) = x < 640 ? 0xFFFF0000_u32 : 0xFF0000FF_u32
     }
 
     var overview = Image.create(320, 160, .BGRA8)
     overview.fill(Argb.Green)
-    view.takeImage(&source, &overview)
+    view.takeImage(ref source, ref overview)
     Swag.require(not source.isValid())
     Swag.require(view.picture()!.width == 1280)
     let fitted = host.render()
@@ -413,7 +413,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     host.setup(240, 240)
 
     let drawing = expect Svg.Drawing.parse(Source)
-    let view    = ImageView.create(&host.root, {0, 0, 240, 240})
+    let view    = ImageView.create(ref host.root, {0, 0, 240, 240})
 
     view.setDrawing(drawing)
     Swag.require(view.hasContent() and view.isFitted)
@@ -423,14 +423,14 @@ private func edgeSpread(image: *Image, row: s32)->s32
     // A row crossing the disc where its edge is slanted, so the edge covers more than one column
     // and its width is what the measure reports.
     const SlantedRow = 52_s32
-    var vectorRender = host.render(&host.root)
-    let vectorEdge   = edgeSpread(&vectorRender, SlantedRow)
+    var vectorRender = host.render(ref host.root)
+    let vectorEdge   = edgeSpread(ref vectorRender, SlantedRow)
 
     view.setImage(drawing.rasterize(40, 40, 1))
     Swag.require(not view.hasDrawing() and view.image.width == 40)
     Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 6, 0.001))
-    var rasterRender = host.render(&host.root)
-    let rasterEdge   = edgeSpread(&rasterRender, SlantedRow)
+    var rasterRender = host.render(ref host.root)
+    let rasterEdge   = edgeSpread(ref rasterRender, SlantedRow)
 
     Swag.require(vectorEdge > 0 and vectorEdge <= 8)
     Swag.require(rasterEdge >= vectorEdge * 3)
@@ -446,7 +446,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let view = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view = ImageView.create(ref host.root, {0, 0, 300, 200})
 
     var planes: Array!{u8}
     planes.resize(100 * 50 + 50 * 50 * 2)
@@ -462,7 +462,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
         width: 100,
         height: 50}
 
-    view.updateVideoFrame(&picture)
+    view.updateVideoFrame(ref picture)
     Swag.require(view.hasContent())
     Swag.require(not view.image.isValid())
     Swag.require(view.uploadedTexture.isValid() and view.uploadedTexture.pixelFormat == .Yuv420)
@@ -472,19 +472,19 @@ private func edgeSpread(image: *Image, row: s32)->s32
 
     // The next picture of a playing stream reuses the texture the first one created.
     let textureHandle = view.uploadedTexture.handle
-    view.updateVideoFrame(&picture)
+    view.updateVideoFrame(ref picture)
     Swag.require(view.uploadedTexture.handle == textureHandle)
 
     // A stream changing its chroma height needs a fresh texture at the same luma size.
     var fullHeight = picture
     fullHeight.chromaR = planes.storage() + 100 * 50 + 50 * 50
     fullHeight.fullHeightChroma = true
-    view.updateVideoFrame(&fullHeight)
+    view.updateVideoFrame(ref fullHeight)
     Swag.require(view.uploadedTexture.isValid() and view.uploadedTexture.pixelFormat == .Yuv422)
     Swag.require(view.uploadedTexture.handle != textureHandle)
 
     let fullHeightHandle = view.uploadedTexture.handle
-    view.updateVideoFrame(&fullHeight)
+    view.updateVideoFrame(ref fullHeight)
     Swag.require(view.uploadedTexture.handle == fullHeightHandle)
 
     // A stream that changes size, or a view that is cleared, starts over.
@@ -496,7 +496,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
         chromaStride: 50,
         width: 60,
         height: 40}
-    view.updateVideoFrame(&smaller)
+    view.updateVideoFrame(ref smaller)
     Swag.require(view.contentSize().width == 60 and view.contentSize().height == 40)
 
     view.clear()
@@ -511,7 +511,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     var host: Testing.HeadlessHost
     host.setup(320, 220)
 
-    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
     var image = Image.create(100, 50, .RGBA8)
     image.fill(Argb.White)
     view.setImage(image)
@@ -550,7 +550,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
 
     Swag.require(image.pixelColor(3, 0).r == 220 and image.pixelColor(3, 0).g == 60)
 
-    let view = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view = ImageView.create(ref host.root, {0, 0, 300, 200})
     view.setImage(image)
     view.setZoom(20)
     for turn in 8
@@ -599,7 +599,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
 {
     var host: Testing.HeadlessHost
     host.setup(320, 220)
-    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
     var image = Image.create(40, 20, .RGB8)
     image.fill(Argb.White)
     view.setImage(image)

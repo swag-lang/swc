@@ -2,10 +2,10 @@
 
 using Swag, Core, Core.Errors
 
-private func netpbmFixture(header: string, raster: const [..] u8? = null)->Array!{u8}
+private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->Array!{u8}
 {
     var bytes: #returntype
-    bytes.add(cast(const [..] u8, header))
+    bytes.add(cast([..] const u8, header))
     if raster
     {
         bytes.add(raster)
@@ -100,7 +100,7 @@ private func netpbmFixture(header: string, raster: const [..] u8? = null)->Array
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .RGB8 and image.pixels.isEmpty())
 
     var error: Swag.Error
-    catch { discard try Image.decode("header.ppm", bytes.toSlice(), {maxDecodedBytes: 11}) } as error
+    catch { discard try Image.decode("header.ppm", bytes.toSlice(), {maxDecodedBytes: 11}) } into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
@@ -113,7 +113,7 @@ private func netpbmFixture(header: string, raster: const [..] u8? = null)->Array
     {
         let bytes = netpbmFixture(source)
         var error: Swag.Error
-        catch { discard try Image.decode("invalid.pnm", bytes.toSlice()) } as error
+        catch { discard try Image.decode("invalid.pnm", bytes.toSlice()) } into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }
@@ -147,13 +147,13 @@ private func netpbmFixture(header: string, raster: const [..] u8? = null)->Array
     {
         let bytes = netpbmFixture(source)
         var error: Swag.Error
-        catch { discard try Image.decode("invalid.pam", bytes.toSlice()) } as error
+        catch { discard try Image.decode("invalid.pam", bytes.toSlice()) } into error
         Swag.require(error.value() is InvalidFormatError)
     }
 
     let cmyk = netpbmFixture("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE CMYK\nENDHDR\nABCD")
     var error: Swag.Error
-    catch { discard try Image.decode("cmyk.pam", cmyk.toSlice()) } as error
+    catch { discard try Image.decode("cmyk.pam", cmyk.toSlice()) } into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 

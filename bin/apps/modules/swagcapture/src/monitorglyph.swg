@@ -59,7 +59,7 @@ impl CaptureMonitorGlyph
         svg += "</svg>"
 
         expect .atlas.setup(svg.toString())
-        .icons.setup(renderer, &.atlas)
+        .icons.setup(renderer, ref .atlas)
     }
 
     mtd opDrop() => .icons.free()

@@ -1,7 +1,7 @@
 #global private
 
 // Struct elements never bind by copy: 'for v in collection' aliases each element
-// through a const pointer, and 'for &v in collection' through a mutable one.
+// through a const pointer, and 'for ref v in collection' through a mutable one.
 
 var g_PostCopy = 0
 var g_Drop     = 0
@@ -71,7 +71,7 @@ struct Pair
     var arr: [2] Pair
     for v in arr
     {
-        #assert(#typeof(v) == #type const *Pair)
+        #assert(#typeof(v) == #type *const Pair)
         break
     }
 }
@@ -105,9 +105,9 @@ struct Pair
 #test
 {
     var arr: [2] Pair = [Pair{1, 2}, Pair{3, 4}]
-    for &v, i in arr
+    for ref v, i in arr
     {
-        v[] = Pair{cast(s32, i) + 10, cast(s32, i) + 20}
+        deref v = Pair{cast(s32, i) + 10, cast(s32, i) + 20}
     }
     Swag.require(arr[0].a == 10 and arr[0].b == 20)
     Swag.require(arr[1].a == 11 and arr[1].b == 21)
@@ -121,11 +121,11 @@ struct Pair
     var hits          = 0
     for v in arr
     {
-        if v[] == Pair{2, 2}
+        if deref v == Pair{2, 2}
         {
             hits += 1
         }
-        if v[] == wanted
+        if deref v == wanted
         {
             hits += 1
         }
@@ -138,9 +138,9 @@ struct Pair
 {
     var text: string = "AB"
     var sum = 0
-    for &b in text
+    for ref b in text
     {
-        sum += cast(s32, b[])
+        sum += cast(s32, deref b)
     }
     Swag.require(sum == 65 + 66)
 }

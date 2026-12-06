@@ -86,11 +86,11 @@ struct View
     recent:            Array!{String}       // Commands chosen last, the latest first.
     sectionOrder:      Array!{u64}          // Sections in the order they show, by index into the results.
     scroll:            f32
-    returnFocus:       *Wnd?
+    returnFocus:       maybe *Wnd
     hotPicture:        PictureHit
     segment:           u64     // Segment the keys chose in the chosen row of an inline section, by index into its entries.
     inlineChoices:     Array!{InlineChoice}
-    escapeFont:        *Font?     // Font of the faint words of the input band, or null until it is measured again.
+    escapeFont:        maybe *Font     // Font of the faint words of the input band, or null until it is measured again.
     escapeWidth:       f32        // Width of the Escape label set in `escapeFont`.
 }
 
@@ -137,10 +137,10 @@ internal struct Command
 {
     commandId:   String     // Owns the ID; derive a view only when the registered command is used.
     family:      String
-    familyText:  MenuLabelResolver?
-    aliases:     MenuLabelResolver?
-    menuFamily:  MenuLabelResolver?
-    menuGroup:   MenuLabelResolver?
+    familyText:  maybe MenuLabelResolver
+    aliases:     maybe MenuLabelResolver
+    menuFamily:  maybe MenuLabelResolver
+    menuGroup:   maybe MenuLabelResolver
     menuSection: u32
     inLens:      bool = true
     inMenu:      bool = true
@@ -233,7 +233,7 @@ impl IWnd for View
             }
             else
             {
-                .paintEntryRow(painter, rect, &row.section.entries[row.entry], index == .chosen)
+                .paintEntryRow(painter, rect, ref row.section.entries[row.entry], index == .chosen)
             }
         }
 
@@ -466,7 +466,7 @@ impl View
     // the lens alone, while `inLens: false` keeps a choice supplied by a lens source in the menu
     // alone. A missing menu family uses the lens family, and a missing group is direct.
     // Adjacent direct commands, or adjacent commands of one group, with different `menuSection` values receive a separator.
-    mtd addCommand(family: string, id: WndId, aliases: MenuLabelResolver? = null, menuFamily: MenuLabelResolver? = null, menuGroup: MenuLabelResolver? = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+    mtd addCommand(family: string, id: WndId, aliases: maybe MenuLabelResolver = null, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
     {
         .commands.add(Command{commandId: id, family: family, aliases: aliases,
                               menuFamily: menuFamily, menuGroup: menuGroup, menuSection: menuSection,
@@ -476,7 +476,7 @@ impl View
     // Registers the command `id` under a section label read from `family` each time the lens
     // opens, so it follows the language of the application. `aliases` follows the same contract
     // as the overload with a fixed family label.
-    mtd addCommand(family: MenuLabelResolver, id: WndId, aliases: MenuLabelResolver? = null, menuFamily: MenuLabelResolver? = null, menuGroup: MenuLabelResolver? = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+    mtd addCommand(family: MenuLabelResolver, id: WndId, aliases: maybe MenuLabelResolver = null, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
     {
         .commands.add(Command{commandId: id, familyText: family, aliases: aliases,
                               menuFamily: menuFamily, menuGroup: menuGroup, menuSection: menuSection,
@@ -484,7 +484,7 @@ impl View
     }
 
     // Registers several commands under the section label `family`.
-    mtd addCommands(family: string, ids: const [..] WndId, menuFamily: MenuLabelResolver? = null, menuGroup: MenuLabelResolver? = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+    mtd addCommands(family: string, ids: [..] const WndId, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
     {
         for id in ids
         {
@@ -493,7 +493,7 @@ impl View
     }
 
     // Registers several commands under a section label read from `family` each time the lens opens.
-    mtd addCommands(family: MenuLabelResolver, ids: const [..] WndId, menuFamily: MenuLabelResolver? = null, menuGroup: MenuLabelResolver? = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+    mtd addCommands(family: MenuLabelResolver, ids: [..] const WndId, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
     {
         for id in ids
         {
@@ -529,7 +529,7 @@ impl View
         var hasRootEntry:      bool
 
         // Resolve localized placement and visibility before allocating any menu branches.
-        for &command in .commands where command.inMenu
+        for ref command in .commands where command.inMenu
         {
             let state = owner.sendComputeCommandStateEvent(command.commandId.toString())
             if state.updatedFields.has(.Hidden) and state.hidden
@@ -576,9 +576,9 @@ impl View
 
         for family in families
         {
-            var one:   const *MenuCommand?
+            var one:   maybe *const MenuCommand
             var count: u32
-            for &entry in entries where entry.family == family
+            for ref entry in entries where entry.family == family
             {
                 one   = entry
                 count += 1
@@ -605,7 +605,7 @@ impl View
             var hasRow:       bool
             var lastWasGroup: bool
             var lastSection:  u32
-            for &entry in entries where entry.family == family
+            for ref entry in entries where entry.family == family
             {
                 if entry.group.isEmpty()
                 {
@@ -621,9 +621,9 @@ impl View
                     continue
                 }
 
-                var group:      *MenuCtrl?
+                var group:      maybe *MenuCtrl
                 var groupIndex: u64
-                for name, index in groups where name[] == entry.group
+                for name, index in groups where deref name == entry.group
                 {
                     group      = groupMenus[index]
                     groupIndex = index
@@ -657,7 +657,7 @@ impl View
                 group.addItem(entry.id)
             }
 
-            menu.addPopup(family[], branch)
+            menu.addPopup(deref family, branch)
         }
 
         return menu
@@ -693,7 +693,7 @@ impl View
     // A hidden command is left out, and with `enabledOnly` one that cannot run now as well. This
     // is how a rest source offers the actions of the object in hand: a selection's commands are
     // registered once, and only those that apply show.
-    mtd addCommandRows(section: *Section, ids: const [..] WndId, enabledOnly = false)
+    mtd addCommandRows(section: *Section, ids: [..] const WndId, enabledOnly = false)
     {
         let found = .ownerOrParent()
         if not found
@@ -847,7 +847,7 @@ impl View
         {
             for provide in .restSources
             {
-                provide(&.results)
+                provide(ref .results)
             }
 
             .addRecentSection()
@@ -856,7 +856,7 @@ impl View
         {
             for source in .sources where split.prefix == .None or source.prefix == split.prefix
             {
-                source.provide(&.results)
+                source.provide(ref .results)
             }
 
             if split.prefix == .None or split.prefix == .Action
@@ -885,7 +885,7 @@ impl View
         let overrides = .app().shortcutOverrides.toSlice()
         for section in .results.sections
         {
-            for &entry in section!.entries where not entry.bindId.isEmpty()
+            for ref entry in section!.entries where not entry.bindId.isEmpty()
             {
                 if let binding = shortcutOverride(overrides, entry.bindId)
                 {
@@ -908,28 +908,28 @@ impl View
     //
     // Commands with no default shortcut can also be assigned. `from` optionally identifies
     // an already open options surface that should own the modal editor.
-    mtd showKeyboardShortcuts(from: *Surface? = null)
+    mtd showKeyboardShortcuts(from: maybe *Surface = null)
     {
         let owner = unwrap .ownerOrParent()
         var commands: Array!{ShortcutCommand}
-        for &command in .commands
+        for ref command in .commands
         {
-            addShortcutCommand(&commands, owner, command.commandId, null)
+            addShortcutCommand(ref commands, owner, command.commandId, null)
         }
 
-        collectShortcutCommands(owner, &commands)
-        for &chord in .app().defaultUserHotKeys
+        collectShortcutCommands(owner, ref commands)
+        for ref chord in .app().defaultUserHotKeys
         {
-            addShortcutCommand(&commands, unwrap chord.target, chord.id, chord, system: true)
+            addShortcutCommand(ref commands, unwrap chord.target, chord.id, chord, system: true)
         }
 
         let generated = .shortcutSourceRows()
         for section in generated.sections
         {
-            for &entry in section!.entries where not entry.bindId.isEmpty() and entry.run
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.run
             {
-                var existing: *ShortcutCommand?
-                for &command in commands where command.id == entry.bindId
+                var existing: maybe *ShortcutCommand
+                for ref command in commands where command.id == entry.bindId
                 {
                     existing = command
                     break
@@ -962,13 +962,13 @@ impl View
         result.reset("", .Action, collectingShortcuts: true)
         for source in .sources where source.prefix == .Action
         {
-            source.provide(&result)
+            source.provide(ref result)
         }
 
         return result
     }
 
-    internal mtd routeSourceShortcut(target: *Wnd, key: const *KeyEvent)->bool
+    internal mtd routeSourceShortcut(target: *Wnd, key: *const KeyEvent)->bool
     {
         if .isOpen()
         {
@@ -981,7 +981,7 @@ impl View
         var replacesDefault = false
         for section in generated.sections
         {
-            for &entry in section!.entries where not entry.bindId.isEmpty() and entry.run
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.run
             {
                 let binding = shortcutOverride(overrides, entry.bindId)
                 if not binding
@@ -1053,7 +1053,7 @@ impl View
     }
 
     // Returns the chosen row, or `null` when nothing is chosen.
-    mtd chosenEntry()->*Entry?
+    mtd chosenEntry()->maybe *Entry
     {
         if .chosen >= .rows.count
         {
@@ -1063,7 +1063,7 @@ impl View
         let row = .rows[.chosen]
         if row.entry == InlineRow
         {
-            return .segment < row.section.entries.count ? &row.section.entries[.segment] : null
+            return .segment < row.section.entries.count ? ref row.section.entries[.segment] : null
         }
 
         if row.entry == PictureRow
@@ -1071,11 +1071,11 @@ impl View
             return null
         }
 
-        return &row.section.entries[row.entry]
+        return ref row.section.entries[row.entry]
     }
 
     // Returns the strip of pictures the keys stand on, or null.
-    mtd chosenStrip()->*Section?
+    mtd chosenStrip()->maybe *Section
     {
         if .chosen >= .rows.count or .rows[.chosen].entry != PictureRow
         {
@@ -1247,7 +1247,7 @@ private impl View
         var best   = Swag.S64.Min
         for i in section.order where not section.entries[i].disabled
         {
-            let entry = &section.entries[i]
+            let entry = ref section.entries[i]
             var score = cast(s64, entry.score) * 2
             if entry.checked
             {
@@ -1281,7 +1281,7 @@ private impl View
         var families: Array!{string}
         var familyOf: Array!{u64}
         familyOf.reserve(.commands.count)
-        for &command in .commands
+        for ref command in .commands
         {
             var family = Swag.U64.Max
             if command.inLens
@@ -1318,7 +1318,7 @@ private impl View
                                familyMatch.spans[0].start == 0 and
                                familyMatch.spans[0].count == family.count
 
-            var section: *Section?
+            var section: maybe *Section
             for command, commandIndex in .commands where familyOf[commandIndex] == familyIndex
             {
                 let state = owner.sendComputeCommandStateEvent(command.commandId.toString())
@@ -1611,7 +1611,7 @@ private impl View
                 .inlineChoices.add(InlineChoice{combo, row.section, rowIndex})
             }
 
-            let choice = &.inlineChoices[index]
+            let choice = ref .inlineChoices[index]
             choice.section = row.section
             choice.row     = rowIndex
             choice.combo.clear()
@@ -1619,7 +1619,7 @@ private impl View
             var widths: Array!{f32}
             for entryIndex in row.section.order
             {
-                let entry = &row.section.entries[entryIndex]
+                let entry = ref row.section.entries[entryIndex]
                 let item  = choice.combo.addItem(entry.title)
                 item.disabled   = entry.disabled
                 item.paint      = entry.paint
@@ -1673,7 +1673,7 @@ private impl View
                 break
             }
 
-            let choice = &.inlineChoices[choiceIndex]
+            let choice = ref .inlineChoices[choiceIndex]
             let combo  = choice.combo
             let height = combo.position.height
             let x      = list.x + metrics.lens_TextInset
@@ -1722,7 +1722,7 @@ private impl View
             return
         }
 
-        let choice = &.inlineChoices[choiceIndex]
+        let choice = ref .inlineChoices[choiceIndex]
         if itemIndex >= choice.section.order.count
         {
             return
@@ -1909,7 +1909,7 @@ private impl View
         let colors  = .themeColors()
         let radius  = metrics.corner_Chip
         painter.setParams(.Antialiased)
-        for &picture, i in section.pictures
+        for ref picture, i in section.pictures
         {
             let cell = .pictureRect(rect, section, i)
             if cell.x > rect.right()
@@ -2179,7 +2179,7 @@ private func prefixWords(prefix: Prefix)->string
 private const RecentCount = 5
 
 // Adds the row of the command `id`, titled `title`, in the state `state` its owner computed.
-private func addCommandEntry(section: *Section, id: WndId, title: string, state: const *CommandStateEvent)
+private func addCommandEntry(section: *Section, id: WndId, title: string, state: *const CommandStateEvent)
 {
     with let entry = section.addEntry(title)
     {
@@ -2236,10 +2236,10 @@ private impl View
             return
         }
 
-        var section: *Section?
+        var section: maybe *Section
         for text in .recent
         {
-            for command in .commands where command.inLens and text[] == command.commandId.toString()
+            for command in .commands where command.inLens and deref text == command.commandId.toString()
             {
                 let state = owner.sendComputeCommandStateEvent(command.commandId.toString())
                 if state.updatedFields.has(.Hidden) and state.hidden
@@ -2267,7 +2267,7 @@ private impl View
                     section = .results.addSection(strings().lens_Recent)
                 }
 
-                addCommandEntry(section, command.commandId.toString(), title, &state)
+                addCommandEntry(section, command.commandId.toString(), title, ref state)
                 break
             }
         }
@@ -2280,7 +2280,7 @@ private impl View
         var bestAll = Swag.S32.Min
         for section in .results.sections
         {
-            for &entry in section!.entries
+            for ref entry in section!.entries
             {
                 if query.count == 0
                 {

@@ -42,12 +42,12 @@ struct Row
         selected:    u32                // Index of the value in force in a segmented choice.
     }
 
-    open:   Builder?
-    choose: (func||())?
-    toggle: (func||(bool))?
-    step:   (func||(s32))?
-    select: (func||(u32))?
-    run:    (func||())?
+    open:   maybe Builder
+    choose: maybe func||()
+    toggle: maybe func||(bool)
+    step:   maybe func||(s32)
+    select: maybe func||(u32)
+    run:    maybe func||()
 }
 
 impl Row
@@ -91,7 +91,7 @@ impl Page
     // Adds an exclusive choice whose labels appear side by side. `selected` is the zero-based
     // index of the current value, or `U32.Max` when no value is selected. Selecting another value
     // calls `choose` with its index and leaves the sheet open. Empty `labels` add no row.
-    mtd addSegments(label: string, labels: const [..] string, selected: u32, choose: func||(u32))
+    mtd addSegments(label: string, labels: [..] const string, selected: u32, choose: func||(u32))
     {
         if not labels.count
         {
@@ -139,7 +139,7 @@ impl Page
     // the channels and rate of a sound track. `icon` is written after the wording, for a value a
     // glyph already names elsewhere in the interface. `note` is written right after the wording
     // in a quieter ink, such as the language of a track; it is part of the row label.
-    mtd addChoice(label: string, checked: bool, choose: func||(), detail: string? = null, icon: Icon = {}, disabled = false, note: string? = null)
+    mtd addChoice(label: string, checked: bool, choose: func||(), detail: maybe string = null, icon: Icon = {}, disabled = false, note: maybe string = null)
     {
         with var row: Row
         {
@@ -228,7 +228,7 @@ impl Page
             return
         }
 
-        let label    = commandLabel(&state)
+        let label    = commandLabel(ref state)
         let disabled = state.updatedFields.has(.Disabled) and state.disabled
         let checked  = state.updatedFields.has(.Checked) and state.checked
         if state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.ExclusiveGroup)
@@ -257,7 +257,7 @@ impl Page
     // The link shows the wording of the command that is checked, which is how an exclusive group of
     // commands names its choice in force. The page borrows `ids`: give it storage that outlives the
     // sheet, such as a constant array.
-    mtd addCommandLink(label: string, ids: const [..] WndId, target: *Wnd, icon: Icon = {})
+    mtd addCommandLink(label: string, ids: [..] const WndId, target: *Wnd, icon: Icon = {})
     {
         var value: String
         for id in ids
@@ -265,7 +265,7 @@ impl Page
             let state = target.sendComputeCommandStateEvent(id)
             if state.updatedFields.has(.Checked) and state.checked
             {
-                value = commandLabel(&state)
+                value = commandLabel(ref state)
                 break
             }
         }
@@ -316,7 +316,7 @@ impl Page
 }
 
 // Returns the wording a command state gives its command, preferring its long form like a menu does.
-private func commandLabel(state: const *CommandStateEvent)->string
+private func commandLabel(state: *const CommandStateEvent)->string
 {
     if state.updatedFields.has(.LongName)
     {

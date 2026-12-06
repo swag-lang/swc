@@ -894,7 +894,7 @@ func probeTinyReg(a: u64, t: Tiny)->u64
 #[Swag.CallingConvention(.C)]
 func probeDragEnter(itf: u64, dataObj: u64, keyState: u32, pt: PtL, effect: *u32)->s32
 {
-    effect[] = cast(u32, pt.x + pt.y) + keyState
+    deref effect = cast(u32, pt.x + pt.y) + keyState
     return cast(s32, itf + dataObj) + pt.x * 1000 + pt.y
 }
 
@@ -902,7 +902,7 @@ func probeDragEnter(itf: u64, dataObj: u64, keyState: u32, pt: PtL, effect: *u32
 func probeLargeOutbound(target: NativeTripleCallback)->u64
 {
     var value: Triple = {a: 10, b: 20, c: 30}
-    let original = &value
+    let original = ref value
     let result = target(value)
     return result * 100 + original.a
 }
@@ -934,18 +934,18 @@ func probeFloatVtbl(vtbl: *NativeFloatVtbl)->u64
     return vtbl.invoke(11, 22, 33, 44, 2.0_f32, 55)
 }
 
-var GProbePairReg: NativePairReg = &probePairReg
-var GProbePairStack: NativePairStack = &probePairStack
-var GProbeTinyReg: NativeTinyReg = &probeTinyReg
-var GProbeDragEnter: NativeDragEnter = &probeDragEnter
-var GProbeLargeOutbound: NativeLargeOutbound = &probeLargeOutbound
-var GProbeFloatInbound: NativeFloatCallback = &probeFloatInbound
+var GProbePairReg: NativePairReg = ref probePairReg
+var GProbePairStack: NativePairStack = ref probePairStack
+var GProbeTinyReg: NativeTinyReg = ref probeTinyReg
+var GProbeDragEnter: NativeDragEnter = ref probeDragEnter
+var GProbeLargeOutbound: NativeLargeOutbound = ref probeLargeOutbound
+var GProbeFloatInbound: NativeFloatCallback = ref probeFloatInbound
 #[Swag.CallingConvention(.C)]
 alias NativeFloatOutbound = func(NativeFloatCallback)->u64
 #[Swag.CallingConvention(.C)]
 alias NativeFloatVtblProbe = func(*NativeFloatVtbl)->u64
-var GProbeFloatOutbound: NativeFloatOutbound = &probeFloatOutbound
-var GProbeFloatVtbl: NativeFloatVtblProbe = &probeFloatVtbl
+var GProbeFloatOutbound: NativeFloatOutbound = ref probeFloatOutbound
+var GProbeFloatVtbl: NativeFloatVtblProbe = ref probeFloatVtbl
 )";
         const fs::path                    sourcePath = Unittest::makeTestSourcePath("ABI", std::format("CallSwagFunctionValueInterop_{}", buildCfg));
 

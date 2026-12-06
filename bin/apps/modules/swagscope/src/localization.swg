@@ -440,10 +440,10 @@ private const FrenchStrings     = #include("../datas/lang/fr/scope.tweak")
 private var g_AppStrings: AppStrings
 
 // Returns the visible strings of Swag Scope in the active language.
-func appStrings()->const *AppStrings => &g_AppStrings
+func appStrings()->*const AppStrings => ref g_AppStrings
 
 // Resolves the property page's compile-time field names in the current language.
-private func resolveScopePropertyText(key: string)->string?
+private func resolveScopePropertyText(key: string)->maybe string
 {
     let texts = appStrings()
     switch key
@@ -489,9 +489,9 @@ func registerAppStrings(bundle: *Core.Resources.Bundle)
 
     // The file name here becomes `lang/<tag>/scope.tweak`, which must be the exact resource
     // name published above: a mismatch does not fail, it silently shows English.
-    Gui.registerStrings!{AppStrings}(&g_AppStrings, "scope")
+    Gui.registerStrings!{AppStrings}(ref g_AppStrings, "scope")
     registerMediaInfoStrings(bundle)
-    Gui.Properties.setTextResolver(&resolveScopePropertyText)
+    Gui.Properties.setTextResolver(ref resolveScopePropertyText)
 }
 
 #run

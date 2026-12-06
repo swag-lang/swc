@@ -19,7 +19,7 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
     var path   = makeSquarePath(8, 8, 24, 24)
     var canvas = expect ImageCanvas.create(32, 32)
 
-    canvas.painter.fillPath(&path, Color.fromRgb(247, 249, 0))
+    canvas.painter.fillPath(ref path, Color.fromRgb(247, 249, 0))
 
     let img = expect canvas.toImage()
     Swag.require(img.width == 32)
@@ -38,7 +38,7 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
     var canvas = expect ImageCanvas.create(32, 32)
 
     canvas.clear(Color.fromRgb(11, 11, 13))
-    canvas.painter.fillPath(&path, Color.fromRgb(247, 249, 0))
+    canvas.painter.fillPath(ref path, Color.fromRgb(247, 249, 0))
 
     let img = expect canvas.toImage()
 
@@ -59,7 +59,7 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
     var over = expect ImageCanvas.create(base)
     Swag.require(over.width == 32 and over.height == 32)
 
-    over.painter.fillPath(&path, Color.fromRgb(200, 100, 50))
+    over.painter.fillPath(ref path, Color.fromRgb(200, 100, 50))
 
     let stamped = expect over.toImage()
 
@@ -79,11 +79,11 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
     var second = makeSquarePath(0, 0, 16, 16)
     var canvas = expect ImageCanvas.create(16, 16)
 
-    canvas.painter.fillPath(&first, Color.fromRgb(255, 0, 0))
+    canvas.painter.fillPath(ref first, Color.fromRgb(255, 0, 0))
     let red = expect canvas.toImage()
     Swag.require(red.pixelColor(8, 8).r == 255)
 
-    canvas.painter.fillPath(&second, Color.fromRgb(0, 255, 0))
+    canvas.painter.fillPath(ref second, Color.fromRgb(0, 255, 0))
     let green = expect canvas.toImage()
 
     // The second frame starts from a cleared target: the first one did not linger.
@@ -132,7 +132,7 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
     pen.begCapStyle = .Round
     pen.endCapStyle = .Round
     canvas.painter.setAntialiased(true)
-    canvas.painter.drawPath(&path, pen)
+    canvas.painter.drawPath(ref path, pen)
 
     let image = expect canvas.toImage()
     Swag.require(image.pixelColor(2, 2) == ground)
@@ -145,7 +145,7 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
     var empty:      Image
     var errOutcome: Swag.Error
     var canvas:     #decltype(expect ImageCanvas.create(empty))
-    catch { canvas = try ImageCanvas.create(empty) } as errOutcome
+    catch { canvas = try ImageCanvas.create(empty) } into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
 }
@@ -169,7 +169,7 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
     pen.begCapStyle = .Round
     pen.endCapStyle = .Round
     canvas.painter.setAntialiased(true)
-    canvas.painter.drawPath(&path, pen)
+    canvas.painter.drawPath(ref path, pen)
 
     let img = expect canvas.toImage()
 

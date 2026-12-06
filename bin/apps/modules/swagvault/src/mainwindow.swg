@@ -105,7 +105,7 @@ struct AutoUnmountSettings
 struct ContainerSize
 {
     bytes: u64
-    error: const *string?
+    error: maybe *const string
 }
 
 // A container the window mounts again the next time Swag Vault starts.
@@ -151,7 +151,7 @@ struct VaultOperation
 {
     task:           Swag.Task          // Runtime task running `kind`.
     kind:           OperationKind      // Work the task performs, or `None` while the window is idle.
-    timer:          *Timer?            // Polls the task while it runs.
+    timer:          maybe *Timer            // Polls the task while it runs.
     error:          Swag.Error         // Owns a worker failure until the UI thread reports it.
     path:           String             // Container file the operation acts on.
     mount:          String             // Stable backend destination identifier requested by a mount operation.
@@ -165,7 +165,7 @@ struct VaultOperation
     access:         VaultAccess        // Current password and key files, owned and cleared by the operation.
     replacement:    VaultAccess        // Access installed by a password or key-file change.
     resultKeyFiles: Array!{String}     // Key-file selection published after a verified change.
-    volume:         *MountedVault?     // Mount a mount operation produced, or the one an unmount closes.
+    volume:         maybe *MountedVault     // Mount a mount operation produced, or the one an unmount closes.
     forceUnmount:   bool               // Explicitly confirmed invalidation of outstanding handles.
 
     // What the result has to report but the wiped inputs no longer say.
@@ -290,11 +290,11 @@ struct MainWindow
     startupVaults:       Array!{StartupVault}
     startupQueue:        Array!{StartupVault}
     startupWaiting:      String     // Protected startup vault unfolded in the list for its access, or empty.
-    startupTimer:        *Timer?
-    automaticMountTimer: *Timer?
+    startupTimer:        maybe *Timer
+    automaticMountTimer: maybe *Timer
     pendingMountPath:    String
     manualMountPath:     String     // Mount requested while the access check finishes.
-    securityTimer:       *Timer?
+    securityTimer:       maybe *Timer
     securityMonitor:     AutoUnmountMonitor
 
     mountDestinations:    Array!{MountDestination}
@@ -352,7 +352,7 @@ impl VaultFailure
 // A notice retains a string table entry or a typed failure so it can be read in any language.
 struct VaultNotice
 {
-    key:     const *string?     // Address of a field in the active table.
+    key:     maybe *const string     // Address of a field in the active table.
     number:  u64     // Optional positive value to interpolate into that field.
     failure: VaultFailure
 }
@@ -367,10 +367,10 @@ impl VaultNotice
         {
             if .number
             {
-                return Format.toString(key[], .number)
+                return Format.toString(deref key, .number)
             }
 
-            return key[]
+            return deref key
         }
 
         return .failure.text()
@@ -378,7 +378,7 @@ impl VaultNotice
 }
 
 // Keeps the user-facing identity of a caught error and logs its diagnostic once.
-func describeFailure(err: any?)->VaultFailure
+func describeFailure(err: maybe any)->VaultFailure
 {
     if err == null
     {
@@ -399,7 +399,7 @@ func describeFailure(err: any?)->VaultFailure
 }
 
 // Formats the failure for places that display it as a single string.
-func caughtMessage(err: any?)->String => describeFailure(err).text()
+func caughtMessage(err: maybe any)->String => describeFailure(err).text()
 
 // The sentence that tells a reader what a failure of `kind` means for them. A kind that means
 // nothing to a reader, such as a metadata record declaring an implausible entry count, reads as
@@ -447,7 +447,7 @@ const MinimumSizeMiB   = (MinimumSize + Mebibyte - 1) / Mebibyte
 //
 // It is deliberately not shown: the reader gets the sentence for the kind, and this is the
 // line whoever reads a report needs to tell two failures of the same kind apart.
-private func logDiagnostic(err: const *Error)
+private func logDiagnostic(err: *const Error)
 {
     // Built as one owned string: it carries its terminator, which is what the debugger
     // output expects, and a view over a longer buffer would not.
@@ -457,7 +457,7 @@ private func logDiagnostic(err: const *Error)
 
 // Whether an operation stopped because the user asked it to, rather than because something
 // about the container or the system stopped it.
-func isCanceledError(err: any?)->bool
+func isCanceledError(err: maybe any)->bool
 {
     switch err
     {
@@ -512,18 +512,18 @@ func parseCapacity(text: string, unitIndex: u32)->ContainerSize
 
     var parseErrorOutcome: Swag.Error
     var parsed: #decltype(expect StrConv.parseU64(text))
-    catch { parsed = try StrConv.parseU64(text) } as parseErrorOutcome
+    catch { parsed = try StrConv.parseU64(text) } into parseErrorOutcome
     let parseError = parseErrorOutcome.value()
     if parseError != null or parsed.ovf or parsed.eat != text.count or not parsed.value
     {
-        result.error = &appStrings().msg_SizeInvalid
+        result.error = ref appStrings().msg_SizeInvalid
         return result
     }
 
     let multiplier = unitIndex == 0 ? 1024_u64 * 1024 : 1024_u64 * 1024 * 1024
     if parsed.value > Swag.U64.Max / multiplier
     {
-        result.error = &appStrings().msg_SizeTooLarge
+        result.error = ref appStrings().msg_SizeTooLarge
         return result
     }
 
@@ -714,9 +714,9 @@ impl MainWindow
     }
 
     // Returns the vault the list knows at `path`, or null.
-    mtd findVault(path: string)->*KnownVault?
+    mtd findVault(path: string)->maybe *KnownVault
     {
-        for &one in .vaults where one.path == path
+        for ref one in .vaults where one.path == path
         {
             return one
         }
@@ -878,7 +878,7 @@ impl MainWindow
             result += texts.ui_StateLocked
         }
 
-        .addVaultStates(&result, path)
+        .addVaultStates(ref result, path)
         return result
     }
 
@@ -898,7 +898,7 @@ impl MainWindow
             result += capacityText(containerSize)
         }
 
-        .addVaultStates(&result, path)
+        .addVaultStates(ref result, path)
         return result
     }
 
@@ -912,10 +912,10 @@ impl MainWindow
         {
             if not text.isEmpty()
             {
-                text[] += " · "
+                deref text += " · "
             }
 
-            text[] += words
+            deref text += words
         }
 
         if let drive = .mountedDrives.find(path)
@@ -990,7 +990,7 @@ impl MainWindow
     mtd showOperation()
     {
         let ready = .operation.kind == .None
-        let card  = &.list.card
+        let card  = ref .list.card
         let selectionReady = .canOpenVaultFile()
 
         .optionsPage.refreshDriverAction()
@@ -1099,11 +1099,11 @@ impl MainWindow
         .shuttingDown = true
         .resident.stop()
 
-        .stopTimer(&.operation.timer)
-        .stopTimer(&.startupTimer)
-        .stopTimer(&.automaticMountTimer)
+        .stopTimer(ref .operation.timer)
+        .stopTimer(ref .startupTimer)
+        .stopTimer(ref .automaticMountTimer)
         .pendingMountPath.clear()
-        .stopTimer(&.securityTimer)
+        .stopTimer(ref .securityTimer)
         .securityMonitor.stop()
 
         let borrowedUnmount = .operation.kind == .Unmount
@@ -1131,7 +1131,7 @@ impl MainWindow
             .operation.volume = null
         }
 
-        for &one in .mountedDrives.drives where one.volume
+        for ref one in .mountedDrives.drives where one.volume
         {
             discard catch one.volume.close(force: true)
             Memory.delete(one.volume)
@@ -1254,7 +1254,7 @@ impl IWnd for MainWindow
         {
             // One shot: the queue drains through the operations that finish, not through
             // this timer.
-            .stopTimer(&.startupTimer)
+            .stopTimer(ref .startupTimer)
             .pumpStartupQueue()
         }
         else if evt.timer == .automaticMountTimer
@@ -1266,13 +1266,13 @@ impl IWnd for MainWindow
 
             if .operation.kind == .None
             {
-                .stopTimer(&.automaticMountTimer)
+                .stopTimer(ref .automaticMountTimer)
                 let path = #move .pendingMountPath
                 .openForAutomaticMount(path)
             }
             else if .operation.kind == .CheckEmptyAccess
             {
-                .stopTimer(&.automaticMountTimer)
+                .stopTimer(ref .automaticMountTimer)
                 .openVault(.pendingMountPath)
             }
         }
@@ -1306,25 +1306,25 @@ impl IWnd for MainWindow
 
     mtd impl onSerializeStateEvent(evt: *SerializeStateEvent)
     {
-        catch evt.serializer.serialize("MainWindow.privacyMode", &me.privacyMode)
-        catch evt.serializer.serialize("MainWindow.language", &me.language)
-        catch evt.serializer.serialize("MainWindow.themeIndex", &me.themeIndex)
-        catch evt.serializer.serialize("MainWindow.resident", &me.resident.settings)
-        catch evt.serializer.serialize("MainWindow.preferPortableWinFsp", &me.preferPortableWinFsp)
+        catch evt.serializer.serialize("MainWindow.privacyMode", ref me.privacyMode)
+        catch evt.serializer.serialize("MainWindow.language", ref me.language)
+        catch evt.serializer.serialize("MainWindow.themeIndex", ref me.themeIndex)
+        catch evt.serializer.serialize("MainWindow.resident", ref me.resident.settings)
+        catch evt.serializer.serialize("MainWindow.preferPortableWinFsp", ref me.preferPortableWinFsp)
 
         // Privacy is the default, including for state written before this setting
         // existed. Only an explicit opt-out permits paths or browse history on disk.
         if not .privacyMode
         {
-            catch evt.serializer.serialize("MainWindow.fileDlgState", &me.fileDlgState)
-            catch evt.serializer.serialize("MainWindow.vaults", &me.vaults)
-            catch evt.serializer.serialize("MainWindow.startupVaults", &me.startupVaults)
+            catch evt.serializer.serialize("MainWindow.fileDlgState", ref me.fileDlgState)
+            catch evt.serializer.serialize("MainWindow.vaults", ref me.vaults)
+            catch evt.serializer.serialize("MainWindow.startupVaults", ref me.startupVaults)
 
             // The last mount an earlier version remembered joins the list once.
             if evt.serializer.isReading()
             {
                 var legacy: MountSettings
-                catch evt.serializer.serialize("MainWindow.mountSettings", &legacy)
+                catch evt.serializer.serialize("MainWindow.mountSettings", ref legacy)
                 if not legacy.path.isEmpty() and not .findVault(legacy.path)
                 {
                     .vaults.add(KnownVault{legacy.path, legacy.drive, legacy.readOnly})
@@ -1332,7 +1332,7 @@ impl IWnd for MainWindow
             }
         }
 
-        catch evt.serializer.serialize("MainWindow.autoUnmount", &me.autoUnmount)
+        catch evt.serializer.serialize("MainWindow.autoUnmount", ref me.autoUnmount)
 
         if evt.serializer.isReading()
         {

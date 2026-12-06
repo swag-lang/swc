@@ -8,7 +8,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 100)
 
-    let combo = ComboBox.create(&host.root)
+    let combo = ComboBox.create(ref host.root)
     combo.addItem("MiB")
     combo.style.setStyleSheetMetrics("comboBox_Width 0")
     let compact = combo.measure({})
@@ -56,19 +56,19 @@ using Swag, Core, Pixel
     var italic:  Font
     var style:   ThemeStyle
 
-    style.setFont(&regular, .Regular)
+    style.setFont(ref regular, .Regular)
     Swag.require(style.dirty)
-    Swag.require(style.font.regular == &regular)
-    Swag.require(style.font.getFont(.Regular) == &regular)
-    Swag.require(style.font.getFont(.Bold) == &regular)
+    Swag.require(style.font.regular == ref regular)
+    Swag.require(style.font.getFont(.Regular) == ref regular)
+    Swag.require(style.font.getFont(.Bold) == ref regular)
 
     style.dirty = false
-    style.setFont(&bold, .Bold)
-    style.setFont(&italic, .Italic)
+    style.setFont(ref bold, .Bold)
+    style.setFont(ref italic, .Italic)
     Swag.require(style.dirty)
-    Swag.require(style.font.bold == &bold)
-    Swag.require(style.font.italic == &italic)
-    Swag.require(style.font.getFont(.BoldItalic) == &italic)
+    Swag.require(style.font.bold == ref bold)
+    Swag.require(style.font.italic == ref italic)
+    Swag.require(style.font.getFont(.BoldItalic) == ref italic)
 
     style.clearFont()
     Swag.require(style.dirty)
@@ -87,7 +87,7 @@ using Swag, Core, Pixel
 
     // Under the surface window, as every window of an application is: the standalone test root
     // is outside the application's tree.
-    let styled = Wnd.create!{Wnd}(&host.surfaceWnd)
+    let styled = Wnd.create!{Wnd}(ref host.surfaceWnd)
     styled.style.setStyleSheetColors("btn_Text $white")
     styled.computeStyle()
     Swag.require(styled.theme() != host.app.theme)

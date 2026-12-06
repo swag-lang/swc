@@ -13,7 +13,7 @@ struct WebSocketStatusFixture
     late listener: *TcpListener
 }
 
-func serveWebSocketCustomStatus(thread: const *Threading.Thread)
+func serveWebSocketCustomStatus(thread: *const Threading.Thread)
 {
     let fixture = cast(*WebSocketStatusFixture, unwrap thread.userParam)
     var stream  = expect fixture.listener.accept()
@@ -46,10 +46,10 @@ func serveWebSocketCustomStatus(thread: const *Threading.Thread)
 
     let accept   = expect webSocketAccept(requestText[keyStart until keyEnd])
     let response = Format.toString("HTTP/1.1 101 Web Socket Ready\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept:\t%\t\r\n\r\n", accept)
-    discard expect stream.writeAll(cast(const [..] u8, response))
+    discard expect stream.writeAll(cast([..] const u8, response))
 }
 
-func serveWebSocket(thread: const *Threading.Thread)
+func serveWebSocket(thread: *const Threading.Thread)
 {
     let fixture    = cast(*WebSocketServerFixture, unwrap thread.userParam)
     var connection = expect fixture.listener.accept()
@@ -77,14 +77,14 @@ func serveWebSocket(thread: const *Threading.Thread)
                  extended64.payload[0] == 0xA5 and
                  extended64.payload[65535] == 0xA5)
 
-    expect socket.sendFrame(.Binary, cast(const [..] u8, "OK"))
-    expect socket.sendFrame(.Ping, cast(const [..] u8, "?"))
+    expect socket.sendFrame(.Binary, cast([..] const u8, "OK"))
+    expect socket.sendFrame(.Ping, cast([..] const u8, "?"))
     let pong = expect socket.receiveFrame()
     Swag.require(pong.opcode == .Pong and cast(string, pong.payload.toSlice()) == "?")
 
     let close = expect socket.receiveFrame()
     Swag.require(close.opcode == .Close and close.payload.count == 2)
-    expect socket.sendFrame(.Ping, cast(const [..] u8, "closing"))
+    expect socket.sendFrame(.Ping, cast([..] const u8, "closing"))
     let closePong = expect socket.receiveFrame()
     Swag.require(closePong.opcode == .Pong and cast(string, closePong.payload.toSlice()) == "closing")
     expect socket.sendFrame(.Close, close.payload.toSlice())
@@ -96,10 +96,10 @@ func serveWebSocket(thread: const *Threading.Thread)
 {
     Swag.require(expect webSocketAccept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
     var error: Swag.Error
-    discard catch webSocketAccept("dGhlIHNhbXBsZSBub25jZQ") as error
+    discard catch webSocketAccept("dGhlIHNhbXBsZSBub25jZQ") into error
     Swag.require(error.value() is Errors.InvalidFormatError)
     var request: Http.ServerRequest
-    discard catch webSocketValidateUpgrade(request) as error
+    discard catch webSocketValidateUpgrade(request) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
@@ -107,9 +107,9 @@ func serveWebSocket(thread: const *Threading.Thread)
 #test
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
-    var fixture  = WebSocketStatusFixture{listener: &listener}
+    var fixture  = WebSocketStatusFixture{listener: ref listener}
     var thread: Threading.Thread
-    expect thread.init(&serveWebSocketCustomStatus, &fixture)
+    expect thread.init(ref serveWebSocketCustomStatus, ref fixture)
     expect thread.start()
 
     var client = expect WebSocket.connect("127.0.0.1", expect listener.localEndpoint().port, "/socket")
@@ -123,22 +123,22 @@ func serveWebSocket(thread: const *Threading.Thread)
 {
     var server   = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect server.localAddress()
-    var fixture  = WebSocketServerFixture{listener: &server}
+    var fixture  = WebSocketServerFixture{listener: ref server}
     var thread: Threading.Thread
-    expect thread.init(&serveWebSocket, &fixture)
+    expect thread.init(ref serveWebSocket, ref fixture)
     expect thread.start()
 
     var client = expect WebSocket.connect("localhost", endpoint.port, "/socket")
     var invalidText: Swag.Error
     let invalidUtf8: [1] u8 = [0xFF]
-    discard catch client.sendFrame(.Text, invalidUtf8) as invalidText
+    discard catch client.sendFrame(.Text, invalidUtf8) into invalidText
     Swag.require(invalidText.value() is Errors.InvalidFormatError)
     var invalidClose:      Swag.Error
     let reservedCloseCode: [2] u8 = [3, 237]
-    discard catch client.sendFrame(.Close, reservedCloseCode) as invalidClose
+    discard catch client.sendFrame(.Close, reservedCloseCode) into invalidClose
     Swag.require(invalidClose.value() is Errors.BadParameterError)
-    expect client.sendFrame(.Text, cast(const [..] u8, "hel"), false)
-    expect client.sendFrame(.Continuation, cast(const [..] u8, "lo"))
+    expect client.sendFrame(.Text, cast([..] const u8, "hel"), false)
+    expect client.sendFrame(.Continuation, cast([..] const u8, "lo"))
     let utf8First: [1] u8 = [0xC3]
     let utf8Last:  [1] u8 = [0xA9]
     expect client.sendFrame(.Text, utf8First, false)

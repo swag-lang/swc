@@ -21,12 +21,12 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     }
 
     const Margin = 8.0
-    let painter = &canvas.painter
+    let painter = ref canvas.painter
     let span    = cast(f32, document.durationTicks)
     let keys    = cast(f32, document.maxKey - document.minKey + 1)
     let room    = Math.Rectangle{Margin, Margin, cast(f32, width) - Margin * 2, cast(f32, height) - Margin * 2}
     let pitch   = Math.max(room.height / keys, 1)
-    for &note in document.notes
+    for ref note in document.notes
     {
         let end = note.endTick == Swag.U64.Max ? document.durationTicks : note.endTick
         let x   = room.x + room.width * cast(f32, note.startTick) / span
@@ -46,13 +46,13 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "midi"
         .staticName   = "MIDI"
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Midi)
-        .create       = &createViewer
-        .options      = &addViewerOptions
-        .probe        = &pluginProbe
-        .thumbnail    = &loadThumbnail
+        .create       = ref createViewer
+        .options      = ref addViewerOptions
+        .probe        = ref pluginProbe
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "viewer.mid"
         .addSelectors(".mid;.midi")
     }
@@ -138,7 +138,7 @@ private impl Panel
 
     mtd publishDocument(document: *Document)
     {
-        .roll      = RollView.create(me, #move document[])
+        .roll      = RollView.create(me, #move deref document)
         .roll.mode = .Tracks
         .roll.setPitchLabelMode(.pitchLabelMode)
         .roll.setKeyboardWidth(KeyboardWidths[.keyboardWidthMode])
@@ -214,14 +214,14 @@ private impl IWnd for Panel
         }
 
         var document: Document
-        .failureReason = .load.finish(&document)
+        .failureReason = .load.finish(ref document)
         if not .failureReason.isEmpty()
         {
             .services.failed(me, .failureReason)
             return
         }
 
-        .publishDocument(&document)
+        .publishDocument(ref document)
         .services.loadingChanged(me)
     }
 
@@ -398,7 +398,7 @@ impl Panel
         }
 
         result.applyLayout()
-        result.load.start(host.fileName(), &loadDocument, result)
+        result.load.start(host.fileName(), ref loadDocument, result)
         return result
     }
 }
@@ -430,9 +430,9 @@ impl Panel
         if .roll.lanes.count
         {
             data.add(.Tracks, Format.toString("%", .roll.lanes.count), group: true)
-            for &lane, index in .roll.lanes
+            for ref lane, index in .roll.lanes
             {
-                let track    = &.roll.document.tracks[lane.track]
+                let track    = ref .roll.document.tracks[lane.track]
                 let name     = track.name.isEmpty() ? Format.toString(texts().ui_TrackName, lane.track + 1) : String.from(track.name)
                 var measures = Format.toString(texts().ui_Channel, cast(u32, lane.channel) + 1)
                 if lane.channel == 9

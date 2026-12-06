@@ -1,6 +1,6 @@
 using Swag, Core
 
-func assertRange(buffer: const [..] u8, offset, length: u64) fail
+func assertRange(buffer: [..] const u8, offset, length: u64) fail
 {
     if offset > buffer.count or length > buffer.count - offset
     {
@@ -8,7 +8,7 @@ func assertRange(buffer: const [..] u8, offset, length: u64) fail
     }
 }
 
-func getSlice(buffer: const [..] u8, offset, length: u64)->const [..] u8 fail
+func getSlice(buffer: [..] const u8, offset, length: u64)->[..] const u8 fail
 {
     try assertRange(buffer, offset, length)
     return Swag.makeSlice(buffer.buffer + offset, length)
@@ -22,7 +22,7 @@ func getSlice(buffer: const [..] u8, offset, length: u64)->const [..] u8 fail
 // than the read itself - and there are thousands of them for one line of text.
 // A font that points outside its own tables draws a wrong glyph here, which is
 // what FreeType and stb_truetype also do, instead of failing mid-outline.
-func peekU8(buffer: const [..] u8, offset: u64)->u8
+func peekU8(buffer: [..] const u8, offset: u64)->u8
 {
     if offset >= buffer.count
     {
@@ -33,7 +33,7 @@ func peekU8(buffer: const [..] u8, offset: u64)->u8
     return buf[offset]
 }
 
-func peekU16(buffer: const [..] u8, offset: u64)->u16
+func peekU16(buffer: [..] const u8, offset: u64)->u16
 {
     if offset > buffer.count
     {
@@ -49,7 +49,7 @@ func peekU16(buffer: const [..] u8, offset: u64)->u16
     return cast(u16, buf[offset]) << 8 | buf[offset + 1]
 }
 
-func peekS16(buffer: const [..] u8, offset: u64)->s16
+func peekS16(buffer: [..] const u8, offset: u64)->s16
 {
     let value = peekU16(buffer, offset)
     if value <= 0x7FFF
@@ -60,7 +60,7 @@ func peekS16(buffer: const [..] u8, offset: u64)->s16
     return cast(s16, (cast(s32, value) - 0x1_0000))
 }
 
-func peekU24(buffer: const [..] u8, offset: u64)->u32
+func peekU24(buffer: [..] const u8, offset: u64)->u32
 {
     if offset > buffer.count
     {
@@ -76,7 +76,7 @@ func peekU24(buffer: const [..] u8, offset: u64)->u32
     return cast(u32, buf[offset]) << 16 | cast(u32, buf[offset + 1]) << 8 | buf[offset + 2]
 }
 
-func peekU32(buffer: const [..] u8, offset: u64)->u32
+func peekU32(buffer: [..] const u8, offset: u64)->u32
 {
     if offset > buffer.count
     {
@@ -95,23 +95,23 @@ func peekU32(buffer: const [..] u8, offset: u64)->u32
            buf[offset + 3]
 }
 
-func peekF2Dot14(buffer: const [..] u8, offset: u64)->f64 => peekS16(buffer, offset) / 16384.0
+func peekF2Dot14(buffer: [..] const u8, offset: u64)->f64 => peekS16(buffer, offset) / 16384.0
 
-func readU8(buffer: const [..] u8, offset: u64)->u8 fail
+func readU8(buffer: [..] const u8, offset: u64)->u8 fail
 {
     try assertRange(buffer, offset, 1)
     let buf = buffer
     return buf[offset]
 }
 
-func readU16(buffer: const [..] u8, offset: u64)->u16 fail
+func readU16(buffer: [..] const u8, offset: u64)->u16 fail
 {
     try assertRange(buffer, offset, 2)
     let buf = buffer
     return cast(u16, buf[offset]) << 8 | buf[offset + 1]
 }
 
-func readS16(buffer: const [..] u8, offset: u64)->s16 fail
+func readS16(buffer: [..] const u8, offset: u64)->s16 fail
 {
     let value = try readU16(buffer, offset)
     if value <= 0x7FFF
@@ -123,14 +123,14 @@ func readS16(buffer: const [..] u8, offset: u64)->s16 fail
 }
 
 // Reads the 24-bit big-endian form the 'cmap' format-14 subtable stores code points in.
-func readU24(buffer: const [..] u8, offset: u64)->u32 fail
+func readU24(buffer: [..] const u8, offset: u64)->u32 fail
 {
     try assertRange(buffer, offset, 3)
     let buf = buffer
     return cast(u32, buf[offset]) << 16 | cast(u32, buf[offset + 1]) << 8 | buf[offset + 2]
 }
 
-func readU32(buffer: const [..] u8, offset: u64)->u32 fail
+func readU32(buffer: [..] const u8, offset: u64)->u32 fail
 {
     try assertRange(buffer, offset, 4)
     let buf = buffer
@@ -140,7 +140,7 @@ func readU32(buffer: const [..] u8, offset: u64)->u32 fail
            buf[offset + 3]
 }
 
-func readS32(buffer: const [..] u8, offset: u64)->s32 fail
+func readS32(buffer: [..] const u8, offset: u64)->s32 fail
 {
     let value = try readU32(buffer, offset)
     if value <= 0x7FFF_FFFF
@@ -151,7 +151,7 @@ func readS32(buffer: const [..] u8, offset: u64)->s32 fail
     return cast(s32, (cast(s64, value) - 0x1_0000_0000))
 }
 
-func readF2Dot14(buffer: const [..] u8, offset: u64)->f64 fail => try readS16(buffer, offset) / 16384.0
+func readF2Dot14(buffer: [..] const u8, offset: u64)->f64 fail => try readS16(buffer, offset) / 16384.0
 
 func roundDiv(value, divisor: s64)->s32
 {
@@ -280,7 +280,7 @@ impl PointScale
 }
 
 #[Swag.Inline]
-func readPackedOffset(entry: const [*] u8, width: u8)->u32
+func readPackedOffset(entry: [*] const u8, width: u8)->u32
 {
     switch width
     {
@@ -293,7 +293,7 @@ func readPackedOffset(entry: const [*] u8, width: u8)->u32
 
 // Validates `count` adjacent pairs in a bounded sequence of `count + 1` offsets.
 // The last offset bounds all earlier values once the sequence is known to be monotonic.
-func(width: u8) validatePackedOffsets(offsets: const [*] u8, count: u32)->u32 fail
+func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 fail
 {
     var checked = 0_u32
 

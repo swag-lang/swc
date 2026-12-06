@@ -15,7 +15,7 @@ private func strokedPath(y: f32)->LinePathList
 #test
 {
     let content  = "2 J 1 j 7 M [10 5 3] 2 d 8 w 20 35 m 80 35 l S"
-    var document = expect Document.decode(singlePagePdf("", cast(const [..] u8, content), "", "[0 0 100 50]").toSlice())
+    var document = expect Document.decode(singlePagePdf("", cast([..] const u8, content), "", "[0 0 100 50]").toSlice())
     let decoded  = onlyItem(document.pages[0], .Path)
     let style    = decoded.pathStrokeStyle()
     Swag.require(style.cap == .Square and style.join == .Round and style.miterLimit == 7)
@@ -67,7 +67,7 @@ private func strokedPath(y: f32)->LinePathList
     Swag.require(items.count == 6 and items[1].kind == .Text and items[2].kind == .Image)
     for index in [0_u64, 3, 4, 5]
     {
-        let item = &items[index]
+        let item = ref items[index]
         Swag.require(item.kind == .Path and item.hasStroke)
         Swag.require(item.strokeWidth == (index < 4 ? 3 : 5))
         Swag.require(item.strokeColor == (index < 4 ? red : blue))
@@ -82,7 +82,7 @@ private func strokedPath(y: f32)->LinePathList
 #test
 {
     let content  = "2 J [8 4] -3 d q 1 J [2 2] 0 d 4 w 20 35 m 80 35 l S Q 4 w 20 15 m 80 15 l S"
-    let document = expect Document.decode(singlePagePdf("", cast(const [..] u8, content), "", "[0 0 100 50]").toSlice())
+    let document = expect Document.decode(singlePagePdf("", cast([..] const u8, content), "", "[0 0 100 50]").toSlice())
     Swag.require(document.pages[0].items.count == 2)
 
     let nested   = document.pages[0].items[0].pathStrokeStyle()
@@ -133,9 +133,9 @@ private func strokedPath(y: f32)->LinePathList
     const Invalid: [4] string = ["0.5 J", "0 M", "[-1 2] 0 d", "-1 w"]
     for content in Invalid
     {
-        let bytes = singlePagePdf("", cast(const [..] u8, content), "")
+        let bytes = singlePagePdf("", cast([..] const u8, content), "")
         var strokeErrorOutcome: Swag.Error
-        discard catch Document.decode(bytes.toSlice()) as strokeErrorOutcome
+        discard catch Document.decode(bytes.toSlice()) into strokeErrorOutcome
         let strokeError = strokeErrorOutcome.value()
         Swag.require(strokeError != null)
     }
@@ -145,7 +145,7 @@ private func strokedPath(y: f32)->LinePathList
 #test
 {
     let content  = "0 J 4 w [10 6] 0 d 10 20 m 83 20 l S"
-    var document = expect Document.decode(singlePagePdf("", cast(const [..] u8, content), "", "[0 0 100 50]").toSlice())
+    var document = expect Document.decode(singlePagePdf("", cast([..] const u8, content), "", "[0 0 100 50]").toSlice())
     let image    = expect document.editPage(0).render({scale: 2, background: Color.fromArgb(Argb.White)})
     Swag.require(image.pixelColor(32, 60).r < 32)
     Swag.require(image.pixelColor(44, 60).r > 223)
@@ -163,7 +163,7 @@ private func strokedPath(y: f32)->LinePathList
         70 20 40 40 re 80 30 20 20 re B*
         130 20 40 40 re 140 30 m 160 30 l 160 50 l 140 50 l b*
         """
-    let source   = singlePagePdf("", cast(const [..] u8, content), "")
+    let source   = singlePagePdf("", cast([..] const u8, content), "")
     let document = expect Document.decode(source.toSlice())
     var page     = document.pages[0]
     let image    = expect page.render()
@@ -197,7 +197,7 @@ private func strokedPath(y: f32)->LinePathList
         1 J 6 w [4 8] 5 d 10 115 m 40 115 l S
         2 J 6 w [7 5] -4 d 10 85 m 47 85 l S
         """
-    let source   = singlePagePdf("", cast(const [..] u8, content), "", "[0 0 180 160]")
+    let source   = singlePagePdf("", cast([..] const u8, content), "", "[0 0 180 160]")
     let document = expect Document.decode(source.toSlice())
     var page     = document.pages[0]
     let image    = expect page.render({scale: Scale})

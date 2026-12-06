@@ -7,22 +7,22 @@ const Input = """2-4,6-8
                  6-6,4-6
                  2-6,4-8"""
 
-func num(b: const [..] u8, p: *u64)->u32
+func num(b: [..] const u8, p: *u64)->u32
 {
     var n: u32
-    while p[] < b.count and b[p[]] >= '0'_u8 and b[p[]] <= '9'_u8
+    while deref p < b.count and b[deref p] >= '0'_u8 and b[deref p] <= '9'_u8
     {
-        n   = n * 10 + (b[p[]] - '0'_u8)
-        p[] += 1
+        n   = n * 10 + (b[deref p] - '0'_u8)
+        deref p += 1
     }
-    if p[] < b.count
+    if deref p < b.count
     {
-        p[] += 1
+        deref p += 1
     }
     return n
 }
 
-func solve(b: const [..] u8)->[2] u32
+func solve(b: [..] const u8)->[2] u32
 {
     var r: [2] u32
     var i: u64
@@ -34,7 +34,7 @@ func solve(b: const [..] u8)->[2] u32
             continue
         }
 
-        let a = num(b, &i), b2 = num(b, &i), c = num(b, &i), d = num(b, &i)
+        let a = num(b, ref i), b2 = num(b, ref i), c = num(b, ref i), d = num(b, ref i)
         if (a <= c and b2 >= d) or (c <= a and d >= b2)
         {
             r[0] += 1

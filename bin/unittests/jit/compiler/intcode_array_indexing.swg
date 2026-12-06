@@ -1,10 +1,10 @@
 #global private
 
-func(T) swapValues(a, b: *T)
+func swapValues!{T}(a, b: *T)
 {
-    let tmp = a[]
-    a[] = b[]
-    b[] = tmp
+    let tmp = deref a
+    deref a = deref b
+    deref b = tmp
 }
 
 func maxS32(a, b: s32)->s32
@@ -19,7 +19,7 @@ func maxS32(a, b: s32)->s32
 func nextPermutation5(values: *[5] s32)->bool
 {
     var pivot = 3
-    while pivot >= 0 and values[][pivot] >= values[][pivot + 1]
+    while pivot >= 0 and (deref values)[pivot] >= (deref values)[pivot + 1]
     {
         pivot -= 1
     }
@@ -29,18 +29,18 @@ func nextPermutation5(values: *[5] s32)->bool
     }
 
     var successor = 4
-    while values[][successor] <= values[][pivot]
+    while (deref values)[successor] <= (deref values)[pivot]
     {
         successor -= 1
     }
 
-    swapValues(&values[][pivot], &values[][successor])
+    swapValues(ref (deref values)[pivot], ref (deref values)[successor])
 
     var left  = pivot + 1
     var right = 4
     while left < right
     {
-        swapValues(&values[][left], &values[][right])
+        swapValues(ref (deref values)[left], ref (deref values)[right])
         left  += 1
         right -= 1
     }
@@ -48,7 +48,7 @@ func nextPermutation5(values: *[5] s32)->bool
     return true
 }
 
-internal func(N: s32) runIntcodeProgram(prg: [N] s32, input: const [2] s32)->s32
+internal func runIntcodeProgram!{N: s32}(prg: [N] s32, input: [2] const s32)->s32
 {
     var op = prg
     var ip, output, inputIndex = 0
@@ -99,7 +99,7 @@ internal func(N: s32) runIntcodeProgram(prg: [N] s32, input: const [2] s32)->s32
     return output
 }
 
-func(N: s32) maxThrusterSignal(prg: [N] s32)->s32
+func maxThrusterSignal!{N: s32}(prg: [N] s32)->s32
 {
     var phase = [0, 1, 2, 3, 4]
     var total = 0
@@ -113,7 +113,7 @@ func(N: s32) maxThrusterSignal(prg: [N] s32)->s32
         }
 
         total = maxS32(total, input)
-        if not nextPermutation5(&phase)
+        if not nextPermutation5(ref phase)
         {
             break
         }

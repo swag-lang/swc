@@ -56,11 +56,11 @@ struct Layer
 {
     public
     {
-        renderer:      IRenderer?         // Borrowed renderer used to allocate targets.
-        painter:       *Painter?          // Borrowed painter receiving layer commands.
-        paintTarget:   *RenderTarget?     // Supersampled recording target, if allocated.
-        contentTarget: *RenderTarget?     // Resolved content target, if allocated.
-        shadowTarget:  *RenderTarget?     // Shadow-composited target, if allocated.
+        renderer:      maybe IRenderer         // Borrowed renderer used to allocate targets.
+        painter:       maybe *Painter          // Borrowed painter receiving layer commands.
+        paintTarget:   maybe *RenderTarget     // Supersampled recording target, if allocated.
+        contentTarget: maybe *RenderTarget     // Resolved content target, if allocated.
+        shadowTarget:  maybe *RenderTarget     // Shadow-composited target, if allocated.
         width:         s32                // Logical content width, in pixels.
         height:        s32                // Logical content height, in pixels.
         renderScale:   s32 = 1            // Active supersampling factor.

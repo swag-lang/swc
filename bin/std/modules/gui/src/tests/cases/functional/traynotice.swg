@@ -14,7 +14,7 @@ using Swag, Core
                                         "Still running",
                                         "Open it from the notification area.",
                                         "Do not show again")
-    Swag.require(notice.surface != &host.surface)
+    Swag.require(notice.surface != ref host.surface)
     let card   = notice.children[0].surfaceRect()
     let choice = unwrap notice.optionCheck
     let check  = choice.surfaceRect()
@@ -24,8 +24,8 @@ using Swag, Core
 
     var checked:   bool
     var dismissed: bool
-    notice.sigOptionChanged += func|checked = &checked|(_, value) { checked[] = value }
-    notice.sigDismissed     += func|dismissed = &dismissed|(_) { dismissed[] = true }
+    notice.sigOptionChanged += func|checked = ref checked|(_, value) { deref checked = value }
+    notice.sigDismissed     += func|dismissed = ref dismissed|(_) { deref dismissed = true }
     choice.toggle()
     Swag.require(checked)
     host.fireTimer(notice.timer)
@@ -43,7 +43,7 @@ using Swag, Core
     let notice = unwrap TrayNotice.open(host.surface, "Saved", "The work is available.")
     Swag.require(notice.optionCheck == null)
     var dismissed: bool
-    notice.sigDismissed += func|dismissed = &dismissed|(_) { dismissed[] = true }
+    notice.sigDismissed += func|dismissed = ref dismissed|(_) { deref dismissed = true }
     notice.closeButton.sigPressed.call(notice.closeButton)
     host.fireTimer(notice.timer)
     Swag.require(dismissed and host.app.surfaces.count == 1)

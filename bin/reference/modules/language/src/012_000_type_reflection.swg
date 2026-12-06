@@ -53,17 +53,17 @@ itself. This is useful for compile-time inspection and validation.
 {
     // Native type -> native typeinfo
     let ptr = bool
-    Swag.require(#nameof(#typeof(ptr)) == "const *TypeInfoNative")
+    Swag.require(#nameof(#typeof(ptr)) == "*const TypeInfoNative")
 
     // Use '#type' to disambiguate when the expression could be parsed as a value
     let ptr1 = #type [2] s32
-    Swag.require(#nameof(#typeof(ptr1)) == "const *TypeInfoArray")
+    Swag.require(#nameof(#typeof(ptr1)) == "*const TypeInfoArray")
     Swag.require(ptr1.name == "[2] s32")
 
     // Array literal -> array typeinfo
     let ptr2 = #typeof([1, 2, 3])
-    Swag.require(#nameof(#typeof(ptr2)) == "const *TypeInfoArray")
-    Swag.require(ptr2.name == "const [3] s32")
+    Swag.require(#nameof(#typeof(ptr2)) == "*const TypeInfoArray")
+    Swag.require(ptr2.name == "[3] const s32")
 }
 
 /**
@@ -80,7 +80,7 @@ array, struct, etc. This is essential when handling types generically.
 
     // Compile-time checks of kind
     using Swag
-    #assert(#typeof(*u8?).kind == TypeInfoKind.Pointer)         // Pointer
+    #assert(#typeof(maybe *u8).kind == TypeInfoKind.Pointer)         // Pointer
     #assert(#typeof([1, 2, 3]).kind == TypeInfoKind.Array)      // Array
     #assert(#typeof((1, 2, 3)).kind == TypeInfoKind.Struct)     // Struct
 }
@@ -113,7 +113,7 @@ the corresponding type. This enables dynamic yet type-safe patterns.
     {
         if needAString
         {
-            return string?
+            return maybe string
         }
         else
         {
@@ -127,6 +127,6 @@ the corresponding type. This enables dynamic yet type-safe patterns.
     x = 0
 
     var x1: #decltype(getType(needAString: true))
-    #assert(#typeof(x1) == string?)
+    #assert(#typeof(x1) == maybe string)
     x1 = "0"
 }

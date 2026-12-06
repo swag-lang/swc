@@ -7,14 +7,14 @@ func failOwnedInteger(value: s64) fail
     fail value
 }
 
-func ownedIntegerEquals(owner: const *Error, expected: s64)->bool
+func ownedIntegerEquals(owner: *const Error, expected: s64)->bool
 {
     var errorOutcome: Swag.Error
-    catch owner.raise() as errorOutcome
+    catch owner.raise() into errorOutcome
     let error = errorOutcome.value()
     if error is s64 as value
     {
-        return value[] == expected
+        return deref value == expected
     }
     return false
 }
@@ -36,7 +36,7 @@ private func failReentrantReplacement() fail
 
 private struct ReentrantCapturePayload
 {
-    owner: *Error?
+    owner: maybe *Error
 }
 
 impl ReentrantCapturePayload
@@ -47,7 +47,7 @@ impl ReentrantCapturePayload
         {
             reentrantCaptureEnabled = false
             let owner = unwrap .owner
-            catch failReentrantReplacement() { owner.capture(Swag.err) }
+            catch failReentrantReplacement() as e { owner.capture(e) }
         }
     }
 }
@@ -66,7 +66,7 @@ private func failReentrantCapture(owner: *Error) fail
     owner.reset()
     owner.capture(null)
     var errorOutcome: Swag.Error
-    catch copied.raise() as errorOutcome
+    catch copied.raise() into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error == null)
     copied.reset()
@@ -85,7 +85,7 @@ private func failReentrantCapture(owner: *Error) fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(32, context.allocator)
@@ -97,7 +97,7 @@ private func failReentrantCapture(owner: *Error) fail
     reentrantCaptureEnabled   = false
     scope
     {
-        catch failReentrantCapture(&owner) { owner.capture(Swag.err) }
+        catch failReentrantCapture(ref owner) as e { owner.capture(e) }
     }
     reentrantCaptureEnabled = true
     owner.reset()
@@ -107,12 +107,12 @@ private func failReentrantCapture(owner: *Error) fail
 
     scope
     {
-        catch failReentrantCapture(&owner) { owner.capture(Swag.err) }
+        catch failReentrantCapture(ref owner) as e { owner.capture(e) }
     }
     reentrantCaptureEnabled = true
     scope
     {
-        catch failOwnedInteger(42) { owner.capture(Swag.err) }
+        catch failOwnedInteger(42) as e { owner.capture(e) }
     }
     let captured = owner.value()
     let keptReentrantCapture = captured is ReentrantReplacementPayload
@@ -138,7 +138,7 @@ private func failReentrantCapture(owner: *Error) fail
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    context.allocator        = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.defaultAllocator = context.allocator
     context.runtimeFlags     = previous.runtimeFlags
     context.errorAllocator.setCapacity(32, context.allocator)
@@ -152,24 +152,24 @@ private func failReentrantCapture(owner: *Error) fail
         var owner: Error
         scope
         {
-            catch failOwnedInteger(41) { owner.capture(Swag.err) }
+            catch failOwnedInteger(41) as e { owner.capture(e) }
         }
         owner = owner
         var copied = owner
         var moved  = #move copied
         scope
         {
-            catch failOwnedInteger(73) { owner.capture(Swag.err) }
+            catch failOwnedInteger(73) as e { owner.capture(e) }
         }
-        valid = valid and ownedIntegerEquals(&owner, 73) and ownedIntegerEquals(&moved, 41)
+        valid = valid and ownedIntegerEquals(ref owner, 73) and ownedIntegerEquals(ref moved, 41)
         scope
         {
             var dropped = owner
             owner.capture(null)
             valid = valid and
                     owner.isEmpty() and
-                    ownedIntegerEquals(&dropped, 73) and
-                    ownedIntegerEquals(&moved, 41)
+                    ownedIntegerEquals(ref dropped, 73) and
+                    ownedIntegerEquals(ref moved, 41)
         }
         moved.reset()
         moved.reset()

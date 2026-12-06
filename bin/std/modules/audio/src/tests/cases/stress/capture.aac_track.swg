@@ -11,12 +11,12 @@ using Swag, Core
     expect queue.markLost(0)
     const FourHours = 4_u64 * 60 * 60 * 48_000
     expect queue.markLost(FourHours)
-    var track = expect CaptureAacTrack.create(&queue)
+    var track = expect CaptureAacTrack.create(ref queue)
     var packet: Array!{u8}
     var info:   CaptureAacPacket
     var count = 0_u64
     var bytes = 0_u64
-    while expect track.nextPacket(&packet, &info)
+    while expect track.nextPacket(ref packet, ref info)
     {
         Swag.require(info.startSample == count * 1_024)
         Swag.require(info.validFrames == 1_024 and info.syntheticFrames == 1_024)
@@ -27,7 +27,7 @@ using Swag, Core
 
     Swag.require(count == 675_000 and bytes == 2_700_000)
     Swag.require(queue.pendingBlocks() == 0 and track.inputFrameCount() == FourHours)
-    Swag.require(expect track.finish(&packet, &info))
+    Swag.require(expect track.finish(ref packet, ref info))
     Swag.require(info.startSample == FourHours and info.validFrames == 0)
-    Swag.require(not expect track.finish(&packet, &info))
+    Swag.require(not expect track.finish(ref packet, ref info))
 }

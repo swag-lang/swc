@@ -11,10 +11,10 @@ using Core, Pixel, Pdf
     for limits, i in ["-10 95", "115 300", "115 300", "-10 95"]
     {
         let dictionary = Format.toString("% /Mask [%]", ImageDictionary, limits)
-        addStreamObject(&objects, 5 + cast(u32, i), dictionary.toString(), jpeg.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, i), dictionary.toString(), jpeg.toSlice())
     }
 
-    let content  = cast(const [..] u8, "q 48 0 0 32 0 0 cm /A Do Q q 48 0 0 32 48 0 cm /B Do Q q 48 0 0 32 0 32 cm /C Do Q q 48 0 0 32 48 32 cm /D Do Q")
+    let content  = cast([..] const u8, "q 48 0 0 32 0 0 cm /A Do Q q 48 0 0 32 48 0 cm /B Do Q q 48 0 0 32 0 32 cm /C Do Q q 48 0 0 32 48 32 cm /D Do Q")
     let source   = singlePagePdf("/XObject << /A 5 0 R /B 6 0 R /C 7 0 R /D 8 0 R >>", content, objects.toSlice())
     let document = expect Document.decode(source.toSlice())
     let saved    = expect document.encode()
@@ -55,8 +55,8 @@ using Core, Pixel, Pdf
     {
         var objects: Array!{u8}
         let dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Mask [40 80 0 255 120 160] /Decode [%]", Width, Height, decode)
-        addStreamObject(&objects, 5, dictionary.toString(), jpeg.toSlice())
-        let content   = cast(const [..] u8, "q 32 0 0 16 0 0 cm /Im Do Q")
+        addStreamObject(ref objects, 5, dictionary.toString(), jpeg.toSlice())
+        let content   = cast([..] const u8, "q 32 0 0 16 0 0 cm /Im Do Q")
         let bytes     = singlePagePdf("/XObject << /Im 5 0 R >>", content, objects.toSlice())
         let document  = expect Document.decode(bytes.toSlice())
         let reference = document.pages[0].items[0].image

@@ -3,7 +3,7 @@
 
 using Swag, Core, Core.Errors
 
-func heSegment(writer: *ByteStream, marker: u16, payload: const [..] u8)
+func heSegment(writer: *ByteStream, marker: u16, payload: [..] const u8)
 {
     writer.writeBigEndian(marker)
     writer.writeBigEndian(cast(u16, payload.count + 2))
@@ -40,7 +40,7 @@ func heFlatFixture()->Array!{u8}
     var result:  Array!{u8}
     var picture: Array!{u8}
     var body:    Array!{u8}
-    var pic = ByteStream.openWrite(&picture)
+    var pic = ByteStream.openWrite(ref picture)
     pic.writeBigEndian(0_u32)
     pic.writeBigEndian(0_u32)
     pic.writeBigEndian(64_u16)
@@ -51,21 +51,21 @@ func heFlatFixture()->Array!{u8}
     pic.writeBytes(Profile)
     pic.writeBytes(Transfer)
 
-    var precinct = ByteStream.openWrite(&body)
-    hePacket(&precinct, 10, true)
+    var precinct = ByteStream.openWrite(ref body)
+    hePacket(ref precinct, 10, true)
     for groups in [10_u32, 8, 10, 8, 8, 8, 8]
     {
-        hePacket(&precinct, groups, false)
+        hePacket(ref precinct, groups, false)
     }
 
-    var writer = ByteStream.openWrite(&result)
+    var writer = ByteStream.openWrite(ref result)
     writer.writeBigEndian(0xFF10_u16)
-    heSegment(&writer, 0xFF50, cast(const [..] u8, Vendor))
+    heSegment(ref writer, 0xFF50, cast([..] const u8, Vendor))
     let lengthField = result.count + 4
-    heSegment(&writer, 0xFF12, picture.toSlice())
-    heSegment(&writer, 0xFF13, Components)
+    heSegment(ref writer, 0xFF12, picture.toSlice())
+    heSegment(ref writer, 0xFF13, Components)
     var weights: [50] u8
-    heSegment(&writer, 0xFF14, weights)
+    heSegment(ref writer, 0xFF14, weights)
     writer.writeBigEndian(0xFF20_u16)
     writer.writeBigEndian(4_u16)
     writer.writeBigEndian(0_u16)
@@ -90,12 +90,12 @@ func heFlatFixture()->Array!{u8}
     }
 
     var error: Swag.Error
-    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice()[until fixture.count - 1], 64, 4) as error
+    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice()[until fixture.count - 1], 64, 4) into error
     Swag.require(error.value() is InvalidFormatError)
-    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice(), 66, 4) as error
+    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice(), 66, 4) into error
     Swag.require(error.value() is InvalidFormatError)
     fixture[fixture.count - 1] = 0
-    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice(), 64, 4) as error
+    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice(), 64, 4) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -129,35 +129,35 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
 
     let strip  = heFlatFixture()
     var nef: Array!{u8}
-    var writer = ByteStream.openWrite(&nef)
+    var writer = ByteStream.openWrite(ref nef)
     writer.writeBigEndian(0x4D4D_u16)
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(RootOffset)
     writer.writeBigEndian(5_u16)
-    heTiffField(&writer, 271, 2, Make.count, MakeOffset)
-    heTiffField(&writer, 272, 2, Model.count, ModelOffset)
-    heTiffField(&writer, 274, 3, 1, 6)
-    heTiffField(&writer, 330, 4, 1, RawIfd)
-    heTiffField(&writer, 34665, 4, 1, ExifIfd)
+    heTiffField(ref writer, 271, 2, Make.count, MakeOffset)
+    heTiffField(ref writer, 272, 2, Model.count, ModelOffset)
+    heTiffField(ref writer, 274, 3, 1, 6)
+    heTiffField(ref writer, 330, 4, 1, RawIfd)
+    heTiffField(ref writer, 34665, 4, 1, ExifIfd)
     writer.writeBigEndian(0_u32)
-    writer.writeBytes(cast(const [..] u8, Make))
-    writer.writeBytes(cast(const [..] u8, Model))
+    writer.writeBytes(cast([..] const u8, Make))
+    writer.writeBytes(cast([..] const u8, Model))
     writer.writeLittleEndian(0_u8)
 
     writer.writeBigEndian(9_u16)
-    heTiffField(&writer, 256, 4, 1, 64)
-    heTiffField(&writer, 257, 4, 1, 4)
-    heTiffField(&writer, 258, 3, 1, 14)
-    heTiffField(&writer, 259, 3, 1, 34713)
-    heTiffField(&writer, 262, 3, 1, 32803)
-    heTiffField(&writer, 273, 4, 1, StripOffset)
-    heTiffField(&writer, 279, 4, 1, cast(u32, strip.count))
-    heTiffField(&writer, 33421, 3, 2, 0x0002_0002)
-    heTiffField(&writer, 33422, 1, 4, 0x0001_0102)
+    heTiffField(ref writer, 256, 4, 1, 64)
+    heTiffField(ref writer, 257, 4, 1, 4)
+    heTiffField(ref writer, 258, 3, 1, 14)
+    heTiffField(ref writer, 259, 3, 1, 34713)
+    heTiffField(ref writer, 262, 3, 1, 32803)
+    heTiffField(ref writer, 273, 4, 1, StripOffset)
+    heTiffField(ref writer, 279, 4, 1, cast(u32, strip.count))
+    heTiffField(ref writer, 33421, 3, 2, 0x0002_0002)
+    heTiffField(ref writer, 33422, 1, 4, 0x0001_0102)
     writer.writeBigEndian(0_u32)
 
     writer.writeBigEndian(1_u16)
-    heTiffField(&writer, 37500, 7, NoteLength, NoteOffset)
+    heTiffField(ref writer, 37500, 7, NoteLength, NoteOffset)
     writer.writeBigEndian(0_u32)
     const Signature: [10] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2, 0, 0, 0]
     writer.writeBytes(Signature)
@@ -165,12 +165,12 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(6_u16)
-    heTiffField(&writer, 0x000C, 5, 4, BalanceOffset)
-    heTiffField(&writer, 0x001E, 3, 1, 1)
-    heTiffField(&writer, 0x0023, 7, Control.count, ControlOffset)
-    heTiffField(&writer, 0x003D, 3, 4, BlackOffset)
-    heTiffField(&writer, 0x0045, 3, 4, CropOffset)
-    heTiffField(&writer, 0x0051, 7, 12, ProfileOffset)
+    heTiffField(ref writer, 0x000C, 5, 4, BalanceOffset)
+    heTiffField(ref writer, 0x001E, 3, 1, 1)
+    heTiffField(ref writer, 0x0023, 7, Control.count, ControlOffset)
+    heTiffField(ref writer, 0x003D, 3, 4, BlackOffset)
+    heTiffField(ref writer, 0x0045, 3, 4, CropOffset)
+    heTiffField(ref writer, 0x0051, 7, 12, ProfileOffset)
     writer.writeBigEndian(0_u32)
     writer.writeBigEndian(validBalance ? 1_u32 : 0_u32)
     for 7
@@ -178,7 +178,7 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
         writer.writeBigEndian(1_u32)
     }
 
-    writer.writeBytes(cast(const [..] u8, Control))
+    writer.writeBytes(cast([..] const u8, Control))
     for 4
     {
         writer.writeBigEndian(1008_u16)
@@ -227,9 +227,9 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
     }
 
     var outcome: Swag.Error
-    discard catch Raw.loadPreview(name, {maxPixels: 10, maxDecodedBytes: 511}, rasterSide: 8) as outcome
+    discard catch Raw.loadPreview(name, {maxPixels: 10, maxDecodedBytes: 511}, rasterSide: 8) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
     let invalid = heCalibratedNefFixture(validBalance: false)
-    discard catch Image.decode("preview.nef", invalid.toSlice()) as outcome
+    discard catch Image.decode("preview.nef", invalid.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }

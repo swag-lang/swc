@@ -419,7 +419,7 @@ impl HtmlComputedStyle
     mtd const borderWidthY()->f32 => .borderTop.width + .borderBottom.width
 
     // Returns the line height in pixels for the element's own font size.
-    mtd const resolvedLineHeight(_: const *HtmlValuePool, fontHeight: f32)->f32
+    mtd const resolvedLineHeight(_: *const HtmlValuePool, fontHeight: f32)->f32
     {
         switch .lineHeight.kind
         {
@@ -753,7 +753,7 @@ struct HtmlDeclarationContext
     pool:     *HtmlValuePool
     length:   HtmlLengthContext
     defaults: HtmlStyleDefaults
-    parent:   const *HtmlComputedStyle?     // The parent's style, which `inherit` copies from.
+    parent:   maybe *const HtmlComputedStyle     // The parent's style, which `inherit` copies from.
 }
 
 impl HtmlComputedStyle
@@ -769,7 +769,7 @@ impl HtmlComputedStyle
             return false
         }
 
-        target[] = parsed.current ? .color : parsed.color
+        deref target = parsed.current ? .color : parsed.color
         return true
     }
 
@@ -1263,7 +1263,7 @@ impl HtmlComputedStyle
         }
 
         let parent = context.parent
-        let from   = initial or not parent ? HtmlComputedStyle.inherited({}) : parent[]
+        let from   = initial or not parent ? HtmlComputedStyle.inherited({}) : deref parent
         switch property
         {
         case .Color:         .color = initial ? context.defaults.text : from.color
@@ -1321,7 +1321,7 @@ impl HtmlComputedStyle
             }
 
         case .Color:
-            discard .readColor(value, &.color)
+            discard .readColor(value, ref .color)
 
         case .BackgroundImage:
             let text = htmlGradientText(value)
@@ -1341,7 +1341,7 @@ impl HtmlComputedStyle
             var found:       bool
             for part in parts
             {
-                if not .readColor(part.toString(), &parsedColor)
+                if not .readColor(part.toString(), ref parsedColor)
                 {
                     continue
                 }
@@ -1536,7 +1536,7 @@ impl HtmlComputedStyle
             for part in parts
             {
                 var color: Color
-                if .readColor(part.toString(), &color)
+                if .readColor(part.toString(), ref color)
                 {
                     .textDecorationColor = color
                     .hasDecorationColor  = true
@@ -1545,7 +1545,7 @@ impl HtmlComputedStyle
 
         case .TextDecorationColor:
             var color: Color
-            if .readColor(value, &color)
+            if .readColor(value, ref color)
             {
                 .textDecorationColor = color
                 .hasDecorationColor  = true
@@ -1634,7 +1634,7 @@ impl HtmlComputedStyle
             .clearRight = value == "right" or value == "both"
 
         case .Margin:
-            .edges(value, &.margin, context)
+            .edges(value, ref .margin, context)
 
         case .MarginTop:
             let parsed = .length(value, context)
@@ -1665,7 +1665,7 @@ impl HtmlComputedStyle
             }
 
         case .Padding:
-            .edges(value, &.padding, context)
+            .edges(value, ref .padding, context)
 
         case .PaddingTop:
             let parsed = .length(value, context)
@@ -1696,40 +1696,40 @@ impl HtmlComputedStyle
             }
 
         case .Border:
-            .borderShorthand(value, &.borderTop, context)
+            .borderShorthand(value, ref .borderTop, context)
             .borderRight  = .borderTop
             .borderBottom = .borderTop
             .borderLeft   = .borderTop
 
         case .BorderTop:
-            .borderShorthand(value, &.borderTop, context)
+            .borderShorthand(value, ref .borderTop, context)
 
         case .BorderRight:
-            .borderShorthand(value, &.borderRight, context)
+            .borderShorthand(value, ref .borderRight, context)
 
         case .BorderBottom:
-            .borderShorthand(value, &.borderBottom, context)
+            .borderShorthand(value, ref .borderBottom, context)
 
         case .BorderLeft:
-            .borderShorthand(value, &.borderLeft, context)
+            .borderShorthand(value, ref .borderLeft, context)
 
         case .BorderWidth:
-            .borderWidth(value, &.borderTop, context)
+            .borderWidth(value, ref .borderTop, context)
             .borderRight.width  = .borderTop.width
             .borderBottom.width = .borderTop.width
             .borderLeft.width   = .borderTop.width
 
         case .BorderTopWidth:
-            .borderWidth(value, &.borderTop, context)
+            .borderWidth(value, ref .borderTop, context)
 
         case .BorderRightWidth:
-            .borderWidth(value, &.borderRight, context)
+            .borderWidth(value, ref .borderRight, context)
 
         case .BorderBottomWidth:
-            .borderWidth(value, &.borderBottom, context)
+            .borderWidth(value, ref .borderBottom, context)
 
         case .BorderLeftWidth:
-            .borderWidth(value, &.borderLeft, context)
+            .borderWidth(value, ref .borderLeft, context)
 
         case .BorderStyle:
             let style = HtmlComputedStyle.borderStyle(value)
@@ -1742,7 +1742,7 @@ impl HtmlComputedStyle
             }
 
         case .BorderColor:
-            if .readBorderColor(value, &.borderTop)
+            if .readBorderColor(value, ref .borderTop)
             {
                 .borderRight.color     = .borderTop.color
                 .borderBottom.color    = .borderTop.color
@@ -1753,16 +1753,16 @@ impl HtmlComputedStyle
             }
 
         case .BorderTopColor:
-            discard .readBorderColor(value, &.borderTop)
+            discard .readBorderColor(value, ref .borderTop)
 
         case .BorderRightColor:
-            discard .readBorderColor(value, &.borderRight)
+            discard .readBorderColor(value, ref .borderRight)
 
         case .BorderBottomColor:
-            discard .readBorderColor(value, &.borderBottom)
+            discard .readBorderColor(value, ref .borderBottom)
 
         case .BorderLeftColor:
-            discard .readBorderColor(value, &.borderLeft)
+            discard .readBorderColor(value, ref .borderLeft)
 
         case .BorderRadius:
             .borderRadius(value, context)
@@ -1873,7 +1873,7 @@ impl HtmlComputedStyle
             }
 
         case .Inset:
-            .edges(value, &.inset, context)
+            .edges(value, ref .inset, context)
 
         case .ZIndex:
             let number = htmlParseNumber(value)

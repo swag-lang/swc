@@ -35,13 +35,13 @@ struct Executor
     ready: Condition
 
     // Submitted work, oldest first.
-    head: *WorkNode?
+    head: maybe *WorkNode
 
     // The newest submitted work.
-    tail: *WorkNode?
+    tail: maybe *WorkNode
 
     // Host thread handle while the executor runs.
-    handle: *void?
+    handle: maybe *void
 
     // Set by close, read by the thread once the queue is empty.
     stopping: bool
@@ -74,8 +74,8 @@ impl Executor
             return
         }
 
-        prepareWorkerContext(&.context)
-        .handle = __hostThreadCreate(&executorEntry, me)
+        prepareWorkerContext(ref .context)
+        .handle = __hostThreadCreate(ref executorEntry, me)
         if not .handle
         {
             Swag.panic("cannot start the executor thread", #curlocation)
@@ -96,7 +96,7 @@ impl Executor
             return
         }
 
-        if Swag.getContext() == &.context
+        if Swag.getContext() == ref .context
         {
             Swag.panic("an executor cannot close itself from its own thread", #curlocation)
         }
@@ -154,14 +154,14 @@ impl Executor
     }
 
     // Takes the oldest submitted node, or returns null once the executor closes with nothing left.
-    private mtd nextWork()->*WorkNode?
+    private mtd nextWork()->maybe *WorkNode
     {
         .mutex.lock()
         defer .mutex.unlock()
 
         while not .head and not .stopping
         {
-            .ready.wait(&.mutex)
+            .ready.wait(ref .mutex)
         }
 
         let node = .head
@@ -183,10 +183,10 @@ impl Executor
 }
 
 #[Swag.CallingConvention(.C)]
-private func executorEntry(param: *void?)->u32
+private func executorEntry(param: maybe *void)->u32
 {
     let executor = cast(*Executor, unwrap param)
-    enterWorkerContext(&executor.context)
+    enterWorkerContext(ref executor.context)
     if executor.priority == .Background
     {
         discard __hostThreadEnterBackground()
@@ -204,6 +204,6 @@ private func executorEntry(param: *void?)->u32
         runWork(sched, node, false)
     }
 
-    leaveWorkerContext(&executor.context)
+    leaveWorkerContext(ref executor.context)
     return 0
 }

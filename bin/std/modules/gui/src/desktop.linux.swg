@@ -7,10 +7,10 @@ using Core
 // selection transfers use separate connections, so each pump owns every event it consumes.
 internal struct Context
 {
-    library:                                      *void?
-    connection:                                   *void?
+    library:                                      maybe *void
+    connection:                                   maybe *void
     screen:                                       Linux.xcb_screen_t
-    screenPtr:                                    const *Linux.xcb_screen_t?
+    screenPtr:                                    maybe *const Linux.xcb_screen_t
     atoms:                                        HashTable!{String, u32}
     settingsOwner:                                u32
     screenIndex:                                  s32
@@ -21,16 +21,16 @@ internal struct Context
     cursorFont:                                   u32
     cursors:                                      [CursorShape]u32
     currentCursor:                                CursorShape = .Arrow
-    pointerCapture:                               *Surface?
-    pendingEvent:                                 *Linux.xcb_generic_event_t?
-    keyboardLibrary:                              *void?
-    keyboardX11Library:                           *void?
-    keyboardXcbLibrary:                           *void?
+    pointerCapture:                               maybe *Surface
+    pendingEvent:                                 maybe *Linux.xcb_generic_event_t
+    keyboardLibrary:                              maybe *void
+    keyboardX11Library:                           maybe *void
+    keyboardXcbLibrary:                           maybe *void
     xkbEventBase:                                 u8
-    keyboardContext:                              *void?
-    keyboardMap:                                  *void?
-    keyboardState:                                *void?
-    composeTable:                                 *void?
+    keyboardContext:                              maybe *void
+    keyboardMap:                                  maybe *void
+    keyboardState:                                maybe *void
+    composeTable:                                 maybe *void
     late xcb_connect:                             Linux.xcb_connect_fn
     late xcb_disconnect:                          Linux.xcb_disconnect_fn
     late xcb_connection_has_error:                Linux.xcb_connection_has_error_fn
@@ -129,9 +129,9 @@ internal struct Context
     late xcb_format_next:                         Linux.xcb_format_next_fn
 }
 
-private var g_Context: *Context?
+private var g_Context: maybe *Context
 
-internal func(T) symbol(library: *void, name: string)->T fail
+internal func symbol!{T}(library: *void, name: string)->T fail
 {
     let result = Linux.dlsym(library, name.buffer)
     if not result
@@ -274,7 +274,7 @@ internal func ensure()->*Context fail
     result.xcb_get_image_data_length               = try symbol!{Linux.xcb_get_image_data_length_fn}(library, "xcb_get_image_data_length")
     result.xcb_setup_pixmap_formats_iterator       = try symbol!{Linux.xcb_setup_pixmap_formats_iterator_fn}(library, "xcb_setup_pixmap_formats_iterator")
     result.xcb_format_next                         = try symbol!{Linux.xcb_format_next_fn}(library, "xcb_format_next")
-    let connection = result.xcb_connect(null, &result.screenIndex)
+    let connection = result.xcb_connect(null, ref result.screenIndex)
     result.connection = connection
     if not connection or result.xcb_connection_has_error(connection) != 0
     {
@@ -284,7 +284,7 @@ internal func ensure()->*Context fail
     var screens = result.xcb_setup_roots_iterator(result.xcb_get_setup(connection))
     for result.screenIndex
     {
-        result.xcb_screen_next(&screens)
+        result.xcb_screen_next(ref screens)
     }
 
     if screens.rem <= 0 or not screens.data
@@ -293,10 +293,10 @@ internal func ensure()->*Context fail
     }
 
     result.screenPtr = screens.data
-    result.screen    = screens.data[]
+    result.screen    = deref screens.data
     result.uiThread  = Env.Process.currentThreadId()
     let rootEvents: u32 = (1 << 17) | (1 << 22)
-    try check(result, result.xcb_change_window_attributes_checked(connection, result.screen.root, 1 << 11, &rootEvents))
+    try check(result, result.xcb_change_window_attributes_checked(connection, result.screen.root, 1 << 11, ref rootEvents))
     g_Context = result
     ready     = true
     return result
@@ -330,7 +330,7 @@ internal func atom(context: *Context, name: string)->u32 fail
     return reply.atom
 }
 
-internal func property(context: *Context, window, name, kind: u32, format: u8, count: u32, data: const *void?) fail
+internal func property(context: *Context, window, name, kind: u32, format: u8, count: u32, data: maybe *const void) fail
 {
     let connection = unwrap context.connection
     try check(context, context.xcb_change_property_checked(connection, 0, window, name, kind, format, count, data))
@@ -350,10 +350,10 @@ internal func send(context: *Context, target, kind: u32, values: [5]u32) fail
                                              0,
                                              context.screen.root,
                                              (1 << 19) | (1 << 20),
-                                             cast(const [*]u8, &event)))
+                                             cast([*] const u8, ref event)))
 }
 
-internal func surface(window: u32)->*Surface?
+internal func surface(window: u32)->maybe *Surface
 {
     let context = g_Context
     if context
@@ -402,7 +402,7 @@ internal func syncInputFocus(context: *Context, app: *Application)
 
     if app.nativeFocusSurface != focused
     {
-        Memory.clear(&app.nativeKeyDown, #sizeof(app.nativeKeyDown))
+        Memory.clear(ref app.nativeKeyDown, #sizeof(app.nativeKeyDown))
         app.updateNativeFocus(focused)
     }
 
@@ -461,7 +461,7 @@ internal func initializeKeyboard(context: *Context) fail
     context.xcb_xkb_per_client_flags            = try symbol!{Linux.xcb_xkb_per_client_flags_fn}(events, "xcb_xkb_per_client_flags")
     context.xcb_xkb_per_client_flags_reply      = try symbol!{Linux.xcb_xkb_per_client_flags_reply_fn}(events, "xcb_xkb_per_client_flags_reply")
     let connection = unwrap context.connection
-    if context.xkb_x11_setup_xkb_extension(connection, 1, 0, 0, null, null, &context.xkbEventBase, null) == 0
+    if context.xkb_x11_setup_xkb_extension(connection, 1, 0, 0, null, null, ref context.xkbEventBase, null) == 0
     {
         fail Swag.SystemError{"X11 keyboard extension is unavailable"}
     }
@@ -629,7 +629,7 @@ internal func refreshKeyboardMap(context: *Context)->bool
     }
 }
 
-internal func current()->*Context? => g_Context
+internal func current()->maybe *Context => g_Context
 
 internal func readProperty(context: *Context, window, name: u32)->Array!{u8} fail
 {
@@ -652,7 +652,7 @@ internal func readProperty(context: *Context, window, name: u32)->Array!{u8} fai
     let length = context.xcb_get_property_value_length(reply)
     if length > 0
     {
-        result.add(Swag.makeSlice(cast(const [*]u8, context.xcb_get_property_value(reply)), cast(u64, length)))
+        result.add(Swag.makeSlice(cast([*] const u8, context.xcb_get_property_value(reply)), cast(u64, length)))
     }
 
     return result
@@ -673,7 +673,7 @@ internal struct Preferences
     reducedMotion: bool
 }
 
-internal func parseSettings(bytes: const [..]u8, fallback: Preferences)->Preferences fail
+internal func parseSettings(bytes: [..] const u8, fallback: Preferences)->Preferences fail
 {
     var result     = fallback
     var themeLight = fallback.prefersLight
@@ -721,8 +721,8 @@ internal func parseSettings(bytes: const [..]u8, fallback: Preferences)->Prefere
         return result
     }
 
-    discard try read32(&source, order)
-    let count = try read32(&source, order)
+    discard try read32(ref source, order)
+    let count = try read32(ref source, order)
     if count > bytes.count / 12
     {
         fail Errors.InvalidFormatError{"invalid XSETTINGS entry count"}
@@ -733,13 +733,13 @@ internal func parseSettings(bytes: const [..]u8, fallback: Preferences)->Prefere
         let kind = try source.readNative!{u8}()
         discard try source.readNative!{u8}()
         let length = order == 0 ? try source.readLittleEndian!{u16}() : try source.readBigEndian!{u16}()
-        let name   = try stringBytes(&source, length)
-        try padding(&source)
-        discard try read32(&source, order)
+        let name   = try stringBytes(ref source, length)
+        try padding(ref source)
+        discard try read32(ref source, order)
         switch kind
         {
         case 0:
-            let value = try read32(&source, order)
+            let value = try read32(ref source, order)
             if name == "Gtk/EnableAnimations"
             {
                 result.reducedMotion = value == 0
@@ -758,8 +758,8 @@ internal func parseSettings(bytes: const [..]u8, fallback: Preferences)->Prefere
             }
 
         case 1:
-            let value = try stringBytes(&source, try read32(&source, order))
-            try padding(&source)
+            let value = try stringBytes(ref source, try read32(ref source, order))
+            try padding(ref source)
             if name == "Net/ThemeName"
             {
                 themeLight = not value.toLower().contains("dark")
@@ -887,7 +887,7 @@ internal func preferences(context: *Context)->Preferences
         if owner != 0
         {
             let mask: u32 = (1 << 17) | (1 << 22)
-            discard catch check(context, context.xcb_change_window_attributes_checked(connection, owner, 1 << 11, &mask))
+            discard catch check(context, context.xcb_change_window_attributes_checked(connection, owner, 1 << 11, ref mask))
         }
     }
 

@@ -9,7 +9,7 @@ private func mathIsSingleLetter(text: string)->bool
         return false
     }
 
-    let {c, eat} = Utf8.decodeRune(cast(const [..] u8, text))
+    let {c, eat} = Utf8.decodeRune(cast([..] const u8, text))
     return eat == text.count and Unicode.isLetter(c)
 }
 
@@ -273,7 +273,7 @@ private func mathLayoutRadical(node: *MathNode, font: *Font, style: MathStyle, v
     mathLayoutNode(radicand, font, style, variant, options)
 
     var contentX = 0.46_f32 * em
-    var index: *MathNode?
+    var index: maybe *MathNode
     if node.flag
     {
         index = node.children[1]
@@ -311,7 +311,7 @@ private func mathLayoutScripts(node: *MathNode, font: *Font, style: MathStyle, v
 
     let scriptStyle = mathNextStyle(style)
     var childIndex  = 1_u64
-    var sub, sup: *MathNode?
+    var sub, sup: maybe *MathNode
     var subIndex, supIndex: u64
     if node.flag
     {
@@ -964,7 +964,7 @@ private func mathDrawPath(painter: *Painter, draw: MathDrawPath, x, baseline: f3
     case .DoubleBar:
         path.start(l + w * 0.30, t)
         path.lineTo(l + w * 0.30, b)
-        mathStrokePath(painter, &path, color, draw.lineWidth)
+        mathStrokePath(painter, ref path, color, draw.lineWidth)
         path.start(l + w * 0.70, t)
         path.lineTo(l + w * 0.70, b)
 
@@ -990,11 +990,11 @@ private func mathDrawPath(painter: *Painter, draw: MathDrawPath, x, baseline: f3
         path.lineTo(r - headWidth, m + shaftHalf)
         path.lineTo(l, m + shaftHalf)
         path.close()
-        painter.fillPath(&path, color)
+        painter.fillPath(ref path, color)
         return
     }
 
-    mathStrokePath(painter, &path, color, draw.lineWidth, roundJoin ? .Round : .Miter)
+    mathStrokePath(painter, ref path, color, draw.lineWidth, roundJoin ? .Round : .Miter)
 }
 
 private func mathDrawNode(painter: *Painter, node: *MathNode, x, baseline: f32, color: Color)
@@ -1078,6 +1078,6 @@ impl Painter
     mtd drawMathLatex(left, top: f32, source: string, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics fail
     {
         var expression = try MathExpression.parse(source)
-        return .drawMath(left, top, &expression, font, color, options)
+        return .drawMath(left, top, ref expression, font, color, options)
     }
 }

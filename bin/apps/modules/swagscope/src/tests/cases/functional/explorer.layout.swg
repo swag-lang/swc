@@ -8,8 +8,8 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(880, 420)
-    registerAppStrings(&host.app.resources)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    registerAppStrings(ref host.app.resources)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
@@ -38,11 +38,11 @@ using Core, Gui, Pixel
     {
         var host: Testing.HeadlessHost
         host.setup(960, 680, index == 0 ? 1.0 : 1.5)
-        shipFrame(&host)
-        registerAppStrings(&host.app.resources)
+        shipFrame(ref host)
+        registerAppStrings(ref host.app.resources)
         expect host.app.setLanguage(language)
         defer discard catch host.app.setLanguage(ReferenceLanguage)
-        let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         let explorer = Explorer.create(window.documentPanel, window)
         window.explorer       = explorer
         window.explorerActive = true
@@ -73,18 +73,18 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let left  = scopeTestDataPath("comprehensive.txt")
     let right = scopeTestDataPath("sample.cpp")
     workspace.openScene([left, right], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.selectView(1)
 
     let document = workspace.activeDocument()
     document.openExplorer(unwrap Path.directoryName(right))
     let explorer = unwrap document.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     host.finishAnimations()
     let address = explorer.address
     let bounds  = address.surfaceRect()
@@ -96,14 +96,14 @@ using Core, Gui, Pixel
     let point = crumb.localToSurface(crumb.items.backPtr().bodyRect.center())
     Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == crumb)
     var screen = point
-    host.surface.surfaceToScreen(&screen)
+    host.surface.surfaceToScreen(ref screen)
     host.click(screen)
     Swag.require(address.edit.isLocallyVisible() and address.edit.hasFocus())
 
     Swag.require(Path.equals(workspace.scene()!.views[1].path, explorer.requested))
     Swag.require(not workspace.hasSceneTransport() and not workspace.canPlayScene())
     var pointer = explorer.grid.surfaceRect().center()
-    host.surface.surfaceToScreen(&pointer)
+    host.surface.surfaceToScreen(ref pointer)
     host.moveMouse(pointer)
     host.finishAnimations()
 
@@ -119,15 +119,15 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let first = scopeTestDataPath("sample.cpp")
     workspace.openScene([first, scopeTestDataPath("viewer.png")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     document.openExplorer(unwrap Path.directoryName(first))
     let explorer = unwrap document.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     document.showSearch()
     Swag.require(document.searchBox.hasFocus())
     workspace.closeView(1)
@@ -143,16 +143,16 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: ViewerWindow.MinWidth)
+    let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth)
     defer host.shutdown()
     let file = scopeTestDataPath("sample.cpp")
     workspace.openScene([file, scopeTestDataPath("viewer.png")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let document = workspace.activeDocument()
     document.openExplorer(unwrap Path.directoryName(file))
     let explorer = unwrap document.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     scene.split = 0.18
     workspace.layoutScene()
 
@@ -205,17 +205,17 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let file = scopeTestDataPath("sample.cpp")
     workspace.openDocument(file)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openDocument(scopeTestDataPath("viewer.srt"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     document.openExplorer(unwrap Path.directoryName(file))
     let explorer = unwrap document.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     let tabs = workspace.tabs
     Swag.require(tabs.isVisible() and explorer.address.surfaceRect().y >= tabs.surfaceRect().bottom())
     workspace.closeScene(0)

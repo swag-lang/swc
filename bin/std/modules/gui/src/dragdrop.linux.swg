@@ -24,7 +24,7 @@ namespace LinuxDrag
     struct Source
     {
         window:   u32
-        data:     *DragData?
+        data:     maybe *DragData
         target:   u32
         proxy:    u32
         version:  u32
@@ -35,7 +35,7 @@ namespace LinuxDrag
         success:  bool
     }
 
-    var activeSource: *Source?
+    var activeSource: maybe *Source
 
     func property(context: *LinuxDesktop.Context, window, atom: u32)->LinuxSelection.Value
     {
@@ -60,7 +60,7 @@ namespace LinuxDrag
         result.valid  = true
         if count
         {
-            result.bytes.add(Swag.makeSlice(cast(const [*]u8, context.xcb_get_property_value(reply)), cast(u64, count)))
+            result.bytes.add(Swag.makeSlice(cast([*] const u8, context.xcb_get_property_value(reply)), cast(u64, count)))
         }
 
         return result
@@ -84,7 +84,7 @@ namespace LinuxDrag
                                                                   0,
                                                                   recipient,
                                                                   0,
-                                                                  cast(const [*]u8, &packet)))
+                                                                  cast([*] const u8, ref packet)))
             return true
         }
 
@@ -164,7 +164,7 @@ namespace LinuxDrag
         return -1
     }
 
-    func decodeFiles(data: *DragData, bytes: const [..]u8)
+    func decodeFiles(data: *DragData, bytes: [..] const u8)
     {
         for line in Tokenize.split(cast(string, bytes), '\n'_u8)
         {
@@ -285,7 +285,7 @@ namespace LinuxDrag
         let source = activeSource
         if source and source.window == target.source and source.data
         {
-            target.data = source.data[]
+            target.data = deref source.data
             return
         }
 
@@ -362,7 +362,7 @@ namespace LinuxDrag
 
                 if format == uri
                 {
-                    decodeFiles(&target.data, value.bytes.toSlice())
+                    decodeFiles(ref target.data, value.bytes.toSlice())
                 }
                 else if format == png
                 {
@@ -433,12 +433,12 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
         return false
     }
 
-    let target = &surface.dropTarget
+    let target = ref surface.dropTarget
     if packet.type == (catch LinuxDesktop.atom(context, "XdndEnter") orelse 0)
     {
         if target.source
         {
-            surface.app.dragLeave(&target.data)
+            surface.app.dragLeave(ref target.data)
         }
 
         Swag.drop(target, 1)
@@ -459,7 +459,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
                formats.format == 32 and
                formats.bytes.count % 4 == 0
             {
-                target.formats.add(Swag.makeSlice(cast(const [*]u32, formats.bytes.storage()), formats.bytes.count / 4))
+                target.formats.add(Swag.makeSlice(cast([*] const u32, formats.bytes.storage()), formats.bytes.count / 4))
             }
         }
         else
@@ -477,7 +477,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
            actions.bytes.count % 4 == 0
         {
             target.actionsKnown = true
-            let atoms = cast(const [*]u32, actions.bytes.storage())
+            let atoms = cast([*] const u32, actions.bytes.storage())
             for index in actions.bytes.count / 4
             {
                 target.allowed |= LinuxDrag.atomEffect(context, atoms[index])
@@ -494,7 +494,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
 
     if packet.type == (catch LinuxDesktop.atom(context, "XdndLeave") orelse 0)
     {
-        surface.app.dragLeave(&target.data)
+        surface.app.dragLeave(ref target.data)
         target.data.clear()
         target.source = 0
         return true
@@ -519,7 +519,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
         }
 
         LinuxDrag.load(target)
-        target.effect = surface.app.dragUpdate(surface, target.position, &target.data, target.allowed, target.modifiers)
+        target.effect = surface.app.dragUpdate(surface, target.position, ref target.data, target.allowed, target.modifiers)
         if not target.allowed.has(target.effect) or LinuxDrag.effectAtom(context, target.effect) == 0
         {
             target.effect = .None
@@ -533,7 +533,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
     if packet.type == (catch LinuxDesktop.atom(context, "XdndDrop") orelse 0)
     {
         LinuxDrag.load(target)
-        let effect   = surface.app.dragDrop(surface, target.position, &target.data, target.allowed, target.modifiers)
+        let effect   = surface.app.dragDrop(surface, target.position, ref target.data, target.allowed, target.modifiers)
         let accepted = LinuxDrag.effectAtom(context, effect) != 0 and target.allowed.has(effect)
         discard LinuxDrag.send(context, target.source, target.source, "XdndFinished", [surface.windowId, accepted ? 1_u32 : 0_u32, accepted ? LinuxDrag.effectAtom(context, effect) : 0_u32, 0, 0])
         target.source = 0
@@ -565,7 +565,7 @@ internal impl Surface
                                                                        4,
                                                                        32,
                                                                        1,
-                                                                       &version))
+                                                                       ref version))
             .dropTargetActive = true
         }
     }
@@ -587,9 +587,9 @@ namespace LinuxDrag
 {
     struct Preview
     {
-        library:           *void?
-        cursorLibrary:     *void?
-        display:           *void?
+        library:           maybe *void
+        cursorLibrary:     maybe *void
+        display:           maybe *void
         cursor:            u32
         late closeDisplay: Linux.XCloseDisplay_fn
         late freeCursor:   Linux.XFreeCursor_fn
@@ -626,7 +626,7 @@ namespace LinuxDrag
             .library       = null
         }
 
-        func create(picture: const *Image?)->Preview
+        func create(picture: maybe *const Image)->Preview
         {
             var result: #returntype
             if not picture or not picture.isValid()
@@ -736,7 +736,7 @@ namespace LinuxDrag
             let aware = property(context, window, awareAtom)
             if aware.valid and aware.type == 4 and aware.format == 32 and aware.bytes.count >= 4
             {
-                let version = cast(const [*]u32, aware.bytes.storage())[0]
+                let version = cast([*] const u32, aware.bytes.storage())[0]
                 if version >= 3
                 {
                     result.target  = window
@@ -748,13 +748,13 @@ namespace LinuxDrag
                        proxy.format == 32 and
                        proxy.bytes.count == 4
                     {
-                        let id     = cast(const [*]u32, proxy.bytes.storage())[0]
+                        let id     = cast([*] const u32, proxy.bytes.storage())[0]
                         let verify = property(context, id, proxyAtom)
                         if verify.valid and
                            verify.type == 33 and
                            verify.format == 32 and
                            verify.bytes.count == 4 and
-                           cast(const [*]u32, verify.bytes.storage())[0] == id
+                           cast([*] const u32, verify.bytes.storage())[0] == id
                         {
                             result.proxy = id
                         }
@@ -785,7 +785,7 @@ namespace LinuxDrag
         return result
     }
 
-    func fulfill(context: *LinuxDesktop.Context, data: *DragData, sourceWindow, selection, png, directSave: u32, dropped: bool, contents: const [..]u32)
+    func fulfill(context: *LinuxDesktop.Context, data: *DragData, sourceWindow, selection, png, directSave: u32, dropped: bool, contents: [..] const u32)
     {
         LinuxSelection.mutex.lock()
         let requested = LinuxSelection.requested(selection)
@@ -803,7 +803,7 @@ namespace LinuxDrag
             if destination.valid and destination.format == 8
             {
                 var paths: DragData
-                decodeFiles(&paths, destination.bytes.toSlice())
+                decodeFiles(ref paths, destination.bytes.toSlice())
                 if paths.files.count == 1
                 {
                     catch
@@ -862,7 +862,7 @@ impl Wnd
     // is produced only when a recipient asks; XDS writes after the user releases the pointer.
     // The payload and optional picture are borrowed for this call. A rejected or cancelled
     // drop returns None; successful drops return the recipient's allowed effect.
-    public mtd startDrag(data: *DragData, allowed = DropEffect.Copy, picture: const *Pixel.Image? = null)->DropEffect
+    public mtd startDrag(data: *DragData, allowed = DropEffect.Copy, picture: maybe *const Pixel.Image = null)->DropEffect
     {
         let surface = .surface
         if not surface or
@@ -958,7 +958,7 @@ impl Wnd
             if data.hasContents() and data.contents.count <= 1024
             {
                 var metadata: Array!{u8}
-                var stream = ByteStream.openWrite(&metadata)
+                var stream = ByteStream.openWrite(ref metadata)
                 stream.writeLittleEndian(cast(u32, data.contents.count))
                 for content, index in data.contents
                 {
@@ -1076,7 +1076,7 @@ impl Wnd
             messages.add(LinuxSelection.service.clientMessages.toSlice())
             LinuxSelection.service.clientMessages.clear()
             LinuxSelection.mutex.unlock()
-            for &message in messages
+            for ref message in messages
             {
                 discard dispatchDragNativeEvent(surface, cast(*Linux.xcb_generic_event_t, cast(*void, message)))
             }

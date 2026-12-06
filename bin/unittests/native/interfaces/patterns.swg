@@ -28,7 +28,7 @@ interface IDispatch
 
 struct Base
 {
-    itf:   IDispatch?
+    itf:   maybe IDispatch
     value: s32 = 10
 }
 
@@ -71,9 +71,9 @@ func dispatch(base: *Base)->s32
 {
     var base: Base
     base.itf = cast(IDispatch, base)
-    Swag.require(dispatch(&base) == 10)
+    Swag.require(dispatch(ref base) == 10)
 
     var child: Child
     child.itf = cast(IDispatch, child)
-    Swag.require(dispatch(&child.base) == 20)
+    Swag.require(dispatch(ref child.base) == 20)
 }

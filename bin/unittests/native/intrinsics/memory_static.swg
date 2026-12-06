@@ -7,7 +7,7 @@
 // the two disagree about which sequence was greater.
 
 #[Swag.NoInline]
-func compareDynamic(left, right: const [*] void, size: u64)->s32
+func compareDynamic(left, right: [*] const void, size: u64)->s32
 {
     return Swag.memcmp(left, right, size)
 }
@@ -21,15 +21,15 @@ func fillDynamic(target: [*] void, value: u8, size: u64)
 // The sizes below straddle every block width the materialized forms use: the vector block, the
 // machine word, and each smaller tail step.
 #[Swag.NoInline]
-func compareStatic1(left, right: const [*] u8)->s32 => Swag.memcmp(left, right, 1)
+func compareStatic1(left, right: [*] const u8)->s32 => Swag.memcmp(left, right, 1)
 #[Swag.NoInline]
-func compareStatic7(left, right: const [*] u8)->s32 => Swag.memcmp(left, right, 7)
+func compareStatic7(left, right: [*] const u8)->s32 => Swag.memcmp(left, right, 7)
 #[Swag.NoInline]
-func compareStatic16(left, right: const [*] u8)->s32 => Swag.memcmp(left, right, 16)
+func compareStatic16(left, right: [*] const u8)->s32 => Swag.memcmp(left, right, 16)
 #[Swag.NoInline]
-func compareStatic17(left, right: const [*] u8)->s32 => Swag.memcmp(left, right, 17)
+func compareStatic17(left, right: [*] const u8)->s32 => Swag.memcmp(left, right, 17)
 #[Swag.NoInline]
-func compareStatic64(left, right: const [*] u8)->s32 => Swag.memcmp(left, right, 64)
+func compareStatic64(left, right: [*] const u8)->s32 => Swag.memcmp(left, right, 64)
 
 #[Swag.NoInline]
 func fillStatic8(target: [*] u8, value: u8) { Swag.memset(target, value, 8) }
@@ -52,10 +52,10 @@ func fillStatic67(target: [*] u8, value: u8) { Swag.memset(target, value, 67) }
 
     high[3] = 0xFF
     low[3]  = 0x01
-    Swag.require(compareStatic64(&high[0], &low[0]) > 0)
-    Swag.require(compareStatic64(&low[0], &high[0]) < 0)
-    Swag.require(compareStatic64(&high[0], &low[0]) == compareDynamic(&high[0], &low[0], 64))
-    Swag.require(compareStatic64(&low[0], &high[0]) == compareDynamic(&low[0], &high[0], 64))
+    Swag.require(compareStatic64(ref high[0], ref low[0]) > 0)
+    Swag.require(compareStatic64(ref low[0], ref high[0]) < 0)
+    Swag.require(compareStatic64(ref high[0], ref low[0]) == compareDynamic(ref high[0], ref low[0], 64))
+    Swag.require(compareStatic64(ref low[0], ref high[0]) == compareDynamic(ref low[0], ref high[0], 64))
 }
 
 // The materialized answer matches the runtime one for a difference at every position, whatever
@@ -75,32 +75,32 @@ func fillStatic67(target: [*] u8, value: u8) { Swag.memset(target, value, 67) }
         let saved = right[position]
         right[position] = saved ^ 0x80_u8
 
-        Swag.require(compareStatic64(&left[0], &right[0]) == compareDynamic(&left[0], &right[0], 64))
+        Swag.require(compareStatic64(ref left[0], ref right[0]) == compareDynamic(ref left[0], ref right[0], 64))
         if position < 17
         {
-            Swag.require(compareStatic17(&left[0], &right[0]) == compareDynamic(&left[0], &right[0], 17))
+            Swag.require(compareStatic17(ref left[0], ref right[0]) == compareDynamic(ref left[0], ref right[0], 17))
         }
         if position < 16
         {
-            Swag.require(compareStatic16(&left[0], &right[0]) == compareDynamic(&left[0], &right[0], 16))
+            Swag.require(compareStatic16(ref left[0], ref right[0]) == compareDynamic(ref left[0], ref right[0], 16))
         }
         if position < 7
         {
-            Swag.require(compareStatic7(&left[0], &right[0]) == compareDynamic(&left[0], &right[0], 7))
+            Swag.require(compareStatic7(ref left[0], ref right[0]) == compareDynamic(ref left[0], ref right[0], 7))
         }
         if position < 1
         {
-            Swag.require(compareStatic1(&left[0], &right[0]) == compareDynamic(&left[0], &right[0], 1))
+            Swag.require(compareStatic1(ref left[0], ref right[0]) == compareDynamic(ref left[0], ref right[0], 1))
         }
 
         right[position] = saved
     }
 
-    Swag.require(compareStatic64(&left[0], &right[0]) == 0)
-    Swag.require(compareStatic17(&left[0], &right[0]) == 0)
-    Swag.require(compareStatic16(&left[0], &right[0]) == 0)
-    Swag.require(compareStatic7(&left[0], &right[0]) == 0)
-    Swag.require(compareStatic1(&left[0], &right[0]) == 0)
+    Swag.require(compareStatic64(ref left[0], ref right[0]) == 0)
+    Swag.require(compareStatic17(ref left[0], ref right[0]) == 0)
+    Swag.require(compareStatic16(ref left[0], ref right[0]) == 0)
+    Swag.require(compareStatic7(ref left[0], ref right[0]) == 0)
+    Swag.require(compareStatic1(ref left[0], ref right[0]) == 0)
 }
 
 // A non-zero fill writes the same bytes whether the compiler materializes it or the runtime does,
@@ -110,15 +110,15 @@ func fillStatic67(target: [*] u8, value: u8) { Swag.memset(target, value, 67) }
     var materialized: [80] u8
     var called:       [80] u8
 
-    fillStatic8(&materialized[0], 0xA5)
-    fillDynamic(&called[0], 0xA5, 8)
+    fillStatic8(ref materialized[0], 0xA5)
+    fillDynamic(ref called[0], 0xA5, 8)
     Swag.require(materialized == called)
 
-    fillStatic64(&materialized[0], 0x5A)
-    fillDynamic(&called[0], 0x5A, 64)
+    fillStatic64(ref materialized[0], 0x5A)
+    fillDynamic(ref called[0], 0x5A, 64)
     Swag.require(materialized == called)
 
-    fillStatic67(&materialized[0], 0xC3)
-    fillDynamic(&called[0], 0xC3, 67)
+    fillStatic67(ref materialized[0], 0xC3)
+    fillDynamic(ref called[0], 0xC3, 67)
     Swag.require(materialized == called)
 }

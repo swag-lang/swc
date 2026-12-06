@@ -144,9 +144,9 @@ func makeLinearDng(littleEndian: bool)->Array!{u8}
         Swag.require(Memory.compare(reduced.image.pixels.storage(), Expected.buffer + 3, 3) == 0)
 
         var rejected = false
-        discard catch Raw.loadPreview(name, {maxDecodedBytes: 3}, rasterSide: 1)
+        discard catch Raw.loadPreview(name, {maxDecodedBytes: 3}, rasterSide: 1) as e
         {
-            Swag.require(Swag.err is UnsupportedFormatError)
+            Swag.require(e is UnsupportedFormatError)
             rejected = true
         }
 

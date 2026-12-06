@@ -15,11 +15,11 @@ using Swag, Core, Pixel
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255,
         255, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 255]
     let source   = Image.create(3, 2, .RGBA8, pixels)
-    let original = ImageView.create(&host.root, {0, 0, 130, 160})
+    let original = ImageView.create(ref host.root, {0, 0, 130, 160})
     original.setImage(source)
     original.setDisplaySize(90, 60)
     original.actualSize()
-    let view = ImageView.create(&host.root, {130, 0, 130, 160})
+    let view = ImageView.create(ref host.root, {130, 0, 130, 160})
     view.setImage(source)
     view.setDisplaySize(90, 60)
     view.actualSize()
@@ -28,6 +28,6 @@ using Swag, Core, Pixel
 
     Swag.require(view.image.width == 3 and view.image.height == 2)
     Swag.require(view.rotationQuarterTurns == 3 and view.isMirrored)
-    var rendered = host.render(&host.root)
-    Pixel.Testing.assertImageGolden(&rendered, "imageview.transform")
+    var rendered = host.render(ref host.root)
+    Pixel.Testing.assertImageGolden(ref rendered, "imageview.transform")
 }

@@ -12,7 +12,7 @@ struct OuterValue
 
 struct OuterPtr
 {
-    using p: *Inner?
+    using p: maybe *Inner
 }
 
 struct OuterAnonymousStruct
@@ -71,7 +71,7 @@ func semaTest005()
     Swag.assert(out.v.x == 7)
 
     var outPtr: OuterPtr
-    outPtr.p = &innerVal
+    outPtr.p = ref innerVal
     outPtr.x = 9
     Swag.assert(innerVal.x == 9)
 }
@@ -81,11 +81,11 @@ func semaTest006()
     var out: OuterValue
     out.x = 11
 
-    let basePtr: const *Inner = &out
-    #assert(#typeof(basePtr) == const *Inner)
+    let basePtr: *const Inner = ref out
+    #assert(#typeof(basePtr) == *const Inner)
 
-    let baseRef: const *Inner = &out
-    #assert(#typeof(baseRef) == const *Inner)
+    let baseRef: *const Inner = ref out
+    #assert(#typeof(baseRef) == *const Inner)
 }
 
 struct Inner2

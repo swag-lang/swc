@@ -37,13 +37,13 @@ func assertMarkdownTypography(theme: u32, name: string, width = 960_u32, dpiScal
                     ```swag
                     let count = 42
                     ```"""
-    let view   = Markdown.View.createText(&host.root, source)
+    let view   = Markdown.View.createText(ref host.root, source)
     view.resize(width, height)
     Viewers.MarkdownText.applyViewerStyle(view, theme, 1)
     view.applyLayout()
     Testing.assertContentFits(view)
     var image = host.render(view)
-    assertScopeImageGolden(&image, name)
+    assertScopeImageGolden(ref image, name)
 }
 
 #[Swag.TestTag("golden")]

@@ -98,7 +98,7 @@ impl Hash.IHash32 for SoftMaskKey
 {
     mtd const impl compute()->u32
     {
-        let t    = &.transform
+        let t    = ref .transform
         var hash = .groupId
         for value in [t.m11, t.m12, t.m21, t.m22, t.tx, t.ty, .pageWidth, .pageHeight]
         {
@@ -176,7 +176,7 @@ internal func readSoftMask(parser: *PdfParser, entry: u32, ctm: Transform2)->Sof
     let group = parser.dict(groupId, "Group")
     var spaceErrorOutcome: Swag.Error
     var space: #decltype(expect resolveImageSpace(parser, parser.dictRaw(group, "CS"), parser.dict(groupId, "Resources"), 0))
-    catch { space = try resolveImageSpace(parser, parser.dictRaw(group, "CS"), parser.dict(groupId, "Resources"), 0) } as spaceErrorOutcome
+    catch { space = try resolveImageSpace(parser, parser.dictRaw(group, "CS"), parser.dict(groupId, "Resources"), 0) } into spaceErrorOutcome
     let spaceError = spaceErrorOutcome.value()
     var values: [8] f32
     let count      = Math.min(parser.nodes[backdropId].values.count, 8_u64)
@@ -187,7 +187,7 @@ internal func readSoftMask(parser: *PdfParser, entry: u32, ctm: Transform2)->Sof
 
     if spaceError == null
     {
-        result.backdrop = spaceColor(&space, values[0 until count])
+        result.backdrop = spaceColor(ref space, values[0 until count])
     }
     else if count >= 1
     {
@@ -231,8 +231,8 @@ internal func softMaskCoverage(group: *SoftMaskGroup, region: Math.Rectangle)->I
         options.scale = cast(f32, SoftMaskMaxDimension) / longest
     }
 
-    let rendered = #move try renderPage(&group.page, options)
-    result = #move coverageImage(&rendered, group.kind)
+    let rendered = #move try renderPage(ref group.page, options)
+    result = #move coverageImage(ref rendered, group.kind)
     return #move result
 }
 
@@ -240,23 +240,23 @@ internal func softMaskCoverage(group: *SoftMaskGroup, region: Math.Rectangle)->I
 //
 // The colour is left white so the image is a pure multiplier: a brush tinted with the mark's own
 // colour then produces exactly that colour at the coverage the mask states.
-private func coverageImage(rendered: const *Image, kind: SoftMaskKind)->Image
+private func coverageImage(rendered: *const Image, kind: SoftMaskKind)->Image
 {
     var result = #move Image.create(rendered.width, rendered.height, .RGBA8)
     Swag.assert(rendered.pixelFormat == .BGRA8)
     if kind == .Luminosity
     {
-        copyMaskCoverage!{true}(&result, rendered)
+        copyMaskCoverage!{true}(ref result, rendered)
     }
     else
     {
-        copyMaskCoverage!{false}(&result, rendered)
+        copyMaskCoverage!{false}(ref result, rendered)
     }
 
     return #move result
 }
 
-private func(const Luminosity: bool) copyMaskCoverage(result: *Image, rendered: const *Image)
+private func copyMaskCoverage!{Luminosity: bool}(result: *Image, rendered: *const Image)
 {
     const White = 0x00FF_FFFF_u32
     let count  = cast(u64, rendered.width) * cast(u64, rendered.height)

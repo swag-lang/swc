@@ -30,7 +30,7 @@ struct Large
 union Bits
 {
     number:  u64
-    pointer: *s32?
+    pointer: maybe *s32
 }
 
 // --- Faults ---
@@ -52,7 +52,7 @@ func extractWrongTypeFromAny(boxed: any)->s32
 func readSmallAsLarge()->s64
 {
     var small: Small
-    let wide = cast(*Large, &small)     // swc-expected-error {{sema_err_fallible_cast_requires_handler}}
+    let wide = cast(*Large, ref small)     // swc-expected-error {{sema_err_fallible_cast_requires_handler}}
     return wide.d
 }
 
@@ -67,8 +67,8 @@ func readLargeAsSmall(large: *Large)->*Small
 func reinterpretSmallAddress()->bool
 {
     var small: Small
-    let wide = cast(*Large, cast(*void, &small))
-    return cast(*void, wide) == cast(*void, &small)
+    let wide = cast(*Large, cast(*void, ref small))
+    return cast(*void, wide) == cast(*void, ref small)
 }
 
 #test
@@ -100,7 +100,7 @@ func relatedPointerRoundTrip()->s32
 {
     var derived: Derived
     derived.extra = 17
-    let base      = cast(*Small, &derived)
+    let base      = cast(*Small, ref derived)
     let recovered = assume cast(*Derived, base)
     return recovered.extra
 }
@@ -116,7 +116,7 @@ func extractRightTypeFromAny(boxed: any)->s32
 func tryAnyType()->bool
 {
     var value      = 42_s32
-    let boxed: any = Swag.makeAny(&value, s32)
+    let boxed: any = Swag.makeAny(ref value, s32)
     return boxed is s32
 }
 

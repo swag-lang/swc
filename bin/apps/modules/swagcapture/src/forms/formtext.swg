@@ -40,9 +40,9 @@ struct FormText
         gizmo:       GizmoRect
         isDirty:     bool
         isDirtyFont: bool
-        typeFace:    *TypeFace?
+        typeFace:    maybe *TypeFace
 
-        cacheFace:    *TypeFace?
+        cacheFace:    maybe *TypeFace
         cachebSize:   f32
         cachesSize:   f32
         cachefSize:   f32
@@ -74,13 +74,13 @@ impl FormText
     // what is painted and what answers for the extent.
     mtd measuredPath(idx: u64)->*LinePathList
     {
-        let borderPath = &.borderPaths[idx]
+        let borderPath = ref .borderPaths[idx]
         if borderPath.count()
         {
             return borderPath
         }
 
-        return &.paths[idx]
+        return ref .paths[idx]
     }
 
     // The typeface of the form: the one its font names, loaded once and again when the font
@@ -141,26 +141,26 @@ impl FormText
         .totalY = 0
         for t, idx in tokens
         {
-            let pathl = &.paths[idx]
-            pathl[] = expect face.buildStringOutline(t, cast(u32, fSize), cast(u32, sSize))
+            let pathl = ref .paths[idx]
+            deref pathl = expect face.buildStringOutline(t, cast(u32, fSize), cast(u32, sSize))
             pathl.flatten(.High)
             pathl.clean()
 
-            let borderPath = &.borderPaths[idx]
+            let borderPath = ref .borderPaths[idx]
             if not Math.isZeroEpsilon(bSize) and .borderColor.a
             {
-                borderPath[] = expect face.buildStringOutline(t, cast(u32, fSize), cast(u32, sSize))
+                deref borderPath = expect face.buildStringOutline(t, cast(u32, fSize), cast(u32, sSize))
                 borderPath.flatten(.Normal)
                 borderPath.clean()
                 borderPath.offset(bSize, .joinStyle, 0.25)
                 borderPath.clean()
 
-                let ring = &.ringPaths[idx]
-                ring[] = borderPath[]
+                let ring = ref .ringPaths[idx]
+                deref ring = deref borderPath
                 for glyph in pathl.toSlice()
                 {
                     let hole = ring.newPath()
-                    hole[] = glyph[]
+                    deref hole = deref glyph
                 }
             }
 
@@ -181,7 +181,7 @@ impl IForm for FormText
 {
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormText?, ptr) orelse null
+        let other = catch cast(maybe *FormText, ptr) orelse null
         if not other
         {
             return false
@@ -348,9 +348,9 @@ impl IForm for FormText
         case .RightBottom: y0 = pp.bottom() - addSize - totalYZ
         }
 
-        for &pathl, idx in .paths
+        for ref pathl, idx in .paths
         {
-            let borderPath = &.borderPaths[idx]
+            let borderPath = ref .borderPaths[idx]
             let mp         = .measuredPath(idx)
             let wt         = (mp.maxBounds.x - mp.minBounds.x) * zscale
             let ht         = (mp.maxBounds.y - mp.minBounds.y) * zscale
@@ -386,7 +386,7 @@ impl IForm for FormText
                 }
                 else
                 {
-                    painter.fillPath(&.ringPaths[idx], .borderColor, .EvenOdd)
+                    painter.fillPath(ref .ringPaths[idx], .borderColor, .EvenOdd)
                 }
             }
 
@@ -401,7 +401,7 @@ impl IForm for FormText
         }
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
         .gizmo.setupForForm(me)

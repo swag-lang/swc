@@ -7,7 +7,7 @@ using Swag, Core, Core.Errors
 {
     const Samples: [10] u16 = [0x00FF, 0x7FFF, 0x1234, 0xFEED, 0x9EFF,
                                0x0001, 0xFFFF, 0xAA55, 0x7EAD, 0x1200]
-    let source = Image.create(5, 2, .Gray16, Swag.makeSlice(cast(const [*] u8, Samples.buffer), #sizeof(Samples)))
+    let source = Image.create(5, 2, .Gray16, Swag.makeSlice(cast([*] const u8, Samples.buffer), #sizeof(Samples)))
     let pgm    = expect source.encodeToBytes("frame.PGM")
     let pnm    = expect source.encodeToBytes("frame.pnm")
     Swag.require(Slice.equals(pgm.toSlice(), pnm.toSlice()))
@@ -90,10 +90,10 @@ using Swag, Core, Core.Errors
     }
 
     var error: Swag.Error
-    discard catch gray.encodeToBytes("image.ppm") as error
+    discard catch gray.encodeToBytes("image.ppm") into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch rgb.encodeToBytes("image.pbm") as error
+    discard catch rgb.encodeToBytes("image.pbm") into error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch rgb.encodeToBytes("image.pnm", Dpx.EncodeOptions{}) as error
+    discard catch rgb.encodeToBytes("image.pnm", Dpx.EncodeOptions{}) into error
     Swag.require(error.value() is BadParameterError)
 }

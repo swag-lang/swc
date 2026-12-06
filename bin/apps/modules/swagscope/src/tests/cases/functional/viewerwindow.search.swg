@@ -30,17 +30,17 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let bytes  = expect Text.encode(source, .Utf16Le, includeBom: true)
     expect File.writeAllBytes(file, bytes.toSlice())
     var entry = ExplorerEntry{name: "desktop.ini", path: file, size: bytes.count}
-    Swag.require(probeEntry(&entry) and
+    Swag.require(probeEntry(ref entry) and
                  entry.excerpt.contains("[.ShellClassInfo]") and
                  entry.excerpt.contains("Musique 🎵"))
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, file, true)
+    let window = framedViewerWindow(ref host, file, true)
     Swag.require(window.currentView is Code.Panel)
     let view = assume cast(*Code.Panel, window.currentView)
     Swag.require(view.encoding == .Utf16Le and view.languageName == "Configuration")
     window.showSearch()
     window.searchBox.setText("shell32.dll")
-    completeFind(&host, window)
+    completeFind(ref host, window)
     Swag.require(window.searchMatches.count == 2)
     let first = expect Text.encode(Format.toString("%IconResource=", prefix), .Utf16Le, includeBom: true)
     Swag.require(window.searchMatches[0].offset == first.count and window.searchMatches[0].length == 22)
@@ -65,10 +65,10 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     let fileName = Path.combine(testSourceRoot(#curlocation), "datas/comprehensive.md")
     var index    = createViewerPluginRegistry()
-    let window   = ViewerWindow.create(&host.surfaceWnd, #move index)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, #move index)
     window.resize(960, 680)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.applyLayout()
 
     window.showSearch()
@@ -80,7 +80,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(window.searchCloseButton.isVisible())
 
     window.searchBox.setText("Heading")
-    completeFind(&host, window)
+    completeFind(ref host, window)
     Swag.require(window.searchMatches.count > 1 and
                  window.searchNext.isEnabled() and
                  window.searchPrevious.isEnabled())
@@ -93,7 +93,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(window.searchOptionsButton.isVisible() and window.searchOptionsButton.isEnabled())
     window.setSearchOption(ViewerCommands.MatchCase)
     Swag.require(window.searchMatchCaseOption)
-    completeFind(&host, window)
+    completeFind(ref host, window)
 
     let menu = window.createSearchOptionsMenu()
     var matchCaseChecked = false
@@ -129,7 +129,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         discard expect File.writeAllText(fileName, source)
 
         var host: HeadlessHost
-        let window = framedViewerWindow(&host, fileName, extension == ".txt")
+        let window = framedViewerWindow(ref host, fileName, extension == ".txt")
         window.lens.open(":450")
         host.finishAnimations()
         let section = unwrap window.lens.results.sections[0]
@@ -143,7 +143,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         if extension == ".txt"
         {
             let text = assume cast(*PlainText.Panel, view)
-            completeTextReads(&host, text)
+            completeTextReads(ref host, text)
             Swag.require(text.currentLine() == 450, Format.toString("line %", text.currentLine()))
             editor = text.editor
         }
@@ -174,7 +174,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
             host.finishAnimations()
             if extension == ".txt"
             {
-                completeTextReads(&host, assume cast(*PlainText.Panel, view))
+                completeTextReads(ref host, assume cast(*PlainText.Panel, view))
             }
             else
             {
@@ -199,7 +199,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     discard expect File.writeAllBytes(fileName, bytes)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, fileName, true)
+    let window = framedViewerWindow(ref host, fileName, true)
     let view   = assume cast(*PlainText.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.encoding == .Utf16Le)
 
@@ -209,7 +209,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(column.entries[0].title == Format.toString(appStrings().lens_GoToLineColumn, 3, 2))
     column.entries[0].run!()
     window.lens.close()
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.residentStart == 16 and view.currentLine() == 3)
     Swag.require(view.editor.cursorLogicalCharPos() == 1)
     Swag.require(Utf8.contains(view.detailsText().toSlice(), Format.toString(PlainText.texts().ui_CurrentColumn, 2).toSlice()))
@@ -221,7 +221,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(offset.entries[0].title == Viewer.jumpRowText(appStrings().lens_GoToOffset, "0xC", "0d12"))
     offset.entries[0].run!()
     window.lens.close()
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     let offsetPosition = Format.toString("start %, line %, column %",
                                          view.residentStart,
                                          view.currentLine(),
@@ -235,7 +235,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(percent.entries[0].title == Viewer.jumpRowText(appStrings().lens_GoToOffset, "0xA", "50%"))
     percent.entries[0].run!()
     window.lens.close()
-    completeTextReads(&host, view)
+    completeTextReads(ref host, view)
     Swag.require(view.residentStart == 10)
 }
 
@@ -245,9 +245,9 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.txt"), false)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.txt"), false)
     window.openFile(scopeTestDataPath("viewer.damaged.xlsx"))
-    completeViewerWindowClassification(&host, window)
+    completeViewerWindowClassification(ref host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "xlsx")
 
     window.lens.open()
@@ -260,7 +260,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     Swag.require(listed)
 
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.lens.isOpen() and not window.instances[window.activeChoiceIndex].failureReason.isEmpty())
     for section in window.lens.results.sections where section
     {
@@ -274,7 +274,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 // led by its number, and `:` with a number the start of that line. A reload reads the file again.
 #test
 {
-    func inFile(window: *ViewerWindow)->*Lens.Section?
+    func inFile(window: *ViewerWindow)->maybe *Lens.Section
     {
         for section in window.lens.results.sections where section!.label == appStrings().lens_InFile
         {
@@ -289,7 +289,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     discard expect File.writeAllText(fileName, "first ALPHA alpha\r\nsecond beta\r\nthird alpha\r\n")
 
     var host: HeadlessHost
-    let window = framedViewerWindow(&host, fileName, true)
+    let window = framedViewerWindow(ref host, fileName, true)
     window.lens.open("alpha")
     host.finishAnimations()
     let found = unwrap inFile(window)
@@ -313,7 +313,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     discard expect File.writeAllText(fileName, "beta\nalpha first\nalpha\nmore\nlast\n")
     window.reloadCurrentFile()
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.lens.open("alpha")
     host.finishAnimations()
     let reloaded = unwrap inFile(window)
@@ -336,15 +336,15 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     {
         var host: HeadlessHost
         host.setup(960, 680)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.resize(960, 680)
         window.openFile(scopeTestDataPath(name))
-        completeQueuedViewerFile(&host, window)
+        completeQueuedViewerFile(ref host, window)
         window.applyLayout()
 
         window.showSearch()
         window.searchBox.setText("qqzzxx")
-        completeFind(&host, window)
+        completeFind(ref host, window)
         Swag.require(window.searchComplete and window.searchMatches.isEmpty())
         let toolTip = window.searchCountLabel.toolTip.toString()
         if index == 0
@@ -363,15 +363,15 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     var host: HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 680)
     window.openFile(scopeTestDataPath("viewer.mixed-text-scan.pdf"))
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.applyLayout()
 
     window.showSearch()
     window.searchBox.setText("alpha")
-    completeFind(&host, window)
+    completeFind(ref host, window)
     Swag.require(window.searchComplete and window.searchMatches.count == 1)
     Swag.require(window.searchCountLabel.text() == "1/1*")
     let toolTip = window.searchCountLabel.toolTip.toString()
@@ -393,10 +393,10 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     var host: HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.resize(960, 680)
     window.openFile(fileName)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     window.applyLayout()
     host.pump()
     expect File.delete(fileName)
@@ -420,7 +420,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     window.showSearch()
     window.searchBox.setText("lost")
-    completeFind(&host, window)
+    completeFind(ref host, window)
     Swag.require(window.searchComplete and window.searchMatches.isEmpty())
     let toolTip = window.searchCountLabel.toolTip.toString()
     Swag.require(Utf8.contains(toolTip, PdfDocument.texts().ui_OneUnreadable), toolTip)

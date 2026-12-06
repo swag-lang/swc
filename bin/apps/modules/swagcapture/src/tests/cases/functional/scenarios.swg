@@ -16,15 +16,15 @@ impl ScenarioFixture
     {
         testUseScratchLibrary()
         .gui.setup(1024, 640)
-        .gui.bindApplication(&g_App)
-        registerAppStrings(&g_App.resources)
-        registerAppStrings(&.gui.app.resources)
+        .gui.bindApplication(ref g_App)
+        registerAppStrings(ref g_App.resources)
+        registerAppStrings(ref .gui.app.resources)
 
         .rootFolder = Gui.Testing.tempFilePath("capture-scenario-", "")
         expect Directory.create(.rootFolder)
         expect g_Library.setFolder(.rootFolder)
 
-        .main = MainWnd.create(&.gui.surfaceWnd)
+        .main = MainWnd.create(ref .gui.surfaceWnd)
         .main.setPosition({0, 0, 1024, 640})
         .main.applyLayout()
 
@@ -36,8 +36,8 @@ impl ScenarioFixture
     mtd shutdown()
     {
         .main.libWnd.requestClose()
-        Swag.drop(&g_Library, 1)
-        Swag.init(&g_Library, 1)
+        Swag.drop(ref g_Library, 1)
+        Swag.init(ref g_Library, 1)
         .gui.shutdown()
         discard catch Directory.delete(.rootFolder, recurse: true)
         g_Main = null
@@ -115,14 +115,14 @@ func scenarioDeleteCaptureFiles(path: String)
     Swag.require(f.main.libWnd.view.hasFocus())
 
     var answered = false
-    f.gui.app.sigFrame += func|host = &f.gui, answered = &answered|(_)
+    f.gui.app.sigFrame += func|host = ref f.gui, answered = ref answered|(_)
     {
-        if answered[]
+        if deref answered
         {
             return
         }
 
-        answered[] = true
+        deref answered = true
         host.keyPress(.Return)
     }
 
@@ -346,7 +346,7 @@ func scenarioDeleteCaptureFiles(path: String)
     defer scenarioDeleteCaptureFiles(secondPath)
 
     f.toggleLibrary()
-    var firstItem: *LibraryItem?
+    var firstItem: maybe *LibraryItem
     for item in f.main.libWnd.view.items where item.fi.fullName == firstPath
     {
         firstItem = item

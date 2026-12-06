@@ -15,10 +15,10 @@ impl IWnd for ScrollThumbSamples
         let theme   = .theme()
         let color   = .themeColors().scrollBar_PressedBox
         let painter = evt.paintContext.painter
-        theme.drawSubRect(painter, {8, 8, 4, 16}, &theme.rects.scrollBar_BoxV, color)
-        theme.drawSubRect(painter, {24, 8, 4, 40}, &theme.rects.scrollBar_BoxV, color)
-        theme.drawSubRect(painter, {48, 8, 16, 4}, &theme.rects.scrollBar_BoxH, color)
-        theme.drawSubRect(painter, {48, 24, 40, 4}, &theme.rects.scrollBar_BoxH, color)
+        theme.drawSubRect(painter, {8, 8, 4, 16}, ref theme.rects.scrollBar_BoxV, color)
+        theme.drawSubRect(painter, {24, 8, 4, 40}, ref theme.rects.scrollBar_BoxV, color)
+        theme.drawSubRect(painter, {48, 8, 16, 4}, ref theme.rects.scrollBar_BoxH, color)
+        theme.drawSubRect(painter, {48, 24, 40, 4}, ref theme.rects.scrollBar_BoxH, color)
     }
 }
 
@@ -29,7 +29,7 @@ impl IWnd for ScrollThumbSamples
     {
         var host: Testing.HeadlessHost
         host.setup(104, 64, dpiScale: scale)
-        let samples = Wnd.create!{ScrollThumbSamples}(&host.root, "", {0, 0, 104, 64})
+        let samples = Wnd.create!{ScrollThumbSamples}(ref host.root, "", {0, 0, 104, 64})
         samples.backgroundStyle = .View
         var image = host.render(samples)
         Swag.require(image.pixelColor(cast(s32, 10 * scale), cast(s32, 16 * scale)) != host.theme.colors.view_Bk)

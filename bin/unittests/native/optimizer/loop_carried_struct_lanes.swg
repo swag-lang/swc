@@ -14,7 +14,7 @@ struct Three { x, y, z: f64 }
 struct Words { a, b, c: u64 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func pairs16(p: const [*] Two, n: u64)->f64
+func pairs16(p: [*] const Two, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -25,7 +25,7 @@ func pairs16(p: const [*] Two, n: u64)->f64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func pairs16Ref(p: const [*] Two, n: u64)->f64
+func pairs16Ref(p: [*] const Two, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -36,7 +36,7 @@ func pairs16Ref(p: const [*] Two, n: u64)->f64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func pairs24(p: const [*] Three, n: u64)->f64
+func pairs24(p: [*] const Three, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -47,7 +47,7 @@ func pairs24(p: const [*] Three, n: u64)->f64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func pairs24Ref(p: const [*] Three, n: u64)->f64
+func pairs24Ref(p: [*] const Three, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -59,7 +59,7 @@ func pairs24Ref(p: const [*] Three, n: u64)->f64
 
 // The next element is read before the current one.
 #[Swag.Optimize(true), Swag.NoInline]
-func reversed8(p: const [*] One, n: u64)->f64
+func reversed8(p: [*] const One, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -70,7 +70,7 @@ func reversed8(p: const [*] One, n: u64)->f64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func reversed8Ref(p: const [*] One, n: u64)->f64
+func reversed8Ref(p: [*] const One, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -82,7 +82,7 @@ func reversed8Ref(p: const [*] One, n: u64)->f64
 
 // The current element is read twice.
 #[Swag.Optimize(true), Swag.NoInline]
-func twice8(p: const [*] One, n: u64)->f64
+func twice8(p: [*] const One, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -93,7 +93,7 @@ func twice8(p: const [*] One, n: u64)->f64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func twice8Ref(p: const [*] One, n: u64)->f64
+func twice8Ref(p: [*] const One, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -105,7 +105,7 @@ func twice8Ref(p: const [*] One, n: u64)->f64
 
 // Every lane of both elements, crossed as in a vector product.
 #[Swag.Optimize(true), Swag.NoInline]
-func cross24(p: const [*] Three, n: u64)->f64
+func cross24(p: [*] const Three, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -118,7 +118,7 @@ func cross24(p: const [*] Three, n: u64)->f64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func cross24Ref(p: const [*] Three, n: u64)->f64
+func cross24Ref(p: [*] const Three, n: u64)->f64
 {
     var s = 0.0_f64
     for i in n
@@ -132,7 +132,7 @@ func cross24Ref(p: const [*] Three, n: u64)->f64
 
 // Integer lanes, the next element read first.
 #[Swag.Optimize(true), Swag.NoInline]
-func words24(p: const [*] Words, n: u64)->u64
+func words24(p: [*] const Words, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -143,7 +143,7 @@ func words24(p: const [*] Words, n: u64)->u64
 }
 
 #[Swag.Optimize(false), Swag.NoInline]
-func words24Ref(p: const [*] Words, n: u64)->u64
+func words24Ref(p: [*] const Words, n: u64)->u64
 {
     var s = 0_u64
     for i in n
@@ -201,17 +201,17 @@ func aliased24Ref(p: [*] Three, other: [*] f64, n: u64)->f64
 
     for n in 15_u64
     {
-        Swag.require(pairs16(&twos[0], n) == pairs16Ref(&twos[0], n))
-        Swag.require(pairs24(&threes[0], n) == pairs24Ref(&threes[0], n))
-        Swag.require(reversed8(&ones[0], n) == reversed8Ref(&ones[0], n))
-        Swag.require(twice8(&ones[0], n) == twice8Ref(&ones[0], n))
-        Swag.require(cross24(&threes[0], n) == cross24Ref(&threes[0], n))
-        Swag.require(words24(&words[0], n) == words24Ref(&words[0], n))
+        Swag.require(pairs16(ref twos[0], n) == pairs16Ref(ref twos[0], n))
+        Swag.require(pairs24(ref threes[0], n) == pairs24Ref(ref threes[0], n))
+        Swag.require(reversed8(ref ones[0], n) == reversed8Ref(ref ones[0], n))
+        Swag.require(twice8(ref ones[0], n) == twice8Ref(ref ones[0], n))
+        Swag.require(cross24(ref threes[0], n) == cross24Ref(ref threes[0], n))
+        Swag.require(words24(ref words[0], n) == words24Ref(ref words[0], n))
     }
 
     // Fixed checksums over all fifteen trips.
-    Swag.require(pairs24(&threes[0], 15) == 30.0)
-    Swag.require(cross24(&threes[0], 15) == cross24Ref(&threes[0], 15))
+    Swag.require(pairs24(ref threes[0], 15) == 30.0)
+    Swag.require(cross24(ref threes[0], 15) == cross24Ref(ref threes[0], 15))
 }
 
 #test
@@ -226,7 +226,7 @@ func aliased24Ref(p: [*] Three, other: [*] f64, n: u64)->f64
         }
 
         // other[i * 3] is p[i + 1].x: each trip overwrites the next element.
-        Swag.require(aliased24(&a[0], &a[1].x, n) == aliased24Ref(&b[0], &b[1].x, n))
+        Swag.require(aliased24(ref a[0], ref a[1].x, n) == aliased24Ref(ref b[0], ref b[1].x, n))
         for i in 10
         {
             Swag.require(a[i].x == b[i].x)
@@ -240,6 +240,6 @@ func aliased24Ref(p: [*] Three, other: [*] f64, n: u64)->f64
             c[i].x = cast(f64, i) * 2.0
             d[i].x = c[i].x
         }
-        Swag.require(aliased24(&c[0], &e[0], n) == aliased24Ref(&d[0], &f[0], n))
+        Swag.require(aliased24(ref c[0], ref e[0], n) == aliased24Ref(ref d[0], ref f[0], n))
     }
 }

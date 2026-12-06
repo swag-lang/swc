@@ -31,7 +31,7 @@ func iconBarHeadlessReset()
     host.setup(240, 80)
     iconBarHeadlessReset()
 
-    let bar = IconBar.create(&host.root, 24, {20, 20})
+    let bar = IconBar.create(ref host.root, 24, {20, 20})
     let b1  = bar.addButton({}, IconBarHeadless_Btn1)
     let b2  = bar.addToggleButton({}, "IconBarHeadless.Btn2")
 
@@ -51,7 +51,7 @@ func iconBarHeadlessReset()
 {
     var host: Testing.HeadlessHost
     host.setup(240, 120)
-    let bar              = IconBar.create(&host.root, 20, {20, 20}, itemPadding: 2)
+    let bar              = IconBar.create(ref host.root, 20, {20, 20}, itemPadding: 2)
     let btn              = bar.addButton({}, IconBarHeadless_Btn1)
     let descriptorWidth  = btn.icon.sizeX
     let descriptorHeight = btn.icon.sizeY
@@ -81,8 +81,8 @@ func iconBarHeadlessReset()
     host.setup(240, 80)
     iconBarHeadlessReset()
 
-    let bar = IconBar.create(&host.root, 24, {20, 20})
-    bar.sigPressed += &iconBarHeadlessPressed
+    let bar = IconBar.create(ref host.root, 24, {20, 20})
+    bar.sigPressed += ref iconBarHeadlessPressed
     bar.addButton({}, IconBarHeadless_Btn1)
 
     // First button is docked on the left, filling the bar origin.
@@ -97,8 +97,8 @@ func iconBarHeadlessReset()
     host.setup(240, 80)
     iconBarHeadlessReset()
 
-    let bar = IconBar.create(&host.root, 24, {20, 20})
-    bar.sigCheckedChanged += &iconBarHeadlessChecked
+    let bar = IconBar.create(ref host.root, 24, {20, 20})
+    bar.sigCheckedChanged += ref iconBarHeadlessChecked
     let b = bar.addToggleButton({}, IconBarHeadless_Btn1)
 
     host.click({34, 34})
@@ -118,7 +118,7 @@ func iconBarHeadlessReset()
     var host: Testing.HeadlessHost
     host.setup(240, 80)
 
-    let bar         = IconBar.create(&host.root, 24, {20, 20})
+    let bar         = IconBar.create(ref host.root, 24, {20, 20})
     let first       = bar.addButton({})
     let second      = bar.addButton({})
     let singleWidth = first.position.width

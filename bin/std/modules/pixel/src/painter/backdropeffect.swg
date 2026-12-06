@@ -107,7 +107,7 @@ impl BackdropEffect
                                                   w,
                                                   h: s32,
                                                   params: BackdropPass,
-                                                  reuse: *RenderTarget?)->BackdropImage
+                                                  reuse: maybe *RenderTarget)->BackdropImage
         {
             let target = reuse orelse renderer.acquireRenderTarget(w, h)
             if not reuse
@@ -157,7 +157,7 @@ impl BackdropEffect
 
                 let offset = Math.max(0.5, radius * scale / extent)
                 var sizes: [7] struct{x, y: s32}
-                var downsampleTargets: Array!{*RenderTarget?}
+                var downsampleTargets: Array!{maybe *RenderTarget}
                 downsampleTargets.resize(cast(u64, levels + 1))
                 sizes[0] = {width, height}
                 downsampleTargets[0] = content.target

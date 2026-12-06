@@ -10,15 +10,15 @@ private func heUpdate(low, previous, current: s32)->s32 => low - #wrap ((previou
 #[Swag.Inline]
 private func hePredict(high, left, right: s32)->s32 => high + #wrap ((left + #wrap right) >> 1)
 
-private func heSynthesizeRow(row, scratch, even: [*] s32, widths: const *[6] u32, levels: u32)
+private func heSynthesizeRow(row, scratch, even: [*] s32, widths: *const ([6] u32), levels: u32)
 {
     using Math.Simd
 
     var level = levels
     while level
     {
-        let count = widths[][level - 1]
-        let lows  = widths[][level]
+        let count = (deref widths)[level - 1]
+        let lows  = (deref widths)[level]
         let highs = count - lows
         let high  = row + lows
 
@@ -115,7 +115,7 @@ private func heSynthesizeVertical(plane: [*] s32, width, height: u32)
 #[Swag.Inline]
 private func heSum(a, b, c, d: s32)->s32 => a + #wrap b + #wrap c + #wrap d
 
-private func restoreNikonGreen(yPlane, dPlane: [*] s32, rPlane, bPlane: const [*] s32, width, height: u32)
+private func restoreNikonGreen(yPlane, dPlane: [*] s32, rPlane, bPlane: [*] const s32, width, height: u32)
 {
     using Math.Simd
 
@@ -198,7 +198,7 @@ private func restoreNikonGreen(yPlane, dPlane: [*] s32, rPlane, bPlane: const [*
     }
 }
 
-private func buildNikonHeCurve(layout: const *NikonHeLayout)->Array!{s32}
+private func buildNikonHeCurve(layout: *const NikonHeLayout)->Array!{s32}
 {
     var result: Array!{s32}
     result.reserve(65536)
@@ -220,7 +220,7 @@ private func buildNikonHeCurve(layout: const *NikonHeLayout)->Array!{s32}
 private func heCurveIndex(sample: s32)->u32 => cast(u32, Math.clamp(sample, -32768, 32767) + 32768)
 
 #[Swag.Inline]
-private func writeNikonHePairs(target: [*] u16, table: const [*] s32, a, b: Math.Simd.S32x4)
+private func writeNikonHePairs(target: [*] u16, table: [*] const s32, a, b: Math.Simd.S32x4)
 {
     using Math.Simd
 
@@ -230,7 +230,7 @@ private func writeNikonHePairs(target: [*] u16, table: const [*] s32, a, b: Math
     store(target, packUnsigned(gather(table, widenLow(pairs)), gather(table, widenHigh(pairs))))
 }
 
-private func assembleNikonHe(target: [*] u16, yPlane, rPlane, dPlane, bPlane: const [*] s32, layout: const *NikonHeLayout) fail
+private func assembleNikonHe(target: [*] u16, yPlane, rPlane, dPlane, bPlane: [*] const s32, layout: *const NikonHeLayout) fail
 {
     using Math.Simd
 
@@ -287,7 +287,7 @@ private func assembleNikonHe(target: [*] u16, yPlane, rPlane, dPlane, bPlane: co
     }
 }
 
-private func restoreNikonComponent(plane: [*] s32, width, height: u32, widths: const *[6] u32) fail
+private func restoreNikonComponent(plane: [*] s32, width, height: u32, widths: *const ([6] u32)) fail
 {
     var scratch: Array!{s32}
     let capacity = width + (width + 1) / 2
@@ -308,7 +308,7 @@ private func restoreNikonComponent(plane: [*] s32, width, height: u32, widths: c
     heSynthesizeVertical(plane, width, height)
 }
 
-internal func reconstructNikonHe(target: [*] u16, planes: [*] s32, layout: const *NikonHeLayout) fail
+internal func reconstructNikonHe(target: [*] u16, planes: [*] s32, layout: *const NikonHeLayout) fail
 {
     let width   = layout.width
     let height  = layout.height
@@ -326,7 +326,7 @@ internal func reconstructNikonHe(target: [*] u16, planes: [*] s32, layout: const
         for component in [0_u32, 1, 3]
         {
             let plane = planes + cast(u64, component) * samples
-            let sizes = &widths
+            let sizes = ref widths
             group.spawn(func|plane, width, height, sizes|() fail
             {
                 try restoreNikonComponent(plane, width, height, sizes)
@@ -340,7 +340,7 @@ internal func reconstructNikonHe(target: [*] u16, planes: [*] s32, layout: const
         for component in [0_u32, 1, 3]
         {
             let plane = planes + cast(u64, component) * samples
-            try restoreNikonComponent(plane, width, height, &widths)
+            try restoreNikonComponent(plane, width, height, ref widths)
         }
     }
 

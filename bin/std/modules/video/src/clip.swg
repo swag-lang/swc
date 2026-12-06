@@ -115,18 +115,18 @@ impl Clip
     //
     // `options` is `null` for the defaults of the selected format, or points to that format's
     // options structure, such as [[Avi.EncodeOptions]].
-    mtd const encode(fileName: string, options: any? = null)->ConcatBuffer fail
+    mtd const encode(fileName: string, options: maybe any = null)->ConcatBuffer fail
     {
         try .validateEncode(fileName)
 
         var result: #returntype
-        var writer = try Writer.createMemory(fileName, &result, .frameWidth, .frameHeight, .rate, options)
-        try .write(&writer)
+        var writer = try Writer.createMemory(fileName, ref result, .frameWidth, .frameHeight, .rate, options)
+        try .write(ref writer)
         return result
     }
 
     // Encodes the clip to one contiguous owned byte array.
-    mtd const encodeToBytes(fileName: string, options: any? = null)->Array!{u8} fail
+    mtd const encodeToBytes(fileName: string, options: maybe any = null)->Array!{u8} fail
     {
         let buffer = try .encode(fileName, options)
         return buffer.toArray()
@@ -142,12 +142,12 @@ impl Clip
     // ```swag
     // try clip.save("preview.avi", Video.Avi.EncodeOptions{quality: 80})
     // ```
-    mtd const save(fileName: string, options: any? = null) fail
+    mtd const save(fileName: string, options: maybe any = null) fail
     {
         try .validateEncode(fileName)
 
         var writer = try Writer.create(fileName, .frameWidth, .frameHeight, .rate, options)
-        try .write(&writer)
+        try .write(ref writer)
     }
 
     // Rejects a request no clip can satisfy, before a stream is created or a file is opened.
@@ -172,7 +172,7 @@ impl Clip
     {
         for frame in .frames
         {
-            try writer.addFrame(frame[])
+            try writer.addFrame(deref frame)
         }
 
         try writer.end()

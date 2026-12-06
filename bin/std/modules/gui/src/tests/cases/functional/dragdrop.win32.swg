@@ -21,19 +21,19 @@ using Swag, Core, Win32
 internal func testDragSource(session: *DragSession, data: *DragData)->*IDataObject
 {
     session.setup(data)
-    return cast(*IDataObject, cast(*void, &session.dataObj))
+    return cast(*IDataObject, cast(*void, ref session.dataObj))
 }
 
 // Hands `source` to the surface's own drop target and returns the payload it read back.
 internal func testRoundTrip(host: *Testing.HeadlessHost, source: *IDataObject)->*DragData
 {
     host.surface.registerDropTarget()
-    let target = cast(*IDropTarget, cast(*void, &host.surface.dropTarget))
+    let target = cast(*IDropTarget, cast(*void, ref host.surface.dropTarget))
 
     var effect = DROPEFFECT_COPY
-    let dragEnterResult = target.lpVtbl.DragEnter(target, source, 0, {60, 60}, &effect)
+    let dragEnterResult = target.lpVtbl.DragEnter(target, source, 0, {60, 60}, ref effect)
     Swag.require(dragEnterResult == S_OK)
-    return &host.surface.dropTarget.data
+    return ref host.surface.dropTarget.data
 }
 
 // Drops `source` on the surface's own drop target.
@@ -45,10 +45,10 @@ internal func testRoundTrip(host: *Testing.HeadlessHost, source: *IDataObject)->
 internal func testRoundTripDrop(host: *Testing.HeadlessHost, source: *IDataObject)
 {
     host.surface.registerDropTarget()
-    let target = cast(*IDropTarget, cast(*void, &host.surface.dropTarget))
+    let target = cast(*IDropTarget, cast(*void, ref host.surface.dropTarget))
 
     var effect     = DROPEFFECT_COPY
-    let dropResult = target.lpVtbl.Drop(target, source, 0, {60, 60}, &effect)
+    let dropResult = target.lpVtbl.Drop(target, source, 0, {60, 60}, ref effect)
     Swag.require(dropResult == S_OK)
 }
 
@@ -71,8 +71,8 @@ internal func testGlobalBlock(text: string)->HGLOBAL
 #[Swag.NoCopy]
 internal struct StreamOnlySource
 {
-    lpVtbl: *IDataObjectVtbl?     // Interface header OLE calls through; must stay first.
-    inner:  *DragDataObject?      // Object the blocks are produced by.
+    lpVtbl: maybe *IDataObjectVtbl     // Interface header OLE calls through; must stay first.
+    inner:  maybe *DragDataObject      // Object the blocks are produced by.
 }
 
 var g_StreamOnlyVtbl: IDataObjectVtbl
@@ -81,7 +81,7 @@ internal impl StreamOnlySource
 {
     mtd setup(inner: *DragDataObject)
     {
-        .lpVtbl = &g_StreamOnlyVtbl
+        .lpVtbl = ref g_StreamOnlyVtbl
         .inner  = inner
     }
 }
@@ -89,9 +89,9 @@ internal impl StreamOnlySource
 func streamOnlyOf(itf: *IDataObject)->*StreamOnlySource => cast(*StreamOnlySource, cast(*void, itf))
 
 #[Swag.CallingConvention(.C)]
-func streamOnlyQueryInterface(itf: *IDataObject, _: const *GUID, ppv: *LPVOID)->HRESULT
+func streamOnlyQueryInterface(itf: *IDataObject, _: *const GUID, ppv: *LPVOID)->HRESULT
 {
-    ppv[] = cast([*] void, itf)
+    deref ppv = cast([*] void, itf)
     return S_OK
 }
 
@@ -108,7 +108,7 @@ func streamOnlyRelease(_: *IDataObject)->ULONG
 }
 
 #[Swag.CallingConvention(.C)]
-func streamOnlyQueryGetData(itf: *IDataObject, fmt: const *FORMATETC)->HRESULT
+func streamOnlyQueryGetData(itf: *IDataObject, fmt: *const FORMATETC)->HRESULT
 {
     if not (fmt.tymed & TYMED_ISTREAM)
     {
@@ -116,13 +116,13 @@ func streamOnlyQueryGetData(itf: *IDataObject, fmt: const *FORMATETC)->HRESULT
     }
 
     let inner = cast(*IDataObject, cast(*void, unwrap streamOnlyOf(itf).inner))
-    var ask   = fmt[]
+    var ask   = deref fmt
     ask.tymed = TYMED_HGLOBAL
-    return inner.lpVtbl.QueryGetData(inner, &ask)
+    return inner.lpVtbl.QueryGetData(inner, ref ask)
 }
 
 #[Swag.CallingConvention(.C)]
-func streamOnlyGetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIUM)->HRESULT
+func streamOnlyGetData(itf: *IDataObject, fmt: *const FORMATETC, med: *STGMEDIUM)->HRESULT
 {
     if not (fmt.tymed & TYMED_ISTREAM)
     {
@@ -130,19 +130,19 @@ func streamOnlyGetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIUM
     }
 
     let inner = cast(*IDataObject, cast(*void, unwrap streamOnlyOf(itf).inner))
-    var ask   = fmt[]
+    var ask   = deref fmt
     ask.tymed = TYMED_HGLOBAL
 
     var block: STGMEDIUM
-    if inner.lpVtbl.GetData(inner, &ask, &block) != S_OK
+    if inner.lpVtbl.GetData(inner, ref ask, ref block) != S_OK
     {
         return DV_E_FORMATETC
     }
 
     var raw: LPVOID
-    if CreateStreamOnHGlobal(block.hGlobal, TRUE, &raw) != S_OK
+    if CreateStreamOnHGlobal(block.hGlobal, TRUE, ref raw) != S_OK
     {
-        ReleaseStgMedium(&block)
+        ReleaseStgMedium(ref block)
         return E_OUTOFMEMORY
     }
 
@@ -153,20 +153,20 @@ func streamOnlyGetData(itf: *IDataObject, fmt: const *FORMATETC, med: *STGMEDIUM
 }
 
 #[Swag.CallingConvention(.C)]
-func streamOnlyNotImpl(_: *IDataObject, _: const *FORMATETC, _: *STGMEDIUM)->HRESULT
+func streamOnlyNotImpl(_: *IDataObject, _: *const FORMATETC, _: *STGMEDIUM)->HRESULT
 {
     return E_NOTIMPL
 }
 
 #[Swag.CallingConvention(.C)]
-func streamOnlyCanonical(_: *IDataObject, _: const *FORMATETC, fmtOut: *FORMATETC)->HRESULT
+func streamOnlyCanonical(_: *IDataObject, _: *const FORMATETC, fmtOut: *FORMATETC)->HRESULT
 {
     fmtOut.ptd = null
     return DATA_S_SAMEFORMATETC
 }
 
 #[Swag.CallingConvention(.C)]
-func streamOnlySetData(_: *IDataObject, _: const *FORMATETC, _: *STGMEDIUM, _: BOOL)->HRESULT
+func streamOnlySetData(_: *IDataObject, _: *const FORMATETC, _: *STGMEDIUM, _: BOOL)->HRESULT
 {
     return E_NOTIMPL
 }
@@ -174,12 +174,12 @@ func streamOnlySetData(_: *IDataObject, _: const *FORMATETC, _: *STGMEDIUM, _: B
 #[Swag.CallingConvention(.C)]
 func streamOnlyEnum(_: *IDataObject, _: DWORD, ppenum: *LPVOID)->HRESULT
 {
-    ppenum[] = null
+    deref ppenum = null
     return E_NOTIMPL
 }
 
 #[Swag.CallingConvention(.C)]
-func streamOnlyAdvise(_: *IDataObject, _: const *FORMATETC, _: DWORD, _: *void?, _: *DWORD)->HRESULT
+func streamOnlyAdvise(_: *IDataObject, _: *const FORMATETC, _: DWORD, _: maybe *void, _: *DWORD)->HRESULT
 {
     return OLE_E_ADVISENOTSUPPORTED
 }
@@ -193,24 +193,24 @@ func streamOnlyUnadvise(_: *IDataObject, _: DWORD)->HRESULT
 #[Swag.CallingConvention(.C)]
 func streamOnlyEnumAdvise(_: *IDataObject, ppenum: *LPVOID)->HRESULT
 {
-    ppenum[] = null
+    deref ppenum = null
     return OLE_E_ADVISENOTSUPPORTED
 }
 
 #init
 {
-    g_StreamOnlyVtbl.QueryInterface        = &streamOnlyQueryInterface
-    g_StreamOnlyVtbl.AddRef                = &streamOnlyAddRef
-    g_StreamOnlyVtbl.Release               = &streamOnlyRelease
-    g_StreamOnlyVtbl.GetData               = &streamOnlyGetData
-    g_StreamOnlyVtbl.GetDataHere           = &streamOnlyNotImpl
-    g_StreamOnlyVtbl.QueryGetData          = &streamOnlyQueryGetData
-    g_StreamOnlyVtbl.GetCanonicalFormatEtc = &streamOnlyCanonical
-    g_StreamOnlyVtbl.SetData               = &streamOnlySetData
-    g_StreamOnlyVtbl.EnumFormatEtc         = &streamOnlyEnum
-    g_StreamOnlyVtbl.DAdvise               = &streamOnlyAdvise
-    g_StreamOnlyVtbl.DUnadvise             = &streamOnlyUnadvise
-    g_StreamOnlyVtbl.EnumDAdvise           = &streamOnlyEnumAdvise
+    g_StreamOnlyVtbl.QueryInterface        = ref streamOnlyQueryInterface
+    g_StreamOnlyVtbl.AddRef                = ref streamOnlyAddRef
+    g_StreamOnlyVtbl.Release               = ref streamOnlyRelease
+    g_StreamOnlyVtbl.GetData               = ref streamOnlyGetData
+    g_StreamOnlyVtbl.GetDataHere           = ref streamOnlyNotImpl
+    g_StreamOnlyVtbl.QueryGetData          = ref streamOnlyQueryGetData
+    g_StreamOnlyVtbl.GetCanonicalFormatEtc = ref streamOnlyCanonical
+    g_StreamOnlyVtbl.SetData               = ref streamOnlySetData
+    g_StreamOnlyVtbl.EnumFormatEtc         = ref streamOnlyEnum
+    g_StreamOnlyVtbl.DAdvise               = ref streamOnlyAdvise
+    g_StreamOnlyVtbl.DUnadvise             = ref streamOnlyUnadvise
+    g_StreamOnlyVtbl.EnumDAdvise           = ref streamOnlyEnumAdvise
 }
 
 // A window that keeps what a drop handed it.
@@ -280,25 +280,25 @@ impl IWnd for PlatformCatcher
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = Wnd.create!{PlatformCatcher}(&host.surfaceWnd, {0, 0, 200, 200})
+    let catcher = Wnd.create!{PlatformCatcher}(ref host.surfaceWnd, {0, 0, 200, 200})
     host.surfaceWnd.view = catcher
 
     var data: DragData
     data.addFile("c:/tmp/dropped.txt")
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     host.surface.registerDropTarget()
-    let target = cast(*IDropTarget, cast(*void, &host.surface.dropTarget))
+    let target = cast(*IDropTarget, cast(*void, ref host.surface.dropTarget))
 
     var effect = DROPEFFECT_COPY
-    let dragEnterResult = target.lpVtbl.DragEnter(target, source, 0, {60, 60}, &effect)
+    let dragEnterResult = target.lpVtbl.DragEnter(target, source, 0, {60, 60}, ref effect)
     Swag.require(dragEnterResult == S_OK)
     Swag.require(effect == DROPEFFECT_COPY)
 
     effect = DROPEFFECT_COPY
-    let dropResult = target.lpVtbl.Drop(target, source, 0, {60, 60}, &effect)
+    let dropResult = target.lpVtbl.Drop(target, source, 0, {60, 60}, ref effect)
     Swag.require(dropResult == S_OK)
     Swag.require(effect == DROPEFFECT_COPY)
 
@@ -318,7 +318,7 @@ impl IWnd for PlatformCatcher
     data.addFile("c:/tmp/second name with spaces.png")
 
     var session: DragSession
-    let payload = testRoundTrip(&host, testDragSource(&session, &data))
+    let payload = testRoundTrip(ref host, testDragSource(ref session, ref data))
 
     Swag.require(payload.files.count == 2)
     Swag.require(payload.files[0] == "c:/tmp/first.png")
@@ -338,7 +338,7 @@ impl IWnd for PlatformCatcher
     data.addFile("c:/tmp/only.txt")
 
     var session: DragSession
-    let payload = testRoundTrip(&host, testDragSource(&session, &data))
+    let payload = testRoundTrip(ref host, testDragSource(ref session, ref data))
     Swag.require(payload.singleFile() == "c:/tmp/only.txt")
 }
 
@@ -352,7 +352,7 @@ impl IWnd for PlatformCatcher
     data.setText("drag héllo → wörld")
 
     var session: DragSession
-    let payload = testRoundTrip(&host, testDragSource(&session, &data))
+    let payload = testRoundTrip(ref host, testDragSource(ref session, ref data))
 
     Swag.require(payload.text == "drag héllo → wörld")
     Swag.require(not payload.hasFiles())
@@ -370,7 +370,7 @@ impl IWnd for PlatformCatcher
     data.setImage(source)
 
     var session: DragSession
-    let payload = testRoundTrip(&host, testDragSource(&session, &data))
+    let payload = testRoundTrip(ref host, testDragSource(ref session, ref data))
 
     Swag.require(payload.hasImage())
     let decoded = unwrap payload.image()
@@ -394,7 +394,7 @@ impl IWnd for PlatformCatcher
     data.setImage(source)
 
     var session: DragSession
-    let payload = testRoundTrip(&host, testDragSource(&session, &data))
+    let payload = testRoundTrip(ref host, testDragSource(ref session, ref data))
 
     Swag.require(payload.singleFile() == "c:/tmp/shot.png")
     Swag.require(payload.hasImage())
@@ -411,17 +411,17 @@ impl IWnd for PlatformCatcher
     data.setText("beside it")
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     var raw: LPVOID
-    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, &raw)
+    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, ref raw)
     Swag.require(enumFormatEtcResult == S_OK)
     let formats = cast(*IEnumFORMATETC, cast(*void, unwrap raw))
     defer discard formats.lpVtbl.Release(formats)
 
     var entries: [8] FORMATETC
     var fetched: ULONG
-    var nextResult = formats.lpVtbl.Next(formats, 8, &entries[0], &fetched)
+    var nextResult = formats.lpVtbl.Next(formats, 8, ref entries[0], ref fetched)
     Swag.require(nextResult == S_FALSE)
     Swag.require(fetched == 3)
     Swag.require(entries[0].cfFormat == cast(CLIPFORMAT, CF_HDROP))
@@ -437,12 +437,12 @@ impl IWnd for PlatformCatcher
     Swag.require(skipResult == S_OK)
 
     var rawClone: LPVOID
-    let cloneResult = formats.lpVtbl.Clone(formats, &rawClone)
+    let cloneResult = formats.lpVtbl.Clone(formats, ref rawClone)
     Swag.require(cloneResult == S_OK)
     let clone = cast(*IEnumFORMATETC, cast(*void, unwrap rawClone))
     defer discard clone.lpVtbl.Release(clone)
 
-    nextResult = clone.lpVtbl.Next(clone, 1, &entries[0], &fetched)
+    nextResult = clone.lpVtbl.Next(clone, 1, ref entries[0], ref fetched)
     Swag.require(nextResult == S_OK)
     Swag.require(fetched == 1)
     Swag.require(entries[0].cfFormat == cast(CLIPFORMAT, CF_UNICODETEXT))
@@ -450,7 +450,7 @@ impl IWnd for PlatformCatcher
     // Asking past the end is a clean stop, not a failure.
     skipResult = formats.lpVtbl.Skip(formats, 99)
     Swag.require(skipResult == S_FALSE)
-    nextResult = formats.lpVtbl.Next(formats, 1, &entries[0], &fetched)
+    nextResult = formats.lpVtbl.Next(formats, 1, ref entries[0], ref fetched)
     Swag.require(nextResult == S_FALSE)
     Swag.require(fetched == 0)
 }
@@ -465,24 +465,24 @@ impl IWnd for PlatformCatcher
     data.setText("text only")
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     var fmt: FORMATETC
     fmt.cfFormat = cast(CLIPFORMAT, CF_HDROP)
     fmt.dwAspect = DVASPECT_CONTENT
     fmt.lindex   = -1
     fmt.tymed    = TYMED_HGLOBAL
-    var queryGetDataResult = source.lpVtbl.QueryGetData(source, &fmt)
+    var queryGetDataResult = source.lpVtbl.QueryGetData(source, ref fmt)
     Swag.require(queryGetDataResult == DV_E_FORMATETC)
 
     var med: STGMEDIUM
-    let getDataResult = source.lpVtbl.GetData(source, &fmt, &med)
+    let getDataResult = source.lpVtbl.GetData(source, ref fmt, ref med)
     Swag.require(getDataResult == DV_E_FORMATETC)
 
     // A format it does offer, but through a medium it cannot produce, is refused too.
     fmt.cfFormat       = cast(CLIPFORMAT, CF_UNICODETEXT)
     fmt.tymed          = TYMED_ISTREAM
-    queryGetDataResult = source.lpVtbl.QueryGetData(source, &fmt)
+    queryGetDataResult = source.lpVtbl.QueryGetData(source, ref fmt)
     Swag.require(queryGetDataResult == DV_E_FORMATETC)
 }
 
@@ -493,17 +493,17 @@ impl IWnd for PlatformCatcher
     host.setup(200, 200)
 
     host.surface.registerDropTarget()
-    let target = cast(*IDropTarget, cast(*void, &host.surface.dropTarget))
+    let target = cast(*IDropTarget, cast(*void, ref host.surface.dropTarget))
 
     var out: LPVOID
     var iid = IID_IDropTarget
-    var queryInterfaceResult = target.lpVtbl.QueryInterface(target, &iid, &out)
+    var queryInterfaceResult = target.lpVtbl.QueryInterface(target, ref iid, ref out)
     Swag.require(queryInterfaceResult == S_OK)
-    Swag.require(cast(*void?, out) == cast(*void?, target))
+    Swag.require(cast(maybe *void, out) == cast(maybe *void, target))
 
     // An interface the object does not implement is refused, and clears the output.
     var otherIid = IID_IDataObject
-    queryInterfaceResult = target.lpVtbl.QueryInterface(target, &otherIid, &out)
+    queryInterfaceResult = target.lpVtbl.QueryInterface(target, ref otherIid, ref out)
     Swag.require(queryInterfaceResult == E_NOINTERFACE)
     Swag.require(out == null)
 
@@ -515,17 +515,17 @@ impl IWnd for PlatformCatcher
     var data: DragData
     data.setText("x")
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     var srcIid = IID_IDataObject
-    queryInterfaceResult = source.lpVtbl.QueryInterface(source, &srcIid, &out)
+    queryInterfaceResult = source.lpVtbl.QueryInterface(source, ref srcIid, ref out)
     Swag.require(queryInterfaceResult == S_OK)
-    queryInterfaceResult = source.lpVtbl.QueryInterface(source, &iid, &out)
+    queryInterfaceResult = source.lpVtbl.QueryInterface(source, ref iid, ref out)
     Swag.require(queryInterfaceResult == E_NOINTERFACE)
 
-    let dropSrc   = cast(*IDropSource, cast(*void, &session.dropSrc))
+    let dropSrc   = cast(*IDropSource, cast(*void, ref session.dropSrc))
     var srcSrcIid = IID_IDropSource
-    queryInterfaceResult = dropSrc.lpVtbl.QueryInterface(dropSrc, &srcSrcIid, &out)
+    queryInterfaceResult = dropSrc.lpVtbl.QueryInterface(dropSrc, ref srcSrcIid, ref out)
     Swag.require(queryInterfaceResult == S_OK)
 
     // Escape gives up, letting the button go drops, holding it keeps the gesture running.
@@ -549,13 +549,13 @@ impl IWnd for PlatformCatcher
     data.addFile("c:/tmp/only.txt")
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     host.surface.registerDropTarget()
-    let target = cast(*IDropTarget, cast(*void, &host.surface.dropTarget))
+    let target = cast(*IDropTarget, cast(*void, ref host.surface.dropTarget))
 
     var effect = DROPEFFECT_COPY
-    discard target.lpVtbl.DragEnter(target, source, 0, {60, 60}, &effect)
+    discard target.lpVtbl.DragEnter(target, source, 0, {60, 60}, ref effect)
     Swag.require(host.surface.dropTarget.data.singleFile() == "c:/tmp/only.txt")
 
     let dragLeaveResult = target.lpVtbl.DragLeave(target)
@@ -573,24 +573,24 @@ impl IWnd for PlatformCatcher
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = Wnd.create!{ContentCatcher}(&host.surfaceWnd, {0, 0, 200, 200})
+    let catcher = Wnd.create!{ContentCatcher}(ref host.surfaceWnd, {0, 0, 200, 200})
     host.surfaceWnd.view = catcher
 
     var produced = 0_u32
 
     var data: DragData
-    data.addContent("report.txt", cast(const [..] u8, "already here"))
-    data.addContent("late.bin", func|&produced|()
+    data.addContent("report.txt", cast([..] const u8, "already here"))
+    data.addContent("late.bin", func|ref produced|()
     {
         produced += 1
         return Testing.textBytes("made on demand")
     })
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     // Hovering announces the names and asks for nothing else, so the producer has not run.
-    let hovering = testRoundTrip(&host, source)
+    let hovering = testRoundTrip(ref host, source)
     Swag.require(hovering.contents.count == 2)
     Swag.require(hovering.contents[0].name == "report.txt")
     Swag.require(hovering.contents[1].name == "late.bin")
@@ -599,7 +599,7 @@ impl IWnd for PlatformCatcher
 
     // The release is what pays for the content, and each file keeps its own. The payload is read
     // from inside the event, because the platform clears it as soon as the drop is delivered.
-    testRoundTripDrop(&host, source)
+    testRoundTripDrop(ref host, source)
     Swag.require(produced == 1)
     Swag.require(catcher.names.count == 2)
     Swag.require(catcher.names[0] == "report.txt")
@@ -615,20 +615,20 @@ impl IWnd for PlatformCatcher
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let catcher = Wnd.create!{ContentCatcher}(&host.surfaceWnd, {0, 0, 200, 200})
+    let catcher = Wnd.create!{ContentCatcher}(ref host.surfaceWnd, {0, 0, 200, 200})
     host.surfaceWnd.view = catcher
 
     var produced = 0_u32
     var data: DragData
     data.addFile("c:/tmp/large.mp4")
-    data.addContent("large.mp4", func|&produced|()
+    data.addContent("large.mp4", func|ref produced|()
     {
         produced += 1
         return Testing.textBytes("must stay deferred")
     })
 
     var session: DragSession
-    testRoundTripDrop(&host, testDragSource(&session, &data))
+    testRoundTripDrop(ref host, testDragSource(ref session, ref data))
     Swag.require(produced == 0)
     Swag.require(catcher.names.isEmpty())
 }
@@ -641,21 +641,21 @@ impl IWnd for PlatformCatcher
     host.setup(200, 200)
 
     var data: DragData
-    data.addContent("a.txt", cast(const [..] u8, "a"))
-    data.addContent("b.txt", cast(const [..] u8, "b"))
+    data.addContent("a.txt", cast([..] const u8, "a"))
+    data.addContent("b.txt", cast([..] const u8, "b"))
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     var raw: LPVOID
-    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, &raw)
+    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, ref raw)
     Swag.require(enumFormatEtcResult == S_OK)
     let formats = cast(*IEnumFORMATETC, cast(*void, unwrap raw))
     defer discard formats.lpVtbl.Release(formats)
 
     var entries: [8] FORMATETC
     var fetched: ULONG
-    let nextResult = formats.lpVtbl.Next(formats, 8, &entries[0], &fetched)
+    let nextResult = formats.lpVtbl.Next(formats, 8, ref entries[0], ref fetched)
     Swag.require(nextResult == S_FALSE)
     Swag.require(fetched == 3)
 
@@ -671,7 +671,7 @@ impl IWnd for PlatformCatcher
     // rather than answered with the first.
     var fmt = entries[2]
     fmt.lindex = 2
-    let queryGetDataResult = source.lpVtbl.QueryGetData(source, &fmt)
+    let queryGetDataResult = source.lpVtbl.QueryGetData(source, ref fmt)
     Swag.require(queryGetDataResult == DV_E_FORMATETC)
 }
 
@@ -689,12 +689,12 @@ impl IWnd for PlatformCatcher
     data.setText("carried by a stream")
 
     var session: DragSession
-    session.setup(&data)
+    session.setup(ref data)
 
     var streamOnly: StreamOnlySource
-    streamOnly.setup(&session.dataObj)
+    streamOnly.setup(ref session.dataObj)
 
-    let payload = testRoundTrip(&host, cast(*IDataObject, cast(*void, &streamOnly)))
+    let payload = testRoundTrip(ref host, cast(*IDataObject, cast(*void, ref streamOnly)))
     Swag.require(payload.text == "carried by a stream")
 }
 
@@ -711,7 +711,7 @@ impl IWnd for PlatformCatcher
     data.setText("payload")
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
 
     let format = cast(CLIPFORMAT, expect RegisterClipboardFormatA(("SwagDragPrivate").buffer))
 
@@ -720,24 +720,24 @@ impl IWnd for PlatformCatcher
     fmt.dwAspect = DVASPECT_CONTENT
     fmt.lindex   = -1
     fmt.tymed    = TYMED_HGLOBAL
-    var queryGetDataResult = source.lpVtbl.QueryGetData(source, &fmt)
+    var queryGetDataResult = source.lpVtbl.QueryGetData(source, ref fmt)
     Swag.require(queryGetDataResult == DV_E_FORMATETC)
 
     var med: STGMEDIUM
     med.tymed   = TYMED_HGLOBAL
     med.hGlobal = testGlobalBlock("private bits")
-    var setDataResult = source.lpVtbl.SetData(source, &fmt, &med, TRUE)
+    var setDataResult = source.lpVtbl.SetData(source, ref fmt, ref med, TRUE)
     Swag.require(setDataResult == S_OK)
 
     // It now reads back through the same two questions every other format answers.
-    queryGetDataResult = source.lpVtbl.QueryGetData(source, &fmt)
+    queryGetDataResult = source.lpVtbl.QueryGetData(source, ref fmt)
     Swag.require(queryGetDataResult == S_OK)
 
     var out: STGMEDIUM
-    let getDataResult = source.lpVtbl.GetData(source, &fmt, &out)
+    let getDataResult = source.lpVtbl.GetData(source, ref fmt, ref out)
     Swag.require(getDataResult == S_OK)
     Swag.require(out.tymed == TYMED_HGLOBAL)
-    defer ReleaseStgMedium(&out)
+    defer ReleaseStgMedium(ref out)
     let alreadyUnlocked = GlobalUnlock(out.hGlobal)
     let unlockError     = GetLastError()
     Swag.require(not alreadyUnlocked and unlockError == 158)
@@ -748,19 +748,19 @@ impl IWnd for PlatformCatcher
 
     // And it is part of what the object enumerates, beside what it produces itself.
     var raw: LPVOID
-    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, &raw)
+    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, ref raw)
     Swag.require(enumFormatEtcResult == S_OK)
     let formats = cast(*IEnumFORMATETC, cast(*void, unwrap raw))
     defer discard formats.lpVtbl.Release(formats)
 
     var entries: [8] FORMATETC
     var fetched: ULONG
-    discard formats.lpVtbl.Next(formats, 8, &entries[0], &fetched)
+    discard formats.lpVtbl.Next(formats, 8, ref entries[0], ref fetched)
     Swag.require(fetched == 3)
     Swag.require(entries[2].cfFormat == format)
 
     // Lending a medium instead of handing it over is refused rather than half-supported.
-    setDataResult = source.lpVtbl.SetData(source, &fmt, &med, FALSE)
+    setDataResult = source.lpVtbl.SetData(source, ref fmt, ref med, FALSE)
     Swag.require(setDataResult == E_NOTIMPL)
 }
 
@@ -773,12 +773,12 @@ impl IWnd for PlatformCatcher
     var img = Pixel.Image.create(3, 2, .BGRA8)
     img.clear()
     data.setImage(img)
-    data.addContent("memory.txt", cast(const [..] u8, "content"))
+    data.addContent("memory.txt", cast([..] const u8, "content"))
 
     var session: DragSession
-    let source = testDragSource(&session, &data)
+    let source = testDragSource(ref session, ref data)
     var raw:     LPVOID
-    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, &raw)
+    let enumFormatEtcResult = source.lpVtbl.EnumFormatEtc(source, 1, ref raw)
     Swag.require(enumFormatEtcResult == S_OK)
     let formats = cast(*IEnumFORMATETC, unwrap raw)
     defer discard formats.lpVtbl.Release(formats)
@@ -786,7 +786,7 @@ impl IWnd for PlatformCatcher
     var fmt:     FORMATETC
     var fetched: ULONG
     var checked = 0_u32
-    while formats.lpVtbl.Next(formats, 1, &fmt, &fetched) == S_OK
+    while formats.lpVtbl.Next(formats, 1, ref fmt, ref fetched) == S_OK
     {
         fmt.tymed = TYMED_HGLOBAL
         if fmt.cfFormat == cast(CLIPFORMAT, expect RegisterClipboardFormatA(CFSTR_FILECONTENTS.buffer))
@@ -795,9 +795,9 @@ impl IWnd for PlatformCatcher
         }
 
         var medium: STGMEDIUM
-        let getDataResult = source.lpVtbl.GetData(source, &fmt, &medium)
+        let getDataResult = source.lpVtbl.GetData(source, ref fmt, ref medium)
         Swag.require(getDataResult == S_OK)
-        defer ReleaseStgMedium(&medium)
+        defer ReleaseStgMedium(ref medium)
         Swag.require(medium.tymed == TYMED_HGLOBAL)
 
         // ERROR_NOT_LOCKED proves the producer balanced its GlobalLock before transfer.
@@ -833,16 +833,16 @@ impl IWnd for PlatformCatcher
         var data: DragData
         data.setImage(image)
         var session: DragSession
-        let source = testDragSource(&session, &data)
+        let source = testDragSource(ref session, ref data)
         var fmt:     FORMATETC
         fmt.cfFormat = CF_DIB
         fmt.dwAspect = DVASPECT_CONTENT
         fmt.lindex   = -1
         fmt.tymed    = TYMED_HGLOBAL
         var medium: STGMEDIUM
-        let getDataResult = source.lpVtbl.GetData(source, &fmt, &medium)
+        let getDataResult = source.lpVtbl.GetData(source, ref fmt, ref medium)
         Swag.require(getDataResult == S_OK)
-        defer ReleaseStgMedium(&medium)
+        defer ReleaseStgMedium(ref medium)
         let bytes = cast([*] u8, unwrap GlobalLock(medium.hGlobal))
         defer discard GlobalUnlock(medium.hGlobal)
         let decoded = expect Pixel.Image.decode("drag.bmp", Swag.makeSlice(bytes, GlobalSize(medium.hGlobal)))

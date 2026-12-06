@@ -105,7 +105,7 @@ them explicitly for tests that need a GPU, a native window, or another host reso
 | 'Discardable()' | Permit a function result to be ignored |
 | 'NoReturn()' | Declare that a call never comes back, like 'Swag.panic' |
 | 'Propagate()' | Read every unmarked fallible call in the function body as 'try' |
-| 'Deprecated(msg: string? = null)' | Mark an API as deprecated |
+| 'Deprecated(msg: maybe string = null)' | Mark an API as deprecated |
 
 # Operators, Matching, and Enums
 
@@ -147,14 +147,14 @@ never reach another owner.
 */
 
 #[Swag.Signal]
-struct(T) AttrSignal
+struct AttrSignal!{T}
 {
-    callback: T?
+    callback: maybe T
 }
 
 impl AttrSignal
 {
-    mtd(op: Swag.Operator) opAssign(fn: T)
+    mtd opAssign!{op: Swag.Operator}(fn: T)
     {
         #assert(op == .AddAssign)
         .callback = fn

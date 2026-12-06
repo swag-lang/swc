@@ -480,8 +480,8 @@ private func buildHuffmanLookup()->HuffmanLookup
             return
         }
 
-        let row = nextRow[]
-        nextRow[]        += 1
+        let row = deref nextRow
+        deref nextRow        += 1
         table.rows[root] = cast(u8, (row + 1))
         for prefix in 1 << HuffmanPrefixBits
         {
@@ -505,18 +505,18 @@ private func buildHuffmanLookup()->HuffmanLookup
     {
         for book in 7
         {
-            addBook(&result, QuantBookRoots[group, book], &nextRow)
+            addBook(ref result, QuantBookRoots[group, book], ref nextRow)
         }
     }
 
     for root in AllocationBookRoots
     {
-        addBook(&result, root, &nextRow)
+        addBook(ref result, root, ref nextRow)
     }
 
     for root in ScaleBookRoots
     {
-        addBook(&result, root, &nextRow)
+        addBook(ref result, root, ref nextRow)
     }
 
     return result

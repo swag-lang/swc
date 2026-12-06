@@ -1,16 +1,16 @@
 #global private
 
-struct(T, N: s32 = 2) DefaultBuffer
+struct DefaultBuffer!{T, N: s32 = 2}
 {
     values: [N] T
 }
 
-struct(T = s32) DefaultBox
+struct DefaultBox!{T = s32}
 {
     value: T
 }
 
-struct(T) PtrHolder
+struct PtrHolder!{T}
 {
     ptr: *T
 }
@@ -40,10 +40,10 @@ struct(T) PtrHolder
 #test
 {
     var x:      s32 = 42
-    let holder: PtrHolder!{s32} = {ptr: &x}
-    Swag.require(holder.ptr[] == 42)
+    let holder: PtrHolder!{s32} = {ptr: ref x}
+    Swag.require(deref holder.ptr == 42)
 
     var y:       f64 = 1.5
-    let holderF: PtrHolder!{f64} = {ptr: &y}
-    Swag.require(holderF.ptr[] == 1.5)
+    let holderF: PtrHolder!{f64} = {ptr: ref y}
+    Swag.require(deref holderF.ptr == 1.5)
 }

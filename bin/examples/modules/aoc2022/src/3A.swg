@@ -45,7 +45,7 @@ func day3A()
         for index in compartmentStart
         {
             let itemType   = l[index]
-            let matchIndex = Slice.findLinear(cast(const [..] u8, l[compartmentStart to]), itemType)
+            let matchIndex = Slice.findLinear(cast([..] const u8, l[compartmentStart to]), itemType)
             if matchIndex != Swag.U64.Max
             {
                 let itemPriority = Latin1.isLower(itemType) ? itemType - 'a' : 26 + (itemType - 'A')

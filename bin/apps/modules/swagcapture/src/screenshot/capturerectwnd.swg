@@ -23,7 +23,7 @@ struct CaptureRectWnd
 
     // Where the pointer is, in logical units, for the loupe.
     pointer: Math.Point
-    hints:   *CaptureHints?
+    hints:   maybe *CaptureHints
 }
 
 impl IWnd for CaptureRectWnd

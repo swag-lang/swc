@@ -1302,13 +1302,13 @@ SWC_TEST_BEGIN(DebugInfo_CompilerTestFunctionsPreserveStackDebugMetadata)
     static constexpr std::string_view SOURCE     = R"(#[Swag.NoInline]
 func incrementForDebugInfo(value: *s32)
 {
-    value[] += 1
+    deref value += 1
 }
 
 #test
 {
     var acc: s32 = 0
-    incrementForDebugInfo(&acc)
+    incrementForDebugInfo(ref acc)
     Swag.require(acc == 1)
 }
 )";
@@ -1394,7 +1394,7 @@ func debugInfoRuntimeStorageLeft(value: *DebugInfoRuntimeStoragePair)->s32
 {
     var visible: DebugInfoRuntimeStoragePair = {left: 1, right: 2}
     Swag.require(debugInfoRuntimeStorageRead({left: 3, right: 4}) == 7)
-    Swag.require(debugInfoRuntimeStorageLeft(&visible) == 1)
+    Swag.require(debugInfoRuntimeStorageLeft(ref visible) == 1)
 }
 )";
     const fs::path                    sourcePath = Unittest::makeTestSourcePath("DebugInfo", "RuntimeStorageLocalsStayOutOfCodeView");

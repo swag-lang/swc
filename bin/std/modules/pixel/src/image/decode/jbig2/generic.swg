@@ -20,7 +20,7 @@ internal const StandardAdaptive: [4][8] u8 =
      [2, 255, 0, 0, 0, 0, 0, 0],
      [2, 255, 0, 0, 0, 0, 0, 0]]
 
-private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, width, height: u32, prediction: bool)->Array!{u8} fail
+private func decodeStandardTemplate!{Template: u32}(region: [..] const u8, width, height: u32, prediction: bool)->Array!{u8} fail
 {
     const Layout        = Templates[Template]
     const AdaptiveCount = Template == 0 ? 8 : 2
@@ -41,7 +41,7 @@ private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, 
     var contexts: Array!{Mq.Context}
     contexts.resize(1_u32 << (Layout.olderWidth + Layout.previousWidth + Layout.leftWidth))
 
-    var result = #move decodeStandardBitmap!{Template}(&coder, contexts.toSlice(), width, height, prediction)
+    var result = #move decodeStandardBitmap!{Template}(ref coder, contexts.toSlice(), width, height, prediction)
     if coder.hasUnexpectedMarker()
     {
         fail InvalidFormatError{"JBIG2 arithmetic region contains an early marker"}
@@ -51,7 +51,7 @@ private func(const Template: u32) decodeStandardTemplate(region: const [..] u8, 
 }
 
 // A symbol dictionary decodes multiple bitmaps with the same entropy state and contexts.
-internal func(const Template: u32) decodeStandardBitmap(coder: *Mq.Decoder, contexts: [..] Mq.Context, width, height: u32, prediction: bool)->Array!{u8}
+internal func decodeStandardBitmap!{Template: u32}(coder: *Mq.Decoder, contexts: [..] Mq.Context, width, height: u32, prediction: bool)->Array!{u8}
 {
     const Layout = Templates[Template]
     let columns = cast(u64, width)
@@ -70,7 +70,7 @@ internal func(const Template: u32) decodeStandardBitmap(coder: *Mq.Decoder, cont
         let older    = y > 1 ? row - 2 * stride : blank.storage()
         if prediction
         {
-            typical ^= coder.read(&contexts[Layout.typicalLine])
+            typical ^= coder.read(ref contexts[Layout.typicalLine])
             if typical
             {
                 Memory.copy(row, previous, stride)
@@ -99,7 +99,7 @@ internal func(const Template: u32) decodeStandardBitmap(coder: *Mq.Decoder, cont
             if bits == 8 and
                context == 0 and
                not ((upper | middle) & 0xFF00) and
-               coder.readEightZeros(&contexts[0])
+               coder.readEightZeros(ref contexts[0])
             {
                 row[column] = 0
                 continue
@@ -108,7 +108,7 @@ internal func(const Template: u32) decodeStandardBitmap(coder: *Mq.Decoder, cont
             var packed: u8
             for bits
             {
-                let bit = coder.read(&contexts.buffer[context])
+                let bit = coder.read(ref contexts.buffer[context])
                 packed = (packed << 1) | cast(u8, bit)
                 let upperBit  = (cast(u32, upper) >> (15 - OlderShift)) & OlderBit
                 let middleBit = (cast(u32, middle) >> (15 - Layout.leftWidth)) & PreviousBit
@@ -128,7 +128,7 @@ internal func(const Template: u32) decodeStandardBitmap(coder: *Mq.Decoder, cont
 // `template` selects a layout from zero through three. Set `prediction` for typical line prediction.
 // `region` begins with the adaptive pixel coordinates and includes the MQ termination marker.
 // The result owns packed one-bit rows in top-down order, most significant bit first, with one for black.
-public func decodeArithmeticRegion(region: const [..] u8, width, height: u32, template: u8, prediction = false)->Array!{u8} fail
+public func decodeArithmeticRegion(region: [..] const u8, width, height: u32, template: u8, prediction = false)->Array!{u8} fail
 {
     if width > Swag.S32.Max or height > Swag.S32.Max
     {
@@ -149,5 +149,5 @@ public func decodeArithmeticRegion(region: const [..] u8, width, height: u32, te
 
 // Decodes an arithmetic JBIG2 generic region using template zero.
 // Argument and result conventions follow [[Pixel.Jbig2.decodeArithmeticRegion]].
-public func decodeTemplate0(region: const [..] u8, width, height: u32, prediction = false)->Array!{u8} fail
+public func decodeTemplate0(region: [..] const u8, width, height: u32, prediction = false)->Array!{u8} fail
     => try decodeArithmeticRegion(region, width, height, 0, prediction)

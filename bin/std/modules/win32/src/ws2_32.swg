@@ -41,7 +41,7 @@ struct WSADATA
         wHighVersion:   WORD
         iMaxSockets:    WORD
         iMaxUdpDg:      WORD
-        lpVendorInfo:   [*] u8?
+        lpVendorInfo:   maybe [*] u8
         szDescription:  [257] u8
         szSystemStatus: [129] u8
     }
@@ -128,9 +128,9 @@ struct ADDRINFOA
         ai_socktype:  s32
         ai_protocol:  s32
         ai_addrlen:   u64
-        ai_canonname: [*]u8?
-        ai_addr:      *SOCKADDR?
-        ai_next:      *ADDRINFOA?
+        ai_canonname: maybe [*]u8
+        ai_addr:      maybe *SOCKADDR
+        ai_next:      maybe *ADDRINFOA
     }
 }
 
@@ -145,18 +145,18 @@ struct ADDRINFOA
     func WSAGetLastError()->s32
     func socket(af, type, protocol: s32)->SOCKET
     func closesocket(handle: SOCKET)->s32
-    func connect(handle: SOCKET, address: const *SOCKADDR, length: s32)->s32
-    func bind(handle: SOCKET, address: const *SOCKADDR, length: s32)->s32
+    func connect(handle: SOCKET, address: *const SOCKADDR, length: s32)->s32
+    func bind(handle: SOCKET, address: *const SOCKADDR, length: s32)->s32
     func listen(handle: SOCKET, backlog: s32)->s32
-    func accept(handle: SOCKET, address: *SOCKADDR?, length: *s32?)->SOCKET
+    func accept(handle: SOCKET, address: maybe *SOCKADDR, length: maybe *s32)->SOCKET
     func getsockname(handle: SOCKET, address: *SOCKADDR, length: *s32)->s32
-    func setsockopt(handle: SOCKET, level, option: s32, value: const *u8, length: s32)->s32
+    func setsockopt(handle: SOCKET, level, option: s32, value: *const u8, length: s32)->s32
     func recv(handle: SOCKET, buffer: [*] u8, length, flags: s32)->s32
-    func send(handle: SOCKET, buffer: const [*] u8, length, flags: s32)->s32
+    func send(handle: SOCKET, buffer: [*] const u8, length, flags: s32)->s32
     func shutdown(handle: SOCKET, how: s32)->s32
-    func recvfrom(handle: SOCKET, buffer: [*] u8, length, flags: s32, address: *SOCKADDR?, addressLength: *s32?)->s32
-    func sendto(handle: SOCKET, buffer: const [*] u8, length, flags: s32, address: const *SOCKADDR, addressLength: s32)->s32
-    func getaddrinfo(node, service: const [*]u8?, hints: const *ADDRINFOA?, result: *(*ADDRINFOA?))->s32
+    func recvfrom(handle: SOCKET, buffer: [*] u8, length, flags: s32, address: maybe *SOCKADDR, addressLength: maybe *s32)->s32
+    func sendto(handle: SOCKET, buffer: [*] const u8, length, flags: s32, address: *const SOCKADDR, addressLength: s32)->s32
+    func getaddrinfo(node, service: maybe [*] const u8, hints: maybe *const ADDRINFOA, result: *maybe *ADDRINFOA)->s32
     func freeaddrinfo(result: *ADDRINFOA)
     func htons(value: u16)->u16
     func ntohs(value: u16)->u16

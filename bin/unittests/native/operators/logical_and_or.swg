@@ -192,23 +192,23 @@ impl LogicalNullableGuardItem
     mtd isExpected()->bool => .value == 17
 }
 
-func logicalNullableGuardOr(item: *LogicalNullableGuardItem?)->bool
+func logicalNullableGuardOr(item: maybe *LogicalNullableGuardItem)->bool
 {
     return not item or item.isExpected()
 }
 
-func logicalNullableGuardAnd(item: *LogicalNullableGuardItem?)->bool
+func logicalNullableGuardAnd(item: maybe *LogicalNullableGuardItem)->bool
 {
     return item and item.isExpected()
 }
 
-func logicalNullableMaybe(p: *LogicalNullableGuardItem)->*LogicalNullableGuardItem? => p
+func logicalNullableMaybe(p: *LogicalNullableGuardItem)->maybe *LogicalNullableGuardItem => p
 
 #test
 {
     var item = LogicalNullableGuardItem{value: 17}
-    let ptr:   *LogicalNullableGuardItem? = logicalNullableMaybe(&item)
-    let empty: *LogicalNullableGuardItem? = null
+    let ptr:   maybe *LogicalNullableGuardItem = logicalNullableMaybe(ref item)
+    let empty: maybe *LogicalNullableGuardItem = null
 
     Swag.require(logicalNullableGuardOr(empty))
     Swag.require(logicalNullableGuardOr(ptr))

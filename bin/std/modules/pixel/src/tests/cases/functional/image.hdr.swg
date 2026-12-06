@@ -5,7 +5,7 @@ using Core, Core.Errors
 
 const Header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n"
 
-func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")->Array!{u8}
+func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")->Array!{u8}
 {
     var bytes: #returntype = header
     bytes.add(resolution)
@@ -38,7 +38,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
                  image.height == 1 and
                  image.pixelFormat == .RGBF32 and
                  image.metadata.isEmpty())
-    let rgb = cast(const [*] f32, image.pixels.storage())
+    let rgb = cast([*] const f32, image.pixels.storage())
     const Red: [8] f32 = [64.5, 128.5, 192.5, 255.5, 32.5, 32.5, 32.5, 32.5]
     for i in Red.count
     {
@@ -84,7 +84,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 
         let image = expect Image.decode("orientation.hdr", bytes.toSlice())
         Swag.require(image.width == 2 and image.height == 3 and image.pixelFormat == .RGBF32)
-        let rgb = cast(const [*] f32, image.pixels.storage())
+        let rgb = cast([*] const f32, image.pixels.storage())
         for pixel in 6
         {
             Swag.require(rgb[pixel * 3] == cast(f32, pixel) + 1.5_f32)
@@ -99,7 +99,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 {
     let bytes = imageBytes(Header, [16_u8, 8, 4, 136, 1, 1, 1, 0, 1, 1, 1, 1, 200, 200, 200, 0], "-Y 1 +X 258\n")
     let image = expect Image.decode("legacy.hdr", bytes.toSlice())
-    let rgb   = cast(const [*] f32, image.pixels.storage())
+    let rgb   = cast([*] const f32, image.pixels.storage())
     Swag.require(image.width == 258 and image.height == 1)
     for pixel in 257
     {
@@ -114,11 +114,11 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 // Malformed packets and oversized outputs fail through the decoder contract.
 #test
 {
-    func invalid(data: const [..] u8)
+    func invalid(data: [..] const u8)
     {
         var decoded: Image
         var issue:   Swag.Error
-        catch { decoded = try Image.decode("invalid.hdr", data) } as issue
+        catch { decoded = try Image.decode("invalid.hdr", data) } into issue
         Swag.require(issue.value() is InvalidFormatError)
     }
 
@@ -139,12 +139,12 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     var decoded: Image
     let manyPixels = imageBytes(Header, "", "-Y 8 +X 8\n")
     var limited: Swag.Error
-    catch { decoded = try Image.decode("limit.hdr", manyPixels.toSlice(), {decodePixels: false, maxPixels: 63}) } as limited
+    catch { decoded = try Image.decode("limit.hdr", manyPixels.toSlice(), {decodePixels: false, maxPixels: 63}) } into limited
     Swag.require(limited.value() is UnsupportedFormatError)
 
     let onePixel = imageBytes(Header, "", "-Y 1 +X 1\n")
     var bytesLimited: Swag.Error
-    catch { decoded = try Image.decode("limit.hdr", onePixel.toSlice(), {decodePixels: false, maxDecodedBytes: 11}) } as bytesLimited
+    catch { decoded = try Image.decode("limit.hdr", onePixel.toSlice(), {decodePixels: false, maxDecodedBytes: 11}) } into bytesLimited
     Swag.require(bytesLimited.value() is UnsupportedFormatError)
 }
 
@@ -166,12 +166,12 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     Swag.require(Image.canSave("out.hdr") and Image.canSave("out.rgbe"))
     let encoded = expect source.encodeToBytes("out.hdr")
     Swag.require(encoded.count == cast(u64, ExpectedHeader.count) + ExpectedPixels.count)
-    Swag.require(Slice.equals(encoded[0 until ExpectedHeader.count], cast(const [..] u8, ExpectedHeader)))
+    Swag.require(Slice.equals(encoded[0 until ExpectedHeader.count], cast([..] const u8, ExpectedHeader)))
     Swag.require(Slice.equals(encoded[ExpectedHeader.count until encoded.count], ExpectedPixels))
 
     let decoded = expect Image.decode("out.hdr", encoded.toSlice())
     Swag.require(decoded.width == 2 and decoded.height == 2 and decoded.pixelFormat == .RGBF32)
-    let roundtrip = cast(const [*] f32, decoded.pixels.storage())
+    let roundtrip = cast([*] const f32, decoded.pixels.storage())
     for i in Values.count
     {
         Swag.require(Math.abs(roundtrip[i] - Values[i]) <= 0.01_f32)
@@ -191,11 +191,11 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     const ExpectedHeader = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 8\n"
     const ExpectedPixels: [12] u8 = [2, 2, 0, 8, 136, 128, 136, 128, 136, 128, 136, 129]
     let encoded = expect source.encodeToBytes("gray.rgbe")
-    Swag.require(Slice.equals(encoded[0 until ExpectedHeader.count], cast(const [..] u8, ExpectedHeader)))
+    Swag.require(Slice.equals(encoded[0 until ExpectedHeader.count], cast([..] const u8, ExpectedHeader)))
     Swag.require(Slice.equals(encoded[ExpectedHeader.count until encoded.count], ExpectedPixels))
     let decoded = expect Image.decode("gray.rgbe", encoded.toSlice())
     Swag.require(decoded.pixelFormat == .RGBF32 and decoded.width == 8 and decoded.height == 1)
-    let rgb = cast(const [*] f32, decoded.pixels.storage())
+    let rgb = cast([*] const f32, decoded.pixels.storage())
     for i in 8
     {
         Swag.require(Math.abs(rgb[i * 3] - 1) <= 0.01_f32)
@@ -222,7 +222,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     }
 
     let encoded = expect source.encodeToBytes("boundaries.hdr")
-    Swag.require(Slice.equals(encoded[0 until Header.count], cast(const [..] u8, Header)))
+    Swag.require(Slice.equals(encoded[0 until Header.count], cast([..] const u8, Header)))
     Swag.require(Slice.equals(encoded[Header.count until encoded.count], Expected))
 }
 
@@ -237,7 +237,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
         pixels[1] = 0
         pixels[2] = 0
         var issue: Swag.Error
-        discard catch image.encodeToBytes("invalid.hdr") as issue
+        discard catch image.encodeToBytes("invalid.hdr") into issue
         Swag.require(issue.value() is UnsupportedFormatError)
     }
 
@@ -249,6 +249,6 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 
     let alpha = Image.create(1, 1, .RGBAF32)
     var issue: Swag.Error
-    discard catch alpha.encodeToBytes("alpha.hdr") as issue
+    discard catch alpha.encodeToBytes("alpha.hdr") into issue
     Swag.require(issue.value() is UnsupportedFormatError)
 }

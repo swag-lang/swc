@@ -13,7 +13,7 @@ namespace WinFsp
 
     // The kind the guardian reports for a start that failed: what the volume layer said, or the
     // driver being unavailable for any other failure.
-    func guardianErrorKind(err: any?)->ErrorKind
+    func guardianErrorKind(err: maybe any)->ErrorKind
     {
         if err is Error as error
         {
@@ -24,7 +24,7 @@ namespace WinFsp
     }
 
     // The Windows error a helper launch that failed reported, or 0.
-    func guardianLaunchCode(err: any?)->u64
+    func guardianLaunchCode(err: maybe any)->u64
     {
         if err is Swag.SystemError as error
         {
@@ -64,7 +64,7 @@ namespace WinFsp
 
         var parseErrorOutcome: Swag.Error
         var parsed: #decltype(expect StrConv.parseU32(args[2]))
-        catch { parsed = try StrConv.parseU32(args[2]) } as parseErrorOutcome
+        catch { parsed = try StrConv.parseU32(args[2]) } into parseErrorOutcome
         let parseError = parseErrorOutcome.value()
         let statusPath = args[3]
         if parseError != null or parsed.ovf or parsed.eat != args[2].count
@@ -79,9 +79,9 @@ namespace WinFsp
             return 1
         }
 
-        discard catch startPortableGuardian(statusPath)
+        discard catch startPortableGuardian(statusPath) as e
         {
-            discard catch writeGuardianStatus(statusPath, guardianErrorStatus(guardianErrorKind(Swag.err)))
+            discard catch writeGuardianStatus(statusPath, guardianErrorStatus(guardianErrorKind(e)))
             unloadWinFsp()
             CloseHandle(parent)
             return 1
@@ -150,17 +150,17 @@ namespace WinFsp
         let operation16    = Utf16.toZeroTerminated("runas")
         let parameters16   = Utf16.toZeroTerminated(parameters)
         let directory16    = Utf16.toZeroTerminated(Path.directoryName(executablePath) orelse "")
-        discard catch ShellExecuteW(null, operation16.buffer, executable16.buffer, parameters16.buffer, directory16.buffer, 0)
+        discard catch ShellExecuteW(null, operation16.buffer, executable16.buffer, parameters16.buffer, directory16.buffer, 0) as e
         {
             removeRuntimeTree(communicationRoot)
-            fail volumeError(.DriverUnavailable, guardianLaunchCode(Swag.err))
+            fail volumeError(.DriverUnavailable, guardianLaunchCode(e))
         }
 
         for 1200
         {
             var readErrorOutcome: Swag.Error
             var status: #decltype(expect File.readAllText(statusPath))
-            catch { status = try File.readAllText(statusPath) } as readErrorOutcome
+            catch { status = try File.readAllText(statusPath) } into readErrorOutcome
             let readError = readErrorOutcome.value()
             if readError == null
             {
@@ -177,7 +177,7 @@ namespace WinFsp
                     let prefixCount = ("ERROR\n").count
                     var parseErrorOutcome: Swag.Error
                     var reported: #decltype(expect StrConv.parseU32(Swag.makeString(status.buffer + prefixCount, status.count - prefixCount)))
-                    catch { reported = try StrConv.parseU32(Swag.makeString(status.buffer + prefixCount, status.count - prefixCount)) } as parseErrorOutcome
+                    catch { reported = try StrConv.parseU32(Swag.makeString(status.buffer + prefixCount, status.count - prefixCount)) } into parseErrorOutcome
                     let parseError = parseErrorOutcome.value()
                     let known      = parseError == null and reported.value <= cast(u32, ErrorKind.DriverUnavailable)
                     fail volumeError(known ? ErrorKindValues[reported.value] : .DriverUnavailable)
@@ -202,7 +202,7 @@ namespace WinFsp
         var options: Directory.EnumerationOptions
         var enumErrorOutcome: Swag.Error
         var entries: #decltype(expect Directory.enumerate(path, options))
-        catch { entries = try Directory.enumerate(path, options) } as enumErrorOutcome
+        catch { entries = try Directory.enumerate(path, options) } into enumErrorOutcome
         let enumError = enumErrorOutcome.value()
         if enumError == null
         {
@@ -258,10 +258,10 @@ namespace WinFsp
         let dll    = Path.combine(bin, WinFspDllName)
         let driver = Path.combine(bin, WinFspDriverName)
         var dllErrorOutcome: Swag.Error
-        discard catch File.duplicate(dll, sourceDll) as dllErrorOutcome
+        discard catch File.duplicate(dll, sourceDll) into dllErrorOutcome
         let dllError = dllErrorOutcome.value()
         var driverErrorOutcome: Swag.Error
-        discard catch File.duplicate(driver, sourceDriver) as driverErrorOutcome
+        discard catch File.duplicate(driver, sourceDriver) into driverErrorOutcome
         let driverError = driverErrorOutcome.value()
         if dllError != null or driverError != null or not File.exists(dll) or not File.exists(driver)
         {

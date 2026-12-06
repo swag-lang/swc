@@ -61,7 +61,7 @@ impl GlyphAtlas
 // [[Pixel.Font.scale]] to obtain values for a particular font view.
 public struct GlyphDesc
 {
-    cache: *GlyphCache?     // Cache that owns this descriptor; glyph indices are local to it.
+    cache: maybe *GlyphCache     // Cache that owns this descriptor; glyph indices are local to it.
 
     public
     {
@@ -222,7 +222,7 @@ public struct FontCache
 
     internal
     {
-        glyphCaches:       Array!{*GlyphCache?}     // Glyph storage, one per typeface / reference size / style.
+        glyphCaches:       Array!{maybe *GlyphCache}     // Glyph storage, one per typeface / reference size / style.
         fonts:             ArrayPtr!{Font}          // Views handed out by this cache.
         fallbackTypeFaces: Array!{*TypeFace}
         useSystemFallback: bool = true
@@ -278,7 +278,7 @@ public impl FontCache
     // let symbols = try Pixel.TypeFace.load("symbols.ttf")
     // cache.setFallbackTypeFaces([symbols], false)
     // ```
-    mtd setFallbackTypeFaces(faces: const [..] (*TypeFace), useSystemFonts = true)
+    mtd setFallbackTypeFaces(faces: [..] const (*TypeFace), useSystemFonts = true)
     {
         .fallbackTypeFaces.clear()
         for face in faces
@@ -328,9 +328,9 @@ public impl FontCache
         cache.forceItalic = forceItalic
         cache.hasKerning  = typeFace.face.hasKerning()
 
-        Sync.scopedLock(&typeFace.glyphMutex)
+        Sync.scopedLock(ref typeFace.glyphMutex)
         expect typeFace.face.setPixelSize(0, refSize)
-        let metrics = &typeFace.face.size.metrics
+        let metrics = ref typeFace.face.size.metrics
         cache.ascent        = metrics.ascender / 64.0
         cache.descent       = metrics.descender / 64.0
         cache.height        = cache.ascent - cache.descent
@@ -488,7 +488,7 @@ public impl Font
             return found.value
         }
 
-        var face: *TypeFace?
+        var face: maybe *TypeFace
         for candidate in .owner.fallbackTypeFaces
         {
             if candidate.face.hasChar(c)
@@ -519,10 +519,10 @@ public impl Font
     }
 
     // Returns a rune's descriptor, including fallback, in this font's reference-size units.
-    mtd getGlyphDesc(c: rune)->const *GlyphDesc => .resolveRune(c).cache.getGlyphDesc(c)
+    mtd getGlyphDesc(c: rune)->*const GlyphDesc => .resolveRune(c).cache.getGlyphDesc(c)
 
     // Returns the descriptor of a glyph index of this font's typeface, in reference-size pixels.
-    mtd getGlyphDescByIndex(glyphIndex: u32)->const *GlyphDesc => .cache.getGlyphDescByIndex(glyphIndex)
+    mtd getGlyphDescByIndex(glyphIndex: u32)->*const GlyphDesc => .cache.getGlyphDescByIndex(glyphIndex)
 
     // Returns a glyph's horizontal advance in the font cache's reference-size pixels.
     // Loads the metrics without allocating an atlas or generating bitmap coverage.
@@ -531,11 +531,11 @@ public impl Font
         let cache = .cache
         if let entry = cache.glyphRef.tryFind(glyphIndex)
         {
-            return cast(const *GlyphDesc, entry.value).advanceX
+            return cast(*const GlyphDesc, entry.value).advanceX
         }
 
         let typeFace = cache.typeFace
-        Sync.scopedLock(&typeFace.glyphMutex)
+        Sync.scopedLock(ref typeFace.glyphMutex)
         try typeFace.face.setPixelSize(0, cache.refSize)
         try typeFace.face.loadGlyph(glyphIndex)
         return typeFace.face.glyph.advance.x / 64.0
@@ -640,7 +640,7 @@ impl GlyphCache
         }
 
         // 'kern' is scaled to the current pixel size, so query it at the reference size.
-        Sync.scopedLock(&.typeFace.glyphMutex)
+        Sync.scopedLock(ref .typeFace.glyphMutex)
         expect .typeFace.face.setPixelSize(0, .refSize)
         let kv = .typeFace.face.getKerning(leftIndex, rightIndex)
         let px = kv.x / 64.0
@@ -649,7 +649,7 @@ impl GlyphCache
     }
 
     // Returns the descriptor of a rune, rendered at the reference size on first use.
-    mtd getGlyphDesc(c: rune)->const *GlyphDesc => .getGlyphDescByIndex(.typeFace.face.glyphIndex(c))
+    mtd getGlyphDesc(c: rune)->*const GlyphDesc => .getGlyphDescByIndex(.typeFace.face.glyphIndex(c))
 
     // Rasterizes a typeface glyph into the face bitmap using this cache's mode.
     //
@@ -660,7 +660,7 @@ impl GlyphCache
     // normally invokes it automatically when a descriptor is first requested.
     mtd renderGlyphBitmap(glyphIndex: u32, subpixel: u32 = 0) fail
     {
-        Sync.scopedLock(&.typeFace.glyphMutex)
+        Sync.scopedLock(ref .typeFace.glyphMutex)
         try .renderGlyphBitmapLocked(glyphIndex, subpixel)
     }
 
@@ -683,22 +683,22 @@ impl GlyphCache
     // `SubpixelPositions` of a device pixel right of a whole pixel; its `shiftX` and bitmap
     // carry that offset, and its advance is the same at every position. An MSDF glyph has one
     // rasterization, returned for every position.
-    mtd getGlyphDescByIndex(glyphIndex: u32, subpixel: u32 = 0)->const *GlyphDesc
+    mtd getGlyphDescByIndex(glyphIndex: u32, subpixel: u32 = 0)->*const GlyphDesc
     {
         let position = .renderMode == .Msdf ? 0 : subpixel % SubpixelPositions
         let key      = glyphIndex | (position << 28)
         let entry    = .glyphRef.tryFind(key)
         if entry
         {
-            return cast(const *GlyphDesc, entry.value)
+            return cast(*const GlyphDesc, entry.value)
         }
 
         // Separate renderer caches share one mutable face. Keep its slot stable through
         // rasterization, the atlas copy and the metrics read; a render-only lock is too short.
-        Sync.scopedLock(&.typeFace.glyphMutex)
+        Sync.scopedLock(ref .typeFace.glyphMutex)
         let bpp = .renderMode.bytesPerPixel()
         discard catch .renderGlyphBitmapLocked(glyphIndex, position)
-        let bmpRef = &.typeFace.face.glyph.bitmap
+        let bmpRef = ref .typeFace.face.glyph.bitmap
 
         // Glyph width in bytes (atlas columns are measured in bytes, rows in pixels)
         let rowBytes = bmpRef.width * bpp
@@ -712,7 +712,7 @@ impl GlyphCache
         let cellRows  = cast(s32, ((bmpRef.rows + cell - 1) / cell) * cell)
 
         // Creates a new atlas if this is the first time, or if the last atlas is full
-        var atlas = .atlases.count ? &.atlases.storage()[.atlases.count - 1] : null
+        var atlas = .atlases.count ? ref .atlases.storage()[.atlases.count - 1] : null
         if atlas
         {
             let a = atlas
@@ -745,7 +745,7 @@ impl GlyphCache
             let data = newAtlas.data.storage()
             Memory.clear(data, newAtlas.data.count)
             .atlases.add(newAtlas)
-            atlas = &.atlases.storage()[.atlases.count - 1]
+            atlas = ref .atlases.storage()[.atlases.count - 1]
         }
 
         let ca = atlas

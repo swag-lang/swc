@@ -11,19 +11,19 @@ using Core, Gui, Pixel
     discard expect File.writeAllText(file, "Layout")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     workspace.openDocument(file)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     var options: OptionSheet.Page
-    workspace.describeTransport(&options)
+    workspace.describeTransport(ref options)
     Swag.require(options.rows.count == 1 and options.rows[0].kind == .Link)
     Swag.require(options.rows[0].label == appStrings().scene_Layout)
 
     var layouts: OptionSheet.Page
-    options.rows[0].buildLink(&layouts)
+    options.rows[0].buildLink(ref layouts)
     Swag.require(layouts.rows.count == 11)
     for index in 0 until SceneCommands.LayoutValues.count
     {
@@ -49,18 +49,18 @@ using Core, Gui, Pixel
     discard expect File.writeAllText(file, "Alpha")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     workspace.newTab()
     Swag.require(workspace.mediaTransport.isVisible())
 
     var options: OptionSheet.Page
-    workspace.describeTransport(&options)
+    workspace.describeTransport(ref options)
     let layoutRow = options.rows[0]
     Swag.require(layoutRow.kind == .Link and layoutRow.label == appStrings().scene_Layout)
     var layouts: OptionSheet.Page
-    layoutRow.buildLink(&layouts)
+    layoutRow.buildLink(ref layouts)
     let divider = SceneCommands.LayoutValues.count
     Swag.require(layouts.rows.count == divider + 3 and
                  layouts.rows[divider].kind == .Heading and
@@ -77,15 +77,15 @@ using Core, Gui, Pixel
                  not twoFolders.disabled)
     host.acceptModalFileDialog(folder)
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerFile))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let explorer = unwrap scene.views[scene.viewInCell(0)].document
     let reader   = unwrap scene.views[scene.viewInCell(1)].document
-    completeExplorer(&host, unwrap explorer.explorer)
+    completeExplorer(ref host, unwrap explorer.explorer)
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2 and reader.currentFile.isEmpty())
     Swag.require(Path.equals(explorer.explorer.listing.path, folder))
     Swag.require(workspace.openLinkedExplorerFile(explorer, file, singleClick: true))
-    completeQueuedViewerFile(&host, reader)
+    completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, file) and scene.views[scene.viewInCell(1)].document == reader)
 }
 
@@ -99,25 +99,25 @@ using Core, Gui, Pixel
     discard expect File.writeAllText(file, "Alpha")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     workspace.newTab()
     host.acceptModalFileDialog(folder)
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerExplorerFile))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     let scene = unwrap workspace.scene()
     Swag.require(scene.layout == .Columns3 and scene.views.count == 3)
     let left   = unwrap scene.views[scene.viewInCell(0)].document
     let middle = unwrap scene.views[scene.viewInCell(1)].document
     let reader = unwrap scene.views[scene.viewInCell(2)].document
-    completeExplorer(&host, unwrap left.explorer)
-    completeExplorer(&host, unwrap middle.explorer)
+    completeExplorer(ref host, unwrap left.explorer)
+    completeExplorer(ref host, unwrap middle.explorer)
     Swag.require(Path.equals(left.explorer.listing.path, folder) and
                  Path.equals(middle.explorer.listing.path, folder) and
                  reader.currentFile.isEmpty())
     Swag.require(workspace.openLinkedExplorerFile(middle, file, singleClick: true))
-    completeQueuedViewerFile(&host, reader)
+    completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, file) and scene.views[scene.viewInCell(2)].document == reader)
 }

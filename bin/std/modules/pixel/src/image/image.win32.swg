@@ -14,7 +14,7 @@ impl Image
         var result: #returntype
 
         var bitmap: BITMAP
-        try GetObjectA(cast(HANDLE, hbitmap), #sizeof(BITMAP), &bitmap)
+        try GetObjectA(cast(HANDLE, hbitmap), #sizeof(BITMAP), ref bitmap)
 
         switch bitmap.bmBitsPixel
         {
@@ -36,7 +36,7 @@ impl Image
             .bmiHeader.biCompression = BI_RGB
         }
 
-        try GetDIBits(dc, hbitmap, 0, cast(UINT, bitmap.bmHeight), cast([*] u8, result.pixels.storage()), &infos, cast(UINT, DIB_RGB_COLORS))
+        try GetDIBits(dc, hbitmap, 0, cast(UINT, bitmap.bmHeight), cast([*] u8, result.pixels.storage()), ref infos, cast(UINT, DIB_RGB_COLORS))
 
         return result
     }
@@ -54,8 +54,8 @@ impl Image
         bi.bmiHeader.biBitCount    = dib.bitsPerPixel
         bi.bmiHeader.biCompression = BI_RGB
 
-        var ppvBits: *u8?
-        let hbmp = try CreateDIBSection(null, &bi, cast(UINT, DIB_RGB_COLORS), &ppvBits, null, 0)
+        var ppvBits: maybe *u8
+        let hbmp = try CreateDIBSection(null, ref bi, cast(UINT, DIB_RGB_COLORS), ref ppvBits, null, 0)
         defer #nofail try DeleteObject(cast(HGDIOBJ, hbmp))
 
         Memory.copy(unwrap ppvBits, dib.pixels.storage(), dib.byteCount)
@@ -68,7 +68,7 @@ impl Image
         ii.fIcon    = TRUE
         ii.hbmMask  = hbmp
         ii.hbmColor = hbmp
-        return try CreateIconIndirect(&ii)
+        return try CreateIconIndirect(ref ii)
     }
 
     // Creates an image from a Windows icon handle.
@@ -77,7 +77,7 @@ impl Image
         var result: #returntype
         var ii:     ICONINFO
 
-        try GetIconInfo(hicon, &ii)
+        try GetIconInfo(hicon, ref ii)
         result = try fromBitmapHandle(ii.hbmColor)
 
         if ii.hbmMask != null

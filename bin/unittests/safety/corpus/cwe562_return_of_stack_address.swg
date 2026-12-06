@@ -16,50 +16,50 @@ using Corpus
 
 var globalValue:  s32
 var globalBuffer: [4] u8
-var globalStash:  *s32?
+var globalStash:  maybe *s32
 
 // --- Faults ---
 
 func returnAddressOfLocal()->*s32
 {
     var value: s32
-    return &value     // swc-expected-error {{sanity_err_borrow_escape}}
+    return ref value     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A copy on the way out changes nothing.
 func returnAddressThroughCopy()->*s32
 {
     var value: s32
-    var pointer = &value
+    var pointer = ref value
     return pointer     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A slice of a local array is a view of the frame just as much as a pointer is.
-func returnSliceOfLocal()->const [..] u8
+func returnSliceOfLocal()->[..] const u8
 {
     var buffer: [4] u8
-    return cast(const [..] u8, buffer)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return cast([..] const u8, buffer)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // The view leaves through a caller-visible pointer instead of the return value.
-func storeAddressThroughParameter(out: *(*s32?))
+func storeAddressThroughParameter(out: *maybe *s32)
 {
     var value: s32
-    out[] = &value     // swc-expected-error {{sanity_err_borrow_escape}}
+    deref out = ref value     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // The view leaves into a global.
 func storeAddressInGlobal()
 {
     var value: s32
-    globalStash = &value     // swc-expected-error {{sanity_err_borrow_escape}}
+    globalStash = ref value     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A closure that captures by address, and itself escapes, carries the frame with it.
 func returnClosureOverLocal()->func||()->s32
 {
     var value = 42_s32
-    let captured: func||()->s32 = func|&value|()->s32 { return value }
+    let captured: func||()->s32 = func|ref value|()->s32 { return value }
     return captured     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
@@ -71,7 +71,7 @@ impl IValue for Holder { mtd read()->s32 => .value }
 func returnInterfaceOverLocal()->IValue
 {
     var holder = Holder{value: 42}
-    return cast(IValue, &holder)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return cast(IValue, ref holder)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // The borrow leaves through a chain of opaque calls: the summary of each one is inferred and
@@ -89,20 +89,20 @@ func wrapper(pointer: *s32)->*s32
 func returnThroughCallChain()->*s32
 {
     var value: s32
-    return wrapper(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    return wrapper(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // The view outlives its source without leaving the function: an inner scope dies first.
 func escapeInnerScope()->s32
 {
-    var pointer: *s32?
+    var pointer: maybe *s32
     scope
     {
         var value = 42_s32
-        pointer = &value     // swc-expected-error {{sanity_err_borrow_scope_escape}}
+        pointer = ref value     // swc-expected-error {{sanity_err_borrow_scope_escape}}
     }
 
-    return pointer![]
+    return deref unwrap pointer
 }
 
 // The callee KEEPS the borrow rather than returning it. The summary records that, and the
@@ -115,7 +115,7 @@ func stash(pointer: *s32)
 func handOverLocalToKeeper()
 {
     var value: s32
-    stash(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+    stash(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
 }
 
 // A container that outlives what it stores. Storing one parameter into storage reachable from
@@ -123,7 +123,7 @@ func handOverLocalToKeeper()
 // counts: this is the shape that fills a collection of views from a per-iteration owner.
 struct ViewBag
 {
-    slots: [*] (*s32?)?
+    slots: maybe [*] maybe *s32
     count: u64
 }
 
@@ -142,7 +142,7 @@ impl ViewBag
     {
         if .slots == null
         {
-            .slots = cast([*] (*s32?), heapAlloc(4 * 8))
+            .slots = cast([*] maybe *s32, heapAlloc(4 * 8))
         }
         .slots[.count] = pointer
         .count         += 1
@@ -155,7 +155,7 @@ func fillBagFromInnerScope()
     for turn in 2
     {
         var value = cast(s32, turn)
-        bag.add(&value)     // swc-expected-error {{sanity_err_borrow_escape}}
+        bag.add(ref value)     // swc-expected-error {{sanity_err_borrow_escape}}
     }
 }
 
@@ -164,20 +164,20 @@ func fillBagFromInnerScope()
 // reading recycled stack.
 func installLocalContext()
 {
-    var replacement = Swag.getContext()[]
-    Swag.setContext(&replacement)     // swc-expected-error {{sanity_err_context_escape}}
+    var replacement = deref Swag.getContext()
+    Swag.setContext(ref replacement)     // swc-expected-error {{sanity_err_context_escape}}
 }
 
 // --- Sound ---
 
 func returnAddressOfGlobal()->*s32
 {
-    return &globalValue
+    return ref globalValue
 }
 
-func returnSliceOfGlobal()->const [..] u8
+func returnSliceOfGlobal()->[..] const u8
 {
-    return cast(const [..] u8, globalBuffer)
+    return cast([..] const u8, globalBuffer)
 }
 
 // A pointer received as a parameter is caller-owned, and passing it on is fine.
@@ -188,7 +188,7 @@ func returnParameter(pointer: *s32)->*s32
 
 #test
 {
-    Swag.require(returnAddressOfGlobal() == &globalValue)
+    Swag.require(returnAddressOfGlobal() == ref globalValue)
     Swag.require(returnSliceOfGlobal().count == 4)
-    Swag.require(returnParameter(&globalValue) == &globalValue)
+    Swag.require(returnParameter(ref globalValue) == ref globalValue)
 }

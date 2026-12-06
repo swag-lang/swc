@@ -27,10 +27,10 @@ const MaximumTick   = 0x7FFF_FFFF_u32
 
 struct Frame
 {
-    stream:             const [..] u8
+    stream:             [..] const u8
     jng:                bool
-    palette:            const [..] u8?
-    transparency:       const [..] u8?
+    palette:            maybe [..] const u8
+    transparency:       maybe [..] const u8
     emptyPaletteOffset: u64
     delay:              u32
     resetBackground:    bool
@@ -60,8 +60,8 @@ struct Controls
 
 struct GlobalPalette
 {
-    palette:      const [..] u8?
-    transparency: const [..] u8?
+    palette:      maybe [..] const u8
+    transparency: maybe [..] const u8
 }
 
 internal struct Decoder
@@ -72,16 +72,16 @@ internal struct Decoder
 struct Chunk
 {
     kind: u32
-    body: const [..] u8
+    body: [..] const u8
     end:  u64
 }
 
-func read32(data: const [*] u8)->u32
+func read32(data: [*] const u8)->u32
 {
-    return Math.bigEndianToNative(cast(const [*] u32, data)[0])
+    return Math.bigEndianToNative(cast([*] const u32, data)[0])
 }
 
-func readChunk(input: const [..] u8, offset: u64)->Chunk fail
+func readChunk(input: [..] const u8, offset: u64)->Chunk fail
 {
     if input.count - offset < 12
     {
@@ -98,7 +98,7 @@ func readChunk(input: const [..] u8, offset: u64)->Chunk fail
     return {read32(start + 4), input[offset + 8 until offset + 8 + length], offset + length + 12}
 }
 
-func checkEnvelopeCrc(input: const [..] u8, offset: u64, chunk: const *Chunk) fail
+func checkEnvelopeCrc(input: [..] const u8, offset: u64, chunk: *const Chunk) fail
 {
     let checksumAt = chunk.end - 4
     if Hash.Crc32.compute(input[offset + 4 until checksumAt]) != read32(input.buffer + checksumAt)
@@ -107,7 +107,7 @@ func checkEnvelopeCrc(input: const [..] u8, offset: u64, chunk: const *Chunk) fa
     }
 }
 
-func readHeader(bytes: const [..] u8, body: const *Chunk)->Header fail
+func readHeader(bytes: [..] const u8, body: *const Chunk)->Header fail
 {
     if body.kind != MainHeader or body.body.count != 28
     {
@@ -128,7 +128,7 @@ func readHeader(bytes: const [..] u8, body: const *Chunk)->Header fail
 
 impl Controls
 {
-    mtd read(bytes: const [..] u8) fail
+    mtd read(bytes: [..] const u8) fail
     {
         .hasLayer = false
         .delay    = .defaultDelay
@@ -199,7 +199,7 @@ impl Controls
     }
 }
 
-func readTermination(header: *Header, data: const [..] u8) fail
+func readTermination(header: *Header, data: [..] const u8) fail
 {
     if not data.count or data[0] > 3 or data.count != (data[0] == 3 ? 10 : 1)
     {
@@ -222,7 +222,7 @@ func readTermination(header: *Header, data: const [..] u8) fail
     header.loopDelay = delay
 }
 
-func checkDefinition(data: const [..] u8, header: const *Header) fail
+func checkDefinition(data: [..] const u8, header: *const Header) fail
 {
     if data.count != 2 and
        data.count != 3 and
@@ -251,7 +251,7 @@ func checkDefinition(data: const [..] u8, header: const *Header) fail
     }
 }
 
-func readFrame(bytes: const [..] u8, offset: u64, first: Chunk, header: const *Header, globalPalette: const *GlobalPalette)->Frame fail
+func readFrame(bytes: [..] const u8, offset: u64, first: Chunk, header: *const Header, globalPalette: *const GlobalPalette)->Frame fail
 {
     let jng = first.kind == JngHeader
     if first.body.count != (jng ? 16 : 13)
@@ -294,7 +294,7 @@ func readFrame(bytes: const [..] u8, offset: u64, first: Chunk, header: const *H
                     fail InvalidFormatError{"MNG embedded PNG cannot inherit a global palette"}
                 }
 
-                try checkEnvelopeCrc(bytes, cursor, &chunk)
+                try checkEnvelopeCrc(bytes, cursor, ref chunk)
                 result.emptyPaletteOffset = cursor - offset
                 result.palette = globalPalette.palette
             }
@@ -344,7 +344,7 @@ impl Frame
     }
 }
 
-func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
+func readIndex(bytes: [..] const u8, options: DecodeOptions)->Index fail
 {
     if bytes.count < 8 or not Slice.equals(bytes[until 8], Magic)
     {
@@ -353,7 +353,7 @@ func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
 
     let main = try readChunk(bytes, 8)
     var result: Index
-    result.header = try readHeader(bytes, &main)
+    result.header = try readHeader(bytes, ref main)
     var controls: Controls
     var palette:  GlobalPalette
     var cursor = main.end
@@ -373,7 +373,7 @@ func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
             }
 
             try options.checkFrameCount(result.frames.count + 1)
-            var frame = try readFrame(bytes, cursor, chunk, &result.header, &palette)
+            var frame = try readFrame(bytes, cursor, chunk, ref result.header, ref palette)
             frame.delay = controls.delay
             frame.resetBackground = controls.mode >= 3
             cursor      += frame.stream.count
@@ -383,7 +383,7 @@ func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
             continue
         }
 
-        try checkEnvelopeCrc(bytes, cursor, &chunk)
+        try checkEnvelopeCrc(bytes, cursor, ref chunk)
         switch chunk.kind
         {
         case MainEnd:
@@ -418,7 +418,7 @@ func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
                 fail UnsupportedFormatError{"MNG termination must precede all animation frames"}
             }
 
-            try readTermination(&result.header, chunk.body)
+            try readTermination(ref result.header, chunk.body)
 
         case Background:
             if chunk.body.count != 6 and
@@ -435,7 +435,7 @@ func readIndex(bytes: const [..] u8, options: DecodeOptions)->Index fail
             }
 
         case Definition:
-            try checkDefinition(chunk.body, &result.header)
+            try checkDefinition(chunk.body, ref result.header)
 
         case Palette:
             if not chunk.body.count or chunk.body.count > 768 or chunk.body.count % 3
@@ -468,7 +468,7 @@ impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"MNG - Multiple-image Network Graphics", ".mng"}
 
-    mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(bytes: [..] const u8, options: DecodeOptions)->Image fail
     {
         let index = try readIndex(bytes, options)
         return try index.frames[0].decode(options)
@@ -477,7 +477,7 @@ impl IImageDecoder for Decoder
 
 impl IImageSetDecoder for Decoder
 {
-    mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
+    mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
         var index    = try readIndex(buffer, options)
         let count    = index.frames.count
@@ -497,7 +497,7 @@ impl IImageSetDecoder for Decoder
         result.frames.reserve(count)
         for i in count
         {
-            let frame       = &index.frames[i]
+            let frame       = ref index.frames[i]
             let description = try frame.decode(probeOptions)
             let final       = i + 1 == count
             var ticks       = frame.delay

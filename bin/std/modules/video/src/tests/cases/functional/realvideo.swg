@@ -3,11 +3,11 @@
 
 using Core, Core.Errors
 
-func realVideoCompareFrame(reader: *Reader, reference: const [..] u8, index: u64)
+func realVideoCompareFrame(reader: *Reader, reference: [..] const u8, index: u64)
 {
     var frame: PlanarFrame
     let size = 96_u64 * 64 * 3 / 2
-    expect reader.decodeFramePlanesInto(&frame, index)
+    expect reader.decodeFramePlanesInto(ref frame, index)
     Swag.require(frame.width == 96 and frame.height == 64)
     var offset = index * size
     for bytes in [frame.luma.toSlice(), frame.chromaB.toSlice(), frame.chromaR.toSlice()]
@@ -36,19 +36,19 @@ func realVideoCompare(name: string)
     var reader    = expect Reader.open(path, pictureOnly: true)
     for index in count
     {
-        realVideoCompareFrame(&reader, reference.toSlice(), index)
+        realVideoCompareFrame(ref reader, reference.toSlice(), index)
     }
 
     for step in count
     {
-        realVideoCompareFrame(&reader, reference.toSlice(), count - step - 1)
+        realVideoCompareFrame(ref reader, reference.toSlice(), count - step - 1)
     }
 
     let bytes  = expect File.readAllBytes(path)
     var memory = expect Reader.openMemory(path, bytes.toSlice(), pictureOnly: true)
     for index in [count - 1, 0, count / 2, 1]
     {
-        realVideoCompareFrame(&memory, reference.toSlice(), index)
+        realVideoCompareFrame(ref memory, reference.toSlice(), index)
     }
 
     Swag.require(memory.frameCount() == count)
@@ -70,13 +70,13 @@ func realVideoCompare(name: string)
 {
     let reference = expect File.readAllBytes(Path.combine(testSourceRoot(#curlocation), "goldens/rv40-slices.yuv"))
     var reader    = expect Reader.open(videoFixturePath("rv40-cluster-wrap.mkv"), pictureOnly: true)
-    realVideoCompareFrame(&reader, reference.toSlice(), 0)
+    realVideoCompareFrame(ref reader, reference.toSlice(), 0)
     Swag.require(reader.frameCount() == 0)
 
     const FrameCount = 13_u64
     for index in 1_u64 until FrameCount
     {
-        realVideoCompareFrame(&reader, reference.toSlice(), index)
+        realVideoCompareFrame(ref reader, reference.toSlice(), index)
         Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(index), cast(f64, index) / 25, 0.000001))
     }
 
@@ -85,12 +85,12 @@ func realVideoCompare(name: string)
 
     var frame:   PlanarFrame
     var pastEnd: Swag.Error
-    catch reader.decodeFramePlanesInto(&frame, FrameCount) as pastEnd
+    catch reader.decodeFramePlanesInto(ref frame, FrameCount) into pastEnd
     Swag.require(pastEnd.value() is BadParameterError)
 
     for index in [7_u64, 8, 3, 12, 0]
     {
-        realVideoCompareFrame(&reader, reference.toSlice(), index)
+        realVideoCompareFrame(ref reader, reference.toSlice(), index)
     }
 }
 
@@ -109,8 +109,8 @@ func realVideoCompare(name: string)
     }
 
     var luma: [80] u8
-    Memory.set(&luma[0], 0xA5, luma.count)
-    RealVideo.predictMotion(&luma[0], 10, &plane, 0, 0, 8, {-3, -2}, false)
+    Memory.set(ref luma[0], 0xA5, luma.count)
+    RealVideo.predictMotion(ref luma[0], 10, ref plane, 0, 0, 8, {-3, -2}, false)
     const FirstRow: [8] u8 = [0, 2, 41, 74, 101, 146, 237, 181]
     const LastRow:  [8] u8 = [148, 140, 62, 46, 130, 108, 164, 101]
     for column in 8_u64
@@ -119,7 +119,7 @@ func realVideoCompare(name: string)
         Swag.require(luma[70 + column] == LastRow[column])
     }
 
-    RealVideo.predictMotion(&luma[0], 10, &plane, 0, 0, 8, {-32768, 32767}, false)
+    RealVideo.predictMotion(ref luma[0], 10, ref plane, 0, 0, 8, {-32768, 32767}, false)
     for row in 8_u64
     {
         for column in 8_u64
@@ -132,7 +132,7 @@ func realVideoCompare(name: string)
 
     // The 3/4-by-3/4 chroma phase selects the half-by-half filter.
     var chroma: [16] u8
-    RealVideo.predictMotion(&chroma[0], 4, &plane, 8, 6, 4, {7, 7}, true)
+    RealVideo.predictMotion(ref chroma[0], 4, ref plane, 8, 6, 4, {7, 7}, true)
     const Chroma: [16] u8 = [138, 92, 69, 69, 130, 92, 72, 72, 126, 91, 138, 138, 126, 91, 138, 138]
     for sample, index in chroma
     {
@@ -147,14 +147,14 @@ func realVideoCompare(name: string)
     const Samples: [16] s32 = [327, -10038, -10607, -673, -18, 11366, 11366, -451, -363, 11096, 11464, 156, -821, -10491, -10100, 491]
     const Dc:      [16] s32 = [489, -15057, -15911, -1009, -28, 17048, 17049, -676, -545, 16643, 17195, 234, -1232, -15736, -15150, 735]
     var samples = Block
-    RealVideo.inverseTransform(&samples, false)
+    RealVideo.inverseTransform(ref samples, false)
     for actual, index in samples
     {
         Swag.require(actual == Samples[index])
     }
 
     var dc = Block
-    RealVideo.inverseTransform(&dc, true)
+    RealVideo.inverseTransform(ref dc, true)
     for actual, index in dc
     {
         Swag.require(actual == Dc[index])
@@ -165,9 +165,9 @@ func realVideoCompare(name: string)
 #test
 {
     var prediction: [28] u8
-    for &sample, index in prediction
+    for ref sample, index in prediction
     {
-        sample[] = cast(u8, (index * 47 & 255))
+        deref sample = cast(u8, (index * 47 & 255))
     }
 
     for dc in [-32768_s32, -1532, -511, -4, -3, 0, 3, 4, 511, 1532, 32767]
@@ -176,7 +176,7 @@ func realVideoCompare(name: string)
         var direct    = prediction
         var block: [16] s32
         block[0] = dc
-        RealVideo.addResidual(reference.buffer, 7, &block)
+        RealVideo.addResidual(reference.buffer, 7, ref block)
         RealVideo.addDcResidual(direct.buffer, 7, dc)
         Swag.require(Memory.compare(reference.buffer, direct.buffer, prediction.count) == 0)
     }
@@ -246,7 +246,7 @@ func realVideoCompare(name: string)
 
     const LateClock: [1] SampleEntry = [SampleEntry{2, 1, 40, false}]
     var error: Swag.Error
-    discard catch stream.appendFrames(LateClock) as error
+    discard catch stream.appendFrames(LateClock) into error
     Swag.require(error.value() is InvalidFormatError)
     Swag.require(stream.frames.count == 2 and stream.nextRank == 2)
 
@@ -262,7 +262,7 @@ func realVideoCompare(name: string)
 {
     var reader = expect Reader.open(videoFixturePath("rv40-ipb.mkv"), pictureOnly: true)
     var frame: PlanarFrame
-    expect reader.decodeFramePlanesInto(&frame, 0)
+    expect reader.decodeFramePlanesInto(ref frame, 0)
     for expected, index in [0_u64, 4, 4, 4, 4, 8, 8, 8, 8, 9]
     {
         Swag.require(reader.syncFrameAt(index) == expected)
@@ -305,7 +305,7 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     discard expect clock.presentationTime(anchor, anchor[0 until 0], Swag.S64.Min)
 
     var error: Swag.Error
-    discard catch clock.presentationTime(behind, behind[0 until 0], Swag.S64.Min) as error
+    discard catch clock.presentationTime(behind, behind[0 until 0], Swag.S64.Min) into error
     Swag.require(error.value() is InvalidFormatError)
 }
 
@@ -315,8 +315,8 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     let bytes  = expect File.readAllBytes(videoFixturePath("rv40-ipb.mkv"))
     var source = ByteSource.openMemory(bytes.toSlice())
     var container: Matroska.Decoder
-    let api:       IDecoder = &container
-    discard expect api.open(&source)
+    let api:       IDecoder = ref container
+    discard expect api.open(ref source)
     let entry  = container.video.realvideo.frames[0]
     let packet = bytes.toSlice()[entry.offset until entry.offset + entry.size]
     var decoder: RealVideo.Decoder
@@ -325,16 +325,16 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     for length in [0_u64, 1, 9, 14, packet.count / 2]
     {
         var error: Swag.Error
-        catch decoder.decode(packet[0 until length], &frame) as error
+        catch decoder.decode(packet[0 until length], ref frame) into error
         Swag.require(error.value() is InvalidFormatError)
-        expect decoder.decode(packet, &frame)
+        expect decoder.decode(packet, ref frame)
         Swag.require(frame.width == 96 and frame.height == 64)
     }
 
     let predicted = container.video.realvideo.frames[1]
     decoder.reset()
     var missingReference: Swag.Error
-    catch decoder.decode(bytes.toSlice()[predicted.offset until predicted.offset + predicted.size], &frame) as missingReference
+    catch decoder.decode(bytes.toSlice()[predicted.offset until predicted.offset + predicted.size], ref frame) into missingReference
     Swag.require(missingReference.value() is InvalidFormatError)
 }
 
@@ -363,7 +363,7 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     for bytes in [empty[0 until 0], short[0 until 2], marker[0 until 10], offset[0 until 10], backwards[0 until 19]]
     {
         var error: Swag.Error
-        discard catch RealVideo.Packet.open(bytes) as error
+        discard catch RealVideo.Packet.open(bytes) into error
         Swag.require(error.value() != null)
     }
 }

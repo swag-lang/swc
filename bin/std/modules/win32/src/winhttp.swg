@@ -3,7 +3,7 @@
 #foreignlib("winhttp")
 using Swag
 
-alias HINTERNET     = const *void?
+alias HINTERNET     = maybe *const void
 alias INTERNET_PORT = u16
 
 const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY           = 0
@@ -22,7 +22,7 @@ const WINHTTP_QUERY_FLAG_NUMBER                   = 0x20000000_u32
 {
     func WinHttpOpen(agent: LPCWSTR, accessType: DWORD, proxy, bypass: LPCWSTR, flags: DWORD)->HINTERNET
     func WinHttpConnect(session: HINTERNET, server: LPCWSTR, port: INTERNET_PORT, reserved: DWORD)->HINTERNET
-    func WinHttpOpenRequest(connection: HINTERNET, verb, objectName, version, referrer: LPCWSTR, acceptTypes: const [*] LPCWSTR?, flags: DWORD)->HINTERNET
+    func WinHttpOpenRequest(connection: HINTERNET, verb, objectName, version, referrer: LPCWSTR, acceptTypes: maybe [*] const LPCWSTR, flags: DWORD)->HINTERNET
     func WinHttpSetTimeouts(handle: HINTERNET, resolveTimeout, connectTimeout, sendTimeout, receiveTimeout: s32)->BOOL
     func WinHttpSetOption(handle: HINTERNET, option: DWORD, buffer: LPVOID, length: DWORD)->BOOL
     func WinHttpSendRequest(request: HINTERNET, headers: LPCWSTR, headersLength: DWORD, optional: LPVOID, optionalLength, totalLength: DWORD, context: DWORD_PTR)->BOOL

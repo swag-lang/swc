@@ -58,7 +58,7 @@ private func copyIntra16x16(dst: [*] u8, stride: u64, pixels: Simd.U8x16)
 }
 
 #[Swag.Inline]
-func storeIntra8Vertical(dst: [*] u8, stride: u64, top: const [*] s32)
+func storeIntra8Vertical(dst: [*] u8, stride: u64, top: [*] const s32)
 {
     for column in 8_u64
     {
@@ -187,16 +187,16 @@ private func buildIntra4Directions()->[9, 3, 16] u8
 }
 
 #[Swag.Inline]
-func readIntra4Edges(dst: const [*] u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)->Simd.U8x16
+func readIntra4Edges(dst: [*] const u8, stride: u64, hasLeft, hasTop, hasTopLeft, hasTopRight: bool)->Simd.U8x16
 {
     var references: [16] u8
     let above  = dst - stride
     let left   = dst - 1
     let corner = hasTopLeft ? (above - 1)[0] : 128_u8
-    let top    = hasTop ? cast(const [*] u32, above)[0] : 0x80808080_u32
-    let far    = hasTopRight ? cast(const [*] u32, above + 4)[0] : (top >> 24) * 0x01010101
-    cast([*] u32, &references[2])[0] = top
-    cast([*] u32, &references[6])[0] = far
+    let top    = hasTop ? cast([*] const u32, above)[0] : 0x80808080_u32
+    let far    = hasTopRight ? cast([*] const u32, above + 4)[0] : (top >> 24) * 0x01010101
+    cast([*] u32, ref references[2])[0] = top
+    cast([*] u32, ref references[6])[0] = far
     references[12]                   = hasLeft ? left[0] : 128
     references[13]                   = hasLeft ? left[stride] : 128
     references[14]                   = hasLeft ? left[stride * 2] : 128
@@ -241,9 +241,9 @@ func intra4Samples(mode: u32, hasLeft, hasTop: bool, edges: Simd.U8x16)->Simd.U8
         return Simd.splat(cast(u8, dc))
     }
 
-    let left   = Simd.shuffle(edges, Simd.load(&Intra4Directions[mode, 0, 0]))
-    let centre = Simd.shuffle(edges, Simd.load(&Intra4Directions[mode, 1, 0]))
-    let right  = Simd.shuffle(edges, Simd.load(&Intra4Directions[mode, 2, 0]))
+    let left   = Simd.shuffle(edges, Simd.load(ref Intra4Directions[mode, 0, 0]))
+    let centre = Simd.shuffle(edges, Simd.load(ref Intra4Directions[mode, 1, 0]))
+    let right  = Simd.shuffle(edges, Simd.load(ref Intra4Directions[mode, 2, 0]))
     return lowpassBytes(left, centre, right)
 }
 
@@ -583,6 +583,21 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
     }
 }
 
+// Both 8-sample chroma widths keep the unshifted plane inside a signed word.
+#[Swag.Inline]
+private func storeChromaPlaneRows(dst: [*] u8, stride, count: u64, first, h, v: s32)
+{
+    const Offsets = cast(Simd.S16x8, [0_s16, 1, 2, 3, 4, 5, 6, 7])
+    let step = Simd.splat(cast(s16, v))
+    let zero = Simd.splat(0_s16)
+    var values = Simd.splat(cast(s16, first)) + Offsets * cast(s16, h)
+    for row in count
+    {
+        Simd.storeLow8(dst + row * stride, Simd.packUnsigned(values >> 5, zero))
+        values += step
+    }
+}
+
 // Predicts the 8x16 chroma plane of a progressive 4:2:2 macroblock, section 8.3.4.
 func intraPredictChroma422(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bool)
 {
@@ -669,18 +684,8 @@ func intraPredictChroma422(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop:
 
         h = (17 * h + 16) >> 5
         v = (5 * v + 32) >> 6
-        var first = 16 * (cast(s32, (dst - 1)[15 * stride]) + cast(s32, (dst - stride)[7]) + 1) - 3 * h - 7 * v
-        for row in 16_u64
-        {
-            var value = first
-            for column in 8_u64
-            {
-                dst[row * stride + column] = clampPixel(value >> 5)
-                value += h
-            }
-
-            first += v
-        }
+        let first = 16 * (cast(s32, (dst - 1)[15 * stride]) + cast(s32, (dst - stride)[7]) + 1) - 3 * h - 7 * v
+        storeChromaPlaneRows(dst, stride, 16, first, h, v)
     }
 }
 
@@ -781,16 +786,7 @@ func intraPredictChroma(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: bo
 
         h = (17 * h + 16) >> 5
         v = (17 * v + 16) >> 5
-        var a = 16 * (cast(s32, (dst - 1)[7 * stride]) + cast(s32, (dst - stride)[7]) + 1) - 3 * (v + h)
-        for row in 8_u64
-        {
-            var b = a
-            a += v
-            for column in 8_u64
-            {
-                dst[row * stride + column] = clampPixel(b >> 5)
-                b += h
-            }
-        }
+        let first = 16 * (cast(s32, (dst - 1)[7 * stride]) + cast(s32, (dst - stride)[7]) + 1) - 3 * (v + h)
+        storeChromaPlaneRows(dst, stride, 8, first, h, v)
     }
 }

@@ -17,7 +17,7 @@ private func checkedArraySize(elementSize, count: u64, loc: Swag.SourceCodeLocat
 //
 // Panics when the type cannot be default-initialized. Runtime type information does not expose
 // alignment, so pass `alignment` when the concrete type requires more than the default allocator alignment.
-func new(type: typeinfo, allocator: IAllocator? = null, alignment: u32 = 0, hint: string? = null, loc = #callerlocation)->*u8
+func new(type: typeinfo, allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->*u8
 {
     let userHint = hint orelse type.fullname
     if not canDefaultInit(type)
@@ -31,7 +31,7 @@ func new(type: typeinfo, allocator: IAllocator? = null, alignment: u32 = 0, hint
 }
 
 // Allocates one value of `T` and default-initializes it.
-func(T) new(allocator: IAllocator? = null, alignment: u32 = 0, hint: string? = null, loc = #callerlocation)->*T
+func new!{T}(allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->*T
 {
     let userHint = hint orelse #stringof(T)
     let effectiveAlignment = Swag.max(alignment, cast(u32, #alignof(T)))
@@ -44,7 +44,7 @@ func(T) new(allocator: IAllocator? = null, alignment: u32 = 0, hint: string? = n
 //
 // The storage must come from `allocator`, or from the context allocator when it is null. A null
 // `ptr` does nothing.
-func(T) delete(ptr: *T?, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+func delete!{T}(ptr: maybe *T, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
 {
     if not ptr
     {
@@ -60,7 +60,7 @@ func(T) delete(ptr: *T?, allocator: IAllocator? = null, hint: string? = null, lo
 // Drops the value of the runtime type `type` at `ptr` and releases its storage.
 //
 // A null `ptr` does nothing.
-func delete(ptr: *void?, type: typeinfo, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+func delete(ptr: maybe *void, type: typeinfo, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
 {
     if not ptr
     {
@@ -79,7 +79,7 @@ func delete(ptr: *void?, type: typeinfo, allocator: IAllocator? = null, hint: st
 // Allocates `num` contiguous values of `T` and default-initializes them.
 //
 // `num` must not be zero. Panics if the total byte size exceeds the addressable range.
-func(T) new(num: u64, allocator: IAllocator? = null, alignment: u32 = 0, hint: string? = null, loc = #callerlocation)->[*] T
+func new!{T}(num: u64, allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->[*] T
 {
     Swag.assert(num > 0)
 
@@ -94,7 +94,7 @@ func(T) new(num: u64, allocator: IAllocator? = null, alignment: u32 = 0, hint: s
 // Drops the `num` contiguous values at `ptr` and releases their storage.
 //
 // A null `ptr` does nothing. Panics if the total byte size exceeds the addressable range.
-func(T) delete(ptr: [*] T?, num: u64, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+func delete!{T}(ptr: maybe [*] T, num: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
 {
     if not ptr
     {

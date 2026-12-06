@@ -39,14 +39,14 @@ alias AliasCaptureNullary = func||()->s32
 #test
 {
     let fixed = 10
-    let bad: AliasCaptureNullary = func|&current = fixed|()->s32 { return current }     // swc-expected-error {{sema_err_closure_capture_let_by_ref}}
+    let bad: AliasCaptureNullary = func|ref current = fixed|()->s32 { return current }     // swc-expected-error {{sema_err_closure_capture_let_by_ref}}
 }
 
 #test
 {
     var left  = 1
     var right = 2
-    let bad: AliasCaptureNullary = func|&sum = left + right|()->s32 { return sum }     // swc-expected-error {{sema_err_take_address_not_lvalue}}
+    let bad: AliasCaptureNullary = func|ref sum = left + right|()->s32 { return sum }     // swc-expected-error {{sema_err_take_address_not_lvalue}}
 }
 
 #test

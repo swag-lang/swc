@@ -10,7 +10,7 @@ struct JitFieldVisits
 impl JitFieldVisits
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item: s32, index: u64))
+    func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
         where not ptr
     {
 
@@ -37,13 +37,13 @@ struct JitBufferVisits
 impl JitBufferVisits
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(me, stmt: #code(item, index: u64))
     {
         #static if ptr
         {
             for idx in 3
             {
-                #inject(stmt, item = cast(*s32, &(me.values[idx])), index = idx)
+                #inject(stmt, item = cast(*s32, ref (me.values[idx])), index = idx)
             }
         }
         else
@@ -64,7 +64,7 @@ struct JitReverseVisits
 impl JitReverseVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         for idx in 3
@@ -106,7 +106,7 @@ struct JitReturnVisits
 impl JitHiddenAliasVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, tens: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, tens: s32, index: u64))
         where not ptr
     {
         for idx in 3
@@ -119,13 +119,13 @@ impl JitHiddenAliasVisits
 impl JitFieldPointerVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
-            #inject(stmt, item = cast(*s32, &(me.first)), index = 0_u64)
-            #inject(stmt, item = cast(*s32, &(me.second)), index = 1_u64)
-            #inject(stmt, item = cast(*s32, &(me.third)), index = 2_u64)
+            #inject(stmt, item = cast(*s32, ref (me.first)), index = 0_u64)
+            #inject(stmt, item = cast(*s32, ref (me.second)), index = 1_u64)
+            #inject(stmt, item = cast(*s32, ref (me.third)), index = 2_u64)
         }
         else
         {
@@ -153,13 +153,13 @@ impl JitPairVisits
 impl JitConstPointerVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
             for idx in 3
             {
-                #inject(stmt, item = cast(const *s32, &(me.values[idx])), index = idx)
+                #inject(stmt, item = cast(*const s32, ref (me.values[idx])), index = idx)
             }
         }
         else
@@ -175,7 +175,7 @@ impl JitConstPointerVisits
 impl JitReturnVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32))
         where not ptr
     {
         if not (.values).count
@@ -212,13 +212,13 @@ struct JitCallSourceVisits
 impl JitCallSourceVisits
 {
     #[Swag.Macro]
-    func(ptr: bool) opVisit(const me, stmt: #code(item, index: u64))
+    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
     {
         for idx in .count
         {
             #static if ptr
             {
-                #inject(stmt, item = cast(const *s32, &me.values[idx]), index = idx)
+                #inject(stmt, item = cast(*const s32, ref me.values[idx]), index = idx)
             }
             else
             {
@@ -231,7 +231,7 @@ impl JitCallSourceVisits
 var g_JitCallSource:      JitCallSourceVisits
 var g_JitCallSourceCalls: s32
 
-func jitCallSource()->const *JitCallSourceVisits
+func jitCallSource()->*const JitCallSourceVisits
 {
     g_JitCallSourceCalls += 1
     return g_JitCallSource
@@ -242,9 +242,9 @@ func jitForeachVisitCallSource()->s32
     g_JitCallSourceCalls = 0
     var sum = 0
 
-    for &value, ordinal in jitCallSource()
+    for ref value, ordinal in jitCallSource()
     {
-        sum += value[] + cast(s32, ordinal)
+        sum += deref value + cast(s32, ordinal)
     }
 
     // The source expression belongs to the loop, not to the visit body: exactly one evaluation.
@@ -287,9 +287,9 @@ func jitForeachVisitByAddress()->s32
 {
     var values = JitBufferVisits{}
 
-    for &value, ordinal in values
+    for ref value, ordinal in values
     {
-        value[] += cast(s32, (ordinal + 1))
+        deref value += cast(s32, (ordinal + 1))
     }
 
     return values.values[0] + values.values[1] + values.values[2]

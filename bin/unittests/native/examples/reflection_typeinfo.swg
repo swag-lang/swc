@@ -27,24 +27,24 @@ struct Metadata
 }
 
 // Compile-time field count checks.
-#assert((cast(const *Swag.TypeInfoStruct, #typeof(Config)).fields).count == 4)
-#assert((cast(const *Swag.TypeInfoStruct, #typeof(Vertex)).fields).count == 3)
-#assert((cast(const *Swag.TypeInfoStruct, #typeof(Metadata)).fields).count == 3)
+#assert((cast(*const Swag.TypeInfoStruct, #typeof(Config)).fields).count == 4)
+#assert((cast(*const Swag.TypeInfoStruct, #typeof(Vertex)).fields).count == 3)
+#assert((cast(*const Swag.TypeInfoStruct, #typeof(Metadata)).fields).count == 3)
 
 // Compute a simple checksum over s32 fields of Config by reading field
 // offsets from typeinfo and accessing memory through a raw pointer.
 func checksumConfig(cfg: Config)->s32
 {
-    let info     = cast(const *Swag.TypeInfoStruct, #typeof(Config))
-    let base     = cast(const [*] u8, &cfg)
+    let info     = cast(*const Swag.TypeInfoStruct, #typeof(Config))
+    let base     = cast([*] const u8, ref cfg)
     var sum: s32 = 0
     for i in info.fields.count
     {
         let field = info.fields[i]
         if field.pointedType == s32
         {
-            let ptr = cast(const *s32, (base + field.offset))
-            sum += ptr[]
+            let ptr = cast(*const s32, (base + field.offset))
+            sum += deref ptr
         }
     }
     return sum
@@ -63,7 +63,7 @@ func checksumConfig(cfg: Config)->s32
 }
 
 // Count how many fields of a given type a struct has (runtime).
-func countFieldsOfType(info: const *Swag.TypeInfoStruct, target: const *Swag.TypeInfo)->s32
+func countFieldsOfType(info: *const Swag.TypeInfoStruct, target: *const Swag.TypeInfo)->s32
 {
     var n: s32 = 0
     let fields = unwrap info.fields
@@ -79,9 +79,9 @@ func countFieldsOfType(info: const *Swag.TypeInfoStruct, target: const *Swag.Typ
 
 #test
 {
-    let configInfo = cast(const *Swag.TypeInfoStruct, #typeof(Config))
-    let vertexInfo = cast(const *Swag.TypeInfoStruct, #typeof(Vertex))
-    let metaInfo   = cast(const *Swag.TypeInfoStruct, #typeof(Metadata))
+    let configInfo = cast(*const Swag.TypeInfoStruct, #typeof(Config))
+    let vertexInfo = cast(*const Swag.TypeInfoStruct, #typeof(Vertex))
+    let metaInfo   = cast(*const Swag.TypeInfoStruct, #typeof(Metadata))
 
     Swag.require(countFieldsOfType(configInfo, #typeof(s32)) == 3)
     Swag.require(countFieldsOfType(configInfo, #typeof(u32)) == 1)
@@ -91,7 +91,7 @@ func countFieldsOfType(info: const *Swag.TypeInfoStruct, target: const *Swag.Typ
 }
 
 // Build a "schema fingerprint" from field names: sum of first chars.
-func nameFingerprint(info: const *Swag.TypeInfoStruct)->s32
+func nameFingerprint(info: *const Swag.TypeInfoStruct)->s32
 {
     var fp: s32 = 0
     let fields  = unwrap info.fields
@@ -108,14 +108,14 @@ func nameFingerprint(info: const *Swag.TypeInfoStruct)->s32
 
 #test
 {
-    let configInfo = cast(const *Swag.TypeInfoStruct, #typeof(Config))
+    let configInfo = cast(*const Swag.TypeInfoStruct, #typeof(Config))
     // 'w'=119, 'h'=104, 'd'=100, 'f'=102 -> 425
     Swag.require(nameFingerprint(configInfo) == 425)
 }
 
 #test
 {
-    let vertexInfo = cast(const *Swag.TypeInfoStruct, #typeof(Vertex))
+    let vertexInfo = cast(*const Swag.TypeInfoStruct, #typeof(Vertex))
     // 'x'=120, 'y'=121, 'z'=122 -> 363
     Swag.require(nameFingerprint(vertexInfo) == 363)
 }
@@ -123,7 +123,7 @@ func nameFingerprint(info: const *Swag.TypeInfoStruct)->s32
 // Verify total sizeof through reflection matches sum of known field sizes.
 #test
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(Vertex))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(Vertex))
     Swag.require(info.sizeof == #sizeof(Vertex))
     Swag.require(info.sizeof == 12)
 }
@@ -140,11 +140,11 @@ enum LogLevel: u8
 
 func levelName(level: LogLevel)->string
 {
-    let info = cast(const *Swag.TypeInfoEnum, #typeof(LogLevel))
+    let info = cast(*const Swag.TypeInfoEnum, #typeof(LogLevel))
     for i in info.values.count
     {
-        let stored = cast(const *LogLevel, unwrap info.values[i].value)
-        if stored[] == level
+        let stored = cast(*const LogLevel, unwrap info.values[i].value)
+        if deref stored == level
         {
             return unwrap info.values[i].name
         }
@@ -162,7 +162,7 @@ func levelName(level: LogLevel)->string
 // Count enum values at runtime.
 #test
 {
-    let info = cast(const *Swag.TypeInfoEnum, #typeof(LogLevel))
+    let info = cast(*const Swag.TypeInfoEnum, #typeof(LogLevel))
     Swag.require(info.values.count == 5)
     Swag.require(info.rawType == u8)
 }

@@ -37,8 +37,8 @@ func scryptHexBytes(text: string)->Array!{u8}
 
 #test
 {
-    let password = cast(const [..] u8, "password")
-    let salt     = cast(const [..] u8, "NaCl")
+    let password = cast([..] const u8, "password")
+    let salt     = cast([..] const u8, "NaCl")
     let expected = scryptHexBytes("c247eabb7c5d3894e045edf2a4e992737d953a3b181f2e482c2b7c3a7060a11ca0d5e45a98745bfba7fa549c0db559591b81747c9b37e842ebac53ebdcfdee6d")
     Swag.setWorkerCount(4)
     var output: [64] u8
@@ -46,8 +46,8 @@ func scryptHexBytes(text: string)->Array!{u8}
     Swag.require(Crypto.constantTimeEqual(output, expected.toSlice()))
 
     var overlapping: [64] u8
-    Swag.memcpy(&overlapping[0], password.buffer, password.count)
-    expect Crypto.scrypt(cast(const [..] u8, overlapping[until 8]), salt, 16, 1, 2, 8192, overlapping)
+    Swag.memcpy(ref overlapping[0], password.buffer, password.count)
+    expect Crypto.scrypt(cast([..] const u8, overlapping[until 8]), salt, 16, 1, 2, 8192, overlapping)
     Swag.require(Crypto.constantTimeEqual(overlapping, expected.toSlice()))
 }
 
@@ -55,8 +55,8 @@ func scryptHexBytes(text: string)->Array!{u8}
 {
     var output: [32] u8
     var error:  Swag.Error
-    discard catch Crypto.scrypt("password", "salt", 3, 1, 1, 8192, output) as error
+    discard catch Crypto.scrypt("password", "salt", 3, 1, 1, 8192, output) into error
     Swag.require(error.value() is Errors.BadParameterError)
-    discard catch Crypto.scrypt("password", "salt", 16, 1, 1, 1024, output) as error
+    discard catch Crypto.scrypt("password", "salt", 16, 1, 1, 1024, output) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }

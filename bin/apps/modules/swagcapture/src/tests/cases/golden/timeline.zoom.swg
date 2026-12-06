@@ -8,7 +8,7 @@ using Swag, Core, Pixel
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, dark: false, text: false)
+    let main = testSetupEditorSurface(ref host, dark: false, text: false)
     defer
     {
         main.libWnd.requestClose()
@@ -50,5 +50,5 @@ using Swag, Core, Pixel
     let shown = lastThumb.timeOf(lastThumb.frameAt(sampled))
     Swag.require(shown >= bar.viewStart and shown <= bar.viewStart + bar.visibleDuration())
     var image = screen.cropped(bar.panel.surfaceRect())
-    Pixel.Testing.assertImageGolden(&image, "timeline.zoom")
+    Pixel.Testing.assertImageGolden(ref image, "timeline.zoom")
 }

@@ -52,7 +52,7 @@ enum AssignEqEnum: u16
 {
     func assignPointer()->bool
     {
-        var p: *void? = null
+        var p: maybe *void = null
         p = cast(*void, 0x1234_u64)
         return p != null
     }

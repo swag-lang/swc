@@ -16,13 +16,13 @@ var eventStatusPanicCount:     u32
 var eventStatusBorrowLive:     bool
 var eventStatusObservedBorrow: bool
 
-func observeEventStatusPanic(_: string?, _: SourceCodeLocation)
+func observeEventStatusPanic(_: maybe string, _: SourceCodeLocation)
 {
     eventStatusPanicCount     += 1
     eventStatusObservedBorrow = eventStatusObservedBorrow or eventStatusBorrowLive
 }
 
-func signalEventAfterDelay(thread: const *Threading.Thread)
+func signalEventAfterDelay(thread: *const Threading.Thread)
 {
     Threading.Thread.sleep(Time.Duration.fromMilliseconds(5))
     let event = cast(*Sync.Event, unwrap thread.userParam)
@@ -34,7 +34,7 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
 {
     var event:       Sync.Event
     var waitFailure: Swag.Error
-    discard catch event.waitFor(Time.Duration.fromMilliseconds(0)) as waitFailure
+    discard catch event.waitFor(Time.Duration.fromMilliseconds(0)) into waitFailure
     Swag.require(waitFailure.value() is SystemError)
 }
 
@@ -43,7 +43,7 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
 {
     var event: Sync.Event
     var error: Swag.Error
-    discard catch event.waitFor(Time.Duration.fromSeconds(Swag.F64.Max)) as error
+    discard catch event.waitFor(Time.Duration.fromSeconds(Swag.F64.Max)) into error
     Swag.require(error.value() is Errors.BadParameterError)
 }
 
@@ -93,7 +93,7 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
     var event: Sync.Event
     event.init(manual: false)
     var worker: Threading.Thread
-    discard expect worker.init(&signalEventAfterDelay, &event)
+    discard expect worker.init(ref signalEventAfterDelay, ref event)
     discard expect worker.start()
     defer if worker.isValid()
     {
@@ -133,12 +133,12 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context: Context
-    let allocatorInterface = Swag.makeInterface(&allocator, #typeof(allocator), IAllocator)
+    let allocatorInterface = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
     context.allocator        = allocatorInterface
     context.defaultAllocator = allocatorInterface
     context.errorAllocator.setCapacity(32, allocatorInterface)
     context.runtimeFlags = previous.runtimeFlags
-    context.panic        = &observeEventStatusPanic
+    context.panic        = ref observeEventStatusPanic
     Swag.setContext(context)
     defer context.releaseErrorStorage()
 
@@ -158,7 +158,7 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
     scope
     {
         var errorOutcome: Swag.Error
-        catch signal.raise() as errorOutcome
+        catch signal.raise() into errorOutcome
         let error = errorOutcome.value()
         if error is SystemError as value
         {
@@ -175,7 +175,7 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
     scope
     {
         var errorOutcome: Swag.Error
-        catch reset.raise() as errorOutcome
+        catch reset.raise() into errorOutcome
         let error = errorOutcome.value()
         if error is SystemError as value
         {
@@ -192,7 +192,7 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
     scope
     {
         var errorOutcome: Swag.Error
-        catch wait.raise() as errorOutcome
+        catch wait.raise() into errorOutcome
         let error = errorOutcome.value()
         if error is SystemError as value
         {
@@ -210,7 +210,7 @@ func signalEventAfterDelay(thread: const *Threading.Thread)
     {
         let noDetail = Sync.EventStatus{succeeded: false, errorCode: 0}
         var errorOutcome: Swag.Error
-        catch noDetail.raise() as errorOutcome
+        catch noDetail.raise() into errorOutcome
         let error = errorOutcome.value()
         if error is SystemError as value
         {

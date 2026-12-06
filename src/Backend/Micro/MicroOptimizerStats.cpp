@@ -14,13 +14,15 @@ MicroOptimizerPassStats& MicroOptimizerFunctionStats::pass(const std::string_vie
     return passes.emplace_back(MicroOptimizerPassStats{.name = std::string{name}});
 }
 
-void MicroOptimizerFunctionStats::observeBudget(const std::string_view name, const uint64_t work, const uint64_t limit, const bool stopped)
+void MicroOptimizerFunctionStats::observeBudget(const std::string_view name, const uint64_t work, const uint64_t limit, const bool stopped, const std::string_view subject)
 {
     auto it = std::ranges::find(budgets, name, &MicroOptimizerBudgetStats::name);
     if (it == budgets.end())
         it = budgets.emplace(budgets.end(), MicroOptimizerBudgetStats{.name = std::string{name}});
     ++it->observations;
     it->stopped += stopped ? 1 : 0;
+    if (stopped && !subject.empty() && it->stoppedSubjects.size() < K_MICRO_STOPPED_SUBJECTS)
+        it->stoppedSubjects.emplace_back(subject);
     it->peakWork = std::max(it->peakWork, work);
     it->minLimit = std::min(it->minLimit, limit);
     it->maxLimit = std::max(it->maxLimit, limit);
@@ -59,10 +61,25 @@ void MicroOptimizerStats::merge(const MicroOptimizerFunctionStats& function)
         }
         it->observations += source.observations;
         it->stopped += source.stopped;
+        for (const auto& subject : source.stoppedSubjects)
+        {
+            if (it->stoppedSubjects.size() < K_MICRO_STOPPED_SUBJECTS)
+                it->stoppedSubjects.push_back(subject);
+        }
         it->peakWork = std::max(it->peakWork, source.peakWork);
         it->minLimit = std::min(it->minLimit, source.minLimit);
         it->maxLimit = std::max(it->maxLimit, source.maxLimit);
     }
+}
+
+void MicroOptimizerStats::merge(const MicroOptimizerStats& other)
+{
+    const uint64_t count = other.functions();
+    if (!count)
+        return;
+    merge(other.snapshot());
+    const std::lock_guard lock(mutex_);
+    functions_ += count - 1;
 }
 
 MicroOptimizerFunctionStats MicroOptimizerStats::snapshot() const
@@ -95,6 +112,11 @@ void MicroOptimizerStats::print(const TaskContext& ctx) const
     text += "budget,observations,stopped,peak_work,min_limit,max_limit\n";
     for (const auto& budget : totals.budgets)
         text += std::format("{},{},{},{},{},{}\n", budget.name, budget.observations, budget.stopped, budget.peakWork, budget.minLimit, budget.maxLimit);
+    for (const auto& budget : totals.budgets)
+    {
+        for (const auto& subject : budget.stoppedSubjects)
+            text += std::format("stopped-at,{},{}\n", budget.name, subject);
+    }
     Logger::print(ctx, text);
 }
 

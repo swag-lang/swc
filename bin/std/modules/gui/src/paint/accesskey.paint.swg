@@ -21,7 +21,7 @@ func drawAccessKeyText(painter: *Painter, position: Math.Rectangle, text: *RichS
         }
     }
 
-    let bytes    = cast(const [..] u8, text.text)
+    let bytes    = cast([..] const u8, text.text)
     var offset:  u64
     var keyStart = Swag.U64.Max
     var keySize: u64
@@ -56,5 +56,5 @@ func drawAccessKeyText(painter: *Painter, position: Math.Rectangle, text: *RichS
         marked.append(text.text[keyStart + keySize to])
     }
 
-    painter.drawRichString(position, &marked, format)
+    painter.drawRichString(position, ref marked, format)
 }

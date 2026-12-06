@@ -1759,6 +1759,1152 @@ namespace
         return true;
     }
 
+    // Vectorize an elementwise float loop of any expression shape over unit-stride arrays:
+    //
+    //     for j in n { c[j] = f(a[j], b[j], s, ...) }
+    //
+    // where every access is `[base + j * size + disp]` (a global, a pointer, or a pointer plus
+    // an invariant row offset `sext(r + j)`), `f` is made of float add, subtract, multiply and
+    // divide, and the other operands are loop-invariant scalars. The body is interpreted
+    // symbolically instead of matched instruction by instruction, so copies, address
+    // temporaries, sign extensions and a relocation inside the body do not hide the shape.
+    //
+    // Each lane performs the scalar operations in the scalar order on the same operands, so
+    // results are bit-identical. The vector loops run each statement across all lanes of a
+    // group before the next statement. That reorders accesses only when a store lands inside
+    // the group window of a load of the same loop, so a runtime check sends a store that begins
+    // within one window above a later load, or below an earlier one, to the original loop,
+    // which also finishes the remainder. Rows shorter than a register take the scalar loop.
+    //
+    // A sign extension of the counter, or of `r + j` computed in 32 bits, equals the linear
+    // index only while it cannot wrap, so the vector path is entered only when the largest
+    // index stays within 32 signed bits.
+    bool vectorizeFloatElementwise(MicroPassContext& context, const std::vector<MicroInstrRef>& order, const RelocationsBySlot& relocsBySlot, uint32_t header, uint32_t jump)
+    {
+        constexpr uint32_t maxBody = 40;
+        const auto&        cfg     = context.builder->backendBuildCfg();
+        if (!cfg.vectorize || jump < header + 5 || jump - header - 4 > maxBody || jump + 1 >= order.size())
+            return false;
+
+        auto&               storage   = *context.instructions;
+        auto&               operands  = *context.operands;
+        auto&               builder   = *context.builder;
+        const MicroInstrRef headerRef = order[header];
+        const MicroInstrRef afterRef  = order[jump + 1];
+
+        struct Copy
+        {
+            MicroInstrRef     ref;
+            MicroInstrOpcode  op     = MicroInstrOpcode::Label;
+            uint8_t           count  = 0;
+            MicroInstrOperand ops[8] = {};
+        };
+        const auto snapshot = [&](uint32_t ordinal, Copy& out) {
+            const MicroInstrRef ref  = order[ordinal];
+            const MicroInstr*   inst = storage.ptr(ref);
+            if (!inst)
+                return false;
+            const MicroInstrOperand* ops = inst->ops(operands);
+            if (!ops || inst->numOperands > 8)
+                return false;
+            out.ref   = ref;
+            out.op    = inst->op;
+            out.count = inst->numOperands;
+            std::copy_n(ops, inst->numOperands, out.ops);
+            return true;
+        };
+
+        Copy step, latch, backEdge;
+        if (!snapshot(jump - 2, step) || !snapshot(jump - 1, latch) || !snapshot(jump, backEdge))
+            return false;
+        if (step.op != MicroInstrOpcode::OpBinaryRegImm || step.ops[1].opBits != MicroOpBits::B64 || step.ops[2].microOp != MicroOp::Add ||
+            step.ops[3].hasWideImmediateValue() || step.ops[3].valueU64 != 1)
+            return false;
+        const bool immBound = latch.op == MicroInstrOpcode::CmpRegImm;
+        if ((!immBound && latch.op != MicroInstrOpcode::CmpRegReg) || backEdge.op != MicroInstrOpcode::JumpCond)
+            return false;
+        const MicroReg counter = step.ops[0].reg;
+        if (!counter.isVirtualInt() || latch.ops[0].reg != counter || (immBound ? latch.ops[1].opBits : latch.ops[2].opBits) != MicroOpBits::B64)
+            return false;
+        const MicroCond cond = backEdge.ops[0].cpuCond;
+        if (cond != MicroCond::Below && cond != MicroCond::Less)
+            return false;
+        const bool     signedLoop = cond == MicroCond::Less;
+        const MicroReg boundReg   = immBound ? MicroReg::invalid() : latch.ops[1].reg;
+        uint64_t       boundImm   = 0;
+        if (immBound)
+        {
+            if (latch.ops[2].hasWideImmediateValue())
+                return false;
+            boundImm = latch.ops[2].valueU64;
+            if (boundImm > 0x0FFFFFFF)
+                return false;
+        }
+        else if (!boundReg.isVirtualInt() || boundReg == counter)
+            return false;
+        const uint64_t scalarId = backEdge.ops[2].valueU64;
+
+        // The body: every instruction is interpreted; anything unknown ends the attempt.
+        std::vector<Copy> body;
+        body.reserve(jump - header - 3);
+        for (uint32_t ordinal = header + 1; ordinal + 2 < jump; ++ordinal)
+        {
+            Copy copy;
+            if (!snapshot(ordinal, copy))
+                return false;
+            body.push_back(copy);
+        }
+
+        enum class IntKind : uint8_t
+        {
+            Invariant, // a register no instruction of the loop defines, or an in-loop relocation
+            Counter,   // the counter, or a 32-bit view of it
+            Index,     // the sign extension of the counter
+            LinSum,    // r + counter in 32 bits
+            LinIndex,  // the sign extension of r + counter
+            Address,   // base + index * scale + disp, as a pointer
+        };
+        struct IntInfo
+        {
+            IntKind  kind  = IntKind::Invariant;
+            MicroReg root  = MicroReg::invalid(); // Invariant: the register; LinSum/LinIndex: r; Address: the base
+            int32_t  reloc = -1;                  // body ordinal of the relocation load defining the base
+            MicroReg lin   = MicroReg::invalid(); // Address: r of a linear index
+            uint64_t scale = 0;
+            int64_t  disp  = 0;
+        };
+        enum class FloatKind : uint8_t
+        {
+            Invariant, // a register the loop does not define
+            Constant,  // an immediate loaded inside the loop
+            Lane,      // one lane per element
+        };
+        struct FloatInfo
+        {
+            FloatKind kind    = FloatKind::Invariant;
+            MicroReg  root    = MicroReg::invalid();
+            int32_t   ordinal = -1; // Constant: the body ordinal
+            uint32_t  lane    = 0;  // Lane: index into lanes
+        };
+        struct Access
+        {
+            uint32_t base     = 0; // index into bases
+            int64_t  disp     = 0;
+            bool     store    = false;
+            uint32_t position = 0;
+        };
+        struct Base
+        {
+            MicroReg root  = MicroReg::invalid();
+            int32_t  reloc = -1;
+            MicroReg lin   = MicroReg::invalid();
+            bool     operator==(const Base& other) const noexcept { return root == other.root && reloc == other.reloc && lin == other.lin; }
+        };
+        // One vector statement: a load, an operation or a store.
+        struct Operand
+        {
+            bool     isLane = true;
+            uint32_t index  = 0; // lane, or splat
+        };
+        struct Statement
+        {
+            enum class Kind : uint8_t
+            {
+                Load,
+                Binary,
+                Store
+            } kind        = Kind::Load;
+            uint32_t lane = 0; // destination lane (Load, Binary)
+            Operand  lhs;      // Binary lhs, Store source
+            Operand  rhs;      // Binary rhs
+            MicroOp  op     = MicroOp::Add;
+            uint32_t access = 0; // Load, Store
+        };
+        struct Splat
+        {
+            MicroReg root    = MicroReg::invalid();
+            int32_t  ordinal = -1; // constant defined at this body ordinal
+        };
+        struct Lane
+        {
+            uint32_t defined  = 0;
+            uint32_t lastUsed = 0;
+        };
+
+        // A loop-invariant integer computation inside the body is repeated, on fresh registers, ahead
+        // of the vector loops; the instruction operands already name those registers.
+        struct InvClone
+        {
+            MicroInstrOpcode  op     = MicroInstrOpcode::LoadRegReg;
+            MicroInstrOperand ops[8] = {};
+            uint8_t           count  = 0;
+        };
+        // A load whose address is loop-invariant is read once ahead of the loops, provided no
+        // store of the loop can reach it: the vector path checks that at run time.
+        struct InvLoad
+        {
+            MicroReg base  = MicroReg::invalid();
+            MicroReg index = MicroReg::invalid();
+            uint64_t scale = 0;
+            int64_t  disp  = 0;
+            uint32_t bytes = 0;
+        };
+        std::vector<InvClone> invClones;
+        std::vector<InvLoad>  invLoads;
+        std::vector<int32_t>  relocOrdinals;
+        uint32_t              nextInt   = 0;
+        uint32_t              nextFloat = 0;
+        MicroPassHelpers::computeNextVirtualRegIndices(context, nextInt, nextFloat);
+        std::map<uint32_t, IntInfo>   ints;
+        std::map<uint32_t, FloatInfo> floats;
+        std::vector<Base>             bases;
+        std::vector<Access>           accesses;
+        std::vector<Statement>        statements;
+        std::vector<Splat>            splats;
+        std::vector<Lane>             lanes;
+        std::vector<MicroReg>         definedRegs;
+        std::vector<MicroReg>         relocRegs;
+
+        // Registers defined anywhere in the body; reading one before its definition is a carried value.
+        for (const Copy& inst : body)
+        {
+            const MicroInstr*      real   = storage.ptr(inst.ref);
+            const MicroInstrUseDef useDef = real->collectUseDef(operands, context.encoder);
+            for (const MicroReg reg : useDef.defs)
+                definedRegs.push_back(reg);
+        }
+        const auto definedInBody = [&](MicroReg reg) {
+            return std::ranges::contains(definedRegs, reg);
+        };
+
+        MicroOpBits bits    = MicroOpBits::Zero;
+        const auto  setBits = [&](MicroOpBits value) {
+            if (value != MicroOpBits::B32 && value != MicroOpBits::B64)
+                return false;
+            if (bits != MicroOpBits::Zero && bits != value)
+                return false;
+            bits = value;
+            return true;
+        };
+
+        const auto intInfo = [&](MicroReg reg, IntInfo& out) {
+            if (reg == counter)
+            {
+                out      = IntInfo{};
+                out.kind = IntKind::Counter;
+                return true;
+            }
+            if (const auto it = ints.find(reg.packed); it != ints.end())
+            {
+                out = it->second;
+                return true;
+            }
+            if (!reg.isVirtualInt() || definedInBody(reg))
+                return false;
+            out      = IntInfo{};
+            out.kind = IntKind::Invariant;
+            out.root = reg;
+            return true;
+        };
+        const auto floatInfo = [&](MicroReg reg, FloatInfo& out) {
+            if (const auto it = floats.find(reg.packed); it != floats.end())
+            {
+                out = it->second;
+                return true;
+            }
+            if (!reg.isVirtualFloat() || definedInBody(reg))
+                return false;
+            out      = FloatInfo{};
+            out.kind = FloatKind::Invariant;
+            out.root = reg;
+            return true;
+        };
+        const auto baseIndex = [&](const IntInfo& base, MicroReg lin) {
+            const Base wanted{base.root, base.reloc, lin};
+            for (uint32_t i = 0; i < bases.size(); ++i)
+                if (bases[i] == wanted)
+                    return i;
+            bases.push_back(wanted);
+            return static_cast<uint32_t>(bases.size() - 1);
+        };
+        // An invariant float operand becomes one broadcast.
+        const auto splatOperand = [&](const FloatInfo& info) {
+            const int32_t ordinal = info.kind == FloatKind::Constant ? info.ordinal : -1;
+            for (uint32_t i = 0; i < splats.size(); ++i)
+                if (splats[i].root == info.root && splats[i].ordinal == ordinal)
+                    return Operand{false, i};
+            splats.push_back({info.root, ordinal});
+            return Operand{false, static_cast<uint32_t>(splats.size() - 1)};
+        };
+        const auto operandOf = [&](const FloatInfo& info, uint32_t position) {
+            if (info.kind == FloatKind::Lane)
+            {
+                lanes[info.lane].lastUsed = position;
+                return Operand{true, info.lane};
+            }
+            return splatOperand(info);
+        };
+        // The address of one access, from either addressing form.
+        const auto addAccess = [&](const IntInfo& base, MicroReg index, uint64_t scale, int64_t disp, bool store, uint32_t position, uint32_t& out) {
+            IntInfo indexInfo;
+            if (base.kind != IntKind::Invariant || !intInfo(index, indexInfo) || (indexInfo.kind != IntKind::Counter && indexInfo.kind != IntKind::Index && indexInfo.kind != IntKind::LinIndex))
+                return false;
+            if (scale != (bits == MicroOpBits::B64 ? 8u : 4u) || disp > (1 << 28) || disp < -(1 << 28))
+                return false;
+            accesses.push_back({baseIndex(base, indexInfo.kind == IntKind::LinIndex ? indexInfo.root : MicroReg::invalid()), disp, store, position});
+            out = static_cast<uint32_t>(accesses.size() - 1);
+            return true;
+        };
+        const auto addressOf = [&](MicroReg reg, int64_t extra, bool store, uint32_t position, uint32_t& out) {
+            IntInfo info;
+            if (!intInfo(reg, info) || info.kind != IntKind::Address)
+                return false;
+            IntInfo base;
+            base.kind  = IntKind::Invariant;
+            base.root  = info.root;
+            base.reloc = info.reloc;
+            // The pointer was built from a base and an index at its definition; rebuild its record.
+            accesses.push_back({baseIndex(base, info.lin), info.disp + extra, store, position});
+            out = static_cast<uint32_t>(accesses.size() - 1);
+            return info.scale == (bits == MicroOpBits::B64 ? 8u : 4u) && (info.disp + extra) <= (1 << 28) && (info.disp + extra) >= -(1 << 28);
+        };
+
+        // Repeats a pure integer computation of loop-invariant values on a fresh register:
+        // LoadRegReg dst = a; LoadRegImm dst = imm; OpBinaryRegImm dst = a op imm;
+        // OpBinaryRegReg dst = a op b; a sign or zero extension dst = ext(a).
+        const auto cloneInvariant = [&](MicroInstrOpcode kind, MicroReg dst, MicroOpBits width, MicroReg a, MicroReg b, MicroOp operation, uint64_t immediate, bool twoAddress, uint64_t scale = 0) {
+            switch (operation)
+            {
+                case MicroOp::Move:
+                case MicroOp::Add:
+                case MicroOp::Subtract:
+                case MicroOp::And:
+                case MicroOp::Or:
+                case MicroOp::Xor:
+                case MicroOp::MultiplySigned:
+                case MicroOp::MultiplyUnsigned:
+                case MicroOp::ShiftLeft:
+                case MicroOp::ShiftRight:
+                case MicroOp::ShiftArithmeticLeft:
+                case MicroOp::ShiftArithmeticRight:
+                    break;
+                default:
+                    return false;
+            }
+            if (nextInt >= MicroReg::K_MAX_INDEX - 1 || invClones.size() > 24)
+                return false;
+            const MicroReg fresh = MicroReg::virtualIntReg(nextInt++);
+            if (twoAddress)
+            {
+                // Two-address forms start from a copy of the destination's current value.
+                InvClone copy;
+                copy.op            = MicroInstrOpcode::LoadRegReg;
+                copy.count         = 3;
+                copy.ops[0].reg    = fresh;
+                copy.ops[1].reg    = a;
+                copy.ops[2].opBits = width;
+                invClones.push_back(copy);
+            }
+            InvClone clone;
+            clone.op = kind;
+            switch (kind)
+            {
+                case MicroInstrOpcode::LoadRegReg:
+                    clone.count         = 3;
+                    clone.ops[0].reg    = fresh;
+                    clone.ops[1].reg    = a;
+                    clone.ops[2].opBits = width;
+                    break;
+                case MicroInstrOpcode::LoadRegImm:
+                    clone.count         = 3;
+                    clone.ops[0].reg    = fresh;
+                    clone.ops[1].opBits = width;
+                    clone.ops[2].setImmediateValue(ApInt(immediate, 64));
+                    break;
+                case MicroInstrOpcode::OpBinaryRegImm:
+                    clone.count          = 4;
+                    clone.ops[0].reg     = fresh;
+                    clone.ops[1].opBits  = width;
+                    clone.ops[2].microOp = operation;
+                    clone.ops[3].setImmediateValue(ApInt(immediate, 64));
+                    break;
+                case MicroInstrOpcode::OpBinaryRegReg:
+                    clone.count          = 4;
+                    clone.ops[0].reg     = fresh;
+                    clone.ops[1].reg     = b;
+                    clone.ops[2].opBits  = width;
+                    clone.ops[3].microOp = operation;
+                    break;
+                case MicroInstrOpcode::LoadSignedExtRegReg:
+                case MicroInstrOpcode::LoadZeroExtRegReg:
+                    clone.count         = 4;
+                    clone.ops[0].reg    = fresh;
+                    clone.ops[1].reg    = a;
+                    clone.ops[2].opBits = MicroOpBits::B64;
+                    clone.ops[3].opBits = MicroOpBits::B32;
+                    break;
+                case MicroInstrOpcode::LoadAddrAmcRegMem:
+                    clone.count           = 7;
+                    clone.ops[0].reg      = fresh;
+                    clone.ops[1].reg      = a;
+                    clone.ops[2].reg      = b;
+                    clone.ops[3].opBits   = MicroOpBits::B64;
+                    clone.ops[4].opBits   = MicroOpBits::B64;
+                    clone.ops[5].valueU64 = scale;
+                    clone.ops[6].valueU64 = immediate;
+                    break;
+                default:
+                    return false;
+            }
+            invClones.push_back(clone);
+            IntInfo info;
+            info.kind        = IntKind::Invariant;
+            info.root        = fresh;
+            ints[dst.packed] = info;
+            return true;
+        };
+
+        // Reads an invariant address once ahead of the loops, on a fresh register.
+        const auto cloneInvariantLoad = [&](MicroInstrOpcode kind, MicroReg dst, MicroOpBits width, MicroReg base, MicroReg index, uint64_t scale, int64_t disp) {
+            if (invLoads.size() >= 4 || invClones.size() > 24 || nextInt >= MicroReg::K_MAX_INDEX - 1 || nextFloat >= MicroReg::K_MAX_INDEX - 1)
+                return false;
+            if (disp > (1 << 28) || disp < -(1 << 28) || (width != MicroOpBits::B32 && width != MicroOpBits::B64))
+                return false;
+            const bool     isFloat = dst.isVirtualFloat();
+            const MicroReg fresh   = isFloat ? MicroReg::virtualFloatReg(nextFloat++) : MicroReg::virtualIntReg(nextInt++);
+            InvClone       clone;
+            clone.op = kind;
+            if (kind == MicroInstrOpcode::LoadRegMem)
+            {
+                clone.count           = 4;
+                clone.ops[0].reg      = fresh;
+                clone.ops[1].reg      = base;
+                clone.ops[2].opBits   = width;
+                clone.ops[3].valueU64 = static_cast<uint64_t>(disp);
+            }
+            else
+            {
+                clone.count           = 7;
+                clone.ops[0].reg      = fresh;
+                clone.ops[1].reg      = base;
+                clone.ops[2].reg      = index;
+                clone.ops[3].opBits   = width;
+                clone.ops[4].opBits   = MicroOpBits::B64;
+                clone.ops[5].valueU64 = scale;
+                clone.ops[6].valueU64 = static_cast<uint64_t>(disp);
+            }
+            invClones.push_back(clone);
+            invLoads.push_back({base, index, scale, disp, getNumBytes(width)});
+            if (isFloat)
+            {
+                FloatInfo info;
+                info.kind          = FloatKind::Invariant;
+                info.root          = fresh;
+                floats[dst.packed] = info;
+            }
+            else
+            {
+                IntInfo info;
+                info.kind        = IntKind::Invariant;
+                info.root        = fresh;
+                ints[dst.packed] = info;
+            }
+            return true;
+        };
+
+        bool hasStore  = false;
+        bool hasMulAdd = false;
+        for (uint32_t position = 0; position < body.size(); ++position)
+        {
+            const Copy& inst = body[position];
+            const auto* ops  = inst.ops;
+            switch (inst.op)
+            {
+                case MicroInstrOpcode::LoadRegPtrReloc:
+                {
+                    const auto* relocs = relocsBySlot.find(inst.ref.get());
+                    if (!relocs || relocs->size() != 1 || !ops[0].reg.isVirtualInt() || ints.contains(ops[0].reg.packed))
+                        return false;
+                    IntInfo info;
+                    info.root               = ops[0].reg;
+                    info.reloc              = static_cast<int32_t>(position);
+                    ints[ops[0].reg.packed] = info;
+                    relocRegs.push_back(ops[0].reg);
+                    relocOrdinals.push_back(static_cast<int32_t>(position));
+                    break;
+                }
+                case MicroInstrOpcode::LoadRegReg:
+                {
+                    if (relocsBySlot.contains(inst.ref.get()))
+                        return false;
+                    if (ops[0].reg.isVirtualFloat())
+                    {
+                        FloatInfo source;
+                        if (!ops[1].reg.isVirtualFloat() || !setBits(ops[2].opBits) || !floatInfo(ops[1].reg, source) || floats.contains(ops[0].reg.packed))
+                            return false;
+                        floats[ops[0].reg.packed] = source;
+                        break;
+                    }
+                    IntInfo source;
+                    if (!ops[0].reg.isVirtualInt() || (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B32) || !intInfo(ops[1].reg, source) ||
+                        ops[0].reg == counter)
+                        return false;
+                    if (source.kind == IntKind::Invariant && source.reloc < 0)
+                    {
+                        // A computed or outside value: copy it on a fresh register.
+                        if (!cloneInvariant(MicroInstrOpcode::LoadRegReg, ops[0].reg, ops[2].opBits, source.root, MicroReg::invalid(), MicroOp::Move, 0, false))
+                            return false;
+                        break;
+                    }
+                    // A 64-bit copy keeps everything; a 32-bit one only of values that stay 32-bit meaningful.
+                    if (ops[2].opBits == MicroOpBits::B32 && source.kind != IntKind::Counter)
+                        return false;
+                    ints[ops[0].reg.packed] = source;
+                    break;
+                }
+                case MicroInstrOpcode::LoadSignedExtRegReg:
+                case MicroInstrOpcode::LoadZeroExtRegReg:
+                {
+                    IntInfo source;
+                    if (!ops[0].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32 || !intInfo(ops[1].reg, source) ||
+                        ops[0].reg == counter)
+                        return false;
+                    if (source.kind == IntKind::Invariant && source.reloc < 0)
+                    {
+                        if (!cloneInvariant(inst.op, ops[0].reg, MicroOpBits::B64, source.root, MicroReg::invalid(), MicroOp::Move, 0, false))
+                            return false;
+                        break;
+                    }
+                    IntInfo info;
+                    if (source.kind == IntKind::Counter)
+                        info.kind = IntKind::Index;
+                    else if (source.kind == IntKind::LinSum && inst.op == MicroInstrOpcode::LoadSignedExtRegReg)
+                    {
+                        info.kind = IntKind::LinIndex;
+                        info.root = source.root;
+                    }
+                    else
+                        return false;
+                    ints[ops[0].reg.packed] = info;
+                    break;
+                }
+                case MicroInstrOpcode::OpBinaryRegReg:
+                {
+                    if (ops[0].reg.isVirtualInt())
+                    {
+                        // r + counter, in 32 bits.
+                        IntInfo lhs, rhs;
+                        if (ops[0].reg == counter || !intInfo(ops[0].reg, lhs) || !intInfo(ops[1].reg, rhs))
+                            return false;
+                        if (lhs.kind == IntKind::Invariant && lhs.reloc < 0 && rhs.kind == IntKind::Invariant && rhs.reloc < 0)
+                        {
+                            if (!cloneInvariant(inst.op, ops[0].reg, ops[2].opBits, lhs.root, rhs.root, ops[3].microOp, 0, true))
+                                return false;
+                            break;
+                        }
+                        if (ops[2].opBits != MicroOpBits::B32 || ops[3].microOp != MicroOp::Add)
+                            return false;
+                        IntInfo info;
+                        info.kind = IntKind::LinSum;
+                        if (lhs.kind == IntKind::Invariant && lhs.reloc < 0 && rhs.kind == IntKind::Counter)
+                            info.root = lhs.root;
+                        else if (lhs.kind == IntKind::Counter && rhs.kind == IntKind::Invariant && rhs.reloc < 0)
+                            info.root = rhs.root;
+                        else
+                            return false;
+                        ints[ops[0].reg.packed] = info;
+                        break;
+                    }
+                    // Float arithmetic: dst = dst op src.
+                    FloatInfo lhs, rhs;
+                    MicroOp   vectorOp = MicroOp::Add;
+                    switch (ops[3].microOp)
+                    {
+                        case MicroOp::FloatAdd: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecAddF64 : MicroOp::VecAddF32; break;
+                        case MicroOp::FloatSubtract: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecSubF64 : MicroOp::VecSubF32; break;
+                        case MicroOp::FloatMultiply: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecMulF64 : MicroOp::VecMulF32; break;
+                        case MicroOp::FloatDivide: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecDivF64 : MicroOp::VecDivF32; break;
+                        default: return false;
+                    }
+                    if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !setBits(ops[2].opBits) || !floatInfo(ops[0].reg, lhs) || !floatInfo(ops[1].reg, rhs))
+                        return false;
+                    if (lhs.kind != FloatKind::Lane && rhs.kind != FloatKind::Lane)
+                        return false;
+                    if (ops[3].microOp == MicroOp::FloatMultiply)
+                        hasMulAdd = true;
+                    Statement statement;
+                    statement.kind = Statement::Kind::Binary;
+                    statement.op   = vectorOp;
+                    statement.lhs  = operandOf(lhs, position);
+                    statement.rhs  = operandOf(rhs, position);
+                    lanes.push_back({position, position});
+                    statement.lane = static_cast<uint32_t>(lanes.size() - 1);
+                    statements.push_back(statement);
+                    FloatInfo result;
+                    result.kind               = FloatKind::Lane;
+                    result.lane               = statement.lane;
+                    floats[ops[0].reg.packed] = result;
+                    break;
+                }
+                case MicroInstrOpcode::OpBinaryRegImm:
+                {
+                    IntInfo lhs;
+                    if (!ops[0].reg.isVirtualInt() || ops[0].reg == counter || !intInfo(ops[0].reg, lhs) || lhs.kind != IntKind::Invariant || lhs.reloc >= 0 ||
+                        ops[3].hasWideImmediateValue() ||
+                        !cloneInvariant(inst.op, ops[0].reg, ops[1].opBits, lhs.root, MicroReg::invalid(), ops[2].microOp, ops[3].valueU64, true))
+                        return false;
+                    break;
+                }
+                case MicroInstrOpcode::LoadRegImm:
+                {
+                    if (ops[0].reg.isVirtualInt())
+                    {
+                        if (ops[0].reg == counter || ops[2].hasWideImmediateValue() || (ops[1].opBits != MicroOpBits::B32 && ops[1].opBits != MicroOpBits::B64) ||
+                            !cloneInvariant(inst.op, ops[0].reg, ops[1].opBits, MicroReg::invalid(), MicroReg::invalid(), MicroOp::Move, ops[2].valueU64, false))
+                            return false;
+                        break;
+                    }
+                    if (!ops[0].reg.isVirtualFloat() || !setBits(ops[1].opBits) || floats.contains(ops[0].reg.packed))
+                        return false;
+                    FloatInfo info;
+                    info.kind                 = FloatKind::Constant;
+                    info.root                 = ops[0].reg;
+                    info.ordinal              = static_cast<int32_t>(position);
+                    floats[ops[0].reg.packed] = info;
+                    break;
+                }
+                case MicroInstrOpcode::LoadAddrAmcRegMem:
+                {
+                    IntInfo base;
+                    if (!ops[0].reg.isVirtualInt() || ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64 || ints.contains(ops[0].reg.packed) || !intInfo(ops[1].reg, base) ||
+                        base.kind != IntKind::Invariant)
+                        return false;
+                    IntInfo index;
+                    if (!intInfo(ops[2].reg, index))
+                        return false;
+                    if (index.kind == IntKind::Invariant && index.reloc < 0)
+                    {
+                        // An address built of invariants is itself invariant.
+                        if (!cloneInvariant(inst.op, ops[0].reg, MicroOpBits::B64, base.root, index.root, MicroOp::Move, ops[6].valueU64, false, ops[5].valueU64))
+                            return false;
+                        break;
+                    }
+                    if (index.kind != IntKind::Counter && index.kind != IntKind::Index && index.kind != IntKind::LinIndex)
+                        return false;
+                    IntInfo info            = base;
+                    info.kind               = IntKind::Address;
+                    info.lin                = index.kind == IntKind::LinIndex ? index.root : MicroReg::invalid();
+                    info.scale              = ops[5].valueU64;
+                    info.disp               = static_cast<int64_t>(ops[6].valueU64);
+                    ints[ops[0].reg.packed] = info;
+                    break;
+                }
+                case MicroInstrOpcode::LoadRegMem:
+                case MicroInstrOpcode::LoadAmcRegMem:
+                {
+                    const bool amc = inst.op == MicroInstrOpcode::LoadAmcRegMem;
+                    if (relocsBySlot.contains(inst.ref.get()) || (!ops[0].reg.isVirtualFloat() && !ops[0].reg.isVirtualInt()) || (amc && ops[4].opBits != MicroOpBits::B64))
+                        return false;
+                    // A load of an invariant address: read it once, ahead of the loops.
+                    IntInfo addressBase;
+                    IntInfo addressIndex;
+                    if (!intInfo(ops[1].reg, addressBase))
+                        return false;
+                    const bool invariantAddress = addressBase.kind == IntKind::Invariant &&
+                                                  (!amc || (intInfo(ops[2].reg, addressIndex) && addressIndex.kind == IntKind::Invariant && addressIndex.reloc < 0));
+                    if (invariantAddress)
+                    {
+                        if (ops[0].reg.isVirtualFloat() && !setBits(ops[amc ? 3 : 2].opBits))
+                            return false;
+                        if (!cloneInvariantLoad(inst.op, ops[0].reg, ops[amc ? 3 : 2].opBits, addressBase.root, amc ? addressIndex.root : MicroReg::invalid(), amc ? ops[5].valueU64 : 0,
+                                                static_cast<int64_t>(ops[amc ? 6 : 3].valueU64)))
+                            return false;
+                        break;
+                    }
+                    if (!ops[0].reg.isVirtualFloat() || floats.contains(ops[0].reg.packed) || !setBits(ops[amc ? 3 : 2].opBits))
+                        return false;
+                    uint32_t access = 0;
+                    if (amc)
+                    {
+                        if (!addAccess(addressBase, ops[2].reg, ops[5].valueU64, static_cast<int64_t>(ops[6].valueU64), false, position, access))
+                            return false;
+                    }
+                    else if (!addressOf(ops[1].reg, static_cast<int64_t>(ops[3].valueU64), false, position, access))
+                        return false;
+                    lanes.push_back({position, position});
+                    Statement statement;
+                    statement.kind   = Statement::Kind::Load;
+                    statement.lane   = static_cast<uint32_t>(lanes.size() - 1);
+                    statement.access = access;
+                    statements.push_back(statement);
+                    FloatInfo result;
+                    result.kind               = FloatKind::Lane;
+                    result.lane               = statement.lane;
+                    floats[ops[0].reg.packed] = result;
+                    break;
+                }
+                case MicroInstrOpcode::LoadAmcMemReg:
+                case MicroInstrOpcode::LoadMemReg:
+                {
+                    const bool amc = inst.op == MicroInstrOpcode::LoadAmcMemReg;
+                    if (relocsBySlot.contains(inst.ref.get()))
+                        return false;
+                    const MicroReg source = ops[amc ? 2 : 1].reg;
+                    FloatInfo      value;
+                    if (!source.isVirtualFloat() || !setBits(ops[amc ? 4 : 2].opBits) || !floatInfo(source, value))
+                        return false;
+                    if (amc && ops[3].opBits != MicroOpBits::B64)
+                        return false;
+                    uint32_t access = 0;
+                    if (amc)
+                    {
+                        IntInfo base;
+                        if (!intInfo(ops[0].reg, base) || !addAccess(base, ops[1].reg, ops[5].valueU64, static_cast<int64_t>(ops[6].valueU64), true, position, access))
+                            return false;
+                    }
+                    else if (!addressOf(ops[0].reg, static_cast<int64_t>(ops[3].valueU64), true, position, access))
+                        return false;
+                    Statement statement;
+                    statement.kind   = Statement::Kind::Store;
+                    statement.lhs    = operandOf(value, position);
+                    statement.access = access;
+                    statements.push_back(statement);
+                    hasStore = true;
+                    break;
+                }
+                default:
+                    return false;
+            }
+            if (inst.op != MicroInstrOpcode::LoadRegPtrReloc && relocsBySlot.contains(inst.ref.get()))
+                return false;
+        }
+        if (!hasStore || bits == MicroOpBits::Zero)
+            return false;
+        // A fused multiply-add the vector form would not contract differs from the scalar remainder.
+        if (hasMulAdd && cfg.math.fma && !cfg.math.noNaN)
+            return false;
+        // The loop must not carry or export anything but the counter.
+        {
+            const auto nBody = static_cast<uint32_t>(body.size());
+            for (uint32_t i = 0; i < order.size(); ++i)
+            {
+                if (i > header && i <= header + nBody)
+                    continue;
+                const MicroInstr* inst = storage.ptr(order[i]);
+                if (!inst)
+                    return false;
+                const auto uses = inst->collectUseDef(operands, context.encoder).uses;
+                // A relocation base is redefined by the vector path, so later readers still find it.
+                if (std::ranges::any_of(definedRegs, [&](MicroReg reg) { return !std::ranges::contains(relocRegs, reg) && std::ranges::contains(uses, reg); }))
+                    return false;
+            }
+        }
+
+        const uint64_t        elementSize = bits == MicroOpBits::B64 ? sizeof(double) : sizeof(float);
+        constexpr MicroOpBits vectorBits  = MicroOpBits::B256;
+        constexpr uint64_t    vectorBytes = 32;
+        const uint64_t        singleLanes = vectorBytes / elementSize;
+
+        // Counter must start at zero.
+        {
+            const auto limits       = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
+            bool       startsAtZero = false;
+            for (uint32_t back = 1; back <= limits.initializerLookback && back <= header; ++back)
+            {
+                const MicroInstr* inst = storage.ptr(order[header - back]);
+                if (!inst || inst->op == MicroInstrOpcode::Label)
+                    break;
+                if (!defsRegister(*inst, operands, context.encoder, counter))
+                    continue;
+                const auto* definition = inst->ops(operands);
+                startsAtZero           = definition &&
+                               (inst->op == MicroInstrOpcode::ClearReg ||
+                                (inst->op == MicroInstrOpcode::LoadRegImm && !definition[2].hasWideImmediateValue() && definition[2].valueU64 == 0)) &&
+                               definition[1].opBits == MicroOpBits::B64;
+                break;
+            }
+            if (!startsAtZero)
+                return false;
+        }
+
+        // Lane pressure picks the group size: registers live at once, plus the broadcasts.
+        uint32_t maxLive = 1;
+        for (uint32_t position = 0; position < body.size(); ++position)
+        {
+            uint32_t live = 0;
+            for (const Lane& lane : lanes)
+                if (lane.defined <= position && position <= lane.lastUsed)
+                    ++live;
+            maxLive = std::max(maxLive, live);
+        }
+        const uint32_t budget     = 15 - std::min<uint32_t>(static_cast<uint32_t>(splats.size()), 8);
+        const uint32_t groupRegs  = budget / maxLive >= 4 ? 4 : (budget / maxLive >= 2 ? 2 : 1);
+        const uint64_t groupBytes = groupRegs * vectorBytes;
+        const uint64_t groupLanes = groupBytes / elementSize;
+        if (immBound && boundImm < 2 * groupLanes)
+            return false;
+
+        // Same-base accesses decide their overlap statically.
+        const Access* firstStore = nullptr;
+        for (const Access& access : accesses)
+            if (access.store)
+            {
+                if (firstStore)
+                    return false; // one store keeps the overlap proof pairwise
+                firstStore = &access;
+            }
+        for (const Access& load : accesses)
+        {
+            if (load.store || bases[load.base] != bases[firstStore->base])
+                continue;
+            const int64_t diff      = firstStore->disp - load.disp; // store minus load, bytes
+            const bool    loadFirst = load.position < firstStore->position;
+            if (loadFirst ? (diff > 0 && diff < static_cast<int64_t>(groupBytes)) : (diff < 0 && -diff < static_cast<int64_t>(groupBytes)))
+                return false;
+        }
+
+        const uint64_t intNeeded   = 4 + bases.size() * 3 + accesses.size() + 2;
+        const uint64_t floatNeeded = splats.size() * 2 + lanes.size() * groupRegs + 2;
+        if (nextInt + intNeeded >= MicroReg::K_MAX_INDEX || nextFloat + floatNeeded >= MicroReg::K_MAX_INDEX)
+            return false;
+        const auto freshInt = [&] {
+            return MicroReg::virtualIntReg(nextInt++);
+        };
+        const auto freshFloat = [&] {
+            return MicroReg::virtualFloatReg(nextFloat++);
+        };
+
+        const uint64_t groupId    = builder.createLabel().get();
+        const uint64_t singleId   = builder.createLabel().get();
+        const uint64_t singleTest = builder.createLabel().get();
+        const uint64_t tailTest   = builder.createLabel().get();
+        const uint64_t doneId     = builder.createLabel().get();
+
+        const auto emit = [&](MicroInstrOpcode opcode, std::span<const MicroInstrOperand> args) {
+            return storage.insertDerivedBefore(operands, headerRef, opcode, args);
+        };
+        const auto emitJump = [&](MicroCond branch, uint64_t destination) {
+            MicroInstrOperand args[3] = {};
+            args[0].cpuCond           = branch;
+            args[1].opBits            = MicroOpBits::B32;
+            args[2].valueU64          = destination;
+            emit(MicroInstrOpcode::JumpCond, args);
+        };
+        const auto emitLabel = [&](uint64_t id) {
+            MicroInstrOperand label[1] = {};
+            label[0].valueU64          = id;
+            emit(MicroInstrOpcode::Label, label);
+        };
+        const auto emitBinaryImm = [&](MicroReg reg, MicroOp operation, uint64_t value) {
+            MicroInstrOperand args[4] = {};
+            args[0].reg               = reg;
+            args[1].opBits            = MicroOpBits::B64;
+            args[2].microOp           = operation;
+            args[3].setImmediateValue(ApInt(value, 64));
+            emit(MicroInstrOpcode::OpBinaryRegImm, args);
+        };
+        const auto emitBinaryReg = [&](MicroReg dst, MicroReg src, MicroOp operation) {
+            MicroInstrOperand args[4] = {};
+            args[0].reg               = dst;
+            args[1].reg               = src;
+            args[2].opBits            = MicroOpBits::B64;
+            args[3].microOp           = operation;
+            emit(MicroInstrOpcode::OpBinaryRegReg, args);
+        };
+        const auto emitCompareImm = [&](MicroReg reg, uint64_t value) {
+            MicroInstrOperand args[3] = {};
+            args[0].reg               = reg;
+            args[1].opBits            = MicroOpBits::B64;
+            args[2].setImmediateValue(ApInt(value, 64));
+            emit(MicroInstrOpcode::CmpRegImm, args);
+        };
+        const auto emitCompareReg = [&](MicroReg lhs, MicroReg rhs) {
+            MicroInstrOperand args[3] = {};
+            args[0].reg               = lhs;
+            args[1].reg               = rhs;
+            args[2].opBits            = MicroOpBits::B64;
+            emit(MicroInstrOpcode::CmpRegReg, args);
+        };
+        const auto emitCopy = [&](MicroReg dst, MicroReg src) {
+            MicroInstrOperand args[3] = {};
+            args[0].reg               = dst;
+            args[1].reg               = src;
+            args[2].opBits            = MicroOpBits::B64;
+            emit(MicroInstrOpcode::LoadRegReg, args);
+        };
+        const auto emitLoadImm = [&](MicroReg dst, uint64_t value) {
+            MicroInstrOperand args[3] = {};
+            args[0].reg               = dst;
+            args[1].opBits            = MicroOpBits::B64;
+            args[2].setImmediateValue(ApInt(value, 64));
+            emit(MicroInstrOpcode::LoadRegImm, args);
+        };
+        const auto emitLea = [&](MicroReg dst, MicroReg base, MicroReg index, uint64_t scale, int64_t disp) {
+            MicroInstrOperand args[7] = {};
+            args[0].reg               = dst;
+            args[1].reg               = base;
+            args[2].reg               = index;
+            args[3].opBits            = MicroOpBits::B64;
+            args[4].opBits            = MicroOpBits::B64;
+            args[5].valueU64          = scale;
+            args[6].valueU64          = static_cast<uint64_t>(disp);
+            emit(MicroInstrOpcode::LoadAddrAmcRegMem, args);
+        };
+        // The condition to leave for the scalar loop when the bound is below `count` lanes.
+        const MicroCond belowCond = signedLoop ? MicroCond::Less : MicroCond::Below;
+        const MicroCond aboveCond = signedLoop ? MicroCond::Greater : MicroCond::Above;
+        const MicroCond doneCond  = signedLoop ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual;
+
+        if (!immBound)
+        {
+            emitCompareImm(boundReg, singleLanes);
+            emitJump(belowCond, scalarId);
+            emitCompareImm(boundReg, 0x7FFFFFFF);
+            emitJump(aboveCond, scalarId);
+        }
+
+        // One adjusted base register per distinct base: relocation clone, row offset applied.
+        struct BaseRegs
+        {
+            MicroReg adjusted = MicroReg::invalid();
+        };
+        std::vector<BaseRegs> baseRegs(bases.size());
+        std::vector<int32_t>  clonedRelocs;
+        const auto            cloneReloc = [&](int32_t ordinal, MicroReg dst) {
+            const Copy&       source  = body[static_cast<size_t>(ordinal)];
+            MicroInstrOperand args[3] = {};
+            std::copy_n(source.ops, 3, args);
+            args[0].reg                = dst;
+            const MicroInstrRef newRef = emit(MicroInstrOpcode::LoadRegPtrReloc, args);
+            for (MicroRelocation reloc : *relocsBySlot.find(source.ref.get()))
+            {
+                reloc.instructionRef = newRef;
+                builder.addRelocation(reloc);
+            }
+        };
+        for (const int32_t ordinal : relocOrdinals)
+        {
+            cloneReloc(ordinal, body[static_cast<size_t>(ordinal)].ops[0].reg);
+            clonedRelocs.push_back(ordinal);
+        }
+        for (const InvClone& clone : invClones)
+            emit(clone.op, std::span<const MicroInstrOperand>(clone.ops, clone.count));
+        for (uint32_t i = 0; i < bases.size(); ++i)
+        {
+            // The clone defines the loop's own register, so a reader after the loop finds it set
+            // on the vector path too.
+            const MicroReg plain = bases[i].root;
+            if (bases[i].reloc >= 0 && !std::ranges::contains(clonedRelocs, bases[i].reloc))
+            {
+                cloneReloc(bases[i].reloc, plain);
+                clonedRelocs.push_back(bases[i].reloc);
+            }
+            if (!bases[i].lin.isValid())
+            {
+                baseRegs[i].adjusted = plain;
+                continue;
+            }
+            // base + sext(r) * size, valid while sext(r) + bound - 1 stays within 32 signed bits.
+            const MicroReg extended = freshInt();
+            {
+                MicroInstrOperand args[4] = {};
+                args[0].reg               = extended;
+                args[1].reg               = bases[i].lin;
+                args[2].opBits            = MicroOpBits::B64;
+                args[3].opBits            = MicroOpBits::B32;
+                emit(MicroInstrOpcode::LoadSignedExtRegReg, args);
+            }
+            const MicroReg limit = freshInt();
+            emitCopy(limit, extended);
+            if (immBound)
+                emitBinaryImm(limit, MicroOp::Add, boundImm - 1);
+            else
+            {
+                emitBinaryReg(limit, boundReg, MicroOp::Add);
+                emitBinaryImm(limit, MicroOp::Subtract, 1);
+            }
+            emitCompareImm(limit, 0x7FFFFFFF);
+            emitJump(MicroCond::Greater, scalarId);
+            baseRegs[i].adjusted = freshInt();
+            emitLea(baseRegs[i].adjusted, plain, extended, elementSize, 0);
+        }
+
+        // A store a window above a later load, or a window below an earlier one, runs scalar.
+        std::vector<MicroReg> pointers(accesses.size(), MicroReg::invalid());
+        const auto            pointerOf = [&](uint32_t access) {
+            if (!pointers[access].isValid())
+            {
+                pointers[access] = freshInt();
+                emitLea(pointers[access], baseRegs[accesses[access].base].adjusted, counter, elementSize, accesses[access].disp);
+            }
+            return pointers[access];
+        };
+        const uint32_t storeIndex = static_cast<uint32_t>(firstStore - accesses.data());
+        for (uint32_t i = 0; i < accesses.size(); ++i)
+        {
+            const Access& load = accesses[i];
+            if (load.store || bases[load.base] == bases[firstStore->base])
+                continue;
+            const bool     loadFirst = load.position < firstStore->position;
+            const MicroReg distance  = freshInt();
+            emitCopy(distance, pointerOf(loadFirst ? storeIndex : i));
+            emitBinaryReg(distance, pointerOf(loadFirst ? i : storeIndex), MicroOp::Subtract);
+            emitBinaryImm(distance, MicroOp::Subtract, 1);
+            emitCompareImm(distance, groupBytes - 2);
+            emitJump(MicroCond::BelowOrEqual, scalarId);
+        }
+
+        // A store of the loop must not reach a value read ahead of it.
+        for (const InvLoad& load : invLoads)
+        {
+            const MicroReg address = freshInt();
+            if (load.index.isValid())
+                emitLea(address, load.base, load.index, load.scale, load.disp);
+            else
+            {
+                MicroInstrOperand args[4] = {};
+                args[0].reg               = address;
+                args[1].reg               = load.base;
+                args[2].opBits            = MicroOpBits::B64;
+                args[3].valueU64          = static_cast<uint64_t>(load.disp);
+                emit(MicroInstrOpcode::LoadAddrRegMem, args);
+            }
+            emitBinaryReg(address, pointerOf(storeIndex), MicroOp::Subtract);
+            emitBinaryImm(address, MicroOp::Add, load.bytes - 1);
+            if (immBound)
+                emitCompareImm(address, boundImm * elementSize + load.bytes - 1);
+            else
+            {
+                const MicroReg length = freshInt();
+                emitCopy(length, boundReg);
+                emitBinaryImm(length, MicroOp::ShiftLeft, elementSize == 8 ? 3 : 2);
+                emitBinaryImm(length, MicroOp::Add, load.bytes - 1);
+                emitCompareReg(address, length);
+            }
+            emitJump(MicroCond::Below, scalarId);
+        }
+
+        // Broadcast every invariant operand.
+        std::vector<MicroReg> splatRegs(splats.size());
+        for (uint32_t i = 0; i < splats.size(); ++i)
+        {
+            MicroReg source = splats[i].root;
+            if (splats[i].ordinal >= 0)
+            {
+                const Copy& constant      = body[static_cast<size_t>(splats[i].ordinal)];
+                source                    = freshFloat();
+                MicroInstrOperand args[3] = {};
+                std::copy_n(constant.ops, 3, args);
+                args[0].reg = source;
+                emit(MicroInstrOpcode::LoadRegImm, args);
+            }
+            splatRegs[i]                   = freshFloat();
+            MicroInstrOperand broadcast[4] = {};
+            broadcast[0].reg               = splatRegs[i];
+            broadcast[1].reg               = source;
+            broadcast[2].opBits            = vectorBits;
+            broadcast[3].microOp           = bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32;
+            emit(MicroInstrOpcode::VecUnaryRegReg, broadcast);
+        }
+
+        // The ends of the group and single loops.
+        const MicroReg groupEnd  = freshInt();
+        const MicroReg singleEnd = freshInt();
+        const auto     emitEnd   = [&](MicroReg end, uint64_t lanesPerPass) {
+            if (immBound)
+                emitLoadImm(end, boundImm & ~(lanesPerPass - 1));
+            else
+            {
+                emitCopy(end, boundReg);
+                emitBinaryImm(end, MicroOp::And, ~(lanesPerPass - 1));
+            }
+        };
+        emitEnd(groupEnd, groupLanes);
+        emitEnd(singleEnd, singleLanes);
+
+        std::vector<std::vector<MicroReg>> laneRegs(lanes.size());
+        for (auto& regs : laneRegs)
+            for (uint32_t i = 0; i < groupRegs; ++i)
+                regs.push_back(freshFloat());
+
+        const auto emitPass = [&](uint32_t count) {
+            const auto operandReg = [&](const Operand& operand, uint32_t copyIndex) {
+                return operand.isLane ? laneRegs[operand.index][copyIndex] : splatRegs[operand.index];
+            };
+            for (const Statement& statement : statements)
+            {
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    switch (statement.kind)
+                    {
+                        case Statement::Kind::Load:
+                        case Statement::Kind::Store:
+                        {
+                            const bool        load    = statement.kind == Statement::Kind::Load;
+                            const Access&     access  = accesses[statement.access];
+                            MicroInstrOperand args[7] = {};
+                            args[load ? 0 : 2].reg    = load ? laneRegs[statement.lane][i] : operandReg(statement.lhs, i);
+                            args[load ? 1 : 0].reg    = baseRegs[access.base].adjusted;
+                            args[load ? 2 : 1].reg    = counter;
+                            args[load ? 3 : 4].opBits = vectorBits;
+                            args[load ? 4 : 3].opBits = MicroOpBits::B64;
+                            args[5].valueU64          = elementSize;
+                            args[6].valueU64          = static_cast<uint64_t>(access.disp + static_cast<int64_t>(i * vectorBytes));
+                            emit(load ? MicroInstrOpcode::LoadAmcRegMem : MicroInstrOpcode::LoadAmcMemReg, args);
+                            break;
+                        }
+                        case Statement::Kind::Binary:
+                        {
+                            MicroInstrOperand args[5] = {};
+                            args[0].reg               = laneRegs[statement.lane][i];
+                            args[1].reg               = operandReg(statement.lhs, i);
+                            args[2].reg               = operandReg(statement.rhs, i);
+                            args[3].opBits            = vectorBits;
+                            args[4].microOp           = statement.op;
+                            emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
+                            break;
+                        }
+                    }
+                }
+            }
+            emitBinaryImm(counter, MicroOp::Add, count * vectorBytes / elementSize);
+        };
+
+        if (groupRegs > 1)
+        {
+            if (!immBound)
+            {
+                emitCompareImm(boundReg, groupLanes);
+                emitJump(belowCond, singleTest);
+            }
+            emitLabel(groupId);
+            emitPass(groupRegs);
+            emitCompareReg(counter, groupEnd);
+            emitJump(MicroCond::Below, groupId);
+        }
+        emitLabel(singleTest);
+        emitCompareReg(counter, singleEnd);
+        emitJump(MicroCond::AboveOrEqual, tailTest);
+        emitLabel(singleId);
+        emitPass(1);
+        emitCompareReg(counter, singleEnd);
+        emitJump(MicroCond::Below, singleId);
+
+        emitLabel(tailTest);
+        {
+            Copy remaining = latch;
+            emit(latch.op, std::span<const MicroInstrOperand>(remaining.ops, remaining.count));
+        }
+        emitJump(doneCond, doneId);
+
+        MicroInstrOperand doneLabel[1] = {};
+        doneLabel[0].valueU64          = doneId;
+        storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, doneLabel);
+        builder.invalidateControlFlowGraph();
+        context.passChanged = true;
+        return true;
+    }
+
     // Vectorize the byte-at-a-time `while (eol < n && text[eol] != '\n')`
     // scan while retaining its original scalar loop as the short-tail path.
     bool vectorizeNewlineScan(MicroPassContext& context, MicroStorage& storage, MicroOperandStorage& operands, MicroBuilder& builder, const std::vector<MicroInstrRef>& order, const RelocationsBySlot& relocsBySlot, const uint32_t headerOrdinal, const uint32_t jumpOrdinal)
@@ -2615,7 +3761,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 continue;
 
             if (cmp->op == MicroInstrOpcode::CmpRegImm &&
-                vectorizeIndexedXorLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal))
+                (vectorizeIndexedXorLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal) ||
+                 vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal)))
             {
                 unrolledOne = true;
                 break;
@@ -2623,6 +3770,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             if (cmp->op == MicroInstrOpcode::CmpRegReg &&
                 (vectorizeIndexedSum(context, order, relocsBySlot, h, jccOrdinal) ||
                  vectorizeIndexedStream(context, order, relocsBySlot, h, jccOrdinal) ||
+                 vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal) ||
                  partiallyUnrollIndexedLoop(context, storage, operands, builder, order, relocsBySlot, h, jccOrdinal, headerId).isValid()))
             {
                 unrolledOne = true;

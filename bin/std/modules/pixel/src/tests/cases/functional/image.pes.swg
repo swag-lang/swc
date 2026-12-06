@@ -4,7 +4,7 @@
 using Swag, Core, Core.Errors
 
 // Constructs the PEC header and a short program with no embedded monochrome preview.
-func embroideryFixture(stitches, colors: const [..] u8, custom = false)->Array!{u8}
+func embroideryFixture(stitches, colors: [..] const u8, custom = false)->Array!{u8}
 {
     var result: #returntype
     let pecOffset = custom ? 102_u64 : 8_u64
@@ -51,7 +51,7 @@ func embroideryFixture(stitches, colors: const [..] u8, custom = false)->Array!{
     let image = expect Image.decode("pattern.pec", bytes.toSlice())
     Swag.require(image.width == 6 and image.height == 8 and image.pixelFormat == .RGBA8)
     Swag.require(image.alphaMode == .Straight and image.byteCount == 192)
-    let pixels = cast(const [*] u32, image.pixels.storage())
+    let pixels = cast([*] const u32, image.pixels.storage())
     const Red  = Math.littleEndianToNative(0xFF1F17ED_u32)
     const Blue = Math.littleEndianToNative(0xFFA3550A_u32)
     for y in 8
@@ -79,20 +79,20 @@ func embroideryFixture(stitches, colors: const [..] u8, custom = false)->Array!{
     let bytes = embroideryFixture([0_u8, 0, 0x8F, 0xFE, 1, 0xFF], [5_u8], custom: true)
     let image = expect Image.decode("custom.pes", bytes.toSlice())
     Swag.require(image.width == 5 and image.height == 4 and image.pixelFormat == .RGBA8)
-    let pixels = cast(const [*] u32, image.pixels.storage())
+    let pixels = cast([*] const u32, image.pixels.storage())
     Swag.require(pixels[3 + 2 * 5] == Math.littleEndianToNative(0xFFCF8B24_u32))
     let probe = expect Image.decode("custom.pes", bytes.toSlice(), {decodePixels: false})
     Swag.require(probe.width == image.width and probe.height == image.height and probe.pixels.isEmpty())
 
     var error: Swag.Error
-    catch { discard try Image.decode("custom.pes", bytes.toSlice(), {maxDecodedBytes: 79}) } as error
+    catch { discard try Image.decode("custom.pes", bytes.toSlice(), {maxDecodedBytes: 79}) } into error
     Swag.require(error.value() is UnsupportedFormatError)
 }
 
 // Empty programs are transparent, while incomplete commands and undeclared colors fail.
 #test
 {
-    let blank = embroideryFixture([0xFF_u8], cast(const [..] u8, ""))
+    let blank = embroideryFixture([0xFF_u8], cast([..] const u8, ""))
     let image = expect Image.decode("blank.pec", blank.toSlice())
     Swag.require(image.width == 3 and image.height == 3 and image.byteCount == 36)
     for channel in image.pixels
@@ -104,7 +104,7 @@ func embroideryFixture(stitches, colors: const [..] u8, custom = false)->Array!{
     {
         let bytes = embroideryFixture(program, [5_u8])
         var error: Swag.Error
-        catch { discard try Image.decode("truncated.pec", bytes.toSlice()) } as error
+        catch { discard try Image.decode("truncated.pec", bytes.toSlice()) } into error
         Swag.require(error.value() is InvalidFormatError)
     }
 }

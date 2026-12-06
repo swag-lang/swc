@@ -15,7 +15,7 @@ struct ReturnVisits
 impl ReturnVisits
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         if not (.values).count
@@ -44,7 +44,7 @@ impl ReturnVisits
 // ---- `for` over a slice (builtin iteration) ----
 
 #[Swag.Inline]
-func findFirstEven(values: const [..] s32)->s32
+func findFirstEven(values: [..] const s32)->s32
 {
     for v in values
     {
@@ -57,7 +57,7 @@ func findFirstEven(values: const [..] s32)->s32
 }
 
 #[Swag.Inline]
-func sumAll(values: const [..] s32)->s32
+func sumAll(values: [..] const s32)->s32
 {
     var total = 0
     for v in values
@@ -99,7 +99,7 @@ func indexOfValue(target: s32)->s32
 
 // ---- Unmarked twins: auto-inline candidates under `-bc release` (Auto mode) ----
 
-func findFirstEvenAuto(values: const [..] s32)->s32
+func findFirstEvenAuto(values: [..] const s32)->s32
 {
     for v in values
     {

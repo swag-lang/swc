@@ -73,7 +73,7 @@ impl RuntimeRefIndexBox
     mtd opIndexPtr(index: s32)->*s32
     {
         .reads += 1
-        return &.values[index]
+        return ref .values[index]
     }
 
     #[Swag.NoInline]

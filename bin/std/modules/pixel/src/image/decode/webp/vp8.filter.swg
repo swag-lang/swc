@@ -32,7 +32,7 @@ func vp8RoundByteDelta(delta: S8x16, bias: s8)->S8x16
 }
 
 #[Swag.Inline]
-func(INNER: bool, SKIP_UNCHANGED: bool = false) vp8FilterByteSamples(samples: [*] U8x16, edgeLimit, inLimit, hevLimit: U8x16)->bool
+func vp8FilterByteSamples!{INNER: bool, SKIP_UNCHANGED: bool = false}(samples: [*] U8x16, edgeLimit, inLimit, hevLimit: U8x16)->bool
 {
     let p3 = samples[0]
     let p2 = samples[1]
@@ -122,7 +122,7 @@ func(INNER: bool, SKIP_UNCHANGED: bool = false) vp8FilterByteSamples(samples: [*
     return true
 }
 
-func(INNER: bool) vp8FilterHorizontalLuma(edge: [*] u8, stride, level, iLevel, hLevel: s32)
+func vp8FilterHorizontalLuma!{INNER: bool}(edge: [*] u8, stride, level, iLevel, hLevel: s32)
 {
     let first = edge - 4 * stride
     var samples: [8] U8x16
@@ -134,7 +134,7 @@ func(INNER: bool) vp8FilterHorizontalLuma(edge: [*] u8, stride, level, iLevel, h
     if not vp8FilterByteSamples!
         {
         INNER
-        }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+        }(ref samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
     {
         return
     }
@@ -146,22 +146,22 @@ func(INNER: bool) vp8FilterHorizontalLuma(edge: [*] u8, stride, level, iLevel, h
     }
 }
 
-func(INNER: bool) vp8FilterHorizontalChroma(cb, cr: [*] u8, stride, level, iLevel, hLevel: s32)
+func vp8FilterHorizontalChroma!{INNER: bool}(cb, cr: [*] u8, stride, level, iLevel, hLevel: s32)
 {
     let cbFirst = cb - 4 * stride
     let crFirst = cr - 4 * stride
     var samples: [8] U8x16
     for row in 8
     {
-        let cbRow = cast(const [*] u64, cbFirst + row * stride)[0]
-        let crRow = cast(const [*] u64, crFirst + row * stride)[0]
+        let cbRow = cast([*] const u64, cbFirst + row * stride)[0]
+        let crRow = cast([*] const u64, crFirst + row * stride)[0]
         samples[row] = cast #bit(U8x16, interleaveLow(splat(cbRow), splat(crRow)))
     }
 
     if not vp8FilterByteSamples!
         {
         INNER
-        }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+        }(ref samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
     {
         return
     }
@@ -180,25 +180,25 @@ func(INNER: bool) vp8FilterHorizontalChroma(cb, cr: [*] u8, stride, level, iLeve
 #[Swag.Inline]
 private func vp8TransposeByteTile(tile: *[4] U8x16)
 {
-    let a           = cast #bit(U16x8, interleaveLow(tile[][0], align(tile[][0], tile[][0], 8)))
-    let b           = cast #bit(U16x8, interleaveLow(tile[][1], align(tile[][1], tile[][1], 8)))
-    let c           = cast #bit(U16x8, interleaveLow(tile[][2], align(tile[][2], tile[][2], 8)))
-    let d           = cast #bit(U16x8, interleaveLow(tile[][3], align(tile[][3], tile[][3], 8)))
+    let a           = cast #bit(U16x8, interleaveLow((deref tile)[0], align((deref tile)[0], (deref tile)[0], 8)))
+    let b           = cast #bit(U16x8, interleaveLow((deref tile)[1], align((deref tile)[1], (deref tile)[1], 8)))
+    let c           = cast #bit(U16x8, interleaveLow((deref tile)[2], align((deref tile)[2], (deref tile)[2], 8)))
+    let d           = cast #bit(U16x8, interleaveLow((deref tile)[3], align((deref tile)[3], (deref tile)[3], 8)))
     let leftTop     = cast #bit(U32x4, interleaveLow(a, b))
     let rightTop    = cast #bit(U32x4, interleaveHigh(a, b))
     let leftBottom  = cast #bit(U32x4, interleaveLow(c, d))
     let rightBottom = cast #bit(U32x4, interleaveHigh(c, d))
-    tile[][0] = cast #bit(U8x16, interleaveLow(leftTop, leftBottom))
-    tile[][1] = cast #bit(U8x16, interleaveHigh(leftTop, leftBottom))
-    tile[][2] = cast #bit(U8x16, interleaveLow(rightTop, rightBottom))
-    tile[][3] = cast #bit(U8x16, interleaveHigh(rightTop, rightBottom))
+    (deref tile)[0] = cast #bit(U8x16, interleaveLow(leftTop, leftBottom))
+    (deref tile)[1] = cast #bit(U8x16, interleaveHigh(leftTop, leftBottom))
+    (deref tile)[2] = cast #bit(U8x16, interleaveLow(rightTop, rightBottom))
+    (deref tile)[3] = cast #bit(U8x16, interleaveHigh(rightTop, rightBottom))
 }
 
 #[Swag.Inline]
-private func vp8LoadByteRows(base: const [*] u8, stride: s32)->U8x16
+private func vp8LoadByteRows(base: [*] const u8, stride: s32)->U8x16
 {
-    let first  = cast(const [*] u64, base)[0]
-    let second = cast(const [*] u64, base + stride)[0]
+    let first  = cast([*] const u64, base)[0]
+    let second = cast([*] const u64, base + stride)[0]
     return cast #bit(U8x16, interleaveLow(splat(first), splat(second)))
 }
 
@@ -211,7 +211,7 @@ private func vp8StoreByteRows(base: [*] u8, stride: s32, pair: U8x16)
 
 // Pack corresponding columns from the two eight-row tiles into one vector.
 #[Swag.Inline]
-private func vp8LoadVerticalBytes(top, bottom: const [*] u8, stride: s32, samples: [*] U8x16)
+private func vp8LoadVerticalBytes(top, bottom: [*] const u8, stride: s32, samples: [*] U8x16)
 {
     var upper, lower: [4] U8x16
     for pair in 4
@@ -221,8 +221,8 @@ private func vp8LoadVerticalBytes(top, bottom: const [*] u8, stride: s32, sample
         lower[pair] = vp8LoadByteRows(bottom + offset, stride)
     }
 
-    vp8TransposeByteTile(&upper)
-    vp8TransposeByteTile(&lower)
+    vp8TransposeByteTile(ref upper)
+    vp8TransposeByteTile(ref lower)
     for pair in 4
     {
         let a = cast #bit(U64x2, upper[pair])
@@ -244,8 +244,8 @@ private func vp8StoreVerticalBytes(top, bottom: [*] u8, stride: s32, samples: [*
         lower[pair] = cast #bit(U8x16, interleaveHigh(a, b))
     }
 
-    vp8TransposeByteTile(&upper)
-    vp8TransposeByteTile(&lower)
+    vp8TransposeByteTile(ref upper)
+    vp8TransposeByteTile(ref lower)
     for pair in 4
     {
         let offset = pair * 2 * stride
@@ -255,18 +255,18 @@ private func vp8StoreVerticalBytes(top, bottom: [*] u8, stride: s32, samples: [*
 }
 
 // Luma supplies two consecutive eight-row tiles and chroma supplies one per plane.
-private func(INNER: bool) vp8FilterVerticalPair(top, bottom: [*] u8, stride, level, iLevel, hLevel: s32)
+private func vp8FilterVerticalPair!{INNER: bool}(top, bottom: [*] u8, stride, level, iLevel, hLevel: s32)
 {
     let first  = top - 4
     let second = bottom - 4
     var samples: [8] U8x16
-    vp8LoadVerticalBytes(first, second, stride, &samples[0])
+    vp8LoadVerticalBytes(first, second, stride, ref samples[0])
     if vp8FilterByteSamples!
         {
         INNER, true
-        }(&samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+        }(ref samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
     {
-        vp8StoreVerticalBytes(first, second, stride, &samples[0])
+        vp8StoreVerticalBytes(first, second, stride, ref samples[0])
     }
 }
 
@@ -279,20 +279,20 @@ func vp8FilterVerticalLumaInner(pixels: [*] u8, level, iLevel, hLevel, stride: s
     let hevLimit  = splat(cast(u8, hLevel))
     let lower     = pixels + stride * 8
     var samples: [16] U8x16
-    vp8LoadVerticalBytes(pixels, lower, stride, &samples[0])
-    vp8LoadVerticalBytes(pixels + 8, lower + 8, stride, &samples[8])
+    vp8LoadVerticalBytes(pixels, lower, stride, ref samples[0])
+    vp8LoadVerticalBytes(pixels + 8, lower + 8, stride, ref samples[8])
 
-    let changed4  = vp8FilterByteSamples!{true}(&samples[0], edgeLimit, inLimit, hevLimit)
-    let changed8  = vp8FilterByteSamples!{true}(&samples[4], edgeLimit, inLimit, hevLimit)
-    let changed12 = vp8FilterByteSamples!{true}(&samples[8], edgeLimit, inLimit, hevLimit)
+    let changed4  = vp8FilterByteSamples!{true}(ref samples[0], edgeLimit, inLimit, hevLimit)
+    let changed8  = vp8FilterByteSamples!{true}(ref samples[4], edgeLimit, inLimit, hevLimit)
+    let changed12 = vp8FilterByteSamples!{true}(ref samples[8], edgeLimit, inLimit, hevLimit)
     if changed4 or changed8
     {
-        vp8StoreVerticalBytes(pixels, lower, stride, &samples[0])
+        vp8StoreVerticalBytes(pixels, lower, stride, ref samples[0])
     }
 
     if changed8 or changed12
     {
-        vp8StoreVerticalBytes(pixels + 8, lower + 8, stride, &samples[8])
+        vp8StoreVerticalBytes(pixels + 8, lower + 8, stride, ref samples[8])
     }
 }
 
@@ -312,7 +312,7 @@ func vp8ComputeFilterParams(decoder: *Vp8Decoder)
 
         for mode in 2
         {
-            let parameter = &decoder.filterParams[segment][mode]
+            let parameter = ref decoder.filterParams[segment][mode]
             parameter.inner = mode != 0
             var level = baseLevel
             if decoder.filterHeader.useDelta
@@ -381,7 +381,7 @@ private func vp8SimpleHorizontal(edge: [*] u8, stride, level: s32)
     samples[1] = load(edge - stride)
     samples[2] = load(edge)
     samples[3] = load(edge + stride)
-    if vp8SimpleByteSamples(&samples[0], splat(cast(u8, level)))
+    if vp8SimpleByteSamples(ref samples[0], splat(cast(u8, level)))
     {
         store(edge - stride, samples[1])
         store(edge, samples[2])
@@ -393,10 +393,10 @@ private func vp8SimpleVerticalBoundary(edge: [*] u8, stride, level: s32)
     let first  = edge - 4
     let second = first + stride * 8
     var samples: [8] U8x16
-    vp8LoadVerticalBytes(first, second, stride, &samples[0])
-    if vp8SimpleByteSamples(&samples[2], splat(cast(u8, level)))
+    vp8LoadVerticalBytes(first, second, stride, ref samples[0])
+    if vp8SimpleByteSamples(ref samples[2], splat(cast(u8, level)))
     {
-        vp8StoreVerticalBytes(first, second, stride, &samples[0])
+        vp8StoreVerticalBytes(first, second, stride, ref samples[0])
     }
 }
 
@@ -405,19 +405,19 @@ private func vp8SimpleVerticalInner(edge: [*] u8, stride, level: s32)
     let bottom = edge + stride * 8
     let limit  = splat(cast(u8, level))
     var samples: [16] U8x16
-    vp8LoadVerticalBytes(edge, bottom, stride, &samples[0])
-    vp8LoadVerticalBytes(edge + 8, bottom + 8, stride, &samples[8])
-    let changed4  = vp8SimpleByteSamples(&samples[2], limit)
-    let changed8  = vp8SimpleByteSamples(&samples[6], limit)
-    let changed12 = vp8SimpleByteSamples(&samples[10], limit)
+    vp8LoadVerticalBytes(edge, bottom, stride, ref samples[0])
+    vp8LoadVerticalBytes(edge + 8, bottom + 8, stride, ref samples[8])
+    let changed4  = vp8SimpleByteSamples(ref samples[2], limit)
+    let changed8  = vp8SimpleByteSamples(ref samples[6], limit)
+    let changed12 = vp8SimpleByteSamples(ref samples[10], limit)
     if changed4 or changed8
     {
-        vp8StoreVerticalBytes(edge, bottom, stride, &samples[0])
+        vp8StoreVerticalBytes(edge, bottom, stride, ref samples[0])
     }
 
     if changed8 or changed12
     {
-        vp8StoreVerticalBytes(edge + 8, bottom + 8, stride, &samples[8])
+        vp8StoreVerticalBytes(edge + 8, bottom + 8, stride, ref samples[8])
     }
 }
 

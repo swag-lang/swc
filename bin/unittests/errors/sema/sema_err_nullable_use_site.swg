@@ -17,17 +17,17 @@ impl NullableUseSiteItem
 
 var g_nullableUseSiteStorage: s32
 
-func nullableUseSiteMember(p: *NullableUseSiteItem?)->s32
+func nullableUseSiteMember(p: maybe *NullableUseSiteItem)->s32
 {
     return p.value     // swc-expected-error {{sema_err_nullable_member_access}}
 }
 
-func nullableUseSiteMethod(p: *NullableUseSiteItem?)->s32
+func nullableUseSiteMethod(p: maybe *NullableUseSiteItem)->s32
 {
     return p.touch()     // swc-expected-error {{sema_err_nullable_member_access}}
 }
 
-func nullableUseSiteInterface(itf: IsItf?)->s32
+func nullableUseSiteInterface(itf: maybe IsItf)->s32
 {
     return itf.get()     // swc-expected-error {{sema_err_nullable_member_access}}
 }
@@ -37,55 +37,55 @@ interface IsItf
     mtd get()->s32
 }
 
-func nullableUseSiteDeref(p: *s32?)->s32
+func nullableUseSiteDeref(p: maybe *s32)->s32
 {
-    return p[]     // swc-expected-error {{sema_err_nullable_deref}}
+    return deref p     // swc-expected-error {{sema_err_nullable_deref}}
 }
 
 // A failed check lets the test go on, so it proves nothing about the code that follows; a
 // requirement stops the test when it fails, and narrows like an assertion.
-func nullableUseSiteDerefAfterCheck(p: *s32?)->s32
+func nullableUseSiteDerefAfterCheck(p: maybe *s32)->s32
 {
     Swag.check(p != null)
-    return p[]     // swc-expected-error {{sema_err_nullable_deref}}
+    return deref p     // swc-expected-error {{sema_err_nullable_deref}}
 }
 
-func nullableUseSiteDerefAfterRequire(p: *s32?)->s32
+func nullableUseSiteDerefAfterRequire(p: maybe *s32)->s32
 {
     Swag.require(p != null)
-    return p[]
+    return deref p
 }
 
-func nullableUseSiteDerefCast(p: *s32?)->u32
+func nullableUseSiteDerefCast(p: maybe *s32)->u32
 {
-    return cast(*u32?, p)[]     // swc-expected-error {{sema_err_nullable_deref}}
+    return deref cast(maybe *u32, p)     // swc-expected-error {{sema_err_nullable_deref}}
 }
 
-func nullableUseSiteIndexBlock(p: [*] s32?)->s32
+func nullableUseSiteIndexBlock(p: maybe [*] s32)->s32
 {
     return p[0]     // swc-expected-error {{sema_err_nullable_index}}
 }
 
-func nullableUseSiteIndexSlice(s: [..] s32?)->s32
+func nullableUseSiteIndexSlice(s: maybe [..] s32)->s32
 {
     return s[0]     // swc-expected-error {{sema_err_nullable_index}}
 }
 
-func nullableUseSiteIndexString(s: string?)->u8
+func nullableUseSiteIndexString(s: maybe string)->u8
 {
     return s[0]     // swc-expected-error {{sema_err_nullable_index}}
 }
 
-func nullableUseSiteCall(f: (func()->s32)?)->s32
+func nullableUseSiteCall(f: maybe func()->s32)->s32
 {
     return f()     // swc-expected-error {{sema_err_nullable_call}}
 }
 
 // A pointer to a nullable slot is as unproven as the slot it names: the outer pointer
 // must not smuggle the inner value past the use-site rules.
-alias NullableUseSiteSlot      = *NullableUseSiteItem?
-alias NullableUseSiteBlockSlot = [*] s32?
-alias NullableUseSiteFnSlot    = (func()->s32)?
+alias NullableUseSiteSlot      = maybe *NullableUseSiteItem
+alias NullableUseSiteBlockSlot = maybe [*] s32
+alias NullableUseSiteFnSlot    = maybe func()->s32
 
 struct NullableUseSiteBox
 {
@@ -96,37 +96,37 @@ struct NullableUseSiteBox
 
 impl NullableUseSiteBox
 {
-    mtd const at()->const *NullableUseSiteSlot           => &.slot
-    mtd const atBlock()->const *NullableUseSiteBlockSlot => &.block
-    mtd const atFn()->const *NullableUseSiteFnSlot       => &.fn
+    mtd const at()->*const NullableUseSiteSlot           => ref .slot
+    mtd const atBlock()->*const NullableUseSiteBlockSlot => ref .block
+    mtd const atFn()->*const NullableUseSiteFnSlot       => ref .fn
 }
 
 func nullableUseSiteThroughRef(box: *NullableUseSiteBox)->s32
 {
     let bound = box.at()
-    return bound[].value     // swc-expected-error {{sema_err_nullable_member_access}}
+    return (deref bound).value     // swc-expected-error {{sema_err_nullable_member_access}}
 }
 
 func nullableUseSiteDerefThroughRef(box: *NullableUseSiteBox)->NullableUseSiteItem
 {
     let bound = box.at()
-    return bound[][]     // swc-expected-error {{sema_err_nullable_deref}}
+    return deref deref bound     // swc-expected-error {{sema_err_nullable_deref}}
 }
 
 func nullableUseSiteIndexThroughRef(box: *NullableUseSiteBox)->s32
 {
     let bound = box.atBlock()
-    return bound[][0]     // swc-expected-error {{sema_err_nullable_index}}
+    return (deref bound)[0]     // swc-expected-error {{sema_err_nullable_index}}
 }
 
 func nullableUseSiteCallThroughRef(box: *NullableUseSiteBox)->s32
 {
     let bound = box.atFn()
-    return bound[]()     // swc-expected-error {{sema_err_nullable_call}}
+    return (deref bound)()     // swc-expected-error {{sema_err_nullable_call}}
 }
 
 // A guard kills the fact after reassignment: the second access is unproven again.
-func nullableUseSiteKilled(p: *NullableUseSiteItem?, q: *NullableUseSiteItem?)->s32
+func nullableUseSiteKilled(p: maybe *NullableUseSiteItem, q: maybe *NullableUseSiteItem)->s32
 {
     var cur = p
     if cur == null
@@ -150,12 +150,12 @@ func nullableUseSiteKilledByStructAlias(source: NullableUseSiteBox)->s32
 {
     var local = source
     let first = local.slot!.value
-    nullableUseSiteWritesThroughStructAlias(&local)
+    nullableUseSiteWritesThroughStructAlias(ref local)
     return first + local.slot.value     // swc-expected-error {{sema_err_nullable_member_access}}
 }
 
 // An 'Swag.assert' proof is scoped to its own block and does not outlive it.
-func nullableUseSiteAssertScoped(p: *NullableUseSiteItem?)->s32
+func nullableUseSiteAssertScoped(p: maybe *NullableUseSiteItem)->s32
 {
     scope
     {
@@ -167,7 +167,7 @@ func nullableUseSiteAssertScoped(p: *NullableUseSiteItem?)->s32
 }
 
 // An assertion on another path proves nothing about this one.
-func nullableUseSiteAssertOtherPath(p: *NullableUseSiteItem?, q: *NullableUseSiteItem?)->s32
+func nullableUseSiteAssertOtherPath(p: maybe *NullableUseSiteItem, q: maybe *NullableUseSiteItem)->s32
 {
     Swag.assert(q != null)
     return p.value     // swc-expected-error {{sema_err_nullable_member_access}}
@@ -176,7 +176,7 @@ func nullableUseSiteAssertOtherPath(p: *NullableUseSiteItem?, q: *NullableUseSit
 // An assignment inside a branch is a proof for that branch alone: the other path never ran it.
 func nullableUseSiteAssignedInBranch(flag: bool, q: *NullableUseSiteItem)->s32
 {
-    var p: *NullableUseSiteItem?
+    var p: maybe *NullableUseSiteItem
     if flag
     {
         p = q
@@ -187,7 +187,7 @@ func nullableUseSiteAssignedInBranch(flag: bool, q: *NullableUseSiteItem)->s32
 // The same holds whichever side spells the assignment.
 func nullableUseSiteAssignedInElse(flag: bool, q: *NullableUseSiteItem)->s32
 {
-    var p: *NullableUseSiteItem?
+    var p: maybe *NullableUseSiteItem
     if flag
     {
         p = null
@@ -200,27 +200,27 @@ func nullableUseSiteAssignedInElse(flag: bool, q: *NullableUseSiteItem)->s32
 }
 
 // Shared or mutable capture storage does not become stable because one read was non-null.
-func nullableReferenceCapture(value: *s32?)
+func nullableReferenceCapture(value: maybe *s32)
 {
     var pointer = value
-    let read    = func|&pointer|()->s32
+    let read    = func|ref pointer|()->s32
     {
         if pointer != null
         {
-            return pointer[]     // swc-expected-error {{sema_err_nullable_deref}}
+            return deref pointer     // swc-expected-error {{sema_err_nullable_deref}}
         }
         return -1
     }
     discard read
 }
 
-func nullableMutableCapture(value: *s32?)
+func nullableMutableCapture(value: maybe *s32)
 {
     let read = func|var value|()->s32
     {
         if value != null
         {
-            return value[]     // swc-expected-error {{sema_err_nullable_deref}}
+            return deref value     // swc-expected-error {{sema_err_nullable_deref}}
         }
         return -1
     }
@@ -228,15 +228,15 @@ func nullableMutableCapture(value: *s32?)
 }
 
 // A proof from one branch does not escape that branch.
-func nullableCaptureAfterGuard(value: *s32?)
+func nullableCaptureAfterGuard(value: maybe *s32)
 {
     let read = func|value|()->s32
     {
         if value != null
         {
-            discard value[]
+            discard deref value
         }
-        return value[]     // swc-expected-error {{sema_err_nullable_deref}}
+        return deref value     // swc-expected-error {{sema_err_nullable_deref}}
     }
     discard read
 }

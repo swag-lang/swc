@@ -17,9 +17,9 @@ struct ArrayBindingDerived
     value:        s32 = 42
 }
 
-func findArrayBinding(items: *Array!{*ArrayBindingBase})->*ArrayBindingDerived?
+func findArrayBinding(items: *Array!{*ArrayBindingBase})->maybe *ArrayBindingDerived
 {
-    for child in items[]
+    for child in deref items
     {
         if child is ArrayBindingDerived as derived
         {
@@ -35,10 +35,10 @@ func findArrayBinding(items: *Array!{*ArrayBindingBase})->*ArrayBindingDerived?
     var middle:  ArrayBindingMiddle
     var derived: ArrayBindingDerived
     var items:   Array!{*ArrayBindingBase}
-    items.add(&middle)
-    items.add(&derived)
-    Swag.require(findArrayBinding(&items) == &derived)
+    items.add(ref middle)
+    items.add(ref derived)
+    Swag.require(findArrayBinding(ref items) == ref derived)
 
     items.removeBack()
-    Swag.require(findArrayBinding(&items) == null)
+    Swag.require(findArrayBinding(ref items) == null)
 }

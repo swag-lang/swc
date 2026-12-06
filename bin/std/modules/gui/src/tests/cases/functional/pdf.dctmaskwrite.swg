@@ -23,22 +23,22 @@ using Core, Pixel, Pdf
     let forward = Format.toString("% /Decode [0 1] /Interpolate false", Mask)
     let inverse = Format.toString("% /Decode [1 0] /Interpolate true", Mask)
     let matte   = Format.toString("% /Matte [0 0 0]", Mask)
-    addStreamObject(&objects, 10, forward.toString(), alpha.toSlice())
-    addStreamObject(&objects, 11, inverse.toString(), alpha.toSlice())
-    addStreamObject(&objects, 12, matte.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 10, forward.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 11, inverse.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 12, matte.toString(), alpha.toSlice())
 
     var resources, content: String
     resources += "/XObject <<"
     for mask, index in [10_u32, 11, 11, 10, 12]
     {
         let properties = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Intent /RelativeColorimetric /SMask % 0 R /Decode [1 0 0 1 1 0] /Interpolate false", Width, Height, mask)
-        addStreamObject(&objects, 5 + cast(u32, index), properties.toString(), jpeg.toSlice())
+        addStreamObject(ref objects, 5 + cast(u32, index), properties.toString(), jpeg.toSlice())
         resources.appendFormat(" /Im% % 0 R", index, 5 + index)
         content.appendFormat("q % 0 0 % % 0 cm /Im% Do Q ", Width, Height, Width * index, index)
     }
 
     resources += " >>"
-    let pdf    = singlePagePdf(resources.toString(), cast(const [..] u8, content.toString()), objects.toSlice())
+    let pdf    = singlePagePdf(resources.toString(), cast([..] const u8, content.toString()), objects.toSlice())
     let source = expect Document.decode(pdf.toSlice())
     Swag.require(not source.pages[0].items[4].image.encoded().bytes.count)
     let bytes    = expect source.encode()
@@ -84,7 +84,7 @@ using Core, Pixel, Pdf
     var objects: Array!{u8}
     const Mask = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode"
     let maskProperties = Format.toString("% /Width % /Height % /Matte [0.2 0.5 0.8]", Mask, Width, Height)
-    addStreamObject(&objects, 6, maskProperties.toString(), alpha.toSlice())
+    addStreamObject(ref objects, 6, maskProperties.toString(), alpha.toSlice())
 
     const Base      = "/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode"
     const Transform = "/DecodeParms << /ColorTransform 0 >>"
@@ -95,9 +95,9 @@ using Core, Pixel, Pdf
                                 Height,
                                 Transform,
                                 Ranges)
-    addStreamObject(&objects, 5, image.toString(), jpeg.toSlice())
+    addStreamObject(ref objects, 5, image.toString(), jpeg.toSlice())
 
-    let content       = cast(const [..] u8, "q 48 0 0 32 0 0 cm /Image Do Q")
+    let content       = cast([..] const u8, "q 48 0 0 32 0 0 cm /Image Do Q")
     let input         = singlePagePdf("/XObject << /Image 5 0 R >>", content, objects.toSlice())
     let source        = expect Document.decode(input.toSlice())
     let original      = source.pages[0].items[0]

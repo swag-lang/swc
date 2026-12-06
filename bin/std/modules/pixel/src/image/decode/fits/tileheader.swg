@@ -170,9 +170,9 @@ private func tableFormat(format: string)->TableFormat fail
     return {try multiplySize(repeat, width), repeat, kind, element}
 }
 
-internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: TileCompression, rowSize, rows: u64) fail
+internal func readTileHeader(buffer: [..] const u8, hdu: *Hdu, compression: TileCompression, rowSize, rows: u64) fail
 {
-    let layout     = &hdu.layout
+    let layout     = ref hdu.layout
     var header     = TileHeader{}
     let tableBytes = rowSize * rows
     header.heap = tableBytes
@@ -402,7 +402,7 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
     var offset: u64
     for index in header.fields
     {
-        let field  = &header.columns[index]
+        let field  = ref header.columns[index]
         let format = try tableFormat(field.format)
         if format.width > rowSize - offset
         {
@@ -413,7 +413,7 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
         {
         case "COMPRESSED_DATA", "GZIP_COMPRESSED_DATA":
             let mainTile = field.name == "COMPRESSED_DATA"
-            let selected = mainTile ? &payload : &quantized.gzip
+            let selected = mainTile ? ref payload : ref quantized.gzip
             let plio     = mainTile and compression == .Plio
             if selected.descriptorBytes or
                (format.kind != 'P' and format.kind != 'Q') or
@@ -423,16 +423,16 @@ internal func readTileHeader(buffer: const [..] u8, hdu: *Hdu, compression: Tile
                 fail InvalidFormatError{"FITS compressed image has an invalid data column"}
             }
 
-            selected[] = {offset, format.width, plio ? 2 : 1}
+            deref selected = {offset, format.width, plio ? 2 : 1}
 
         case "ZSCALE", "ZZERO":
-            let selected = field.name == "ZSCALE" ? &quantized.scale : &quantized.zero
+            let selected = field.name == "ZSCALE" ? ref quantized.scale : ref quantized.zero
             if selected.bytes or format.repeat != 1 or (format.kind != 'D' and format.kind != 'E')
             {
                 fail InvalidFormatError{"FITS compressed image has an invalid quantization column"}
             }
 
-            selected[] = {offset, format.width}
+            deref selected = {offset, format.width}
 
         case "ZBLANK":
             if quantized.blank.bytes or format.repeat != 1 or format.kind != 'J'

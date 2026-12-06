@@ -22,7 +22,7 @@ struct ParagraphFormat
 
 impl ParagraphFormat
 {
-    mtd overlay(other: const *ParagraphFormat)
+    mtd overlay(other: *const ParagraphFormat)
     {
         if not other.alignment.isEmpty()
         {
@@ -78,9 +78,9 @@ impl ParagraphFormat
         .limited = .limited or other.limited
     }
 
-    mtd read(token: const *Package.Token)
+    mtd read(token: *const Package.Token)
     {
-        func distance(value: string?)->{valid: bool, value: s32}
+        func distance(value: maybe string)->{valid: bool, value: s32}
         {
             var result: #returntype
             if not value

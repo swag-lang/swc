@@ -20,8 +20,8 @@ func checkButtonHeadlessChanged(_: *CheckButton)
     host.recordCommands()
     CheckButtonHeadlessChangedCount = 0
 
-    let check = CheckButton.create(&host.root, "Enable", {20, 20, 120, 30}, CheckButtonHeadless_Command)
-    check.sigChanged += &checkButtonHeadlessChanged
+    let check = CheckButton.create(ref host.root, "Enable", {20, 20, 120, 30}, CheckButtonHeadless_Command)
+    check.sigChanged += ref checkButtonHeadlessChanged
 
     Swag.require(not check.isChecked())
     Swag.require(check.state == .Unchecked)
@@ -53,7 +53,7 @@ func checkButtonHeadlessChanged(_: *CheckButton)
     host.recordCommands()
     CheckButtonHeadlessChangedCount = 0
 
-    let check = CheckButton.create(&host.root, "Tri", {20, 20, 120, 30})
+    let check = CheckButton.create(ref host.root, "Tri", {20, 20, 120, 30})
     check.updateFlags(.TriState)
 
     host.click({40, 35})
@@ -80,8 +80,8 @@ func checkButtonHeadlessChanged(_: *CheckButton)
     host.setup(240, 120)
     CheckButtonHeadlessChangedCount = 0
 
-    let check = CheckButton.create(&host.root, "Key", {20, 20, 120, 30})
-    check.sigChanged += &checkButtonHeadlessChanged
+    let check = CheckButton.create(ref host.root, "Key", {20, 20, 120, 30})
+    check.sigChanged += ref checkButtonHeadlessChanged
     host.keyPress(.Tab)
 
     host.keyPress(Input.Key.Space)
@@ -101,8 +101,8 @@ func checkButtonHeadlessChanged(_: *CheckButton)
     host.recordCommands()
     CheckButtonHeadlessChangedCount = 0
 
-    let check = CheckButton.create(&host.root, "Off", {20, 20, 120, 30})
-    check.sigChanged += &checkButtonHeadlessChanged
+    let check = CheckButton.create(ref host.root, "Off", {20, 20, 120, 30})
+    check.sigChanged += ref checkButtonHeadlessChanged
     check.disable()
 
     host.click({40, 35})
@@ -118,7 +118,7 @@ func checkButtonHeadlessChanged(_: *CheckButton)
     host.setup(240, 160)
     host.setReducedMotion(false)
 
-    let check = CheckButton.create(&host.root, "Enable", {20, 20, 120, 30})
+    let check = CheckButton.create(ref host.root, "Enable", {20, 20, 120, 30})
     check.toggle()
     Swag.require(check.isChecked() and check.markPresence < 1)
     host.finishAnimations()
@@ -127,8 +127,8 @@ func checkButtonHeadlessChanged(_: *CheckButton)
     host.finishAnimations()
     Swag.require(check.markPresence == 0)
 
-    let first  = RadioButton.create(&host.root, "First", {20, 60, 120, 30})
-    let second = RadioButton.create(&host.root, "Second", {20, 100, 120, 30})
+    let first  = RadioButton.create(ref host.root, "First", {20, 60, 120, 30})
+    let second = RadioButton.create(ref host.root, "Second", {20, 100, 120, 30})
     first.groupId, second.groupId = "CheckButtonHeadless.Group"
     first.setChecked(true)
     host.finishAnimations()

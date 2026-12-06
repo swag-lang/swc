@@ -1,17 +1,17 @@
 namespace InlineCrossFile
 {
     #[Swag.Inline]
-    func(T) forEachMutable(values: [..] T, action: func||(*T))
+    func forEachMutable!{T}(values: [..] T, action: func||(*T))
     {
         for i in values.count
         {
-            action(&values[i])
+            action(ref values[i])
         }
     }
 
     struct Text
     {
-        data:  const [*] u8?
+        data:  maybe [*] const u8
         count: u64
     }
 
@@ -29,7 +29,7 @@ namespace InlineCrossFile
         mtd opSet(value: string) => .set(value)
 
         #[Swag.NoInline]
-        mtd set(value: string?) { .count = value.count }
+        mtd set(value: maybe string) { .count = value.count }
     }
 
     struct Factory {}
@@ -38,24 +38,24 @@ namespace InlineCrossFile
     impl Factory
     {
         #[Swag.Inline]
-        func(T) create(value: s32 = 0, id: s32 = 0, hook: s32 = 0)->s32
+        func create!{T}(value: s32 = 0, id: s32 = 0, hook: s32 = 0)->s32
         {
             return create!{T}(value, "", {}, id, hook)
         }
 
         #[Swag.Inline]
-        func(T) create(value: s32, position: Position, id: s32 = 0, hook: s32 = 0)->s32
+        func create!{T}(value: s32, position: Position, id: s32 = 0, hook: s32 = 0)->s32
         {
             return create!{T}(value, "", position, id, hook)
         }
 
-        func(T) create(value: s32, name: string?, position: Position, id: s32 = 0, hook: s32 = 0)->s32
+        func create!{T}(value: s32, name: maybe string, position: Position, id: s32 = 0, hook: s32 = 0)->s32
         {
             return value + 3
         }
     }
 
-    struct(T) Buffer
+    struct Buffer!{T}
     {
         data: [*] T
     }
@@ -63,7 +63,7 @@ namespace InlineCrossFile
     impl Buffer
     {
         #[Swag.Inline]
-        mtd(op: Swag.Operator) opIndexAssign(index: u64, value: T)
+        mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: T)
         {
             let buffer = unwrap .data
             #ast("buffer[index] ", op.symbol(), " value")
@@ -85,7 +85,7 @@ namespace InlineCrossFile
         // 'buffer[index] += value' of 'Buffer.opIndexAssign' becomes a nested expansion, and the
         // clone of its receiver pins the symbols the generated identifiers resolved to.
         #[Swag.Inline]
-        mtd(op: Swag.Operator) opAssign(other: Pair)
+        mtd opAssign!{op: Swag.Operator}(other: Pair)
             where op == .AddAssign
         {
             .x += other.x
@@ -100,14 +100,14 @@ namespace InlineCrossFile
     func nested(value: s32)->s32 => increment(value) * 2
 
     #[Swag.Inline]
-    func(T) identity(value: T)->T => value
+    func identity!{T}(value: T)->T => value
 
     private func apply(value: s32, callback: func(s32)->s32)->s32 => callback(value)
 
     #[Swag.Inline]
     func withCallback(value: s32)->s32 => apply(value, func(x) => x * 3)
 
-    struct(T) Vector
+    struct Vector!{T}
     {
         x, y: T
     }
@@ -115,7 +115,7 @@ namespace InlineCrossFile
     impl Vector
     {
         #[Swag.Inline]
-        mtd(op: Swag.Operator) const opBinary(other: Vector!{T})->Vector!{T}
+        mtd const opBinary!{op: Swag.Operator}(other: Vector!{T})->Vector!{T}
             where op == .Add or op == .Sub
         {
             #static if op == .Add

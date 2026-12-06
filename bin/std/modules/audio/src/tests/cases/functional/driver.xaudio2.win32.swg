@@ -40,12 +40,12 @@ using Swag, Core, Win32
 #test
 {
     var sample  = 0x7F_u8
-    let context = cast(*void?, &sample)
-    let buffer  = makeXAudio2Buffer(&sample, 1, context)
+    let context = cast(maybe *void, ref sample)
+    let buffer  = makeXAudio2Buffer(ref sample, 1, context)
 
     Swag.require(buffer.flags == 0)
     Swag.require(buffer.audioBytes == 1)
-    Swag.require(buffer.pAudioData == &sample)
+    Swag.require(buffer.pAudioData == ref sample)
     Swag.require(buffer.playBegin == 0)
     Swag.require(buffer.playLength == 0)
     Swag.require(buffer.loopBegin == 0)

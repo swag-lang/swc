@@ -73,7 +73,7 @@ namespace
         if (resolvedNode.is(AstNodeId::UnaryExpr))
         {
             const Token& tok = sema.token(resolvedNode.codeRef());
-            if (tok.id == TokenId::SymAmpersand)
+            if (tok.id == TokenId::KwdRef)
                 return resolvedNode.cast<AstUnaryExpr>().nodeExprRef;
         }
 

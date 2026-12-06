@@ -76,7 +76,7 @@ struct View
     body:              Math.Rectangle     // Visible part of the ground, which holds the pages.
     ground:            Math.Rectangle     // Ground of the sheet, which runs past the window edges it covers.
     tab:               Math.Rectangle     // Opening button identified beside the body.
-    anchorButton:      *IconButton?       // Button the sheet is anchored to.
+    anchorButton:      maybe *IconButton       // Button the sheet is anchored to.
     anchorSurfaceRect: Math.Rectangle     // Bounds of that button, or the opening point, in surface coordinates.
     opensUp:           bool               // Whether an anchored body stands above its button.
     bodyWidth:         f32                // Width of the body.
@@ -89,16 +89,16 @@ struct View
     openProgress:   f32 = 1     // Progress of the arrival of a sheet presented over a veil.
     slideHandle:    AnimationHandle
     heightHandle:   AnimationHandle
-    pendingTimer:   *Timer?         // Delay that lets a choice show its check before the sheet moves on.
+    pendingTimer:   maybe *Timer         // Delay that lets a choice show its check before the sheet moves on.
     pendingClose:   bool            // Whether the pending delay closes the sheet rather than going back.
-    deferredRun:    (func||())?     // Action that closed the sheet, to run once it has left the screen.
+    deferredRun:    maybe func||()     // Action that closed the sheet, to run once it has left the screen.
 
     ended: bool     // Whether the modal loop must stop.
 }
 
 private struct Level
 {
-    build:  Builder?
+    build:  maybe Builder
     title:  String
     focus:  s32     // Row to focus again when the reader comes back to this page.
     scroll: f32     // Vertical scroll of the rows of this page.
@@ -147,8 +147,8 @@ impl IWnd for View
 
         let body       = .body
         let shadowRect = .placement == .Anchored ? .anchoredShadowRect() : .ground
-        theme.drawSubRect(painter, shadowRect, &rects.menuPopup_Shadow, colors.menuPopup_Shadow)
-        theme.drawSubRect(painter, .ground, &rects.menuPopup_Bk, .placement == .Anchored ? colors.menuPopup_Bk : colors.dlg_Bk)
+        theme.drawSubRect(painter, shadowRect, ref rects.menuPopup_Shadow, colors.menuPopup_Shadow)
+        theme.drawSubRect(painter, .ground, ref rects.menuPopup_Bk, .placement == .Anchored ? colors.menuPopup_Bk : colors.dlg_Bk)
 
         // Both pages are drawn inside the ground, so a page sliding out of it disappears under
         // its edge instead of crossing the outline.
@@ -164,16 +164,16 @@ impl IWnd for View
 
             // The leaving page fades faster than the arriving one gains, so the two never read as one.
             let leavingOpacity = (1 - .slideProgress) * (1 - .slideProgress)
-            .paintPage(painter, &.leaving, leavingLevels, leavingX, leavingOpacity, NoRow, .leavingScroll())
-            .paintPage(painter, &.page, .levels.count, arrivingX, Math.lerp(ArrivingOpacity, 1, .slideProgress), .focusRow, .levels.back().scroll)
+            .paintPage(painter, ref .leaving, leavingLevels, leavingX, leavingOpacity, NoRow, .leavingScroll())
+            .paintPage(painter, ref .page, .levels.count, arrivingX, Math.lerp(ArrivingOpacity, 1, .slideProgress), .focusRow, .levels.back().scroll)
         }
         else
         {
-            .paintPage(painter, &.page, .levels.count, 0, 1, .focusRow, .levels.back().scroll)
+            .paintPage(painter, ref .page, .levels.count, 0, 1, .focusRow, .levels.back().scroll)
         }
 
         painter.popClippingRect()
-        theme.drawSubRect(painter, .ground, &rects.menuPopup_Border, colors.menuPopup_Border, interpol: .Pixel)
+        theme.drawSubRect(painter, .ground, ref rects.menuPopup_Border, colors.menuPopup_Border, interpol: .Pixel)
 
         if .placement == .Anchored
         {
@@ -337,7 +337,7 @@ impl View
     // The sheet joins the presentation layer of `parent`, above any chrome drawn over the
     // content. `owner`, or `parent` when omitted, routes its commands.
     #[Swag.Discardable]
-    func create(parent: *Wnd, build: Builder, owner: *Wnd? = null)->*View
+    func create(parent: *Wnd, build: Builder, owner: maybe *Wnd = null)->*View
     {
         Swag.assert(parent != null)
         with let result = Wnd.create!{View}(parent.popupParent(), null, {})
@@ -480,7 +480,7 @@ private impl View
         .decidePlacement()
         if .placement != .SidePanel
         {
-            .bodyHeight = Math.min(.contentHeight(&.page, 1), .maxBodyHeight)
+            .bodyHeight = Math.min(.contentHeight(ref .page, 1), .maxBodyHeight)
         }
 
         .place()
@@ -544,7 +544,7 @@ private impl View
 
             let roomAbove = local.y - bounds.y - margin - shadow - (.anchorButton ? .anchorButton.menuAnchorGap(true) : 0)
             let roomBelow = bounds.bottom() - local.y - tab - margin - shadow
-            let wanted    = .contentHeight(&.page, 1)
+            let wanted    = .contentHeight(ref .page, 1)
             if .anchorButton and .anchorButton.arrowPosition == .RightUpward
             {
                 .opensUp = true
@@ -654,7 +654,7 @@ private impl View
     }
 
     // Starts the arrival of the sheet: a fade beside its button, a slide from the edge over a veil.
-    mtd startArrival(metrics: const *ThemeMetrics)
+    mtd startArrival(metrics: *const ThemeMetrics)
     {
         var options: AnimationOptions
         options.duration = Time.Duration.fromSeconds(metrics.motion_PanelSeconds)
@@ -678,7 +678,7 @@ private impl View
         var page: Page
         page.title = level.title
         let build = unwrap level.build
-        build(&page)
+        build(ref page)
         if page.title.isEmpty() and .levels.count == 1
         {
             page.title = strings().optionSheet_Title
@@ -735,14 +735,14 @@ private impl View
         .focusRow = .initialFocus()
     }
 
-    mtd focusedRow()->const *Row?
+    mtd focusedRow()->maybe *const Row
     {
         if .focusRow < 0 or cast(u64, .focusRow) >= .page.rows.count
         {
             return null
         }
 
-        return &.page.rows[.focusRow]
+        return ref .page.rows[.focusRow]
     }
 
     // Moves the focus by `delta` stops, around the page, the header being the stop above the first row.
@@ -801,7 +801,7 @@ private impl View
         .invalidate()
     }
 
-    mtd moveSegment(row: const *Row, delta: s32)
+    mtd moveSegment(row: *const Row, delta: s32)
     {
         let current = row.selected < row.segments.count ? cast(s32, row.selected) : -1
         let next    = Math.clamp(current + delta, 0, cast(s32, row.segments.count) - 1)
@@ -828,7 +828,7 @@ private impl View
             return
         }
 
-        let row = &.page.rows[index]
+        let row = ref .page.rows[index]
         if not row.isActive()
         {
             return
@@ -949,7 +949,7 @@ private impl View
             return
         }
 
-        let target = Math.min(.contentHeight(&.page, .levels.count), .maxBodyHeight)
+        let target = Math.min(.contentHeight(ref .page, .levels.count), .maxBodyHeight)
         .clampScroll(target)
         .revealFocus(target)
         .app().animator.cancel(.heightHandle)
@@ -992,7 +992,7 @@ private impl View
                                                    AnimationChannel.from(HeightChannel),
                                                    .bodyHeight,
                                                    target,
-                                                   &updateHeight,
+                                                   ref updateHeight,
                                                    options,
                                                    completeHeight)
     }
@@ -1006,7 +1006,7 @@ private impl View
     }
 
     // Height the body needs to show every row of `page`, `levels` pages deep.
-    internal mtd contentHeight(page: const *Page, levels: u64)->f32
+    internal mtd contentHeight(page: *const Page, levels: u64)->f32
     {
         var height = .headerHeight(levels) + .rowTopInset() + .rowBottomInset()
         for row in page.rows
@@ -1046,7 +1046,7 @@ private impl View
         }
     }
 
-    internal mtd rowHeight(row: const *Row)->f32
+    internal mtd rowHeight(row: *const Row)->f32
     {
         let metrics = .themeMetrics()
         switch row.kind
@@ -1058,12 +1058,12 @@ private impl View
     }
 
     // Top of the row at `index` relative to the top of the scrolled list.
-    internal mtd rowTop(page: const *Page, index: s32)->f32
+    internal mtd rowTop(page: *const Page, index: s32)->f32
     {
         var top = .rowTopInset()
         for i in index
         {
-            top += .rowHeight(&page.rows[i])
+            top += .rowHeight(ref page.rows[i])
         }
 
         return top
@@ -1095,7 +1095,7 @@ private impl View
     // Clamps against the body height that a page is moving toward, before that height is visible.
     mtd clampScroll(bodyHeight: f32)
     {
-        let overflow = Math.max(.contentHeight(&.page, .levels.count) - bodyHeight, 0)
+        let overflow = Math.max(.contentHeight(ref .page, .levels.count) - bodyHeight, 0)
         let level    = .levels.backPtr()
         level.scroll = Math.clamp(level.scroll, 0, overflow)
     }
@@ -1118,8 +1118,8 @@ private impl View
         let header     = .headerHeight(.levels.count)
         let listHeight = Math.max(bodyHeight - header, 0)
         let level      = .levels.backPtr()
-        let top        = .rowTop(&.page, .focusRow)
-        let bottom     = top + .rowHeight(&.page.rows[.focusRow]) + .rowBottomInset()
+        let top        = .rowTop(ref .page, .focusRow)
+        let bottom     = top + .rowHeight(ref .page.rows[.focusRow]) + .rowBottomInset()
         if top - .rowTopInset() < level.scroll
         {
             level.scroll = top - .rowTopInset()
@@ -1239,7 +1239,7 @@ private impl View
         // pointer, so the value between them is what the row shows.
         if hot and enabled
         {
-            theme.drawSubRect(painter, box, &rects.btnIcon_RoundSquareBk, fadeColor(colors.optionSheet_HotBk, opacity))
+            theme.drawSubRect(painter, box, ref rects.btnIcon_RoundSquareBk, fadeColor(colors.optionSheet_HotBk, opacity))
         }
 
         // The glyph is drawn rather than taken from the atlas, so its stroke stays crisp at every
@@ -1257,7 +1257,7 @@ private impl View
     }
 
     // Paints `page`, `levels` pages deep, shifted by `offsetX` and faded to `opacity`.
-    mtd paintPage(painter: *Painter, page: const *Page, levels: u64, offsetX: f32, opacity: f32, focus: s32, scroll: f32)
+    mtd paintPage(painter: *Painter, page: *const Page, levels: u64, offsetX: f32, opacity: f32, focus: s32, scroll: f32)
     {
         // Slide progress is continuous; glyphs and icons still need whole-pixel coordinates.
         let pixelOffsetX = Math.round(offsetX)
@@ -1285,7 +1285,7 @@ private impl View
             {
                 var ground = band
                 ground.inflate(-metrics.optionSheet_Inset, -metrics.optionSheet_Inset * 0.5)
-                theme.drawSubRect(painter, ground, &rects.menuPopup_HotBk, fadeColor(colors.optionSheet_HotBk, opacity))
+                theme.drawSubRect(painter, ground, ref rects.menuPopup_HotBk, fadeColor(colors.optionSheet_HotBk, opacity))
             }
 
             var x = band.x + metrics.optionSheet_Inset + metrics.optionSheet_RowPadding
@@ -1298,7 +1298,7 @@ private impl View
 
             var title: RichString
             title.set(page.title)
-            .drawText(painter, {x, band.y, band.right() - x - metrics.optionSheet_RowPadding, band.height}, &title, fadeColor(colors.popupItem_Text, opacity), bold: true)
+            .drawText(painter, {x, band.y, band.right() - x - metrics.optionSheet_RowPadding, band.height}, ref title, fadeColor(colors.popupItem_Text, opacity), bold: true)
             painter.drawLine(band.x, band.bottom() - 0.5, band.right(), band.bottom() - 0.5, Pen.createSolid(fadeColor(colors.menuPopup_Separator, opacity)))
         }
 
@@ -1324,7 +1324,7 @@ private impl View
         painter.popClippingRect()
     }
 
-    mtd paintRow(painter: *Painter, row: const *Row, rect: Math.Rectangle, hot: bool, opacity: f32, lead: bool)
+    mtd paintRow(painter: *Painter, row: *const Row, rect: Math.Rectangle, hot: bool, opacity: f32, lead: bool)
     {
         let theme   = .theme()
         let colors  = .themeColors()
@@ -1347,13 +1347,13 @@ private impl View
             format.font          = theme.createDefaultFontFamily(metrics.defaultFontSize - 2)
             format.fontStyle     = .Bold
             format.letterSpacing = 0.8
-            painter.drawRichString(text, &label, format)
+            painter.drawRichString(text, ref label, format)
             return
         }
 
         if hot
         {
-            theme.drawSubRect(painter, rect, &rects.menuPopup_HotBk, fadeColor(colors.optionSheet_HotBk, opacity))
+            theme.drawSubRect(painter, rect, ref rects.menuPopup_HotBk, fadeColor(colors.optionSheet_HotBk, opacity))
         }
 
         if row.kind == .Segments
@@ -1382,7 +1382,7 @@ private impl View
         {
             let mark  = Math.Rectangle{leadX, opticalTop(.font(), center, iconSz), iconSz, iconSz}
             let color = row.disabled ? colors.popupItem_DisabledMarker : colors.optionSheet_Marker
-            theme.drawSubRect(painter, mark, &rects.btnCheck_CheckedMark, fadeColor(color, opacity))
+            theme.drawSubRect(painter, mark, ref rects.btnCheck_CheckedMark, fadeColor(color, opacity))
         }
 
         // The trailing end says what the row holds and where it leads.
@@ -1410,7 +1410,7 @@ private impl View
             .paintStepButton(painter, parts.decrease, increase: false, enabled: row.canDecrease, hot: .pressedStep(-1), opacity: opacity)
             .paintStepButton(painter, parts.increase, increase: true, enabled: row.canIncrease, hot: .pressedStep(1), opacity: opacity)
             var value = row.value
-            .drawText(painter, parts.value, &value, textColor, align: .Center)
+            .drawText(painter, parts.value, ref value, textColor, align: .Center)
             right = parts.decrease.x
 
         default:
@@ -1424,14 +1424,14 @@ private impl View
         let labelColor = row.kind == .Action and not row.disabled and not row.critical ? fadeColor(colors.url_Text, opacity) : textColor
         if row.detail.isEmpty()
         {
-            .drawText(painter, {labelX, rect.y, labelW, rect.height}, &label, labelColor)
+            .drawText(painter, {labelX, rect.y, labelW, rect.height}, ref label, labelColor)
         }
         else
         {
             var detail = row.detail
             let half   = rect.height * 0.5
-            .drawText(painter, {labelX, rect.y + 2, labelW, half}, &label, labelColor)
-            .drawText(painter, {labelX, rect.y + half - 2, labelW, half}, &detail, valueColor)
+            .drawText(painter, {labelX, rect.y + 2, labelW, half}, ref label, labelColor)
+            .drawText(painter, {labelX, rect.y + half - 2, labelW, half}, ref detail, valueColor)
         }
     }
 
@@ -1442,13 +1442,13 @@ private impl View
         return {rect.x + inset, Math.round(rect.vertCenter() - height * 0.5), Math.max(0, rect.width - 2 * inset), height}
     }
 
-    mtd paintSegments(painter: *Painter, row: const *Row, rect: Math.Rectangle, opacity: f32)
+    mtd paintSegments(painter: *Painter, row: *const Row, rect: Math.Rectangle, opacity: f32)
     {
         let colors = .themeColors()
         let rects  = .themeRects()
         let theme  = .theme()
         let track  = .segmentTrack(rect)
-        theme.drawSubRect(painter, track, &rects.tabBar_RoundBk, fadeColor(colors.tabBar_RoundBk, opacity))
+        theme.drawSubRect(painter, track, ref rects.tabBar_RoundBk, fadeColor(colors.tabBar_RoundBk, opacity))
         let span = track.width / cast(f32, row.segments.count)
         let font = unwrap .font().regular
         for name, index in row.segments
@@ -1457,17 +1457,17 @@ private impl View
             let selected = index == row.selected
             if selected
             {
-                theme.drawSubRect(painter, part, &rects.tabItem_RoundSelected, fadeColor(colors.tabItem_RoundSelected, opacity))
+                theme.drawSubRect(painter, part, ref rects.tabItem_RoundSelected, fadeColor(colors.tabItem_RoundSelected, opacity))
             }
 
             let ink  = fadeColor(selected ? colors.tabItem_SelectedText : colors.tabItem_HotText, opacity)
-            let text = Painter.elideString(name[], font, Math.max(span - 10, 0), .deviceScale())
+            let text = Painter.elideString(deref name, font, Math.max(span - 10, 0), .deviceScale())
             painter.drawStringCenter(part.horzCenter(), part.vertCenter(), text, font, ink)
         }
     }
 
     // Writes the current value of `row` right-aligned before `right`, and returns where it starts.
-    mtd drawValue(painter: *Painter, row: const *Row, right: f32, rect: Math.Rectangle, color: Color)->f32
+    mtd drawValue(painter: *Painter, row: *const Row, right: f32, rect: Math.Rectangle, color: Color)->f32
     {
         if row.value.isEmpty()
         {
@@ -1479,14 +1479,14 @@ private impl View
         var value  = row.value
         let format = .textFormat(color, .Right)
         value.compute()
-        Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, &value, format, .deviceScale())
+        Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref value, format, .deviceScale())
         let width = Math.min(Math.ceil(value.boundRect.width) + 1, .themeMetrics().optionSheet_ValueMaxWidth)
-        painter.drawRichString({right - width, rect.y, width, rect.height}, &value, format)
+        painter.drawRichString({right - width, rect.y, width, rect.height}, ref value, format)
         return right - width
     }
 
     // Paints the switch of a toggle row before `right`, and returns where it starts.
-    mtd paintSwitch(painter: *Painter, row: const *Row, rect: Math.Rectangle, right: f32, hot: bool, opacity: f32)->f32
+    mtd paintSwitch(painter: *Painter, row: *const Row, rect: Math.Rectangle, right: f32, hot: bool, opacity: f32)->f32
     {
         let theme   = .theme()
         let colors  = .themeColors()
@@ -1516,8 +1516,8 @@ private impl View
             mark   = row.checked ? colors.btnToggle_OnMark : colors.btnToggle_OffMark
         }
 
-        theme.drawSubRect(painter, track, &rects.btnToggle_Bk, fadeColor(ground, opacity))
-        theme.drawSubRect(painter, track, &rects.btnToggle_Border, fadeColor(border, opacity))
+        theme.drawSubRect(painter, track, ref rects.btnToggle_Bk, fadeColor(ground, opacity))
+        theme.drawSubRect(painter, track, ref rects.btnToggle_Border, fadeColor(border, opacity))
         let side = track.height
         var knob = Math.Rectangle{track.x, track.y, side, side}
         if row.checked
@@ -1525,7 +1525,7 @@ private impl View
             knob.x = track.right() - side
         }
 
-        theme.drawSubRect(painter, knob, &rects.btnToggle_Mark, fadeColor(mark, opacity))
+        theme.drawSubRect(painter, knob, ref rects.btnToggle_Mark, fadeColor(mark, opacity))
         return track.x
     }
 
@@ -1548,7 +1548,7 @@ private impl View
     mtd textFormat(color: Color, align: StringHorzAlignment)->RichStringFormat
     {
         var result: #returntype
-        .theme().setTextColors(&result, color)
+        .theme().setTextColors(ref result, color)
         result.horzAlignment = align
         result.vertAlignment = .OpticalCenter
         result.flags         = .Ellipsis
@@ -1560,7 +1560,7 @@ private impl View
 // Scales the alpha of `color` by `opacity`.
 
 // Reports whether a row of `page` uses the leading column: the check of a choice, or the glyph of a link.
-private func pageNeedsLead(page: const *Page)->bool
+private func pageNeedsLead(page: *const Page)->bool
 {
     for row in page.rows
     {

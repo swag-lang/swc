@@ -150,10 +150,10 @@ func buildMark(scale, originX, originY: f32)->LinePath
         Corner{0, m1, NOTCH}]
 
     var result: #returntype
-    var pen = MarkPen{&result, scale, originX, originY}
+    var pen = MarkPen{ref result, scale, originX, originY}
 
     let count = corners.count
-    for &corner, index in corners
+    for ref corner, index in corners
     {
         pen.open(corner, corners[(index + count - 1) % count], corners[(index + 1) % count])
     }
@@ -200,7 +200,7 @@ func writeMark(svgPath, pngPath: string, size: s32) fail
     var path  = buildMark(scale, MARGIN * scale, MARGIN * scale)
 
     var canvas = try ImageCanvas.create(cast(s32, (boxWidth * scale)), size)
-    canvas.painter.fillPath(&path, VOLTAGE)
+    canvas.painter.fillPath(ref path, VOLTAGE)
 
     var img = try canvas.toImage()
     try img.save(pngPath)
@@ -213,7 +213,7 @@ func renderIcon(size: s32, fill: f32)->Image fail
     var path   = buildTileMark(cast(f32, size), fill)
     var canvas = try ImageCanvas.create(size, size)
     canvas.clear(INK)
-    canvas.painter.fillPath(&path, VOLTAGE)
+    canvas.painter.fillPath(ref path, VOLTAGE)
     return try canvas.toImage()
 }
 
@@ -264,9 +264,9 @@ func wrote(path: string)
         try writeMark(Path.combine(ROOT, "imgs/swag_mark.svg"), Path.combine(ROOT, "imgs/swag_mark.png"), 512)
         try writeIcon(Path.combine(ROOT, "imgs/swag_icon.png"), 256)
         try writeFavicon(Path.combine(ROOT, "favicon.svg"), Path.combine(ROOT, "favicon.ico"))
-    }
+    } as e
     {
-        Swag.print("  ✖  brand       ", Swag.err, "\n")
+        Swag.print("  ✖  brand       ", e, "\n")
         return
     }
 

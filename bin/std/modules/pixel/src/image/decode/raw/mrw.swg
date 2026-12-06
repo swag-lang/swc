@@ -8,12 +8,12 @@ using Core, Core.Errors
 private const MrwSignature = 0x004D524D_u32     // \0MRM
 private const MrwTtwBlock  = 0x00545457_u32     // \0TTW
 
-internal func hasMrwSignature(bytes: const [..] u8)->bool =>
+internal func hasMrwSignature(bytes: [..] const u8)->bool =>
     bytes.count >= 4 and Tiff.rd32(bytes.buffer, false) == MrwSignature
 
 private struct MrwTiff
 {
-    bytes:         const [..] u8
+    bytes:         [..] const u8
     origin:        u64
     littleEndian:  bool
     orientation:   u32
@@ -24,7 +24,7 @@ private struct MrwTiff
 
 private impl MrwTiff
 {
-    mtd const entries(offset, end: u64)->const [..] u8 fail
+    mtd const entries(offset, end: u64)->[..] const u8 fail
     {
         if offset < 8 or offset > end or end - offset < 2
         {
@@ -137,7 +137,7 @@ private impl MrwTiff
     }
 }
 
-private func readMrwTiff(bytes: const [..] u8, origin: u64, preferredSide: u32)->Candidate fail
+private func readMrwTiff(bytes: [..] const u8, origin: u64, preferredSide: u32)->Candidate fail
 {
     // The shared EXIF reader validates the TIFF header and first directory.
     let orientation = try readTiffOrientation(bytes)
@@ -191,7 +191,7 @@ private func readMrwTiff(bytes: const [..] u8, origin: u64, preferredSide: u32)-
     fail UnsupportedFormatError{"MRW has no supported embedded JPEG preview"}
 }
 
-internal func findMrwPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+internal func findMrwPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
     if not hasMrwSignature(bytes) or bytes.count < 8
     {

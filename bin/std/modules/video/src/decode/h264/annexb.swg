@@ -57,7 +57,7 @@ impl AnnexIndex
         try scanner.open(source)
 
         var unit: AnnexBNal
-        while try scanner.next(source, &unit)
+        while try scanner.next(source, ref unit)
         {
             if unit.payload - .start > MaxAnnexAccessUnit or unit.size > MaxAnnexAccessUnit
             {
@@ -81,8 +81,8 @@ impl AnnexIndex
             switch kind
             {
             case 1, 5: try .readSlice(source, unit, nal)
-            case 7:    try .readParameterSet(source, unit, &.sequence)
-            case 8:    try .readParameterSet(source, unit, .ppsChanges.count ? &.renewedPps : &.pictureSet)
+            case 7:    try .readParameterSet(source, unit, ref .sequence)
+            case 8:    try .readParameterSet(source, unit, .ppsChanges.count ? ref .renewedPps : ref .pictureSet)
             case 6, 9, 10, 11, 12: break
             case 0:    fail InvalidFormatError{"H.264 Annex B stream carries a reserved NAL header"}
             default:   fail UnsupportedFormatError{"H.264 Annex B stream carries an unsupported NAL type"}
@@ -183,12 +183,12 @@ impl AnnexIndex
 
         let size  = Math.min(unit.size - 1, MaxAnnexSliceHeader)
         let bytes = try source.peek(size)
-        unescapeRbsp(&.probe.rbsp, bytes[until size])
+        unescapeRbsp(ref .probe.rbsp, bytes[until size])
 
         .probe.markingParsed = false
         .probe.mmcoOps.clear()
         var slice: Slice
-        if not (try slice.parseHeader(&.probe, refIdc, isIdr))
+        if not (try slice.parseHeader(ref .probe, refIdc, isIdr))
         {
             return
         }
@@ -244,7 +244,7 @@ impl AnnexIndex
         }
         else
         {
-            poc = .probe.computePoc(&slice.header)
+            poc = .probe.computePoc(ref slice.header)
         }
 
         // Each picture order group covers the complete signed POC range.

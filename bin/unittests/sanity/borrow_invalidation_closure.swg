@@ -6,7 +6,7 @@ using Swag
 
 struct BorrowInvClosureBuffer
 {
-    data:     [*] u8?
+    data:     maybe [*] u8
     length:   u64
     capacity: u64
 }
@@ -25,7 +25,7 @@ impl BorrowInvClosureBuffer
         req.size    = .capacity
 
         let alloc = unwrap Swag.getContext().allocator
-        alloc.free(&req)
+        alloc.free(ref req)
     }
 
     // Grows the payload: the block can move.
@@ -42,9 +42,9 @@ impl BorrowInvClosureBuffer
         req.oldSize = .capacity
 
         let alloc = unwrap Swag.getContext().allocator
-        alloc.realloc(&req)
+        alloc.realloc(ref req)
 
-        .data     = cast([*] u8?, req.address)
+        .data     = cast(maybe [*] u8, req.address)
         .capacity = newCapacity
     }
 }

@@ -6,7 +6,7 @@ var DropCount:       u32
 struct SelfValue
 {
     value, padding: u64
-    target:         *u64?
+    target:         maybe *u64
 }
 
 impl SelfValue
@@ -15,10 +15,10 @@ impl SelfValue
     mtd opSet(value: u64)
     {
         .value  = value
-        .target = &.value
+        .target = ref .value
     }
 
-    mtd opPostCopy() { .target = &.value }
+    mtd opPostCopy() { .target = ref .value }
 
     mtd opDrop()
     {
@@ -56,10 +56,10 @@ impl Owner
     var owner: Owner
     owner.replaceDirect(181)
     Swag.require(owner.direct.value.value == 181)
-    Swag.require(owner.direct.value.target![] == 181)
+    Swag.require(deref unwrap owner.direct.value.target == 181)
     Swag.require(DropCount == 1 and LastDropAddress != 0)
     owner.replaceIndexed(1, 191)
     Swag.require(owner.indexed[1].value.value == 191)
-    Swag.require(owner.indexed[1].value.target![] == 191)
+    Swag.require(deref unwrap owner.indexed[1].value.target == 191)
     Swag.require(DropCount == 2)
 }

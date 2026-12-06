@@ -1,53 +1,53 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(T, U = string, V) MiddleDefaultBox
+struct MiddleDefaultBox!{T, U = string, V}
 {
     first:  T
     second: U
     third:  V
 }
 
-struct(N: s32 = 2, T) PrefixDefaultBuffer
+struct PrefixDefaultBuffer!{N: s32 = 2, T}
 {
     values: [N] T
 }
 
-struct(T) WrapperImplicit
+struct WrapperImplicit!{T}
 {
     item: Box
 }
 
-struct(U, M: s32) RenamedDoubleBufferImplicit
+struct RenamedDoubleBufferImplicit!{U, M: s32}
 {
     first:  Buffer
     second: Buffer
 }
 
-struct(A, B) PartialMiddleDefaultHolder
+struct PartialMiddleDefaultHolder!{A, B}
 {
     item: MiddleDefaultBox!{A}
 }
 
-struct(A) ExplicitPrefixValueHolder
+struct ExplicitPrefixValueHolder!{A}
 {
     item: PrefixDefaultBuffer!{3}
 }
 
-struct(U, M: s32) MethodBufferContext {}
+struct MethodBufferContext!{U, M: s32} {}
 
 impl MethodBufferContext
 {
-    func(var X) makeWithDistinctName(const me)->Buffer
+    func makeWithDistinctName!{X}(const me)->Buffer
     {
         var data: Buffer
         data.values[0] = cast(U, 42)
@@ -69,7 +69,7 @@ impl MethodBufferContext
     mtd const defaultTyped(value: U = cast(U, M))->U => value
 }
 
-func(T) functionLocalImplicitBox(value: T)->T
+func functionLocalImplicitBox!{T}(value: T)->T
 {
     struct Local
     {
@@ -81,7 +81,7 @@ func(T) functionLocalImplicitBox(value: T)->T
     return data.item.value
 }
 
-func(T, V) functionLocalPartialBox(value: T, tail: V)->V
+func functionLocalPartialBox!{T, V}(value: T, tail: V)->V
 {
     struct Local
     {

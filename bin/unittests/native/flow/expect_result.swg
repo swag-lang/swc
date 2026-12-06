@@ -15,7 +15,7 @@ impl RequiredResult
 }
 
 #[Swag.NoInline]
-func requiredPointer()->*s32 fail => &storage
+func requiredPointer()->*s32 fail => ref storage
 
 #[Swag.NoInline]
 func requiredResult(succeed: bool)->RequiredResult fail
@@ -24,7 +24,7 @@ func requiredResult(succeed: bool)->RequiredResult fail
     {
         fail Swag.BaseError{"no result"}
     }
-    return RequiredResult{pointer: &storage}
+    return RequiredResult{pointer: ref storage}
 }
 
 #[Swag.NoInline]
@@ -32,7 +32,7 @@ func propagateResult(succeed: bool)->RequiredResult fail => try requiredResult(s
 
 func consumeResult(value: RequiredResult) fail
 {
-    Swag.assert(value.pointer[] == 42)
+    Swag.assert(deref value.pointer == 42)
 }
 
 func consumeFailure() fail
@@ -40,7 +40,7 @@ func consumeFailure() fail
     try consumeResult(try propagateResult(false))
 }
 
-func absentSuccess()->*s32? fail => null
+func absentSuccess()->maybe *s32 fail => null
 
 #[Swag.Safety(.All, false)]
 func uncheckedExpectPointer()->*s32 => expect requiredPointer()
@@ -49,8 +49,8 @@ func uncheckedExpectPointer()->*s32 => expect requiredPointer()
 {
     let pointer = expect requiredPointer()
     #assert(#typeof(pointer) == *s32)
-    Swag.require(pointer[] == 42)
-    Swag.require(uncheckedExpectPointer()[] == 42)
+    Swag.require(deref pointer == 42)
+    Swag.require(deref uncheckedExpectPointer() == 42)
     Swag.require((expect absentSuccess()) == null)
 }
 
@@ -60,14 +60,14 @@ func uncheckedExpectPointer()->*s32 => expect requiredPointer()
     scope
     {
         let result = expect propagateResult(true)
-        Swag.require(result.pointer[] == 42)
+        Swag.require(deref result.pointer == 42)
         Swag.require(result.payload[63] == 0)
     }
     Swag.require(drops == 1)
 
     drops = 0
     var errorOutcome: Swag.Error
-    catch consumeFailure() as errorOutcome
+    catch consumeFailure() into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error != null)
     Swag.require(drops == 0, "an error produces no result to destroy")
@@ -78,7 +78,7 @@ func expectBlockResult()
     expect
     {
         let result = try propagateResult(true)
-        Swag.assert(result.pointer[] == 42)
+        Swag.assert(deref result.pointer == 42)
     }
 }
 

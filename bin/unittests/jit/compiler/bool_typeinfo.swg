@@ -7,9 +7,9 @@ using Swag
 
 #test
 {
-    var arrayType:  typeinfo? = #type const [2] f32
-    var funcType:   typeinfo? = #type func()->void
-    var scalarType: typeinfo? = #type s32
+    var arrayType:  maybe typeinfo = #type [2] const f32
+    var funcType:   maybe typeinfo = #type func()->void
+    var scalarType: maybe typeinfo = #type s32
 
     let both     = arrayType and true
     let either   = false or funcType

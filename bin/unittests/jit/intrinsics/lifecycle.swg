@@ -20,7 +20,7 @@ func resetLifecycleHooks()
     PostMoveCount    = 0
 }
 
-func helperFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null)
+func helperFree(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null)
 {
     if not buffer
     {
@@ -32,10 +32,10 @@ func helperFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null)
     req.address = buffer
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.free(&req)
+    talloc.free(ref req)
 }
 
-func helperRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null)->[*] void?
+func helperRealloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null)->maybe [*] void
 {
     var req: AllocatorRequest
     req.address = buffer
@@ -43,11 +43,11 @@ func helperRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAl
     req.oldSize = oldSize
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.realloc(&req)
+    talloc.realloc(ref req)
     return req.address
 }
 
-func memoryLikeFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null, hint: string? = null, loc = #callerlocation)
+func memoryLikeFree(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
 {
     if not buffer
     {
@@ -61,10 +61,10 @@ func memoryLikeFree(buffer: [*] void?, size: u64, allocator: IAllocator? = null,
     req.hint      = hint
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.free(&req)
+    talloc.free(ref req)
 }
 
-func memoryLikeRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator: IAllocator? = null, alignment: u16 = 0, hint: string? = null, loc = #callerlocation)->[*] void?
+func memoryLikeRealloc(buffer: maybe [*] void, newSize: u64, oldSize: u64, allocator: maybe IAllocator = null, alignment: u16 = 0, hint: maybe string = null, loc = #callerlocation)->maybe [*] void
 {
     var req: AllocatorRequest
     req.callerLoc = loc
@@ -75,7 +75,7 @@ func memoryLikeRealloc(buffer: [*] void?, newSize: u64, oldSize: u64, allocator:
     req.alignment = alignment
 
     let talloc = unwrap (allocator orelse Swag.getContext().allocator)
-    talloc.realloc(&req)
+    talloc.realloc(ref req)
     return req.address
 }
 
@@ -271,8 +271,8 @@ impl RemoveBuffer
 
 struct OwnedDropBuffer
 {
-    allocator: IAllocator?
-    buffer:    [*] DropOnlyTracked?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] DropOnlyTracked
     count:     u64
     capacity:  u64
 }
@@ -292,15 +292,15 @@ impl OwnedDropBuffer
         req.size    = .capacity * #sizeof(DropOnlyTracked)
         req.address = .buffer
         let allocItf = unwrap .allocator
-        allocItf.free(&req)
+        allocItf.free(ref req)
         .buffer = null
     }
 }
 
 struct ReallocDropBuffer
 {
-    allocator: IAllocator?
-    buffer:    [*] DropOnlyTracked?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] DropOnlyTracked
     count:     u64
     capacity:  u64
 }
@@ -324,8 +324,8 @@ impl ReallocDropBuffer
         req.oldSize = .capacity * #sizeof(DropOnlyTracked)
         req.address = .buffer
         let allocItf = unwrap .allocator
-        allocItf.realloc(&req)
-        .buffer   = cast([*] DropOnlyTracked?, req.address)
+        allocItf.realloc(ref req)
+        .buffer   = cast(maybe [*] DropOnlyTracked, req.address)
         .capacity = newCapacity
     }
 
@@ -350,15 +350,15 @@ impl ReallocDropBuffer
         req.size    = .capacity * #sizeof(DropOnlyTracked)
         req.address = .buffer
         let allocItf = unwrap .allocator
-        allocItf.free(&req)
+        allocItf.free(ref req)
         .buffer = null
     }
 }
 
-struct(T) GenericOwnedBuffer
+struct GenericOwnedBuffer!{T}
 {
-    allocator: IAllocator?
-    buffer:    [*] T?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] T
     count:     u64
     capacity:  u64
 }
@@ -382,8 +382,8 @@ impl GenericOwnedBuffer
         req.oldSize = .capacity * #sizeof(T)
         req.address = .buffer
         let allocItf = unwrap .allocator
-        allocItf.realloc(&req)
-        .buffer   = cast([*] T?, req.address)
+        allocItf.realloc(ref req)
+        .buffer   = cast(maybe [*] T, req.address)
         .capacity = newCapacity
     }
 
@@ -408,15 +408,15 @@ impl GenericOwnedBuffer
         req.size    = .capacity * #sizeof(T)
         req.address = .buffer
         let allocItf = unwrap .allocator
-        allocItf.free(&req)
+        allocItf.free(ref req)
         .buffer = null
     }
 }
 
-struct(T) LazyAllocatorGenericBuffer
+struct LazyAllocatorGenericBuffer!{T}
 {
-    allocator: IAllocator?
-    buffer:    [*] T?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] T
     count:     u64
     capacity:  u64
 }
@@ -444,8 +444,8 @@ impl LazyAllocatorGenericBuffer
         req.oldSize = .capacity * #sizeof(T)
         req.address = .buffer
         let allocItf = unwrap .allocator
-        allocItf.realloc(&req)
-        .buffer   = cast([*] T?, req.address)
+        allocItf.realloc(ref req)
+        .buffer   = cast(maybe [*] T, req.address)
         .capacity = newCapacity
     }
 
@@ -470,15 +470,15 @@ impl LazyAllocatorGenericBuffer
         req.size    = .capacity * #sizeof(T)
         req.address = .buffer
         let allocItf = unwrap .allocator
-        allocItf.free(&req)
+        allocItf.free(ref req)
         .buffer = null
     }
 }
 
-struct(T) HelperAllocatorGenericBuffer
+struct HelperAllocatorGenericBuffer!{T}
 {
-    allocator: IAllocator?
-    buffer:    [*] T?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] T
     count:     u64
     capacity:  u64
 }
@@ -501,7 +501,7 @@ impl HelperAllocatorGenericBuffer
             .allocator = Swag.getContext().allocator
         }
 
-        .buffer   = cast([*] T?, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
+        .buffer   = cast(maybe [*] T, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
         .capacity = newCapacity
     }
 
@@ -526,10 +526,10 @@ impl HelperAllocatorGenericBuffer
     }
 }
 
-struct(T) MemoryAllocatorGenericBuffer
+struct MemoryAllocatorGenericBuffer!{T}
 {
-    allocator: IAllocator?
-    buffer:    [*] T?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] T
     count:     u64
     capacity:  u64
 }
@@ -552,7 +552,7 @@ impl MemoryAllocatorGenericBuffer
             .allocator = Swag.getContext().allocator
         }
 
-        .buffer   = cast([*] T?, memoryLikeRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
+        .buffer   = cast(maybe [*] T, memoryLikeRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
         .capacity = newCapacity
     }
 
@@ -610,10 +610,10 @@ impl MemoryAllocatorGenericBuffer
     }
 }
 
-struct(T) PostCopyAllocatorGenericBuffer
+struct PostCopyAllocatorGenericBuffer!{T}
 {
-    allocator: IAllocator?
-    buffer:    [*] T?
+    allocator: maybe IAllocator
+    buffer:    maybe [*] T
     count:     u64
     capacity:  u64
 }
@@ -638,7 +638,7 @@ impl PostCopyAllocatorGenericBuffer
             .allocator = Swag.getContext().allocator
         }
 
-        .buffer   = cast([*] T?, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
+        .buffer   = cast(maybe [*] T, helperRealloc(.buffer, newCapacity * #sizeof(T), .capacity * #sizeof(T), .allocator))
         .capacity = newCapacity
     }
 
@@ -755,8 +755,8 @@ func intrinsicArrayCountInfo()->IntrinsicInfo
     resetLifecycleHooks()
     var arr:   [3] Tracked = [Tracked{1}, Tracked{2}, Tracked{3}]
     var count: u64         = 2
-    Swag.postMove(&arr[0], count)
-    Swag.drop(&arr[0], count)
+    Swag.postMove(ref arr[0], count)
+    Swag.drop(ref arr[0], count)
     return IntrinsicInfo{arr[0].value, arr[1].value, arr[2].value, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
 
@@ -790,10 +790,10 @@ func intrinsicInitInfo()->InitInfo
     Swag.init(y)(3.14)
 
     var arr = [1, 2]
-    Swag.init(&arr[0], 2)
+    Swag.init(ref arr[0], 2)
     let arrDefaultTrace = arr[0] * 10 + arr[1]
 
-    Swag.init(&arr[0], 2)(555)
+    Swag.init(ref arr[0], 2)(555)
     let arrExplicitTrace = arr[0] * 1000 + arr[1]
 
     var rgb = InitRgb{10, 20, 30}
@@ -804,7 +804,7 @@ func intrinsicInitInfo()->InitInfo
     let rgbExplicitTrace = rgb.r * 100 + rgb.g * 10 + rgb.b
 
     var rgbArr: [4] InitRgb
-    Swag.init(&rgbArr[0], 4)(5, 6, 7)
+    Swag.init(ref rgbArr[0], 4)(5, 6, 7)
     let rgbArrayCountTrace = rgbArr[3].r * 100 + rgbArr[3].g * 10 + rgbArr[3].b
 
     Swag.init(rgbArr)(50, 60, 70)
@@ -816,8 +816,8 @@ func intrinsicInitInfo()->InitInfo
 func intrinsicDropThenInitArrayInfo()->s32
 {
     var rgb: [4] InitRgb
-    Swag.drop(&rgb[0], 4)
-    Swag.init(&rgb[0], 4)(5, 6, 7)
+    Swag.drop(ref rgb[0], 4)
+    Swag.init(ref rgb[0], 4)(5, 6, 7)
     return rgb[3].r * 100 + rgb[3].g * 10 + rgb[3].b
 }
 
@@ -938,9 +938,9 @@ func intrinsicAutoDropErrorInfo()->IntrinsicInfo
         .postMove  = 0
     }
 
-    catch intrinsicAutoDropErrorImpl()
+    catch intrinsicAutoDropErrorImpl() as e
     {
-        let err = assume cast(IntrinsicLifecycleErr, Swag.err)
+        let err = assume cast(IntrinsicLifecycleErr, e)
         result.first  = err.code
         result.second = 1
     }
@@ -1106,9 +1106,9 @@ func intrinsicAutoDropCatchResumeInfo()->IntrinsicInfo
     scope
     {
         var outer = AutoCompactPair{CompactDropTracked{8}, CompactDropTracked{9}}
-        catch intrinsicAutoDropCatchResumeImpl(55)
+        catch intrinsicAutoDropCatchResumeImpl(55) as e
         {
-            let err = assume cast(IntrinsicLifecycleErr, Swag.err)
+            let err = assume cast(IntrinsicLifecycleErr, e)
             first  = err.code
             second = outer.second.value
             third  = 1
@@ -1346,7 +1346,7 @@ func intrinsicInitRuntimeCountScalarInfo()->s32
     var values: [4] s32 = [9, 8, 7, 6]
     var start:  u64     = 1
     var count:  u64     = 2
-    Swag.init(cast([*] s32, &values[0]) + start, count)
+    Swag.init(cast([*] s32, ref values[0]) + start, count)
     return values[0] * 1000 + values[1] * 100 + values[2] * 10 + values[3]
 }
 
@@ -1355,14 +1355,14 @@ func intrinsicInitRuntimeCountStructInfo()->s32
     var values: [4] InitRgb = [InitRgb{9, 9, 9}, InitRgb{8, 8, 8}, InitRgb{7, 7, 7}, InitRgb{6, 6, 6}]
     var start:  u64         = 1
     var count:  u64         = 2
-    Swag.init(cast([*] InitRgb, &values[0]) + start, count)
+    Swag.init(cast([*] InitRgb, ref values[0]) + start, count)
     return values[0].r * 1000 + values[1].r * 100 + values[2].r * 10 + values[3].r
 }
 
 func intrinsicFieldPointerResizeRuntimeInitInfo()->s32
 {
     var storage: [4] ResizeTracked = [ResizeTracked{9}, ResizeTracked{8}, ResizeTracked{7}, ResizeTracked{6}]
-    var values = ResizeBuffer{cast([*] ResizeTracked, &storage[0]), 1}
+    var values = ResizeBuffer{cast([*] ResizeTracked, ref storage[0]), 1}
     values.resize(3)
     return storage[0].value * 1000 + storage[1].value * 100 + storage[2].value * 10 + storage[3].value
 }
@@ -1370,7 +1370,7 @@ func intrinsicFieldPointerResizeRuntimeInitInfo()->s32
 func intrinsicFieldPointerResizeRuntimeDropIgnoredInfo()->s32
 {
     var storage: [4] ResizeTracked = [ResizeTracked{9}, ResizeTracked{8}, ResizeTracked{7}, ResizeTracked{6}]
-    var values = ResizeBuffer{cast([*] ResizeTracked, &storage[0]), 3}
+    var values = ResizeBuffer{cast([*] ResizeTracked, ref storage[0]), 3}
     values.resize(1)
     return storage[0].value * 1000 + storage[1].value * 100 + storage[2].value * 10 + cast(s32, values.count)
 }
@@ -1379,7 +1379,7 @@ func intrinsicRemoveAtDropOnlyInfo()->IntrinsicInfo
 {
     resetLifecycleHooks()
     var storage: [3] DropOnlyTracked = [DropOnlyTracked{1}, DropOnlyTracked{2}, DropOnlyTracked{3}]
-    var values = RemoveBuffer{cast([*] DropOnlyTracked, &storage[0]), 3}
+    var values = RemoveBuffer{cast([*] DropOnlyTracked, ref storage[0]), 3}
     values.removeAt(1)
     return IntrinsicInfo{storage[0].value, storage[1].value, cast(s32, values.count), DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
@@ -1390,7 +1390,7 @@ func intrinsicHeapRemoveAtDropOnlyInfo()->IntrinsicInfo
     let itf = unwrap Swag.getContext().allocator
     var req: AllocatorRequest
     req.size = 3 * #sizeof(DropOnlyTracked)
-    itf.alloc(&req)
+    itf.alloc(ref req)
 
     let ptr = cast([*] DropOnlyTracked, unwrap req.address)
     Swag.init(ptr, 3)
@@ -1404,7 +1404,7 @@ func intrinsicHeapRemoveAtDropOnlyInfo()->IntrinsicInfo
     let first  = ptr[0].value
     let second = ptr[1].value
     Swag.drop(ptr, 2)
-    itf.free(&req)
+    itf.free(ref req)
     return IntrinsicInfo{first, second, 2, DropCount, DropTrace, PostCopyCount, PostMoveCount}
 }
 
@@ -1415,9 +1415,9 @@ func intrinsicOwnedBufferFreeInfo()->IntrinsicInfo
     let itf = unwrap Swag.getContext().allocator
     var req: AllocatorRequest
     req.size = 3 * #sizeof(DropOnlyTracked)
-    itf.alloc(&req)
+    itf.alloc(ref req)
 
-    var values = OwnedDropBuffer{itf, cast([*] DropOnlyTracked?, req.address), 3, 3}
+    var values = OwnedDropBuffer{itf, cast(maybe [*] DropOnlyTracked, req.address), 3, 3}
     let buffer = unwrap values.buffer
     for i in 3
     {

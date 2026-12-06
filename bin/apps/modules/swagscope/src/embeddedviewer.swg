@@ -26,7 +26,7 @@ struct EmbeddedViewer
         sidePlaceholder:    *Wnd
     }
 
-    commandBar: *FloatingPanel?     // Made with the viewer; a resize may reach it before.
+    commandBar: maybe *FloatingPanel     // Made with the viewer; a resize may reach it before.
 
     late owner:        *ViewerWindow
     fileName:          String
@@ -34,12 +34,12 @@ struct EmbeddedViewer
     choices:           Array!{ViewerPluginChoice}
     instances:         Array!{ViewerSession}
     activeIndex:       u32 = Swag.U32.Max
-    currentView:       *Wnd?
-    currentActions:    *Wnd?
-    currentInfo:       *Wnd?
-    currentCommands:   *Wnd?
-    currentSidePanel:  *Wnd?
-    currentSideButton: *IconButton?
+    currentView:       maybe *Wnd
+    currentActions:    maybe *Wnd
+    currentInfo:       maybe *Wnd
+    currentCommands:   maybe *Wnd
+    currentSidePanel:  maybe *Wnd
+    currentSideButton: maybe *IconButton
 }
 
 private func embeddedViewerFor(view: *Wnd)->*EmbeddedViewer => unwrap view.ancestorByType!{EmbeddedViewer}()
@@ -51,7 +51,7 @@ private func reportEmbeddedFailure(view: *Wnd, reason: string)
 
 private func reportEmbeddedDetails(view: *Wnd, details: string)
 {
-    for &instance in embeddedViewerFor(view).instances where instance.view == view
+    for ref instance in embeddedViewerFor(view).instances where instance.view == view
     {
         // The sheet gives the summary, so only a new one is worth describing it again.
         let changed = instance.details != details
@@ -108,11 +108,11 @@ private func embeddedHostServices()->Viewer.HostServices
 {
     with var result: #returntype
     {
-        .reportFailure            = &reportEmbeddedFailure
-        .reportDetails            = &reportEmbeddedDetails
-        .reportInformationChanged = &reportEmbeddedInformationChanged
-        .reportChromeChanged      = &reportEmbeddedChromeChanged
-        .reportLoadingChanged     = &reportEmbeddedLoadingChanged
+        .reportFailure            = ref reportEmbeddedFailure
+        .reportDetails            = ref reportEmbeddedDetails
+        .reportInformationChanged = ref reportEmbeddedInformationChanged
+        .reportChromeChanged      = ref reportEmbeddedChromeChanged
+        .reportLoadingChanged     = ref reportEmbeddedLoadingChanged
     }
 
     return result
@@ -162,7 +162,7 @@ impl Viewer.Embedded for EmbeddedViewer
 
     mtd impl retire()->bool
     {
-        for &instance in .instances where not instance.retireView()
+        for ref instance in .instances where not instance.retireView()
         {
             return false
         }
@@ -171,7 +171,7 @@ impl Viewer.Embedded for EmbeddedViewer
         .sideSplitter.items[2]!.view = .sidePlaceholder
         .sideSplitter.setPaneVisible(0, false)
         .sideSplitter.setPaneVisible(2, false)
-        for &instance in .instances
+        for ref instance in .instances
         {
             instance.destroyWindows()
         }
@@ -203,7 +203,7 @@ impl Viewer.Embedded for EmbeddedViewer
             return false
         }
 
-        let instance = &.instances[.activeIndex]
+        let instance = ref .instances[.activeIndex]
         return instance.view and instance.isLoading and instance.isLoading()
     }
 }
@@ -231,7 +231,7 @@ private impl EmbeddedViewer
         .currentSidePanel?.hide()
         .currentSideButton?.hide()
 
-        let instance = &.instances[index]
+        let instance = ref .instances[index]
         .currentView       = instance.view
         .currentActions    = instance.actions
         .currentInfo       = instance.info
@@ -241,7 +241,7 @@ private impl EmbeddedViewer
         .activeIndex       = index
         .titleLabel.setText(instance.details)
         .titleLabel.toolTip = instance.details
-        let plugin = &.owner.index.plugins[.choices[index].pluginIndex]
+        let plugin = ref .owner.index.plugins[.choices[index].pluginIndex]
         .viewerMenu.setQuietText(plugin.displayName())
 
         var infoWidth: f32
@@ -283,7 +283,7 @@ private impl EmbeddedViewer
         let menu = MenuCtrl.createPopup(me, owner: me)
         for choice, index in .choices
         {
-            let plugin = &.owner.index.plugins[choice.pluginIndex]
+            let plugin = ref .owner.index.plugins[choice.pluginIndex]
             let item   = menu.addRadioItem(plugin.displayName(), Format.toString("scope.embedded.viewer.%", index), checked: index == .activeIndex)
             item.icon = .owner.pluginIcon(plugin, themeRowIconSize(.themeMetrics()))
         }
@@ -350,15 +350,15 @@ private impl EmbeddedViewer
             return true
         }
 
-        let choice       = &.choices[index]
-        let plugin       = &.owner.index.plugins[choice.pluginIndex]
+        let choice       = ref .choices[index]
+        let plugin       = ref .owner.index.plugins[choice.pluginIndex]
         let sideSplitter = .sideSplitter
         var next:      ViewerSession
         with var host: ViewerPluginHost
         {
             .thumbnail       = me.informationOnly or me.owner.thumbnailMode
             .embedded        = true
-            .session         = &next
+            .session         = ref next
             .documentParent  = me.document
             .sideSplitter    = sideSplitter
             .sidePanelParent = sideSplitter
@@ -372,8 +372,8 @@ private impl EmbeddedViewer
             .hostServices    = embeddedHostServices()
         }
 
-        let pluginHost: Viewer.Host = &host
-        catch next.create(plugin, pluginHost) { next.failureReason = Viewer.failureText(Swag.err) }
+        let pluginHost: Viewer.Host = ref host
+        catch next.create(plugin, pluginHost) as e { next.failureReason = Viewer.failureText(e) }
         if not next.failureReason.isEmpty()
         {
             next.replaceWithFailure(.document)
@@ -409,7 +409,7 @@ private impl EmbeddedViewer
     // when it is the active instance. Does nothing while `view` cannot retire yet.
     mtd replaceFailure(view: *Wnd, reason: string)
     {
-        for &instance, index in .instances where instance.view == view
+        for ref instance, index in .instances where instance.view == view
         {
             if not instance.retireView()
             {
@@ -417,7 +417,7 @@ private impl EmbeddedViewer
             }
 
             instance.destroyWindows()
-            instance[]              = {}
+            deref instance              = {}
             instance.failureReason  = reason
             instance.view           = ViewerErrorView.create(.document, reason)
             instance.view.dockStyle = .Center
@@ -432,7 +432,7 @@ private impl EmbeddedViewer
 
     // Builds the entry document with bottom readings and a reserved command panel.
     // The enclosing archive owns the name and return action.
-    internal func create(parent: *Wnd, owner: *ViewerWindow, readings: *Wnd? = null)->*EmbeddedViewer
+    internal func create(parent: *Wnd, owner: *ViewerWindow, readings: maybe *Wnd = null)->*EmbeddedViewer
     {
         with let result = Wnd.create!{EmbeddedViewer}(parent, "scope.embedded")
         {

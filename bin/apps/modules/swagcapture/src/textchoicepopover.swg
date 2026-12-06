@@ -28,7 +28,7 @@ struct TextChoicePopover
     late main:    *MainWnd
     late button:  *IconButton
     late list:    *ListCtrl
-    filter:       *EditBox?
+    filter:       maybe *EditBox
     kind:         TextChoiceKind
     selectedForm: u64
     values:       Array!{u32}     // Each visible row's font index, or its numeric size.
@@ -170,7 +170,7 @@ impl TextChoicePopover
                 .values.add(Swag.U32.Max)
             }
 
-            for &font, index in g_MiniBarFonts where font.name != defaultFace
+            for ref font, index in g_MiniBarFonts where font.name != defaultFace
             {
                 let name = font.name.toString()
                 if hasFilter and not matcher.isMatch(name)
@@ -299,7 +299,7 @@ impl TextChoicePopover
     // The search field keeps typing focus; Down moves into the results, Return picks the first.
     mtd filterKey(evt: IEvent)->bool
     {
-        let key = catch cast(*KeyEvent?, evt) orelse null
+        let key = catch cast(maybe *KeyEvent, evt) orelse null
         if not key or key.kind != .Pressed
         {
             return false

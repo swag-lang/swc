@@ -4,7 +4,7 @@ var g_A: [N * N] f32
 var g_B: [N * N] f32
 var g_C: [N * N] f32
 
-func axpy(out: [..] f32, row: const [..] f32, s: f32)
+func axpy(out: [..] f32, row: [..] const f32, s: f32)
 {
     for j in out.count
     {

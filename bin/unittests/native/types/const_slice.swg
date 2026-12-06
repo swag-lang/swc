@@ -1,11 +1,11 @@
 #global private
 
-func pick(values: const [..] s32, idx: s32)->s32
+func pick(values: [..] const s32, idx: s32)->s32
 {
     return values[idx]
 }
 
-func byteChecksum(values: const [..] u8)->u32
+func byteChecksum(values: [..] const u8)->u32
 {
     var result: u32
     for value in values
@@ -15,7 +15,7 @@ func byteChecksum(values: const [..] u8)->u32
     return result
 }
 
-func containsRune(values: const [..] rune, what: rune)->bool
+func containsRune(values: [..] const rune, what: rune)->bool
 {
     for value in values where value == what
     {
@@ -35,7 +35,7 @@ struct ProductLine
     qty: s32
 }
 
-func totalQty(lines: const [..] ProductLine)->s32
+func totalQty(lines: [..] const ProductLine)->s32
 {
     var result: s32
     for line in lines
@@ -47,12 +47,12 @@ func totalQty(lines: const [..] ProductLine)->s32
 
 #test
 {
-    const s: const [..] s32 = [1, 2, 3]
+    const s: [..] const s32 = [1, 2, 3]
     #assert(s[0] == 1)
     #assert(s[2] == 3)
 
     const a:    [3] s32        = [4, 5, 6]
-    const view: const [..] s32 = a
+    const view: [..] const s32 = a
     Swag.require(pick(a, 2) == 6)
     Swag.require(pick([10, 20, 30], 1) == 20)
     Swag.require(view.count == 3)
@@ -61,7 +61,7 @@ func totalQty(lines: const [..] ProductLine)->s32
 
 #test
 {
-    const values: const [..] s32 = [10, 20, 30, 40, 50]
+    const values: [..] const s32 = [10, 20, 30, 40, 50]
     let mid  = values[1 to 3]
     let tail = mid[1 to]
 
@@ -76,7 +76,7 @@ func totalQty(lines: const [..] ProductLine)->s32
 #test
 {
     let text: string = "const"
-    let bytes        = cast(const [..] u8, text)
+    let bytes        = cast([..] const u8, text)
     let head         = bytes[until 3]
     let tail         = bytes[2 to]
 
@@ -91,7 +91,7 @@ func totalQty(lines: const [..] ProductLine)->s32
 #test
 {
     const emptyText  = ""
-    const emptyBytes = cast(const [..] u8, emptyText)
+    const emptyBytes = cast([..] const u8, emptyText)
 
     Swag.require(emptyBytes.count == 0)
     Swag.require(byteChecksum(emptyBytes) == 0_u32)
@@ -110,7 +110,7 @@ func totalQty(lines: const [..] ProductLine)->s32
         ProductLine{sku: "cable", qty: 3}
         ]
 
-    const view: const [..] ProductLine = lines
+    const view: [..] const ProductLine = lines
     Swag.require(view.count == 2)
     Swag.require(view[0].sku == "keyboard")
     Swag.require(view[1].sku == "cable")

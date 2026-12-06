@@ -21,12 +21,12 @@ struct Layout
 internal struct Decoder {}
 
 #[Swag.Inline]
-func read16(source: const [*] u8)->u16 => Math.bigEndianToNative(cast(const [*] u16, source)[0])
+func read16(source: [*] const u8)->u16 => Math.bigEndianToNative(cast([*] const u16, source)[0])
 
 #[Swag.Inline]
-func read32(source: const [*] u8)->u32 => Math.bigEndianToNative(cast(const [*] u32, source)[0])
+func read32(source: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, source)[0])
 
-func coordinate(value: const [*] u8)->s32 => cast(s32, cast #bit(s16, read16(value)))
+func coordinate(value: [*] const u8)->s32 => cast(s32, cast #bit(s16, read16(value)))
 
 func sampleDepth(kind, bits: u16)->u8 fail
 {
@@ -44,7 +44,7 @@ func sampleDepth(kind, bits: u16)->u8 fail
     return cast(u8, bits)
 }
 
-func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
+func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
 {
     if bytes.count < HeaderSize
     {
@@ -115,10 +115,10 @@ func readLayout(bytes: const [..] u8, options: DecodeOptions)->Layout fail
     return {width, height, channels, cast(u64, width), format, depths, sampleBytes, tableEnd, end}
 }
 
-func readRuns(record: const [..] u8, cursor: *u64, target: [*] u8, width: u64) fail
+func readRuns(record: [..] const u8, cursor: *u64, target: [*] u8, width: u64) fail
 {
     let input = record.buffer
-    var at    = cursor[]
+    var at    = deref cursor
     var out: u64
     while out < width
     {
@@ -151,25 +151,25 @@ func readRuns(record: const [..] u8, cursor: *u64, target: [*] u8, width: u64) f
         out += length
     }
 
-    cursor[] = at
+    deref cursor = at
 }
 
-func readChannel(bytes: const [..] u8, cursor: *u64, target: [*] u8, width: u64, depth: u8) fail
+func readChannel(bytes: [..] const u8, cursor: *u64, target: [*] u8, width: u64, depth: u8) fail
 {
-    if bytes.count - cursor[] < 2
+    if bytes.count - deref cursor < 2
     {
         fail InvalidFormatError{"RLA scanline lacks a channel record length"}
     }
 
-    let count = cast(u64, read16(bytes.buffer + cursor[]))
-    cursor[] += 2
-    if count > bytes.count - cursor[]
+    let count = cast(u64, read16(bytes.buffer + deref cursor))
+    deref cursor += 2
+    if count > bytes.count - deref cursor
     {
         fail InvalidFormatError{"RLA channel record is truncated"}
     }
 
-    let record = bytes[cursor[] until cursor[] + count]
-    cursor[] += count
+    let record = bytes[deref cursor until deref cursor + count]
+    deref cursor += count
     if depth == 32
     {
         if record.count != width * 4
@@ -183,10 +183,10 @@ func readChannel(bytes: const [..] u8, cursor: *u64, target: [*] u8, width: u64,
     }
 
     var at: u64
-    try readRuns(record, &at, target, width)
+    try readRuns(record, ref at, target, width)
     if depth > 8
     {
-        try readRuns(record, &at, target + width, width)
+        try readRuns(record, ref at, target + width, width)
     }
 
     if at != record.count
@@ -210,7 +210,7 @@ func normalizeBytes(plane: [*] u8, width: u64, depth: u8) fail
     }
 }
 
-func(Depth: u32) normalizeWords(high, low: const [*] u8, destination: [*] u16, width: u64) fail
+func normalizeWords!{Depth: u32}(high, low: [*] const u8, destination: [*] u16, width: u64) fail
 {
     using Math.Simd
     const Max = (1_u32 << Depth) - 1
@@ -257,7 +257,7 @@ func(Depth: u32) normalizeWords(high, low: const [*] u8, destination: [*] u16, w
     }
 }
 
-func wordsFromPlanes(raw: const [*] u8, target: [*] u16, width: u64, depth: u8) fail
+func wordsFromPlanes(raw: [*] const u8, target: [*] u16, width: u64, depth: u8) fail
 {
     let low = raw + width
     switch depth
@@ -286,7 +286,7 @@ func wordsFromPlanes(raw: const [*] u8, target: [*] u16, width: u64, depth: u8) 
     }
 }
 
-func floatsFromPlanes(raw: const [*] u8, target: [*] f32, width: u64, depth: u8) fail
+func floatsFromPlanes(raw: [*] const u8, target: [*] f32, width: u64, depth: u8) fail
 {
     let max   = (1_u32 << depth) - 1
     let scale = 1.0_f32 / cast(f32, max)
@@ -303,7 +303,7 @@ func floatsFromPlanes(raw: const [*] u8, target: [*] f32, width: u64, depth: u8)
     }
 }
 
-func(Bytes: u64, Channels: u64) packPlanes(planes: const [*] u8, out: [*] u8, width: u64)
+func packPlanes!{Bytes: u64, Channels: u64}(planes: [*] const u8, out: [*] u8, width: u64)
 {
     using Math.Simd
     let step = width * Bytes
@@ -381,7 +381,7 @@ func(Bytes: u64, Channels: u64) packPlanes(planes: const [*] u8, out: [*] u8, wi
     }
 }
 
-func(Bytes: u64) writeRow(planes: const [*] u8, row: [*] u8, width, channels: u64)
+func writeRow!{Bytes: u64}(planes: [*] const u8, row: [*] u8, width, channels: u64)
 {
     switch channels
     {
@@ -392,7 +392,7 @@ func(Bytes: u64) writeRow(planes: const [*] u8, row: [*] u8, width, channels: u6
     }
 }
 
-func readPixels(bytes: const [..] u8, image: *Image, layout: const *Layout) fail
+func readPixels(bytes: [..] const u8, image: *Image, layout: *const Layout) fail
 {
     let width       = layout.pixels
     let rowStride   = cast(u64, image.rowStride)
@@ -425,7 +425,7 @@ func readPixels(bytes: const [..] u8, image: *Image, layout: const *Layout) fail
             let target = layout.channels == 1 ? row : planes.storage() + channel * planeStride
             if layout.sampleBytes == 1 or depth == 32
             {
-                try readChannel(limit, &offset, target, width, depth)
+                try readChannel(limit, ref offset, target, width, depth)
                 if depth < 8
                 {
                     try normalizeBytes(target, width, depth)
@@ -433,7 +433,7 @@ func readPixels(bytes: const [..] u8, image: *Image, layout: const *Layout) fail
             }
             else
             {
-                try readChannel(limit, &offset, raw.storage(), width, depth)
+                try readChannel(limit, ref offset, raw.storage(), width, depth)
                 if layout.sampleBytes == 2
                 {
                     try wordsFromPlanes(raw.storage(), cast([*] u16, target), width, depth)
@@ -463,7 +463,7 @@ internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"RLA - Wavefront Run-Length Encoded", ".rla"}
 
-    mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
+    mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
         let layout = try readLayout(buffer, options)
         if not options.decodePixels
@@ -472,7 +472,7 @@ internal impl IImageDecoder for Decoder
         }
 
         var image = Image.create(layout.width, layout.height, layout.format)
-        try readPixels(buffer, &image, &layout)
+        try readPixels(buffer, ref image, ref layout)
         return #move image
     }
 }

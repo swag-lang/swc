@@ -110,7 +110,7 @@ func opaqueUnionLifecycleSourceMove()->bool
     return opaqueUnionMoves == 1 and opaqueUnionDrops == 1
 }
 
-private union(T) OpaqueUnionLifecycleGeneric
+private union OpaqueUnionLifecycleGeneric!{T}
 {
     payload: T
 }
@@ -119,7 +119,7 @@ private union(T) OpaqueUnionLifecycleGeneric
 #[Swag.NoInline]
 func opaqueUnionLifecycleGenericControl()->bool
 {
-    let info = cast(const *Swag.TypeInfoStruct, #typeof(OpaqueUnionLifecycleGeneric!{OpaqueUnionLifecyclePayload}))
+    let info = cast(*const Swag.TypeInfoStruct, #typeof(OpaqueUnionLifecycleGeneric!{OpaqueUnionLifecyclePayload}))
     if info.opDrop == null or info.opPostCopy == null or info.opPostMove == null
     {
         return false

@@ -68,15 +68,15 @@ func lensCommandState(_: *Wnd, evt: IEvent)->bool
 func lensSetup(host: *Testing.HeadlessHost)->*Lens.View
 {
     host.root.backgroundStyle = .Window
-    host.root.hookOnEvent     = &lensCommandState
+    host.root.hookOnEvent     = ref lensCommandState
 
-    with let lens = Lens.View.create(&host.root)
+    with let lens = Lens.View.create(ref host.root)
     {
         .addCommands("File", [LensOpen, LensSave, LensHidden])
         .addCommands("View", [LensTheme, LensDisabled])
         .addSource(.Line, func(results)
         {
-            var section: *Lens.Section?
+            var section: maybe *Lens.Section
             for line, index in LensLines
             {
                 var found = Lens.match(results.folded, line)
@@ -134,7 +134,7 @@ func addViewAsSection(results: *Lens.Results, chosen: *u64)
         {
             .checked  = index == 1
             .disabled = index == 2
-            .run      = func|chosen, index|() { chosen[] = index }
+            .run      = func|chosen, index|() { deref chosen = index }
         }
     }
 }

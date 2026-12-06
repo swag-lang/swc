@@ -58,9 +58,9 @@ impl Capture
         let width  = Math.max(1, cast(s32, rect.width))
         let height = Math.max(1, cast(s32, rect.height))
         var layer: Layer
-        layer.begin(&painter, {width: width, height: height, paintAlpha: false, clearColor: Color.fromArgb(Argb.White)})
+        layer.begin(ref painter, {width: width, height: height, paintAlpha: false, clearColor: Color.fromArgb(Argb.White)})
 
-        .paintBackImage(&painter, 0, 0, zoom)
+        .paintBackImage(ref painter, 0, 0, zoom)
         with painter
         {
             .setColorMaskColor()
@@ -77,7 +77,7 @@ impl Capture
                     continue
                 }
 
-                paintForm(&painter, {}, rect, f, zoom, snapMode: true)
+                paintForm(ref painter, {}, rect, f, zoom, snapMode: true)
             }
         }
         else
@@ -90,14 +90,14 @@ impl Capture
                     continue
                 }
 
-                paintForm(&painter, {}, rect, f, zoom, snapMode: true)
+                paintForm(ref painter, {}, rect, f, zoom, snapMode: true)
             }
         }
 
         layer.end()
         painter.end()
 
-        catch render.draw(&painter)
+        catch render.draw(ref painter)
         {
             render.end()
             layer.release()

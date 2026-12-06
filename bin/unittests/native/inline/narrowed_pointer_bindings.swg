@@ -11,7 +11,7 @@ struct NarrowedCounter
 
 struct NarrowedHolder
 {
-    counter: *NarrowedCounter?
+    counter: maybe *NarrowedCounter
 }
 
 impl NarrowedCounter
@@ -32,13 +32,13 @@ func narrowedAdd(counter: *NarrowedCounter, step: s32)->s32
 }
 
 #[Swag.NoInline]
-func narrowedFind(counters: [*] NarrowedCounter, count: s32, wanted: s32)->*NarrowedCounter?
+func narrowedFind(counters: [*] NarrowedCounter, count: s32, wanted: s32)->maybe *NarrowedCounter
 {
     for i in count
     {
         if counters[i].value == wanted
         {
-            return &counters[i]
+            return ref counters[i]
         }
     }
 
@@ -85,18 +85,18 @@ func narrowedMemberReceiver(holder: *NarrowedHolder)->s32
     counters[1].value = 20
     counters[2].value = 30
 
-    Swag.require(narrowedReceiverAfterReturn(&counters[0]) == 51)
+    Swag.require(narrowedReceiverAfterReturn(ref counters[0]) == 51)
     Swag.require(counters[1].value == 26)
-    Swag.require(narrowedReceiverAfterReturn(&counters[0]) == -1)
+    Swag.require(narrowedReceiverAfterReturn(ref counters[0]) == -1)
 
-    Swag.require(narrowedArgumentInBranch(&counters[0], 30) == 37)
+    Swag.require(narrowedArgumentInBranch(ref counters[0], 30) == 37)
     Swag.require(counters[2].value == 37)
-    Swag.require(narrowedArgumentInBranch(&counters[0], 99) == -1)
+    Swag.require(narrowedArgumentInBranch(ref counters[0], 99) == -1)
 
-    var holder = NarrowedHolder{counter: &counters[0]}
-    Swag.require(narrowedMemberReceiver(&holder) == 15)
+    var holder = NarrowedHolder{counter: ref counters[0]}
+    Swag.require(narrowedMemberReceiver(ref holder) == 15)
     Swag.require(counters[0].value == 15)
 
     var empty: NarrowedHolder
-    Swag.require(narrowedMemberReceiver(&empty) == -1)
+    Swag.require(narrowedMemberReceiver(ref empty) == -1)
 }

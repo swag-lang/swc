@@ -19,31 +19,31 @@ func failLiteralCharacter() fail { fail 'A' }
 #test
 {
     var integerErrorOutcome: Swag.Error
-    catch failLiteralInteger() as integerErrorOutcome
+    catch failLiteralInteger() into integerErrorOutcome
     let integerError = integerErrorOutcome.value()
     Swag.require(integerError is s32)
     Swag.require(assume cast(s32, integerError) == 7)
 
     var negativeErrorOutcome: Swag.Error
-    catch failLiteralNegative() as negativeErrorOutcome
+    catch failLiteralNegative() into negativeErrorOutcome
     let negativeError = negativeErrorOutcome.value()
     Swag.require(negativeError is s32)
     Swag.require(assume cast(s32, negativeError) == -9)
 
     var wideErrorOutcome: Swag.Error
-    catch failLiteralWideInteger() as wideErrorOutcome
+    catch failLiteralWideInteger() into wideErrorOutcome
     let wideError = wideErrorOutcome.value()
     Swag.require(wideError is s64)
     Swag.require(assume cast(s64, wideError) == 4294967296)
 
     var floatErrorOutcome: Swag.Error
-    catch failLiteralFloat() as floatErrorOutcome
+    catch failLiteralFloat() into floatErrorOutcome
     let floatError = floatErrorOutcome.value()
     Swag.require(floatError is f32)
     Swag.require(assume cast(f32, floatError) == 1.5_f32)
 
     var characterErrorOutcome: Swag.Error
-    catch failLiteralCharacter() as characterErrorOutcome
+    catch failLiteralCharacter() into characterErrorOutcome
     let characterError = characterErrorOutcome.value()
     Swag.require(characterError is rune)
     Swag.require(assume cast(rune, characterError) == 'A')
@@ -59,11 +59,11 @@ func failLiteralEmptyString() fail { fail "" }
 #test
 {
     var textErrorOutcome: Swag.Error
-    catch failLiteralString() as textErrorOutcome
+    catch failLiteralString() into textErrorOutcome
     let textError = textErrorOutcome.value()
     if textError is string as value
     {
-        Swag.require(value[] == "literal failure")
+        Swag.require(deref value == "literal failure")
     }
     else
     {
@@ -71,11 +71,11 @@ func failLiteralEmptyString() fail { fail "" }
     }
 
     var emptyErrorOutcome: Swag.Error
-    catch failLiteralEmptyString() as emptyErrorOutcome
+    catch failLiteralEmptyString() into emptyErrorOutcome
     let emptyError = emptyErrorOutcome.value()
     if emptyError is string as value
     {
-        Swag.require(value[] == "")
+        Swag.require(deref value == "")
     }
     else
     {
@@ -95,12 +95,12 @@ func failLiteralFalse() fail { fail false }
 #test
 {
     var emptyErrorOutcome: Swag.Error
-    catch failLiteralEmptyStruct() as emptyErrorOutcome
+    catch failLiteralEmptyStruct() into emptyErrorOutcome
     let emptyError = emptyErrorOutcome.value()
     Swag.require(emptyError is FailLiteralEmpty)
 
     var falseErrorOutcome: Swag.Error
-    catch failLiteralFalse() as falseErrorOutcome
+    catch failLiteralFalse() into falseErrorOutcome
     let falseError = falseErrorOutcome.value()
     Swag.require(falseError is bool)
     Swag.require(not assume cast(bool, falseError))

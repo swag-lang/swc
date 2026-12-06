@@ -51,20 +51,20 @@ func semaTest005()
 func semaTest006()
 {
     var arr: [10]s32
-    var ptr: *s32 = cast(*s32, &arr[0])
+    var ptr: *s32 = cast(*s32, ref arr[0])
     discard ptr
 }
 
 func semaTest007()
 {
-    var p: *u32? = null
+    var p: maybe *u32 = null
     discard p
 }
 
 func semaTest008()
 {
     var x64: u64
-    var p64: *u64 = &x64
+    var p64: *u64 = ref x64
     var p32: *u32 = cast(*u32, p64)
     discard p32
 }
@@ -93,11 +93,11 @@ func semaTest011()
 
 func semaTest012()
 {
-    var p: *u32? = cast(*u32?, null)
+    var p: maybe *u32 = cast(maybe *u32, null)
     discard p
-    var s: string? = cast(string?, null)
+    var s: maybe string = cast(maybe string, null)
     discard s
-    var sl: [..] s32? = cast([..] s32?, null)
+    var sl: maybe [..] s32 = cast(maybe [..] s32, null)
     discard sl
 }
 
@@ -109,7 +109,7 @@ func semaTest013()
     }
 
     var x: A
-    var r: *A = &x
+    var r: *A = ref x
     var p: *A = r
     #assert(#typeof(p) == *A)
 }
@@ -122,8 +122,8 @@ func semaTest014()
     }
 
     var x: A
-    var r: const *A = &x
-    var p: const *A = r
+    var r: *const A = ref x
+    var p: *const A = r
     discard p
 }
 

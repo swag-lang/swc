@@ -29,7 +29,7 @@ func keepUpper(wide: u64, low: u8)->u64
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func byteSum(p: const [*] u8, n: u64)->u32
+func byteSum(p: [*] const u8, n: u64)->u32
 {
     var total = 0_u32
     for i in n
@@ -51,5 +51,5 @@ func byteSum(p: const [*] u8, n: u64)->u32
     Swag.require(keepUpper(0x1122334455667788, 0x99) == 0x1122334455667799)
 
     var bytes: [4] u8 = [10, 200, 127, 128]
-    Swag.require(byteSum(&bytes[0], 4) == 10 + 127 + 127 + 127)
+    Swag.require(byteSum(ref bytes[0], 4) == 10 + 127 + 127 + 127)
 }

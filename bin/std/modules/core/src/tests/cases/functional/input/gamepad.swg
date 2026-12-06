@@ -71,16 +71,16 @@ using Swag
 #test
 {
     var failure: Swag.Error
-    catch Input.Gamepad.setVibration(0, Swag.F32.NaN, 0) as failure
+    catch Input.Gamepad.setVibration(0, Swag.F32.NaN, 0) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
     Swag.require(Errors.message(failure.value()) == "gamepad vibration speeds must be finite")
 
-    catch Input.Gamepad.setVibration(0, 0, Swag.F32.Inf) as failure
+    catch Input.Gamepad.setVibration(0, 0, Swag.F32.Inf) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
     Swag.require(Errors.message(failure.value()) == "gamepad vibration speeds must be finite")
 
     var pad: Input.Gamepad
-    catch pad.setVibration(-Swag.F32.Inf, 0) as failure
+    catch pad.setVibration(-Swag.F32.Inf, 0) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
     Swag.require(Errors.message(failure.value()) == "gamepad vibration speeds must be finite")
 }

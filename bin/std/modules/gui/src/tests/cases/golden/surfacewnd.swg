@@ -17,16 +17,16 @@ using Swag, Core, Pixel
         host.notify(.ThemeChanged)
     }
 
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
     let lines         = "impl Bar\n{\n    func create(parent: *Wnd)->*Bar\n    {\n        with let result = Wnd.create!{Bar}(parent)\n    }\n}"
-    with let document = Label.create(&host.root, lines, {48, 16, 420, 140})
+    with let document = Label.create(ref host.root, lines, {48, 16, 420, 140})
     {
         .style.setFont(host.theme.createDefaultFontFamilyFs(13))
         .setTextAlignment(.Left, .Top)
     }
 
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, light ? "surfacewnd.document.paper" : "surfacewnd.document.ink")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, light ? "surfacewnd.document.paper" : "surfacewnd.document.ink")
 }
 
 // Encre at rest: a faint glyph at the leading corner, the title centred in small faint type, and
@@ -36,10 +36,10 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(480, 120)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
 
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "surfacewnd.chrome.ink")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "surfacewnd.chrome.ink")
 }
 
 // Papier at rest: the same chrome, the glyph in the same soft ink rather than in Voltage.
@@ -50,10 +50,10 @@ using Swag, Core, Pixel
     host.setup(480, 120)
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
 
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "surfacewnd.chrome.paper")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "surfacewnd.chrome.paper")
 }
 
 // Under the pointer a window button reaches the body ink, and close the critical ink; neither
@@ -70,10 +70,10 @@ using Swag, Core, Pixel
         host.notify(.ThemeChanged)
     }
 
-    buildChromeWindow(&host)
+    buildChromeWindow(ref host)
     host.surfaceWnd.minimizeBtn!.isHot = true
     host.surfaceWnd.closeBtn!.isHot    = true
 
-    var image = host.render(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, light ? "surfacewnd.chrome.hover.paper" : "surfacewnd.chrome.hover.ink")
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, light ? "surfacewnd.chrome.hover.paper" : "surfacewnd.chrome.hover.ink")
 }

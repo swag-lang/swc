@@ -55,6 +55,6 @@ func createPalettesPage(parent: *Wnd)
                              layout.bottom)
     scope
     {
-        discard createPreview(bottom, Math.Rectangle{18, 86, layout.bottom.width - 36, layout.bottom.height - 104}, &onDerivedPreviewEvent)
+        discard createPreview(bottom, Math.Rectangle{18, 86, layout.bottom.width - 36, layout.bottom.height - 104}, ref onDerivedPreviewEvent)
     }
 }

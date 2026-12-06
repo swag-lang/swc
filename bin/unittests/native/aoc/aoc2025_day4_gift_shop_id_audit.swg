@@ -58,13 +58,13 @@ func isRepeatedDoubleId(value: u64)->bool
     return left == right
 }
 
-func parseNumber(bytes: const [..] u8, index: *u32)->u64
+func parseNumber(bytes: [..] const u8, index: *u32)->u64
 {
     var result: u64
-    while index[] < bytes.count and bytes[index[]] >= '0' and bytes[index[]] <= '9'
+    while deref index < bytes.count and bytes[deref index] >= '0' and bytes[deref index] <= '9'
     {
-        result  = result * 10_u64 + cast(u64, (bytes[index[]] - '0'))
-        index[] += 1
+        result  = result * 10_u64 + cast(u64, (bytes[deref index] - '0'))
+        deref index += 1
     }
 
     return result
@@ -72,18 +72,18 @@ func parseNumber(bytes: const [..] u8, index: *u32)->u64
 
 func auditProductRanges(sheet: string)->GiftShopAudit
 {
-    let bytes = cast(const [..] u8, sheet)
+    let bytes = cast([..] const u8, sheet)
 
     var result: GiftShopAudit
     var index:  u32
 
     while index < bytes.count
     {
-        let firstId = parseNumber(bytes, &index)
+        let firstId = parseNumber(bytes, ref index)
         Swag.assert(index < bytes.count and bytes[index] == '-')
         index += 1
 
-        let lastId = parseNumber(bytes, &index)
+        let lastId = parseNumber(bytes, ref index)
         result.rangeCount += 1
 
         var productId = firstId

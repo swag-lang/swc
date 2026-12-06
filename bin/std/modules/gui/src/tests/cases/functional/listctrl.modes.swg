@@ -10,7 +10,7 @@ using Swag, Core, Pixel
     host.setup(300, 260)
     host.setReducedMotion(false)
 
-    with let list = ListCtrl.createSimple(&host.root, {0, 0, 280, 240})
+    with let list = ListCtrl.createSimple(ref host.root, {0, 0, 280, 240})
     {
         .updateFlags(.HotTrack)
         for name in ["One", "Two", "Three"]

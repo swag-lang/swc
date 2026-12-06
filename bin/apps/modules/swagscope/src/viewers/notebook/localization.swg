@@ -39,10 +39,10 @@ private var g_Texts: Texts
     expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }
 
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.notebook")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.notebook")
 }

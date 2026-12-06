@@ -22,7 +22,7 @@ struct LensEntries
     }
 
     theme:        *Theme
-    section:      *Lens.Section?
+    section:      maybe *Lens.Section
     labelAnswers: bool     // Whether the query names the viewer, which brings every row.
 }
 
@@ -49,7 +49,7 @@ impl LensEntries
     // cannot be chosen. Returns `null` when the query answers neither the row nor the viewer.
     // A stable `bindId` exposes the action for user key bindings and `defaultKey` records its chord.
     #[Swag.Discardable]
-    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "")->*Lens.Entry?
+    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "")->maybe *Lens.Entry
     {
         // The row takes the answer of its title along, so the lens does not match it again.
         var found = Lens.match(.results.folded, title)
@@ -94,7 +94,7 @@ impl LensEntries
     // A reading viewer adds all three: one notch in, one notch out, and back to the actual size;
     // see [[Viewer.zoomTarget]] for the level each one asks for.
     #[Swag.Discardable]
-    mtd addZoom(command: ZoomCommand, percent: u32, run: func||())->*Lens.Entry?
+    mtd addZoom(command: ZoomCommand, percent: u32, run: func||())->maybe *Lens.Entry
     {
         let texts = appStrings()
         switch #complete command

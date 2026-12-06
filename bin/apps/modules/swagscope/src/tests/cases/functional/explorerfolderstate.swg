@@ -15,10 +15,10 @@ using Core, Gui
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     defer host.shutdown()
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.filter.setText("private-visit-filter")
     publisher.setPrivateMode(false)
     let privateSave = saveViewerState(window)
@@ -26,9 +26,9 @@ using Core, Gui
     Swag.require(not Utf8.contains(privateSave.toString(), "private-visit-filter"))
 
     explorer.navigate(other)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.navigate(root)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     let publicSave = saveViewerState(window)
     Swag.require(not explorer.privateView and window.folderViews.count == 2)
     Swag.require(window.privacy.folderView(other, "")!.query.isEmpty())
@@ -52,11 +52,11 @@ using Core, Gui
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     defer host.shutdown()
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.openExplorer(first)
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.setMode(.Large)
     explorer.forceBoard(true, .Grid)
     explorer.setArtworkSource(.Local)
@@ -72,15 +72,15 @@ using Core, Gui
     let scroll   = explorer.scroll.scrollPosition()
 
     explorer.navigate(second)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.setMode(.Names)
     explorer.setThumbnailCrop(.Entropy)
     explorer.setKindFilter(.All)
     explorer.filter.setText("")
     explorer.sortBy(0, false)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.navigate(first)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(explorer.mode == .Large and explorer.forced and explorer.forcedBoard == .Grid)
     Swag.require(explorer.artworkSource == .Local and explorer.kindFilter == .Documents)
     Swag.require(not explorer.showTileCaption)
@@ -91,7 +91,7 @@ using Core, Gui
 
     let saved = saveViewerState(window)
     window.folderViews.clear()
-    loadViewerState(window, cast(const [..] u8, saved))
+    loadViewerState(window, cast([..] const u8, saved))
     let state = unwrap window.privacy.folderView(first, "")
     Swag.require(state.mode == .Large and
                  not state.showTileCaption and
@@ -111,7 +111,7 @@ using Core, Gui
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     defer host.shutdown()
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.privacy.rememberFolderView({path: root, mode: .Small, query: "private-filter", descending: true})
     window.privacy.rememberFolderView({path: root, folder: "inside/", mode: .Details})
     Swag.require(window.folderViews.count == 2)
@@ -136,21 +136,21 @@ using Core, Gui
     discard expect File.writeAllText(fileName, "text")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openDocument(fileName)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openDocument(folder)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let second = workspace.activeDocument()
     Swag.require(second != workspace.primary and second.isExploring())
     let explorer = unwrap second.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.setMode(.Details)
 
     workspace.closeScene(workspace.active)
     workspace.activeDocument().openExplorer(folder)
     let returned = unwrap workspace.activeDocument().explorer
-    completeExplorer(&host, returned)
+    completeExplorer(ref host, returned)
     Swag.require(returned.mode == .Details)
 }

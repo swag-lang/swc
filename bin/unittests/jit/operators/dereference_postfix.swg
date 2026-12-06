@@ -5,8 +5,8 @@
     func postfixDerefRead()->s32
     {
         var value = 42_s32
-        let p     = &value
-        return p[]
+        let p     = ref value
+        return deref p
     }
     const V = #run postfixDerefRead()
     #assert(V == 42)
@@ -17,8 +17,8 @@
     func postfixDerefWrite()->s32
     {
         var value = 1_s32
-        let p     = &value
-        p[] = 7
+        let p     = ref value
+        deref p = 7
         return value
     }
     const V = #run postfixDerefWrite()
@@ -30,10 +30,10 @@
     func postfixDerefChain()->s32
     {
         var value = 5_s32
-        var p     = &value
-        var pp    = &p
-        pp[][] += 4
-        return pp[][]
+        var p     = ref value
+        var pp    = ref p
+        deref deref pp += 4
+        return deref deref pp
     }
     const V = #run postfixDerefChain()
     #assert(V == 9)
@@ -44,8 +44,8 @@
     func derefCastRead()->s32
     {
         var bits = 0xFFFF_FFFF_u32
-        let p    = &bits
-        return cast(const *s32, p)[]
+        let p    = ref bits
+        return deref cast(*const s32, p)
     }
     const V = #run derefCastRead()
     #assert(V == -1)
@@ -56,8 +56,8 @@
     func derefCastWrite()->u32
     {
         var value = 0x0102_0304_u32
-        let p     = &value
-        cast(*u8, p)[] = 0xFF
+        let p     = ref value
+        deref cast(*u8, p) = 0xFF
         return value
     }
     const V = #run derefCastWrite()
@@ -82,8 +82,8 @@ impl DerefPlaceReceiver
     func derefCastMethodReceiver()->s64
     {
         var slot: DerefPlaceReceiver
-        let p = cast(*void, &slot)
-        cast(*DerefPlaceReceiver, p)[].record(11)
+        let p = cast(*void, ref slot)
+        (deref cast(*DerefPlaceReceiver, p)).record(11)
         return slot.seen
     }
     const V = #run derefCastMethodReceiver()
@@ -95,8 +95,8 @@ impl DerefPlaceReceiver
     func derefCastOpSetReceiver()->s64
     {
         var slot: DerefPlaceReceiver
-        let p = cast(*void, &slot)
-        cast(*DerefPlaceReceiver, p)[] = "beta"
+        let p = cast(*void, ref slot)
+        deref cast(*DerefPlaceReceiver, p) = "beta"
         return slot.seen
     }
     const V = #run derefCastOpSetReceiver()

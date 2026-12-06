@@ -9,7 +9,7 @@ func parseCompilerAstBlock()
     }
 }
 
-struct(T) ParseCompilerAstMembers
+struct ParseCompilerAstMembers!{T}
 {
     #ast
     {

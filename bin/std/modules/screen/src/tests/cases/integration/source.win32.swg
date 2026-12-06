@@ -31,7 +31,7 @@ using Core, Pixel
 
     var cursor: CURSORINFO
     cursor.cbSize = #sizeof(CURSORINFO)
-    if not GetCursorInfo(&cursor) or not (cursor.flags & CURSOR_SHOWING)
+    if not GetCursorInfo(ref cursor) or not (cursor.flags & CURSOR_SHOWING)
     {
         return
     }
@@ -43,12 +43,12 @@ using Core, Pixel
     var source = expect Source.open({captureX, captureY, captureWidth, captureHeight, true})
     SetCursorPos(captureX + captureWidth / 4, captureY + captureHeight / 4)
     var image: Image
-    Swag.require(expect source.grabInto(&image))
+    Swag.require(expect source.grabInto(ref image))
     var previous = Image.create(image.width, image.height, image.pixelFormat)
     Memory.copy(previous.pixels.storage(), image.pixels.storage(), image.byteCount)
 
     SetCursorPos(captureX + captureWidth * 3 / 4, captureY + captureHeight * 3 / 4)
-    let fresh = expect source.grabInto(&image, copyUnchanged: false)
+    let fresh = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(fresh, "cursor movement should make the captured image fresh")
     Swag.require(Memory.compare(previous.pixels.storage(), image.pixels.storage(), image.byteCount) != 0,
                  "moving the cursor should change the captured image")
@@ -56,7 +56,7 @@ using Core, Pixel
                  "moving the cursor should redraw from cursorless desktop pixels")
 
     image = Image.create(1, 1, .BGRA8)
-    discard expect source.grabInto(&image, copyUnchanged: false)
+    discard expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(image.width == captureWidth and image.height == captureHeight)
     Swag.require(Memory.compare(image.pixels.storage(), cast([*] u8, source.cursorPixels), image.byteCount) == 0,
                  "a replacement target should receive the current cursor-composited frame")
@@ -85,7 +85,7 @@ using Core, Pixel
     var captured = false
     for 32
     {
-        if expect source.grabInto(&image, copyUnchanged: false)
+        if expect source.grabInto(ref image, copyUnchanged: false)
         {
             captured = true
             break
@@ -100,7 +100,7 @@ using Core, Pixel
     for 32
     {
         image = Image.create(1, 1, .BGRA8)
-        let fresh = expect source.grabInto(&image, copyUnchanged: false)
+        let fresh = expect source.grabInto(ref image, copyUnchanged: false)
         if fresh
         {
             continue
@@ -136,8 +136,8 @@ using Core, Pixel
     let mapped = D3D11_MAPPED_SUBRESOURCE{cast(*void, pixels.storage()), 40, 0}
     var image  = Image.create(8, 8, .BGRA8)
     Memory.set(image.pixels.storage(), 0xAA, image.byteCount)
-    native.copyMappedRect(&image, &mapped, 0, 0, RECT{0, 0, 2, 2})
-    native.copyMappedRect(&image, &mapped, 0, 0, RECT{6, 6, 8, 8})
+    native.copyMappedRect(ref image, ref mapped, 0, 0, RECT{0, 0, 2, 2})
+    native.copyMappedRect(ref image, ref mapped, 0, 0, RECT{6, 6, 8, 8})
     Swag.require(native.metrics.copiedPixels == 8)
     for y in 8_u64
     {
@@ -184,7 +184,7 @@ using Core, Pixel
                  pointOptions.height == selection.height)
 
     var image: Image
-    let fresh = expect source.grabInto(&image)
+    let fresh = expect source.grabInto(ref image)
     Swag.require(fresh)
     let lastCaptureTime = source.lastFrameCaptureMicroseconds()
     Swag.require(lastCaptureTime > 0)
@@ -227,7 +227,7 @@ using Core, Pixel
     var source = expect Source.open({cast(s32, bounds.x), cast(s32, bounds.y),
                                      cast(s32, bounds.width), cast(s32, bounds.height), false})
     var image: Image
-    let firstFresh = expect source.grabInto(&image, copyUnchanged: false, updateChangedOnly: true)
+    let firstFresh = expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true)
     Swag.require(firstFresh and source.lastFrameCaptureMicroseconds() > 0)
     Swag.require(source.lastFramePresentationMicroseconds() > 0 and
                  source.lastFramePresentationMicroseconds() <= source.lastFrameCaptureMicroseconds())
@@ -251,7 +251,7 @@ using Core, Pixel
     Swag.require(source.lastFrameCaptureMicroseconds() == firstCaptureTime)
     for 12
     {
-        let fresh       = expect source.grabInto(&image, copyUnchanged: false, updateChangedOnly: true)
+        let fresh       = expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true)
         let captureTime = source.lastFrameCaptureMicroseconds()
         Swag.require(captureTime >= lastCaptureTime and (not fresh or captureTime > 0))
         lastCaptureTime = captureTime
@@ -286,11 +286,11 @@ using Core, Pixel
                  source.sources[0].device == source.sources[1].device and
                  source.sources[0].context == source.sources[1].context)
     var image: Image
-    discard expect source.grabInto(&image)
+    discard expect source.grabInto(ref image)
     expect source.reopen()
     Swag.require(source.sources[0].device == source.sources[1].device and
                  source.sources[0].context == source.sources[1].context)
-    discard expect source.grabInto(&image)
+    discard expect source.grabInto(ref image)
     for native in source.sources
     {
         Swag.require(not native.pending)
@@ -300,7 +300,7 @@ using Core, Pixel
     Swag.require(image.pixelFormat == .BGRA8 and image.byteCount > 0)
     var replacement = Image.create(image.width, image.height, .BGRA8)
     Memory.set(replacement.pixels.storage(), 0x5A, replacement.byteCount)
-    discard expect source.grabInto(&replacement, copyUnchanged: false)
+    discard expect source.grabInto(ref replacement, copyUnchanged: false)
     Swag.require(Memory.compare(replacement.pixels.storage(), source.composed.pixels.storage(), replacement.byteCount) == 0)
 }
 
@@ -337,7 +337,7 @@ using Core, Pixel
                  selection.width == width and
                  selection.height == height)
     var image: Image
-    Swag.require(expect source.grabInto(&image, copyUnchanged: false, updateChangedOnly: true))
+    Swag.require(expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true))
     for native in source.sources
     {
         Swag.require(not native.pending)
@@ -349,13 +349,13 @@ using Core, Pixel
     {
         for 12
         {
-            discard expect source.grabInto(&image, copyUnchanged: false, updateChangedOnly: true)
+            discard expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true)
             Swag.require(Memory.compare(image.pixels.storage(), source.composed.pixels.storage(), image.byteCount) == 0,
                          "incremental output differs from the composed desktop")
         }
 
         // A nonblocking grab may defer GPU readbacks. A blocking grab drains them.
-        discard expect source.grabInto(&image)
+        discard expect source.grabInto(ref image)
         for native in source.sources
         {
             Swag.require(not native.pending)
@@ -382,7 +382,7 @@ using Core, Pixel
     {
         var source = expect Source.open({cast(s32, bounds.x), cast(s32, bounds.y), width, height, false})
         var image: Image
-        Swag.require(expect source.grabInto(&image, copyUnchanged: false, updateChangedOnly: true))
+        Swag.require(expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true))
         Swag.require(image.width == width and image.height == height)
 
         // A presented desktop pixel is opaque; the empty surface is zero throughout.

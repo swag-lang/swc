@@ -9,7 +9,7 @@ const Luma         = Width * Height
 const Chroma       = Luma / 4
 const PictureBytes = Luma + 2 * Chroma
 
-func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: const [..] u8, index: u64)
+func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: [..] const u8, index: u64)
 {
     expect reader.decodeFramePlanesInto(picture, index)
     let offset = index * PictureBytes
@@ -39,7 +39,7 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: cons
     var picture: PlanarFrame
     for index in reader.frameCount()
     {
-        requireReferencePicture(&reader, &picture, expected.toSlice(), index)
+        requireReferencePicture(ref reader, ref picture, expected.toSlice(), index)
     }
 }
 
@@ -51,15 +51,15 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: cons
     var picture: PlanarFrame
     for index in [8_u64, 0, 11, 6, 5, 1]
     {
-        requireReferencePicture(&reader, &picture, expected.toSlice(), index)
+        requireReferencePicture(ref reader, ref picture, expected.toSlice(), index)
     }
 
     var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(&picture, 12) as rejected
+    discard catch reader.decodeFramePlanesInto(ref picture, 12) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
-func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, rank: u64)
+func requireAvcAnnexDigest(picture: *const PlanarFrame, hashes: [..] const u8, rank: u64)
 {
     Swag.require(picture.width == Width and picture.height == Height)
     Swag.require(picture.luma.count == Luma and
@@ -92,14 +92,14 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     var picture: PlanarFrame
     for rank in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 
     for rank in [16_u64, 1, 7, 0, 13, 5]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 }
 
@@ -112,17 +112,17 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     {
         var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  H264.AnnexBReader
-        let decoder: IDecoder       = &reader
-        let planar:  IPlanarDecoder = &reader
-        discard expect decoder.open(&source)
-        expect decoder.seekFrame(&source, start)
+        let decoder: IDecoder       = ref reader
+        let planar:  IPlanarDecoder = ref reader
+        discard expect decoder.open(ref source)
+        expect decoder.seekFrame(ref source, start)
         Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
 
         var picture: PlanarFrame
         for rank in start until start + 6
         {
-            expect planar.decodeFramePlanes(&source, &picture)
-            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+            expect planar.decodeFramePlanes(ref source, ref picture)
+            requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
         }
     }
 }
@@ -139,8 +139,8 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     var picture: PlanarFrame
     for rank in [18_u64, 22, 8, 1, 15, 23]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank % 18)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank % 18)
     }
 }
 
@@ -153,18 +153,18 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     {
         var source                  = ByteSource.openMemory(bytes.toSlice())
         var reader:  H264.AnnexBReader
-        let decoder: IDecoder       = &reader
-        let planar:  IPlanarDecoder = &reader
-        let info                    = expect decoder.open(&source)
+        let decoder: IDecoder       = ref reader
+        let planar:  IPlanarDecoder = ref reader
+        let info                    = expect decoder.open(ref source)
         Swag.require(info.frameCount == 18)
-        expect decoder.seekFrame(&source, start)
+        expect decoder.seekFrame(ref source, start)
         Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
 
         var picture: PlanarFrame
         for rank in start until start + 6
         {
-            expect planar.decodeFramePlanes(&source, &picture)
-            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+            expect planar.decodeFramePlanes(ref source, ref picture)
+            requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
         }
     }
 }
@@ -192,14 +192,14 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
         var picture: PlanarFrame
         for rank in reader.frameCount()
         {
-            expect reader.decodeFramePlanesInto(&picture, rank)
-            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank % 18)
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank % 18)
         }
 
         for rank in [18_u64, 23, 12, 4, 20, 6, 0]
         {
-            expect reader.decodeFramePlanesInto(&picture, rank)
-            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank % 18)
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank % 18)
         }
     }
 }
@@ -219,14 +219,14 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     var picture: PlanarFrame
     for rank in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 
     for rank in [9_u64, 1, 3, 7, 5, 11, 2, 10, 0]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 }
 
@@ -240,16 +240,16 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     {
         var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  H264.AnnexBReader
-        let decoder: IDecoder       = &reader
-        let planar:  IPlanarDecoder = &reader
-        discard expect decoder.open(&source)
-        expect decoder.seekFrame(&source, start)
+        let decoder: IDecoder       = ref reader
+        let planar:  IPlanarDecoder = ref reader
+        discard expect decoder.open(ref source)
+        expect decoder.seekFrame(ref source, start)
         let sync = start < 6 ? 0_u64 : 6_u64
         Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[sync])
         for rank in start until start + 2
         {
-            expect planar.decodeFramePlanes(&source, &picture)
-            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+            expect planar.decodeFramePlanes(ref source, ref picture)
+            requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
         }
     }
 
@@ -258,8 +258,8 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     Swag.require(cut.frameCount() == 6)
     for rank in cut.frameCount()
     {
-        expect cut.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank + 6)
+        expect cut.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank + 6)
     }
 }
 
@@ -278,14 +278,14 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     var picture: PlanarFrame
     for rank in reader.frameCount()
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 
     for rank in [9_u64, 2, 10, 4, 5, 11, 3, 0, 6]
     {
-        expect reader.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 
     let bytes = expect File.readAllBytes(path)
@@ -293,22 +293,22 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     {
         var source = ByteSource.openMemory(bytes.toSlice())
         var seekReader: H264.AnnexBReader
-        let decoder:    IDecoder       = &seekReader
-        let planar:     IPlanarDecoder = &seekReader
-        discard expect decoder.open(&source)
-        expect decoder.seekFrame(&source, start)
+        let decoder:    IDecoder       = ref seekReader
+        let planar:     IPlanarDecoder = ref seekReader
+        discard expect decoder.open(ref source)
+        expect decoder.seekFrame(ref source, start)
         let sync = start < 6 ? 0_u64 : 6_u64
         Swag.require(seekReader.stream.nextDecode == seekReader.stream.sampleAtRank[sync])
-        expect planar.decodeFramePlanes(&source, &picture)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), start)
+        expect planar.decodeFramePlanes(ref source, ref picture)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), start)
     }
 
     var cut = expect Reader.openMemory("second-idr.h264", bytes.toSlice()[secondGopStart until bytes.count])
     Swag.require(cut.frameCount() == 6)
     for rank in cut.frameCount()
     {
-        expect cut.decodeFramePlanesInto(&picture, rank)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank + 6)
+        expect cut.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank + 6)
     }
 }
 
@@ -329,24 +329,24 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     let hashes                  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-temporal.sha256"))
     var source                  = ByteSource.openMemory(bytes.toSlice())
     var reader:  H264.AnnexBReader
-    let decoder: IDecoder       = &reader
-    let planar:  IPlanarDecoder = &reader
-    let info                    = expect decoder.open(&source)
+    let decoder: IDecoder       = ref reader
+    let planar:  IPlanarDecoder = ref reader
+    let info                    = expect decoder.open(ref source)
     Swag.require(info.frameCount == 12 and decoder.syncFrameAt(5) == 6)
 
     var picture: PlanarFrame
     for rank in info.frameCount
     {
-        expect planar.decodeFramePlanes(&source, &picture)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect planar.decodeFramePlanes(ref source, ref picture)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 
     Swag.require(reader.stream.threadedHighWater == reader.stream.laneCount)
     for rank in [5_u64, 4, 8, 2, 5]
     {
-        expect decoder.seekFrame(&source, rank)
-        expect planar.decodeFramePlanes(&source, &picture)
-        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        expect decoder.seekFrame(ref source, rank)
+        expect planar.decodeFramePlanes(ref source, ref picture)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 }
 
@@ -362,7 +362,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     midGop.add(bytes.toSlice()[LastFirstGopPicture until FirstGopEnd])
 
     var rejected: Swag.Error
-    discard catch Reader.openMemory("mid-gop-pps.h264", midGop.toSlice()) as rejected
+    discard catch Reader.openMemory("mid-gop-pps.h264", midGop.toSlice()) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     Swag.require(Core.Errors.message(rejected.value()) == "H.264 Annex B stream changes its parameter sets")
 }
@@ -375,13 +375,13 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     var rejected:      Swag.Error
     for bytes in [invalidPrefix[until invalidPrefix.count], emptyNal[until emptyNal.count], forbiddenBit[until forbiddenBit.count]]
     {
-        discard catch Reader.openMemory("invalid.h264", bytes) as rejected
+        discard catch Reader.openMemory("invalid.h264", bytes) into rejected
         Swag.require(rejected.value() is InvalidFormatError)
     }
 
     var truncated = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.h264"))
     truncated.add([0_u8, 0, 0, 1])
-    discard catch Reader.openMemory("truncated.h264", truncated.toSlice()) as rejected
+    discard catch Reader.openMemory("truncated.h264", truncated.toSlice()) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -391,10 +391,10 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.h264"))
     var source = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var last: AnnexBNal
-    while expect scanner.next(&source, &last) {}
+    while expect scanner.next(ref source, ref last) {}
 
     var reader = expect Reader.openMemory("partial-picture.h264", bytes.toSlice()[until last.start])
     Swag.require(reader.frameCount() == 12)
@@ -402,7 +402,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     var rejected: Swag.Error
 
     // The final coded access unit is a B picture displayed before the final P picture.
-    discard catch reader.decodeFramePlanesInto(&picture, 10) as rejected
+    discard catch reader.decodeFramePlanesInto(ref picture, 10) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
@@ -416,8 +416,8 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     Swag.require(reader.frameCount() == 12 and reader.frameAtTime(0.241) == 6)
 
     var picture: PlanarFrame
-    requireReferencePicture(&reader, &picture, expected.toSlice(), 6)
-    requireReferencePicture(&reader, &picture, expected.toSlice(), 0)
+    requireReferencePicture(ref reader, ref picture, expected.toSlice(), 6)
+    requireReferencePicture(ref reader, ref picture, expected.toSlice(), 0)
 }
 
 // An SPS with a different definition invalidates a fixed-configuration index.
@@ -427,11 +427,11 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     let alternate = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-no-vui.h264"))
     var source    = ByteSource.openMemory(alternate.toSlice())
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
 
     var unit: AnnexBNal
     var found = false
-    while expect scanner.next(&source, &unit)
+    while expect scanner.next(ref source, ref unit)
     {
         if (alternate[unit.payload] & 31) == 7
         {
@@ -443,7 +443,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
 
     Swag.require(found)
     var rejected: Swag.Error
-    discard catch Reader.openMemory("changing.h264", bytes.toSlice()) as rejected
+    discard catch Reader.openMemory("changing.h264", bytes.toSlice()) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
@@ -469,13 +469,13 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
 
     var source = expect ByteSource.openFile(path)
     var scanner: AnnexBScanner
-    expect scanner.open(&source)
+    expect scanner.open(ref source)
     var unit: AnnexBNal
-    Swag.require(expect scanner.next(&source, &unit))
+    Swag.require(expect scanner.next(ref source, ref unit))
     Swag.require(unit.start == 0 and unit.payload == 3 and unit.size == Boundary - 5)
 
     expect source.seek(2)
-    Swag.require(expect scanner.next(&source, &unit))
+    Swag.require(expect scanner.next(ref source, ref unit))
     Swag.require(unit.start == Boundary - 2 and unit.payload == Boundary + 1 and unit.size == 1)
-    Swag.require(not (expect scanner.next(&source, &unit)))
+    Swag.require(not (expect scanner.next(ref source, ref unit)))
 }

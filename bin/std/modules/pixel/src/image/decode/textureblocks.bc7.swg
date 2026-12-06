@@ -98,7 +98,7 @@ private func expandBc7Endpoint(value, bits: u32)->u32
 }
 
 #[Swag.Inline]
-private func(T) interpolateBc7(first, second, weight: T)->T
+private func interpolateBc7!{T}(first, second, weight: T)->T
 {
     // Multiply two channels in the low and high halves of each word.
     const Channels = 0x00FF_00FF_u32
@@ -109,7 +109,7 @@ private func(T) interpolateBc7(first, second, weight: T)->T
     return ((redBlue >> 6) & Channels) | (((greenAlpha >> 6) & Channels) << 8)
 }
 
-private func bc7Weights(bits: u32)->const [*] u8
+private func bc7Weights(bits: u32)->[*] const u8
 {
     if bits == 2
     {
@@ -150,7 +150,7 @@ private func decodeBc7Mode6(low, high: u64, output: [*] u32)
 }
 
 #[Swag.NoInline]
-func decodeBc7Block(source: const [*] u8, pixels: *[16] u32)
+func decodeBc7Block(source: [*] const u8, pixels: *[16] u32)
 {
     var bits = Bc7Bits{loadAlphaBits(source), loadAlphaBits(source + 8)}
     let mask = cast #wrap(u8, bits.low)
@@ -169,7 +169,7 @@ func decodeBc7Block(source: const [*] u8, pixels: *[16] u32)
 
     let modeIndex = Math.trailingZeros(cast(u32, mask))
     discard bits.read(modeIndex + 1)
-    let mode  = &Bc7Modes[modeIndex]
+    let mode  = ref Bc7Modes[modeIndex]
     var shape = 1_u64 << 32
     if mode.partitionBits
     {
@@ -247,7 +247,7 @@ func decodeBc7Block(source: const [*] u8, pixels: *[16] u32)
                 color ^= (swap << shift) | (swap << 24)
             }
 
-            pixels[][pixel] = color
+            (deref pixels)[pixel] = color
         }
 
         return
@@ -262,7 +262,7 @@ func decodeBc7Block(source: const [*] u8, pixels: *[16] u32)
         let code  = codes & ((1_u64 << width) - 1)
         codes >>= width
         let set = (subsets & 3) * 2
-        pixels[][pixel] = interpolateBc7(colors[set], colors[set + 1], primary[code])
+        (deref pixels)[pixel] = interpolateBc7(colors[set], colors[set + 1], primary[code])
         anchors         >>= 1
         subsets         >>= 2
     }

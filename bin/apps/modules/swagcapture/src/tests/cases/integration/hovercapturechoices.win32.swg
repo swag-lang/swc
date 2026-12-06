@@ -18,7 +18,7 @@ func captureChoice(app: *Application, choice: *Wnd)->Image
     let rect    = choice.surfaceRect()
     let surface = unwrap choice.surface
     var origin  = rect.topLeft()
-    surface.surfaceToScreen(&origin)
+    surface.surfaceToScreen(ref origin)
     return expect getScreenRectImage(false, cast(s32, origin.x), cast(s32, origin.y), cast(s32, rect.width * surface.dpiScale), cast(s32, rect.height * surface.dpiScale))
 }
 
@@ -76,7 +76,7 @@ func visiblyDiffers(rest, current: Image)->bool
     journey.waitFor("capture window accepts desktop input", func|surface, entry|()->bool
     {
         var screen = entry
-        surface.surfaceToScreen(&screen)
+        surface.surfaceToScreen(ref screen)
         let hit = WindowFromPoint({cast(s32, screen.x), cast(s32, screen.y)})
         return hit and GetAncestor(hit, GA_ROOT) == surface.win32Handle()
     })

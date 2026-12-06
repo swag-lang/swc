@@ -8,7 +8,7 @@ func printers()->Array!{Printer}
 {
     var result:  #returntype
     var storage: Array!{u8}
-    let count = enumerateQueues(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, 4, &storage)
+    let count = enumerateQueues(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, 4, ref storage)
     if not count
     {
         return result
@@ -16,13 +16,13 @@ func printers()->Array!{Printer}
 
     let interactive = interactiveQueues()
     var defaultLength: DWORD
-    discard GetDefaultPrinterW(null, &defaultLength)
+    discard GetDefaultPrinterW(null, ref defaultLength)
     var defaultName: String
     if defaultLength
     {
         var wide: Array!{u16}
         wide.resize(defaultLength)
-        if GetDefaultPrinterW(wide.buffer, &defaultLength)
+        if GetDefaultPrinterW(wide.buffer, ref defaultLength)
         {
             defaultName = printerName(wide.buffer)
         }
@@ -44,14 +44,14 @@ func printers()->Array!{Printer}
 private func enumerateQueues(flags, level: DWORD, storage: *Array!{u8})->DWORD
 {
     var needed, count: DWORD
-    discard EnumPrintersW(flags, null, level, null, 0, &needed, &count)
+    discard EnumPrintersW(flags, null, level, null, 0, ref needed, ref count)
     if not needed
     {
         return 0
     }
 
     storage.resize(needed)
-    if not EnumPrintersW(flags, null, level, storage.buffer, needed, &needed, &count)
+    if not EnumPrintersW(flags, null, level, storage.buffer, needed, ref needed, ref count)
     {
         return 0
     }
@@ -64,7 +64,7 @@ private func interactiveQueues()->HashSet!{String}
 {
     var result:  #returntype
     var storage: Array!{u8}
-    let count = enumerateQueues(PRINTER_ENUM_LOCAL, 5, &storage)
+    let count = enumerateQueues(PRINTER_ENUM_LOCAL, 5, ref storage)
     if not count
     {
         return result
@@ -102,7 +102,7 @@ private func paperId(paper: Paper)->SHORT
 private func isUnattendedQueue(printer: HANDLE)->bool
 {
     var needed: DWORD
-    GetPrinterW(printer, 5, null, 0, &needed)
+    GetPrinterW(printer, 5, null, 0, ref needed)
     if not needed
     {
         return false
@@ -110,13 +110,13 @@ private func isUnattendedQueue(printer: HANDLE)->bool
 
     var storage: Array!{u8}
     storage.resize(needed)
-    if not GetPrinterW(printer, 5, storage.buffer, needed, &needed)
+    if not GetPrinterW(printer, 5, storage.buffer, needed, ref needed)
     {
         return false
     }
 
-    let info = assume cast(const *PRINTER_INFO_5W, storage.buffer)
-    return not needsDriverDialog(info[]) and not printerName(info.pPortName).isEmpty()
+    let info = assume cast(*const PRINTER_INFO_5W, storage.buffer)
+    return not needsDriverDialog(deref info) and not printerName(info.pPortName).isEmpty()
 }
 
 private func needsDriverDialog(info: PRINTER_INFO_5W)->bool
@@ -141,11 +141,11 @@ private func needsDriverDialog(info: PRINTER_INFO_5W)->bool
     return false
 }
 
-private func device(printer: const *Printer, setup: PageSetup)->HDC fail
+private func device(printer: *const Printer, setup: PageSetup)->HDC fail
 {
     var name = Utf16.toZeroTerminated(printer.id)
     var handle: HANDLE
-    if not OpenPrinterW(name.buffer, &handle, null)
+    if not OpenPrinterW(name.buffer, ref handle, null)
     {
         fail PrintError{.PrinterUnavailable}
     }
@@ -212,7 +212,7 @@ private func sheetForDevice(dc: HDC)->Sheet fail
     return {size, imageable}
 }
 
-func printerSheet(printer: const *Printer, setup: PageSetup)->Sheet fail
+func printerSheet(printer: *const Printer, setup: PageSetup)->Sheet fail
 {
     try checkCancelled()
     let dc = try device(printer, setup)
@@ -236,7 +236,7 @@ private func sendPage(dc: HDC, image: *Image) fail
     let y      = -Gdi32.GetDeviceCaps(dc, Gdi32.PHYSICALOFFSETY)
     let width  = Gdi32.GetDeviceCaps(dc, Gdi32.PHYSICALWIDTH)
     let height = Gdi32.GetDeviceCaps(dc, Gdi32.PHYSICALHEIGHT)
-    let lines  = Gdi32.StretchDIBits(dc, x, y, width, height, 0, 0, image.width, image.height, cast(LPCVOID, image.pixels.storage()), &info, Gdi32.DIB_RGB_COLORS, Gdi32.SRCCOPY)
+    let lines  = Gdi32.StretchDIBits(dc, x, y, width, height, 0, 0, image.width, image.height, cast(LPCVOID, image.pixels.storage()), ref info, Gdi32.DIB_RGB_COLORS, Gdi32.SRCCOPY)
     if lines == 0 or lines == -1
     {
         fail PrintError{.PrinterFailed}
@@ -244,7 +244,7 @@ private func sendPage(dc: HDC, image: *Image) fail
 }
 
 // An unsubmitted result carries the geometry the caller needs to preview.
-func printNative(printer: const *Printer, layout: const *Layout, options: JobOptions)->Submission fail
+func printNative(printer: *const Printer, layout: *const Layout, options: JobOptions)->Submission fail
 {
     try checkCancelled()
     let dc = try device(printer, options.setup)
@@ -259,7 +259,7 @@ func printNative(printer: const *Printer, layout: const *Layout, options: JobOpt
     let title = Utf16.toZeroTerminated(layout.document.name)
     let info  = Gdi32.DOCINFOW{cbSize: cast(s32, #sizeof(Gdi32.DOCINFOW)), lpszDocName: title.buffer}
     try checkCancelled()
-    if Gdi32.StartDocW(dc, &info) <= 0
+    if Gdi32.StartDocW(dc, ref info) <= 0
     {
         fail PrintError{.PrinterFailed}
     }
@@ -284,7 +284,7 @@ func printNative(printer: const *Printer, layout: const *Layout, options: JobOpt
                 fail PrintError{.PrinterFailed}
             }
 
-            try sendPage(dc, &page)
+            try sendPage(dc, ref page)
             if Gdi32.EndPage(dc) <= 0
             {
                 fail PrintError{.PrinterFailed}

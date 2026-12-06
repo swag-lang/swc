@@ -66,10 +66,10 @@ impl Writer
         let originalSize = (try File.info(fileName)).size
         var source       = try ByteSource.openFile(fileName)
         var header: [44] u8
-        try source.readExact(Swag.makeSlice(&header[0], header.count))
-        if Memory.compare(&header[0], "RIFF".buffer, 4) != 0 or
-           Memory.compare(&header[8], "WAVEfmt ".buffer, 8) != 0 or
-           Memory.compare(&header[36], "data".buffer, 4) != 0
+        try source.readExact(Swag.makeSlice(ref header[0], header.count))
+        if Memory.compare(ref header[0], "RIFF".buffer, 4) != 0 or
+           Memory.compare(ref header[8], "WAVEfmt ".buffer, 8) != 0 or
+           Memory.compare(ref header[36], "data".buffer, 4) != 0
         {
             fail InvalidFormatError{"WAV resume needs a classic PCM16 header"}
         }
@@ -115,7 +115,7 @@ impl Writer
             if riffSize != dataSize + 36
             {
                 var committedSize = Math.nativeToLittleEndian(dataSize + 36)
-                try file.writeAllAt(4, Swag.makeSlice(cast(const [*] u8, &committedSize), 4))
+                try file.writeAllAt(4, Swag.makeSlice(cast([*] const u8, ref committedSize), 4))
                 try file.flush()
             }
 
@@ -142,7 +142,7 @@ impl Writer
     // The input count must be divisible by the channel count. Its bytes are copied or written
     // before this call returns and may then be reused. The file remains within classic RIFF's
     // 32-bit length limit; exceeding it fails before appending the new samples.
-    mtd addFrames(samples: const [..] s16) fail
+    mtd addFrames(samples: [..] const s16) fail
     {
         if .isEnded
         {
@@ -166,7 +166,7 @@ impl Writer
         }
         else
         {
-            try .sink.write(Swag.makeSlice(cast(const [*] u8, samples.buffer), bytes))
+            try .sink.write(Swag.makeSlice(cast([*] const u8, samples.buffer), bytes))
         }
 
         .frameCount += samples.count / .channels
@@ -212,8 +212,8 @@ impl Writer
         let dataBytes = .frameCount * .channels * #sizeof(s16)
         var riffSize  = Math.nativeToLittleEndian(cast(u32, 36 + dataBytes))
         var dataSize  = Math.nativeToLittleEndian(cast(u32, dataBytes))
-        try .sink.patch(4, Swag.makeSlice(cast(const [*] u8, &riffSize), 4))
-        try .sink.patch(40, Swag.makeSlice(cast(const [*] u8, &dataSize), 4))
+        try .sink.patch(4, Swag.makeSlice(cast([*] const u8, ref riffSize), 4))
+        try .sink.patch(40, Swag.makeSlice(cast([*] const u8, ref dataSize), 4))
         try .sink.flush()
     }
 

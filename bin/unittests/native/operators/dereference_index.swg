@@ -10,10 +10,10 @@ alias IndexStrictU8 = u8
     var a1 = buf1[0]
     #assert(#typeof(a1) == s32)
 
-    var ptr1 = &buf1[0]
+    var ptr1 = ref buf1[0]
     #assert(#typeof(ptr1) == *s32)
     Swag.require(a1 == 0)
-    Swag.require(ptr1 == &buf1[0])
+    Swag.require(ptr1 == ref buf1[0])
 }
 
 // Multidimensional array indexing
@@ -78,20 +78,20 @@ alias IndexStrictU8 = u8
 #test
 {
     var text = "hello"
-    var textRef: *string = &text
-    Swag.require(textRef[][1] == cast(u8, 'e'_rune))
+    var textRef: *string = ref text
+    Swag.require((deref textRef)[1] == cast(u8, 'e'_rune))
 
     var grid: [2, 3] s32
     grid[1, 2] = 42
-    var gridRef: *[2, 3] s32 = &grid
-    Swag.require(gridRef[][0].count == 3)
-    Swag.require(gridRef[][1, 2] == 42)
+    var gridRef: *[2, 3] s32 = ref grid
+    Swag.require((deref gridRef)[0].count == 3)
+    Swag.require((deref gridRef)[1, 2] == 42)
 
     var backing:  [2] s32   = [11, 22]
     var slice:    [..] s32  = backing
-    var sliceRef: *[..] s32 = &slice
-    Swag.require(sliceRef[][0] == 11)
-    sliceRef[][1] = 99
+    var sliceRef: *[..] s32 = ref slice
+    Swag.require((deref sliceRef)[0] == 11)
+    (deref sliceRef)[1] = 99
     Swag.require(backing[1] == 99)
 }
 

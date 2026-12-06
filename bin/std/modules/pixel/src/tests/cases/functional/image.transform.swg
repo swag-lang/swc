@@ -136,7 +136,7 @@ func sameImage(a, b: Image)->bool
 
         let half   = sourceFormat == .RGBF16
         let result = source.convertedTo(half ? .RGBAF16 : .RGBA16)
-        let output = cast(const [*] u16, result.pixels.storage())
+        let output = cast([*] const u16, result.pixels.storage())
         for i in Count
         {
             for channel in 3
@@ -150,10 +150,10 @@ func sameImage(a, b: Image)->bool
     }
 
     const Words: [9] u32 = [0, 0x8000_0000, 0x7F80_0000, 0xFF80_0000, 0x7FC0_ABCD, 0xFFC0_EFAB, 1, 0x4000_0000, 0xBF80_0000]
-    let bytes  = Swag.makeSlice(cast(const [*] u8, &Words[0]), #sizeof(Words))
+    let bytes  = Swag.makeSlice(cast([*] const u8, ref Words[0]), #sizeof(Words))
     let source = Image.create(3, 1, .RGBF32, bytes)
     let result = source.convertedTo(.RGBAF32)
-    let output = cast(const [*] u32, result.pixels.storage())
+    let output = cast([*] const u32, result.pixels.storage())
     for i in 3
     {
         for channel in 3

@@ -19,7 +19,7 @@ func fillSamples()
 }
 
 #[Swag.Optimize(true)]
-func upsample(dst: [*] u8, luma: const [*] u8, units: u64)
+func upsample(dst: [*] u8, luma: [*] const u8, units: u64)
 {
     var d = dst
     var y = luma
@@ -40,7 +40,7 @@ func upsample(dst: [*] u8, luma: const [*] u8, units: u64)
     }
 }
 
-func referenceUpsample(dst: [*] u8, luma: const [*] u8, units: u64)
+func referenceUpsample(dst: [*] u8, luma: [*] const u8, units: u64)
 {
     var d: u64
     var y: u64
@@ -65,9 +65,9 @@ func referenceUpsample(dst: [*] u8, luma: const [*] u8, units: u64)
 {
     fillSamples()
     var expected: [256] u8
-    let luma = cast(const [*] u8, &Samples[0])
-    upsample(&Out[0], luma, 2)
-    referenceUpsample(&expected[0], luma, 2)
+    let luma = cast([*] const u8, ref Samples[0])
+    upsample(ref Out[0], luma, 2)
+    referenceUpsample(ref expected[0], luma, 2)
     for i in 12
     {
         Swag.require(Out[i] == expected[i])

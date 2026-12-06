@@ -20,7 +20,7 @@ func edgeDistanceSquared(edge: Edge, x, y: f64)->f64
     return dx * dx + dy * dy
 }
 
-func closestEdgeDistance(edges: const [..] Edge, x, y: f64)->f64
+func closestEdgeDistance(edges: [..] const Edge, x, y: f64)->f64
 {
     var distSquared = Swag.F64.Max
     for edge in edges
@@ -41,7 +41,7 @@ private struct SdfRowEdge
     dotY:       f64
 }
 
-private func closestRowDistances(edges: const [..] SdfRowEdge, x: Math.Simd.F64x2, y: f64)->Math.Simd.F64x2
+private func closestRowDistances(edges: [..] const SdfRowEdge, x: Math.Simd.F64x2, y: f64)->Math.Simd.F64x2
 {
     var distSquared = Math.Simd.splat(Swag.F64.Max)
     for edge in edges
@@ -69,7 +69,7 @@ private func closestRowDistances(edges: const [..] SdfRowEdge, x: Math.Simd.F64x
 
 // Collects distance geometry and winding crossings for one row. Each crossing
 // contributes winding to the sample centers strictly to its left.
-private func buildSdfRow(edges: const [..] Edge, geometry: *Array!{SdfRowEdge}, changes: [..] s32, left, y, limit: f64)
+private func buildSdfRow(edges: [..] const Edge, geometry: *Array!{SdfRowEdge}, changes: [..] s32, left, y, limit: f64)
 {
     let width = cast(s32, changes.count)
     let lowY  = y - limit
@@ -129,7 +129,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
     safeSpread = Math.min(safeSpread, 64)
 
     let padding = cast(s32, safeSpread)
-    let bounds  = computeOutlineBounds(&safeSlot.outline)
+    let bounds  = computeOutlineBounds(ref safeSlot.outline)
     let left    = Math.floorS32(bounds.minX / 64.0) - padding
     let right   = Math.ceilS32(bounds.maxX / 64.0) + padding
     let bottom  = Math.floorS32(bounds.minY / 64.0) - padding
@@ -141,7 +141,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
         return
     }
 
-    let edges = buildEdges(&safeSlot.outline)
+    let edges = buildEdges(ref safeSlot.outline)
     if not edges.count
     {
         return
@@ -170,7 +170,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
     for py in rows
     {
         let sampleY = top - (cast(f64, py) + 0.5)
-        buildSdfRow(edges.toSlice(), &geometry, windingChanges, left, sampleY, distanceLimit)
+        buildSdfRow(edges.toSlice(), ref geometry, windingChanges, left, sampleY, distanceLimit)
         let rowEdges = geometry.toSlice()
 
         var winding = 0
@@ -208,7 +208,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                     winding += windingChanges[px + lane]
                     let signedDistance = winding ? distances[lane] : -distances[lane]
                     let value = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
-                    dst[] = cast(u8, Math.round(value))
+                    deref dst = cast(u8, Math.round(value))
                     dst   += 1
                 }
 
@@ -222,7 +222,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                 winding += windingChanges[px]
                 let signedDistance = winding ? distance : -distance
                 let value = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
-                dst[] = cast(u8, Math.round(value))
+                deref dst = cast(u8, Math.round(value))
                 dst   += 1
             }
 

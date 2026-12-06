@@ -37,7 +37,7 @@ func blake3Pattern(length: u64)->Array!{u8}
     return result
 }
 
-func assertBlake3(input: const [..] u8, expected: string)
+func assertBlake3(input: [..] const u8, expected: string)
 {
     let reference = blake3HexBytes(expected)
     var actual: [32] u8
@@ -45,7 +45,7 @@ func assertBlake3(input: const [..] u8, expected: string)
     Swag.require(Crypto.constantTimeEqual(actual, reference.toSlice()))
 }
 
-func assertBlake3Output(output: const [..] u8, expected: const [..] string)
+func assertBlake3Output(output: [..] const u8, expected: [..] const string)
 {
     var offset = 0_u64
     for hex in expected
@@ -59,7 +59,7 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
     Swag.require(offset == output.count)
 }
 
-func assertBlake3OutputPrefix(output: const [..] u8, expected: const [..] string)
+func assertBlake3OutputPrefix(output: [..] const u8, expected: [..] const string)
 {
     var offset = 0_u64
     for hex in expected
@@ -79,7 +79,7 @@ func assertBlake3OutputPrefix(output: const [..] u8, expected: const [..] string
     Swag.require(offset == output.count)
 }
 
-func assertBlake3OutputDigest(output: const [..] u8, expected: Hash.Sha256.Digest)
+func assertBlake3OutputDigest(output: [..] const u8, expected: Hash.Sha256.Digest)
 {
     Swag.require(Slice.equals(Hash.Sha256.compute(output), expected))
 }
@@ -217,13 +217,13 @@ func assertBlake3OutputDigest(output: const [..] u8, expected: Hash.Sha256.Diges
     var badKey:   [31] u8
     var digest:   [32] u8
     var keyError: Swag.Error
-    discard catch Hash.Blake3.computeKeyed(badKey, "", digest) as keyError
+    discard catch Hash.Blake3.computeKeyed(badKey, "", digest) into keyError
     Swag.require(keyError.value() is Errors.BadParameterError)
 
     var hash = Hash.Blake3.create()
     hash.clear()
     var finalizeError: Swag.Error
-    discard catch hash.finalize(digest) as finalizeError
+    discard catch hash.finalize(digest) into finalizeError
     Swag.require(finalizeError.value() is Errors.BadParameterError)
 }
 

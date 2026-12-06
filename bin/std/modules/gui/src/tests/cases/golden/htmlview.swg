@@ -15,7 +15,7 @@ using Core, Pixel
     let emoji = expect TypeFace.load(guiTestDataPath("font-fixture-emoji.ttf"))
     host.app.renderer.fontCache().setFallbackTypeFaces([cjk, emoji], false)
 
-    let view = HtmlView.createText(&host.root, (expect File.readAllText(htmlFixturePath())).toString())
+    let view = HtmlView.createText(ref host.root, (expect File.readAllText(htmlFixturePath())).toString())
     view.resize(960, 680)
     view.applyLayout()
     view.rebuild()
@@ -41,7 +41,7 @@ using Core, Pixel
     Swag.require(view.layout.documentHeight > 680)
 
     var image = host.renderSettled(view)
-    Pixel.Testing.assertImageGolden(&image, "htmlview.document")
+    Pixel.Testing.assertImageGolden(ref image, "htmlview.document")
 }
 
 // Pins the generated API page in the browser reference's light palette and wide viewport: the
@@ -57,7 +57,7 @@ using Core, Pixel
     host.app.notifyThemeChanged()
     host.notify(.ThemeChanged)
 
-    let view = HtmlView.createFile(&host.root, guiFixturePath("std.pixel.html"))
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("std.pixel.html"))
     view.resize(1660, 1324)
     view.applyLayout()
     view.rebuild()
@@ -71,7 +71,7 @@ using Core, Pixel
     Swag.require(not view.isLoading())
 
     var image = host.render(view)
-    Pixel.Testing.assertImageGolden(&image, "htmlview.pixel-api")
+    Pixel.Testing.assertImageGolden(ref image, "htmlview.pixel-api")
     view.stopLoading()
 }
 
@@ -88,13 +88,13 @@ using Core, Pixel
     source += "</style>"
     source += "<div class=\"code\">func demo()\n{\n    if ready\n        run(1)\n}</div>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(360, 220)
     view.applyLayout()
     view.rebuild()
 
     var image = host.renderSettled(view)
-    Pixel.Testing.assertImageGolden(&image, "htmlview.preserved-whitespace")
+    Pixel.Testing.assertImageGolden(ref image, "htmlview.preserved-whitespace")
 }
 
 // The tables fixture renders through the production view, so a column-sizing or cell-alignment
@@ -105,7 +105,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(960, 680)
 
-    let view = HtmlView.createFile(&host.root, guiFixturePath("html.tables.html"))
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.tables.html"))
     view.resize(960, 680)
     view.applyLayout()
     view.rebuild()
@@ -119,7 +119,7 @@ using Core, Pixel
 
     Swag.require(not view.isLoading())
     var image = host.renderSettled(view)
-    Pixel.Testing.assertImageGolden(&image, "htmlview.tables")
+    Pixel.Testing.assertImageGolden(ref image, "htmlview.tables")
 }
 
 // The flex and grid fixture renders through the production view, pinning wrap, alignment, and
@@ -130,7 +130,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(960, 540)
 
-    let view = HtmlView.createFile(&host.root, guiFixturePath("html.flex-grid.html"))
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.flex-grid.html"))
     view.resize(960, 540)
     view.applyLayout()
     view.rebuild()
@@ -144,7 +144,7 @@ using Core, Pixel
 
     Swag.require(not view.isLoading())
     var image = host.renderSettled(view)
-    Pixel.Testing.assertImageGolden(&image, "htmlview.flex-grid")
+    Pixel.Testing.assertImageGolden(ref image, "htmlview.flex-grid")
 }
 
 // The classic article arrangement as pixels: a floated figure, the text wrapping beside it and
@@ -165,13 +165,13 @@ using Core, Pixel
     source += "<p class=\"end\">A cleared footer starts below the float.</p>"
     source += "</body></html>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(360, 240)
     view.applyLayout()
     view.rebuild()
 
     var image = host.renderSettled(view)
-    Pixel.Testing.assertImageGolden(&image, "htmlview.floats")
+    Pixel.Testing.assertImageGolden(ref image, "htmlview.floats")
 }
 
 // List markers sit on the baseline of their item's first line: beside plain text, beside a line
@@ -193,11 +193,11 @@ using Core, Pixel
     source += "<ul><li>Bullet beside text</li><li>Bullet with <span class=\"big\">larger</span> run</li></ul>"
     source += "</body></html>"
 
-    let view = HtmlView.createText(&host.root, source.toString())
+    let view = HtmlView.createText(ref host.root, source.toString())
     view.resize(360, 250)
     view.applyLayout()
     view.rebuild()
 
     var image = host.renderSettled(view)
-    Pixel.Testing.assertImageGolden(&image, "htmlview.listmarkers")
+    Pixel.Testing.assertImageGolden(ref image, "htmlview.listmarkers")
 }

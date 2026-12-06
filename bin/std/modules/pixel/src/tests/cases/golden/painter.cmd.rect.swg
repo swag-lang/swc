@@ -14,7 +14,7 @@ using Swag, Core
     painter.begin()
     painter.fillRect(10, 20, 100, 50, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fill.solid")
+    Testing.assertGolden(ref painter, "rect.fill.solid")
 }
 
 // The same rectangle under a rotation cannot be pixel snapped, so it goes through path
@@ -27,7 +27,7 @@ using Swag, Core
     painter.rotateTransform(30.0_deg)
     painter.fillRect(10, 20, 100, 50, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fill.rotated")
+    Testing.assertGolden(ref painter, "rect.fill.rotated")
 }
 
 // Non-integer coordinates are rounded before emission.
@@ -38,7 +38,7 @@ using Swag, Core
     painter.begin()
     painter.fillRect(10.4, 20.6, 100.5, 50.5, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fill.subpixel")
+    Testing.assertGolden(ref painter, "rect.fill.subpixel")
 }
 
 // A fully transparent brush must emit nothing at all.
@@ -49,7 +49,7 @@ using Swag, Core
     painter.begin()
     painter.fillRect(10, 20, 100, 50, Color.fromArgb(0_u8, 255_u8, 0_u8, 0_u8))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fill.transparent.noop")
+    Testing.assertGolden(ref painter, "rect.fill.transparent.noop")
 }
 
 // A degenerate rectangle must emit nothing at all.
@@ -60,7 +60,7 @@ using Swag, Core
     painter.begin()
     painter.fillRect(10, 20, 0, 50, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fill.empty.noop")
+    Testing.assertGolden(ref painter, "rect.fill.empty.noop")
 }
 
 // Batching: consecutive solid fills share a single DrawTriangles command. This is the property
@@ -75,7 +75,7 @@ using Swag, Core
     painter.fillRect(20, 0, 10, 10, Color.fromArgb(Argb.Green))
     painter.fillRect(40, 0, 10, 10, Color.fromArgb(Argb.Blue))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fill.batched")
+    Testing.assertGolden(ref painter, "rect.fill.batched")
 }
 
 // A clipping change between two fills must break the batch.
@@ -88,7 +88,7 @@ using Swag, Core
     painter.setClippingRect(0, 0, 5, 5)
     painter.fillRect(20, 0, 10, 10, Color.fromArgb(Argb.Green))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fill.batchbreak")
+    Testing.assertGolden(ref painter, "rect.fill.batchbreak")
 }
 
 #[Swag.TestTag("golden")]
@@ -98,7 +98,7 @@ using Swag, Core
     painter.begin()
     painter.drawRect(10, 20, 100, 50, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.draw.solid")
+    Testing.assertGolden(ref painter, "rect.draw.solid")
 }
 
 // A thick border drawn inside the rectangle shifts the stroke path by half the pen size.
@@ -112,7 +112,7 @@ using Swag, Core
     painter.begin()
     painter.drawRect(10, 20, 100, 50, pen)
     painter.end()
-    Testing.assertGolden(&painter, "rect.draw.inside")
+    Testing.assertGolden(ref painter, "rect.draw.inside")
 }
 
 #[Swag.TestTag("golden")]
@@ -122,7 +122,7 @@ using Swag, Core
     painter.begin()
     painter.fillRoundRect(10, 20, 100, 50, 8, 8, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fillround")
+    Testing.assertGolden(ref painter, "rect.fillround")
 }
 
 #[Swag.TestTag("golden")]
@@ -132,7 +132,7 @@ using Swag, Core
     painter.begin()
     painter.drawRoundRect(10, 20, 100, 50, 8, 8, Color.fromArgb(Argb.Red), 2)
     painter.end()
-    Testing.assertGolden(&painter, "rect.drawround")
+    Testing.assertGolden(ref painter, "rect.drawround")
 }
 
 // Draft quality flattens curves with fewer segments than Normal, so the two goldens must differ
@@ -145,7 +145,7 @@ using Swag, Core
     painter.setQuality(.Draft)
     painter.fillRoundRect(10, 20, 100, 50, 8, 8, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fillround.draft")
+    Testing.assertGolden(ref painter, "rect.fillround.draft")
 }
 
 #[Swag.TestTag("golden")]
@@ -156,5 +156,5 @@ using Swag, Core
     painter.setAntialiased(false)
     painter.fillRoundRect(10, 20, 100, 50, 8, 8, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "rect.fillround.noaa")
+    Testing.assertGolden(ref painter, "rect.fillround.noaa")
 }

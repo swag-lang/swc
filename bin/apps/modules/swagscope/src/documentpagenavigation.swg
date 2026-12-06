@@ -26,7 +26,7 @@ struct DocumentPageNavigation
         previewAspect:   func||(u64)->f32
     }
 
-    labelOf:       (func||(u64)->string)?
+    labelOf:       maybe func||(u64)->string
     pageCount:     u64
     currentPage:   u64
     slideAspect:   f32

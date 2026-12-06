@@ -6,7 +6,7 @@ private var g_IdleMilliseconds: u64
 
 struct AutoUnmountMonitor
 {
-    window:  *MainWindow?
+    window:  maybe *MainWindow
     session: SessionWatch.Monitor
 }
 

@@ -68,7 +68,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.setBlendingMode(.Luminosity)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "blend.allmodes")
+    Testing.assertGolden(ref painter, "blend.allmodes")
 }
 
 // Setting the same blending mode twice must collapse into a single command.
@@ -80,7 +80,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.setBlendingMode(.Add)
     painter.setBlendingMode(.Add)
     painter.end()
-    Testing.assertGolden(&painter, "blend.redundant")
+    Testing.assertGolden(ref painter, "blend.redundant")
 }
 
 // The sampler mode travels with the brush, not with the painter state, so it has to reach
@@ -97,7 +97,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.setInterpolationMode(.Pixel)
     painter.drawTexture(0, 40, 64, 32, texture)
     painter.end()
-    Testing.assertGolden(&painter, "blend.interpolation")
+    Testing.assertGolden(ref painter, "blend.interpolation")
 }
 
 // A translucent thick stroke enters overlap-safe mode so that self-overlapping segments do not
@@ -115,9 +115,9 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     path.lineTo(90, 80)
 
     painter.begin()
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    Testing.assertGolden(&painter, "blend.nooverlap.translucent")
+    Testing.assertGolden(ref painter, "blend.nooverlap.translucent")
 }
 
 // An opaque, non-antialiased stroke needs no overlap pass at all.
@@ -134,9 +134,9 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
 
     painter.begin()
     painter.setAntialiased(false)
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
     painter.end()
-    Testing.assertGolden(&painter, "blend.nooverlap.opaque")
+    Testing.assertGolden(ref painter, "blend.nooverlap.opaque")
 }
 
 #[Swag.TestTag("golden")]
@@ -149,7 +149,7 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     painter.setColorMask(false, true, false, false)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Red))
     painter.end()
-    Testing.assertGolden(&painter, "blend.colormask.channels")
+    Testing.assertGolden(ref painter, "blend.colormask.channels")
 }
 
 // Shader handles and uniform locations are driver-assigned values; the dump remaps them so the
@@ -162,16 +162,16 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     var painter: Painter
 
     painter.begin()
-    painter.setShader(&first)
+    painter.setShader(ref first)
     painter.setShaderParam(cast(ShaderParamHandle, 17), 0.5_f32)
     painter.setShaderParam(cast(ShaderParamHandle, 42), 3_s32)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Red))
-    painter.setShader(&second)
+    painter.setShader(ref second)
     painter.setShaderParam(cast(ShaderParamHandle, 17), 1.5_f32)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Red))
     painter.setShader()
     painter.end()
-    Testing.assertGolden(&painter, "blend.shader")
+    Testing.assertGolden(ref painter, "blend.shader")
 }
 
 // Nested render targets must unwind in order, each restoring the state its bind saved.
@@ -186,13 +186,13 @@ private func makeTestTexture(handle: u64, w, h: s32)->Texture
     inner.attach(cast(RenderTargetHandle, 2), cast(TextureHandle, 22), .BGRA8, 64, 64)
 
     painter.begin()
-    painter.bindRenderTarget(&outer)
+    painter.bindRenderTarget(ref outer)
     painter.setBlendingMode(.Add)
-    painter.bindRenderTarget(&inner, paintAlpha: true)
+    painter.bindRenderTarget(ref inner, paintAlpha: true)
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Red))
     painter.unbindRenderTarget()
     painter.fillRect(0, 0, 10, 10, Color.fromArgb(Argb.Green))
     painter.unbindRenderTarget()
     painter.end()
-    Testing.assertGolden(&painter, "blend.target.nested")
+    Testing.assertGolden(ref painter, "blend.target.nested")
 }

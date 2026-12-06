@@ -23,7 +23,7 @@ struct ExternalRelationship
 struct PartReader
 {
     fileName:        string
-    archive:         const *Archive.Zip
+    archive:         *const Archive.Zip
     invalidMessage:  string
     tooLargeMessage: string
 }
@@ -60,7 +60,7 @@ impl PartReader
         var token:    Token
         var elements: Array!{String}
         var roots = 0_u32
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -117,7 +117,7 @@ impl PartReader
         var scan      = Scanner.create(source)
         var token:  Token
         var result: #returntype
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind != .Start or
                not token.isElement("Relationship") or
@@ -173,7 +173,7 @@ impl PartReader
         var ids:    Array!{String}
         var sawRoot = false
         var depth   = 0_u32
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -244,7 +244,7 @@ impl PartReader
 
 private func safeExternalTarget(target: string)->bool
 {
-    for value in cast(const [..] u8, target)
+    for value in cast([..] const u8, target)
     {
         if value <= 0x20_u8 or
            value == 0x7F_u8 or
@@ -290,7 +290,7 @@ private func safeExternalTarget(target: string)->bool
         return false
     }
 
-    for value in cast(const [..] u8, target[schemeEnd until authorityEnd]) where value == '@'_u8
+    for value in cast([..] const u8, target[schemeEnd until authorityEnd]) where value == '@'_u8
     {
         return false
     }
@@ -307,7 +307,7 @@ private func safeMailtoTarget(target: string)->bool
     }
 
     var at = Swag.U64.Max
-    for value, index in cast(const [..] u8, recipient)
+    for value, index in cast([..] const u8, recipient)
     {
         if value == '@'_u8
         {
@@ -349,7 +349,7 @@ private func safeMailtoTarget(target: string)->bool
     return true
 }
 
-func relationshipPath(relationships: const [..] Relationship, kind: string)->String
+func relationshipPath(relationships: [..] const Relationship, kind: string)->String
 {
     for relationship in relationships where Utf8.endsWith(relationship.kind, kind)
     {

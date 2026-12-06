@@ -3,7 +3,7 @@
 using Core, Core.Math, Pixel, Pdf
 
 // Builds a one-page document over a 200 by 100 page and returns it.
-private func transparencyDocument(resources, content: string, extra: const [..] u8)->Document => expect Document.decode(singlePagePdf(resources, cast(const [..] u8, content), extra).toSlice())
+private func transparencyDocument(resources, content: string, extra: [..] const u8)->Document => expect Document.decode(singlePagePdf(resources, cast([..] const u8, content), extra).toSlice())
 
 // A luminosity mask whose group paints white over the lower-left quarter of a 100 by 100 box.
 //
@@ -13,8 +13,8 @@ private func transparencyDocument(resources, content: string, extra: const [..] 
 private func luminosityMaskObjects()->Array!{u8}
 {
     var result: #returntype
-    addObject(&result, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /G 6 0 R >> >>")
-    addStreamObject(&result, 6, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /CS /DeviceGray >>", cast(const [..] u8, "1 g 0 0 50 50 re f"))
+    addObject(ref result, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /G 6 0 R >> >>")
+    addStreamObject(ref result, 6, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /CS /DeviceGray >>", cast([..] const u8, "1 g 0 0 50 50 re f"))
     return result
 }
 
@@ -22,7 +22,7 @@ private func luminosityMaskObjects()->Array!{u8}
 //
 // The mark is painted a saturated red no part of the surrounding window uses, so the count is
 // the mark's area on screen and nothing else.
-private func markedPixels(frame: const *Image)->u64
+private func markedPixels(frame: *const Image)->u64
 {
     var result: #returntype
     for y in frame.height
@@ -48,13 +48,13 @@ private func markedPixels(frame: const *Image)->u64
     defer discard catch File.delete(fileName)
     let objects = luminosityMaskObjects()
     let content = "/GS0 gs BT /F0 24 Tf 10 40 Td (Masked words) Tj ET 1 0 0 rg 0 0 50 50 re f"
-    let bytes   = singlePagePdf("/ExtGState << /GS0 5 0 R >> /Font << /F0 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", cast(const [..] u8, content), objects.toSlice())
+    let bytes   = singlePagePdf("/ExtGState << /GS0 5 0 R >> /Font << /F0 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", cast([..] const u8, content), objects.toSlice())
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var reader = expect Reader.open(fileName.toString())
     var page   = expect reader.loadPage(0)
     Swag.require(page.items.count == 2)
-    let index = TextIndex.build(&page)
+    let index = TextIndex.build(ref page)
     Swag.require(index.text == "Masked words")
     Swag.require((expect reader.loadPageText(0)) == index.text)
 }
@@ -64,13 +64,13 @@ private func markedPixels(frame: const *Image)->u64
 {
     var objects = #move luminosityMaskObjects()
     let source  = [220_u8, 10, 20, 220, 10, 20, 220, 10, 20, 220, 10, 20]
-    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", source)
+    addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", source)
     let resources = "/ExtGState << /M 5 0 R >> /XObject << /Im 7 0 R >>"
     let content   = """q /M gs 100 0 0 100 0 0 cm /Im Do Q
                      q 1 0 0 1 100 0 cm /M gs 100 0 0 100 0 0 cm /Im Do Q
                      q /M gs -100 0 0 100 100 0 cm /Im Do Q"""
     let document  = transparencyDocument(resources, content, objects.toSlice())
-    let page      = &document.pages[0]
+    let page      = ref document.pages[0]
     Swag.require(page.items.count == 3)
     let first      = unwrap page.items[0].imageValue()
     let translated = unwrap page.items[1].imageValue()
@@ -85,7 +85,7 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /ExtGState /ca 0.25 /CA 0.5 >>")
+    addObject(ref objects, 5, "<< /Type /ExtGState /ca 0.25 /CA 0.5 >>")
 
     let document = transparencyDocument("/ExtGState << /GS0 5 0 R >>", "/GS0 gs 1 0 0 rg 0 0 1 RG 0 0 50 50 re B", objects.toSlice())
     let item     = onlyItem(document.pages[0], .Path)
@@ -98,14 +98,14 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /ExtGState /BM /Multiply >>")
-    addObject(&objects, 6, "<< /Type /ExtGState /BM [/Fictional /Screen /Darken] >>")
-    addObject(&objects, 7, "<< /Type /ExtGState /BM /Fictional >>")
+    addObject(ref objects, 5, "<< /Type /ExtGState /BM /Multiply >>")
+    addObject(ref objects, 6, "<< /Type /ExtGState /BM [/Fictional /Screen /Darken] >>")
+    addObject(ref objects, 7, "<< /Type /ExtGState /BM /Fictional >>")
 
     let resources = "/ExtGState << /GS0 5 0 R /GS1 6 0 R /GS2 7 0 R >>"
     let content   = "/GS0 gs 0 0 5 5 re f /GS1 gs 0 0 5 5 re f /GS2 gs 0 0 5 5 re f"
     let document  = transparencyDocument(resources, content, objects.toSlice())
-    let page      = &document.pages[0]
+    let page      = ref document.pages[0]
     Swag.require(page.items.count == 3)
     Swag.require(page.items[0].blend == .Multiply)
     Swag.require(page.items[1].blend == .Screen)
@@ -139,9 +139,9 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /G 6 0 R >> >>")
+    addObject(ref objects, 5, "<< /Type /ExtGState /SMask << /S /Luminosity /G 6 0 R >> >>")
     let colors = "1 0 0 rg 0 0 31 30 re f 0 1 0 rg 31 0 30 30 re f 0 0 1 rg 61 0 30 30 re f"
-    addStreamObject(&objects, 6, "/Type /XObject /Subtype /Form /BBox [0 0 91 30] /Group << /S /Transparency /CS /DeviceRGB >>", cast(const [..] u8, colors))
+    addStreamObject(ref objects, 6, "/Type /XObject /Subtype /Form /BBox [0 0 91 30] /Group << /S /Transparency /CS /DeviceRGB >>", cast([..] const u8, colors))
 
     let document = transparencyDocument("/ExtGState << /M 5 0 R >>", "/M gs 0 g 0 0 91 30 re f", objects.toSlice())
     let item     = onlyItem(document.pages[0], .Path)
@@ -156,7 +156,7 @@ private func markedPixels(frame: const *Image)->u64
 {
     var objects         = #move luminosityMaskObjects()
     let samples: [4] u8 = [255, 255, 255, 255]
-    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", samples)
+    addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", samples)
 
     let resources = "/ExtGState << /GS0 5 0 R >> /XObject << /Im0 7 0 R >>"
     let document  = transparencyDocument(resources, "/GS0 gs q 100 0 0 100 0 0 cm /Im0 Do Q", objects.toSlice())
@@ -177,8 +177,8 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects = #move luminosityMaskObjects()
-    addObject(&objects, 7, "<< /Type /ExtGState /SMask /None /ca 0.5 >>")
-    addStreamObject(&objects, 8, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency >>", cast(const [..] u8, "/GS1 gs 0 g 0 0 100 100 re f"))
+    addObject(ref objects, 7, "<< /Type /ExtGState /SMask /None /ca 0.5 >>")
+    addStreamObject(ref objects, 8, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency >>", cast([..] const u8, "/GS1 gs 0 g 0 0 100 100 re f"))
 
     let resources = "/ExtGState << /GS0 5 0 R /GS1 7 0 R >> /XObject << /Fm0 8 0 R >>"
     let document  = transparencyDocument(resources, "/GS0 gs /Fm0 Do", objects.toSlice())
@@ -195,9 +195,9 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /ExtGState /ca 0.5 >>")
-    addObject(&objects, 6, "<< /Type /ExtGState /ca 0.5 >>")
-    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency >>", cast(const [..] u8, "/GS1 gs 0 0 100 100 re f"))
+    addObject(ref objects, 5, "<< /Type /ExtGState /ca 0.5 >>")
+    addObject(ref objects, 6, "<< /Type /ExtGState /ca 0.5 >>")
+    addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency >>", cast([..] const u8, "/GS1 gs 0 0 100 100 re f"))
 
     let resources = "/ExtGState << /GS0 5 0 R /GS1 6 0 R >> /XObject << /Fm0 7 0 R >>"
     let document  = transparencyDocument(resources, "/GS0 gs /Fm0 Do", objects.toSlice())
@@ -208,7 +208,7 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects = #move luminosityMaskObjects()
-    addObject(&objects, 7, "<< /Type /ExtGState /SMask /None >>")
+    addObject(ref objects, 7, "<< /Type /ExtGState /SMask /None >>")
 
     let resources = "/ExtGState << /GS0 5 0 R /GS1 7 0 R >>"
     let document  = transparencyDocument(resources, "/GS0 gs /GS1 gs 0 0 100 100 re f", objects.toSlice())
@@ -226,12 +226,12 @@ private func markedPixels(frame: const *Image)->u64
     let objects  = luminosityMaskObjects()
     let fileName = Testing.tempFilePath("gui-pdf-softmask-", ".pdf")
     defer discard catch File.delete(fileName)
-    expect File.writeAllBytes(fileName, singlePagePdf("/ExtGState << /GS0 5 0 R >>", cast(const [..] u8, "/GS0 gs 1 0 0 rg 0 0 100 100 re f"), objects.toSlice()).toSlice())
+    expect File.writeAllBytes(fileName, singlePagePdf("/ExtGState << /GS0 5 0 R >>", cast([..] const u8, "/GS0 gs 1 0 0 rg 0 0 100 100 re f"), objects.toSlice()).toSlice())
 
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     expect view.open(fileName.toString())
     view.resize(600, 400)
     view.applyLayout()
@@ -239,14 +239,14 @@ private func markedPixels(frame: const *Image)->u64
     // The mask keeps a fifty-point square of the hundred-point mark, so the mark covers 2500
     // pixels at one pixel per point and four times that at two.
     view.setZoom(1)
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
     let singleFrame = host.render()
     view.setZoom(2)
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
     let doubledFrame = host.render()
     Swag.require(not view.reportedPaintError)
-    Swag.require(Math.isEqualEpsilon(cast(f32, markedPixels(&singleFrame)), 2500.0, 400.0))
-    Swag.require(Math.isEqualEpsilon(cast(f32, markedPixels(&doubledFrame)), 10_000.0, 1_000.0))
+    Swag.require(Math.isEqualEpsilon(cast(f32, markedPixels(ref singleFrame)), 2500.0, 400.0))
+    Swag.require(Math.isEqualEpsilon(cast(f32, markedPixels(ref doubledFrame)), 10_000.0, 1_000.0))
 }
 
 // A form with no transparency group passes the mask down to the marks it holds, and a mask
@@ -254,7 +254,7 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects = #move luminosityMaskObjects()
-    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 100 100]", cast(const [..] u8, "0 0 100 100 re f"))
+    addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 100 100]", cast([..] const u8, "0 0 100 100 re f"))
 
     let resources = "/ExtGState << /GS0 5 0 R >> /XObject << /Fm0 7 0 R >>"
     let document  = transparencyDocument(resources, "/GS0 gs /Fm0 Do", objects.toSlice())
@@ -295,7 +295,7 @@ private func markedPixels(frame: const *Image)->u64
         var copied = source
         item.image     = #move ImageReference.create(#move copied)
         item.transform = transform
-        maskImagePixels(&item, &coverage, Region)
+        maskImagePixels(ref item, ref coverage, Region)
         for y in source.height
         {
             let v = (cast(f32, y) + 0.5) / cast(f32, source.height)
@@ -317,10 +317,10 @@ private func markedPixels(frame: const *Image)->u64
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /ExtGState /SMask << /S /Alpha /G 7 0 R >> >>")
-    addObject(&objects, 6, "<< /Type /ExtGState /SMask << /S /Luminosity /G 7 0 R /BC [0 0 0] >> >>")
-    addStreamObject(&objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Group << /S /Transparency /CS /DeviceRGB >>", cast(const [..] u8, "0 0 5 10 re f"))
-    addStreamObject(&objects, 8, "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB", [255_u8, 0, 0, 0, 255, 0])
+    addObject(ref objects, 5, "<< /Type /ExtGState /SMask << /S /Alpha /G 7 0 R >> >>")
+    addObject(ref objects, 6, "<< /Type /ExtGState /SMask << /S /Luminosity /G 7 0 R /BC [0 0 0] >> >>")
+    addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Group << /S /Transparency /CS /DeviceRGB >>", cast([..] const u8, "0 0 5 10 re f"))
+    addStreamObject(ref objects, 8, "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB", [255_u8, 0, 0, 0, 255, 0])
 
     const Resources = "/ExtGState << /A 5 0 R /L 6 0 R >> /XObject << /Im 8 0 R >>"
     const Marks     = """
@@ -329,7 +329,7 @@ private func markedPixels(frame: const *Image)->u64
         q /L gs 10 0 0 10 0 0 cm /Im Do Q
         """
     let document = transparencyDocument(Resources, Marks, objects.toSlice())
-    let page     = &document.pages[0]
+    let page     = ref document.pages[0]
     Swag.require(page.items.count == 3)
     for placed in 2
     {

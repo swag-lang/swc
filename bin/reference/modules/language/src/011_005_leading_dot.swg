@@ -183,7 +183,7 @@ the whole rule: nesting decides, and nothing else is consulted.
 {
     var reading:  Reading
     var recorder: Recorder
-    recorder.record(&reading)
+    recorder.record(ref reading)
 
     Swag.require(reading.tag == 1)
     Swag.require(recorder.total == 2)

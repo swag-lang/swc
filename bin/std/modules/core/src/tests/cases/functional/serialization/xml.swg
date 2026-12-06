@@ -59,7 +59,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    expect encoder.writeAll(&output, payload)
+    expect encoder.writeAll(ref output, payload)
     let xml = output.toString()
     var expected: ConcatBuffer
     expected.addBytes("<root><id>7</id><active>true</active><name>")
@@ -101,7 +101,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     const AsciiPlus = "<root><small>-128</small><short>-32768</short><word>+93</word><wide>-9223372036854775808</wide><limit>18446744073709551615</limit></root>"
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    expect encoder.writeAll(&output, payload)
+    expect encoder.writeAll(ref output, payload)
     Swag.require(output.toString() == Canonical)
 
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
@@ -155,23 +155,23 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
         payload.values.add(SignedValues)
     }
 
-    for &value, index in payload.fixed
+    for ref value, index in payload.fixed
     {
-        value[] = FixedValues[index % FixedValues.count]
+        deref value = FixedValues[index % FixedValues.count]
     }
 
     payload.tail = 71
 
     var expected: String = "<root><values>"
-    appendTokenGroups(&expected, SignedTokens, Repetitions)
+    appendTokenGroups(ref expected, SignedTokens, Repetitions)
     expected.append("</values><fixed>")
-    appendTokenGroups(&expected, FixedTokens, Repetitions)
+    appendTokenGroups(ref expected, FixedTokens, Repetitions)
     expected.append("</fixed><tail>71</tail></root>")
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
     output.setBucketSize(11)
-    expect encoder.writeAll(&output, payload)
+    expect encoder.writeAll(ref output, payload)
     let wire = output.toString()
     Swag.require(wire == expected)
 
@@ -209,7 +209,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
     output.setBucketSize(11)
-    expect encoder.writeAll(&output, payload)
+    expect encoder.writeAll(ref output, payload)
     let wire = output.toString()
     Swag.require(wire.endsWith(StructTail), wire)
     let matches = wire == expected
@@ -243,7 +243,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    expect encoder.writeAll(&output, payload)
+    expect encoder.writeAll(ref output, payload)
     let xml = output.toString()
     Swag.require(xml == "<root><single>1.5</single><double>-2.25</double></root>")
 
@@ -270,7 +270,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    expect encoder.writeAll(&output, payload)
+    expect encoder.writeAll(ref output, payload)
     let wire = output.toString()
     Swag.require(wire == "<root><singles>+Inf -Inf NaN</singles><doubles>NaN +Inf -Inf</doubles><tail>41</tail></root>")
 
@@ -317,7 +317,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
 
         var output:  ConcatBuffer
         var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-        expect encoder.writeAll(&output, payload)
+        expect encoder.writeAll(ref output, payload)
         let wire = output.toString()
         Swag.require(Slice.equals(wire.toSlice(), expected.toSlice()))
 
@@ -350,16 +350,16 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
                 let value = String.join(XmlAsciiFixture[until offset], character, suffix)
                 var reader:    Serialization.Read.Xml
                 var readError: Swag.Error
-                catch reader.startRead(value.toSlice()) as readError
+                catch reader.startRead(value.toSlice()) into readError
                 Swag.require(readError.value() is SyntaxError)
-                let syntax = assume cast(const *SyntaxError, readError.value())
+                let syntax = assume cast(*const SyntaxError, readError.value())
                 Swag.require(syntax.seek == offset)
 
                 let payload = XmlTextPayload{value: value}
                 var output:     ConcatBuffer
                 var encoder:    Serialization.Encoder!{Serialization.Write.Xml}
                 var writeError: Swag.Error
-                discard catch encoder.writeAll(&output, payload) as writeError
+                discard catch encoder.writeAll(ref output, payload) into writeError
                 Swag.require(writeError.value() is Errors.SerializationError)
             }
         }
@@ -373,7 +373,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
     var error:   Swag.Error
-    discard catch encoder.writeAll(&output, value) as error
+    discard catch encoder.writeAll(ref output, value) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -381,12 +381,12 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
 #test
 {
     const InvalidUtf8: [1] u8 = [0xFF]
-    let value = XmlTextPayload{value: Swag.makeString(&InvalidUtf8[0], InvalidUtf8.count)}
+    let value = XmlTextPayload{value: Swag.makeString(ref InvalidUtf8[0], InvalidUtf8.count)}
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
     var error:   Swag.Error
-    discard catch encoder.writeAll(&output, value) as error
+    discard catch encoder.writeAll(ref output, value) into error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -396,7 +396,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     let xml = "<payload><value>  preserve this  </value></payload>"
 
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
-    let decoded = expect decoder.readAll!{XmlTextPayload}(cast(const [..] u8, xml))
+    let decoded = expect decoder.readAll!{XmlTextPayload}(cast([..] const u8, xml))
     defer Memory.delete(decoded)
     Swag.require(decoded.value == "  preserve this  ")
 }
@@ -414,13 +414,13 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     {
         expect decoder.start(input)
         var outcome: Swag.Error
-        catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+        catch decoder.readTypedContent(ref values, #typeof(values)) into outcome
         Swag.require(outcome.value() is Errors.SyntaxError, input)
         Swag.require(Slice.equals(values.toSlice(), Original), input)
     }
 
     expect decoder.start("<values>\t3\r\n65535 </values>")
-    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.readTypedContent(ref values, #typeof(values))
     expect decoder.end()
     Swag.require(Slice.equals(values.toSlice(), [3_u16, 65535]))
 
@@ -459,7 +459,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
         let input = String.join(Prefix, tokens, invalid, "</flags><tail>113</tail></r>")
         expect decoder.start(input.toSlice())
         var outcome: Swag.Error
-        catch decoder.readTypedContent(record, Record) as outcome
+        catch decoder.readTypedContent(record, Record) into outcome
         Swag.require(outcome.value() is Errors.SyntaxError, invalid)
         Swag.require(Slice.equals(record.flags.toSlice(), expected.toSlice()) and record.tail == 97)
 
@@ -471,13 +471,13 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     }
 }
 
-func(T) checkXmlFixedReadFailure(input: string, original: T)
+func checkXmlFixedReadFailure!{T}(input: string, original: T)
 {
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
     var values = original
     expect decoder.start(input)
     var outcome: Swag.Error
-    catch decoder.readTypedContent(&values, T) as outcome
+    catch decoder.readTypedContent(ref values, T) into outcome
     Swag.check(outcome.value() is Errors.SyntaxError, input)
     Swag.check(Slice.equals(values, original), input)
 }
@@ -512,12 +512,12 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     var values = original
     expect decoder.start(invalid.toSlice())
     var outcome: Swag.Error
-    catch decoder.readTypedContent(&values, #typeof(values)) as outcome
+    catch decoder.readTypedContent(ref values, #typeof(values)) into outcome
     Swag.check(outcome.value() is Errors.SyntaxError, invalid)
     Swag.check(Slice.equals(values, original), invalid)
 
     expect decoder.start(valid.toSlice())
-    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.readTypedContent(ref values, #typeof(values))
     expect decoder.end()
     for index in values.count - 1
     {
@@ -542,7 +542,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
     decoder.flags = .IgnoreStructFieldError
     expect decoder.start(Input)
-    expect decoder.readTypedContent(&record, Record)
+    expect decoder.readTypedContent(ref record, Record)
     expect decoder.end()
     Swag.require(Slice.equals(record.values, [0_u16, 0, 0]))
     Swag.require(Slice.equals(record.flags, [false, false, false]))
@@ -555,26 +555,26 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
     var matrix:  [2][3] u16
     expect decoder.start("<matrix>\t11 0x16 33\n44 55 66</matrix>")
-    expect decoder.readTypedContent(&matrix, #typeof(matrix))
+    expect decoder.readTypedContent(ref matrix, #typeof(matrix))
     expect decoder.end()
     Swag.require(Slice.equals(matrix[0], [11_u16, 22, 33]))
     Swag.require(Slice.equals(matrix[1], [44_u16, 55, 66]))
 
     var flags: [3] bool
     expect decoder.start("<flags>TRUE 0 False</flags>")
-    expect decoder.readTypedContent(&flags, #typeof(flags))
+    expect decoder.readTypedContent(ref flags, #typeof(flags))
     expect decoder.end()
     Swag.require(Slice.equals(flags, [true, false, false]))
 
     var values: [3] u16
     expect decoder.start("<values>1 2 3 4</values>")
-    expect decoder.readTypedContent(&values, #typeof(values))
+    expect decoder.readTypedContent(ref values, #typeof(values))
     Swag.require(Slice.equals(values, [1_u16, 2, 3]))
     var outcome: Swag.Error
-    catch decoder.end() as outcome
+    catch decoder.end() into outcome
     Swag.require(outcome.value() is Errors.SyntaxError)
 
-    let reader: Serialization.IDecoder = &decoder
+    let reader: Serialization.IDecoder = ref decoder
     expect reader.start("<bytes>0 127 255 32</bytes>")
     let raw = unwrap (expect reader.readBufferU8(3))
     defer Memory.free(raw, 3)
@@ -649,7 +649,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
     var error:   Swag.Error
-    discard catch encoder.writeAll(&output, value) as error
+    discard catch encoder.writeAll(ref output, value) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }
 
@@ -660,14 +660,14 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
     decoder.flags = .IgnoreStructFieldError
     expect decoder.start(XmlSparseInput)
-    expect decoder.readTypedContent(&payload, XmlSparsePayload)
+    expect decoder.readTypedContent(ref payload, XmlSparsePayload)
     expect decoder.end()
     Swag.require(payload.leading == 13 and payload.between == "retained" and payload.trailing == 29)
     Swag.require(payload.first == 31 and payload.second == -47)
 
     const UnknownElement = "<root><first>31</first><second>-47</second><unexpected>89</unexpected></root>"
     var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(&decoder, UnknownElement) as outcome
+    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(ref decoder, UnknownElement) into outcome
     Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
@@ -676,7 +676,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
 {
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
     var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(&decoder, XmlSparseInput) as outcome
+    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(ref decoder, XmlSparseInput) into outcome
     Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
@@ -689,7 +689,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
         Checked = "done <&>"
     }
 
-    enum OptionalLabel: string?
+    enum OptionalLabel: maybe string
     {
         Absent = null
         Ready  = "ready"
@@ -708,13 +708,13 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
 
     expect decoder.start(Valid)
-    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.readTypedContent(ref payload, Record)
     expect decoder.end()
     Swag.require(payload.label == .Checked and payload.tail == 37)
 
     expect decoder.start(Unknown)
     var outcome: Swag.Error
-    catch decoder.readTypedContent(&payload, Record) as outcome
+    catch decoder.readTypedContent(ref payload, Record) into outcome
     let error = outcome.value()
     Swag.require(error is Errors.SerializationError)
     Swag.require(Errors.message(error) == "serialized value is not a member of the requested enum")
@@ -722,19 +722,19 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
 
     decoder.flags = .IgnoreStructFieldError
     expect decoder.start(Unknown)
-    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.readTypedContent(ref payload, Record)
     expect decoder.end()
     Swag.require(payload.label == .Checked and payload.optional == .Absent and payload.tail == 73)
 
     // The value was assigned before the unexpected child made the field fail.
     expect decoder.start("<r><label>ready<extra>x</extra></label><optional>ready</optional><tail>83</tail></r>")
-    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.readTypedContent(ref payload, Record)
     expect decoder.end()
     Swag.require(payload.label == .Checked and payload.optional == .Ready and payload.tail == 83)
 
     var missing: Record
     expect decoder.start("<r><tail>91</tail></r>")
-    expect decoder.readTypedContent(&missing, Record)
+    expect decoder.readTypedContent(ref missing, Record)
     expect decoder.end()
     Swag.require(missing.label == .Ready and missing.optional == .Ready and missing.tail == 91)
 }
@@ -753,7 +753,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     decoder.flags = .IgnoreStructFieldError
     expect decoder.start("<r><text>new &amp; text</text><tail>73</tail></r>")
     var outcome: Swag.Error
-    catch decoder.readTypedContent(&payload, BorrowedRecord) as outcome
+    catch decoder.readTypedContent(ref payload, BorrowedRecord) into outcome
     let error = outcome.value()
     Swag.require(error is Errors.SerializationError)
     Swag.require(Errors.message(error) == "deserializing a borrowed string is unsupported")
@@ -775,7 +775,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
     decoder.flags = .IgnoreStructFieldError
     expect decoder.start(Input)
-    expect decoder.readTypedContent(&payload, Record)
+    expect decoder.readTypedContent(ref payload, Record)
     expect decoder.end()
     Swag.require(payload.number == 0)
     Swag.require(payload.text.isEmpty())
@@ -783,7 +783,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
 
     const Unbalanced = "<root><number>7rest<inner>discard</other></number><text>valid</text><tail>37</tail></root>"
     var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{Record, Serialization.Read.Xml}(&decoder, Unbalanced) as outcome
+    catch CoreTests.readAndDelete!{Record, Serialization.Read.Xml}(ref decoder, Unbalanced) into outcome
     Swag.require(outcome.value() is Errors.SyntaxError)
 }
 
@@ -817,7 +817,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     {
         var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
         var errOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(&decoder, cast(const [..] u8, input)) as errOutcome
+        catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)) into errOutcome
         let err = errOutcome.value()
         Swag.require(err != null)
     }
@@ -836,7 +836,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     {
         var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
         var errorOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(&decoder, cast(const [..] u8, input)) as errorOutcome
+        catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)) into errorOutcome
         Swag.require(errorOutcome.value() is Errors.SyntaxError)
     }
 }
@@ -846,7 +846,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     let invalidXml: String = "<p>\n<id>7</id>\n<active>true</active>\n<name>x\ny&amq;</name><counts></counts><pair><x>0</x><y>0</y></pair></p>"
     var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
     var errOutcome: Swag.Error
-    discard catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(&decoder, invalidXml.toSlice()) as errOutcome
+    discard catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(ref decoder, invalidXml.toSlice()) into errOutcome
     let syntax = expect cast(*SyntaxError, errOutcome.value())
     Swag.require(Errors.message(errOutcome.value()) == "unknown XML entity")
     Swag.require(syntax.seek == 47 and syntax.line == 5 and syntax.col == 3)
@@ -876,11 +876,11 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     {
         var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
         var errorOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(&decoder, malformed.input) as errorOutcome
+        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, malformed.input) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error is SyntaxError, malformed.input)
         Swag.require(Errors.message(error) == malformed.message, malformed.input)
-        let syntax = assume cast(const *SyntaxError, error)
+        let syntax = assume cast(*const SyntaxError, error)
         Swag.require(syntax.seek == malformed.seek and
                      syntax.line == malformed.line and
                      syntax.col == malformed.column,
@@ -900,7 +900,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     {
         var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
         var errOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(&decoder, cast(const [..] u8, input)) as errOutcome
+        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)) into errOutcome
         Swag.require(errOutcome.value() is SyntaxError)
     }
 
@@ -926,7 +926,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
 
     struct InvalidName
     {
-        name:  string?
+        name:  maybe string
         label: string
     }
 
@@ -942,14 +942,14 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    let writer:  Serialization.IEncoder = &encoder
+    let writer:  Serialization.IEncoder = ref encoder
     for item in invalid
     {
         output.clear()
-        expect writer.start(&output)
+        expect writer.start(ref output)
         writeNumber(writer, TypeValue{name: item.name, pointedType: #typeof(u32)})
         var outcome: Swag.Error
-        catch writer.end() as outcome
+        catch writer.end() into outcome
         let error = outcome.value()
         Swag.check(error is Errors.SerializationError and
                    Errors.message(error) == "XML output contains an invalid element name",
@@ -957,7 +957,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     }
 
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
-    let reader:  Serialization.IDecoder = &decoder
+    let reader:  Serialization.IDecoder = ref decoder
     const Names = ["\u00E9\u0301_2", "\uFFFD\u00B7x", "\U00010400",
                    "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghi",
                    "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij"]
@@ -965,7 +965,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     {
         let field = TypeValue{name: name, pointedType: #typeof(u32)}
         output.clear()
-        expect writer.start(&output)
+        expect writer.start(ref output)
         writeNumber(writer, field)
         expect writer.end()
         let wire     = output.toString()
@@ -987,7 +987,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     let invalidXml:   [4] u8 = ['<'_u8, 'p', '>', 0xFF]
     var decoder:      Serialization.Read.Xml
     var errorOutcome: Swag.Error
-    catch decoder.startRead(invalidXml) as errorOutcome
+    catch decoder.startRead(invalidXml) into errorOutcome
     Swag.require(errorOutcome.value() is SyntaxError)
 }
 
@@ -1029,11 +1029,11 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
         var invalidXml: String = Prefix
         invalidXml.append(reference.text)
         var errorOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(&decoder, cast(const [..] u8, invalidXml)) as errorOutcome
+        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, invalidXml)) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error is SyntaxError, reference.text)
         Swag.require(Errors.message(error) == reference.message, reference.text)
-        let syntax = assume cast(const *SyntaxError, error)
+        let syntax = assume cast(*const SyntaxError, error)
         Swag.require(syntax.seek == Prefix.count + reference.offset and
                      syntax.line == 2 and
                      syntax.col == 8 + reference.offset,
@@ -1047,7 +1047,7 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     let invalidXml:   String = "<p><value>before\x01after</value></p>"
     var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(&decoder, invalidXml.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, invalidXml.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is SyntaxError)
 
     let validXml: String = "<p><value>a\tb\nc\rd</value></p>"
@@ -1067,12 +1067,12 @@ func(T) checkXmlFixedReadFailure(input: string, original: T)
     let invalidXml:   String = "<p><value>before]]>after</value></p>"
     var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
     var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(&decoder, invalidXml.toSlice()) as errorOutcome
+    catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, invalidXml.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is Errors.SyntaxError)
 }
 
 // Numeric dispatch keeps the value width and leaves the following tag unread.
-func(T) xmlAssertNative(input: string, expected: T)
+func xmlAssertNative!{T}(input: string, expected: T)
 {
     var reader: Serialization.Read.Xml
     expect reader.startRead(input)
@@ -1082,16 +1082,16 @@ func(T) xmlAssertNative(input: string, expected: T)
     Swag.require(reader.stream.peekU8() == '<')
 }
 
-func(T) xmlRejectsOverflow(input: string)->bool
+func xmlRejectsOverflow!{T}(input: string)->bool
 {
     var reader: Serialization.Read.Xml
     expect reader.startRead(input)
     var outcome: Swag.Error
-    discard catch reader.readNative!{T}() as outcome
+    discard catch reader.readNative!{T}() into outcome
     return outcome.value() != null
 }
 
-func(T) xmlAssertIntegerOverflow(token: string)
+func xmlAssertIntegerOverflow!{T}(token: string)
 {
     const Prefix = " \r\n\t"
     var input: String = Prefix
@@ -1100,11 +1100,11 @@ func(T) xmlAssertIntegerOverflow(token: string)
     var reader: Serialization.Read.Xml
     expect reader.startRead(input.toSlice())
     var outcome: Swag.Error
-    discard catch reader.readNative!{T}() as outcome
+    discard catch reader.readNative!{T}() into outcome
     let error = outcome.value()
     Swag.require(error is Errors.SyntaxError, token)
     Swag.require(Errors.message(error) == "XML number is outside the range of its type", token)
-    let syntax = assume cast(const *Errors.SyntaxError, error)
+    let syntax = assume cast(*const Errors.SyntaxError, error)
     Swag.require(syntax.seek == Prefix.count and syntax.line == 2 and syntax.col == 2, token)
     Swag.require(reader.stream.position() == Prefix.count and reader.stream.peekU8() == token[0], token)
 }

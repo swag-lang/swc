@@ -12,7 +12,7 @@ func parseHeadings(source: string)->Array!{DocumentHeading}
     var result: #returntype
     let blocks = parseBlocks(source, headingsOnly: true)
     var inline: InlineView
-    for &block in blocks where block.kind >= .Heading1 and block.kind <= .Heading6
+    for ref block in blocks where block.kind >= .Heading1 and block.kind <= .Heading6
     {
         var heading: DocumentHeading
         inline.parse(block.text.toString())

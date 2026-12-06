@@ -59,14 +59,14 @@ using Swag, Core, Audio, Pixel
     {
         if frame % 2
         {
-            expect nv12.convertFrom(&moved)
+            expect nv12.convertFrom(ref moved)
         }
         else
         {
-            expect nv12.convertFrom(&first)
+            expect nv12.convertFrom(ref first)
         }
 
-        let packet = expect video.encode(&nv12, 1_920 + frame * 1_500, 1_500)
+        let packet = expect video.encode(ref nv12, 1_920 + frame * 1_500, 1_500)
         if frame > 0
         {
             Swag.require(packet.bytes.count < 1_000_000)
@@ -76,7 +76,7 @@ using Swag, Core, Audio, Pixel
         while audioBlocks < 47 and audioBlocks * 1_024 < (frame + 1) * 800
         {
             var encoded: Array!{u8}
-            Swag.require(expect audio.push(Swag.makeSlice(&samples[0], samples.count), &encoded) == 1_024)
+            Swag.require(expect audio.push(Swag.makeSlice(ref samples[0], samples.count), ref encoded) == 1_024)
             expect writer.addAudioPacket(EncodedPacket{encoded.toSlice(), audio.lastPacketStartSample(),
                                                        audio.lastPacketStartSample(), 1_024, true})
             audioBlocks += 1
@@ -85,10 +85,10 @@ using Swag, Core, Audio, Pixel
 
     Swag.require(audioBlocks == 47)
     var drain: Array!{u8}
-    Swag.require(expect audio.finish(&drain))
+    Swag.require(expect audio.finish(ref drain))
     expect writer.addAudioPacket(EncodedPacket{drain.toSlice(), audio.lastPacketStartSample(),
                                                audio.lastPacketStartSample(), 1_024, true})
-    Swag.require(not (expect audio.finish(&drain)))
+    Swag.require(not (expect audio.finish(ref drain)))
     expect writer.end()
 
     let summary = expect Mp4.summarizeFragmentedRecording(path)
@@ -97,7 +97,7 @@ using Swag, Core, Audio, Pixel
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 60 and reader.audioTrackCount() == 1)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 59)
+    expect reader.decodeFramePlanesInto(ref decoded, 59)
     Swag.require(Slice.equals(decoded.luma.toSlice(), nv12.luma()))
     let uv = nv12.chroma()
     for index in decoded.chromaB.count

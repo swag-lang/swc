@@ -30,7 +30,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     let clear      = expect X11Capture.symbol!{Linux.xcb_clear_area_checked_fn}(library, "xcb_clear_area_checked")
     let check      = expect X11Capture.symbol!{Linux.xcb_request_check_fn}(library, "xcb_request_check")
     let connection = unwrap drawable.connection
-    let changed    = check(connection, attributes(connection, drawable.window, 2, &pixel))
+    let changed    = check(connection, attributes(connection, drawable.window, 2, ref pixel))
     defer Linux.free(changed)
     Swag.require(changed == null)
     let cleared = check(connection, clear(connection, 0, drawable.window, 0, 0, 0, 0))
@@ -48,7 +48,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                                           stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintVideoWindow(&window, 0xFF0000)
+    paintVideoWindow(ref window, 0xFF0000)
 
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                             Format.toString("swag-capture-video-%.mp4", Guid64.random()).toString())
@@ -58,16 +58,16 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     let pacer    = expect FramePacer.create(expect FrameRate.create(60, 1), 1_000_000, 90_000)
 
     var picture: Image
-    expect source.grabInto(&picture)
+    expect source.grabInto(ref picture)
     var expectedRed: Nv12Frame
-    expect expectedRed.convertFrom(&picture)
-    expect recorder.addFrame(&picture, expect pacer.slotAt(0))
+    expect expectedRed.convertFrom(ref picture)
+    expect recorder.addFrame(ref picture, expect pacer.slotAt(0))
 
-    paintVideoWindow(&window, 0x0000FF)
-    expect source.grabInto(&picture)
+    paintVideoWindow(ref window, 0x0000FF)
+    expect source.grabInto(ref picture)
     var expectedBlue: Nv12Frame
-    expect expectedBlue.convertFrom(&picture)
-    expect recorder.addFrame(&picture, expect pacer.slotAt(1))
+    expect expectedBlue.convertFrom(ref picture)
+    expect recorder.addFrame(ref picture, expect pacer.slotAt(1))
     expect recorder.repeatLastFrame(expect pacer.slotAt(2))
 
     var signal: [1_024] s16
@@ -78,23 +78,23 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                                                             1_000.0 * frame / 48_000.0)))
     }
 
-    expect recorder.addAudioFrames(Swag.makeSlice(&signal[0], signal.count))
+    expect recorder.addAudioFrames(Swag.makeSlice(ref signal[0], signal.count))
     expect recorder.end()
     Swag.require(recorder.videoFrameCount() == 3 and recorder.repeatedFrameCount() == 1)
 
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 3 and reader.audioTrackCount() == 1)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
     Swag.require(Slice.equals(decoded.luma.toSlice(), expectedRed.luma()))
-    expect reader.decodeFramePlanesInto(&decoded, 1)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
     Swag.require(Slice.equals(decoded.luma.toSlice(), expectedBlue.luma()))
-    expect reader.decodeFramePlanesInto(&decoded, 2)
+    expect reader.decodeFramePlanesInto(ref decoded, 2)
     Swag.require(Slice.equals(decoded.luma.toSlice(), expectedBlue.luma()))
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleFrameCount() == signal.count)
     var pcm: Array!{s16}
-    expect sound.decodePcm16(func|pcm = &pcm|(part: const [..] s16)->bool
+    expect sound.decodePcm16(func|pcm = ref pcm|(part: [..] const s16)->bool
     {
         pcm.add(part)
         return true
@@ -119,21 +119,21 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                                           stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintVideoWindow(&window, 0xFF0000)
+    paintVideoWindow(ref window, 0xFF0000)
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                             Format.toString("swag-capture-session-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
     let configs: [1] Mp4.SoftwareAudioConfig = [{48_000, 1, .Voice}]
-    var session = expect VideoCaptureSession.create(path, {10, 20, 64, 48}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count))
+    var session = expect VideoCaptureSession.create(path, {10, 20, 64, 48}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count))
     Swag.require(not session.hasCaptureOrigin() and session.frameCount() == 0)
     var noOrigin: Swag.Error
-    discard catch session.captureOrigin100ns() as noOrigin
+    discard catch session.captureOrigin100ns() into noOrigin
     Swag.require(noOrigin.value() is Errors.BadParameterError)
     Swag.require(expect session.captureAt(1_000_000))
     Swag.require(session.hasCaptureOrigin() and session.captureOriginTick() == 1_000_000)
     Swag.require(expect session.captureOrigin100ns() == 10_000_000)
     Swag.require(not (expect session.captureAt(1_005_000)))
-    paintVideoWindow(&window, 0x0000FF)
+    paintVideoWindow(ref window, 0x0000FF)
     Swag.require(expect session.captureAt(1_050_000))
     Swag.require(session.frameCount() == 4 and session.repeatedFrameCount() == 2)
     session.source.x = -1
@@ -150,26 +150,26 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                                                            700.0 * frame / 48_000.0)))
     }
 
-    expect session.addAudioFrames(Swag.makeSlice(&signal[0], signal.count))
+    expect session.addAudioFrames(Swag.makeSlice(ref signal[0], signal.count))
     expect session.end()
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 6 and reader.audioTrackCount() == 1)
     Swag.require((unwrap reader.audioTrack(0)).sampleFrameCount() == signal.count)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
     let red = decoded.luma[0]
-    expect reader.decodeFramePlanesInto(&decoded, 3)
+    expect reader.decodeFramePlanesInto(ref decoded, 3)
     let blue = decoded.luma[0]
     Swag.require(red != blue)
     for frame in 1_u64 until 3
     {
-        expect reader.decodeFramePlanesInto(&decoded, frame)
+        expect reader.decodeFramePlanesInto(ref decoded, frame)
         Swag.require(decoded.luma[0] == red)
     }
 
     for frame in 4_u64 until 6
     {
-        expect reader.decodeFramePlanesInto(&decoded, frame)
+        expect reader.decodeFramePlanesInto(ref decoded, frame)
         Swag.require(decoded.luma[0] == blue)
     }
 }
@@ -184,7 +184,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                                           stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintVideoWindow(&window, 0xFF0000)
+    paintVideoWindow(ref window, 0xFF0000)
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                             Format.toString("swag-capture-first-loss-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
@@ -198,9 +198,9 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 2 and reader.audioTrackCount() == 0)
     var decoded: PlanarFrame
-    expect reader.decodeFramePlanesInto(&decoded, 0)
+    expect reader.decodeFramePlanesInto(ref decoded, 0)
     let black = decoded.luma[0]
-    expect reader.decodeFramePlanesInto(&decoded, 1)
+    expect reader.decodeFramePlanesInto(ref decoded, 1)
     Swag.require(decoded.luma[0] != black)
 }
 
@@ -214,13 +214,13 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                                           stopLoopOnClose: false})
     expect window.setPosition(10, 20)
     expect window.show()
-    paintVideoWindow(&window, 0xFF0000)
+    paintVideoWindow(ref window, 0xFF0000)
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                             Format.toString("swag-capture-two-sounds-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
     let configs: [2] Mp4.SoftwareAudioConfig = [{48_000, 1, .Voice},
                                                 {48_000, 2, .Full}]
-    var session = expect VideoCaptureSession.create(path, {10, 20, 32, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count))
+    var session = expect VideoCaptureSession.create(path, {10, 20, 32, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count))
     for frame in 7_u64
     {
         Swag.require(expect session.captureAt(1_000_000 + frame * 16_667))
@@ -242,16 +242,16 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                                                                     2_000.0 * frame / 48_000.0)))
     }
 
-    discard expect microphone.push(Swag.makeSlice(&voice[0], voice.count), soundOrigin)
+    discard expect microphone.push(Swag.makeSlice(ref voice[0], voice.count), soundOrigin)
     expect microphone.markLost(soundOrigin + 213_333)
     expect microphone.markRestored(soundOrigin + 640_000)
-    discard expect microphone.push(Swag.makeSlice(&voice[0], voice.count), soundOrigin + 640_000)
-    discard expect system.push(Swag.makeSlice(&desktop[0], desktop.count), soundOrigin)
+    discard expect microphone.push(Swag.makeSlice(ref voice[0], voice.count), soundOrigin + 640_000)
+    discard expect system.push(Swag.makeSlice(ref desktop[0], desktop.count), soundOrigin)
     Swag.require(expect system.markSilentUntil(soundOrigin + 640_000) == 2_048)
-    discard expect system.push(Swag.makeSlice(&desktop[0], desktop.count), soundOrigin + 640_000)
+    discard expect system.push(Swag.makeSlice(ref desktop[0], desktop.count), soundOrigin + 640_000)
 
-    var micPump    = expect VideoAudioPump.create(&session, &microphone, 0)
-    var systemPump = expect VideoAudioPump.create(&session, &system, 1)
+    var micPump    = expect VideoAudioPump.create(ref session, ref microphone, 0)
+    var systemPump = expect VideoAudioPump.create(ref session, ref system, 1)
     for 10
     {
         let mic    = expect micPump.pump(512)
@@ -275,13 +275,13 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     Swag.require(micSound.sampleFrameCount() == 4_096 and
                  systemSound.sampleFrameCount() == 4_096)
     var micPcm: Array!{s16}
-    expect micSound.decodePcm16(func|micPcm = &micPcm|(part: const [..] s16)->bool
+    expect micSound.decodePcm16(func|micPcm = ref micPcm|(part: [..] const s16)->bool
     {
         micPcm.add(part)
         return true
     })
     var systemPcm: Array!{s16}
-    expect systemSound.decodePcm16(func|systemPcm = &systemPcm|(part: const [..] s16)->bool
+    expect systemSound.decodePcm16(func|systemPcm = ref systemPcm|(part: [..] const s16)->bool
     {
         systemPcm.add(part)
         return true
@@ -319,19 +319,19 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                             Format.toString("swag-capture-long-sound-gap-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
     let configs: [1] Mp4.SoftwareAudioConfig = [{48_000, 1, .Voice}]
-    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count))
+    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count))
     Swag.require(expect session.captureAt(0))
     var queue         = expect CaptureQueue.create(48_000, 1, 0, 48_000)
     var wrongChannels = expect CaptureQueue.create(48_000, 2, 0, 48_000)
     var rejected: Swag.Error
-    discard catch VideoAudioPump.create(&session, &wrongChannels, 0) as rejected
+    discard catch VideoAudioPump.create(ref session, ref wrongChannels, 0) into rejected
     Swag.require(rejected.value() is Errors.BadParameterError)
     expect queue.markLost(4_u64 * 60 * 60 * 48_000)
-    var pump = expect VideoAudioPump.create(&session, &queue, 0)
+    var pump = expect VideoAudioPump.create(ref session, ref queue, 0)
     var invalidBudget: Swag.Error
-    discard catch pump.pump(0) as invalidBudget
+    discard catch pump.pump(0) into invalidBudget
     Swag.require(invalidBudget.value() is Errors.BadParameterError)
-    discard catch pump.pump(65_537) as invalidBudget
+    discard catch pump.pump(65_537) into invalidBudget
     Swag.require(invalidBudget.value() is Errors.BadParameterError)
     Swag.require(expect pump.pump(512) == 512)
     Swag.require(pump.inputFrameCount() == 512 and pump.syntheticFrameCount() == 512)
@@ -347,15 +347,15 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                             Format.toString("swag-capture-overflow-sound-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
     let configs: [1] Mp4.SoftwareAudioConfig = [{48_000, 1, .Voice}]
-    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count))
+    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count))
     Swag.require(expect session.captureAt(0))
     var queue = expect CaptureQueue.create(48_000, 1, 0, 48_000, blockFrames: 4, slots: 1, tolerance: 0)
     let samples: [4] s16 = [1_000, -1_000, 1_000, -1_000]
-    discard expect queue.push(Swag.makeSlice(&samples[0], samples.count), 0)
-    discard expect queue.push(Swag.makeSlice(&samples[0], samples.count), 4)
-    discard expect queue.push(Swag.makeSlice(&samples[0], samples.count), 8)
+    discard expect queue.push(Swag.makeSlice(ref samples[0], samples.count), 0)
+    discard expect queue.push(Swag.makeSlice(ref samples[0], samples.count), 4)
+    discard expect queue.push(Swag.makeSlice(ref samples[0], samples.count), 8)
     Swag.require(queue.droppedBlockCount() == 2 and queue.droppedFrameCount() == 8)
-    var pump = expect VideoAudioPump.create(&session, &queue, 0)
+    var pump = expect VideoAudioPump.create(ref session, ref queue, 0)
     for 4
     {
         Swag.require(expect pump.pump(3) == 3)
@@ -377,12 +377,12 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                             Format.toString("swag-capture-resampled-sound-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
     let configs: [1] Mp4.SoftwareAudioConfig = [{48_000, 2, .Full}]
-    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count))
+    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count))
     Swag.require(expect session.captureAt(2_000_000))
     let origin      = expect session.captureOrigin100ns()
     var queue       = expect CaptureQueue.create(48_000, 2, origin, 10_000_000)
-    var feeder      = expect CaptureResampledFeeder.create(&queue, 96_000)
-    var pump        = expect VideoAudioPump.create(&session, &queue, 0)
+    var feeder      = expect CaptureResampledFeeder.create(ref queue, 96_000)
+    var pump        = expect VideoAudioPump.create(ref session, ref queue, 0)
     var packet: [2 * 512] f32
     var sourceFrame = 0_u64
     while sourceFrame < 9_600
@@ -396,7 +396,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
         }
 
         let tick = origin + (sourceFrame * 10_000_000 + 48_000) / 96_000
-        expect feeder.pushFloat32(Swag.makeSlice(&packet[0], count * 2), tick, sourceFrame)
+        expect feeder.pushFloat32(Swag.makeSlice(ref packet[0], count * 2), tick, sourceFrame)
         discard expect pump.pump(512)
         sourceFrame += count
     }
@@ -431,9 +431,9 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     defer discard catch File.delete(path)
     let configs:      [1] Mp4.SoftwareAudioConfig = [{48_000, 1, .Voice}]
     var insufficient: Swag.Error
-    discard catch VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count), minimumFreeSpace: Swag.U64.Max) as insufficient
+    discard catch VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count), minimumFreeSpace: Swag.U64.Max) into insufficient
     Swag.require(insufficient.value() is Swag.SystemError and not File.exists(path))
-    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(&configs[0], configs.count), minimumFreeSpace: 0)
+    var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count), minimumFreeSpace: 0)
     Swag.require(expect session.captureAt(0))
     Swag.require(session.frameCount() == 1)
     var sound: [512] s16
@@ -442,11 +442,11 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
         sound[frame] = cast(s16, frame % 2 ? 4_000 : -4_000)
     }
 
-    expect session.addAudioFrames(Swag.makeSlice(&sound[0], sound.count))
+    expect session.addAudioFrames(Swag.makeSlice(ref sound[0], sound.count))
     session.minimumFreeSpace   = Swag.U64.Max
     session.nextSpaceCheckTick = 0
     var stopped: Swag.Error
-    discard catch session.captureAt(16_667) as stopped
+    discard catch session.captureAt(16_667) into stopped
     Swag.require(stopped.value() is Swag.SystemError)
     Swag.require(session.stoppedForLowStorage() and session.frameCount() == 1)
     expect session.end()
@@ -455,7 +455,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
                  reader.audioTrackCount() == 1 and
                  (unwrap reader.audioTrack(0)).sampleFrameCount() == 512)
     expect session.end()
-    discard catch session.captureAt(33_334) as stopped
+    discard catch session.captureAt(33_334) into stopped
     Swag.require(stopped.value() is Swag.SystemError and session.frameCount() == 1)
 }
 

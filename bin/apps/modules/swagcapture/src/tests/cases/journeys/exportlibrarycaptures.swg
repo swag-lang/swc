@@ -19,7 +19,7 @@ using Core, Gui, Pixel
     var accepted: bool
     let app = journey.app
     defer app.sigFrame.clear()
-    app.sigFrame += func|app, &accepted|(_)
+    app.sigFrame += func|app, ref accepted|(_)
     {
         if accepted
         {
@@ -40,7 +40,7 @@ using Core, Gui, Pixel
     Swag.require(accepted)
     var firstImage  = Path.combine(journey.root, Format.toString("%.png", Path.fileNameWithoutExtension(first) orelse "capture"))
     var secondImage = Path.combine(journey.root, Format.toString("%.png", Path.fileNameWithoutExtension(second) orelse "capture"))
-    journey.waitFor("library captures exported", func|library, &firstImage, &secondImage|()->bool =>
+    journey.waitFor("library captures exported", func|library, ref firstImage, ref secondImage|()->bool =>
                     not library.exporting and File.exists(firstImage) and File.exists(secondImage))
 
     let firstExport  = expect Image.load(firstImage)

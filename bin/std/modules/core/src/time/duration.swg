@@ -13,7 +13,7 @@ impl Duration
 {
     // Creates a duration from an integer literal and its unit suffix.
     #[ConstExpr, Implicit, Inline]
-    mtd(suffix: string) opSetLiteral(value: s32)
+    mtd opSetLiteral!{suffix: string}(value: s32)
     {
         Swag.assert(value >= 0)
         #static switch suffix

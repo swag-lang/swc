@@ -40,7 +40,7 @@ impl Json
     mtd isTextual()->bool => true
 
     // Returns the identity written for a type value: the canonical runtime crc.
-    mtd typeCrcOf(type: typeinfo?)->u32
+    mtd typeCrcOf(type: maybe typeinfo)->u32
     {
         if not type
         {
@@ -58,7 +58,7 @@ impl Json
         }
 
         const Spaces = "                                                                "
-        let blanks = cast(const [..] u8, Spaces)
+        let blanks = cast([..] const u8, Spaces)
         var left   = cast(u64, .indent) * .options.indentLevel
         while left
         {
@@ -101,12 +101,12 @@ impl Json
         }
     }
 
-    internal mtd writeString(value: string?)
+    internal mtd writeString(value: maybe string)
     {
         .output.addNative('"'_u8)
         if value
         {
-            let bytes = cast(const [..] u8, value)
+            let bytes = cast([..] const u8, value)
             if not Utf8.isValid(bytes)
             {
                 .invalidUtf8 = true
@@ -174,7 +174,7 @@ impl Json
         }
     }
 
-    private mtd(NT) writeLiteralSequence(data: const [*] NT, count: u64, separator: const [..] u8)
+    private mtd writeLiteralSequence!{NT}(data: [*] const NT, count: u64, separator: [..] const u8)
     {
         if separator.count
         {
@@ -186,7 +186,7 @@ impl Json
         }
     }
 
-    private mtd(NT) writeFloatSequence(data: const [*] NT, count: u64, separator: const [..] u8)
+    private mtd writeFloatSequence!{NT}(data: [*] const NT, count: u64, separator: [..] const u8)
     {
         for index in count
         {
@@ -206,7 +206,7 @@ impl Json
         }
     }
 
-    private mtd tryWritePrimitiveSequence(type: typeinfo?, data: const *void, count: u64, separator: const [..] u8)->bool
+    private mtd tryWritePrimitiveSequence(type: maybe typeinfo, data: *const void, count: u64, separator: [..] const u8)->bool
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let candidate   = dynamicType orelse type
@@ -221,26 +221,26 @@ impl Json
             return false
         }
 
-        let nativeType = assume cast(const *TypeInfoNative, elementType)
-        var source     = cast(const [*] u8, data)
+        let nativeType = assume cast(*const TypeInfoNative, elementType)
+        var source     = cast([*] const u8, data)
         if dynamicType and count
         {
-            source = unwrap (cast(const *Array!{u8}, data)).buffer
+            source = unwrap (cast(*const Array!{u8}, data)).buffer
         }
 
         switch nativeType.nativeKind
         {
-        case .Bool: .writeLiteralSequence(cast(const [*] bool, source), count, separator)
-        case .S8:   .writeLiteralSequence(cast(const [*] s8, source), count, separator)
-        case .S16:  .writeLiteralSequence(cast(const [*] s16, source), count, separator)
-        case .S32:  .writeLiteralSequence(cast(const [*] s32, source), count, separator)
-        case .S64:  .writeLiteralSequence(cast(const [*] s64, source), count, separator)
+        case .Bool: .writeLiteralSequence(cast([*] const bool, source), count, separator)
+        case .S8:   .writeLiteralSequence(cast([*] const s8, source), count, separator)
+        case .S16:  .writeLiteralSequence(cast([*] const s16, source), count, separator)
+        case .S32:  .writeLiteralSequence(cast([*] const s32, source), count, separator)
+        case .S64:  .writeLiteralSequence(cast([*] const s64, source), count, separator)
         case .U8:   .writeLiteralSequence(source, count, separator)
-        case .U16:  .writeLiteralSequence(cast(const [*] u16, source), count, separator)
-        case .U32:  .writeLiteralSequence(cast(const [*] u32, source), count, separator)
-        case .U64:  .writeLiteralSequence(cast(const [*] u64, source), count, separator)
-        case .F32:  .writeFloatSequence(cast(const [*] f32, source), count, separator)
-        case .F64:  .writeFloatSequence(cast(const [*] f64, source), count, separator)
+        case .U16:  .writeLiteralSequence(cast([*] const u16, source), count, separator)
+        case .U32:  .writeLiteralSequence(cast([*] const u32, source), count, separator)
+        case .U64:  .writeLiteralSequence(cast([*] const u64, source), count, separator)
+        case .F32:  .writeFloatSequence(cast([*] const f32, source), count, separator)
+        case .F64:  .writeFloatSequence(cast([*] const f64, source), count, separator)
         default:    return false
         }
 
@@ -248,7 +248,7 @@ impl Json
     }
 
     // Begins a JSON array.
-    mtd beginSequence(type: typeinfo?, data: const *void?, count: u64)->bool
+    mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
     {
         .output.addBytes("[")
         .lastSeekValue  = .output.position()
@@ -278,12 +278,12 @@ impl Json
             var separator: [MaxBatchedIndent + 2] u8
             separator[0] = ','
             separator[1] = '\n'
-            Memory.set(cast([*] u8, &separator[0]) + 2, ' ', columns)
+            Memory.set(cast([*] u8, ref separator[0]) + 2, ' ', columns)
             handled = .tryWritePrimitiveSequence(type, data, count, separator[until columns + 2])
         }
         else
         {
-            handled = .tryWritePrimitiveSequence(type, data, count, cast(const [..] u8, ""))
+            handled = .tryWritePrimitiveSequence(type, data, count, cast([..] const u8, ""))
         }
 
         if handled and count
@@ -341,7 +341,7 @@ impl Json
     }
 
     // Opens a struct as a JSON object and returns false, so the encoder writes its fields.
-    mtd beginStruct(_: typeinfo?, _: const *u8?)->bool
+    mtd beginStruct(_: maybe typeinfo, _: maybe *const u8)->bool
     {
         .beginSection(.Ordered)
         return false
@@ -393,7 +393,7 @@ impl Json
     private mtd writeInteger(value: u64) => appendDecimal(.output, value)
 
     // Writes a Boolean, a number, or a string as a JSON value.
-    mtd(NT) writeNative(value: NT)
+    mtd writeNative!{NT}(value: NT)
     {
         #static if NT == bool
         {

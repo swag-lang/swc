@@ -2,13 +2,13 @@
 #global internal
 
 #[Swag.Inline]
-func readLe32(source: const [*] u8)->u32 => Math.littleEndianToNative(cast(const [*] u32, source)[0])
+func readLe32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, source)[0])
 
 #[Swag.Inline]
-func readLe64(source: const [*] u8)->u64 => Math.littleEndianToNative(cast(const [*] u64, source)[0])
+func readLe64(source: [*] const u8)->u64 => Math.littleEndianToNative(cast([*] const u64, source)[0])
 
 // Indexes recent four- and eight-byte prefixes in a bounded history.
-struct(WindowLog: u32, IndexWord) LzWindowMatchFinder
+struct LzWindowMatchFinder!{WindowLog: u32, IndexWord}
 {
     shortPositions: Array!{u32}
     longPositions:  Array!{IndexWord}
@@ -54,7 +54,7 @@ impl LzWindowMatchFinder
         return {slot: cast(u32, hash >> .longShift), tag: tag}
     }
 
-    mtd find(block: const [*] u8, start, last, endOfMatch: u64)->{ at: u64, distance: u64, length: u64 }
+    mtd find(block: [*] const u8, start, last, endOfMatch: u64)->{ at: u64, distance: u64, length: u64 }
     {
         const Probes = IndexWord == u64 ? 2 : 1
         let shortPositions = .shortPositions.storage()

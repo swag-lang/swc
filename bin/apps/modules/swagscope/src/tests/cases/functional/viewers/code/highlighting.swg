@@ -90,10 +90,10 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
 
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    let editor = RichEditCtrl.create(&host.root, {0, 0, 460, 180})
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 460, 180})
     var lexer:   Code.GenericLexer
     var covered: [Code.SourceLanguage] bool
-    editor.setLexer(&lexer)
+    editor.setLexer(ref lexer)
     for sample in Samples
     {
         Swag.require(not covered[sample.language], sample.name)
@@ -149,9 +149,9 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
 
     var host: Testing.HeadlessHost
     host.setup(480, 200)
-    let editor = RichEditCtrl.create(&host.root, {0, 0, 460, 180})
+    let editor = RichEditCtrl.create(ref host.root, {0, 0, 460, 180})
     var lexer: Code.GenericLexer
-    editor.setLexer(&lexer)
+    editor.setLexer(ref lexer)
     for sample in Samples
     {
         lexer.configure(sample.language)

@@ -18,7 +18,7 @@ const PrefixValueAgain = #run
     return base + 2
 }
 
-struct(T, Count: s32) GuardedVector
+struct GuardedVector!{T, Count: s32}
     where
     {
         if PrefixValueAgain == 42 and Count >= 2 and (T == s32 or T == s64)

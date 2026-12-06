@@ -5,7 +5,7 @@
 
 #global if true
 
-func(T) genericAnswer(_: T)->UnknownInactiveType => unknownInactiveName
+func genericAnswer!{T}(_: T)->UnknownInactiveType => unknownInactiveName
 func answer()->UnknownInactiveType => unknownInactiveName
 var first, second: UnknownInactiveType
 struct Choice { unused: UnknownInactiveType }

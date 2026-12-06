@@ -9,16 +9,16 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(900, 700)
 
-    let dock   = DockHost.create(&host.root, {0, 0, 880, 660})
-    let editor = Label.create(&host.root, "Editor")
+    let dock   = DockHost.create(ref host.root, {0, 0, 880, 660})
+    let editor = Label.create(ref host.root, "Editor")
     dock.addPane("editor", "Editor", editor, {200, 100})
     host.pump()
 
-    let inspector = Label.create(&host.root, "Inspector")
+    let inspector = Label.create(ref host.root, "Inspector")
     dock.splitPane("editor", "inspector", "Inspector", inspector, .Horizontal, splitSize: 300, minimumSize: {180, 120})
     host.pump()
 
-    let output = Label.create(&host.root, "Output")
+    let output = Label.create(ref host.root, "Output")
     dock.splitPane("inspector", "output", "Output", output, .Vertical, splitSize: 210, minimumSize: {90, 80})
     host.pump()
 
@@ -60,9 +60,9 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(640, 400)
 
-    let dock   = DockHost.create(&host.root, {0, 0, 620, 360})
-    let first  = Label.create(&host.root, "First")
-    let second = Label.create(&host.root, "Second")
+    let dock   = DockHost.create(ref host.root, {0, 0, 620, 360})
+    let first  = Label.create(ref host.root, "First")
+    let second = Label.create(ref host.root, "Second")
     dock.addPane("first", "First", first, {120, 80})
     dock.addTab("first", "second", "Second", second, {180, 100})
     host.pump()
@@ -96,9 +96,9 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(640, 400)
 
-    let dock  = DockHost.create(&host.root, {0, 0, 620, 360})
-    let left  = Label.create(&host.root, "Left")
-    let right = Label.create(&host.root, "Right")
+    let dock  = DockHost.create(ref host.root, {0, 0, 620, 360})
+    let left  = Label.create(ref host.root, "Left")
+    let right = Label.create(ref host.root, "Right")
     dock.addPane("left", "Left", left, {100, 80})
     dock.splitPane("left", "right", "Right", right, .Horizontal, splitSize: 280, minimumSize: {100, 80})
     host.pump()
@@ -133,12 +133,12 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let dock = DockHost.create(&host.root, {0, 0, 300, 200})
-    dock.addPane("old", "Old", Label.create(&host.root, "Old"))
+    let dock = DockHost.create(ref host.root, {0, 0, 300, 200})
+    dock.addPane("old", "Old", Label.create(ref host.root, "Old"))
     dock.closePane("old")
     Swag.require(dock.paneCount == 0 and not dock.hasPane("old"))
 
-    dock.addPane("new", "New", Label.create(&host.root, "New"))
+    dock.addPane("new", "New", Label.create(ref host.root, "New"))
     Swag.require(dock.paneCount == 1 and dock.hasPane("new"))
 }
 
@@ -148,9 +148,9 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(600, 320)
 
-    let dock = DockHost.create(&host.root, {0, 0, 560, 260})
-    dock.addPane("left", "Left", Label.create(&host.root, "Left"))
-    let right = Label.create(&host.root, "Right")
+    let dock = DockHost.create(ref host.root, {0, 0, 560, 260})
+    dock.addPane("left", "Left", Label.create(ref host.root, "Left"))
+    let right = Label.create(ref host.root, "Right")
     dock.splitPane("left", "right", "Right", right, .Horizontal, splitSize: 160)
     host.pump()
 
@@ -163,9 +163,9 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(600, 320)
 
-    let dock  = DockHost.create(&host.root, {0, 0, 560, 260})
-    let left  = Label.create(&host.root, "Left")
-    let right = Label.create(&host.root, "Right")
+    let dock  = DockHost.create(ref host.root, {0, 0, 560, 260})
+    let left  = Label.create(ref host.root, "Left")
+    let right = Label.create(ref host.root, "Right")
     dock.addPane("left", "Left", left, {120, 80})
     dock.splitPane("left", "right", "Right", right, .Horizontal, minimumSize: {140, 90})
     host.pump()

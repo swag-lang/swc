@@ -343,13 +343,13 @@ func lzStrictU32(value: BitCountStrictU32)->BitCountStrictU32 => Swag.leadingZer
 #test
 {
     #[Swag.NoInline]
-    func advance(input: const [*] u8, mask: u32)->const [*] u8
+    func advance(input: [*] const u8, mask: u32)->[*] const u8
     {
         return input + Swag.trailingZeros(~mask)
     }
 
     #[Swag.NoInline]
-    func(T) widenedCounts(value: T)->[3] u64
+    func widenedCounts!{T}(value: T)->[3] u64
     {
         return [Swag.countOnes(value), Swag.leadingZeros(value), Swag.trailingZeros(value)]
     }

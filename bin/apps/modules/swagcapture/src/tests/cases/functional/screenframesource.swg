@@ -7,11 +7,11 @@ using Swag, Core, Core.Errors
 #test
 {
     var rejected: Swag.Error
-    discard catch ScreenFrameSource.create(false, 0, 0, 0, 48) as rejected
+    discard catch ScreenFrameSource.create(false, 0, 0, 0, 48) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch ScreenFrameSource.create(false, 0, 0, 64, 0) as rejected
+    discard catch ScreenFrameSource.create(false, 0, 0, 64, 0) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch ScreenFrameSource.create(true, 0, 0, -2, 48) as rejected
+    discard catch ScreenFrameSource.create(true, 0, 0, -2, 48) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
 
@@ -23,7 +23,7 @@ using Swag, Core, Core.Errors
         for 4
         {
             var rejected: Swag.Error
-            discard catch ScreenFrameSource.create(false, 0x7FFFFFFF, 0x7FFFFFFF, 1, 1) as rejected
+            discard catch ScreenFrameSource.create(false, 0x7FFFFFFF, 0x7FFFFFFF, 1, 1) into rejected
             Swag.require(not rejected.isEmpty())
         }
     }

@@ -11,7 +11,7 @@ internal struct NativeSurface
     windowId:                 u32
     drawable:                 Env.XcbDrawable
     colormap:                 u32
-    compose:                  *void?
+    compose:                  maybe *void
     topMost:                  bool
     initializing:             bool
     geometryPending:          bool
@@ -84,7 +84,7 @@ impl Surface
                         break
                     }
 
-                    context.xcb_visualtype_next(&visuals)
+                    context.xcb_visualtype_next(ref visuals)
                 }
             }
 
@@ -93,7 +93,7 @@ impl Surface
                 break
             }
 
-            context.xcb_depth_next(&depths)
+            context.xcb_depth_next(ref depths)
         }
 
         if visual == 0
@@ -161,7 +161,7 @@ impl Surface
         className += "\0Swag\0"
         try LinuxDesktop.property(context, id, 67, 31, 8, cast(u32, className.count), className.buffer)
         let process = cast(u32, Env.Process.currentProcessId())
-        try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_NET_WM_PID"), 6, 32, 1, &process)
+        try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_NET_WM_PID"), 6, 32, 1, ref process)
         if app.appIcon.isValid()
         {
             var icons: Array!{u32}
@@ -185,7 +185,7 @@ impl Surface
         let owner = app.mainSurface
         if owner and owner.windowId != 0
         {
-            try LinuxDesktop.property(context, id, 68, 33, 32, 1, &owner.windowId)
+            try LinuxDesktop.property(context, id, 68, 33, 32, 1, ref owner.windowId)
         }
 
         result.position = {x, y, physicalWidth, physicalHeight}
@@ -194,7 +194,7 @@ impl Surface
         if context.cursors[context.currentCursor] != 0
         {
             let cursor = context.cursors[context.currentCursor]
-            try LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, id, 1 << 14, &cursor))
+            try LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, id, 1 << 14, ref cursor))
         }
 
         context.surfaces.add(result)
@@ -260,9 +260,9 @@ impl Surface
         return .drawable
     }
 
-    internal mtd const nativeRenderHandle()->const *void?
+    internal mtd const nativeRenderHandle()->maybe *const void
     {
-        return .windowId != 0 ? &.drawable : null
+        return .windowId != 0 ? ref .drawable : null
     }
 
     internal mtd requestNativeFocus()
@@ -300,7 +300,7 @@ impl Surface
     // The window manager applies opacity after EGL swaps.
     internal mtd frameOpacity()->f32 => 1
 
-    internal mtd presentNativeTarget(target: const *Pixel.RenderTarget, _: Math.Rectangle, _: bool)->bool fail
+    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget, _: Math.Rectangle, _: bool)->bool fail
     {
         return try .app.rendererOgl.blitRenderTargetToWindow(target, .rc.width, .rc.height)
     }
@@ -333,7 +333,7 @@ impl Surface
 
         let context = expect LinuxDesktop.ensure()
         let kind    = expect LinuxDesktop.atom(context, .flags.has(.ToolWindow) ? "_NET_WM_WINDOW_TYPE_UTILITY" : "_NET_WM_WINDOW_TYPE_NORMAL")
-        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_TYPE"), 4, 32, 1, &kind)
+        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_TYPE"), 4, 32, 1, ref kind)
         .applyNativeSizeHints(context)
         .setNativeState("_NET_WM_STATE_ABOVE", .topMost)
     }
@@ -354,7 +354,7 @@ impl Surface
         expect LinuxDesktop.property(context, .windowId, 40, 41, 32, 18, hints)
     }
 
-    private mtd setNativeState(name: string, enabled: bool, secondName: string? = null)
+    private mtd setNativeState(name: string, enabled: bool, secondName: maybe string = null)
     {
         if .windowId == 0
         {
@@ -369,7 +369,7 @@ impl Surface
         {
             let bytes  = expect LinuxDesktop.readProperty(context, .windowId, stateProperty)
             var states: Array!{u32}
-            let values = cast(const [*]u32?, bytes.buffer)
+            let values = cast(maybe [*] const u32, bytes.buffer)
             for index in bytes.count / 4
             {
                 let value = (unwrap values)[index]
@@ -489,7 +489,7 @@ impl Surface
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
         let above: u32 = 0
-        expect LinuxDesktop.check(context, context.xcb_configure_window_checked(connection, .windowId, 1 << 6, &above))
+        expect LinuxDesktop.check(context, context.xcb_configure_window_checked(connection, .windowId, 1 << 6, ref above))
         expect LinuxDesktop.send(context, .windowId, expect LinuxDesktop.atom(context, "_NET_ACTIVE_WINDOW"), [1, 0, 0, 0, 0])
     }
 
@@ -534,7 +534,7 @@ impl Surface
 
         let context = expect LinuxDesktop.ensure()
         let value   = cast(u32, cast(f64, next) * 4294967295.0_f64)
-        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_OPACITY"), 6, 32, 1, &value)
+        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_OPACITY"), 6, 32, 1, ref value)
     }
 
     // Hides the surface without releasing its native or rendering resources.
@@ -654,11 +654,11 @@ impl Surface
             }
 
             defer Linux.free(reply)
-            point[] = {cast(f32, reply.dst_x) / .dpiScale, cast(f32, reply.dst_y) / .dpiScale}
+            deref point = {cast(f32, reply.dst_x) / .dpiScale, cast(f32, reply.dst_y) / .dpiScale}
             return
         }
 
-        point[] = {(point.x - .position.x) / .dpiScale, (point.y - .position.y) / .dpiScale}
+        deref point = {(point.x - .position.x) / .dpiScale, (point.y - .position.y) / .dpiScale}
     }
 
     // Converts logical client coordinates to physical desktop coordinates in place.
@@ -680,11 +680,11 @@ impl Surface
             }
 
             defer Linux.free(reply)
-            point[] = {reply.dst_x, reply.dst_y}
+            deref point = {reply.dst_x, reply.dst_y}
             return
         }
 
-        point[] = {point.x * .dpiScale + .position.x, point.y * .dpiScale + .position.y}
+        deref point = {point.x * .dpiScale + .position.x, point.y * .dpiScale + .position.y}
     }
 
     // Shows the surface and emits its one-time initialization event when needed.
@@ -774,7 +774,7 @@ impl Surface
         let context    = expect LinuxDesktop.ensure()
         let bytes      = catch LinuxDesktop.readProperty(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_STATE")) { return; }
         let count      = bytes.count / 4
-        let values     = cast(const [*]u32?, bytes.buffer)
+        let values     = cast(maybe [*] const u32, bytes.buffer)
         let horizontal = expect LinuxDesktop.atom(context, "_NET_WM_STATE_MAXIMIZED_HORZ")
         let vertical   = expect LinuxDesktop.atom(context, "_NET_WM_STATE_MAXIMIZED_VERT")
         let hidden     = expect LinuxDesktop.atom(context, "_NET_WM_STATE_HIDDEN")
@@ -839,7 +839,7 @@ impl Surface
                 event.type          = kind
                 event.data          = [id, cast(u32, param & 0xFFFFFFFF), cast(u32, param >> 32), 0, 0]
                 var outcome: Swag.Error
-                catch LinuxDesktop.check(context, context.xcb_send_event_checked(connection, 0, window, 0, cast(const [*]u8, &event))) as outcome
+                catch LinuxDesktop.check(context, context.xcb_send_event_checked(connection, 0, window, 0, cast([*] const u8, ref event))) into outcome
                 return outcome.value() == null
             }
 
@@ -865,7 +865,7 @@ impl Surface
     // The image is owned until replacement or surface destruction. Without a tray manager,
     // a native surface or a valid image, nothing is published. Activation and context-menu
     // requests arrive through [[Gui.SysUserEvent]].
-    mtd setTrayIcon(icon: Image, tip: string? = null)
+    mtd setTrayIcon(icon: Image, tip: maybe string = null)
     {
         if .windowId == 0 or not icon.isValid()
         {
@@ -931,7 +931,7 @@ impl Surface
         event.window        = manager
         event.type          = expect LinuxDesktop.atom(context, "_NET_SYSTEM_TRAY_OPCODE")
         event.data          = [0, 0, id, 0, 0]
-        expect LinuxDesktop.check(context, context.xcb_send_event_checked(connection, 0, manager, 0, cast(const [*]u8, &event)))
+        expect LinuxDesktop.check(context, context.xcb_send_event_checked(connection, 0, manager, 0, cast([*] const u8, ref event)))
     }
 
     // Reports whether this surface has an icon registered with the current XEmbed manager.
@@ -1078,7 +1078,7 @@ impl Surface
         .geometryPending = false
 
         var origin: Math.Point
-        .surfaceToScreen(&origin)
+        .surfaceToScreen(ref origin)
         .position.x = origin.x
         .position.y = origin.y
         if .rc.width != .clientWidth or .rc.height != .clientHeight

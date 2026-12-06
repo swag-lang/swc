@@ -11,14 +11,14 @@ using Swag, Core, Pixel
     host.setup(600, 300)
 
     let metrics = host.root.themeMetrics()
-    let short   = PushButton.create(&host.root, "OK")
-    let long    = PushButton.create(&host.root, "Create an encrypted container right now")
+    let short   = PushButton.create(ref host.root, "OK")
+    let long    = PushButton.create(ref host.root, "Create an encrypted container right now")
 
     Swag.require(short.measure({}).preferred.x == metrics.btnPush_Width)
     Swag.require(long.measure({}).preferred.x > metrics.btnPush_Width)
 
     // A width the caller stated is never second-guessed.
-    let pinned = PushButton.create(&host.root, "Create an encrypted container right now", {0, 0, 90, 30})
+    let pinned = PushButton.create(ref host.root, "Create an encrypted container right now", {0, 0, 90, 30})
     Swag.require(pinned.measure({}).preferred.x == 90)
 
     // Re-labelling is enough: the button follows the new caption on the next measure.
@@ -37,14 +37,14 @@ using Swag, Core, Pixel
 
     const Sentence = "Encrypted storage that looks and behaves like a regular Windows drive and keeps working when the application closes."
 
-    let label = Label.create(&host.root, Sentence, {}, null, .WordWrap | .AutoHeight)
+    let label = Label.create(ref host.root, Sentence, {}, null, .WordWrap | .AutoHeight)
     let wide  = label.measure({500, 0}).preferred
     let tight = label.measure({160, 0}).preferred
     Swag.require(tight.y > wide.y)
     Swag.require(wide.y > 0)
 
     // Without the wrap flag the text stays on one line whatever it is offered.
-    let single = Label.create(&host.root, Sentence, {}, null, .AutoHeight)
+    let single = Label.create(ref host.root, Sentence, {}, null, .AutoHeight)
     Swag.require(single.measure({160, 0}).preferred.y == single.measure({500, 0}).preferred.y)
 }
 
@@ -54,7 +54,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(600, 300)
 
-    let combo = ComboBox.create(&host.root)
+    let combo = ComboBox.create(ref host.root)
     combo.addItem("en")
     let narrow = combo.measure({}).preferred.x
     combo.addItem("a language with a very long name indeed")
@@ -70,7 +70,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(500, 80)
 
-    let row  = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 500, 40})
+    let row  = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 500, 40})
     let name = Label.create(row, "", {0, 0, 0, 32})
     let size = Label.create(row, "", {0, 0, 0, 32})
     size.margin.x = 8
@@ -91,7 +91,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(400, 300)
 
-    let band = StackLayoutCtrl.create(&host.root, .Top)
+    let band = StackLayoutCtrl.create(ref host.root, .Top)
     band.dockStyle = .Top
     band.spacing   = 4
 
@@ -116,17 +116,17 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(500, 300)
-    defer discard catch applyLanguage(&host.app.resources, ReferenceLanguage)
+    defer discard catch applyLanguage(ref host.app.resources, ReferenceLanguage)
 
     // "Reset to default" and its French wording are not the same width, and neither
     // button was given one: the row arranges them from what they say they need.
-    let row    = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 500, 40})
+    let row    = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 500, 40})
     let cancel = PushButton.create(row, strings().dlg_Cancel)
     let remove = PushButton.create(row, strings().prop_ResetDefault)
     row.computeLayout()
     let englishRemove = remove.position.width
 
-    expect applyLanguage(&host.app.resources, "fr")
+    expect applyLanguage(ref host.app.resources, "fr")
     cancel.setText(strings().dlg_Cancel)
     remove.setText(strings().prop_ResetDefault)
     row.computeLayout()
@@ -135,12 +135,12 @@ using Swag, Core, Pixel
     Swag.require(remove.position.width > englishRemove)
 
     // Nothing ends up narrower than what it has to show, in either language.
-    Testing.assertContentFits(&host.root)
-    expect applyLanguage(&host.app.resources, ReferenceLanguage)
+    Testing.assertContentFits(ref host.root)
+    expect applyLanguage(ref host.app.resources, ReferenceLanguage)
     cancel.setText(strings().dlg_Cancel)
     remove.setText(strings().prop_ResetDefault)
     row.computeLayout()
-    Testing.assertContentFits(&host.root)
+    Testing.assertContentFits(ref host.root)
     Swag.require(remove.position.width == englishRemove)
 }
 
@@ -150,7 +150,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(300, 400)
 
-    let form = FormLayoutCtrl.create(&host.root, {helpHeight: 16}, {0, 0, 300, 400})
+    let form = FormLayoutCtrl.create(ref host.root, {helpHeight: 16}, {0, 0, 300, 400})
     discard form.addTextField("SHORT", help: "One")
     discard form.addTextField("LONG", help: "A sentence long enough that it has to be laid out over several lines inside this narrow form.")
     form.computeLayout()
@@ -169,7 +169,7 @@ using Swag, Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(400, 120)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 120, 32})
+    let row   = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 120, 32})
     let label = Label.create(row, "a name far longer than the row that shows it", {0, 0, 0, 32}, null, .Ellipsis)
     label.layoutSpec.policyX = .Expand
     row.computeLayout()
@@ -179,5 +179,5 @@ using Swag, Core, Pixel
     Swag.require(wanted.x > row.position.width)
 
     // And it is not a fault, because that label ends in an ellipsis.
-    Testing.assertContentFits(&host.root)
+    Testing.assertContentFits(ref host.root)
 }

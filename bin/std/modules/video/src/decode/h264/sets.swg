@@ -53,10 +53,10 @@ func dequantLevel(level: s32, scale: u32, shift: u32)->s16 => cast(s16, Math.cla
 
 // Stores the levels of one block, decoded in scan order, at their raster positions, dequantized
 // with one row of the scaling table.
-func(COUNT: u32) storeLevels(levels: const *[16] s16, coeffs: [*] s16, order: u64, scale: const [*] u32, shift: u32)
+func storeLevels!{COUNT: u32}(levels: *const ([16] s16), coeffs: [*] s16, order: u64, scale: [*] const u32, shift: u32)
 {
     using Core.Math.Simd
-    let input   = cast(const [*] u16, levels)
+    let input   = cast([*] const u16, levels)
     let zero    = splat(0_u16)
     let low     = bitmask(load(input) != zero)
     let high    = bitmask(load(input + 8) != zero)
@@ -65,7 +65,7 @@ func(COUNT: u32) storeLevels(levels: const *[16] s16, coeffs: [*] s16, order: u6
     {
         let index  = cast(u64, Swag.trailingZeros(present))
         let raster = cast(u64, ResidualOrder[order + index])
-        let level  = cast(s32, levels[][index])
+        let level  = cast(s32, (deref levels)[index])
         coeffs[raster] = dequantLevel(level, scale[raster], shift)
         present        &= present - 1
     }
@@ -165,7 +165,7 @@ private func parseScalingList(bits: *BitReader, list: [..] u8)->bool
 }
 
 // Fills `list` with `values`.
-private func setList(list: [..] u8, values: const [..] u8)
+private func setList(list: [..] u8, values: [..] const u8)
 {
     for index in list.count
     {
@@ -254,7 +254,7 @@ private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8
 impl Sps
 {
     // Parses one sequence parameter set payload.
-    mtd parse(payload: const [..] u8, readVuiTiming = false) fail
+    mtd parse(payload: [..] const u8, readVuiTiming = false) fail
     {
         var bits: BitReader
         bits.init(payload)
@@ -269,14 +269,14 @@ impl Sps
         discard bits.ue()     // seq_parameter_set_id, checked by the caller.
 
         // Every list weight defaults to 16, the flat matrix.
-        for &value in .scaling4
+        for ref value in .scaling4
         {
-            value[] = 16
+            deref value = 16
         }
 
-        for &value in .scaling8
+        for ref value in .scaling8
         {
-            value[] = 16
+            deref value = 16
         }
 
         .transformBypass      = false
@@ -330,7 +330,7 @@ impl Sps
             .hasScaling = bits.bit() != 0
             if .hasScaling
             {
-                parseScalingMatrices(&bits, me, .scaling4, .scaling8, fromSps: true, listCount: chromaFormat == 3 ? 12 : 8)
+                parseScalingMatrices(ref bits, me, .scaling4, .scaling8, fromSps: true, listCount: chromaFormat == 3 ? 12 : 8)
             }
         }
 
@@ -429,7 +429,7 @@ impl Sps
         {
             if bits.bit()
             {
-                readSampleAspectRatio(&bits, me)
+                readSampleAspectRatio(ref bits, me)
             }
 
             if bits.bit()
@@ -450,7 +450,7 @@ impl Sps
 
             if readVuiTiming
             {
-                try .readTiming(&bits)
+                try .readTiming(ref bits)
             }
         }
 
@@ -623,7 +623,7 @@ impl Pps
 {
     // Parses one picture parameter set payload and resolves its dequantization tables
     // against `sps`.
-    mtd parse(payload: const [..] u8, sps: *Sps) fail
+    mtd parse(payload: [..] const u8, sps: *Sps) fail
     {
         var bits: BitReader
         bits.init(payload)
@@ -672,7 +672,7 @@ impl Pps
                     listCount += sps.chromaFormat == 3 ? 6 : 2
                 }
 
-                parseScalingMatrices(&bits, sps, scaling4, scaling8, fromSps: false, listCount: listCount)
+                parseScalingMatrices(ref bits, sps, scaling4, scaling8, fromSps: false, listCount: listCount)
             }
 
             .chromaQpOffset[1] = bits.se()
@@ -693,7 +693,7 @@ impl Pps
     }
 
     // Builds the per-QP dequantization multipliers from the effective weight lists.
-    mtd buildDequant(scaling4, scaling8: const [..] u8)
+    mtd buildDequant(scaling4, scaling8: [..] const u8)
     {
         for list in 6_u64
         {

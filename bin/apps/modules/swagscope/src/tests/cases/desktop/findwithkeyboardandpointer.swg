@@ -15,7 +15,7 @@ using Core, Gui, Pixel
     window.openFile(file)
     journey.waitForFile(file)
 
-    var input = Testing.DesktopInput.create(&journey.app, journey.surface)
+    var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
     input.shortcut(.F, .Control)
     journey.waitFor("native find shortcut", func|window|()->bool => window.searchBar.isLocallyVisible() and
                                                                     window.searchBox.hasFocus())
@@ -28,7 +28,7 @@ using Core, Gui, Pixel
                                                                   window.searchComplete and
                                                                   window.searchMatches.count == 3)
 
-    input.click(&window.searchNext.wnd)
+    input.click(ref window.searchNext.wnd)
     journey.waitFor("native next match", func|window|()->bool => window.searchIndex == 1)
     input.shortcut(.F3, .Shift)
     journey.waitFor("native previous match", func|window|()->bool => window.searchIndex == 0)

@@ -27,9 +27,9 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     let content  = "BT /F0 24 Tf 1 0 0 RG 2 w 0 Tr (fill) Tj 1 Tr (stroke) Tj 2 Tr (both) Tj 3 Tr (invisible) Tj 4 Tr (fillclip) Tj 5 Tr (strokeclip) Tj 6 Tr (bothclip) Tj 7 Tr (clip) Tj ET"
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     let items    = document.pages[0].items
     Swag.require(items.count == 8)
     Swag.require(items[0].textRenderMode == 0 and
@@ -78,9 +78,9 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     let content  = "BT /F0 36 Tf 1 0 0 RG 3 w 1 Tr 10 35 Td (STROKE) Tj ET"
-    let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     let image    = expect document.editPage(0).render()
     var redPixels: u64
     for y in image.height
@@ -108,9 +108,9 @@ using Core, Core.Math, Pdf
     expect File.writeAllBytes(fontPath, FontBytes)
 
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 72 /LastChar 72 /Widths [743.1640625] >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 72 /LastChar 72 /Widths [743.1640625] >>")
     let content  = "BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 0 d 1 Tr 20 100 Td (H) Tj ET BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 1 d 1 Tr 370 100 Td (H) Tj ET"
-    let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice(), "[0 0 720 700]").toSlice())
+    let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice(), "[0 0 720 700]").toSlice())
     Swag.require(document.pages[0].items.count == 2)
     Swag.require(document.pages[0].items[0].hasStroke and not document.pages[0].items[0].textStrokeFallback)
     Swag.require(document.pages[0].items[1].hasStroke and not document.pages[0].items[1].textStrokeFallback)
@@ -237,9 +237,9 @@ using Core, Core.Math, Pdf
 {
     let content = "BT /F0 10 Tf 0 -1 1 0 20 30 Tm 5 0 Td (A) Tj 12 TL T* (B) Tj ET"
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     let page     = document.pages[0]
     Swag.require(page.items.count == 2)
 
@@ -257,10 +257,10 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 66 /Widths [1000 500] >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 66 /Widths [1000 500] >>")
 
     let content  = "BT /F0 10 Tf 0 0 Td (AB) Tj (C) Tj ET"
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     let page     = document.pages[0]
     Swag.require(page.items.count == 2)
 
@@ -268,7 +268,7 @@ using Core, Core.Math, Pdf
     Swag.require(Math.isEqualEpsilon(page.items[1].itemTransform().tx - page.items[0].itemTransform().tx, 15, 0.01))
 
     let kerned = "BT /F0 10 Tf 0 0 Td [(A) -500 (B)] TJ ET"
-    let second = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, kerned), objects.toSlice()).toSlice())
+    let second = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, kerned), objects.toSlice()).toSlice())
     Swag.require(second.pages[0].items.count == 2)
 
     // One em for "A", then five extra points of kerning.
@@ -281,10 +281,10 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 
     let content  = "BT /F0 10 Tf 3 Tr (hidden) Tj 0 Tr (shown) Tj ET"
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     Swag.require(pageText(document.pages[0]) == "hiddenshown")
     Swag.require(document.pages[0].items.count == 2)
     Swag.require(document.pages[0].items[0].invisibleText)
@@ -298,9 +298,9 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     let content  = "BT /F0 10 Tf 10 80 Td 3 Tr (hidden) Tj 0 Tr (shown) Tj 7 Tr (clipped) Tj ET"
-    let bytes    = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let bytes    = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice())
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-invisible-%{X016}.pdf", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes.toSlice())
@@ -311,7 +311,7 @@ using Core, Core.Math, Pdf
     Swag.require(text.contains(cast(string, "shown")))
     Swag.require(text.contains(cast(string, "clipped")))
     var page    = expect reader.loadPage(0)
-    let indexed = TextIndex.build(&page)
+    let indexed = TextIndex.build(ref page)
     Swag.require(text == indexed.text)
 }
 
@@ -319,9 +319,9 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Ty#70e /Font /Subtype /Ty#70e1 /BaseFont /Helve#74ica /Encoding << /Differences [65 /eacute] >> >>")
+    addObject(ref objects, 5, "<< /Ty#70e /Font /Subtype /Ty#70e1 /BaseFont /Helve#74ica /Encoding << /Differences [65 /eacute] >> >>")
     let content  = "BT /F#2f0 10 Tf (A) Tj /F#G1 10 Tf (A) Tj ET"
-    let bytes    = singlePagePdf("/Fo#6Et << /#46#2F0 5 0 R /F#G1 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+    let bytes    = singlePagePdf("/Fo#6Et << /#46#2F0 5 0 R /F#G1 5 0 R >>", cast([..] const u8, content), objects.toSlice())
     let document = expect Document.decode(bytes.toSlice())
     Swag.require(pageText(document.pages[0]) == "éé")
 }
@@ -330,11 +330,11 @@ using Core, Core.Math, Pdf
 #test
 {
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding 6 0 R >>")
-    addObject(&objects, 6, "<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [65 /eacute /Euro] >>")
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding 6 0 R >>")
+    addObject(ref objects, 6, "<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [65 /eacute /Euro] >>")
 
     let content  = "BT /F0 10 Tf (ABC) Tj ET"
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     Swag.require(pageText(document.pages[0]) == "é€C")
 }
 
@@ -356,11 +356,11 @@ endcmap
 """
 
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>")
-    addStreamObject(&objects, 6, "", cast(const [..] u8, cmap))
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>")
+    addStreamObject(ref objects, 6, "", cast([..] const u8, cmap))
 
     let content  = "BT /F0 10 Tf (ABCD) Tj ET"
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     Swag.require(pageText(document.pages[0]) == "ABabc")
 }
 
@@ -384,11 +384,11 @@ endcmap
 """
 
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Calibri-Bold /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>")
-    addStreamObject(&objects, 6, "", cast(const [..] u8, cmap))
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Calibri-Bold /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>")
+    addStreamObject(ref objects, 6, "", cast([..] const u8, cmap))
 
     let content  = "BT /F0 10 Tf (B) Tj ET"
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     Swag.require(document.pages[0].fonts[0].codeBytes == 1)
     Swag.require(pageText(document.pages[0]) == "B")
 }
@@ -408,12 +408,12 @@ endcmap
 """
 
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Custom /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>")
-    addObject(&objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Custom /DW 1000 /W [3 [500 250]] >>")
-    addStreamObject(&objects, 7, "", cast(const [..] u8, cmap))
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Custom /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>")
+    addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Custom /DW 1000 /W [3 [500 250]] >>")
+    addStreamObject(ref objects, 7, "", cast([..] const u8, cmap))
 
     let content  = "BT /F0 20 Tf <00030004> Tj <0003> Tj ET"
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
     let page     = document.pages[0]
     Swag.require(page.items.count == 2)
     Swag.require(page.items[0].textValue() == "Hi")
@@ -436,12 +436,12 @@ endcmap
 {
     const glyphMap: [10] u8 = [0, 0, 0, 1, 0, 2, 0, 7, 0, 8]
     var objects: Array!{u8}
-    addObject(&objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Custom /Encoding /Identity-H /DescendantFonts [6 0 R] >>")
-    addObject(&objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Custom /CIDToGIDMap 7 0 R >>")
-    addStreamObject(&objects, 7, "", glyphMap)
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Custom /Encoding /Identity-H /DescendantFonts [6 0 R] >>")
+    addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Custom /CIDToGIDMap 7 0 R >>")
+    addStreamObject(ref objects, 7, "", glyphMap)
 
-    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, ""), objects.toSlice()).toSlice())
-    let font     = &document.pages[0].fonts[0]
+    let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, ""), objects.toSlice()).toSlice())
+    let font     = ref document.pages[0].fonts[0]
     Swag.require(not font.identityGlyphs)
     Swag.require(font.glyphIndex(3) == {index: 7, found: true})
     Swag.require(font.glyphIndex(4) == {index: 8, found: true})

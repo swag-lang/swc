@@ -16,10 +16,10 @@ func runLocal(count: u32)->u32
 func runMacro(count: u32)->u32
 {
     var sum = 0_u32
-    InlineLocalForwardCall.visitTwice(count, &sum) #code(index, data)
+    InlineLocalForwardCall.visitTwice(count, ref sum) #code(index, data)
     {
         let total = cast(*u32, unwrap data)
-        total[] += index
+        deref total += index
     }
     return sum
 }

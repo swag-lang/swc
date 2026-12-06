@@ -76,8 +76,8 @@ const LOSSLESS_ALPHABET_SIZES: [LOSSLESS_HUFFMAN_TREES] u32 = [
 
 struct LosslessBitReader
 {
-    late ptr:  const [*] u8
-    late last: const [*] u8
+    late ptr:  [*] const u8
+    late last: [*] const u8
     bits:      u64
     nBits:     u32
 }
@@ -90,14 +90,14 @@ impl LosslessBitReader
         if .last - .ptr >= 8 and .nBits <= 8
         {
             // The eighth byte remains available for the next refill.
-            let word = cast(const [*] u64, .ptr)[0] & 0x00FFFFFFFFFFFFFF_u64
+            let word = cast([*] const u64, .ptr)[0] & 0x00FFFFFFFFFFFFFF_u64
             .bits  |= word << .nBits
             .ptr   += 7
             .nBits += 56
         }
         else
         {
-            .bits  |= cast(u64, .ptr[]) << .nBits
+            .bits  |= cast(u64, deref .ptr) << .nBits
             .ptr   += 1
             .nBits += 8
         }
@@ -214,7 +214,7 @@ impl LosslessHuffmanGroup
 
         .literalMask = count - 1
         .literalTable.resize(count)
-        Memory.copy(.literalTable.storage(), &entries[0], count * #sizeof(u32))
+        Memory.copy(.literalTable.storage(), ref entries[0], count * #sizeof(u32))
     }
 
     #[Swag.Inline]
@@ -236,7 +236,7 @@ impl LosslessHuffmanGroup
 
         let red       = try .trees[LOSSLESS_HUFF_RED].next(reader)
         let blue      = try .trees[LOSSLESS_HUFF_BLUE].next(reader)
-        let alphaTree = &.trees[LOSSLESS_HUFF_ALPHA]
+        let alphaTree = ref .trees[LOSSLESS_HUFF_ALPHA]
         let alpha     = alphaTree.maxLength ? (try alphaTree.next(reader)) : alphaTree.nodes[0].symbol
         return red | (green << 8) | (blue << 16) | (alpha << 24)
     }
@@ -365,7 +365,7 @@ impl LosslessHuffmanTree
         .nodes[node].symbol = symbol
     }
 
-    mtd build(codeLengths: const [..] u32) fail
+    mtd build(codeLengths: [..] const u32) fail
     {
         var symbolCount: u32
         var lastSymbol:  u32
@@ -391,7 +391,7 @@ impl LosslessHuffmanTree
         .nodes.resize(2 * symbolCount - 1)
         .nodeCount = 1
         Memory.clear(cast([*] void, .nodes.storage()), .nodes.count * #sizeof(LosslessHuffmanNode))
-        Memory.clear(&.lut[0], #sizeof(.lut))
+        Memory.clear(ref .lut[0], #sizeof(.lut))
 
         if symbolCount == 1
         {
@@ -422,7 +422,7 @@ impl LosslessHuffmanTree
            lastSymbol <= LOSSLESS_LUT_SYMBOL_MASK and
            nextCodes[maxLength] + histogram[maxLength] == (1_u32 << maxLength)
         {
-            .buildComplete(codeLengths, &histogram, &nextCodes, maxLength)
+            .buildComplete(codeLengths, ref histogram, ref nextCodes, maxLength)
             return
         }
 
@@ -449,14 +449,14 @@ impl LosslessHuffmanTree
     // Its leaves come first at each depth. The branches link to consecutive pairs
     // in the following level, so no insertion needs to walk from the root.
     #[Swag.NoInline]
-    private mtd buildComplete(codeLengths: const [..] u32, histogram, firstCodes: const *[LOSSLESS_MAX_CODE_LENGTH + 1] u32, maxLength: u32)
+    private mtd buildComplete(codeLengths: [..] const u32, histogram, firstCodes: *const ([LOSSLESS_MAX_CODE_LENGTH + 1] u32), maxLength: u32)
     {
         var levelOffsets: [LOSSLESS_MAX_CODE_LENGTH + 1] u32
         var written:      u32
         for level in maxLength + 1
         {
-            let slots  = (1_u32 << level) - firstCodes[][level]
-            let leaves = histogram[][level]
+            let slots  = (1_u32 << level) - (deref firstCodes)[level]
+            let leaves = (deref histogram)[level]
             let next   = written + slots
             levelOffsets[level] = written
             for branch in slots - leaves
@@ -478,7 +478,7 @@ impl LosslessHuffmanTree
             }
 
             let rank = ranks[length]
-            let code = firstCodes[][length] + rank
+            let code = (deref firstCodes)[length] + rank
             let node = levelOffsets[length] + rank
             .nodes[node].symbol   = cast(u32, symbol)
             .nodes[node].children = LOSSLESS_LEAF_NODE
@@ -492,7 +492,7 @@ impl LosslessHuffmanTree
                 let width       = length - LOSSLESS_LUT_BITS
                 let primaryCode = code >> width
                 let prefix      = cast(u32, Math.reverse(cast(u16, primaryCode))) >> (16 - LOSSLESS_LUT_BITS)
-                let branch      = levelOffsets[LOSSLESS_LUT_BITS] + primaryCode - firstCodes[][LOSSLESS_LUT_BITS]
+                let branch      = levelOffsets[LOSSLESS_LUT_BITS] + primaryCode - (deref firstCodes)[LOSSLESS_LUT_BITS]
                 .lut[prefix] = cast(u16, (LOSSLESS_LUT_NODE_BASE + branch))
                 .nodes[branch].symbol = Math.max(.nodes[branch].symbol, width)
             }
@@ -552,13 +552,13 @@ impl LosslessHuffmanTree
         .nodes.resize(2 * symbolCount - 1)
         .nodeCount = 1
         Memory.clear(cast([*] void, .nodes.storage()), .nodes.count * #sizeof(LosslessHuffmanNode))
-        Memory.clear(&.lut[0], #sizeof(.lut))
+        Memory.clear(ref .lut[0], #sizeof(.lut))
 
         // Both symbols have width one, so the smaller symbol has code zero.
         var ordered = symbols
         if symbolCount == 2 and ordered[1] < ordered[0]
         {
-            swap(&ordered[0], &ordered[1])
+            swap(ref ordered[0], ref ordered[1])
         }
 
         for i in symbolCount
@@ -573,7 +573,7 @@ impl LosslessHuffmanTree
     }
 
     #[Swag.Inline]
-    mtd(INLINE_TAIL: bool = false) next(reader: *LosslessBitReader)->u32 fail
+    mtd next!{INLINE_TAIL: bool = false}(reader: *LosslessBitReader)->u32 fail
     {
         if reader.nBits < LOSSLESS_LUT_BITS and reader.ptr < reader.last
         {
@@ -662,7 +662,7 @@ impl LosslessHuffmanTree
                     fail InvalidFormatError{"WebP data ends inside a Huffman code"}
                 }
 
-                reader.bits  = reader.ptr[]
+                reader.bits  = deref reader.ptr
                 reader.ptr   += 1
                 reader.nBits = 8
             }
@@ -689,7 +689,7 @@ func losslessDistance(width: s32, code: u32)->s32
     return Math.max(distance, 1)
 }
 
-func losslessDecodeCodeLengths(reader: *LosslessBitReader, destination: [..] u32, codeLengthCodeLengths: const [..] u32) fail
+func losslessDecodeCodeLengths(reader: *LosslessBitReader, destination: [..] u32, codeLengthCodeLengths: [..] const u32) fail
 {
     var tree: LosslessHuffmanTree
     try tree.build(codeLengthCodeLengths)
@@ -751,7 +751,7 @@ func losslessDecodeCodeLengths(reader: *LosslessBitReader, destination: [..] u32
 }
 
 #[Swag.Propagate]
-func losslessDecodeHuffmanTree(reader: *LosslessBitReader, tree: *LosslessHuffmanTree?, alphabetSize: u32) fail
+func losslessDecodeHuffmanTree(reader: *LosslessBitReader, tree: maybe *LosslessHuffmanTree, alphabetSize: u32) fail
 {
     if reader.read(1)
     {
@@ -786,7 +786,7 @@ func losslessDecodeHuffmanTree(reader: *LosslessBitReader, tree: *LosslessHuffma
 
     var codeLengths: Array!{u32}
     codeLengths.resize(alphabetSize)
-    losslessDecodeCodeLengths(reader, codeLengths.toSlice(), Swag.makeSlice(&codeLengthCodeLengths[0], codeLengthCodeLengths.count))
+    losslessDecodeCodeLengths(reader, codeLengths.toSlice(), Swag.makeSlice(ref codeLengthCodeLengths[0], codeLengthCodeLengths.count))
     if tree
     {
         tree.build(codeLengths.toSlice())
@@ -794,7 +794,7 @@ func losslessDecodeHuffmanTree(reader: *LosslessBitReader, tree: *LosslessHuffma
 }
 
 #[Swag.Propagate]
-func losslessDecodeHeader(reader: *LosslessBitReader, source: const [..] u8, width: *s32, height: *s32) fail
+func losslessDecodeHeader(reader: *LosslessBitReader, source: [..] const u8, width: *s32, height: *s32) fail
 {
     reader.ptr   = source.buffer
     reader.last  = reader.ptr + source.count
@@ -805,8 +805,8 @@ func losslessDecodeHeader(reader: *LosslessBitReader, source: const [..] u8, wid
         fail InvalidFormatError{"WebP lossless stream does not start with the VP8L signature"}
     }
 
-    width[]  = cast(s32, reader.read(14)) + 1
-    height[] = cast(s32, reader.read(14)) + 1
+    deref width  = cast(s32, reader.read(14)) + 1
+    deref height = cast(s32, reader.read(14)) + 1
     discard reader.read(1)
     if reader.read(3) != 0
     {
@@ -844,7 +844,7 @@ func losslessDecodeTransform(reader: *LosslessBitReader, transform: *LosslessTra
     {
     case LOSSLESS_TRANSFORM_PREDICTOR, LOSSLESS_TRANSFORM_CROSS_COLOR:
         transform.bits = try reader.read(3) + 2
-        try losslessDecodePixels(reader, &transform.pixels, losslessTileCount(width, transform.bits), losslessTileCount(height, transform.bits), 0, false)
+        try losslessDecodePixels(reader, ref transform.pixels, losslessTileCount(width, transform.bits), losslessTileCount(height, transform.bits), 0, false)
         return width
 
     case LOSSLESS_TRANSFORM_SUBTRACT_GREEN:
@@ -860,7 +860,7 @@ func losslessDecodeTransform(reader: *LosslessBitReader, transform: *LosslessTra
         default: transform.bits = 0
         }
 
-        try losslessDecodePixels(reader, &transform.pixels, cast(s32, colorCount), 1, 4 * 256, false)
+        try losslessDecodePixels(reader, ref transform.pixels, cast(s32, colorCount), 1, 4 * 256, false)
         var offset = 4_u64
         while offset < transform.pixels.count
         {
@@ -887,9 +887,9 @@ func losslessDecodeHuffmanGroups(reader: *LosslessBitReader, groups: *Array!{Los
 
     if topLevel and (try reader.read(1))
     {
-        huffmanBits[] = try reader.read(3) + 2
-        let tileWidth  = losslessTileCount(width, huffmanBits[])
-        let tileHeight = losslessTileCount(height, huffmanBits[])
+        deref huffmanBits = try reader.read(3) + 2
+        let tileWidth  = losslessTileCount(width, deref huffmanBits)
+        let tileHeight = losslessTileCount(height, deref huffmanBits)
         let tileCount  = tileWidth * tileHeight
         try losslessDecodePixels(reader, huffmanPixels, tileWidth, tileHeight, 0, false)
         let huffmanData = cast([*] u8, huffmanPixels.storage())
@@ -941,7 +941,7 @@ func losslessDecodeHuffmanGroups(reader: *LosslessBitReader, groups: *Array!{Los
     let groupData = groups.storage()
     for realIndex in maxGroupIndex + 1
     {
-        var group: *LosslessHuffmanGroup?
+        var group: maybe *LosslessHuffmanGroup
         if mapping.isEmpty()
         {
             group = groupData + realIndex
@@ -959,10 +959,10 @@ func losslessDecodeHuffmanGroups(reader: *LosslessBitReader, groups: *Array!{Los
                 alphabetSize += 1 << colorCacheBits
             }
 
-            var tree: *LosslessHuffmanTree?
+            var tree: maybe *LosslessHuffmanTree
             if group
             {
-                tree = &group.trees[treeIndex]
+                tree = ref group.trees[treeIndex]
             }
 
             try losslessDecodeHuffmanTree(reader, tree, alphabetSize)
@@ -1040,7 +1040,7 @@ private func losslessUniformByteTree(tree: *LosslessHuffmanTree)->bool
 }
 
 #[Swag.Inline]
-private func losslessLoadReversedBytes(source: const [*] u8, shift: u8)->Math.Simd.U8x16
+private func losslessLoadReversedBytes(source: [*] const u8, shift: u8)->Math.Simd.U8x16
 {
     using Math.Simd
     var bytes = load(source)
@@ -1056,12 +1056,12 @@ private func losslessLoadReversedBytes(source: const [*] u8, shift: u8)->Math.Si
     return Math.reverse(bytes)
 }
 
-func(CHANNELS: u32) losslessDecodeByteLiterals(reader: *LosslessBitReader, output: [*] u32, count: u64, color: u32)->bool
+func losslessDecodeByteLiterals!{CHANNELS: u32}(reader: *LosslessBitReader, output: [*] u32, count: u64, color: u32)->bool
 {
     using Math.Simd
 
     #[Swag.Inline]
-    func readByte(source: const [*] u8, shift: u8)->u32
+    func readByte(source: [*] const u8, shift: u8)->u32
     {
         var byte = cast(u16, source[0])
         if shift
@@ -1147,15 +1147,15 @@ private struct LosslessByteLiteralLayout
 
 private func losslessByteLiteralLayout(group: *LosslessHuffmanGroup)->LosslessByteLiteralLayout
 {
-    let green = &group.trees[LOSSLESS_HUFF_GREEN]
+    let green = ref group.trees[LOSSLESS_HUFF_GREEN]
     if not losslessUniformByteTree(green) or not losslessHasOnlyLiterals(green)
     {
         return {}
     }
 
-    let red   = &group.trees[LOSSLESS_HUFF_RED]
-    let blue  = &group.trees[LOSSLESS_HUFF_BLUE]
-    let alpha = &group.trees[LOSSLESS_HUFF_ALPHA]
+    let red   = ref group.trees[LOSSLESS_HUFF_RED]
+    let blue  = ref group.trees[LOSSLESS_HUFF_BLUE]
+    let alpha = ref group.trees[LOSSLESS_HUFF_ALPHA]
     if losslessUniformByteTree(red) and losslessUniformByteTree(blue)
     {
         if losslessUniformByteTree(alpha)
@@ -1192,7 +1192,7 @@ private func losslessDecodeByteLayout(reader: *LosslessBitReader, layout: Lossle
 // Every tile then consumes the same canonical color bytes and emits the same constants.
 private func losslessDecodeUniformByteGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, output: [*] u32, pixelCount: u64)->bool
 {
-    let layout = losslessByteLiteralLayout(&groups[0])
+    let layout = losslessByteLiteralLayout(ref groups[0])
     if not layout.channels
     {
         return false
@@ -1200,7 +1200,7 @@ private func losslessDecodeUniformByteGroups(reader: *LosslessBitReader, groups:
 
     for index in 1 until groups.count
     {
-        let other = losslessByteLiteralLayout(&groups[index])
+        let other = losslessByteLiteralLayout(ref groups[index])
         if other.channels != layout.channels or other.color != layout.color
         {
             return false
@@ -1231,7 +1231,7 @@ private func losslessCopyBackReference(reader: *LosslessBitReader, group: *Lossl
 // With constant secondary trees, the green symbol consumes the whole literal.
 // Reference copies remain valid after pointwise palette mapping.
 #[Swag.Inline]
-private func losslessDecodeIndexedSpan(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, first, last, byteCount: u64)->u64 fail
+private func losslessDecodeIndexedSpan(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: [*] const u32, width: s32, output: [*] u8, first, last, byteCount: u64)->u64 fail
 {
     var offset = first
     while offset < last
@@ -1252,13 +1252,13 @@ private func losslessDecodeIndexedSpan(reader: *LosslessBitReader, group: *Lossl
 }
 
 #[Swag.NoInline]
-private func losslessDecodeIndexedLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, byteCount: u64) fail
+private func losslessDecodeIndexedLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, palette: [*] const u32, width: s32, output: [*] u8, byteCount: u64) fail
 {
     discard try losslessDecodeIndexedSpan(reader, group, palette, width, output, 0, byteCount, byteCount)
 }
 
 #[Swag.Inline]
-private func losslessHuffmanGroupIndex(map: const [*] u8, tilesPerRow, x, y: s32, tileBits: u32, groupCount: u64)->u32 fail
+private func losslessHuffmanGroupIndex(map: [*] const u8, tilesPerRow, x, y: s32, tileBits: u32, groupCount: u64)->u32 fail
 {
     let mapIndex   = 4 * (tilesPerRow * (y >> tileBits) + (x >> tileBits))
     let groupIndex = (cast(u32, map[mapIndex]) << 8) | map[mapIndex + 1]
@@ -1271,7 +1271,7 @@ private func losslessHuffmanGroupIndex(map: const [*] u8, tilesPerRow, x, y: s32
 }
 
 #[Swag.NoInline]
-private func losslessDecodeIndexedGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, palette: const [*] u32, width: s32, output: [*] u8, byteCount: u64, huffmanBits: u32, huffmanMap: const [*] u8) fail
+private func losslessDecodeIndexedGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, palette: [*] const u32, width: s32, output: [*] u8, byteCount: u64, huffmanBits: u32, huffmanMap: [*] const u8) fail
 {
     let tileMask    = cast(s32, (1 << huffmanBits)) - 1
     let tilesPerRow = losslessTileCount(width, huffmanBits)
@@ -1282,7 +1282,7 @@ private func losslessDecodeIndexedGroups(reader: *LosslessBitReader, groups: [..
         let groupIndex = try losslessHuffmanGroupIndex(huffmanMap, tilesPerRow, x, y, huffmanBits, groups.count)
         let endX       = Math.min((x | tileMask) + 1, width)
         let spanEnd    = offset + cast(u64, (endX - x)) * 4
-        offset = try losslessDecodeIndexedSpan(reader, &groups[groupIndex], palette, width, output, offset, spanEnd, byteCount)
+        offset = try losslessDecodeIndexedSpan(reader, ref groups[groupIndex], palette, width, output, offset, spanEnd, byteCount)
 
         // Copy runs can cross more than one group or row boundary.
         x = endX + cast(s32, ((offset - spanEnd) >> 2))
@@ -1295,17 +1295,17 @@ private func losslessDecodeIndexedGroups(reader: *LosslessBitReader, groups: [..
 }
 
 #[Swag.Inline]
-private func losslessConstantSecondaryChannels(group: const *LosslessHuffmanGroup)->bool
+private func losslessConstantSecondaryChannels(group: *const LosslessHuffmanGroup)->bool
 {
     return not group.trees[LOSSLESS_HUFF_RED].maxLength and
            not group.trees[LOSSLESS_HUFF_BLUE].maxLength and
            not group.trees[LOSSLESS_HUFF_ALPHA].maxLength
 }
 
-private func losslessBuildGreenRedPrefix(group: const *LosslessHuffmanGroup, table: [*] u32)->bool
+private func losslessBuildGreenRedPrefix(group: *const LosslessHuffmanGroup, table: [*] u32)->bool
 {
-    let greenTree = &group.trees[LOSSLESS_HUFF_GREEN]
-    let redTree   = &group.trees[LOSSLESS_HUFF_RED]
+    let greenTree = ref group.trees[LOSSLESS_HUFF_GREEN]
+    let redTree   = ref group.trees[LOSSLESS_HUFF_RED]
     var filled: u32
     for prefix in LOSSLESS_PAIR_PREFIX_SIZE
     {
@@ -1343,7 +1343,7 @@ private func losslessBuildGreenRedPrefix(group: const *LosslessHuffmanGroup, tab
 private func losslessDecodeGreenRedLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64)->bool fail
 {
     var table: [LOSSLESS_PAIR_PREFIX_SIZE] u32
-    if not losslessBuildGreenRedPrefix(group, &table[0])
+    if not losslessBuildGreenRedPrefix(group, ref table[0])
     {
         return false
     }
@@ -1391,13 +1391,13 @@ private func losslessDecodeGreenRedLiterals(reader: *LosslessBitReader, group: *
 // Cache layout eligibility once per group. Non-byte groups still consume one
 // token at a time, and their references can advance into a later tile or row.
 #[Swag.NoInline]
-private func losslessDecodeMixedByteGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64, huffmanBits: u32, huffmanMap: const [*] u8)->bool fail
+private func losslessDecodeMixedByteGroups(reader: *LosslessBitReader, groups: [..] LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64, huffmanBits: u32, huffmanMap: [*] const u8)->bool fail
 {
     var layouts: [LOSSLESS_MAX_BYTE_LAYOUT_GROUPS] LosslessByteLiteralLayout
     var anyBytes = false
     for i in groups.count
     {
-        let layout = losslessByteLiteralLayout(&groups[i])
+        let layout = losslessByteLiteralLayout(ref groups[i])
         layouts[i] = layout
         anyBytes   = anyBytes or layout.channels != 0
     }
@@ -1417,7 +1417,7 @@ private func losslessDecodeMixedByteGroups(reader: *LosslessBitReader, groups: [
         let endX       = Math.min((x | tileMask) + 1, width)
         let count      = cast(u64, (endX - x))
         let spanEnd    = offset + count * 4
-        let group      = &groups[groupIndex]
+        let group      = ref groups[groupIndex]
         if count >= 16 and losslessDecodeByteLayout(reader, layouts[groupIndex], cast([*] u32, output + offset), count)
         {
             offset = spanEnd
@@ -1452,7 +1452,7 @@ private func losslessDecodeMixedByteGroups(reader: *LosslessBitReader, groups: [
     return true
 }
 
-private func losslessHasShortGreenPrefix(tree: const *LosslessHuffmanTree)->bool
+private func losslessHasShortGreenPrefix(tree: *const LosslessHuffmanTree)->bool
 {
     const Leaves = LOSSLESS_LITERAL_CODES + LOSSLESS_LENGTH_CODES
     if tree.maxLength != 9 or tree.nodeCount != 2 * Leaves - 1
@@ -1474,10 +1474,10 @@ private func losslessHasShortGreenPrefix(tree: const *LosslessHuffmanTree)->bool
 }
 
 #[Swag.Inline]
-private func losslessSaveByteCursor(reader: *LosslessBitReader, source: const [*] u8, shift: u8)
+private func losslessSaveByteCursor(reader: *LosslessBitReader, source: [*] const u8, shift: u8)
 {
     reader.ptr   = source + cast(u64, shift != 0)
-    reader.bits  = shift ? cast(u64, source[] >> shift) : 0
+    reader.bits  = shift ? cast(u64, deref source >> shift) : 0
     reader.nBits = shift ? 8 - cast(u32, shift) : 0
 }
 
@@ -1502,7 +1502,7 @@ private func losslessDecodeShortGreenFallback(reader: *LosslessBitReader, group:
 // Four pixels can share the byte path as long as all four green codes are
 // short. Resume the checked entropy decoder at the first other prefix.
 #[Swag.NoInline]
-private func(Channels: u32) losslessDecodeShortGreenLiterals(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64, color: u32) fail
+private func losslessDecodeShortGreenLiterals!{Channels: u32}(reader: *LosslessBitReader, group: *LosslessHuffmanGroup, width: s32, output: [*] u8, byteCount: u64, color: u32) fail
 {
     using Math.Simd
 
@@ -1566,7 +1566,7 @@ private func(Channels: u32) losslessDecodeShortGreenLiterals(reader: *LosslessBi
     }
 }
 
-func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width, height, minimumCapacity: s32, topLevel: bool, palette: const [*] u32? = null, expanded: *bool? = null) fail
+func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width, height, minimumCapacity: s32, topLevel: bool, palette: maybe [*] const u32 = null, expanded: maybe *bool = null) fail
 {
     var colorCacheBits:  u32
     var colorCacheShift: u32
@@ -1586,7 +1586,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
     var groups:        Array!{LosslessHuffmanGroup}
     var huffmanPixels: Array!{u8}
     var huffmanBits:   u32
-    try losslessDecodeHuffmanGroups(reader, &groups, &huffmanPixels, &huffmanBits, width, height, topLevel, colorCacheBits)
+    try losslessDecodeHuffmanGroups(reader, ref groups, ref huffmanPixels, ref huffmanBits, width, height, topLevel, colorCacheBits)
 
     var huffmanMask: s32
     var tilesPerRow: s32
@@ -1610,7 +1610,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
 
     if not huffmanBits and groupData[0].literalTable.count == 1
     {
-        let green = &groupData[0].trees[LOSSLESS_HUFF_GREEN]
+        let green = ref groupData[0].trees[LOSSLESS_HUFF_GREEN]
         if not green.maxLength and green.nodes[0].symbol < LOSSLESS_LITERAL_CODES
         {
             let rgba = (groupData[0].literalTable[0] & 0xFFFF00FF) | (green.nodes[0].symbol << 8)
@@ -1631,7 +1631,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         if not huffmanBits
         {
             try losslessDecodeIndexedLiterals(reader, groupData, palette, width, output, byteCount)
-            expanded[] = true
+            deref expanded = true
             return
         }
 
@@ -1648,7 +1648,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         if compatible
         {
             try losslessDecodeIndexedGroups(reader, groups.toSlice(), palette, width, output, byteCount, huffmanBits, huffmanPixels.storage())
-            expanded[] = true
+            deref expanded = true
             return
         }
     }
@@ -1677,11 +1677,11 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
        not huffmanBits and
        not colorCacheBits and
        pixelCount >= 65_536 and
-       losslessUniformByteTree(&groupData.trees[LOSSLESS_HUFF_RED]) and
-       losslessUniformByteTree(&groupData.trees[LOSSLESS_HUFF_BLUE]) and
-       losslessHasShortGreenPrefix(&groupData.trees[LOSSLESS_HUFF_GREEN])
+       losslessUniformByteTree(ref groupData.trees[LOSSLESS_HUFF_RED]) and
+       losslessUniformByteTree(ref groupData.trees[LOSSLESS_HUFF_BLUE]) and
+       losslessHasShortGreenPrefix(ref groupData.trees[LOSSLESS_HUFF_GREEN])
     {
-        let alpha = &groupData.trees[LOSSLESS_HUFF_ALPHA]
+        let alpha = ref groupData.trees[LOSSLESS_HUFF_ALPHA]
         if losslessUniformByteTree(alpha)
         {
             try losslessDecodeShortGreenLiterals!{4}(reader, groupData, width, output, byteCount, 0)
@@ -1706,7 +1706,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
         var endX: s32
         if huffmanBits
         {
-            let mapData    = cast(const [*] u8, unwrap huffmanData)
+            let mapData    = cast([*] const u8, unwrap huffmanData)
             let groupIndex = try losslessHuffmanGroupIndex(mapData, tilesPerRow, x, y, huffmanBits, groups.count)
             group = groupData + groupIndex
 
@@ -1749,7 +1749,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
 
                 while cachedOffset < offset
                 {
-                    let rgba = cast(const [*] u32, output + cachedOffset)[0]
+                    let rgba = cast([*] const u32, output + cachedOffset)[0]
 
                     // The WebP hash uses ARGB, while the decoded pixels are stored as RGBA.
                     let argb = (rgba & 0xFF00FF00_u32) | ((rgba & 0xFF) << 16) | ((rgba >> 16) & 0xFF)
@@ -1832,7 +1832,7 @@ func losslessInversePredictor(transform: *LosslessTransform, pixels: *Array!{u8}
         }
     }
 
-    func addSpan(destination: [*] u32, prediction: const [*] u32, count: s32)
+    func addSpan(destination: [*] u32, prediction: [*] const u32, count: s32)
     {
         var i: s32
         while count - i >= 4
@@ -1849,7 +1849,7 @@ func losslessInversePredictor(transform: *LosslessTransform, pixels: *Array!{u8}
         }
     }
 
-    func addAverages(destination: [*] u32, left, right: const [*] u32, count: s32)
+    func addAverages(destination: [*] u32, left, right: [*] const u32, count: s32)
     {
         var x: s32
         while count - x >= 4
@@ -1884,7 +1884,7 @@ func losslessInversePredictor(transform: *LosslessTransform, pixels: *Array!{u8}
         }
     }
 
-    func addSelected(row: [*] u32, top: const [*] u32, first, last: s32)
+    func addSelected(row: [*] u32, top: [*] const u32, first, last: s32)
     {
         var left   = cast #bit(U8x16, splat(row[first - 1]))
         var corner = cast #bit(U8x16, splat(top[first - 1]))
@@ -1902,7 +1902,7 @@ func losslessInversePredictor(transform: *LosslessTransform, pixels: *Array!{u8}
         }
     }
 
-    func(HALF: bool) addGradient(row: [*] u32, top: const [*] u32, first, last: s32)
+    func addGradient!{HALF: bool}(row: [*] u32, top: [*] const u32, first, last: s32)
     {
         #[Swag.Inline]
         func halve(value: U8x16)->U8x16
@@ -2132,7 +2132,7 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
     using Math.Simd
 
     let data    = cast([*] u32, pixels.storage())
-    let palette = cast(const [*] u32, transform.pixels.storage())
+    let palette = cast([*] const u32, transform.pixels.storage())
     if transform.bits == 0
     {
         for i in pixels.count / 4
@@ -2231,7 +2231,7 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
         }
     }
 
-    swap(pixels, &decoded)
+    swap(pixels, ref decoded)
 }
 
 func losslessApplyInverseTransform(transform: *LosslessTransform, pixels: *Array!{u8}, height: s32, bottomUp: bool = false)
@@ -2245,7 +2245,7 @@ func losslessApplyInverseTransform(transform: *LosslessTransform, pixels: *Array
     }
 }
 
-private func(ADD_GREEN: bool) losslessFlipRows(pixels: *Array!{u8}, width, height: s32)
+private func losslessFlipRows!{ADD_GREEN: bool}(pixels: *Array!{u8}, width, height: s32)
 {
     using Math.Simd
 
@@ -2283,7 +2283,7 @@ private func(ADD_GREEN: bool) losslessFlipRows(pixels: *Array!{u8}, width, heigh
             }
             else
             {
-                swap(&upper[column], &lower[column])
+                swap(ref upper[column], ref lower[column])
             }
         }
     }
@@ -2313,7 +2313,7 @@ func losslessDecodeStream(reader: *LosslessBitReader, pixels: *Array!{u8}, width
         }
 
         transforms.resize(transforms.count + 1)
-        let transform = &transforms[transforms.count - 1]
+        let transform = ref transforms[transforms.count - 1]
         transformedWidth = try losslessDecodeTransform(reader, transform, transformedWidth, height)
         if seenTransforms[transform.kind]
         {
@@ -2324,15 +2324,15 @@ func losslessDecodeStream(reader: *LosslessBitReader, pixels: *Array!{u8}, width
     }
 
     var expanded: bool
-    var palette:  const [*] u32?
+    var palette:  maybe [*] const u32
     if transforms.count == 1 and
        transforms[0].kind == LOSSLESS_TRANSFORM_COLOR_INDEXING and
        transforms[0].bits == 0
     {
-        palette = cast(const [*] u32, transforms[0].pixels.storage())
+        palette = cast([*] const u32, transforms[0].pixels.storage())
     }
 
-    try losslessDecodePixels(reader, pixels, transformedWidth, height, 0, true, palette, &expanded)
+    try losslessDecodePixels(reader, pixels, transformedWidth, height, 0, true, palette, ref expanded)
 
     let expectedSize = cast(u64, originalWidth) * cast(u64, height) * 4
     var index        = transforms.count - cast(u64, expanded)
@@ -2340,7 +2340,7 @@ func losslessDecodeStream(reader: *LosslessBitReader, pixels: *Array!{u8}, width
     while index
     {
         index -= 1
-        let transform = &transforms[index]
+        let transform = ref transforms[index]
 
         // The last subtract-green pass can reverse the rows in the same scan.
         if bottomUp and

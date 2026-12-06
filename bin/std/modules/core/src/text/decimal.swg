@@ -295,7 +295,7 @@ impl Decimal
         .trim()
     }
 
-    func prefixIsLessThan(b: const [..] u8, s: string)->bool
+    func prefixIsLessThan(b: [..] const u8, s: string)->bool
     {
         for i in s.count
         {
@@ -316,7 +316,7 @@ impl Decimal
     mtd leftShift(k: u32)
     {
         var delta = LeftCheats[k].delta
-        if prefixIsLessThan(Swag.makeSlice(&.d[0], .nd), LeftCheats[k].cutoff)
+        if prefixIsLessThan(Swag.makeSlice(ref .d[0], .nd), LeftCheats[k].cutoff)
         {
             delta -= 1
         }
@@ -402,9 +402,9 @@ impl Decimal
         }
     }
 
-    mtd readF64(str: const [..] u8)->u32 fail => try .readF64(str, g_CultureInfo.numberFormat)
+    mtd readF64(str: [..] const u8)->u32 fail => try .readF64(str, g_CultureInfo.numberFormat)
 
-    mtd readF64(str: const [..] u8, numberFormat: NumberFormatInfo)->u32 fail
+    mtd readF64(str: [..] const u8, numberFormat: NumberFormatInfo)->u32 fail
     {
         var cpt     = 0_u32
         let countof = str.count
@@ -414,7 +414,7 @@ impl Decimal
         let plusSign = numberFormat.positiveSign
         let dotSign  = numberFormat.decimalSeparator
 
-        var c = buffer[]
+        var c = deref buffer
         if c == negSign
         {
             buffer, cpt += 1
@@ -445,7 +445,7 @@ impl Decimal
 
         while cpt < countof
         {
-            c = buffer[]
+            c = deref buffer
             if c == dotSign
             {
                 if sawdot
@@ -518,7 +518,7 @@ impl Decimal
         // Exponent
         if cpt < countof
         {
-            c = buffer[]
+            c = deref buffer
         }
 
         if cpt < countof and (c | 32) == 'e'
@@ -535,7 +535,7 @@ impl Decimal
             }
 
             var esign = 1
-            c = buffer[]
+            c = deref buffer
             if c == negSign
             {
                 if cpt == Swag.U32.Max
@@ -550,7 +550,7 @@ impl Decimal
                 }
 
                 esign = -1
-                c     = buffer[]
+                c     = deref buffer
             }
             else if c == plusSign
             {
@@ -565,7 +565,7 @@ impl Decimal
                     fail ParseIncompleteError{}
                 }
 
-                c = buffer[]
+                c = deref buffer
             }
 
             if cpt >= countof or c < '0' or c > '9'
@@ -576,7 +576,7 @@ impl Decimal
             var e = 0
             while cpt < countof
             {
-                c = buffer[]
+                c = deref buffer
                 if c < '0' or c > '9'
                 {
                     break
@@ -606,7 +606,7 @@ impl Decimal
         return cpt
     }
 
-    mtd(T) floatBits()->{ b: u64, overflow: bool }
+    mtd floatBits!{T}()->{ b: u64, overflow: bool }
     {
         #assert(T == f32 or T == f64)
         const MantBits        = T == f32 ? Swag.F32.MantBits : Swag.F64.MantBits

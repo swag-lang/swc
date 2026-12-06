@@ -1,29 +1,29 @@
 #global private
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-struct(T, N: s32) Buffer
+struct Buffer!{T, N: s32}
 {
     values: [N] T
 }
 
-func(T, N: s32) bufferCount(buffer: Buffer!{T, N})->s32 => N
-func(T) unbox(box: Box!{T})->T => box.value
+func bufferCount!{T, N: s32}(buffer: Buffer!{T, N})->s32 => N
+func unbox!{T}(box: Box!{T})->T => box.value
 
 func sumFour(buffer: Buffer!{s32, 4})->s32
 {
     return buffer.values[0] + buffer.values[1] + buffer.values[2] + buffer.values[3]
 }
 
-func(T) makeBox(value: T)->Box!{T}
+func makeBox!{T}(value: T)->Box!{T}
 {
     return {value: value}
 }
 
-func(T) boxValue(box: Box!{T})->T => box.value
+func boxValue!{T}(box: Box!{T})->T => box.value
 
 #test
 {
@@ -81,7 +81,7 @@ func(T) boxValue(box: Box!{T})->T => box.value
 {
     scope
     {
-        struct(T) LocalBox
+        struct LocalBox!{T}
         {
             value: T
         }
@@ -94,7 +94,7 @@ func(T) boxValue(box: Box!{T})->T => box.value
     }
     scope
     {
-        struct(T, N: s32) LocalBuffer
+        struct LocalBuffer!{T, N: s32}
         {
             values: [N] T
         }

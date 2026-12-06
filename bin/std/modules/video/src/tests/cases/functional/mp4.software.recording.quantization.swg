@@ -32,14 +32,14 @@ private func quantizedRecordingPicture(shift: u64)->Image
                                               reservoirBits: 1_000,
                                               minQp: 10,
                                               maxQp: 40}
-    var recorder   = expect Mp4.SoftwareRecording.createVideoOnly(path, 64, 64, 90_000, keyInterval: 20, rateControl: &config)
+    var recorder   = expect Mp4.SoftwareRecording.createVideoOnly(path, 64, 64, 90_000, keyInterval: 20, rateControl: ref config)
     let pacer      = expect FramePacer.create(expect FrameRate.create(30, 1), 1_000_000, 90_000)
     var firstQp    = 0_u32
     var firstBytes = 0_u64
     for frame in 8_u64
     {
         let image = quantizedRecordingPicture(frame * 3)
-        expect recorder.addFrame(&image, expect pacer.slotAt(frame))
+        expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
         if frame == 0
         {
             firstQp    = recorder.videoQuantizationQp()
@@ -82,8 +82,8 @@ private func quantizedRecordingPicture(shift: u64)->Image
     {
         let image = quantizedRecordingPicture(frame)
         let slot  = expect pacer.slotAt(frame)
-        expect exact.addFrame(&image, slot)
-        expect quantized.addFrame(&image, slot)
+        expect exact.addFrame(ref image, slot)
+        expect quantized.addFrame(ref image, slot)
     }
 
     let repeated = expect pacer.slotAt(5)
@@ -107,11 +107,11 @@ private func quantizedRecordingPicture(shift: u64)->Image
     var previousLuma:   Array!{u8}
     for frame in 6_u64
     {
-        expect exactReader.decodeFramePlanesInto(&exactFrame, frame)
-        expect quantizedReader.decodeFramePlanesInto(&quantizedFrame, frame)
+        expect exactReader.decodeFramePlanesInto(ref exactFrame, frame)
+        expect quantizedReader.decodeFramePlanesInto(ref quantizedFrame, frame)
         let image = quantizedRecordingPicture(Math.min(frame, 4_u64))
         var expected: Nv12Frame
-        expect expected.convertFrom(&image)
+        expect expected.convertFrom(ref image)
         Swag.require(Slice.equals(exactFrame.luma.toSlice(), expected.luma()))
         Swag.require(quantizedFrame.width == 64 and quantizedFrame.height == 64)
         if frame == 1
@@ -142,11 +142,11 @@ private func quantizedRecordingPicture(shift: u64)->Image
     let path = videoTempPath("mp4-software-qp-invalid", "mp4")
     defer discard catch File.delete(path)
     var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.createVideoOnly(path, 16, 16, 90_000, quantizationQp: 52) as rejected
+    discard catch Mp4.SoftwareRecording.createVideoOnly(path, 16, 16, 90_000, quantizationQp: 52) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.create(path, 16, 16, 90_000, 48_000, 1, quantizationQp: 52) as rejected
+    discard catch Mp4.SoftwareRecording.create(path, 16, 16, 90_000, 48_000, 1, quantizationQp: 52) into rejected
     Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, [], quantizationQp: 52) as rejected
+    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, [], quantizationQp: 52) into rejected
     Swag.require(rejected.value() is BadParameterError)
     Swag.require(not File.exists(path))
 }

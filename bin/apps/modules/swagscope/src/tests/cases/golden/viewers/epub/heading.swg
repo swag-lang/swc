@@ -8,12 +8,12 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.christmas-carol.epub"), false, 880, 520)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.christmas-carol.epub"), false, 880, 520)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     panel.showChapter(1)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(panel.view != null and panel.view.navigateToFragment("#pgepubid00015"))
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(&image, "viewer.epub.heading.encre")
+    assertScopeImageGolden(ref image, "viewer.epub.heading.encre")
 }

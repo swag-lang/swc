@@ -21,7 +21,7 @@ func sliceStressFrame(bright: u32)->Nv12Frame fail
     }
 
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
@@ -39,23 +39,23 @@ func sliceStressFrame(bright: u32)->Nv12Frame fail
             defer discard catch File.delete(path)
             var encoder = expect H264.Encoder.create(3840, 2160, quantizationQp: qp, sliceCount: count)
             var writer  = expect Mp4.FragmentedWriter.create(path, 3840, 2160, 90_000, encoder.decoderConfig())
-            expect writer.addPacket(expect encoder.encode(&first, 0, 3_000))
-            expect writer.addPacket(expect encoder.encode(&changed, 3_000, 3_000))
-            expect writer.addPacket(expect encoder.encode(&first, 6_000, 3_000))
-            expect writer.addPacket(expect encoder.encode(&changed, 9_000, 3_000))
-            expect writer.addPacket(expect encoder.encode(&changed, 12_000, 3_000))
+            expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
+            expect writer.addPacket(expect encoder.encode(ref changed, 3_000, 3_000))
+            expect writer.addPacket(expect encoder.encode(ref first, 6_000, 3_000))
+            expect writer.addPacket(expect encoder.encode(ref changed, 9_000, 3_000))
+            expect writer.addPacket(expect encoder.encode(ref changed, 12_000, 3_000))
             expect writer.addPacket(expect encoder.repeatPrevious(15_000, 3_000))
             expect writer.end()
 
             var reader = expect Reader.open(path)
             Swag.require(reader.frameCount() == 6)
             var changedPicture: PlanarFrame
-            expect reader.decodeFramePlanesInto(&changedPicture, 3)
+            expect reader.decodeFramePlanesInto(ref changedPicture, 3)
             Swag.require(changedPicture.width == 3840 and changedPicture.height == 2160)
             var held: PlanarFrame
             for index in [4_u64, 5]
             {
-                expect reader.decodeFramePlanesInto(&held, index)
+                expect reader.decodeFramePlanesInto(ref held, index)
                 Swag.require(Slice.equals(changedPicture.luma.toSlice(), held.luma.toSlice()))
                 Swag.require(Slice.equals(changedPicture.chromaB.toSlice(), held.chromaB.toSlice()))
                 Swag.require(Slice.equals(changedPicture.chromaR.toSlice(), held.chromaR.toSlice()))

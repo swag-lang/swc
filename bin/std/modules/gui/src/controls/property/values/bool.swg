@@ -11,7 +11,7 @@ internal impl Properties
             }
             else
             {
-                item.checkBox.setState(cast(const *bool, unwrap item.data)[] ? .Checked : .Unchecked)
+                item.checkBox.setState(deref cast(*const bool, unwrap item.data) ? .Checked : .Unchecked)
             }
 
             item.checkBox.invalidate()
@@ -25,7 +25,7 @@ internal impl Properties
             }
             else
             {
-                item.comboBox.setSelectedIndex(cast(const *bool, unwrap item.data)[] ? 1 : 0, notify: false)
+                item.comboBox.setSelectedIndex(deref cast(*const bool, unwrap item.data) ? 1 : 0, notify: false)
             }
         }
     }
@@ -35,7 +35,7 @@ internal impl Properties
         var data = cast(*bool, unwrap item.data)
         if item.checkBox != null
         {
-            data[] = item.checkBox.isChecked()
+            deref data = item.checkBox.isChecked()
         }
         else if item.comboBox != null
         {
@@ -46,7 +46,7 @@ internal impl Properties
                 return
             }
 
-            data[] = sel == 1
+            deref data = sel == 1
         }
 
         .commitItemChange(item)
@@ -64,7 +64,7 @@ internal impl Properties
 
     // Bool shown as a two-entries combo (the BoolCombo attribute): 'off' labels false,
     // 'on' labels true.
-    mtd constructBoolCombo(value: Swag.TypeValue, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructBoolCombo(value: Swag.TypeValue, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         let item = .addItem(value, data, parentItem)
 
@@ -117,7 +117,7 @@ internal impl Properties
         item.comboBox.sigChanged += func|prop = me, item|(_, _) { prop.validateBool(item) }
     }
 
-    mtd constructBool(value: Swag.TypeValue, data: *u8?, parentItem: *PropertiesItem?)
+    mtd constructBool(value: Swag.TypeValue, data: maybe *u8, parentItem: maybe *PropertiesItem)
     {
         if Reflection.hasAttribute(value, .BoolCombo)
         {

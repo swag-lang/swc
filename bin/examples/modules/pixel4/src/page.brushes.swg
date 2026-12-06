@@ -99,7 +99,7 @@ func drawOutlinedBrushCells(painter: *Pixel.Painter, rect: Math.Rectangle)
         var pen = Pen.createSolid(Argb.White, 18)
         pen.brush     = Brush.createTexture(g_FillTexture)
         pen.joinStyle = .Round
-        painter.drawPath(&blob, pen)
+        painter.drawPath(ref blob, pen)
         drawBrushCellLabel(painter, middleCell, "Texture pen", "Curved outline with a stretched brush")
     }
 

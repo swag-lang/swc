@@ -44,7 +44,7 @@
 
 // A comparison that folds must answer like the same comparison at run time. Type identity is
 // the runtime hash, which ignores the '?' qualifier, so both sides of this pair are true.
-alias NullString = string?
+alias NullString = maybe string
 const TN: typeinfo = NullString
 #assert(TN == string)
 
@@ -59,7 +59,7 @@ const TN: typeinfo = NullString
 // instead of type identity would silently fall through to 'default'.
 #test
 {
-    var text: string?  = "value"
+    var text: maybe string  = "value"
     var a:    typeinfo = #typeof(text)
     Swag.require(a == string)
 
@@ -78,7 +78,7 @@ const TN: typeinfo = NullString
 
 #test
 {
-    var ptr: *s32?
+    var ptr: maybe *s32
     var a:   typeinfo = #typeof(ptr)
     Swag.require(a == *s32)
 
@@ -129,7 +129,7 @@ const TN: typeinfo = NullString
 
 #test
 {
-    func switchNullableTypeInfoValue(v: typeinfo?)->s32
+    func switchNullableTypeInfoValue(v: maybe typeinfo)->s32
     {
         switch v
         {
@@ -139,8 +139,8 @@ const TN: typeinfo = NullString
         }
     }
 
-    var present: typeinfo? = s32
-    var absent:  typeinfo? = null
+    var present: maybe typeinfo = s32
+    var absent:  maybe typeinfo = null
     Swag.require(switchNullableTypeInfoValue(present) == 1)
     Swag.require(switchNullableTypeInfoValue(absent) == 2)
 }

@@ -35,10 +35,10 @@ impl IOverloaded for Overloaded
 #test
 {
     var object: Overloaded
-    let renderer = cast(IOverloaded, &object)
+    let renderer = cast(IOverloaded, ref object)
     var value:  s32
 
     Swag.require(renderer.select("value") == 1)
-    Swag.require(renderer.select(&value) == 2)
+    Swag.require(renderer.select(ref value) == 2)
     Swag.require(renderer.select(Selection{3}) == 3)
 }

@@ -27,7 +27,7 @@ private func rgbShuffle(sampleBytes, channel, block: u64)->Simd.U8x16
 }
 
 #[Swag.Inline]
-func(T, Pair) storeQuads(target: [*] u8, r, g, b, a: Simd.U8x16)
+func storeQuads!{T, Pair}(target: [*] u8, r, g, b, a: Simd.U8x16)
 {
     let red    = cast #bit(T, r)
     let green  = cast #bit(T, g)
@@ -44,7 +44,7 @@ func(T, Pair) storeQuads(target: [*] u8, r, g, b, a: Simd.U8x16)
 }
 
 #[Swag.Inline]
-func(SAMPLE_BYTES: u64) storeTriplets(target: [*] u8, r, g, b: Simd.U8x16)
+func storeTriplets!{SAMPLE_BYTES: u64}(target: [*] u8, r, g, b: Simd.U8x16)
 {
     const RgbR0 = rgbShuffle(SAMPLE_BYTES, 0, 0)
     const RgbG0 = rgbShuffle(SAMPLE_BYTES, 1, 0)
@@ -79,7 +79,7 @@ func expand5(value: Simd.U8x16)->Simd.U8x16
     return Simd.select(high, Simd.shuffle(Expand5High, value), Simd.shuffle(Expand5Low, value))
 }
 
-func(REVERSE: bool, GREEN6: bool, RGBA: bool) decodeRgb16RowImpl(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func decodeRgb16RowImpl!{REVERSE: bool, GREEN6: bool, RGBA: bool}(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     var src   = REVERSE ? source + pixelCount * 2 : source
     var dst   = destination
@@ -94,15 +94,15 @@ func(REVERSE: bool, GREEN6: bool, RGBA: bool) decodeRgb16RowImpl(source: const [
             src -= 32
 
             // Reverse word order within each block, and exchange the blocks.
-            let highBytes = cast #bit(Simd.U8x16, Simd.load(cast(const [*] u16, (src + 16))))
+            let highBytes = cast #bit(Simd.U8x16, Simd.load(cast([*] const u16, (src + 16))))
             lowPixels = cast #bit(Simd.U16x8, Simd.shuffle(highBytes, ReverseU16))
-            let lowBytes = cast #bit(Simd.U8x16, Simd.load(cast(const [*] u16, src)))
+            let lowBytes = cast #bit(Simd.U8x16, Simd.load(cast([*] const u16, src)))
             highPixels = cast #bit(Simd.U16x8, Simd.shuffle(lowBytes, ReverseU16))
         }
         else
         {
-            lowPixels  = Simd.load(cast(const [*] u16, src))
-            highPixels = Simd.load(cast(const [*] u16, (src + 16)))
+            lowPixels  = Simd.load(cast([*] const u16, src))
+            highPixels = Simd.load(cast([*] const u16, (src + 16)))
             src        += 32
         }
 
@@ -145,7 +145,7 @@ func(REVERSE: bool, GREEN6: bool, RGBA: bool) decodeRgb16RowImpl(source: const [
             src -= 2
         }
 
-        let pixel = cast(u32, cast(const *u16, src)[])
+        let pixel = cast(u32, deref cast(*const u16, src))
         let blue  = cast(u8, (((pixel & 0x1F) * 255 + 15) / 31))
         let red   = cast(u8, ((((pixel >> (GREEN6 ? 11 : 10)) & 0x1F) * 255 + 15) / 31))
         #static if RGBA
@@ -179,22 +179,22 @@ func(REVERSE: bool, GREEN6: bool, RGBA: bool) decodeRgb16RowImpl(source: const [
     }
 }
 
-func decodeBgr555Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func decodeBgr555Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     decodeRgb16RowImpl!{false, false, false}(source, destination, pixelCount)
 }
 
-func decodeBgr555RowReversed(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func decodeBgr555RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     decodeRgb16RowImpl!{true, false, false}(source, destination, pixelCount)
 }
 
-func decodeBgr565Row(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func decodeBgr565Row(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     decodeRgb16RowImpl!{false, true, false}(source, destination, pixelCount)
 }
 
-func decodeRgb565ToRgbaRow(source: const [*] u8, destination: [*] u8, pixelCount: u64)
+func decodeRgb565ToRgbaRow(source: [*] const u8, destination: [*] u8, pixelCount: u64)
 {
     decodeRgb16RowImpl!{false, true, true}(source, destination, pixelCount)
 }
@@ -267,7 +267,7 @@ private func normalize16(pixel: u16, params: Normalize16)->u8
     return cast(u8, (scaled >> params.resultShift))
 }
 
-func decodeBgrMasked16Row(source: const [*] u8,
+func decodeBgrMasked16Row(source: [*] const u8,
                           destination: [*] u8,
                           pixelCount: u64,
                           bMask: u16,
@@ -290,8 +290,8 @@ func decodeBgrMasked16Row(source: const [*] u8,
     // Expand complete SIMD blocks before handling the remaining pixels.
     while count >= 16
     {
-        let lowPixels  = Simd.load(cast(const [*] u16, src))
-        let highPixels = Simd.load(cast(const [*] u16, (src + 16)))
+        let lowPixels  = Simd.load(cast([*] const u16, src))
+        let highPixels = Simd.load(cast([*] const u16, (src + 16)))
         let b          = normalize16(lowPixels, highPixels, bParams)
         let g          = normalize16(lowPixels, highPixels, gParams)
         let r          = normalize16(lowPixels, highPixels, rParams)
@@ -303,7 +303,7 @@ func decodeBgrMasked16Row(source: const [*] u8,
 
     while count
     {
-        let pixel = cast(const *u16, src)[]
+        let pixel = deref cast(*const u16, src)
         dst[0] = normalize16(pixel, bParams)
         dst[1] = normalize16(pixel, gParams)
         dst[2] = normalize16(pixel, rParams)
@@ -313,7 +313,7 @@ func decodeBgrMasked16Row(source: const [*] u8,
     }
 }
 
-func(REVERSE: bool) decodeBgra5551RowImpl(source: const [*] u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
+func decodeBgra5551RowImpl!{REVERSE: bool}(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
 {
     var src   = REVERSE ? source + pixelCount * 2 : source
     var dst   = destination
@@ -328,15 +328,15 @@ func(REVERSE: bool) decodeBgra5551RowImpl(source: const [*] u8, destination: [*]
             src -= 32
 
             // Reverse word order within each block, and exchange the blocks.
-            let highBytes = cast #bit(Simd.U8x16, Simd.load(cast(const [*] u16, (src + 16))))
+            let highBytes = cast #bit(Simd.U8x16, Simd.load(cast([*] const u16, (src + 16))))
             lowPixels = cast #bit(Simd.U16x8, Simd.shuffle(highBytes, ReverseU16))
-            let lowBytes = cast #bit(Simd.U8x16, Simd.load(cast(const [*] u16, src)))
+            let lowBytes = cast #bit(Simd.U8x16, Simd.load(cast([*] const u16, src)))
             highPixels = cast #bit(Simd.U16x8, Simd.shuffle(lowBytes, ReverseU16))
         }
         else
         {
-            lowPixels  = Simd.load(cast(const [*] u16, src))
-            highPixels = Simd.load(cast(const [*] u16, (src + 16)))
+            lowPixels  = Simd.load(cast([*] const u16, src))
+            highPixels = Simd.load(cast([*] const u16, (src + 16)))
             src        += 32
         }
 
@@ -366,7 +366,7 @@ func(REVERSE: bool) decodeBgra5551RowImpl(source: const [*] u8, destination: [*]
             src -= 2
         }
 
-        let pixel = cast(u32, cast(const *u16, src)[])
+        let pixel = cast(u32, deref cast(*const u16, src))
         dst[0] = cast(u8, (((pixel & 0x1F) * 255 + 15) / 31))
         dst[1] = cast(u8, ((((pixel >> 5) & 0x1F) * 255 + 15) / 31))
         dst[2] = cast(u8, ((((pixel >> 10) & 0x1F) * 255 + 15) / 31))
@@ -381,12 +381,12 @@ func(REVERSE: bool) decodeBgra5551RowImpl(source: const [*] u8, destination: [*]
     }
 }
 
-func decodeBgra5551Row(source: const [*] u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
+func decodeBgra5551Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
 {
     decodeBgra5551RowImpl!{false}(source, destination, pixelCount, alphaFromBit)
 }
 
-func decodeBgra5551RowReversed(source: const [*] u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
+func decodeBgra5551RowReversed(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)
 {
     decodeBgra5551RowImpl!{true}(source, destination, pixelCount, alphaFromBit)
 }

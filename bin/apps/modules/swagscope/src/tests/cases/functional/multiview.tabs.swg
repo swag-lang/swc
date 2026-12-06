@@ -7,8 +7,8 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
-    registerAppStrings(&host.app.resources)
+    let workspace = testWorkspace(ref host)
+    registerAppStrings(ref host.app.resources)
     defer expect host.app.setLanguage(ReferenceLanguage)
 
     workspace.newTab()
@@ -25,11 +25,11 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let paths = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
     workspace.openScene(paths, .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let pair = unwrap workspace.scene()
     pair.split = 0.62
 
@@ -38,12 +38,12 @@ using Core, Gui, Pixel
     Swag.require(workspace.tabs.isVisible() and workspace.activeDocument().home.isVisible())
     host.acceptModalFileDialog(scopeTestDataPath("viewer.md"))
     host.shortcut(.O, .Control)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(host.autoHandled and workspace.scenes.count == 2 and workspace.documentCount() == 1)
     Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "viewer.md")
 
     workspace.selectScene(0)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(workspace.scene() == pair and pair.layout == .SideBySide and pair.split == 0.62)
     let document = workspace.activeDocument()
     let closed   = document.runCommand(TabCommands.CloseOthers)
@@ -61,13 +61,13 @@ using Core, Gui, Pixel
     discard expect File.writeAllText(Path.combine(folder, "needle.txt"), "text")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.primary.openExplorer(root)
     let explorer = unwrap workspace.primary.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.navigate(folder)
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.setMode(.Details)
     explorer.filter.setText("needle")
 
@@ -75,28 +75,28 @@ using Core, Gui, Pixel
     Swag.require(workspace.scenes.count == 2 and workspace.scene()!.views.isEmpty())
     host.acceptModalFileDialog(folder)
     host.shortcut(.E, .Control)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let second = unwrap workspace.activeDocument().explorer
-    completeExplorer(&host, second)
+    completeExplorer(ref host, second)
     Swag.require(workspace.active == 1 and workspace.scenes.count == 2)
     second.setMode(.Names)
     second.filter.setText("another filter")
 
     workspace.selectScene(0)
     let first = unwrap workspace.activeDocument().explorer
-    completeExplorer(&host, first)
+    completeExplorer(ref host, first)
     Swag.require(Path.equals(first.listing.path, folder) and first.history.canGoBack())
     Swag.require(first.mode == .Details and first.filter.text() == "needle")
     workspace.selectScene(1)
     let resumed = unwrap workspace.activeDocument().explorer
-    completeExplorer(&host, resumed)
+    completeExplorer(ref host, resumed)
     Swag.require(resumed.mode == .Names and resumed.filter.text() == "another filter")
 }
 
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, light: true)
+    let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
     let created = workspace.activeDocument().runCommand(TabCommands.NewGrid)
     Swag.require(created and workspace.tabs.isVisible())
@@ -111,12 +111,12 @@ using Core, Gui, Pixel
     Swag.require(restored.views.isEmpty() and restored.layout == .Grid2 and restored.cellCount() == 4)
 
     var point = workspace.localToSurface(workspace.gridCellRect(restored, 2).center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     let paths  = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
     let effect = host.dropFiles(point, [paths[0].toString(), paths[1].toString()])
     Swag.require(effect == .Copy and workspace.scenes.count == 1 and workspace.documentCount() == 2)
     Swag.require(restored.cellOf(0) == 2 and restored.cellOf(1) == 3 and restored.layout == .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.closeView()
     workspace.closeView()
     Swag.require(workspace.scene() == restored and restored.views.isEmpty() and restored.cellCount() == 4)
@@ -128,25 +128,25 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openDocument(scopeTestDataPath("sample.cpp"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let first = unwrap workspace.scene()
 
     host.acceptModalFileDialog(scopeTestDataPath("viewer.md"))
     let opened = workspace.activeDocument().runCommand(TabCommands.OpenFile)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(opened and host.autoHandled and workspace.scenes.count == 2 and workspace.active == 1)
     Swag.require(workspace.scene()!.manual and Path.fileName(workspace.activeDocument().currentFile) == "viewer.md")
 
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.clickPopupMenuItemWhenShown(TabCommands.CloseOthers)
     host.click(point, .Right)
     Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == first)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "sample.cpp")
 }
 
@@ -158,14 +158,14 @@ using Core, Gui, Pixel
     defer catch Directory.delete(root, recurse: true)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, dpiScale: 1.5)
+    let workspace = testWorkspace(ref host, dpiScale: 1.5)
     defer host.shutdown()
     workspace.openDocument(folder, newTab: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let document = workspace.activeDocument()
     let explorer = unwrap document.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
 
     let tabs  = workspace.tabs
     let name  = workspace.sceneName(scene)
@@ -191,12 +191,12 @@ using Core, Gui, Pixel
 
     workspace.closeTabs()
     workspace.primary.openExplorer(folder)
-    completeExplorer(&host, unwrap workspace.primary.explorer)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
     Swag.require(not workspace.scene() and button.isVisible())
     workspace.primary.closeFile()
     Swag.require(not button.isLocallyVisible())
     workspace.primary.openExplorer(folder)
-    completeExplorer(&host, workspace.primary.explorer)
+    completeExplorer(ref host, workspace.primary.explorer)
     host.activateOptionRowWhenShown(appStrings().scene_Layout)
     host.thenActivateOptionRow(appStrings().scene_SideBySide)
     let opened = workspace.primary.runCommand(MediaCommands.Transport)
@@ -207,13 +207,13 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, dpiScale: 1.5)
+    let workspace = testWorkspace(ref host, dpiScale: 1.5)
     defer host.shutdown()
     host.setReducedMotion(false)
     let code   = expect Path.absolute(scopeTestDataPath("sample.cpp"))
     let folder = unwrap Path.directoryName(code)
     workspace.openScene([code], .Auto)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let document = workspace.activeDocument()
     let grid     = workspace.mediaTransport
@@ -222,7 +222,7 @@ using Core, Gui, Pixel
 
     Swag.require(grid.isVisible() and grid.isEnabled() and viewAs.isVisible())
     var point = grid.presentationRect().center()
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == grid, "The painted grid button must receive the click")
     host.activateOptionRowWhenShown(appStrings().scene_Layout)
     host.thenActivateOptionRow(appStrings().scene_SideBySide)
@@ -238,13 +238,13 @@ using Core, Gui, Pixel
     host.keyPress(.Right, .CtrlAlt)
     Swag.require(scene.viewInCell(1) == 0)
     var left = workspace.localToSurface(workspace.gridCellRect(scene, 0).center())
-    host.surface.surfaceToScreen(&left)
+    host.surface.surfaceToScreen(ref left)
     host.click(left)
     Swag.require(workspace.vacancy and workspace.vacantCell == 0)
     host.acceptModalFileDialog(folder)
     host.shortcut(.E, .Control)
     let explorer = unwrap workspace.activeDocument().explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(host.autoHandled and Path.equals(explorer.listing.path, folder))
     Swag.require(scene.views.count == 2 and scene.cellOf(scene.active) == 0)
     Swag.require(scene.views[scene.viewInCell(1)].document == document and Path.equals(document.currentFile, code))
@@ -254,7 +254,7 @@ using Core, Gui, Pixel
     host.activateOptionRowWhenShown(appStrings().scene_Layout)
     host.thenActivateOptionRow(appStrings().scene_Stacked)
     host.clickWnd(grid)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(host.autoHandled and workspace.scene()!.layout == .Stacked)
 }
 
@@ -266,17 +266,17 @@ using Core, Gui, Pixel
     defer discard catch Directory.delete(folder, recurse: true)
     let file      = expect Path.absolute(scopeTestDataPath("sample.cpp"))
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openDocument(file, newTab: true)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openDocument(folder, newTab: true)
-    openViews(&host, workspace)
-    completeExplorer(&host, unwrap workspace.activeDocument().explorer)
+    openViews(ref host, workspace)
+    completeExplorer(ref host, unwrap workspace.activeDocument().explorer)
 
     let fileMenu = workspace.activeDocument().createFileActionsMenu()
     var checked: bool
-    host.app.sigFrame += func|host = &host, fileMenu, &checked|(_)
+    host.app.sigFrame += func|host = ref host, fileMenu, ref checked|(_)
     {
         if checked
         {
@@ -316,23 +316,23 @@ using Core, Gui, Pixel
 
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point, .Right)
     host.app.sigFrame.clear()
     fileMenu.destroy()
     Swag.require(checked and Path.equals(Clipboard.getString(), file) and workspace.active == 1)
 
     workspace.selectScene(0)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     point = tabs.localToSurface(tabs.items[1].rect.center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.clickPopupMenuItemWhenShown(ViewerCommands.CopyLocation)
     host.click(point, .Right)
     Swag.require(host.autoHandled and Path.equals(Clipboard.getString(), folder) and workspace.active == 0)
 
     host.clickPopupMenuItemWhenShown(TabCommands.OpenItem)
     host.click(point, .Right)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     Swag.require(host.autoHandled and workspace.scenes.count == 3 and workspace.active == 2)
     Swag.require(Path.equals(workspace.scene()!.views[0].path, folder) and workspace.activeDocument().isExploring())
 }
@@ -345,14 +345,14 @@ using Core, Gui, Pixel
     defer discard catch Directory.delete(folder, recurse: true)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([folder, scopeTestDataPath("viewer.txt")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene    = unwrap workspace.scene()
     let explorer = unwrap scene.views[0].document
     let reader   = unwrap scene.views[1].document
-    completeExplorer(&host, unwrap explorer.explorer)
+    completeExplorer(ref host, unwrap explorer.explorer)
 
     let choices     = reader.viewerCaptionButton
     let layout      = workspace.mediaTransport
@@ -368,13 +368,13 @@ using Core, Gui, Pixel
     Swag.require(target < start)
     Swag.require(Math.abs(newTab.surfaceRect().x - workspace.tabs.surfaceRect().right() - SceneTabs.Gap) < 0.5)
     var point = layout.presentationRect().center()
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == layout)
     point = newTab.presentationRect().center()
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == newTab)
     point = choices.presentationRect().center()
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == choices)
 
     host.clickWnd(explorer.documentPanel)
@@ -389,19 +389,19 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 900)
+    let workspace = testWorkspace(ref host, width: 900)
     defer host.shutdown()
     let names = ["sample.cpp", "comprehensive.txt", "viewer.png", "viewer.srt", "title.png", "sample.svg",
                  "viewer.txt", "viewer.odt", "viewer.ods", "viewer.docx", "viewer.wav", "viewer.epub"]
     for name in names
     {
         workspace.openDocument(scopeTestDataPath(name), newTab: true)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
     }
 
     Swag.require(workspace.scenes.count == names.count and workspace.active == names.count - 1)
     let tabs  = workspace.tabs
-    let frame = &host.surfaceWnd
+    let frame = ref host.surfaceWnd
     let room  = frame.captionContentRect()
     let rect  = tabs.surfaceRect()
     let add   = workspace.newTabButton.surfaceRect()
@@ -423,7 +423,7 @@ using Core, Gui, Pixel
     // The chip lists the scenes left out and opens the one chosen.
     let target = tabs.hidden[0]
     var point  = tabs.localToSurface(tabs.items.back().rect.center())
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     Swag.require(target == 0)
     host.clickPopupMenuItemWhenShown("scope.scene.tabs.pick.0")
     host.click(point)
@@ -434,17 +434,17 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: 520)
+    let workspace = testWorkspace(ref host, width: 520)
     defer host.shutdown()
     for name in ["comprehensive.txt", "viewer.srt", "sample.cpp", "viewer.txt", "sample.svg"]
     {
         workspace.openDocument(scopeTestDataPath(name), newTab: true)
-        openViews(&host, workspace)
+        openViews(ref host, workspace)
     }
 
     // Only the active tab and its place among the others are left in a narrow window.
     workspace.selectScene(2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let tabs = workspace.tabs
     Swag.require(tabs.isLocallyVisible() and tabs.items.count == 2 and tabs.items[0].scene == 2)
     Swag.require(tabs.moreText == "3 / 5")
@@ -454,21 +454,21 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let first  = scopeTestDataPath("comprehensive.txt")
     let second = scopeTestDataPath("sample.cpp")
     let third  = scopeTestDataPath("viewer.md")
     workspace.openDocument(first)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([first, second], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([first, second], .Stacked)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([first, second, third], .Columns3)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.openScene([first, second, third], .Grid2)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.newTab(.Auto)
 
     let tabs = workspace.tabs

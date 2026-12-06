@@ -9,7 +9,7 @@ func evalA(i, j: s64)->f64
     return 1.0 / cast(f64, ((i + j) * (i + j + 1) >> 1) + i + 1)
 }
 
-func mulAv(x: const [..] f64, y: [..] f64)
+func mulAv(x: [..] const f64, y: [..] f64)
 {
     for i in N
     {
@@ -23,7 +23,7 @@ func mulAv(x: const [..] f64, y: [..] f64)
     }
 }
 
-func mulAtv(x: const [..] f64, y: [..] f64)
+func mulAtv(x: [..] const f64, y: [..] f64)
 {
     for i in N
     {

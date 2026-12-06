@@ -1,6 +1,6 @@
 #global private
 
-alias MaybePointer = *s32?
+alias MaybePointer = maybe *s32
 
 #[Swag.NoInline, Swag.Optimize(false)]
 func zeroOddByteRange(values: [*] u8)
@@ -11,11 +11,11 @@ func zeroOddByteRange(values: [*] u8)
 #test
 {
     var values: [1026] s32
-    for &value in values
+    for ref value in values
     {
-        value[] = 7
+        deref value = 7
     }
-    let first = cast([*] s32, &values[1])
+    let first = cast([*] s32, ref values[1])
 
     Swag.init(first, 0)
     for value in values
@@ -38,13 +38,13 @@ func zeroOddByteRange(values: [*] u8)
 #test
 {
     var values: [1025] u8
-    for &value in values
+    for ref value in values
     {
-        value[] = 0xA5
+        deref value = 0xA5
     }
 
     // The offset and odd byte count exercise both an unaligned base and the final tail.
-    let first = cast([*] u8, &values[1])
+    let first = cast([*] u8, ref values[1])
     Swag.init(first, 1023)
     Swag.require(values[0] == 0xA5 and values[1024] == 0xA5)
     for i in 1023
@@ -56,21 +56,21 @@ func zeroOddByteRange(values: [*] u8)
 #test
 {
     var value:    s32 = 17
-    var pointers: [4] MaybePointer = [&value, &value, &value, &value]
-    Swag.init(cast([*] MaybePointer, &pointers[1]), 2)
-    Swag.require(pointers[0] == &value and pointers[3] == &value)
+    var pointers: [4] MaybePointer = [ref value, ref value, ref value, ref value]
+    Swag.init(cast([*] MaybePointer, ref pointers[1]), 2)
+    Swag.require(pointers[0] == ref value and pointers[3] == ref value)
     Swag.require(pointers[1] == null and pointers[2] == null)
 }
 
 #test
 {
     var values: [1025] u8
-    for &value in values
+    for ref value in values
     {
-        value[] = 0xA5
+        deref value = 0xA5
     }
 
-    zeroOddByteRange(cast([*] u8, &values[1]))
+    zeroOddByteRange(cast([*] u8, ref values[1]))
     Swag.require(values[0] == 0xA5 and values[1024] == 0xA5)
     for i in 1023
     {

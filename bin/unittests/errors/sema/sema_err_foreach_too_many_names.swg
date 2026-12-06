@@ -8,7 +8,7 @@ struct CustomVisitTooManyNames
 impl CustomVisitTooManyNames
 {
     #[Swag.Macro]
-    mtd(ptr: bool) const opVisit(stmt: #code(item: s32, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         where not ptr
     {
         for idx in 2

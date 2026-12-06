@@ -23,31 +23,31 @@ func epsonSensorFixture(cfa: u32 = 0x0201_0100, stripBytes: u32 = 32)->Array!{u8
     const FirstStrip  = Lengths + 8
     const SecondStrip = FirstStrip + 64 + 4
     var buffer: #returntype
-    var writer = ByteStream.openWrite(&buffer)
+    var writer = ByteStream.openWrite(ref buffer)
     writer.writeBigEndian(0x4D4D_u16)
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(3_u16)
-    writeEpsonSensorEntry(&writer, 271, 2, Make.count, Start)
-    writeEpsonSensorEntry(&writer, 274, 3, 1, 6 << 16)
-    writeEpsonSensorEntry(&writer, 330, 4, 1, Sensor)
+    writeEpsonSensorEntry(ref writer, 271, 2, Make.count, Start)
+    writeEpsonSensorEntry(ref writer, 274, 3, 1, 6 << 16)
+    writeEpsonSensorEntry(ref writer, 330, 4, 1, Sensor)
     writer.writeBigEndian(0_u32)
-    writer.writeBytes(cast(const [..] u8, Make))
+    writer.writeBytes(cast([..] const u8, Make))
 
     writer.writeBigEndian(13_u16)
-    writeEpsonSensorEntry(&writer, 254, 4, 1, 0)
-    writeEpsonSensorEntry(&writer, 256, 4, 1, 20)
-    writeEpsonSensorEntry(&writer, 257, 4, 1, 3)
-    writeEpsonSensorEntry(&writer, 258, 3, 1, 12 << 16)
-    writeEpsonSensorEntry(&writer, 259, 3, 1, 32769 << 16)
-    writeEpsonSensorEntry(&writer, 262, 3, 1, 32803 << 16)
-    writeEpsonSensorEntry(&writer, 273, 4, 2, Strips)
-    writeEpsonSensorEntry(&writer, 277, 3, 1, 1 << 16)
-    writeEpsonSensorEntry(&writer, 278, 4, 1, 2)
-    writeEpsonSensorEntry(&writer, 279, 4, 2, Lengths)
-    writeEpsonSensorEntry(&writer, 284, 3, 1, 1 << 16)
-    writeEpsonSensorEntry(&writer, 33421, 3, 2, 0x0002_0002)
-    writeEpsonSensorEntry(&writer, 33422, 1, 4, cfa)
+    writeEpsonSensorEntry(ref writer, 254, 4, 1, 0)
+    writeEpsonSensorEntry(ref writer, 256, 4, 1, 20)
+    writeEpsonSensorEntry(ref writer, 257, 4, 1, 3)
+    writeEpsonSensorEntry(ref writer, 258, 3, 1, 12 << 16)
+    writeEpsonSensorEntry(ref writer, 259, 3, 1, 32769 << 16)
+    writeEpsonSensorEntry(ref writer, 262, 3, 1, 32803 << 16)
+    writeEpsonSensorEntry(ref writer, 273, 4, 2, Strips)
+    writeEpsonSensorEntry(ref writer, 277, 3, 1, 1 << 16)
+    writeEpsonSensorEntry(ref writer, 278, 4, 1, 2)
+    writeEpsonSensorEntry(ref writer, 279, 4, 2, Lengths)
+    writeEpsonSensorEntry(ref writer, 284, 3, 1, 1 << 16)
+    writeEpsonSensorEntry(ref writer, 33421, 3, 2, 0x0002_0002)
+    writeEpsonSensorEntry(ref writer, 33422, 1, 4, cfa)
     writer.writeBigEndian(0_u32)
 
     writer.writeBigEndian(FirstStrip)
@@ -103,19 +103,19 @@ func epsonSensorFixture(cfa: u32 = 0x0201_0100, stripBytes: u32 = 32)->Array!{u8
 {
     let bytes = epsonSensorFixture()
     var outcome: Swag.Error
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxDecodedBytes: 119}) as outcome
+    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxDecodedBytes: 119}) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxPixels: 59}) as outcome
+    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxPixels: 59}) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxInputBytes: bytes.count - 1}) as outcome
+    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxInputBytes: bytes.count - 1}) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice()[until bytes.count - 1], {decodePixels: false}) as outcome
+    discard catch Raw.decodeEpsonSensor(bytes.toSlice()[until bytes.count - 1], {decodePixels: false}) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
     let badLength = epsonSensorFixture(stripBytes: 31)
-    discard catch Raw.decodeEpsonSensor(badLength.toSlice(), {}) as outcome
+    discard catch Raw.decodeEpsonSensor(badLength.toSlice(), {}) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
     let badBayer = epsonSensorFixture(cfa: 0x0001_0201)
-    discard catch Raw.decodeEpsonSensor(badBayer.toSlice(), {}) as outcome
+    discard catch Raw.decodeEpsonSensor(badBayer.toSlice(), {}) into outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
 }

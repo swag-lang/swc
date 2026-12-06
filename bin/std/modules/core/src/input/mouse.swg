@@ -83,7 +83,7 @@ impl Mouse
     {
         .previousState.clear()
         .currentState.clear()
-        Memory.clear(&.doubleClicked, #sizeof(.doubleClicked))
+        Memory.clear(ref .doubleClicked, #sizeof(.doubleClicked))
     }
 
     // Returns whether `button` completed a double-click during the latest update.

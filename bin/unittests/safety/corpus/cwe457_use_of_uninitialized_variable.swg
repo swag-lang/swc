@@ -39,8 +39,8 @@ func defaultsAreObservable()->bool
 {
     var flag:    bool
     var number:  f64
-    var pointer: *u8?
-    var text:    string?
+    var pointer: maybe *u8
+    var text:    maybe string
     var buffer:  [4] s32
 
     return not flag and number == 0 and pointer == null and text == null and buffer[3] == 0

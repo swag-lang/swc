@@ -21,7 +21,7 @@ func appendFoldDigit(value, digit: s32)->s32 => value * 10 + digit
     var values: [4] s32 = [1, 2, 3, 4]
     let bias = 10
 
-    Slice.forEachMutable(values, func|bias|(it: *s32) { it[] += bias })
+    Slice.forEachMutable(values, func|bias|(it: *s32) { deref it += bias })
     Swag.require(Slice.equals(values, [11, 12, 13, 14]))
 
     let mapped = Slice.map(values, func(value: s32)->s32 => value / 2)
@@ -48,13 +48,13 @@ func appendFoldDigit(value, digit: s32)->s32 => value * 10 + digit
 #test
 {
     let values: [4] bool = [true, false, true, true]
-    Swag.require(Slice.fold(values, 0_u64, &countFoldValue) == 3)
+    Swag.require(Slice.fold(values, 0_u64, ref countFoldValue) == 3)
 }
 
 #test
 {
     let values: [3] s32 = [1, 2, 3]
-    Swag.require(Slice.fold(values, 0_s32, &appendFoldDigit) == 123)
+    Swag.require(Slice.fold(values, 0_s32, ref appendFoldDigit) == 123)
 }
 
 #test

@@ -15,7 +15,7 @@ alive, borrow it as the interface, and create each painter with that interface:
 
 ```swag
 var cpu: RenderCpu
-let renderer: IRenderer = &cpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 ```
 
@@ -31,10 +31,10 @@ copy of the current surface.
 
 ```swag
 var cpu: RenderCpu
-let renderer: IRenderer = &cpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 var context = try renderer.createContext(null, 320, 180)
-defer renderer.deleteContext(&context)
+defer renderer.deleteContext(ref context)
 
 renderer.init()
 renderer.begin(context)
@@ -62,10 +62,10 @@ renderer resources as that earlier context.
 
 ```swag
 var ogl: RenderOgl
-let renderer: IRenderer = &ogl
+let renderer: IRenderer = ref ogl
 var painter = Painter.create(renderer)
-var context = try renderer.createContext(cast(const *void?, window.nativeHandle), width, height)
-defer renderer.deleteContext(&context)
+var context = try renderer.createContext(cast(maybe *const void, window.nativeHandle), width, height)
+defer renderer.deleteContext(ref context)
 
 renderer.setCurrentContext(context)
 renderer.init()
@@ -96,7 +96,7 @@ not repeat or risk contradicting backend selection:
 
 ```swag
 var layer: Layer
-layer.begin(&painter, {width: 320, height: 180})
+layer.begin(ref painter, {width: 320, height: 180})
 // Record layer content with painter.
 layer.end()
 layer.draw({dstRect: Math.Rectangle{0, 0, 320, 180}})
@@ -115,7 +115,7 @@ reconstruction kernels. Radius is in logical pixels and follows the painter's co
 
 ```swag
 let material = BackdropEffect{radius: 12, saturation: 1}
-material.draw(&painter, Math.Rectangle{24, 24, 320, 180})
+material.draw(ref painter, Math.Rectangle{24, 24, 320, 180})
 ```
 
 Leave saturation at one and tint transparent for pure blur. A lower saturation quiets color;
@@ -133,7 +133,7 @@ tolerance.
 
 ```swag
 let image = cpu.surfaceImage()
-Testing.assertImageGolden(&image, "toolbar.enabled")
+Testing.assertImageGolden(ref image, "toolbar.enabled")
 ```
 
 Golden references are created and compared only in Release. DevMode rejects

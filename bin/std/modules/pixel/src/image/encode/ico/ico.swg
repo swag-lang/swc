@@ -16,9 +16,9 @@ internal impl IImageEncoder for Encoder
 
     // Encode a single image as a 32-bit BGRA DIB icon entry with an empty AND mask.
     // The alpha channel carries transparency; the AND mask is left fully opaque.
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
     {
-        try appendAll(result, Swag.makeSlice(&image, 1))
+        try appendAll(result, Swag.makeSlice(ref image, 1))
     }
 }
 
@@ -35,14 +35,14 @@ internal impl IImageEncoder for Encoder
 // let sizes: [3] Image = [mark16, mark32, mark48]
 // try Ico.save("favicon.ico", sizes)
 // ```
-public func encodeAll(images: const [..] Image)->ConcatBuffer fail
+public func encodeAll(images: [..] const Image)->ConcatBuffer fail
 {
     var result: #returntype
-    try appendAll(&result, images)
+    try appendAll(ref result, images)
     return result
 }
 
-private func appendAll(result: *ConcatBuffer, images: const [..] Image) fail
+private func appendAll(result: *ConcatBuffer, images: [..] const Image) fail
 {
     if images.count == 0
     {
@@ -56,7 +56,7 @@ private func appendAll(result: *ConcatBuffer, images: const [..] Image) fail
 
     let directoryBytes = cast(u64, #sizeof(IconDir)) + images.count * #sizeof(IconDirEntry)
     var bytes = directoryBytes
-    for &image in images
+    for ref image in images
     {
         if image.width <= 0 or
            image.height <= 0 or
@@ -100,7 +100,7 @@ private func appendAll(result: *ConcatBuffer, images: const [..] Image) fail
 
     var offset = directoryBytes
     var index  = 0_u64
-    for &image in images
+    for ref image in images
     {
         let dibBytes = dibSizeOf(image)
 
@@ -128,7 +128,7 @@ private func appendAll(result: *ConcatBuffer, images: const [..] Image) fail
 // Writes an icon file holding every image, in the order given.
 //
 // Every input image must use `RGB8`, `BGR8`, `RGBA8`, or `BGRA8`.
-public func save(fileName: string, images: const [..] Image) fail
+public func save(fileName: string, images: [..] const Image) fail
 {
     let buffer = try encodeAll(images)
     discard try File.writeAllBytes(fileName, buffer)
@@ -143,7 +143,7 @@ private func dibSizeOf(image: Image)->u64
 }
 
 // Expands a packed RGB or BGR image to opaque BGRA.
-private func expandIconPixels(source: const [*] u8, destination: [*] u8, count: u64, swapRedBlue: bool)
+private func expandIconPixels(source: [*] const u8, destination: [*] u8, count: u64, swapRedBlue: bool)
 {
     const Keep = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
     const Swap = cast(Math.Simd.U8x16, [2_u8, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128])

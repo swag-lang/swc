@@ -22,7 +22,7 @@ struct ForwardReceiver
     base: s32
 }
 
-func(T) has(flags, value: T)->bool
+func has!{T}(flags, value: T)->bool
 {
     return flags & value != 0
 }

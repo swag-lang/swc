@@ -5,7 +5,7 @@ using Swag
 
 alias ACCESS_MASK = DWORD
 alias REGSAM      = ACCESS_MASK
-alias HKEY        = const *void?
+alias HKEY        = maybe *const void
 alias LSTATUS     = LONG
 
 const HKEY_CLASSES_ROOT                = cast(HKEY, cast(u64, 0x80000000))
@@ -32,7 +32,7 @@ const KEY_WOW64_64KEY        = 0x0100
 const KEY_WOW64_RES          = 0x0300
 const KEY_READ               = 0x00020019
 
-alias PSECURITY_DESCRIPTOR = *void?
+alias PSECURITY_DESCRIPTOR = maybe *void
 const SDDL_REVISION_1 = 1_u32
 
 const REG_NONE                       = 0_u32     // No value type
@@ -54,13 +54,13 @@ const REG_QWORD_LITTLE_ENDIAN        = 11_u32     // 64-bit number (same as REG_
 {
     func ConvertStringSecurityDescriptorToSecurityDescriptorW(StringSecurityDescriptor: LPCWSTR, StringSDRevision: DWORD, SecurityDescriptor: *PSECURITY_DESCRIPTOR, SecurityDescriptorSize: LPDWORD)->BOOL
     func GetSecurityDescriptorLength(pSecurityDescriptor: PSECURITY_DESCRIPTOR)->DWORD
-    func RegCreateKeyExA(hKey: HKEY, lpSubKey: LPCSTR, reserved: DWORD, lpClass: LPSTR?, dwOptions: DWORD, samDesired: REGSAM, lpSecurityAttributes: const *SECURITY_ATTRIBUTES?, hkResult: *HKEY, lpdwDisposition: LPDWORD)->LSTATUS
-    func RegCreateKeyExW(hKey: HKEY, lpSubKey: LPCWSTR, reserved: DWORD, lpClass: LPWSTR?, dwOptions: DWORD, samDesired: REGSAM, lpSecurityAttributes: const *SECURITY_ATTRIBUTES?, hkResult: *HKEY, lpdwDisposition: LPDWORD)->LSTATUS
+    func RegCreateKeyExA(hKey: HKEY, lpSubKey: LPCSTR, reserved: DWORD, lpClass: maybe LPSTR, dwOptions: DWORD, samDesired: REGSAM, lpSecurityAttributes: maybe *const SECURITY_ATTRIBUTES, hkResult: *HKEY, lpdwDisposition: LPDWORD)->LSTATUS
+    func RegCreateKeyExW(hKey: HKEY, lpSubKey: LPCWSTR, reserved: DWORD, lpClass: maybe LPWSTR, dwOptions: DWORD, samDesired: REGSAM, lpSecurityAttributes: maybe *const SECURITY_ATTRIBUTES, hkResult: *HKEY, lpdwDisposition: LPDWORD)->LSTATUS
     func RegOpenCurrentUser(samDesired: REGSAM, phkResult: *HKEY)->LSTATUS
     func RegOpenKeyExW(hKey: HKEY, lpSubKey: LPCWSTR, ulOptions: DWORD, samDesired: REGSAM, phkResult: *HKEY)->LSTATUS
-    func RegQueryValueExW(hKey: HKEY, lpValueName: LPCWSTR?, lpReserved: *DWORD?, lpType: *DWORD?, lpData: *BYTE?, lpcbData: *DWORD?)->LSTATUS
-    func RegSetValueExA(hKey: HKEY, lpValueName: LPCSTR, reserved: DWORD, dwType: DWORD, lpData: const *BYTE?, cbData: DWORD)->LSTATUS
-    func RegSetValueExW(hKey: HKEY, lpValueName: LPCWSTR?, reserved: DWORD, dwType: DWORD, lpData: const *BYTE?, cbData: DWORD)->LSTATUS
+    func RegQueryValueExW(hKey: HKEY, lpValueName: maybe LPCWSTR, lpReserved: maybe *DWORD, lpType: maybe *DWORD, lpData: maybe *BYTE, lpcbData: maybe *DWORD)->LSTATUS
+    func RegSetValueExA(hKey: HKEY, lpValueName: LPCSTR, reserved: DWORD, dwType: DWORD, lpData: maybe *const BYTE, cbData: DWORD)->LSTATUS
+    func RegSetValueExW(hKey: HKEY, lpValueName: maybe LPCWSTR, reserved: DWORD, dwType: DWORD, lpData: maybe *const BYTE, cbData: DWORD)->LSTATUS
     func RegCloseKey(hKey: HKEY)->LSTATUS
     func RegDeleteValueW(hKey: HKEY, lpValueName: LPCWSTR)->LSTATUS
 }

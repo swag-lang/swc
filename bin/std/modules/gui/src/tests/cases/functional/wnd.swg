@@ -11,7 +11,7 @@ var WndCreateTestId: String
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row    = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row    = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let hidden = PushButton.create(row, "First")
     let next   = PushButton.create(row, "Second")
     host.pump()
@@ -37,7 +37,7 @@ var WndCreateTestId: String
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     discard PushButton.create(row, "First")
     host.pump()
 
@@ -54,7 +54,7 @@ var WndCreateTestId: String
     var host: Testing.HeadlessHost
     host.setup(300, 100)
 
-    let parent = Wnd.create!{Wnd}(&host.root, null, {0, 0, 280, 80})
+    let parent = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 280, 80})
     let child  = Wnd.create!{Wnd}(null, null, {10, 12, 40, 24})
     host.pump()
 
@@ -70,7 +70,7 @@ var WndCreateTestId: String
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let outer = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let outer = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let inner = StackLayoutCtrl.create(outer, .Left)
     let label = Label.create(inner, "A naturally measured nested child")
     host.pump()
@@ -91,7 +91,7 @@ var WndCreateTestId: String
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row    = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row    = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let layout = StackLayoutCtrl.create(row, .Left)
     discard PushButton.create(layout, "A naturally measured child")
     host.pump()
@@ -112,7 +112,7 @@ var WndCreateTestId: String
     var host: Testing.HeadlessHost
     host.setup(600, 80)
 
-    let row   = StackLayoutCtrl.create(&host.root, .Left, {0, 0, 600, 40})
+    let row   = StackLayoutCtrl.create(ref host.root, .Left, {0, 0, 600, 40})
     let label = Label.create(row, "A label whose measured width includes Wnd padding")
     host.pump()
     let originalWidth = label.itf.measureContent({}).x
@@ -136,7 +136,7 @@ var WndCreateTestId: String
     let expected = "Wnd.Dynamic.Command.Identifier"
     WndCreateTestId = Core.String.from(expected)
     let child = Wnd.create!{Wnd}(null, null, {}, WndCreateTestId.toString())
-    child.setParent(&host.root)
+    child.setParent(ref host.root)
     WndCreateTestId[0] = 'X'
 
     Swag.require(child.id == expected)
@@ -159,7 +159,7 @@ impl IWnd for AncestorTestWnd {}
     var host: Testing.HeadlessHost
     host.setup(200, 200)
 
-    let outer = Wnd.create!{AncestorTestWnd}(&host.root)
+    let outer = Wnd.create!{AncestorTestWnd}(ref host.root)
     let inner = Wnd.create!{AncestorTestWnd}(outer)
     let child = Wnd.create!{Wnd}(inner)
     Swag.require(child.ancestorByType!{AncestorTestWnd}() == inner)
@@ -194,7 +194,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let container = Wnd.create!{Wnd}(&host.root, null, {0, 0, 200, 200})
+    let container = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 200, 200})
     let a         = Wnd.create!{Wnd}(container, null, {0, 0, 50, 50}, "Wnd.A")
     let b         = Wnd.create!{Wnd}(container, null, {0, 0, 50, 50}, "Wnd.B")
 
@@ -214,8 +214,8 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let left       = Wnd.create!{Wnd}(&host.root, null, {0, 0, 100, 200})
-    let right      = Wnd.create!{Wnd}(&host.root, null, {100, 0, 100, 200})
+    let left       = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 100, 200})
+    let right      = Wnd.create!{Wnd}(ref host.root, null, {100, 0, 100, 200})
     let child      = Wnd.create!{Wnd}(left, null, {0, 0, 50, 50})
     let grandChild = Wnd.create!{Wnd}(child, null, {0, 0, 20, 20})
 
@@ -235,7 +235,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let container        = Wnd.create!{Wnd}(&host.root, null, {0, 0, 200, 200})
+    let container        = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 200, 200})
     let child            = Wnd.create!{Wnd}(container, null, {0, 0, 50, 50})
     let originalPosition = child.position
 
@@ -266,7 +266,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let container = Wnd.create!{Wnd}(&host.root, null, {0, 0, 200, 200})
+    let container = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 200, 200})
     let child     = Wnd.create!{Wnd}(container, null, {0, 0, 50, 50})
 
     Swag.require(child.isEnabled())
@@ -293,7 +293,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let container = Wnd.create!{Wnd}(&host.root, null, {10, 20, 180, 160})
+    let container = Wnd.create!{Wnd}(ref host.root, null, {10, 20, 180, 160})
     let child     = Wnd.create!{Wnd}(container, null, {30, 40, 50, 50})
 
     // child is at container(10,20) + local(30,40) in surface space.
@@ -321,12 +321,12 @@ impl IWnd for AncestorTestWnd {}
     var moves: u32
     var host:  Testing.HeadlessHost
     host.setup(200, 200)
-    let child = Wnd.create!{Wnd}(&host.root, null, {10, 20, 50, 50})
-    child.hookOnEvent = func|count = &moves|(_, evt)
+    let child = Wnd.create!{Wnd}(ref host.root, null, {10, 20, 50, 50})
+    child.hookOnEvent = func|count = ref moves|(_, evt)
     {
         if evt is MoveEvent
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
@@ -346,7 +346,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(220, 140)
-    let container = Wnd.create!{Wnd}(&host.root, null, {0, 0, 200, 100})
+    let container = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 200, 100})
     let left      = Wnd.create!{Wnd}(container, null, {0, 0, 40, 0})
     let right     = Wnd.create!{Wnd}(container, null, {0, 0, 30, 0})
     let center    = Wnd.create!{Wnd}(container, null, {0, 0, 0, 0})
@@ -366,7 +366,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let container = Wnd.create!{Wnd}(&host.root, null, {10, 10, 180, 180})
+    let container = Wnd.create!{Wnd}(ref host.root, null, {10, 10, 180, 180})
     let child     = Wnd.create!{Wnd}(container, null, {20, 20, 60, 60})
 
     // Surface point (40,40) -> container(10,10) -> child local (20,20): inside child.
@@ -390,7 +390,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let container = Wnd.create!{Wnd}(&host.root, null, {0, 0, 200, 200})
+    let container = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 200, 200})
     let a         = Wnd.create!{Wnd}(container, null, {0, 0, 100, 100})
     let b         = Wnd.create!{Wnd}(container, null, {0, 0, 100, 100})
 
@@ -411,7 +411,7 @@ impl IWnd for AncestorTestWnd {}
 {
     var host: Testing.HeadlessHost
     host.setup(200, 200)
-    let container = Wnd.create!{Wnd}(&host.root, null, {0, 0, 200, 200})
+    let container = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 200, 200})
     let child     = Wnd.create!{Wnd}(container, null, {0, 0, 50, 50})
     Swag.require(container.children.count == 1)
 
@@ -427,7 +427,7 @@ impl IWnd for AncestorTestWnd {}
     var host: Testing.HeadlessHost
     host.setup(240, 180)
 
-    let scroller = Wnd.create!{Wnd}(&host.root, null, {10, 20, 200, 140})
+    let scroller = Wnd.create!{Wnd}(ref host.root, null, {10, 20, 200, 140})
     scroller.scrollPos = {0, 70}
 
     let normal = Wnd.create!{Wnd}(scroller, null, {5, 100, 40, 30})
@@ -457,7 +457,7 @@ impl IWnd for AncestorTestWnd {}
     var host: Testing.HeadlessHost
     host.setup(160, 100)
 
-    let wnd   = Wnd.create!{Wnd}(&host.root, null, {0, 0, 40, 30})
+    let wnd   = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 40, 30})
     let timer = wnd.addTimer(1_ms)
     Swag.require(not timer.isPendingRemoval)
     wnd.destroy()
@@ -472,7 +472,7 @@ impl IWnd for AncestorTestWnd {}
     var host: Testing.HeadlessHost
     host.setup(160, 100)
 
-    let wnd   = Wnd.create!{Wnd}(&host.root, null, {0, 0, 40, 30})
+    let wnd   = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 40, 30})
     let timer = wnd.addTimer(1_ms)
     wnd.destroy()
     host.pumpTimerQueues()
@@ -486,15 +486,15 @@ impl IWnd for AncestorTestWnd {}
     var host: Testing.HeadlessHost
     host.setup(160, 100)
 
-    let wnd = Wnd.create!{Wnd}(&host.root, null, {0, 0, 40, 30})
-    var timer: *Timer? = wnd.addTimer(1_ms)
-    wnd.stopTimer(&timer)
+    let wnd = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 40, 30})
+    var timer: maybe *Timer = wnd.addTimer(1_ms)
+    wnd.stopTimer(ref timer)
     Swag.require(timer == null)
-    wnd.stopTimer(&timer)
+    wnd.stopTimer(ref timer)
 
     timer = wnd.addTimer(1_ms)
     wnd.destroy()
-    wnd.stopTimer(&timer)
+    wnd.stopTimer(ref timer)
     Swag.require(timer == null)
 }
 
@@ -504,12 +504,12 @@ impl IWnd for AncestorTestWnd {}
     var host: Testing.HeadlessHost
     host.setup(160, 100)
 
-    let oldWindow      = Wnd.create!{Wnd}(&host.root)
-    let newWindow      = Wnd.create!{Wnd}(&host.root)
+    let oldWindow      = Wnd.create!{Wnd}(ref host.root)
+    let newWindow      = Wnd.create!{Wnd}(ref host.root)
     let timer          = oldWindow.addTimer(1_ms)
-    var stale: *Timer? = timer
+    var stale: maybe *Timer = timer
     timer.target = newWindow
 
-    oldWindow.stopTimer(&stale)
+    oldWindow.stopTimer(ref stale)
     Swag.require(stale == null and host.app.ownsTimer(timer))
 }

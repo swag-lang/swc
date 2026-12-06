@@ -10,10 +10,10 @@ func load(name: string)->*s32 fail
     {
         fail Swag.BaseError{"missing"}
     }
-    return &value
+    return ref value
 }
 
-func choose(names: const [..] string)->*s32 fail
+func choose(names: [..] const string)->*s32 fail
 {
     for name in names
     {
@@ -27,9 +27,9 @@ func choose(names: const [..] string)->*s32 fail
 }
 
 #[Swag.NoInline]
-func chooseWithoutInlining(names: const [..] string)->*s32 fail => try choose(names)
+func chooseWithoutInlining(names: [..] const string)->*s32 fail => try choose(names)
 
-func chooseWithoutCleanup(names: const [..] string)->*s32 fail
+func chooseWithoutCleanup(names: [..] const string)->*s32 fail
 {
     for name in names
     {
@@ -45,7 +45,7 @@ func nestedScopes()->*s32
         discard try load("present")
         expect { return try chooseWithoutCleanup(["missing", "present"]) }
     }
-    return &value
+    return ref value
 }
 
 func required()->*s32
@@ -55,7 +55,7 @@ func required()->*s32
         defer { cleanups += 1 }
         return try load("present")
     }
-    return &value
+    return ref value
 }
 
 func loopExits()
@@ -96,7 +96,7 @@ func loopExits()
     for 300
     {
         let result = expect choose(["missing", "present"])
-        Swag.require(result[] == 42)
+        Swag.require(deref result == 42)
         Swag.require(Swag.getContext().errorIndex == depth)
         let other = expect chooseWithoutInlining(["missing", "present"])
         Swag.require(other == result)
@@ -111,7 +111,7 @@ func loopExits()
     cleanups = 0
     for 300
     {
-        Swag.require(required()[] == 42)
+        Swag.require(deref required() == 42)
         loopExits()
         Swag.require(Swag.getContext().errorIndex == depth)
     }
@@ -123,7 +123,7 @@ func loopExits()
     let depth = Swag.getContext().errorIndex
     for 300
     {
-        Swag.require(nestedScopes()[] == 42)
+        Swag.require(deref nestedScopes() == 42)
         Swag.require(Swag.getContext().errorIndex == depth)
     }
 }

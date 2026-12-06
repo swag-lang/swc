@@ -66,7 +66,7 @@ func deltaTrend(delta: s32)->Trend
     return delta > 0 ? Trend.Rising : Trend.Falling
 }
 
-func parseReports(bytes: const [..] u8)->ReportBatch
+func parseReports(bytes: [..] const u8)->ReportBatch
 {
     var result:  ReportBatch
     var current: Report
@@ -332,7 +332,7 @@ func auditReportsWithLanguageFeatures(batch: ReportBatch)->SafetyAudit
 
 #test
 {
-    let sampleBatch    = parseReports(cast(const [..] u8, SampleInput))
+    let sampleBatch    = parseReports(cast([..] const u8, SampleInput))
     let sampleClean    = auditReportsClean(sampleBatch)
     let sampleFeatures = auditReportsWithLanguageFeatures(sampleBatch)
 
@@ -355,7 +355,7 @@ func auditReportsWithLanguageFeatures(batch: ReportBatch)->SafetyAudit
 
 #test
 {
-    let edgeBatch    = parseReports(cast(const [..] u8, EdgeInput))
+    let edgeBatch    = parseReports(cast([..] const u8, EdgeInput))
     let edgeClean    = auditReportsClean(edgeBatch)
     let edgeFeatures = auditReportsWithLanguageFeatures(edgeBatch)
 
@@ -369,7 +369,7 @@ func auditReportsWithLanguageFeatures(batch: ReportBatch)->SafetyAudit
 
 #test
 {
-    let coverageBatch    = parseReports(cast(const [..] u8, CoverageInput))
+    let coverageBatch    = parseReports(cast([..] const u8, CoverageInput))
     let coverageClean    = auditReportsClean(coverageBatch)
     let coverageFeatures = auditReportsWithLanguageFeatures(coverageBatch)
 

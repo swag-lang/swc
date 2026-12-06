@@ -5,7 +5,6 @@
 //
 // It commonly holds homogeneous coordinates, where W separates points from directions, or an
 // RGBA color.
-#[Serialization.Final]
 struct Vector4
 {
     public x, y, z, w: f32     // Components along the X, Y, Z, and W axes
@@ -49,7 +48,7 @@ impl Vector4
 
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `other`.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) opAssign(other: Vector4)
+    mtd opAssign!{op: Swag.Operator}(other: Vector4)
         where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
@@ -82,7 +81,7 @@ impl Vector4
 
     // Applies `+=`, `-=`, `*=`, or `/=` with the scalar `value` to every component.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) opAssign(value: f32)
+    mtd opAssign!{op: Swag.Operator}(value: f32)
         where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         #static switch op
@@ -115,7 +114,7 @@ impl Vector4
 
     // Returns the component-wise sum, difference, product, or quotient with `other`.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) const opBinary(other: Vector4)->Vector4
+    mtd const opBinary!{op: Swag.Operator}(other: Vector4)->Vector4
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -131,7 +130,7 @@ impl Vector4
     //
     // Addition and multiplication are commutative, so the scalar may also come first.
     #[Swag.Inline, Swag.Commutative(.Add, .Mul)]
-    mtd(op: Swag.Operator) const opBinary(value: f32)->Vector4
+    mtd const opBinary!{op: Swag.Operator}(value: f32)->Vector4
         where op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
@@ -145,7 +144,7 @@ impl Vector4
 
     // Returns this vector with every component negated.
     #[Swag.Inline]
-    mtd(op: Swag.Operator) const opUnary()->Vector4
+    mtd const opUnary!{op: Swag.Operator}()->Vector4
         where op == .Neg
     {
         return Vector4{-.x, -.y, -.z, -.w}
@@ -264,7 +263,7 @@ impl Vector4
     mtd normalize()
     {
         Swag.assert(not Math.isZeroEpsilon(.length()))
-        me[] = normalizedVector4(me)
+        deref me = normalizedVector4(me)
     }
 
     // Returns this vector scaled to unit length.
@@ -308,7 +307,7 @@ impl Vector4
             return
         }
 
-        me[] = normalizedVector4(me)
+        deref me = normalizedVector4(me)
     }
 
     // Returns this vector scaled to unit length, or the zero vector when its length is near zero.
@@ -528,11 +527,11 @@ impl Vector4
 
         if dist <= maxDistance
         {
-            me[] = target
+            deref me = target
         }
         else
         {
-            me[] += dir * (maxDistance / dist)
+            deref me += dir * (maxDistance / dist)
         }
     }
 
@@ -546,7 +545,7 @@ impl Vector4
         let dist = dir.length()
         if dist == 0
         {
-            return me[]
+            return deref me
         }
 
         if dist <= maxDistance
@@ -554,7 +553,7 @@ impl Vector4
             return target
         }
 
-        return me[] + (dir * (maxDistance / dist))
+        return deref me + (dir * (maxDistance / dist))
     }
 
     // Returns `current` moved toward `target` along a critically damped spring over `deltaTime`.
@@ -564,10 +563,10 @@ impl Vector4
     func smoothDamp(current, target: Vector4, currentVelocity: *Vector4, smoothTime, deltaTime: f32)->Vector4
     {
         var result: #returntype
-        result.x = Math.smoothDamp(current.x, target.x, &currentVelocity.x, smoothTime, deltaTime)
-        result.y = Math.smoothDamp(current.y, target.y, &currentVelocity.y, smoothTime, deltaTime)
-        result.z = Math.smoothDamp(current.z, target.z, &currentVelocity.z, smoothTime, deltaTime)
-        result.w = Math.smoothDamp(current.w, target.w, &currentVelocity.w, smoothTime, deltaTime)
+        result.x = Math.smoothDamp(current.x, target.x, ref currentVelocity.x, smoothTime, deltaTime)
+        result.y = Math.smoothDamp(current.y, target.y, ref currentVelocity.y, smoothTime, deltaTime)
+        result.z = Math.smoothDamp(current.z, target.z, ref currentVelocity.z, smoothTime, deltaTime)
+        result.w = Math.smoothDamp(current.w, target.w, ref currentVelocity.w, smoothTime, deltaTime)
         return result
     }
 

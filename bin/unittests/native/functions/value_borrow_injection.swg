@@ -24,9 +24,9 @@ func readLocation(value: u64, padding: u64 = 0, loc = #callerlocation)->u64
 struct Value { first, second, third: u64 }
 
 #[Swag.Inline]
-func readValue(value: Value, original: const *Value)->u64
+func readValue(value: Value, original: *const Value)->u64
 {
-    Swag.assert(&value == original)
+    Swag.assert(ref value == original)
     return value.first
 }
 
@@ -37,7 +37,7 @@ func readValue(value: Value, original: const *Value)->u64
     {
         injected()
         {
-            let observed = readValue(value: value, original: &value)
+            let observed = readValue(value: value, original: ref value)
             Swag.require(observed == 41)
         }
     }
@@ -50,7 +50,7 @@ func readValue(value: Value, original: const *Value)->u64
     injected()
     {
         var value: Value = Value{first: 47}
-        let observed     = readValue(value: value, original: &value)
+        let observed     = readValue(value: value, original: ref value)
         Swag.require(observed == 47)
     }
     Swag.require(value.first == 43)

@@ -2,7 +2,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-func setDesktopTestEnvironment(name: string, value: string?)
+func setDesktopTestEnvironment(name: string, value: maybe string)
 {
     let nativeName = String.from(name)
     var status: s32

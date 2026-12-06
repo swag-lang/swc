@@ -174,13 +174,13 @@ public impl AnimationWriter
         var control: [3] u32
         control[0] = Math.nativeToBigEndian(.count)
         control[1] = Math.nativeToBigEndian(.options.loopCount)
-        let payload = cast(const [*] u8, &control[0])
+        let payload = cast([*] const u8, ref control[0])
         var crc: Hash.Crc32
         crc.update(TypeAcTl)
         crc.update(Swag.makeSlice(payload, 8))
         control[2] = Math.nativeToBigEndian(crc.value())
         try .sink.patch(.controlOffset, Swag.makeSlice(payload, 12))
-        try writeFramedChunk(&.sink, TypeIEnd, "")
+        try writeFramedChunk(ref .sink, TypeIEnd, "")
         try .sink.close()
         .previous = {}
         .isEnded  = true
@@ -193,17 +193,17 @@ private impl AnimationWriter
     {
         try .sink.write(PngSignature)
         var header: [13] u8
-        Encoder.writeHeaderPayload(&header[0], {width: cast(u32, .width),
+        Encoder.writeHeaderPayload(ref header[0], {width: cast(u32, .width),
                                                 height: cast(u32, .height),
                                                 bitDepth: .options.pixelFormat.bitDepth(),
                                                 colorType: .AlphaColor,
                                                 interlaceMethod: .options.png.interlace ? 1 : 0})
-        try writeFramedChunk(&.sink, TypeIHdr, header)
+        try writeFramedChunk(ref .sink, TypeIHdr, header)
 
         var control: [8] u8
-        Encoder.writeU32(&control[4], .options.loopCount)
+        Encoder.writeU32(ref control[4], .options.loopCount)
         .controlOffset = .sink.position() + 8
-        try writeFramedChunk(&.sink, TypeAcTl, control)
+        try writeFramedChunk(ref .sink, TypeAcTl, control)
     }
 
     mtd encodeStraightFrame(image: Image, duration, ticksPerSecond: u16) fail
@@ -229,7 +229,7 @@ private impl AnimationWriter
                    changedRectangle!{u32}(.previous, image)
         }
 
-        let compressed = try Encoder.encodeAnimationFrame(image, area, .options.png, &.compressor)
+        let compressed = try Encoder.encodeAnimationFrame(image, area, .options.png, ref .compressor)
         try .writeFrame(compressed.toSlice(), area, duration, ticksPerSecond)
 
         if not sameFormat
@@ -256,7 +256,7 @@ private impl AnimationWriter
         }
     }
 
-    func(PixelWord) changedRectangle(before, after: Image)->FrameRectangle
+    func changedRectangle!{PixelWord}(before, after: Image)->FrameRectangle
     {
         const PixelBytes = cast(s32, #sizeof(PixelWord))
         let width       = after.width
@@ -265,8 +265,8 @@ private impl AnimationWriter
         let second      = after.pixels.storage()
         let topRow      = cast(u64, height - 1) * cast(u64, after.rowStride)
         let rightColumn = cast(u64, width - 1) * PixelBytes
-        if cast(const [*] PixelWord, first + topRow)[0] != cast(const [*] PixelWord, second + topRow)[0] and
-           cast(const [*] PixelWord, first + rightColumn)[0] != cast(const [*] PixelWord, second + rightColumn)[0]
+        if cast([*] const PixelWord, first + topRow)[0] != cast([*] const PixelWord, second + topRow)[0] and
+           cast([*] const PixelWord, first + rightColumn)[0] != cast([*] const PixelWord, second + rightColumn)[0]
         {
             return {width: width, height: height}
         }
@@ -301,32 +301,32 @@ private impl AnimationWriter
         return {x: left, y: top, width: right - left + 1, height: bottom - top + 1}
     }
 
-    mtd writeFrame(payload: const [..] u8, area: FrameRectangle, duration, ticksPerSecond: u16) fail
+    mtd writeFrame(payload: [..] const u8, area: FrameRectangle, duration, ticksPerSecond: u16) fail
     {
         let first = not .count
         try validateChunkLength(payload.count + (first ? 0 : 4))
 
         var frame: [26] u8
-        Encoder.writeU32(&frame[0], .sequence)
-        Encoder.writeU32(&frame[4], cast(u32, area.width))
-        Encoder.writeU32(&frame[8], cast(u32, area.height))
-        Encoder.writeU32(&frame[12], cast(u32, area.x))
-        Encoder.writeU32(&frame[16], cast(u32, area.y))
+        Encoder.writeU32(ref frame[0], .sequence)
+        Encoder.writeU32(ref frame[4], cast(u32, area.width))
+        Encoder.writeU32(ref frame[8], cast(u32, area.height))
+        Encoder.writeU32(ref frame[12], cast(u32, area.x))
+        Encoder.writeU32(ref frame[16], cast(u32, area.y))
         frame[20] = Math.byteAt(duration, 1)
         frame[21] = Math.byteAt(duration, 0)
         frame[22] = Math.byteAt(ticksPerSecond, 1)
         frame[23] = Math.byteAt(ticksPerSecond, 0)
-        try writeFramedChunk(&.sink, TypeFcTl, frame)
+        try writeFramedChunk(ref .sink, TypeFcTl, frame)
         if first
         {
-            try writeFramedChunk(&.sink, TypeIDat, payload)
+            try writeFramedChunk(ref .sink, TypeIDat, payload)
             .sequence += 1
         }
         else
         {
             var prefix: [4] u8
-            Encoder.writeU32(&prefix[0], .sequence + 1)
-            try writeFramedChunk(&.sink, TypeFdAt, payload, prefix)
+            Encoder.writeU32(ref prefix[0], .sequence + 1)
+            try writeFramedChunk(ref .sink, TypeFdAt, payload, prefix)
             .sequence += 2
         }
 

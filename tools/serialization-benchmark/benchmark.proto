@@ -20,7 +20,7 @@ message Corpus {
   repeated Row rows = 3;
 }
 
-// Closed-schema subset shared with the TagBin v1 performance runner.
+// Closed-schema subset shared with the TagBin performance runner.
 message StaticRow {
   sint64 id = 1;
   string name = 2;
@@ -33,7 +33,7 @@ message StaticCorpus {
   repeated StaticRow rows = 1;
 }
 
-// Separate profile that carries TagBin2's nested record identity and version as payload fields.
+// Separate profile that carries TagBin's nested record identity and version as payload fields.
 message TaggedStaticRow {
   bytes type_id = 1;
   uint32 version = 2;

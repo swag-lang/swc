@@ -15,12 +15,12 @@ func drawLayerArtwork(painter: *Pixel.Painter, width, height: s32, label: string
     path.bezierTo(w - 70, 12, w - 30, 72, w - 92, 116)
     path.bezierTo(w - 150, 158, w - 196, 92, w - 136, 44)
     path.close()
-    painter.fillPath(&path, Brush.createTexture(g_FillTexture))
+    painter.fillPath(ref path, Brush.createTexture(g_FillTexture))
 
     var pen = Pen.createSolid(Argb.White, 7)
     pen.brush     = Brush.createTiled(g_TileTexture)
     pen.joinStyle = .Round
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
 
     let textSize = Painter.measureString(label, g_SubTitleFont)
     let textX    = w * 0.5 - textSize.width * 0.5

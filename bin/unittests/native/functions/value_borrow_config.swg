@@ -13,9 +13,9 @@ func write(value: Value, target: *Value)->u64
 {
     #assert(#safety(Swag.SafetyWhat.ValueBorrow))
     var value: Value = Value{first: 11}
-    let panic        = Swag.catchPanic(func|&value|() { discard write(value, &value) })
+    let panic        = Swag.catchPanic(func|ref value|() { discard write(value, ref value) })
     Swag.require(panic.raised and value.first == 11)
-    let observed = write(#copy value, &value)
+    let observed = write(#copy value, ref value)
     Swag.require(observed == 11 and value.first == 0)
 }
 
@@ -35,6 +35,6 @@ func readWithLocalCheck(value: Value, target: *Value)->u64
 #test
 {
     var value: Value = Value{first: 13}
-    let panic        = Swag.catchPanic(func|&value|() { discard readWithLocalCheck(value, &value) })
+    let panic        = Swag.catchPanic(func|ref value|() { discard readWithLocalCheck(value, ref value) })
     Swag.require(panic.raised and value.first == 13)
 }

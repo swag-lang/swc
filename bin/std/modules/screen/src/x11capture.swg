@@ -18,7 +18,7 @@ internal func x11Channel(pixel, mask: u32)->u8
 }
 
 #[Swag.Inline]
-internal func x11Pixel(source: const [*] u8, offset: u64, byteCount, imageByteOrder: u32)->u32
+internal func x11Pixel(source: [*] const u8, offset: u64, byteCount, imageByteOrder: u32)->u32
 {
     var pixel: u32
     for component in byteCount
@@ -31,7 +31,7 @@ internal func x11Pixel(source: const [*] u8, offset: u64, byteCount, imageByteOr
 }
 
 #[Swag.Inline]
-private func copyX11BgraRow(input: const [*] u8, output: [*] u8, width: u64, opaque: Math.Simd.U32x4)
+private func copyX11BgraRow(input: [*] const u8, output: [*] u8, width: u64, opaque: Math.Simd.U32x4)
 {
     for group in width / 4
     {
@@ -70,19 +70,19 @@ private struct XfixesCursorRequest
 #[Swag.NoDoc, Swag.NoCopy]
 struct X11Capture
 {
-    library:              *void?
+    library:              maybe *void
     fixesExtension:       Linux.xcb_extension_t
     fixesReady:           bool
     shmExtension:         Linux.xcb_extension_t
-    shmData:              *void?
+    shmData:              maybe *void
     shmSize:              u64
     shmId:                s32
     shmSegment:           u32
     shmDisabled:          bool
-    connection:           *void?
+    connection:           maybe *void
     screen:               Linux.xcb_screen_t
-    screenPointer:        const *Linux.xcb_screen_t?
-    setup:                const *Linux.xcb_setup_t?
+    screenPointer:        maybe *const Linux.xcb_screen_t
+    setup:                maybe *const Linux.xcb_setup_t
     late disconnect:      Linux.xcb_disconnect_fn
     late getGeometry:     Linux.xcb_get_geometry_fn
     late geometryReply:   Linux.xcb_get_geometry_reply_fn
@@ -106,13 +106,13 @@ impl X11Capture
     mtd const desktopHeight()->u16         => .screen.height_in_pixels
     mtd const rootWindow()->u32            => .screen.root
     mtd const rootDepth()->u8              => .screen.root_depth
-    mtd const nativeLibrary()->*void?      => .library
-    mtd const nativeConnection()->*void?   => .connection
+    mtd const nativeLibrary()->maybe *void      => .library
+    mtd const nativeConnection()->maybe *void   => .connection
     mtd const cursorExtensionReady()->bool => .fixesReady
     mtd const usesSharedMemory()->bool     => .shmData != null
     mtd const sharedMemorySize()->u64      => .shmSize
 
-    func(T) symbol(library: *void, name: string)->T fail
+    func symbol!{T}(library: *void, name: string)->T fail
     {
         let address = Linux.dlsym(library, name.buffer)
         if not address
@@ -142,7 +142,7 @@ impl X11Capture
         let roots           = try symbol!{Linux.xcb_setup_roots_iterator_fn}(library, "xcb_setup_roots_iterator")
         let nextScreen      = try symbol!{Linux.xcb_screen_next_fn}(library, "xcb_screen_next")
         var selected: s32
-        result.connection = connect(null, &selected)
+        result.connection = connect(null, ref selected)
         if not result.connection or connectionError(result.connection) != 0
         {
             fail Swag.SystemError{"desktop capture cannot connect to the X11 display"}
@@ -152,7 +152,7 @@ impl X11Capture
         var screens = roots(result.setup)
         while selected > 0 and screens.rem > 0
         {
-            nextScreen(&screens)
+            nextScreen(ref screens)
             selected -= 1
         }
 
@@ -162,7 +162,7 @@ impl X11Capture
         }
 
         result.screenPointer   = screens.data
-        result.screen          = screens.data[]
+        result.screen          = deref screens.data
         result.getGeometry     = try symbol!{Linux.xcb_get_geometry_fn}(library, "xcb_get_geometry")
         result.geometryReply   = try symbol!{Linux.xcb_get_geometry_reply_fn}(library, "xcb_get_geometry_reply")
         result.getAttributes   = try symbol!{Linux.xcb_get_window_attributes_fn}(library, "xcb_get_window_attributes")
@@ -237,7 +237,7 @@ impl X11Capture
         }
 
         var result: #returntype
-        result.add(Swag.makeSlice(cast(const [*]u8, .propertyValue(reply)), count))
+        result.add(Swag.makeSlice(cast([*] const u8, .propertyValue(reply)), count))
         return result
     }
 
@@ -287,7 +287,7 @@ impl X11Capture
         if frame.count == 16
         {
             var extents: [4] u32
-            Memory.copy(&extents[0], frame.storage(), 16)
+            Memory.copy(ref extents[0], frame.storage(), 16)
 
             // Window-manager decorations belong to the captured window. Ignore malformed
             // client properties rather than allowing an unbounded selection rectangle.
@@ -340,7 +340,7 @@ impl X11Capture
             {
                 index -= 1
                 var window: u32
-                Memory.copy(&window, &clients[index * 4], 4)
+                Memory.copy(ref window, ref clients[index * 4], 4)
                 if window == ignore
                 {
                     continue
@@ -408,7 +408,7 @@ impl X11Capture
         }
 
         var result: u32
-        Memory.copy(&result, bytes.storage(), 4)
+        Memory.copy(ref result, bytes.storage(), 4)
         return result
     }
 
@@ -447,7 +447,7 @@ impl X11Capture
         let pid = .property(window, "_NET_WM_PID", 32, 4)
         if pid.count == 4
         {
-            Memory.copy(&result.processId, pid.storage(), 4)
+            Memory.copy(ref result.processId, pid.storage(), 4)
         }
 
         return result
@@ -456,7 +456,7 @@ impl X11Capture
     mtd image(drawCursor: bool, x, y, width, height: s32)->Image fail
     {
         var result: Image
-        discard try .imageInto(&result, drawCursor, x, y, width, height)
+        discard try .imageInto(ref result, drawCursor, x, y, width, height)
         return result
     }
 
@@ -477,11 +477,11 @@ impl X11Capture
         descriptor.ext    = extension
         descriptor.opcode = opcode
         descriptor.isvoid = isvoid ? 1 : 0
-        return send(unwrap .connection, checked ? 1 : 0, &vectors[2], &descriptor)
+        return send(unwrap .connection, checked ? 1 : 0, ref vectors[2], ref descriptor)
     }
 
     private mtd sharedRequest(wire: *void, size: u64, opcode: u8, isvoid, checked: bool)->u32 =>
-        .extensionRequest(&.shmExtension, wire, size, opcode, isvoid, checked)
+        .extensionRequest(ref .shmExtension, wire, size, opcode, isvoid, checked)
 
     // Keep one segment across frames. A failed MIT-SHM attach disables the optional
     // path for this connection, so remote X servers continue through GetImage.
@@ -501,7 +501,7 @@ impl X11Capture
         .releaseSharedMemory()
         let library   = unwrap .library
         let extension = cast(Linux.xcb_get_extension_data_fn, unwrap Linux.dlsym(library, "xcb_get_extension_data".buffer))
-        let available = extension(unwrap .connection, &.shmExtension)
+        let available = extension(unwrap .connection, ref .shmExtension)
         if not available or not available.present
         {
             .disableSharedMemory()
@@ -530,7 +530,7 @@ impl X11Capture
         var wire: Linux.xcb_shm_attach_request_t
         wire.segment = segment
         wire.shmid   = cast(u32, id)
-        let sequence = .sharedRequest(&wire, #sizeof(wire), 1, true, true)
+        let sequence = .sharedRequest(ref wire, #sizeof(wire), 1, true, true)
         let error    = check(connection, {sequence})
         if error
         {
@@ -571,7 +571,7 @@ impl X11Capture
 
         var wire: Linux.xcb_shm_detach_request_t
         wire.segment = .shmSegment
-        discard .sharedRequest(&wire, #sizeof(wire), 2, true, false)
+        discard .sharedRequest(ref wire, #sizeof(wire), 2, true, false)
         discard Linux.shmdt(.shmData)
         discard Linux.shmctl(.shmId, 0, null)
         .shmData = null
@@ -599,7 +599,7 @@ impl X11Capture
         let depthNext     = try symbol!{Linux.xcb_depth_next_fn}(library, "xcb_depth_next")
         let visuals       = try symbol!{Linux.xcb_depth_visuals_iterator_fn}(library, "xcb_depth_visuals_iterator")
         let visualNext    = try symbol!{Linux.xcb_visualtype_next_fn}(library, "xcb_visualtype_next")
-        var captured:   *Linux.xcb_get_image_reply_t?
+        var captured:   maybe *Linux.xcb_get_image_reply_t
         var sharedSize: u64
         var shared        = .ensureSharedMemory(width, height)
         let readbackStart = Time.monotonicMicroseconds()
@@ -614,13 +614,13 @@ impl X11Capture
             wire.plane_mask = Swag.U32.Max
             wire.format     = 2
             wire.segment    = .shmSegment
-            let sequence    = .sharedRequest(&wire, #sizeof(wire), 4, false, true)
+            let sequence    = .sharedRequest(ref wire, #sizeof(wire), 4, false, true)
             let wait        = cast(Linux.xcb_wait_for_reply_fn, unwrap Linux.dlsym(library, "xcb_wait_for_reply".buffer))
             let sharedReply = wait(connection, sequence, null)
             var replySize: u32
             if sharedReply
             {
-                Memory.copy(&replySize, &sharedReply.pad0[0], #sizeof(replySize))
+                Memory.copy(ref replySize, ref sharedReply.pad0[0], #sizeof(replySize))
             }
 
             if sharedReply and
@@ -659,11 +659,11 @@ impl X11Capture
         {
             if fi.data.depth == captured.depth
             {
-                format = fi.data[]
+                format = deref fi.data
                 break
             }
 
-            formatNext(&fi)
+            formatNext(ref fi)
         }
 
         var visual: Linux.xcb_visualtype_t
@@ -675,13 +675,13 @@ impl X11Capture
             {
                 if vi.data.visual_id == captured.visual
                 {
-                    visual = vi.data[]
+                    visual = deref vi.data
                 }
 
-                visualNext(&vi)
+                visualNext(ref vi)
             }
 
-            depthNext(&di)
+            depthNext(ref di)
         }
 
         if visual._class != 4 or
@@ -704,7 +704,7 @@ impl X11Capture
 
         if target.width != width or target.height != height or target.pixelFormat != .BGRA8
         {
-            target[] = Image.create(width, height, .BGRA8)
+            deref target = Image.create(width, height, .BGRA8)
         }
 
         let source      = shared ? cast([*] u8, unwrap .shmData) : data(captured)
@@ -801,7 +801,7 @@ impl X11Capture
         let wait       = try symbol!{Linux.xcb_wait_for_reply_fn}(library, "xcb_wait_for_reply")
         if not .fixesReady
         {
-            let available = extension(connection, &.fixesExtension)
+            let available = extension(connection, ref .fixesExtension)
             if not available or not available.present
             {
                 fail Swag.SystemError{"cursor capture needs the XFixes display extension"}
@@ -810,9 +810,9 @@ impl X11Capture
             var wire: XfixesVersionRequest
             wire.major = 4
             wire.minor = 0
-            var error: *Linux.xcb_generic_error_t?
-            let sequence = .extensionRequest(&.fixesExtension, &wire, #sizeof(wire), 0, false, true)
-            let raw      = wait(connection, sequence, &error)
+            var error: maybe *Linux.xcb_generic_error_t
+            let sequence = .extensionRequest(ref .fixesExtension, ref wire, #sizeof(wire), 0, false, true)
+            let raw      = wait(connection, sequence, ref error)
             defer Linux.free(error)
             if error or not raw
             {
@@ -830,9 +830,9 @@ impl X11Capture
         }
 
         var wire:  XfixesCursorRequest
-        var error: *Linux.xcb_generic_error_t?
-        let sequence = .extensionRequest(&.fixesExtension, &wire, #sizeof(wire), 4, false, true)
-        let raw      = wait(connection, sequence, &error)
+        var error: maybe *Linux.xcb_generic_error_t
+        let sequence = .extensionRequest(ref .fixesExtension, ref wire, #sizeof(wire), 4, false, true)
+        let raw      = wait(connection, sequence, ref error)
         defer Linux.free(error)
         if error or not raw
         {

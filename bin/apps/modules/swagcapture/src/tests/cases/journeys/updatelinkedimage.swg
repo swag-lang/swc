@@ -18,7 +18,7 @@ using Core, Gui, Pixel
     expect Directory.create(exports)
     var linked = Path.combine(exports, "review.png")
     main.doSaveAsImage(linked, linked: true)
-    journey.waitFor("linked image exported", func|&linked|()->bool => File.exists(linked))
+    journey.waitFor("linked image exported", func|ref linked|()->bool => File.exists(linked))
     Swag.require(capture.linkedImage == linked)
     let before = expect File.readAllBytes(linked)
 
@@ -33,7 +33,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("unlinked capture reopened", func|main, &path|()->bool
+    journey.waitFor("unlinked capture reopened", func|main, ref path|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and

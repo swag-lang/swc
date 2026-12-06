@@ -51,7 +51,7 @@ func pdfViewBlankMiddleFixture()->String
 
 // Counts the painted pixels proving a page reached the frame: the white page ground, and
 // the dark marks of its text.
-func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
+func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
 {
     var result: #returntype
     for y in image.height
@@ -84,8 +84,8 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
-    view.exchangeDocument(&reader, &page)
+    let view = PdfView.create(ref host.root)
+    view.exchangeDocument(ref reader, ref page)
     Swag.require(view.pageCount() == 2 and view.pageIndex == 0)
     Swag.require(reader.pageCount() == 0)
 
@@ -100,7 +100,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(800, 600)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(800, 560)
     view.applyLayout()
     expect view.open(guiTestDataPath("llvm-polly-kernelgen-ncar-2012-slides.pdf"))
@@ -126,7 +126,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(800, 600)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(800, 560)
     view.applyLayout()
     expect view.open(guiTestDataPath("llvm-polly-kernelgen-ncar-2012-slides.pdf"))
@@ -135,7 +135,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     for pageIndex in view.pageCount()
     {
         view.showPage(pageIndex)
-        settlePdfView(&host, view)
+        settlePdfView(ref host, view)
     }
 
     // The decoded pages are bounded by both of the view's limits, and the document itself — its
@@ -148,7 +148,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     for pageIndex in view.pageCount()
     {
         view.showPage(pageIndex)
-        settlePdfView(&host, view)
+        settlePdfView(ref host, view)
     }
 
     let secondPass = allocator.stats()
@@ -167,17 +167,17 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450, dpiScale: 1.5)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
     Swag.require(view.pageCount() == 2 and view.pageIndex == 0)
     Swag.require(view.zoomMode == .FitPage and view.pageLayout == .Continuous)
 
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
     let frame = host.render()
     Swag.require(frame.isValid())
-    let evidence = countPageEvidence(&frame)
+    let evidence = countPageEvidence(ref frame)
     Swag.require(evidence.paper > 10_000)
     Swag.require(evidence.ink > 50)
     Swag.require(not view.reportedPaintError)
@@ -211,13 +211,13 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
 
     var host: Testing.HeadlessHost
     host.setup(640, 280, dpiScale: 1.5)
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 280)
     view.applyLayout()
     expect view.open(fileName)
     view.setZoom(4)
     view.scroll.setScrollPos(420, 20)
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     let frame  = host.render()
     let entry  = unwrap view.cache.resident(0)
@@ -255,7 +255,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var reader = expect Reader.open(fileName)
     var page   = expect reader.loadPage(0)
     var image  = expect page.render({scale: 2})
-    let shown  = countPageEvidence(&image)
+    let shown  = countPageEvidence(ref image)
     Swag.require(shown.paper > 0 and shown.ink > 100)
 }
 
@@ -269,7 +269,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
@@ -280,12 +280,12 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
 
     view.setZoom(view.effectiveZoom() * 0.4)
     Swag.require(view.visibleRange().first == 0 and view.visibleRange().last == 1)
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
     Swag.require(view.cache.isResident(0) and view.cache.isResident(1))
 
     // Both pages are drawn in the same frame, so the ground shows twice the paper one page has.
     let frame    = host.render()
-    let evidence = countPageEvidence(&frame)
+    let evidence = countPageEvidence(ref frame)
     let expected = cast(u64, (view.pageRect(0).width * view.pageRect(0).height))
     Swag.require(evidence.paper > expected + expected / 2)
 
@@ -306,11 +306,11 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     let fitted = view.effectiveZoom()
     host.mouseWheel({320, 210}, 1, .Control)
@@ -335,9 +335,9 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     // A deep zoom stays a transform change and still paints the page region under the view.
     view.setZoom(40)
     Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 40.0, 0.001))
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
     let frame    = host.render()
-    let evidence = countPageEvidence(&frame)
+    let evidence = countPageEvidence(ref frame)
     Swag.require(evidence.paper > 10_000)
     Swag.require(not view.reportedPaintError)
 
@@ -375,7 +375,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
@@ -423,11 +423,11 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     let first = view.cache.resident(0)
     Swag.require(first != null and first.hasTextures and first.textures.count == 1)
@@ -452,13 +452,13 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
 
     var pageChanges = 0
-    view.sigPageChanged += func|&pageChanges|(_)
+    view.sigPageChanged += func|ref pageChanges|(_)
     {
         pageChanges += 1
     }
@@ -489,7 +489,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     Swag.require(not view.readingPosition().isValid())
     Swag.require(not view.restoreReadingPosition(view.readingPosition()))
     view.resize(640, 420)
@@ -498,7 +498,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
 
     // A free zoom keeps its scale and the point at the reading corner.
     var moves = 0
-    view.sigScrolled += func|&moves|(_) { moves += 1 }
+    view.sigScrolled += func|ref moves|(_) { moves += 1 }
     view.setZoom(3)
     view.showPosition(1, {40, 60})
     let scrolled = view.scroll.scrollPosition()
@@ -553,7 +553,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     Swag.require(view.readingProgress() == 0)
     view.resize(640, 420)
     view.applyLayout()
@@ -581,7 +581,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     page.addText("alpha beta", 40, 40, 20, Color.fromArgb(Argb.Black))
     page.addText("gamma", 40, 80, 20, Color.fromArgb(Argb.Black))
 
-    let index = TextIndex.build(&page)
+    let index = TextIndex.build(ref page)
     Swag.require(index.text == "alpha beta\ngamma")
     Swag.require(index.runs.count == 2)
 
@@ -598,7 +598,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     Swag.require(index.text.toString()[word.start until word.end] == "beta")
 
     var rects: Array!{Math.Rectangle}
-    index.rangeRects(0, 5, &rects)
+    index.rangeRects(0, 5, ref rects)
     Swag.require(rects.count == 1)
     Swag.require(rects[0].x >= 39 and rects[0].x <= 41)
     Swag.require(rects[0].y >= 39 and rects[0].y <= 41)
@@ -611,7 +611,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     page.addText("alpha", -80, 40, 20, Color.fromArgb(Argb.Black))
     page.addText("beta", -20, 40, 20, Color.fromArgb(Argb.Black))
 
-    let index = TextIndex.build(&page)
+    let index = TextIndex.build(ref page)
     Swag.require(index.text == "alpha beta")
 }
 
@@ -625,11 +625,11 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     // Page-space (32, 28)-(32+w, 52) holds "PDF viewer"; aim inside it through the fit scale.
     let scale = view.effectiveZoom()
@@ -664,12 +664,12 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
     view.setZoom(view.effectiveZoom() * 0.4)
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     let scale = view.effectiveZoom()
     let first = pdfPageRectOnScreen(view, 0)
@@ -691,12 +691,12 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
     view.setZoom(0.5)
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     let scale  = view.effectiveZoom()
     let first  = pdfPageRectOnScreen(view, 0)
@@ -718,11 +718,11 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     Swag.require(view.findText("second"))
     Swag.require(view.pageIndex == 1)
@@ -744,9 +744,9 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     Swag.require(matches.count == 1 and matches[0].pageIndex == 1)
     let revealed = view.revealTextMatch(matches[0])
     Swag.require(revealed and view.selectedText() == "Second")
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
     var matchRect: Math.Rectangle
-    Swag.require(view.textMatchRect(matches[0], &matchRect) and not matchRect.isEmpty())
+    Swag.require(view.textMatchRect(matches[0], ref matchRect) and not matchRect.isEmpty())
 
     var exact: PdfTextSearchOptions
     exact.comparison = .Latin1
@@ -768,7 +768,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     // an invalid expression ends it at once.
     var collected: Array!{PdfTextMatch}
     var page = 0_u64
-    while not view.collectTextMatches("second", {}, &page, &collected)
+    while not view.collectTextMatches("second", {}, ref page, ref collected)
     {
         Threading.Thread.sleep(1_ms)
     }
@@ -780,7 +780,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
                  collected[0].byteLength == 6)
     page = 0
     collected.clear()
-    Swag.require(view.collectTextMatches("(", expression, &page, &collected) and collected.isEmpty())
+    Swag.require(view.collectTextMatches("(", expression, ref page, ref collected) and collected.isEmpty())
 }
 
 // The document's text is extracted on a worker the first time a search asks for it, once per
@@ -791,7 +791,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(guiTestDataPath("llvm-polly-kernelgen-ncar-2012-slides.pdf"))
@@ -799,7 +799,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
 
     var matches: Array!{PdfTextMatch}
     var page = 0_u64
-    discard view.collectTextMatches("polly", {}, &page, &matches)
+    discard view.collectTextMatches("polly", {}, ref page, ref matches)
     Swag.require(view.documentText.started)
     view.close()
     Swag.require(not view.documentText.started and view.pageCount() == 0)
@@ -822,7 +822,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     view.close()
     expect view.open(fileName.toString())
     var extracted = 0
-    view.sigTextExtracted += func|counter = &extracted|(_) { counter[] += 1 }
+    view.sigTextExtracted += func|counter = ref extracted|(_) { deref counter += 1 }
     view.extractText()
     Swag.require(view.documentText.started)
     view.documentText.wait()
@@ -840,11 +840,11 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(640, 450)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(fileName.toString())
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     host.clickPopupMenuItemWhenShown(PdfView.CtxSelectAll)
     view.showContextMenu({100, 100})
@@ -865,11 +865,11 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     var host: Testing.HeadlessHost
     host.setup(800, 600)
 
-    let view = PdfView.create(&host.root)
+    let view = PdfView.create(ref host.root)
     view.resize(800, 560)
     view.applyLayout()
     expect view.open(guiTestDataPath("llvm-polly-impact-2011-slides.pdf"))
-    settlePdfView(&host, view)
+    settlePdfView(ref host, view)
 
     // A page is flattened for the scale it will be shown at by the worker that decoded it, so
     // the frame that first shows it neither decodes nor tessellates.
@@ -883,7 +883,7 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     view.setZoom(view.effectiveZoom() * 4)
     let frame = host.render()
     Swag.require(frame.isValid())
-    Swag.require(countPageEvidence(&frame).paper > 10_000)
+    Swag.require(countPageEvidence(ref frame).paper > 10_000)
     Swag.require(not view.reportedPaintError)
     Swag.require(view.preparingScale > fitted)
 

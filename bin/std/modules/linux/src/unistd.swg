@@ -16,11 +16,11 @@ const SEEK_END = 2_s32
     func getegid()->u32
     func gettid()->s32
     func getpid()->s32
-    func getcwd(buf: [*] u8?, size: u64)->[*] u8?
-    func readlinkat(dirfd: s32, pathname: const [*] u8, buf: [*] u8, bufsiz: u64)->s64
-    func chdir(path: const [*] u8)->s32
-    func unlinkat(dirfd: s32, pathname: const [*] u8, flags: s32)->s32
-    func symlinkat(target: const [*] u8, newdirfd: s32, linkpath: const [*] u8)->s32
+    func getcwd(buf: maybe [*] u8, size: u64)->maybe [*] u8
+    func readlinkat(dirfd: s32, pathname: [*] const u8, buf: [*] u8, bufsiz: u64)->s64
+    func chdir(path: [*] const u8)->s32
+    func unlinkat(dirfd: s32, pathname: [*] const u8, flags: s32)->s32
+    func symlinkat(target: [*] const u8, newdirfd: s32, linkpath: [*] const u8)->s32
     func ftruncate(fd: s32, length: s64)->s32
     func dup2(oldfd, newfd: s32)->s32
     func pipe2(pipefd: [*] s32, flags: s32)->s32
@@ -30,7 +30,7 @@ const SEEK_END = 2_s32
     func pread(fd: s32, buf: *void, count: u64, offset: s64)->s64
     func lseek(fd: s32, offset: s64, whence: s32)->s64
     func fsync(fd: s32)->s32
-    func write(fd: s32, buf: const *void, count: u64)->s64
-    func pwrite(fd: s32, buf: const *void, count: u64, offset: s64)->s64
+    func write(fd: s32, buf: *const void, count: u64)->s64
+    func pwrite(fd: s32, buf: *const void, count: u64, offset: s64)->s64
     func close(fd: s32)->s32
 }

@@ -2,12 +2,12 @@
 
 func semaTest001()
 {
-    var fn: (func())?
+    var fn: maybe func()
     if fn
     {
         fn()
     }
-    var fn1: (func(s: string))?
+    var fn1: maybe func(s: string)
     if fn1
     {
         fn1("test")
@@ -16,7 +16,7 @@ func semaTest001()
 
 struct A
 {
-    fn: (func())?
+    fn: maybe func()
 }
 
 func semaTest002()
@@ -30,7 +30,7 @@ func semaTest002()
 
 func semaTest003()
 {
-    var fn3: (func(v: string))?
+    var fn3: maybe func(v: string)
     if fn3
     {
         fn3("ok")

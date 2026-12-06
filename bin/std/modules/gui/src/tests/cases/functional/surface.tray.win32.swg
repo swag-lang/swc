@@ -10,7 +10,7 @@ using Swag, Core, Win32
     host.setup(160, 80)
     defer host.shutdown()
 
-    let surface = &host.surface
+    let surface = ref host.surface
     Swag.require(surface.trayActionForNotification(1, WM_RBUTTONDOWN) == .None)
     Swag.require(surface.trayActionForNotification(1, WM_RBUTTONUP) == .ContextMenu)
     Swag.require(surface.trayActionForNotification(1, WM_LBUTTONDBLCLK) == .Activate)

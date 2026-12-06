@@ -12,7 +12,7 @@ impl Capture
     // Returns the point that snapping tests once moved by `nx, ny`: the edited polygon
     // point or line end when one is being dragged, otherwise the corner of `bound`
     // that `right` and `bottom` name.
-    mtd getSnapPoint(bound: Math.Rectangle, right, bottom: bool, nx, ny: s32, idxPt: u32, editForm: IForm? = null)->Math.Point
+    mtd getSnapPoint(bound: Math.Rectangle, right, bottom: bool, nx, ny: s32, idxPt: u32, editForm: maybe IForm = null)->Math.Point
     {
         var result: #returntype
 
@@ -51,7 +51,7 @@ impl Capture
 
     // Returns the box around the selected forms, or around `editForm` when it is given. An empty
     // selection has an empty box.
-    mtd getSelectionBoundRect(editForm: IForm? = null)->Math.Rectangle
+    mtd getSelectionBoundRect(editForm: maybe IForm = null)->Math.Rectangle
     {
         if editForm
         {
@@ -77,7 +77,7 @@ impl Capture
     // Gathers what snapping measures against: the box being moved, and the coordinates a moved
     // point can snap to — the canvas edges and middle, and the edges or points of every form,
     // except the parts of the forms being moved.
-    mtd snapTargets(idxPt: u32, editForm: IForm?)->SnapTargets
+    mtd snapTargets(idxPt: u32, editForm: maybe IForm)->SnapTargets
     {
         var result: #returntype
         result.bound = .getSelectionBoundRect(editForm)
@@ -161,7 +161,7 @@ impl Capture
     }
 
     // The coordinate of `candidates` nearest to `value`, and how far it is.
-    func nearestSnap(value: f32, candidates: const [..] s32)->{distance: f32, coord: f32}
+    func nearestSnap(value: f32, candidates: [..] const s32)->{distance: f32, coord: f32}
     {
         var result: #returntype
         result.distance = Swag.F32.Max
@@ -188,7 +188,7 @@ impl Capture
     // Adjusts the move in `x` and `y` so the dragged point lands on the nearest edge or
     // center of another form within reach, and records the guide lines to show. Snapping
     // applies when it is on or while Control is held; a null axis is left alone.
-    mtd snap(x, y: *s32?, right, bottom: bool, idxPt: u32 = 0, editForm: IForm? = null)
+    mtd snap(x, y: maybe *s32, right, bottom: bool, idxPt: u32 = 0, editForm: maybe IForm = null)
     {
         if x
         {
@@ -209,7 +209,7 @@ impl Capture
     // Snaps the move in `x` and `y` against `targets`, gathered for the same `idxPt` and
     // `editForm`, as [[Capture.snap]] does; a caller testing several corners of one move gathers
     // the targets once.
-    mtd snapTo(targets: SnapTargets, x, y: *s32?, right, bottom: bool, idxPt: u32 = 0, editForm: IForm? = null)
+    mtd snapTo(targets: SnapTargets, x, y: maybe *s32, right, bottom: bool, idxPt: u32 = 0, editForm: maybe IForm = null)
     {
         const SnapToler = 10
 
@@ -223,8 +223,8 @@ impl Capture
             .snapY = -1
         }
 
-        var nx = x ? x[] : 0
-        var ny = y ? y[] : 0
+        var nx = x ? deref x : 0
+        var ny = y ? deref y : 0
 
         let pMoved = .getSnapPoint(targets.bound, right, bottom, nx, ny, idxPt, editForm)
         let pOrg   = .getSnapPoint(targets.bound, right, bottom, 0, 0, idxPt, editForm)
@@ -250,12 +250,12 @@ impl Capture
 
         if x
         {
-            x[] = nx
+            deref x = nx
         }
 
         if y
         {
-            y[] = ny
+            deref y = ny
         }
     }
 }

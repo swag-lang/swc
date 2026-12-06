@@ -11,7 +11,7 @@ struct MemoryFields
     after:      u64
 }
 
-func assertBytes(buffer: const [..] u8, prefix, value, suffix: u8, first, count: u64)
+func assertBytes(buffer: [..] const u8, prefix, value, suffix: u8, first, count: u64)
 {
     for byte, index in buffer
     {
@@ -22,9 +22,9 @@ func assertBytes(buffer: const [..] u8, prefix, value, suffix: u8, first, count:
 
 func prepareMemoryFields(fields: *MemoryFields)
 {
-    depMemorySet(&fields.refIndex, 0xFF, #sizeof(fields.refIndex))
-    depMemorySet(&fields.contextRef, 0xFF, #sizeof(fields.contextRef))
-    depMemorySet(&fields.intraModes, 2, #sizeof(fields.intraModes))
+    depMemorySet(ref fields.refIndex, 0xFF, #sizeof(fields.refIndex))
+    depMemorySet(ref fields.contextRef, 0xFF, #sizeof(fields.contextRef))
+    depMemorySet(ref fields.intraModes, 2, #sizeof(fields.intraModes))
 }
 
 func extendMemoryRow(row: [*] u8, width: u32, padding: u64)
@@ -49,32 +49,32 @@ func extendMemoryPlane(base: [*] u8, width, height: u32)
 #test
 {
     var clearBuffer: [40] u8
-    Swag.memset(&clearBuffer, 0xA5, #sizeof(clearBuffer))
-    depMemoryClear(&clearBuffer[3], 33)
+    Swag.memset(ref clearBuffer, 0xA5, #sizeof(clearBuffer))
+    depMemoryClear(ref clearBuffer[3], 33)
     assertBytes(clearBuffer[to], 0xA5, 0, 0xA5, 3, 33)
 
     var setBuffer: [40] u8
-    Swag.memset(&setBuffer, 0xA5, #sizeof(setBuffer))
-    depMemorySet(&setBuffer[3], 0x6D, 33)
+    Swag.memset(ref setBuffer, 0xA5, #sizeof(setBuffer))
+    depMemorySet(ref setBuffer[3], 0x6D, 33)
     assertBytes(setBuffer[to], 0xA5, 0x6D, 0xA5, 3, 33)
 
     const source: [40] u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     var copied: [40] u8
-    Swag.memset(&copied, 0xA5, #sizeof(copied))
-    depMemoryCopy(&copied[3], &source[2], 33)
+    Swag.memset(ref copied, 0xA5, #sizeof(copied))
+    depMemoryCopy(ref copied[3], ref source[2], 33)
     Swag.require(copied[2] == 0xA5 and copied[36] == 0xA5)
-    Swag.require(depMemoryCompare(&copied[3], &source[2], 33) == 0)
+    Swag.require(depMemoryCompare(ref copied[3], ref source[2], 33) == 0)
 
     var moved = source
-    depMemoryMove(&moved[3], &moved[0], 33)
+    depMemoryMove(ref moved[3], ref moved[0], 33)
     Swag.require(moved[2] == 2 and moved[3] == 0 and moved[35] == 32 and moved[36] == 36)
-    Swag.require(depMemoryCompare(&moved[3], &source[0], 33) == 0)
-    Swag.require(depMemoryCompare(&moved[3], &source[1], 33) < 0)
+    Swag.require(depMemoryCompare(ref moved[3], ref source[0], 33) == 0)
+    Swag.require(depMemoryCompare(ref moved[3], ref source[1], 33) < 0)
 
     var fields: MemoryFields
     fields.before = 0x1122334455667788
     fields.after  = 0x8877665544332211
-    prepareMemoryFields(&fields)
+    prepareMemoryFields(ref fields)
     for value in fields.refIndex
     {
         Swag.require(value == -1)
@@ -91,12 +91,12 @@ func extendMemoryPlane(base: [*] u8, width, height: u32)
     Swag.require(fields.after == 0x8877665544332211)
 
     var paddedRow: [32] u8
-    Swag.memset(&paddedRow, 0xA5, #sizeof(paddedRow))
+    Swag.memset(ref paddedRow, 0xA5, #sizeof(paddedRow))
     paddedRow[8]  = 0x31
     paddedRow[9]  = 0x42
     paddedRow[10] = 0x53
     paddedRow[11] = 0x64
-    extendMemoryRow(&paddedRow[8], 4, 8)
+    extendMemoryRow(ref paddedRow[8], 4, 8)
     for value in paddedRow[0 until 8]
     {
         Swag.require(value == 0x31)
@@ -116,7 +116,7 @@ func extendMemoryPlane(base: [*] u8, width, height: u32)
     plane[101] = 0x66
     plane[102] = 0x77
     plane[103] = 0x88
-    extendMemoryPlane(&plane[0], 4, 2)
+    extendMemoryPlane(ref plane[0], 4, 2)
     for value in plane[0 until 32]
     {
         Swag.require(value == 0x11)

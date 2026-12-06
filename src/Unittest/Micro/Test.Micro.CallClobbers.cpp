@@ -187,7 +187,15 @@ SWC_TEST_BEGIN(CallClobbers_LeafCodeNamesWrittenTransientRegisters)
 
     MachineCode leafCode;
     SWC_RESULT(leafCode.emit(ctx, leaf));
-    if (leafCode.callClobbers != (clobberBit(conv.intReturn) | clobberBit(conv.floatReturn) | clobberBit(transient)))
+    // The prologue may rehome the nonvolatile value into a free volatile register instead of
+    // saving it: that register is then named, but the nonvolatile one never is.
+    const uint64_t required = clobberBit(conv.intReturn) | clobberBit(conv.floatReturn) | clobberBit(transient);
+    uint64_t       nonvolatileBits = 0;
+    for (const MicroReg reg : conv.intPersistentRegs)
+        nonvolatileBits |= clobberBit(reg);
+    for (const MicroReg reg : conv.floatPersistentRegs)
+        nonvolatileBits |= clobberBit(reg);
+    if ((leafCode.callClobbers & required) != required || (leafCode.callClobbers & nonvolatileBits))
         return Result::Error;
 
     MicroBuilder caller(ctx);

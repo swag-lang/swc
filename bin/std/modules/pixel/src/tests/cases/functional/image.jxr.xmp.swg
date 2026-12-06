@@ -29,7 +29,7 @@ using Swag, Core
         Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
         Swag.require(decoded.metadata.count == 2)
         Swag.require(decoded.metadata[0].isTag("ICC") and Slice.equals(decoded.metadata[0].value.toSlice(), Profile))
-        Swag.require(decoded.metadata[1].isTag("XMP") and Slice.equals(decoded.metadata[1].value.toSlice(), cast(const [..]u8, packet)))
+        Swag.require(decoded.metadata[1].isTag("XMP") and Slice.equals(decoded.metadata[1].value.toSlice(), cast([..] const u8, packet)))
         let pixelsOnly = expect Image.decode("metadata.jxr", file.toSlice(), {decodeMetadata: false})
         Swag.require(not pixelsOnly.metadata.count)
     }

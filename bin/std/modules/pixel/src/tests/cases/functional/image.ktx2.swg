@@ -36,8 +36,8 @@ func ktx2Roundtrip(source: Image)->Image
     var encoded = expect source.encode("plain.ktx2")
     encoded.makeLinear()
     var plain      = unwrap encoded.toSlice()
-    let dataOffset = cast(const *u64, (plain.buffer + 80))[]
-    let rawLength  = cast(const *u64, (plain.buffer + 96))[]
+    let dataOffset = deref cast(*const u64, (plain.buffer + 80))
+    let rawLength  = deref cast(*const u64, (plain.buffer + 96))
     let level      = plain[dataOffset until dataOffset + rawLength]
     var oversized: Array!{u8}
     oversized.add(level)
@@ -52,7 +52,7 @@ func ktx2Roundtrip(source: Image)->Image
             let compressed = scheme == 2 ? Compress.Zstd.compress(input) : expect zlib.compress(input)
 
             plain[44] = scheme
-            cast(*u64, (plain.buffer + 88))[] = compressed.count
+            deref cast(*u64, (plain.buffer + 88)) = compressed.count
             var rebuilt: ConcatBuffer
             rebuilt.addBytes(plain[until dataOffset])
             rebuilt.addBytes(compressed.toSlice())
@@ -60,7 +60,7 @@ func ktx2Roundtrip(source: Image)->Image
             if invalid
             {
                 var failure: Swag.Error
-                discard catch Image.decode("compressed.ktx2", nnBytes(rebuilt.toSlice())) as failure
+                discard catch Image.decode("compressed.ktx2", nnBytes(rebuilt.toSlice())) into failure
                 Swag.require(failure.value() != null)
             }
             else
@@ -88,22 +88,22 @@ func ktx2Roundtrip(source: Image)->Image
 
     encoded.makeLinear()
     var bytes = unwrap encoded.toSlice()
-    cast(*u32, bytes.buffer + 20)[] = 400_000_000
+    deref cast(*u32, bytes.buffer + 20) = 400_000_000
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("oversized.ktx2", bytes) } as errorOutcome
+    catch { image = try Image.decode("oversized.ktx2", bytes) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     options.maxPixels       = 0
     options.maxDecodedBytes = 0
     errorOutcome            = {}
-    catch { image = try Image.decode("oversized.ktx2", bytes, options) } as errorOutcome
+    catch { image = try Image.decode("oversized.ktx2", bytes, options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     const Invalid: [12] u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     errorOutcome = {}
-    discard catch Image.decode("bad.ktx2", Invalid) as errorOutcome
+    discard catch Image.decode("bad.ktx2", Invalid) into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -115,8 +115,8 @@ func ktx2Roundtrip(source: Image)->Image
     encoded.makeLinear()
     var bytes     = unwrap encoded.toSlice()
     let kvdOffset = cast(u32, bytes.count)
-    cast(*u32, bytes.buffer + 56)[] = kvdOffset
-    cast(*u32, bytes.buffer + 60)[] = 20
+    deref cast(*u32, bytes.buffer + 56) = kvdOffset
+    deref cast(*u32, bytes.buffer + 60) = 20
 
     var fixture: ConcatBuffer
     fixture.addBytes(bytes)
@@ -127,7 +127,7 @@ func ktx2Roundtrip(source: Image)->Image
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("short-orientation.ktx2", nnBytes(fixture.toSlice())) } as errorOutcome
+    catch { image = try Image.decode("short-orientation.ktx2", nnBytes(fixture.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -154,16 +154,16 @@ func ktx2Roundtrip(source: Image)->Image
 {
     const Name = "ktx2-rgba-packed-srgb.ktx2"
     var fixture  = expect File.readAllBytes(getTestDataPath(Name))
-    let metadata = cast(const *u32, fixture.storage() + 56)[]
+    let metadata = deref cast(*const u32, fixture.storage() + 56)
     let entry    = cast(*u32, fixture.storage() + metadata)
-    let suffix   = metadata + 4 + entry[] - 1
+    let suffix   = metadata + 4 + deref entry - 1
     fixture[suffix] = 'x'
     var failure: Swag.Error
-    discard catch Image.decode(Name, fixture.toSlice()) as failure
+    discard catch Image.decode(Name, fixture.toSlice()) into failure
     Swag.require(failure.value() != null)
 
     // The original padding still keeps the next metadata entry aligned.
-    entry[] -= 1
+    deref entry -= 1
     let image = expect Image.decode(Name, fixture.toSlice())
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 6821568150130671602_u64)
 }

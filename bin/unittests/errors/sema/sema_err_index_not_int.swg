@@ -57,7 +57,7 @@ enum VariadicKind: u16
         let p1 = cast(*s32, values[1].buffer)
         let p2 = cast(*s32, values[2].buffer)
         let p3 = cast(*s32, values[3].buffer)
-        return p0[] + p1[] + p2[] + p3[]
+        return deref p0 + deref p1 + deref p2 + deref p3
     }
 
     const V0 = #run variadicAny(1_s32, 2_s32, 3_s32, 4_s32)
@@ -72,7 +72,7 @@ enum VariadicKind: u16
         let p1 = cast(*s64, values[1].buffer)
         let p2 = cast(*s64, values[2].buffer)
         let p3 = cast(*s64, values[3].buffer)
-        return p0[] + p1[] + p2[] + p3[]
+        return deref p0 + deref p1 + deref p2 + deref p3
     }
 
     const V0 = #run variadicAny(10_s64, 20_s64, 30_s64, 40_s64)
@@ -86,7 +86,7 @@ enum VariadicKind: u16
     {
         let p0 = cast(*s64, values[0].buffer)
         let p1 = cast(*s64, values[1].buffer)
-        return a + p0[] + p1[]
+        return a + deref p0 + deref p1
     }
 
     const V0 = #run variadicAnyWithHead(100_s64, 7_s64, 8_s64)
@@ -102,7 +102,7 @@ enum VariadicKind: u16
         let p1 = cast(*u32, values[1].buffer)
         let p2 = cast(*u32, values[2].buffer)
         let p3 = cast(*u32, values[3].buffer)
-        return p0[] + p1[] + p2[] + p3[]
+        return deref p0 + deref p1 + deref p2 + deref p3
     }
 
     const V0 = #run variadicAny(1_u32, 2_u32, 3_u32, 4_u32)
@@ -116,7 +116,7 @@ enum VariadicKind: u16
     {
         let p0 = cast(*u32, values[0].buffer)
         let p1 = cast(*u32, values[1].buffer)
-        return a + p0[] + p1[]
+        return a + deref p0 + deref p1
     }
 
     const V0 = #run variadicAnyWithHead(50_u32, 60_u32, 70_u32)
@@ -131,7 +131,7 @@ enum VariadicKind: u16
         let p0 = cast(*f32, values[0].buffer)
         let p1 = cast(*f32, values[1].buffer)
         let p2 = cast(*f32, values[2].buffer)
-        return p0[] + p1[] + p2[]
+        return deref p0 + deref p1 + deref p2
     }
 
     const V0 = #run variadicAny(1.5_f32, 2.0_f32, 3.25_f32)
@@ -145,7 +145,7 @@ enum VariadicKind: u16
     {
         let p0 = cast(*f32, values[0].buffer)
         let p1 = cast(*f32, values[1].buffer)
-        return a + p0[] + p1[]
+        return a + deref p0 + deref p1
     }
 
     const V0 = #run variadicAnyWithHead(4.0_f32, 0.25_f32, 1.75_f32)
@@ -161,7 +161,7 @@ enum VariadicKind: u16
         let p1 = cast(*f64, values[1].buffer)
         let p2 = cast(*f64, values[2].buffer)
         let p3 = cast(*f64, values[3].buffer)
-        return p0[] + p1[] + p2[] + p3[]
+        return deref p0 + deref p1 + deref p2 + deref p3
     }
 
     const V0 = #run variadicAny(1.0_f64, 2.0_f64, 3.0_f64, 4.0_f64)
@@ -175,7 +175,7 @@ enum VariadicKind: u16
     {
         let p0 = cast(*f64, values[0].buffer)
         let p1 = cast(*f64, values[1].buffer)
-        return a + p0[] + p1[]
+        return a + deref p0 + deref p1
     }
 
     const V0 = #run variadicAnyWithHead(10.0_f64, 0.5_f64, 1.25_f64)
@@ -191,7 +191,7 @@ enum VariadicKind: u16
         let p1 = cast(*bool, values[1].buffer)
         let p2 = cast(*bool, values[2].buffer)
         let p3 = cast(*bool, values[3].buffer)
-        return cast(s32, p0[]) + cast(s32, p1[]) + cast(s32, p2[]) + cast(s32, p3[])
+        return cast(s32, deref p0) + cast(s32, deref p1) + cast(s32, deref p2) + cast(s32, deref p3)
     }
 
     const V0 = #run variadicAny(true, false, true, true)
@@ -204,7 +204,7 @@ enum VariadicKind: u16
     {
         let p0 = cast(*bool, values[0].buffer)
         let p1 = cast(*bool, values[1].buffer)
-        return cast(s32, a) + cast(s32, p0[]) + cast(s32, p1[])
+        return cast(s32, a) + cast(s32, deref p0) + cast(s32, deref p1)
     }
 
     const V0 = #run variadicAnyWithHead(false, true, true)
@@ -218,7 +218,7 @@ enum VariadicKind: u16
         let p0 = cast(*rune, values[0].buffer)
         let p1 = cast(*rune, values[1].buffer)
         let p2 = cast(*rune, values[2].buffer)
-        return cast(s32, p0[]) + cast(s32, p1[]) + cast(s32, p2[])
+        return cast(s32, deref p0) + cast(s32, deref p1) + cast(s32, deref p2)
     }
 
     const V0 = #run variadicAny('A', 'B', 'C')
@@ -231,7 +231,7 @@ enum VariadicKind: u16
     {
         let p0 = cast(*rune, values[0].buffer)
         let p1 = cast(*rune, values[1].buffer)
-        return cast(s32, a) + cast(s32, p0[]) + cast(s32, p1[])
+        return cast(s32, a) + cast(s32, deref p0) + cast(s32, deref p1)
     }
 
     const V0 = #run variadicAnyWithHead('a', 'b', 'c')
@@ -289,7 +289,7 @@ enum VariadicKind: u16
         let p0 = cast(*s32, values[0].buffer)
         let p1 = cast(*bool, values[1].buffer)
         let p2 = cast(*f64, values[2].buffer)
-        return p0[] == 1 and p1[] and p2[] == 12.5_f64 and assume cast(string, values[3]) == "ab"
+        return deref p0 == 1 and deref p1 and deref p2 == 12.5_f64 and assume cast(string, values[3]) == "ab"
     }
 
     const V0 = #run variadicAny(1_s32, true, 12.5_f64, "ab")
@@ -394,8 +394,8 @@ enum VariadicKind: u16
     {
         let p0 = cast(*VariadicPair, values[0].buffer)
         let p1 = cast(*VariadicPair, values[1].buffer)
-        let v0 = p0[]
-        let v1 = p1[]
+        let v0 = deref p0
+        let v1 = deref p1
         return v0.a + v0.b + v1.a + v1.b
     }
 
@@ -411,8 +411,8 @@ enum VariadicKind: u16
     {
         let p0 = cast(*[4] s32, values[0].buffer)
         let p1 = cast(*[4] s32, values[1].buffer)
-        let a0 = p0[]
-        let a1 = p1[]
+        let a0 = deref p0
+        let a1 = deref p1
         return a0[0] + a0[3] + a1[1] + a1[2]
     }
 
@@ -428,7 +428,7 @@ enum VariadicKind: u16
     {
         let p0 = cast(*VariadicKind, values[0].buffer)
         let p1 = cast(*VariadicKind, values[1].buffer)
-        return cast(u16, p0[]) + cast(u16, p1[])
+        return cast(u16, deref p0) + cast(u16, deref p1)
     }
 
     const V0 = #run variadicAny(VariadicKind.A, VariadicKind.B)
@@ -444,8 +444,8 @@ enum VariadicKind: u16
         let p1  = cast(*[2] u64, values[1].buffer)
         let s0  = assume cast(string, values[2])
         let ptr = assume cast(*void, values[3])
-        let v0  = p0[]
-        let a1  = p1[]
+        let v0  = deref p0
+        let a1  = deref p1
         return cast(u64, v0.arr[1]) + cast(u64, v0.flag) + cast(u64, v0.tag) + a1[0] + a1[1] + cast(u64, s0[0]) + cast(u64, (ptr != null))
     }
 
@@ -476,7 +476,7 @@ enum VariadicKind: u16
     func variadicAny(values: ...)->bool
     {
         let p0 = assume cast(*void, values[0])
-        let p1 = assume cast(*void?, values[1])
+        let p1 = assume cast(maybe *void, values[1])
         return p0 == cast(*void, 0x1234_u64) and p1 == null
     }
 
@@ -727,21 +727,21 @@ enum VariadicKind: u16
             if Swag.kindOf(v) == s32
             {
                 let p = cast(*s32, v.buffer)
-                acc += p[] * cast(s32, (i + 1))
+                acc += deref p * cast(s32, (i + 1))
                 continue
             }
 
             if Swag.kindOf(v) == bool
             {
                 let p = cast(*bool, v.buffer)
-                acc += cast(s32, p[]) * 100
+                acc += cast(s32, deref p) * 100
                 continue
             }
 
             if Swag.kindOf(v) == rune
             {
                 let p = cast(*rune, v.buffer)
-                acc += cast(s32, p[])
+                acc += cast(s32, deref p)
             }
         }
 
@@ -783,9 +783,9 @@ enum VariadicKind: u16
         let p1 = cast(*VariadicPayload, values[1].buffer)
         let p2 = cast(*[3] s32, values[2].buffer)
 
-        let v0 = p0[]
-        let v1 = p1[]
-        let v2 = p2[]
+        let v0 = deref p0
+        let v1 = deref p1
+        let v2 = deref p2
 
         return cast(u64, (v0.a + v0.b + v1.arr[0] + v1.arr[1] + v1.arr[2] + v1.tag + v2[0] + v2[1] + v2[2]))
     }

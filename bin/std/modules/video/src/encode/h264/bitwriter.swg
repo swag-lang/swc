@@ -88,7 +88,7 @@ impl EncoderBits
         .bytes.add(value)
     }
 
-    mtd alignedBytes(values: const [..] u8)
+    mtd alignedBytes(values: [..] const u8)
     {
         Swag.assert(not .used)
         .bytes.add(values)
@@ -134,17 +134,17 @@ impl EncoderBits
 
     // CAVLC for a quantized 4x4 block in zigzag order. Returns false only when
     // a level exceeds the bounded level-prefix form this encoder emits.
-    mtd residual4(levels: const [*] s16, nC: u32)->bool
+    mtd residual4(levels: [*] const s16, nC: u32)->bool
         => .residual(levels, nC, 16, false)
 
-    mtd residual15(levels: const [*] s16, nC: u32)->bool
+    mtd residual15(levels: [*] const s16, nC: u32)->bool
         => .residual(levels, nC, 15, false)
 
     // Chroma DC uses four coefficients and its own token/zero tables.
-    mtd chromaDc(levels: const [*] s16)->bool
+    mtd chromaDc(levels: [*] const s16)->bool
         => .residual(levels, 0, 4, true)
 
-    mtd residual(levels: const [*] s16, nC, maxCoeffs: u32, chromaDc: bool)->bool
+    mtd residual(levels: [*] const s16, nC, maxCoeffs: u32, chromaDc: bool)->bool
     {
         var positions: [16] u32
         var total = 0_u32
@@ -274,7 +274,7 @@ impl EncoderBits
 }
 
 // Writes an escaped NAL with MP4's four-byte length prefix.
-func appendEncoderNal(packet: *Array!{u8}, header: u8, payload: const [..] u8)
+func appendEncoderNal(packet: *Array!{u8}, header: u8, payload: [..] const u8)
 {
     let start = packet.count
     for 4
@@ -308,7 +308,7 @@ func appendEncoderNal(packet: *Array!{u8}, header: u8, payload: const [..] u8)
 }
 
 #[Swag.Inline]
-private func appendEscapedBytes(packet: *Array!{u8}, bytes: const [..] u8, precedingZeros: u32)->u32
+private func appendEscapedBytes(packet: *Array!{u8}, bytes: [..] const u8, precedingZeros: u32)->u32
 {
     var zeros = precedingZeros
     for value in bytes
@@ -326,7 +326,7 @@ private func appendEscapedBytes(packet: *Array!{u8}, bytes: const [..] u8, prece
     return zeros
 }
 
-private func appendEscapedPayload(packet: *Array!{u8}, payload: const [..] u8)
+private func appendEscapedPayload(packet: *Array!{u8}, payload: [..] const u8)
 {
     using Core.Math.Simd
     let zero      = splat(0_u8)
@@ -363,7 +363,7 @@ private func appendEscapedPayload(packet: *Array!{u8}, payload: const [..] u8)
 }
 
 // Copies the unescaped spans of a long lossless slice between emulation-prevention triplets.
-func appendLosslessEncoderNal(packet: *Array!{u8}, header: u8, payload: const [..] u8)
+func appendLosslessEncoderNal(packet: *Array!{u8}, header: u8, payload: [..] const u8)
 {
     if payload.count < 128
     {

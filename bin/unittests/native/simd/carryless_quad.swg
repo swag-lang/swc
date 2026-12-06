@@ -4,7 +4,7 @@ alias Lanes  = [8] u64
 alias Vector = #simd [2] u64
 
 #[Swag.NoInline]
-func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: const *Lanes)->Vector
+func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: *const Lanes)->Vector
 {
     Swag.vecCarrylessMul2XorQuad(value, factor, addend, 0x00, 0x11)
     return vector
@@ -41,9 +41,9 @@ func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: const *Lanes)-
 
     var bytes: [65] u8
     let state = cast(*Lanes, bytes.buffer + 1)
-    Swag.memcpy(cast([*] void, state), cast(const [*] void, &original), 64)
-    let vector = foldWhileLive(Swag.vecSplat(original[2]), state, &factor, &addend)
-    Swag.memcpy(cast([*] void, &result), cast(const [*] void, state), 64)
+    Swag.memcpy(cast([*] void, state), cast([*] const void, ref original), 64)
+    let vector = foldWhileLive(Swag.vecSplat(original[2]), state, ref factor, ref addend)
+    Swag.memcpy(cast([*] void, ref result), cast([*] const void, state), 64)
     for i in 8
     {
         Swag.require(result[i] == expected[i])
@@ -51,7 +51,7 @@ func foldWhileLive(vector: Vector, value: *Lanes, factor, addend: const *Lanes)-
     Swag.require(vector[1] == original[2])
 
     result = original
-    Swag.vecCarrylessMul2XorQuad(&result, &factor, &result, 0x01, 0x10)
+    Swag.vecCarrylessMul2XorQuad(ref result, ref factor, ref result, 0x01, 0x10)
     for i in 8
     {
         Swag.require(result[i] == aliased[i])

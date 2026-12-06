@@ -2,7 +2,7 @@
 
 // More distinct bodies than the bounded runtime table can hold. Each specialization uses its
 // own constant and destination, so identical-code folding cannot merge the loop entry points.
-func(First: u64, Count: u64) fillManyProfiles(values: *[512][17] u64, width, begin: u64, rounds = 0_u64)
+func fillManyProfiles!{First: u64, Count: u64}(values: *[512][17] u64, width, begin: u64, rounds = 0_u64)
 {
     #static if Count == 1
     {
@@ -13,7 +13,7 @@ func(First: u64, Count: u64) fillManyProfiles(values: *[512][17] u64, width, beg
             {
                 value = (value * 33 + round) & 0xFFFF
             }
-            values[][First][index - begin] += value
+            (deref values)[First][index - begin] += value
         }
     }
     else
@@ -29,7 +29,7 @@ func(First: u64, Count: u64) fillManyProfiles(values: *[512][17] u64, width, beg
     var values: [512][17] u64
     for 2
     {
-        fillManyProfiles!{0, 512}(&values, 3, 100, 32768)
+        fillManyProfiles!{0, 512}(ref values, 3, 100, 32768)
     }
     for leaf in 512
     {
@@ -59,7 +59,7 @@ func(First: u64, Count: u64) fillManyProfiles(values: *[512][17] u64, width, beg
         var values: [512][17] u64
         for 17
         {
-            fillManyProfiles!{0, 512}(&values, width, 0xFFFF_FFFF_FFFF_FFE0)
+            fillManyProfiles!{0, 512}(ref values, width, 0xFFFF_FFFF_FFFF_FFE0)
         }
         for leaf in 512
         {
@@ -80,11 +80,11 @@ func(First: u64, Count: u64) fillManyProfiles(values: *[512][17] u64, width, beg
         var group: Swag.TaskGroup
         for lane in 3
         {
-            group.spawn(func|&grids, lane|()
+            group.spawn(func|ref grids, lane|()
             {
                 for 17
                 {
-                    fillManyProfiles!{0, 512}(&grids[lane], 17, lane * 100)
+                    fillManyProfiles!{0, 512}(ref grids[lane], 17, lane * 100)
                 }
             })
         }

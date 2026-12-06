@@ -3,7 +3,7 @@
 
 using Swag
 
-func base64Reference(bytes: const [..] u8)->String
+func base64Reference(bytes: [..] const u8)->String
 {
     const Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     var result: #returntype
@@ -41,13 +41,13 @@ func base64Reference(bytes: const [..] u8)->String
 // Encoding covers every padding shape, and decoding reads its own output back.
 #test
 {
-    Swag.require(Base64.encode(cast(const [..] u8, "")).isEmpty())
-    Swag.require(Base64.encode(cast(const [..] u8, "f")) == "Zg==")
-    Swag.require(Base64.encode(cast(const [..] u8, "fo")) == "Zm8=")
-    Swag.require(Base64.encode(cast(const [..] u8, "foo")) == "Zm9v")
-    Swag.require(Base64.encode(cast(const [..] u8, "foob")) == "Zm9vYg==")
-    Swag.require(Base64.encode(cast(const [..] u8, "fooba")) == "Zm9vYmE=")
-    Swag.require(Base64.encode(cast(const [..] u8, "foobar")) == "Zm9vYmFy")
+    Swag.require(Base64.encode(cast([..] const u8, "")).isEmpty())
+    Swag.require(Base64.encode(cast([..] const u8, "f")) == "Zg==")
+    Swag.require(Base64.encode(cast([..] const u8, "fo")) == "Zm8=")
+    Swag.require(Base64.encode(cast([..] const u8, "foo")) == "Zm9v")
+    Swag.require(Base64.encode(cast([..] const u8, "foob")) == "Zm9vYg==")
+    Swag.require(Base64.encode(cast([..] const u8, "fooba")) == "Zm9vYmE=")
+    Swag.require(Base64.encode(cast([..] const u8, "foobar")) == "Zm9vYmFy")
 
     let bytes = expect Base64.decode("Zm9vYmFy")
     Swag.require(cast(string, bytes.toSlice()) == "foobar")
@@ -72,37 +72,37 @@ func base64Reference(bytes: const [..] u8)->String
 #test
 {
     var badCharacterOutcome: Swag.Error
-    discard catch Base64.decode("Zm9v!") as badCharacterOutcome
+    discard catch Base64.decode("Zm9v!") into badCharacterOutcome
     let badCharacter = badCharacterOutcome.value()
     Swag.require(badCharacter != null)
     var truncatedOutcome: Swag.Error
-    discard catch Base64.decode("Z") as truncatedOutcome
+    discard catch Base64.decode("Z") into truncatedOutcome
     let truncated = truncatedOutcome.value()
     Swag.require(truncated != null)
     var afterPaddingOutcome: Swag.Error
-    discard catch Base64.decode("Zg==Zg") as afterPaddingOutcome
+    discard catch Base64.decode("Zg==Zg") into afterPaddingOutcome
     let afterPadding = afterPaddingOutcome.value()
     Swag.require(afterPadding != null)
 
     var missingPaddingOutcome: Swag.Error
-    discard catch Base64.decode("Zg=") as missingPaddingOutcome
+    discard catch Base64.decode("Zg=") into missingPaddingOutcome
     let missingPadding = missingPaddingOutcome.value()
     Swag.require(missingPadding != null)
     var excessPaddingOutcome: Swag.Error
-    discard catch Base64.decode("Zm9v=") as excessPaddingOutcome
+    discard catch Base64.decode("Zm9v=") into excessPaddingOutcome
     let excessPadding = excessPaddingOutcome.value()
     Swag.require(excessPadding != null)
     var misplacedPaddingOutcome: Swag.Error
-    discard catch Base64.decode("Z=g=") as misplacedPaddingOutcome
+    discard catch Base64.decode("Z=g=") into misplacedPaddingOutcome
     let misplacedPadding = misplacedPaddingOutcome.value()
     Swag.require(misplacedPadding != null)
 
     var lowTailBitsOutcome: Swag.Error
-    discard catch Base64.decode("Zh") as lowTailBitsOutcome
+    discard catch Base64.decode("Zh") into lowTailBitsOutcome
     Swag.require(lowTailBitsOutcome.value() is Errors.InvalidFormatError)
 
     var lowFinalBitsOutcome: Swag.Error
-    discard catch Base64.decode("Zm9") as lowFinalBitsOutcome
+    discard catch Base64.decode("Zm9") into lowFinalBitsOutcome
     Swag.require(lowFinalBitsOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -113,7 +113,7 @@ func base64Reference(bytes: const [..] u8)->String
     Swag.require(cast(string, exact.toSlice()) == "foobar")
 
     var scalarOutcome: Swag.Error
-    discard catch Base64.decode("Zm9v\r\nYmFy", 5) as scalarOutcome
+    discard catch Base64.decode("Zm9v\r\nYmFy", 5) into scalarOutcome
     Swag.require(scalarOutcome.value() is Errors.UnsupportedFormatError)
 
     var raw: [24] u8
@@ -122,13 +122,13 @@ func base64Reference(bytes: const [..] u8)->String
         raw[index] = cast(u8, ((index * 17 + 3) & 0xFF))
     }
 
-    let rawSlice    = Swag.makeSlice(&raw[0], raw.count)
+    let rawSlice    = Swag.makeSlice(ref raw[0], raw.count)
     let encoded     = Base64.encode(rawSlice)
     let exactVector = expect Base64.decode(encoded.toString(), 24)
-    Swag.require(Memory.compare(&raw[0], exactVector.storage(), raw.count) == 0)
+    Swag.require(Memory.compare(ref raw[0], exactVector.storage(), raw.count) == 0)
 
     var vectorOutcome: Swag.Error
-    discard catch Base64.decode(encoded.toString(), 23) as vectorOutcome
+    discard catch Base64.decode(encoded.toString(), 23) into vectorOutcome
     Swag.require(vectorOutcome.value() is Errors.UnsupportedFormatError)
 }
 
@@ -169,7 +169,7 @@ func base64Reference(bytes: const [..] u8)->String
         corrupted[16 + lane] = '!'
 
         var error: Swag.Error
-        discard catch Base64.decode(corrupted.toString()) as error
+        discard catch Base64.decode(corrupted.toString()) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
@@ -192,7 +192,7 @@ func base64Reference(bytes: const [..] u8)->String
         Swag.require(Slice.equals(decoded.toSlice(), expected))
 
         var outcome: Swag.Error
-        discard catch Base64.decode(text, expected.count - 1) as outcome
+        discard catch Base64.decode(text, expected.count - 1) into outcome
         Swag.require(outcome.value() is Errors.UnsupportedFormatError)
     }
 }
@@ -213,7 +213,7 @@ func base64Reference(bytes: const [..] u8)->String
         var corrupted = String.from(Encoded)
         corrupted[16 + (code & 15)] = value
         var error: Swag.Error
-        discard catch Base64.decode(corrupted.toString()) as error
+        discard catch Base64.decode(corrupted.toString()) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }

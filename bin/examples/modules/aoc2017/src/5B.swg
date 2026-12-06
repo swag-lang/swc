@@ -19,8 +19,8 @@ func day5B()
     while it >= 0 and cast(u64, it) < jumps.count
     {
         let jit = jumps.ptr1(it)
-        it    += jit[]
-        jit[] += -1 + 2 * cast(s64, (jit[] < 3))
+        it    += deref jit
+        deref jit += -1 + 2 * cast(s64, (deref jit < 3))
         step  += 1
     }
 

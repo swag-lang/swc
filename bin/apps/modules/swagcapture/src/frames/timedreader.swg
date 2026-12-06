@@ -55,15 +55,15 @@ impl TimedReader
                         .video.frameCount() - 1)
     }
 
-    mtd read(frame: u64)->const *Image fail
+    mtd read(frame: u64)->*const Image fail
     {
         if .media != .Video
         {
             return try .frames.read(frame)
         }
 
-        try .video.decodeFrameInto(&.picture, frame)
-        return &.picture
+        try .video.decodeFrameInto(ref .picture, frame)
+        return ref .picture
     }
 
     // Decodes video directly into a caller's reusable picture buffer.

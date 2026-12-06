@@ -14,12 +14,12 @@ func allocate(size: u64)->*void
 {
     var request: AllocatorRequest
     request.size = size
-    Swag.getContext().allocator!.alloc(&request)
+    Swag.getContext().allocator!.alloc(ref request)
     return unwrap request.address
 }
 
 #[Swag.Inline]
-func release(address: *void?, size: u64)
+func release(address: maybe *void, size: u64)
 {
     if not address
     {
@@ -28,7 +28,7 @@ func release(address: *void?, size: u64)
     var request: AllocatorRequest
     request.address = address
     request.size    = size
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -37,7 +37,7 @@ func release(address: *void?, size: u64)
     let value = cast(*u32, allocate(4))
     let same  = value
     release(value, 4)             // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(same[] == 7)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref same == 7)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -54,8 +54,8 @@ func release(address: *void?, size: u64)
     var value = cast(*u32, allocate(4))
     release(value, 4)
     value   = cast(*u32, allocate(4))
-    value[] = 7
-    Swag.require(value[] == 7)
+    deref value = 7
+    Swag.require(deref value == 7)
     release(value, 4)
 }
 
@@ -63,7 +63,7 @@ func release(address: *void?, size: u64)
 func releaseParameter(value: *u32)
 {
     release(value, 4)             // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.assert(value[] == 7)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.assert(deref value == 7)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #test
@@ -77,24 +77,24 @@ func releaseParameter(value: *u32)
     var holder = Holder{allocate(4)}
     release(holder.buffer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
     let buffer = cast(*u32, holder.buffer)
-    Swag.require(buffer[] == 7)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref buffer == 7)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
 #test
 {
     var local  = Holder{allocate(4)}
-    let holder = opaqueHolder(&local)
+    let holder = opaqueHolder(ref local)
     release(holder.buffer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
     let buffer = cast(*u32, holder.buffer)
-    Swag.require(buffer[] == 7)     // swc-expected-error {{sanity_err_use_after_free}}
+    Swag.require(deref buffer == 7)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
 #test
 {
     var local  = Holder{allocate(4)}
-    let holder = opaqueHolder(&local)
+    let holder = opaqueHolder(ref local)
     release(holder.buffer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
     release(holder.buffer, 4)     // swc-expected-error {{sanity_err_double_free}}
 }
@@ -111,17 +111,17 @@ func releaseParameter(value: *u32)
     request.size    = 4
     let allocator = unwrap Swag.getContext().allocator
     var empty: AllocatorRequest
-    allocator.free(&empty)
-    allocator.free(&empty)
-    allocator.free(&request)
+    allocator.free(ref empty)
+    allocator.free(ref empty)
+    allocator.free(ref request)
     request.address = second
-    allocator.free(&request)
+    allocator.free(ref request)
 }
 
 #[Swag.NoInline]
 func replaceBuffer(buffer: **void, replacement: *void)
 {
-    buffer[] = replacement
+    deref buffer = replacement
 }
 
 #[Swag.NoInline]
@@ -134,7 +134,7 @@ func releaseAndReplaceIndexed(holder: *Holder, replacement: *void, index: u64)
     request.address = holder.buffer
     request.size    = 4
     cast([*] *void, holder)[index] = replacement
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
 }
 
 #[Swag.Inline]
@@ -145,31 +145,31 @@ func releaseAndReplace(holder: *Holder, replacement: *void, indirect: bool)
     request.size    = 4
     if indirect
     {
-        replaceBuffer(&holder.buffer, replacement)
+        replaceBuffer(ref holder.buffer, replacement)
     }
     else
     {
         holder.buffer = replacement
     }
-    Swag.getContext().allocator!.free(&request)
+    Swag.getContext().allocator!.free(ref request)
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
 #test
 {
     var local  = Holder{allocate(4)}
-    let holder = opaqueHolder(&local)
+    let holder = opaqueHolder(ref local)
     releaseAndReplace(holder, allocate(4), false)
     let first = cast(*u32, holder.buffer)
-    first[] = 7
-    Swag.require(first[] == 7)
+    deref first = 7
+    Swag.require(deref first == 7)
     releaseAndReplace(holder, allocate(4), true)
     let second = cast(*u32, holder.buffer)
-    second[] = 8
-    Swag.require(second[] == 8)
+    deref second = 8
+    Swag.require(deref second == 8)
     releaseAndReplaceIndexed(holder, allocate(4), opaqueIndex())
     let third = cast(*u32, holder.buffer)
-    third[] = 9
-    Swag.require(third[] == 9)
+    deref third = 9
+    Swag.require(deref third == 9)
     release(third, 4)
 }

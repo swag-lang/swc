@@ -45,11 +45,11 @@
     // Nested parallel work and both task priorities must still complete with a one-thread pool.
     var completed: Swag.AtomicValue!{u32}
     var tasks:     [8] Swag.Task
-    let run = func|&completed|()
+    let run = func|ref completed|()
     {
-        parallel for |&completed| 32
+        parallel for |ref completed| 32
         {
-            parallel for |&completed| 16
+            parallel for |ref completed| 16
             {
                 completed.add(1)
             }
@@ -59,7 +59,7 @@
     {
         tasks[index].submit(run, priority: index % 2 == 0 ? Swag.TaskPriority.Normal : Swag.TaskPriority.Background)
     }
-    for &task in tasks
+    for ref task in tasks
     {
         task.wait()
     }

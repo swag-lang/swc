@@ -35,7 +35,7 @@ internal struct NikonHeLayout
     packets:           [8] NikonHePacket
 }
 
-private func heBe16(data: const [..] u8, offset: u64)->u32 fail
+private func heBe16(data: [..] const u8, offset: u64)->u32 fail
 {
     if offset > data.count or data.count - offset < 2
     {
@@ -45,7 +45,7 @@ private func heBe16(data: const [..] u8, offset: u64)->u32 fail
     return Tiff.rd16(data.buffer + offset, false)
 }
 
-private func makeNikonHeBands(layout: *NikonHeLayout, weights: const [..] u8)
+private func makeNikonHeBands(layout: *NikonHeLayout, weights: [..] const u8)
 {
     const Starts: [4] u32 = [0, 8, 16, 17]
     let width = layout.width
@@ -106,21 +106,21 @@ private func makeNikonHeBands(layout: *NikonHeLayout, weights: const [..] u8)
 
     for band in NikonHeBands
     {
-        let entry = &layout.bands[band]
+        let entry = ref layout.bands[band]
         entry.groupOffset = layout.groups
         entry.groups      = (entry.width + 3) / 4
         layout.groups     += entry.groups
     }
 }
 
-private func readNikonHeLayout(bytes: const [..] u8, width, height: u32, firstSlice: *u64)->NikonHeLayout fail
+private func readNikonHeLayout(bytes: [..] const u8, width, height: u32, firstSlice: *u64)->NikonHeLayout fail
 {
     if try heBe16(bytes, 0) != 0xFF10
     {
         fail InvalidFormatError{"Nikon HE strip has no codestream signature"}
     }
 
-    var picture, components, weights: const [..] u8 = []
+    var picture, components, weights: [..] const u8 = []
     var vendor: bool
     var offset = 2_u64
     while true
@@ -218,12 +218,12 @@ private func readNikonHeLayout(bytes: const [..] u8, width, height: u32, firstSl
     result.black = (cast(s64, picture[27] & 15) << 8) | picture[28]
     result.gain  = (cast(s64, picture[31] & 3) << 16) | (cast(s64, picture[32]) << 8) | picture[33]
     result.knee  = Tiff.rd16(picture.buffer + 34, false)
-    makeNikonHeBands(&result, weights)
-    firstSlice[] = offset
+    makeNikonHeBands(ref result, weights)
+    deref firstSlice = offset
     return result
 }
 
-private func frameNikonHeSlices(bytes: const [..] u8, start: u64, layout: const *NikonHeLayout)->Array!{ByteRange} fail
+private func frameNikonHeSlices(bytes: [..] const u8, start: u64, layout: *const NikonHeLayout)->Array!{ByteRange} fail
 {
     var offset    = start
     let precincts = layout.height / 2
@@ -272,7 +272,7 @@ private func frameNikonHeSlices(bytes: const [..] u8, start: u64, layout: const 
     return #move ranges
 }
 
-private func unpackNikonHeSliceRange(bytes: const [..] u8, ranges: const [..] ByteRange, layout: const *NikonHeLayout, planes: [*] s32, first, last: u32) fail
+private func unpackNikonHeSliceRange(bytes: [..] const u8, ranges: [..] const ByteRange, layout: *const NikonHeLayout, planes: [*] s32, first, last: u32) fail
 {
     for index in first until last
     {
@@ -282,7 +282,7 @@ private func unpackNikonHeSliceRange(bytes: const [..] u8, ranges: const [..] By
     }
 }
 
-private func unpackNikonHeSlices(bytes: const [..] u8, ranges: const [..] ByteRange, layout: const *NikonHeLayout, planes: [*] s32, samples: u64) fail
+private func unpackNikonHeSlices(bytes: [..] const u8, ranges: [..] const ByteRange, layout: *const NikonHeLayout, planes: [*] s32, samples: u64) fail
 {
     let count = cast(u32, ranges.count)
     let lanes = samples >= 1_000_000 ? Math.min(count, Math.min(4_u32, Swag.workerCount())) : 1_u32
@@ -308,11 +308,11 @@ private func unpackNikonHeSlices(bytes: const [..] u8, ranges: const [..] ByteRa
     try group.join()
 }
 
-internal func decodeNikonHe(samples: [..] u16, bytes: const [..] u8, width, height: u32) fail
+internal func decodeNikonHe(samples: [..] u16, bytes: [..] const u8, width, height: u32) fail
 {
     var firstSlice: u64
-    let layout = try readNikonHeLayout(bytes, width, height, &firstSlice)
-    let slices = try frameNikonHeSlices(bytes, firstSlice, &layout)
+    let layout = try readNikonHeLayout(bytes, width, height, ref firstSlice)
+    let slices = try frameNikonHeSlices(bytes, firstSlice, ref layout)
     let count  = cast(u64, width) * height
     if samples.count != count
     {
@@ -323,6 +323,6 @@ internal func decodeNikonHe(samples: [..] u16, bytes: const [..] u8, width, heig
     coeff.reserve(count)
     coeff.count = count
     let planes = coeff.storage()
-    try unpackNikonHeSlices(bytes, slices.toSlice(), &layout, planes, count)
-    try reconstructNikonHe(samples.buffer, planes, &layout)
+    try unpackNikonHeSlices(bytes, slices.toSlice(), ref layout, planes, count)
+    try reconstructNikonHe(samples.buffer, planes, ref layout)
 }

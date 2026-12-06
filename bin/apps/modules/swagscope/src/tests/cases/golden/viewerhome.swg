@@ -12,7 +12,7 @@ using Core, Pixel, Gui
 {
     let light  = true
     var host:  Testing.HeadlessHost
-    let window = homeWindow(&host, light, height: 720, fixedVideoPreview: true)
+    let window = homeWindow(ref host, light, height: 720, fixedVideoPreview: true)
     var point: ViewerResumePoint
     point.file     = window.recent[0]
     point.progress = 0.38
@@ -44,11 +44,11 @@ using Core, Pixel, Gui
     }
 
     var rest = host.renderSettled(window)
-    assertScopeImageGolden(&rest, "home.paper")
+    assertScopeImageGolden(ref rest, "home.paper")
 
     host.moveMouse(home.localToSurface(home.rowRect(2).center()))
     Swag.require(home.hovered == 2 and home.pointerIn and home.removeButton.isLocallyVisible())
     home.invalidate()
     var hover = host.render(window)
-    assertScopeImageGolden(&hover, "home.hover.paper")
+    assertScopeImageGolden(ref hover, "home.hover.paper")
 }

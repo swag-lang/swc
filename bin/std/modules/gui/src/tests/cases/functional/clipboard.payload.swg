@@ -19,7 +19,7 @@ using Swag, Core
     for size in encoded.count
     {
         var errorOutcome: Swag.Error
-        discard catch Clipboard.TypedPayload.decode(encoded.toSlice()[0 until size]) as errorOutcome
+        discard catch Clipboard.TypedPayload.decode(encoded.toSlice()[0 until size]) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error != null)
     }
@@ -30,7 +30,7 @@ using Swag, Core
     }
 
     var oversizedOutcome: Swag.Error
-    discard catch Clipboard.TypedPayload.decode(encoded.toSlice()) as oversizedOutcome
+    discard catch Clipboard.TypedPayload.decode(encoded.toSlice()) into oversizedOutcome
     let oversized = oversizedOutcome.value()
     Swag.require(oversized != null)
 

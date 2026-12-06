@@ -58,12 +58,12 @@ func dcScaler(isLuma: bool, quant: u32)->u32
 //
 // An `intra` block keeps its direct-current coefficient as it is: that value was read through its
 // own code and already reconstructed, so it must not be scaled again.
-func dequantise(block: *[64] s32, layer: const *Layer, quant: u32, intra: bool)
+func dequantise(block: *[64] s32, layer: *const Layer, quant: u32, intra: bool)
 {
     if not layer.quantType
     {
         // The H.263 method, clause 7.4.4.2. Preserve the intra DC outside the AC scaling.
-        let dc    = block[][0]
+        let dc    = (deref block)[0]
         let step  = Simd.splat(cast(s32, quant) * 2)
         let bias  = Simd.splat(cast(s32, quant) - (quant & 1 ? 0 : 1))
         let zero  = Simd.splat(0_s32)
@@ -71,16 +71,16 @@ func dequantise(block: *[64] s32, layer: const *Layer, quant: u32, intra: bool)
         let upper = Simd.splat(CoefficientCeil)
         for index in 16_u64
         {
-            let levels    = Simd.load(&block[][index * 4])
+            let levels    = Simd.load(ref (deref block)[index * 4])
             let sign      = levels >> 31_u32
             let magnitude = Math.abs(levels) * step + bias
             let scaled    = ((magnitude ^ sign) - sign) & cast #bit(Simd.S32x4, levels != zero)
-            Simd.store(&block[][index * 4], Math.clamp(scaled, lower, upper))
+            Simd.store(ref (deref block)[index * 4], Math.clamp(scaled, lower, upper))
         }
 
         if intra
         {
-            block[][0] = dc
+            (deref block)[0] = dc
         }
 
         return
@@ -94,18 +94,18 @@ func dequantise(block: *[64] s32, layer: const *Layer, quant: u32, intra: bool)
     }
 
     // The MPEG method, clause 7.4.4.1: every position carries its own weight.
-    let weights: const [..] u8 = intra ? layer.intraMatrix : layer.interMatrix
+    let weights: [..] const u8 = intra ? layer.intraMatrix : layer.interMatrix
     var sum = 0_s32
     for index in 64_u64
     {
         var value = 0_s32
         if intra and not index
         {
-            value = block[][0]
+            value = (deref block)[0]
         }
         else
         {
-            let level = block[][index]
+            let level = (deref block)[index]
             if level
             {
                 let weight = cast(s32, weights[index])
@@ -121,7 +121,7 @@ func dequantise(block: *[64] s32, layer: const *Layer, quant: u32, intra: bool)
         }
 
         value = Math.clamp(value, CoefficientFloor, CoefficientCeil)
-        block[][index] = value
+        (deref block)[index] = value
         sum   += value
     }
 
@@ -130,15 +130,15 @@ func dequantise(block: *[64] s32, layer: const *Layer, quant: u32, intra: bool)
     // an intra block is repaired as well.
     if not intra and not (sum & 1)
     {
-        block[][63] ^= 1
+        (deref block)[63] ^= 1
     }
 }
 
 // Divide the weighted magnitude before restoring its sign to round toward zero.
-private func dequantiseWeighted(block: *[64] s32, layer: const *Layer, quant: u32, intra: bool)
+private func dequantiseWeighted(block: *[64] s32, layer: *const Layer, quant: u32, intra: bool)
 {
-    let weights: const [..] u8 = intra ? layer.intraMatrix : layer.interMatrix
-    let dc    = block[][0]
+    let weights: [..] const u8 = intra ? layer.intraMatrix : layer.interMatrix
+    let dc    = (deref block)[0]
     let step  = Simd.splat(cast(s32, quant))
     let bias  = Simd.splat(intra ? 0_s32 : 1_s32)
     let zero  = Simd.splat(0_s32)
@@ -148,9 +148,9 @@ private func dequantiseWeighted(block: *[64] s32, layer: const *Layer, quant: u3
     for index in 16_u64
     {
         let offset  = index * 4
-        let bytes   = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, weights.buffer + offset)[0]))
+        let bytes   = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, weights.buffer + offset)[0]))
         let weight  = cast #bit(Simd.S32x4, Simd.widenLow(Simd.widenLow(bytes)))
-        let levels  = Simd.load(&block[][offset])
+        let levels  = Simd.load(ref (deref block)[offset])
         let sign    = levels >> 31_u32
         let product = ((Math.abs(levels) * 2 + bias) * weight * step) >> 4_u32
         let scaled  = ((product ^ sign) - sign) & cast #bit(Simd.S32x4, levels != zero)
@@ -158,16 +158,16 @@ private func dequantiseWeighted(block: *[64] s32, layer: const *Layer, quant: u3
 
         // The low bit of an XOR matches the low bit of the sum.
         parity ^= cast #bit(Simd.U32x4, result)
-        Simd.store(&block[][offset], result)
+        Simd.store(ref (deref block)[offset], result)
     }
 
     if intra
     {
-        block[][0] = Math.clamp(dc, CoefficientFloor, CoefficientCeil)
+        (deref block)[0] = Math.clamp(dc, CoefficientFloor, CoefficientCeil)
     }
     else if not (Simd.bitwiseXor(parity) & 1)
     {
-        block[][63] ^= 1
+        (deref block)[63] ^= 1
     }
 }
 
@@ -230,7 +230,7 @@ private func storeTransformRow(target: [*] s16, lo, hi: Simd.F32x4)
 //
 // Each SIMD lane evaluates an independent output column, keeping the coefficient sum in
 // ascending frequency order in both passes.
-func inverseTransform(block: const *[64] s32, output: *[64] s16)
+func inverseTransform(block: *const ([64] s32), output: *[64] s16)
 {
     var left, right: [8] Simd.F32x4
     var frequencies: [8] u64
@@ -239,7 +239,7 @@ func inverseTransform(block: const *[64] s32, output: *[64] s16)
     let zero       = Simd.splat(0_s32)
     for y in 8_u64
     {
-        let row  = cast(const [*] s32, &block[][y * 8])
+        let row  = cast([*] const s32, ref (deref block)[y * 8])
         let low  = Simd.bitmask(Simd.load(row) != zero)
         let high = Simd.bitmask(Simd.load(row + 4) != zero)
         var mask = low | (high << 4)
@@ -254,8 +254,8 @@ func inverseTransform(block: const *[64] s32, output: *[64] s16)
             let u = Swag.trailingZeros(mask)
             mask &= mask - 1
             let coefficient = Simd.splat(cast(f32, row[u]))
-            lo += coefficient * Simd.load(&g_Cosines[u, 0])
-            hi += coefficient * Simd.load(&g_Cosines[u, 4])
+            lo += coefficient * Simd.load(ref g_Cosines[u, 0])
+            hi += coefficient * Simd.load(ref g_Cosines[u, 4])
         }
 
         frequencies[activeRows] = y
@@ -270,11 +270,11 @@ func inverseTransform(block: const *[64] s32, output: *[64] s16)
         let basis = Simd.splat(g_Cosines[0, 0])
         let lo    = activeRows ? left[0] * basis : Simd.splat(0.0_f32)
         let hi    = activeRows ? right[0] * basis : Simd.splat(0.0_f32)
-        storeTransformRow(&output[][0], lo, hi)
-        let samples = Simd.load(&output[][0])
+        storeTransformRow(ref (deref output)[0], lo, hi)
+        let samples = Simd.load(ref (deref output)[0])
         for y in 1_u64 until 8_u64
         {
-            Simd.store(&output[][y * 8], samples)
+            Simd.store(ref (deref output)[y * 8], samples)
         }
 
         return
@@ -294,7 +294,7 @@ func inverseTransform(block: const *[64] s32, output: *[64] s16)
             mirrorHi += right[v] * farBasis
         }
 
-        storeTransformRow(&output[][y * 8], lo, hi)
-        storeTransformRow(&output[][(7 - y) * 8], mirrorLo, mirrorHi)
+        storeTransformRow(ref (deref output)[y * 8], lo, hi)
+        storeTransformRow(ref (deref output)[(7 - y) * 8], mirrorLo, mirrorHi)
     }
 }

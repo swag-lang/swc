@@ -3,8 +3,8 @@
 struct Point { x, y: s32 }
 
 func takeAny(_: any) {}
-func(var T) identity(value: T)->T  => value
-func(var T) makePoint(_: T)->Point => Point{}
+func identity!{T}(value: T)->T  => value
+func makePoint!{T}(_: T)->Point => Point{}
 
 #test
 {

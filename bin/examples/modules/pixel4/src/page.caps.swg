@@ -60,7 +60,7 @@ func drawCapRow(painter: *Pixel.Painter, rect: Math.Rectangle, row: CapRow)
         pen.capEndScaleY = 2.3
     }
 
-    painter.drawPath(&path, pen)
+    painter.drawPath(ref path, pen)
 }
 
 func drawCapsPage(painter: *Pixel.Painter)

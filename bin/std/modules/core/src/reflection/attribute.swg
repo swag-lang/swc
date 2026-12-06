@@ -5,7 +5,7 @@ using Swag
 
 // Returns whether two reflected attribute types identify the same declaration.
 #[ConstExpr]
-private func sameAttributeType(left: typeinfo?, right: typeinfo?)->bool
+private func sameAttributeType(left: maybe typeinfo, right: maybe typeinfo)->bool
 {
     if left == null or right == null
     {
@@ -32,7 +32,7 @@ private func sameAttributeType(left: typeinfo?, right: typeinfo?)->bool
 //
 // Returns null when `type` is null, does not carry `attribute`, or the attribute has no such parameter.
 #[ConstExpr]
-func attributeValue(type: const *Swag.TypeValue?, attribute: typeinfo?, value: string?)->any?
+func attributeValue(type: maybe *const Swag.TypeValue, attribute: maybe typeinfo, value: maybe string)->maybe any
 {
     let attrib = Reflection.attribute(type, attribute)
     if not attrib
@@ -47,7 +47,7 @@ func attributeValue(type: const *Swag.TypeValue?, attribute: typeinfo?, value: s
 //
 // The parameter is read as a `T`; the caller guarantees that `T` matches its declared type.
 #[ConstExpr]
-func(T) attributeValue(type: const *Swag.TypeValue?, attribute: typeinfo?, value: string?, defaultValue: T)->T
+func attributeValue!{T}(type: maybe *const Swag.TypeValue, attribute: maybe typeinfo, value: maybe string, defaultValue: T)->T
 {
     let attrib = Reflection.attribute(type, attribute)
     if not attrib
@@ -66,7 +66,7 @@ func(T) attributeValue(type: const *Swag.TypeValue?, attribute: typeinfo?, value
 
 // Returns the parameter named `value` of the `attribute` attached to a function, struct, or enum type, or null.
 #[ConstExpr]
-func attributeValue(type: typeinfo?, attribute: typeinfo?, value: string?)->any?
+func attributeValue(type: maybe typeinfo, attribute: maybe typeinfo, value: maybe string)->maybe any
 {
     let attrib = Reflection.attribute(type, attribute)
     if not attrib
@@ -79,7 +79,7 @@ func attributeValue(type: typeinfo?, attribute: typeinfo?, value: string?)->any?
 
 // Returns the parameter named `value` of a reflected attribute, or null.
 #[ConstExpr]
-func attributeValue(attribute: const *Swag.Attribute?, value: string?)->any?
+func attributeValue(attribute: maybe *const Swag.Attribute, value: maybe string)->maybe any
 {
     if not attribute
     {
@@ -96,7 +96,7 @@ func attributeValue(attribute: const *Swag.Attribute?, value: string?)->any?
 
 // Returns every instance of `attribute` attached to a reflected field or value.
 #[ConstExpr]
-func attributes(value: const *Swag.TypeValue?, attribute: typeinfo?)->Array!{const *Swag.Attribute}
+func attributes(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
 {
     var result: #returntype
     if not value
@@ -104,7 +104,7 @@ func attributes(value: const *Swag.TypeValue?, attribute: typeinfo?)->Array!{con
         return result
     }
 
-    for &it in value.attributes where sameAttributeType(attribute, it.type)
+    for ref it in value.attributes where sameAttributeType(attribute, it.type)
     {
         result.add(it)
     }
@@ -114,14 +114,14 @@ func attributes(value: const *Swag.TypeValue?, attribute: typeinfo?)->Array!{con
 
 // Returns the first instance of `attribute` attached to a reflected field or value, or null.
 #[ConstExpr]
-func attribute(value: const *Swag.TypeValue?, attribute: typeinfo?)->const *Swag.Attribute?
+func attribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->maybe *const Swag.Attribute
 {
     if not value
     {
         return null
     }
 
-    for &it in value.attributes where sameAttributeType(attribute, it.type)
+    for ref it in value.attributes where sameAttributeType(attribute, it.type)
     {
         return it
     }
@@ -131,13 +131,13 @@ func attribute(value: const *Swag.TypeValue?, attribute: typeinfo?)->const *Swag
 
 // Returns whether a reflected field or value carries `attribute`.
 #[ConstExpr]
-func hasAttribute(value: const *Swag.TypeValue?, attribute: typeinfo?)->bool => Reflection.attribute(value, attribute) != null
+func hasAttribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->bool => Reflection.attribute(value, attribute) != null
 
 // Returns every instance of `attribute` attached to `type`.
 //
 // Only function, struct, and enum types carry attributes; any other type returns an empty array.
 #[ConstExpr]
-func attributes(type: typeinfo?, attribute: typeinfo?)->Array!{const *Swag.Attribute}
+func attributes(type: maybe typeinfo, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
 {
     var result: #returntype
     if not type
@@ -148,22 +148,22 @@ func attributes(type: typeinfo?, attribute: typeinfo?)->Array!{const *Swag.Attri
     switch type.kind
     {
     case .Func:
-        let typeFunc = assume cast(const *TypeInfoFunc, type)
-        for &it in typeFunc.attributes where sameAttributeType(attribute, it.type)
+        let typeFunc = assume cast(*const TypeInfoFunc, type)
+        for ref it in typeFunc.attributes where sameAttributeType(attribute, it.type)
         {
             result.add(it)
         }
 
     case .Struct:
-        let typeStruct = assume cast(const *TypeInfoStruct, type)
-        for &it in typeStruct.attributes where sameAttributeType(attribute, it.type)
+        let typeStruct = assume cast(*const TypeInfoStruct, type)
+        for ref it in typeStruct.attributes where sameAttributeType(attribute, it.type)
         {
             result.add(it)
         }
 
     case .Enum:
-        let typeEnum = assume cast(const *TypeInfoEnum, type)
-        for &it in typeEnum.attributes where sameAttributeType(attribute, it.type)
+        let typeEnum = assume cast(*const TypeInfoEnum, type)
+        for ref it in typeEnum.attributes where sameAttributeType(attribute, it.type)
         {
             result.add(it)
         }
@@ -179,7 +179,7 @@ func attributes(type: typeinfo?, attribute: typeinfo?)->Array!{const *Swag.Attri
 //
 // Only function, struct, and enum types carry attributes; any other type returns null.
 #[ConstExpr]
-func attribute(type: typeinfo?, attribute: typeinfo?)->const *Swag.Attribute?
+func attribute(type: maybe typeinfo, attribute: maybe typeinfo)->maybe *const Swag.Attribute
 {
     if not type
     {
@@ -189,22 +189,22 @@ func attribute(type: typeinfo?, attribute: typeinfo?)->const *Swag.Attribute?
     switch type.kind
     {
     case .Func:
-        let typeFunc = assume cast(const *TypeInfoFunc, type)
-        for &it in typeFunc.attributes where sameAttributeType(attribute, it.type)
+        let typeFunc = assume cast(*const TypeInfoFunc, type)
+        for ref it in typeFunc.attributes where sameAttributeType(attribute, it.type)
         {
             return it
         }
 
     case .Struct:
-        let typeStruct = assume cast(const *TypeInfoStruct, type)
-        for &it in typeStruct.attributes where sameAttributeType(attribute, it.type)
+        let typeStruct = assume cast(*const TypeInfoStruct, type)
+        for ref it in typeStruct.attributes where sameAttributeType(attribute, it.type)
         {
             return it
         }
 
     case .Enum:
-        let typeEnum = assume cast(const *TypeInfoEnum, type)
-        for &it in typeEnum.attributes where sameAttributeType(attribute, it.type)
+        let typeEnum = assume cast(*const TypeInfoEnum, type)
+        for ref it in typeEnum.attributes where sameAttributeType(attribute, it.type)
         {
             return it
         }
@@ -218,4 +218,4 @@ func attribute(type: typeinfo?, attribute: typeinfo?)->const *Swag.Attribute?
 
 // Returns whether `type` carries `attribute`.
 #[ConstExpr]
-func hasAttribute(type: typeinfo?, attribute: typeinfo?)->bool => Reflection.attribute(type, attribute) != null
+func hasAttribute(type: maybe typeinfo, attribute: maybe typeinfo)->bool => Reflection.attribute(type, attribute) != null

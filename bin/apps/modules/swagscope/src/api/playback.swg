@@ -60,8 +60,8 @@ struct PlaybackApi
 {
     public
     {
-        readSettings:  (func(*Wnd)->PlaybackSettings)?     // Reads the current shared policy for a document view.
-        writeSettings: (func(*Wnd, PlaybackSettings))?     // Applies and persists the policy chosen by a document view.
+        readSettings:  maybe func(*Wnd)->PlaybackSettings     // Reads the current shared policy for a document view.
+        writeSettings: maybe func(*Wnd, PlaybackSettings)     // Applies and persists the policy chosen by a document view.
     }
 }
 
@@ -102,7 +102,7 @@ impl PlaybackApi
         let state    = .settings(view)
         let texts    = appStrings()
         let disabled = not .isAvailable()
-        let api      = me[]
+        let api      = deref me
         let iconSize = themeRowIconSize(view.themeMetrics())
         page.addLink(texts.ui_PlayMode,
                      playModeText(state.mode),

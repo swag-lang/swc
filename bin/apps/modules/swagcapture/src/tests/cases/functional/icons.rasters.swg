@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-func checkCaptureRaster(cell: s32, bytes: const [..] u8)
+func checkCaptureRaster(cell: s32, bytes: [..] const u8)
 {
     let drawing  = expect Svg.Drawing.parse(cast(string, IconsSvg))
     let cols     = cast(s32, Math.round(drawing.width / 24))

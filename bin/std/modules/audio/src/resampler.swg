@@ -121,7 +121,7 @@ impl Resampler
     // The caller owns `output` and may reuse its array after consuming the appended frames.
     // Up to 48 future input frames are retained before an output frame can be emitted. Input and
     // output must not alias. An empty input is valid and emits nothing.
-    mtd addFrames(input: const [..] f32, output: *Array!{f32}) fail
+    mtd addFrames(input: [..] const f32, output: *Array!{f32}) fail
     {
         if .isEnded
         {

@@ -5,7 +5,7 @@
 using Swag, Core.Errors
 
 // Returns whether the reader consumes `type` as one undelimited text value.
-internal func xmlIsStringValue(type: typeinfo?)->bool
+internal func xmlIsStringValue(type: maybe typeinfo)->bool
 {
     if not type
     {
@@ -22,7 +22,7 @@ internal func xmlIsStringValue(type: typeinfo?)->bool
 }
 
 // Returns whether the XML reader can consume values of `type` in its ordered element format.
-internal func xmlCanWrite(type: typeinfo?)->bool
+internal func xmlCanWrite(type: maybe typeinfo)->bool
 {
     if not type
     {
@@ -71,7 +71,7 @@ internal func xmlCanWrite(type: typeinfo?)->bool
 
     if Reflection.isStaticArray(resolved)
     {
-        let arrayType = assume cast(const *TypeInfoArray, resolved)
+        let arrayType = assume cast(*const TypeInfoArray, resolved)
         return not xmlIsStringValue(arrayType.pointedType) and
                not Reflection.dynamicArrayElementType(arrayType.pointedType) and
                xmlCanWrite(arrayType.pointedType)
@@ -87,8 +87,8 @@ internal func xmlCanWrite(type: typeinfo?)->bool
         return true
     }
 
-    let typeStruct = assume cast(const *TypeInfoStruct, resolved)
-    for &field in typeStruct.fields
+    let typeStruct = assume cast(*const TypeInfoStruct, resolved)
+    for ref field in typeStruct.fields
     {
         if Reflection.hasAttribute(field, NoSerialize) or
            Reflection.hasAttribute(field.pointedType, NoSerialize)
@@ -118,7 +118,7 @@ struct Xml
 {
     internal
     {
-        output:               *ConcatBuffer?
+        output:               maybe *ConcatBuffer
         sequenceCounts:       Array!{u64}
         sequenceStructDepths: Array!{u64}
         structDepth:          u64
@@ -137,7 +137,7 @@ impl Xml
     mtd isTextual()->bool => true
 
     // Returns the runtime CRC written when a value contains type information.
-    mtd typeCrcOf(type: typeinfo?)->u32
+    mtd typeCrcOf(type: maybe typeinfo)->u32
     {
         if not type
         {
@@ -156,7 +156,7 @@ impl Xml
         }
     }
 
-    private func escapeEntity(byte: u8)->string?
+    private func escapeEntity(byte: u8)->maybe string
     {
         switch byte
         {
@@ -170,14 +170,14 @@ impl Xml
         }
     }
 
-    internal mtd writeString(value: string?)
+    internal mtd writeString(value: maybe string)
     {
         if not value
         {
             return
         }
 
-        let bytes = cast(const [..] u8, value)
+        let bytes = cast([..] const u8, value)
         if not Utf8.isValid(bytes) or xmlForbiddenByteOffset(bytes) != bytes.count
         {
             .invalidCharacters = true
@@ -291,7 +291,7 @@ impl Xml
 
         if name.count
         {
-            Memory.copy(&tag[prefix], name.buffer, name.count)
+            Memory.copy(ref tag[prefix], name.buffer, name.count)
         }
 
         let end = prefix + name.count
@@ -323,7 +323,7 @@ impl Xml
     }
 
     // Returns false, so the encoder writes the struct fields in declaration order.
-    mtd beginStruct(type: typeinfo?, _: const *u8?)->bool
+    mtd beginStruct(type: maybe typeinfo, _: maybe *const u8)->bool
     {
         if not xmlCanWrite(type)
         {
@@ -340,18 +340,18 @@ impl Xml
         .structDepth -= 1
     }
 
-    private mtd(NT) writeNativeSequence(data: const [*] NT, count: u64)
+    private mtd writeNativeSequence!{NT}(data: [*] const NT, count: u64)
     {
         #static if Reflection.isInteger(NT) or NT == bool
         {
             let written = .sequenceCounts.backPtr()
-            if written[]
+            if deref written
             {
                 .getOutput().addNative(' '_u8)
             }
 
             appendPrimitiveSequence(.getOutput(), data, count, ' '_u8)
-            written[] += count
+            deref written += count
         }
         else
         {
@@ -363,7 +363,7 @@ impl Xml
     }
 
     // Begins a sequence and returns whether it wrote all native values.
-    mtd beginSequence(type: typeinfo?, data: const *void?, count: u64)->bool
+    mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
     {
         let dynamicElementType = Reflection.dynamicArrayElementType(type)
         let elementType        = dynamicElementType orelse type
@@ -390,21 +390,21 @@ impl Xml
             return false
         }
 
-        let nativeType = assume cast(const *TypeInfoNative, resolved)
-        let source     = dynamicElementType ? (cast(const *Array!{u8}, data)).storage() : cast(const [*] u8, data)
+        let nativeType = assume cast(*const TypeInfoNative, resolved)
+        let source     = dynamicElementType ? (cast(*const Array!{u8}, data)).storage() : cast([*] const u8, data)
         switch nativeType.nativeKind
         {
-        case .Bool:       .writeNativeSequence(cast(const [*] bool, source), count)
-        case .S8:         .writeNativeSequence(cast(const [*] s8, source), count)
-        case .S16:        .writeNativeSequence(cast(const [*] s16, source), count)
-        case .S32:        .writeNativeSequence(cast(const [*] s32, source), count)
-        case .S64:        .writeNativeSequence(cast(const [*] s64, source), count)
+        case .Bool:       .writeNativeSequence(cast([*] const bool, source), count)
+        case .S8:         .writeNativeSequence(cast([*] const s8, source), count)
+        case .S16:        .writeNativeSequence(cast([*] const s16, source), count)
+        case .S32:        .writeNativeSequence(cast([*] const s32, source), count)
+        case .S64:        .writeNativeSequence(cast([*] const s64, source), count)
         case .U8:         .writeNativeSequence(source, count)
-        case .U16:        .writeNativeSequence(cast(const [*] u16, source), count)
-        case .U32, .Rune: .writeNativeSequence(cast(const [*] u32, source), count)
-        case .U64:        .writeNativeSequence(cast(const [*] u64, source), count)
-        case .F32:        .writeNativeSequence(cast(const [*] f32, source), count)
-        case .F64:        .writeNativeSequence(cast(const [*] f64, source), count)
+        case .U16:        .writeNativeSequence(cast([*] const u16, source), count)
+        case .U32, .Rune: .writeNativeSequence(cast([*] const u32, source), count)
+        case .U64:        .writeNativeSequence(cast([*] const u64, source), count)
+        case .F32:        .writeNativeSequence(cast([*] const f32, source), count)
+        case .F64:        .writeNativeSequence(cast([*] const f64, source), count)
         default:          return false
         }
 
@@ -418,7 +418,7 @@ impl Xml
         let depth   = .sequenceStructDepths.popBack()
         if not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == depth
         {
-            .sequenceCounts.backPtr()[] = written
+            deref .sequenceCounts.backPtr() = written
         }
     }
 
@@ -439,17 +439,17 @@ impl Xml
     private mtd writeInteger(value: u64) => appendDecimal(.getOutput(), value)
 
     // Writes a Boolean, number, or string as XML text.
-    mtd(NT) writeNative(value: NT)
+    mtd writeNative!{NT}(value: NT)
     {
         if not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == .structDepth
         {
             let count = .sequenceCounts.backPtr()
-            if count[]
+            if deref count
             {
                 .getOutput().addNative(' '_u8)
             }
 
-            count[] += 1
+            deref count += 1
         }
 
         #static if NT == bool

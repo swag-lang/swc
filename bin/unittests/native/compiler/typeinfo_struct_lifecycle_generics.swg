@@ -35,13 +35,13 @@ impl GenericProbe
     }
 }
 
-struct(T) PairBox
+struct PairBox!{T}
 {
     left:  T
     right: T
 }
 
-struct(T) GenericDirectAndField
+struct GenericDirectAndField!{T}
 {
     child: T
     stamp: s32 = 24
@@ -67,19 +67,19 @@ impl GenericDirectAndField
     }
 }
 
-struct(T) NestedGenericLifecycle
+struct NestedGenericLifecycle!{T}
 {
     pair:  PairBox!{T}
     tail:  T
     stamp: s32 = 36
 }
 
-struct(T, N: s32) GenericArrayLifecycle
+struct GenericArrayLifecycle!{T, N: s32}
 {
     values: [N] T
 }
 
-struct(T, N: s32) GenericInitCascade
+struct GenericInitCascade!{T, N: s32}
 {
     direct: GenericDirectAndField!{T}
     nested: NestedGenericLifecycle!{T}
@@ -108,9 +108,9 @@ func eventSum()->s32
     return result
 }
 
-func typeStruct(type: typeinfo)->const *Swag.TypeInfoStruct
+func typeStruct(type: typeinfo)->*const Swag.TypeInfoStruct
 {
-    return assume cast(const *Swag.TypeInfoStruct, type)
+    return assume cast(*const Swag.TypeInfoStruct, type)
 }
 
 func hasDropFlag(type: typeinfo)->bool    => (type.flags & Swag.TypeInfoFlags.HasDrop) ? true : false
@@ -177,7 +177,7 @@ func genericDirectAndFieldInitWorks()->bool
 
     var value = GenericDirectAndField!{GenericInitProbe}{child: GenericInitProbe{value: 3, ready: false}, stamp: -1}
     resetEvents()
-    runInit(type, &value)
+    runInit(type, ref value)
     return EventCount == 0 and
            value.child.value == 21 and
            value.child.ready and
@@ -189,7 +189,7 @@ func genericDirectAndFieldDropWorks()->bool
     let type = #typeof(GenericDirectAndField!{GenericProbe})
     resetEvents()
     var value = GenericDirectAndField!{GenericProbe}{child: GenericProbe{value: 5}, stamp: 7}
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return EventCount == 2 and Events[0] == 1 and Events[1] == 105
 }
 
@@ -198,7 +198,7 @@ func genericDirectAndFieldCopyWorks()->bool
     let type = #typeof(GenericDirectAndField!{GenericProbe})
     resetEvents()
     var value = GenericDirectAndField!{GenericProbe}{child: GenericProbe{value: 5}, stamp: 7}
-    runCopy(type, &value)
+    runCopy(type, ref value)
     Swag.assert(EventCount == 2)
     Swag.assert(Events[0] == 205)
     Swag.assert(Events[1] == 2)
@@ -212,7 +212,7 @@ func genericDirectAndFieldMoveWorks()->bool
     let type = #typeof(GenericDirectAndField!{GenericProbe})
     resetEvents()
     var value = GenericDirectAndField!{GenericProbe}{child: GenericProbe{value: 6}, stamp: 107}
-    runMove(type, &value)
+    runMove(type, ref value)
     Swag.assert(EventCount == 2)
     Swag.assert(Events[0] == 306)
     Swag.assert(Events[1] == 3)
@@ -232,7 +232,7 @@ func nestedGenericCompositionWorks()->bool
     var value = NestedGenericLifecycle!{GenericProbe}{pair: PairBox!{GenericProbe}{left: GenericProbe{value: 1}, right: GenericProbe{value: 2}}, tail: GenericProbe{value: 3}}
 
     resetEvents()
-    runCopy(type, &value)
+    runCopy(type, ref value)
     if EventCount != 3 or
        eventSum() != 606 or
        value.pair.left.value != 2 or
@@ -243,7 +243,7 @@ func nestedGenericCompositionWorks()->bool
     }
 
     resetEvents()
-    runMove(type, &value)
+    runMove(type, ref value)
     if EventCount != 3 or
        eventSum() != 909 or
        value.pair.left.value != 12 or
@@ -254,7 +254,7 @@ func nestedGenericCompositionWorks()->bool
     }
 
     resetEvents()
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return EventCount == 3 and eventSum() == 339
 }
 
@@ -269,7 +269,7 @@ func nestedGenericInitWorks()->bool
     var value = NestedGenericLifecycle!{GenericInitProbe}{pair: PairBox!{GenericInitProbe}{left: GenericInitProbe{value: 1, ready: false}, right: GenericInitProbe{value: 2, ready: false}}, tail: GenericInitProbe{value: 3, ready: false}, stamp: -7}
 
     resetEvents()
-    runInit(type, &value)
+    runInit(type, ref value)
     return EventCount == 0 and
            value.pair.left.value == 21 and
            value.pair.left.ready and
@@ -294,7 +294,7 @@ func genericConstArrayInitWorks()->bool
     value.values[2].ready = false
 
     resetEvents()
-    runInit(type, &value)
+    runInit(type, ref value)
     Swag.assert(EventCount == 0)
     Swag.assert(value.values[0].value == 21)
     Swag.assert(value.values[0].ready)
@@ -319,7 +319,7 @@ func genericConstArrayLifecycleWorks()->bool
     value.values[2].value = 6
 
     resetEvents()
-    runCopy(type, &value)
+    runCopy(type, ref value)
     if EventCount != 3 or
        eventSum() != 615 or
        value.values[0].value != 5 or
@@ -330,7 +330,7 @@ func genericConstArrayLifecycleWorks()->bool
     }
 
     resetEvents()
-    runMove(type, &value)
+    runMove(type, ref value)
     if EventCount != 3 or
        eventSum() != 918 or
        value.values[0].value != 15 or
@@ -341,7 +341,7 @@ func genericConstArrayLifecycleWorks()->bool
     }
 
     resetEvents()
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return EventCount == 3 and eventSum() == 348
 }
 
@@ -373,7 +373,7 @@ func genericCascadeInitRestoresArraysAndNestedFields()->bool
     value.stamp                   = 54
 
     resetEvents()
-    runInit(type, &value)
+    runInit(type, ref value)
     return EventCount == 0 and
            value.direct.child.value == 21 and
            value.direct.child.ready and

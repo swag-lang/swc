@@ -135,7 +135,7 @@ func day10B()
 
     // Precompute an exact reduced direction, a clockwise angle from the up vector,
     // and an exact squared distance to keep same-ray asteroids in near-to-far order.
-    for &it in arr
+    for ref it in arr
     {
         let dx  = cast(s64, it.pos.x) - cast(s64, posStart.x)
         let dy  = cast(s64, it.pos.y) - cast(s64, posStart.y)

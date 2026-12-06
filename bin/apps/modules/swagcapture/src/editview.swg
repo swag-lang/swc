@@ -28,12 +28,12 @@ struct EditView
     using wnd:         Wnd
     late main:         *MainWnd
     late scroll:       *ScrollWnd
-    capture:           *Capture?
-    inPlaceKindButton: *IconButton?
+    capture:           maybe *Capture
+    inPlaceKindButton: maybe *IconButton
     zoom:              f32  = 1
     viewMargin:        f32  = 32
     firstPaint:        bool = true
-    zoomTimer:         *Gui.Timer?
+    zoomTimer:         maybe *Gui.Timer
 
     // Set by [EditView.setInPlaceEdit], which owns the zoom from then on.
     readonly inPlaceEdit: bool
@@ -41,7 +41,7 @@ struct EditView
     // The words of a form typed in place (see inlinetext.swg): a field per line over the form,
     // the form, what it gives the fields, their font, and the angle the form turns back to.
     textLines:  Array!{*EditBox}
-    textForm:   *BaseForm?
+    textForm:   maybe *BaseForm
     textSpec:   InlineText
     textFont:   FontFamily
     textRotate: f32
@@ -59,13 +59,13 @@ impl IWnd for EditView
             return
         }
 
-        .stopTimer(&.zoomTimer)
+        .stopTimer(ref .zoomTimer)
         .invalidate()
     }
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(&.zoomTimer)
+        .stopTimer(ref .zoomTimer)
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
@@ -502,7 +502,7 @@ impl EditView
            capture != null and
            capture.formCaches.count != 0
         {
-            .stopTimer(&.zoomTimer)
+            .stopTimer(ref .zoomTimer)
             .zoomTimer = .addTimer(ZoomRefineDelay)
         }
 
@@ -555,7 +555,7 @@ impl EditView
 
     mtd setCapture(c: *Capture)
     {
-        .stopTimer(&.zoomTimer)
+        .stopTimer(ref .zoomTimer)
         if .capture
         {
             Memory.delete(.capture)
@@ -580,7 +580,7 @@ impl EditView
     }
 
     // Transfers the previous document to a caller that can retain or delete it.
-    mtd replaceCapture(c: *Capture)->*Capture?
+    mtd replaceCapture(c: *Capture)->maybe *Capture
     {
         let previous = .capture
         .capture = null

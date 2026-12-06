@@ -34,7 +34,7 @@ func constantPrefix(symbol: u32)->PrefixTable
     return #move result
 }
 
-func makePrefix(lengths: const [..] u8)->PrefixTable fail
+func makePrefix(lengths: [..] const u8)->PrefixTable fail
 {
     var counts: [MaximumPrefixBits + 1] u32
     var width:  u32

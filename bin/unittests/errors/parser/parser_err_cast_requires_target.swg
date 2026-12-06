@@ -30,7 +30,7 @@ func inferredBitPattern(value: u32)->f32
     return cast #bit (value)     // swc-expected-error {{parser_err_cast_requires_target}}
 }
 
-func inferredUnconst(value: const *u8)->*u8
+func inferredUnconst(value: *const u8)->*u8
 {
     return cast #unconst (value)     // swc-expected-error {{parser_err_cast_requires_target}}
 }

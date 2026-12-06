@@ -10,14 +10,14 @@ struct ReproVector
 impl ReproVector
 {
     #[Swag.Inline]
-    mtd(op: Swag.Operator) const opBinary(other: ReproVector)->ReproVector
+    mtd const opBinary!{op: Swag.Operator}(other: ReproVector)->ReproVector
         where op == .Sub
     {
         return ReproVector{.x - other.x, .y - other.y}
     }
 
     #[Swag.Inline]
-    mtd(op: Swag.Operator) const opBinary(value: f32)->ReproVector
+    mtd const opBinary!{op: Swag.Operator}(value: f32)->ReproVector
         where op == .Mul
     {
         return ReproVector{.x * value, .y * value}
@@ -35,10 +35,10 @@ impl ReproTransform
 }
 
 #[Swag.Optimize(true)]
-func localInlineBranch(points: [..] ReproVector, transform: const *ReproTransform, density: f32, origin: ReproVector, uniform: bool)->f32
+func localInlineBranch(points: [..] ReproVector, transform: *const ReproTransform, density: f32, origin: ReproVector, uniform: bool)->f32
 {
     #[Swag.Inline]
-    func project(point: ReproVector, target: const *ReproTransform, density: f32, offset: ReproVector, uniform: bool)->ReproVector
+    func project(point: ReproVector, target: *const ReproTransform, density: f32, offset: ReproVector, uniform: bool)->ReproVector
     {
         if uniform
         {
@@ -57,13 +57,13 @@ func localInlineBranch(points: [..] ReproVector, transform: const *ReproTransfor
 }
 
 #[Swag.NoInline]
-func callLocalInlineBranch(points: [..] ReproVector, transform: const *ReproTransform, density: f32, origin: ReproVector, uniform: bool)->f32
+func callLocalInlineBranch(points: [..] ReproVector, transform: *const ReproTransform, density: f32, origin: ReproVector, uniform: bool)->f32
     => localInlineBranch(points, transform, density, origin, uniform)
 
 #test
 {
     var points    = [ReproVector{1, 1}, ReproVector{2, 2}, ReproVector{3, 3}]
     let transform = ReproTransform{2}
-    Swag.require(callLocalInlineBranch(points, &transform, 3, ReproVector{1, 1}, false) == 33)
-    Swag.require(callLocalInlineBranch(points, &transform, 3, ReproVector{1, 1}, true) == 9)
+    Swag.require(callLocalInlineBranch(points, ref transform, 3, ReproVector{1, 1}, false) == 33)
+    Swag.require(callLocalInlineBranch(points, ref transform, 3, ReproVector{1, 1}, true) == 9)
 }

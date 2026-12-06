@@ -1,7 +1,7 @@
 #global private
 
 #[Swag.NoInline]
-func average(values: const [*]s32, index: u64)->s32
+func average(values: [*] const s32, index: u64)->s32
 {
     let left  = values[index]
     let right = values[index + 1]
@@ -14,6 +14,6 @@ func average(values: const [*]s32, index: u64)->s32
     let results = [-4_s32, 0, 1, -7, 9, 0]
     for result, index in results
     {
-        Swag.require(average(&values[0], index * 2) == result)
+        Swag.require(average(ref values[0], index * 2) == result)
     }
 }

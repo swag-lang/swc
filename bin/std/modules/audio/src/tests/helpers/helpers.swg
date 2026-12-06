@@ -8,16 +8,16 @@ func audioAssertFloat(actual, expected: f32, epsilon = 0.0001_f32)
     Swag.require(Math.isEqualEpsilon(actual, expected, epsilon))
 }
 
-func audioAssertBufferBytes(actual: [*] void?, actualSize: u64, expected: const [..] u8)
+func audioAssertBufferBytes(actual: maybe [*] void, actualSize: u64, expected: [..] const u8)
 {
     Swag.require(actualSize == expected.count)
-    Swag.require(Slice.equals(Swag.makeSlice(cast(const [*] u8?, actual), actualSize), expected))
+    Swag.require(Slice.equals(Swag.makeSlice(cast(maybe [*] const u8, actual), actualSize), expected))
 }
 
-func audioAssertSamples(actual: const [..] u8, expected: const [..] s16)
+func audioAssertSamples(actual: [..] const u8, expected: [..] const s16)
 {
     Swag.require(actual.count == expected.count * #sizeof(s16))
-    let samples = cast(const [*] s16, actual.buffer)
+    let samples = cast([*] const s16, actual.buffer)
     for index in expected.count
     {
         Swag.require(samples[index] == expected[index])
@@ -43,7 +43,7 @@ func audioDecodePcmToPcm16(sourceEncoding: SoundFileEncoding,
 
     var result: #returntype
     result.destination.resize(destinationCapacity)
-    let itf: ICodec       = &codec
+    let itf: ICodec       = ref codec
     let destinationBuffer = result.destination.storage()
     result.progress = try itf.decode(destinationBuffer, result.destination.count, source.buffer, source.count)
     return result

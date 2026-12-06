@@ -15,7 +15,7 @@ using Swag, Core, Pixel
         host.theme.colors.ground = titleColor
         host.theme.colors.wnd_Bk = paneColor
 
-        let splitter   = SplitterCtrl.create(&host.root, {0, 0, 300, 200}, vertical)
+        let splitter   = SplitterCtrl.create(ref host.root, {0, 0, 300, 200}, vertical)
         let firstView  = Wnd.create!{Wnd}(splitter)
         let secondView = Wnd.create!{Wnd}(splitter)
         firstView.backgroundStyle  = .Window

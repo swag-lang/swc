@@ -149,7 +149,7 @@ SWC_TEST_BEGIN(FormatStyle_SwagIntrinsicCallsStayStable)
         "    Swag.assert(#defined(context.panic))\n"
         "\n"
         "    Swag.setContext(context)\n"
-        "    Swag.assert(Swag.getContext() == &context)\n"
+        "    Swag.assert(Swag.getContext() == ref context)\n"
         "}\n";
 
     FormatOptions options;

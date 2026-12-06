@@ -3,18 +3,18 @@
 // A generic struct is a family of types. A value needs one of its specializations, and a
 // specialization written in the source names what it lacks or what it has too many of.
 
-struct(var T) GenericFamilyBox
+struct GenericFamilyBox!{T}
 {
     value: T
 }
 
-struct(var T, var U) GenericFamilyPair
+struct GenericFamilyPair!{T, U}
 {
     first:  T
     second: U
 }
 
-struct(var T = s32) GenericFamilyDefault
+struct GenericFamilyDefault!{T = s32}
 {
     value: T
 }
@@ -76,7 +76,7 @@ func genericFamilySpecializedInit()
 
 func genericFamilyLocalStruct()
 {
-    struct(var T) GenericFamilyLocal
+    struct GenericFamilyLocal!{T}
     {
         value: T
     }

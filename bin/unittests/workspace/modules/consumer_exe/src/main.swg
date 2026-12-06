@@ -59,16 +59,16 @@ func verifyImportedImplicitStructDefaults()
 func verifyImportedInterfaceTablePreparation()
 {
     let objectType    = #typeof(DepTableScore{})
-    let objectInfo    = cast(const *Swag.TypeInfoStruct, objectType)
+    let objectInfo    = cast(*const Swag.TypeInfoStruct, objectType)
     let interfaceInfo = #typeof(IDepTableScore)
     let table         = Swag.tableOf(objectInfo, interfaceInfo)
     Swag.assert(table != null)
 
     var dynamicScore = Swag.makeInterface(null, objectType, IDepTableScore)
-    let runtimeScore = cast(*Swag.Interface, &dynamicScore)
+    let runtimeScore = cast(*Swag.Interface, ref dynamicScore)
     Swag.assert(runtimeScore != null)
     Swag.assert(runtimeScore.itable == table)
-    Swag.assert(cast(const *Swag.TypeInfoStruct?, runtimeScore.itable![]) == objectInfo)
+    Swag.assert(cast(maybe *const Swag.TypeInfoStruct, deref unwrap runtimeScore.itable) == objectInfo)
 
     var concreteScore = DepTableScore{value: 32}
     var castScore: IDepTableScore = concreteScore
@@ -80,7 +80,7 @@ func verifyImportedGenericRootMethodSema()
     var scratchRng      = DepSharedRng.Rng.makeScratch!{DepSharedRng.MWC}()
     let scratchRngValue = scratchRng.nextU32()
     var rng: DepSharedRng.Rng!{DepSharedRng.MWC}
-    let sharedRngValue  = DepSharedRng.shared(&rng).nextU32()
+    let sharedRngValue  = DepSharedRng.shared(ref rng).nextU32()
 
     #assert(#typeof(scratchRngValue) == u32)
     #assert(#typeof(sharedRngValue) == u32)
@@ -89,63 +89,63 @@ func verifyImportedGenericRootMethodSema()
 func verifyImportedClosureCallbacks()
 {
     var unarySet: DepByteSet = DepByteSet{values: ['C'_u8, 'A'_u8, 'B'_u8, 0], count: 3}
-    Swag.assert(depInvokeUnary('C'_u8, func|&unarySet|(x: u8)->bool { return unarySet.contains(x) }))
-    Swag.assert(not depInvokeUnary('Z'_u8, func|&unarySet|(x: u8)->bool { return unarySet.contains(x) }))
-    Swag.assert(depInvokeUnary('A'_u8, func|&unarySet|(x: u8)->bool { return unarySet.containsViaGeneric(x) }))
+    Swag.assert(depInvokeUnary('C'_u8, func|ref unarySet|(x: u8)->bool { return unarySet.contains(x) }))
+    Swag.assert(not depInvokeUnary('Z'_u8, func|ref unarySet|(x: u8)->bool { return unarySet.contains(x) }))
+    Swag.assert(depInvokeUnary('A'_u8, func|ref unarySet|(x: u8)->bool { return unarySet.containsViaGeneric(x) }))
 
     var genericSet: DepByteSet = DepByteSet{values: ['C'_u8, 'A'_u8, 'B'_u8, 0], count: 3}
-    Swag.assert(depInvokeGeneric('A'_u8, func|&genericSet|(x: u8)->bool { return genericSet.contains(x) }))
-    Swag.assert(not depInvokeGeneric('Z'_u8, func|&genericSet|(x: u8)->bool { return genericSet.contains(x) }))
-    Swag.assert(depInvokeGeneric('B'_u8, func|&genericSet|(x: u8)->bool { return genericSet.containsViaGeneric(x) }))
+    Swag.assert(depInvokeGeneric('A'_u8, func|ref genericSet|(x: u8)->bool { return genericSet.contains(x) }))
+    Swag.assert(not depInvokeGeneric('Z'_u8, func|ref genericSet|(x: u8)->bool { return genericSet.contains(x) }))
+    Swag.assert(depInvokeGeneric('B'_u8, func|ref genericSet|(x: u8)->bool { return genericSet.containsViaGeneric(x) }))
 
     var prev:     [3] u8     = ['C', 'A', 'B']
     var allOfSet: DepByteSet = DepByteSet{values: ['A'_u8, 'B'_u8, 'C'_u8, 'D'_u8], count: 4}
-    Swag.assert(depAllOf(prev[to], func|&allOfSet|(x: u8)->bool { return allOfSet.contains(x) }))
-    Swag.assert(depAllOf(prev[to], func|&allOfSet|(x: u8)->bool { return allOfSet.containsViaGeneric(x) }))
+    Swag.assert(depAllOf(prev[to], func|ref allOfSet|(x: u8)->bool { return allOfSet.contains(x) }))
+    Swag.assert(depAllOf(prev[to], func|ref allOfSet|(x: u8)->bool { return allOfSet.containsViaGeneric(x) }))
 
     var selfBufferSet     = depMakeSelfBufferSet('A'_u8, 'B'_u8, 'C'_u8, 'D'_u8, 4)
     var prevSelfBufferSet = depMakeSelfBufferSet('C'_u8, 'A'_u8, 'B'_u8, 0, 3)
-    Swag.assert(depInvokeUnary('A'_u8, func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
-    Swag.assert(depInvokeGeneric('B'_u8, func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
-    Swag.assert(depAllOf(prev[to], func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
-    Swag.assert(depAllOf(prev[to], func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
-    Swag.assert(depAllOf(prevSelfBufferSet.toSlice(), func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
-    Swag.assert(depAllOf(prevSelfBufferSet.toSlice(), func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
+    Swag.assert(depInvokeUnary('A'_u8, func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
+    Swag.assert(depInvokeGeneric('B'_u8, func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
+    Swag.assert(depAllOf(prev[to], func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
+    Swag.assert(depAllOf(prev[to], func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
+    Swag.assert(depAllOf(prevSelfBufferSet.toSlice(), func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
+    Swag.assert(depAllOf(prevSelfBufferSet.toSlice(), func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
     let depWrappers = [DepSelfBufferWrapper{prev: prevSelfBufferSet}]
     for wrapper in depWrappers
     {
-        Swag.assert(depAllOf(wrapper.prev.toSlice(), func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
-        Swag.assert(depAllOf(wrapper.prev.toSlice(), func|&selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
+        Swag.assert(depAllOf(wrapper.prev.toSlice(), func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.contains(x) }))
+        Swag.assert(depAllOf(wrapper.prev.toSlice(), func|ref selfBufferSet|(x: u8)->bool { return selfBufferSet.containsViaGeneric(x) }))
     }
 
     var sharedUnarySet: CtxClosureByteSet = CtxClosureByteSet{values: ['C'_u8, 'A'_u8, 'B'_u8, 0], count: 3}
-    Swag.assert(ctxSharedInvokeUnary('C'_u8, func|&sharedUnarySet|(x: u8)->bool { return sharedUnarySet.contains(x) }))
-    Swag.assert(not ctxSharedInvokeUnary('Z'_u8, func|&sharedUnarySet|(x: u8)->bool { return sharedUnarySet.contains(x) }))
-    Swag.assert(ctxSharedInvokeUnary('A'_u8, func|&sharedUnarySet|(x: u8)->bool { return sharedUnarySet.containsViaGeneric(x) }))
+    Swag.assert(ctxSharedInvokeUnary('C'_u8, func|ref sharedUnarySet|(x: u8)->bool { return sharedUnarySet.contains(x) }))
+    Swag.assert(not ctxSharedInvokeUnary('Z'_u8, func|ref sharedUnarySet|(x: u8)->bool { return sharedUnarySet.contains(x) }))
+    Swag.assert(ctxSharedInvokeUnary('A'_u8, func|ref sharedUnarySet|(x: u8)->bool { return sharedUnarySet.containsViaGeneric(x) }))
 
     var sharedGenericSet: CtxClosureByteSet = CtxClosureByteSet{values: ['C'_u8, 'A'_u8, 'B'_u8, 0], count: 3}
-    Swag.assert(ctxSharedInvokeGeneric('A'_u8, func|&sharedGenericSet|(x: u8)->bool { return sharedGenericSet.contains(x) }))
-    Swag.assert(not ctxSharedInvokeGeneric('Z'_u8, func|&sharedGenericSet|(x: u8)->bool { return sharedGenericSet.contains(x) }))
-    Swag.assert(ctxSharedInvokeGeneric('B'_u8, func|&sharedGenericSet|(x: u8)->bool { return sharedGenericSet.containsViaGeneric(x) }))
+    Swag.assert(ctxSharedInvokeGeneric('A'_u8, func|ref sharedGenericSet|(x: u8)->bool { return sharedGenericSet.contains(x) }))
+    Swag.assert(not ctxSharedInvokeGeneric('Z'_u8, func|ref sharedGenericSet|(x: u8)->bool { return sharedGenericSet.contains(x) }))
+    Swag.assert(ctxSharedInvokeGeneric('B'_u8, func|ref sharedGenericSet|(x: u8)->bool { return sharedGenericSet.containsViaGeneric(x) }))
 
     var sharedPrev:     [3] u8 = ['C', 'A', 'B']
     var sharedAllOfSet: CtxClosureByteSet = CtxClosureByteSet{values: ['A'_u8, 'B'_u8, 'C'_u8, 'D'_u8], count: 4}
-    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|&sharedAllOfSet|(x: u8)->bool { return sharedAllOfSet.contains(x) }))
-    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|&sharedAllOfSet|(x: u8)->bool { return sharedAllOfSet.containsViaGeneric(x) }))
+    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|ref sharedAllOfSet|(x: u8)->bool { return sharedAllOfSet.contains(x) }))
+    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|ref sharedAllOfSet|(x: u8)->bool { return sharedAllOfSet.containsViaGeneric(x) }))
 
     var sharedSelfBufferSet     = ctxSharedMakeSelfBufferSet('A'_u8, 'B'_u8, 'C'_u8, 'D'_u8, 4)
     var sharedPrevSelfBufferSet = ctxSharedMakeSelfBufferSet('C'_u8, 'A'_u8, 'B'_u8, 0, 3)
-    Swag.assert(ctxSharedInvokeUnary('A'_u8, func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
-    Swag.assert(ctxSharedInvokeGeneric('B'_u8, func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
-    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
-    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
-    Swag.assert(ctxSharedAllOf(sharedPrevSelfBufferSet.toSlice(), func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
-    Swag.assert(ctxSharedAllOf(sharedPrevSelfBufferSet.toSlice(), func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
+    Swag.assert(ctxSharedInvokeUnary('A'_u8, func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
+    Swag.assert(ctxSharedInvokeGeneric('B'_u8, func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
+    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
+    Swag.assert(ctxSharedAllOf(sharedPrev[to], func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
+    Swag.assert(ctxSharedAllOf(sharedPrevSelfBufferSet.toSlice(), func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
+    Swag.assert(ctxSharedAllOf(sharedPrevSelfBufferSet.toSlice(), func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
     let sharedWrappers = [CtxSelfBufferWrapper{prev: sharedPrevSelfBufferSet}]
     for wrapper in sharedWrappers
     {
-        Swag.assert(ctxSharedAllOf(wrapper.prev.toSlice(), func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
-        Swag.assert(ctxSharedAllOf(wrapper.prev.toSlice(), func|&sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
+        Swag.assert(ctxSharedAllOf(wrapper.prev.toSlice(), func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.contains(x) }))
+        Swag.assert(ctxSharedAllOf(wrapper.prev.toSlice(), func|ref sharedSelfBufferSet|(x: u8)->bool { return sharedSelfBufferSet.containsViaGeneric(x) }))
     }
 }
 
@@ -213,7 +213,7 @@ func verifyExportAndStaticModules()
     Swag.assert(staticInferredDepOwner.getNamespaced().value == 15)
 
     gStaticInlineStorage[0]    = 7
-    gStaticInlineBuffer.buffer = &gStaticInlineStorage[0]
+    gStaticInlineBuffer.buffer = ref gStaticInlineStorage[0]
     gStaticInlineBuffer.clearFirst()
     Swag.assert(gStaticInlineStorage[0] == 0)
 
@@ -287,11 +287,11 @@ func verifyImportedModuleCalls()
     Swag.assert(ctxSharedPassOffsets(offsets0) == 10_u64)
 
     let p0 = ctxSharedPassPointer(null)
-    let p1 = ctxSharedPassPointer(cast(*void?, 0x1234_u64))
+    let p1 = ctxSharedPassPointer(cast(maybe *void, 0x1234_u64))
     Swag.assert(p0 == null)
-    Swag.assert(p1 == cast(*void?, 0x1234_u64))
+    Swag.assert(p1 == cast(maybe *void, 0x1234_u64))
     Swag.assert(ctxSharedPassMixed(3, "mix", {a: 10, b: 11}, [8, 9], null) == 131)
-    Swag.assert(ctxSharedPassMixed(30, "mix2", {a: 100, b: 110}, [80, 90], cast(*void?, 0x4567_u64)) == 330)
+    Swag.assert(ctxSharedPassMixed(30, "mix2", {a: 100, b: 110}, [80, 90], cast(maybe *void, 0x4567_u64)) == 330)
 
     const pairRef: CtxAbiPair = CtxAbiPair{a: 6, b: 7}
     Swag.assert(ctxSharedPassConstRef(pairRef) == 13)
@@ -312,7 +312,7 @@ func verifyImportedModuleCalls()
     Swag.assert(ctxSharedPassSlice(values0, 2) == 33)
     Swag.assert(ctxSharedPassSlice(values1, 3) == 404)
     Swag.assert(ctxSharedPassSlice(values2, 0) == -1)
-    Swag.assert(ctxSharedPassAggregatePositions(cast(*void?, 0x10_u64), [5, 6], "abc", {a: 7, b: 8}, {a0: 1_u64, a1: 2_u64, a2: 3_u64, a3: 4_u64}) == 115_u64)
+    Swag.assert(ctxSharedPassAggregatePositions(cast(maybe *void, 0x10_u64), [5, 6], "abc", {a: 7, b: 8}, {a0: 1_u64, a1: 2_u64, a2: 3_u64, a3: 4_u64}) == 115_u64)
     Swag.assert(ctxSharedPassAggregatePositions(null, [50, 60], "Abc", {a: 70, b: 80}, {a0: 10_u64, a1: 20_u64, a2: 30_u64, a3: 40_u64}) == 235_u64)
     Swag.assert(ctxSharedPassNested({p: {a: 3, b: 4}, q: {a0: 10_u64, a1: 20_u64, a2: 30_u64, a3: 40_u64}}, 5) == 62_u64)
     Swag.assert(ctxSharedPassKindof({a: 1, b: 2}, {a0: 3_u64, a1: 4_u64, a2: 5_u64, a3: 6_u64}, "ok", null, [7, 8], CtxAbiEnum.A))
@@ -356,12 +356,12 @@ func verifyImportedModuleCalls()
     Swag.assert(float1.b == 2.0)
 
     var writtenPair: CtxAbiPair = CtxAbiPair{a: 0, b: 0}
-    ctxSharedWritePair(&writtenPair, 77, -33)
+    ctxSharedWritePair(ref writtenPair, 77, -33)
     Swag.assert(writtenPair.a == 77)
     Swag.assert(writtenPair.b == -33)
 
     var writtenPayload = CtxAbiPayload{a0: 0_u64, a1: 0_u64, a2: 0_u64, a3: 0_u64}
-    ctxSharedWritePayload(&writtenPayload, 30_u64)
+    ctxSharedWritePayload(ref writtenPayload, 30_u64)
     Swag.assert(writtenPayload.a0 == 31_u64)
     Swag.assert(writtenPayload.a1 == 32_u64)
     Swag.assert(writtenPayload.a2 == 33_u64)
@@ -395,7 +395,7 @@ var gPatchedContext: Swag.Context
 
 func verifyRuntimeContext()
 {
-    gPatchedContext       = Swag.getContext()[]
+    gPatchedContext       = deref Swag.getContext()
     gPatchedContext.user0 = 42
     gPatchedContext.user2 = cast(u64, Swag.getContext())
     Swag.setContext(gPatchedContext)
@@ -423,7 +423,7 @@ func verifyRuntimeContext()
 {
     // Same lifetime rule as `verifyRuntimeContext`: the dependency's `#drop` runs after this one and
     // reads `user0` through the installed pointer, so the patched copy must not be a local.
-    gPatchedContext       = Swag.getContext()[]
+    gPatchedContext       = deref Swag.getContext()
     gPatchedContext.user0 = 43
     Swag.setContext(gPatchedContext)
 }
@@ -449,11 +449,11 @@ func onDepEvt(evt: IDepEvt)
 func verifyEmptyDerivedInterfaceIs()
 {
     gEvtClassified = 0
-    depDispatchEvt(&onDepEvt, 1)
+    depDispatchEvt(ref onDepEvt, 1)
     Swag.assert(gEvtClassified == 1)
 
     gEvtClassified = 0
-    depDispatchEvt(&onDepEvt, 3)
+    depDispatchEvt(ref onDepEvt, 3)
     Swag.assert(gEvtClassified == 3)
 }
 
@@ -471,21 +471,21 @@ func verifyImportedPropagate()
 {
     var genericSuccessOutcome: Swag.Error
     var generic: #decltype(expect depPropagateGeneric(5_s32, true))
-    catch { generic = try depPropagateGeneric(5_s32, true) } as genericSuccessOutcome
+    catch { generic = try depPropagateGeneric(5_s32, true) } into genericSuccessOutcome
     let genericSuccess = genericSuccessOutcome.value()
     Swag.assert(generic == 5 and genericSuccess == null)
     var genericFailureOutcome: Swag.Error
-    discard catch depPropagateGeneric(5_s32, false) as genericFailureOutcome
+    discard catch depPropagateGeneric(5_s32, false) into genericFailureOutcome
     let genericFailure = genericFailureOutcome.value()
     Swag.assert(genericFailure is DepPropagateError)
 
     var inlineSuccessOutcome: Swag.Error
     var inlined: #decltype(expect depPropagateInline(true))
-    catch { inlined = try depPropagateInline(true) } as inlineSuccessOutcome
+    catch { inlined = try depPropagateInline(true) } into inlineSuccessOutcome
     let inlineSuccess = inlineSuccessOutcome.value()
     Swag.assert(inlined == 21 and inlineSuccess == null)
     var inlineFailureOutcome: Swag.Error
-    discard catch depPropagateInline(false) as inlineFailureOutcome
+    discard catch depPropagateInline(false) into inlineFailureOutcome
     let inlineFailure = inlineFailureOutcome.value()
     Swag.assert(inlineFailure is DepPropagateError)
 }
@@ -524,14 +524,14 @@ func verifyRuntimeTypeCrossModuleIdentity()
 
     // A fallible import that succeeds must leave the capture null.
     var noneOutcome: Swag.Error
-    catch ctxSharedMayFailNothing() as noneOutcome
+    catch ctxSharedMayFailNothing() into noneOutcome
     let none = noneOutcome.value()
     Swag.assert(none == null)
 
     // An error raised in the dependency carries its descriptor; classifying, walking and casting
     // it here uses this executable's.
     var raisedOutcome: Swag.Error
-    catch ctxSharedRaiseSystemError() as raisedOutcome
+    catch ctxSharedRaiseSystemError() into raisedOutcome
     let raised = raisedOutcome.value()
     Swag.assert(raised != null)
     Swag.assert((raised is Swag.SystemError))
@@ -546,7 +546,7 @@ func verifyRuntimeTypeCrossModuleIdentity()
     }
     Swag.assert(hit == 2)
 
-    let sysErr = catch cast(*Swag.SystemError?, raised) orelse null
+    let sysErr = catch cast(maybe *Swag.SystemError, raised) orelse null
     Swag.assert(sysErr != null)
     Swag.assert(sysErr.message == "raised across the boundary")
 }

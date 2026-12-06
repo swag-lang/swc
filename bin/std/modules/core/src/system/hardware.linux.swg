@@ -9,7 +9,7 @@
 func processorCount()->u32
 {
     var mask: [1024] u8
-    if Linux.sched_getaffinity(0, #sizeof(mask), &mask[0]) != 0
+    if Linux.sched_getaffinity(0, #sizeof(mask), ref mask[0]) != 0
     {
         return 1
     }
@@ -34,8 +34,8 @@ func processorCount()->u32
 // the operating system; this is not a stable machine identity and virtual adapters can be returned.
 func macAddress()->u64
 {
-    var first: *Linux.ifaddrs?
-    if Linux.getifaddrs(&first) != 0 or not first
+    var first: maybe *Linux.ifaddrs
+    if Linux.getifaddrs(ref first) != 0 or not first
     {
         return 0
     }
@@ -57,7 +57,7 @@ func macAddress()->u64
             continue
         }
 
-        let link = cast(const *Linux.sockaddr_ll, cast(const *void, address))
+        let link = cast(*const Linux.sockaddr_ll, cast(*const void, address))
         if link.sll_halen != 6
         {
             continue

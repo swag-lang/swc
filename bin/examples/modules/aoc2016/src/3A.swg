@@ -23,7 +23,7 @@ func day3A()
         var total = 0
         for l in lines
         {
-            let split = Tokenize.split(l[], ' '_u8)
+            let split = Tokenize.split(deref l, ' '_u8)
             let v     = [
                 try StrConv.toS32(split[0]),
                 try StrConv.toS32(split[1]),

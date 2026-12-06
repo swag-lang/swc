@@ -21,7 +21,7 @@ func resolveOwnedPath(currentName, legacyName: string)->String
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = &allocator
+    let backing: Swag.IAllocator = ref allocator
     let context = Swag.getContext()
     let originalAllocator        = context.allocator
     context.allocator = backing
@@ -71,10 +71,10 @@ func requireConditionalFileRead(fileName, expected: string, strict: bool, alloca
         var allocator: Swag.Allocator
         allocator.setup()
         allocator.configure(false, false, false, false, false)
-        let backing: Swag.IAllocator = &allocator
+        let backing: Swag.IAllocator = ref allocator
         Memory.withAllocator(backing)
         {
-            requireConditionalFileRead(fileName, Content, strict, &allocator)
+            requireConditionalFileRead(fileName, Content, strict, ref allocator)
         }
 
         Swag.check(allocator.stats().countAlloc == 0,

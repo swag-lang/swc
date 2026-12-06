@@ -35,7 +35,7 @@ struct LogDocument
 impl LogDocument
 {
     // Returns the source bytes owned by `event`, without normalizing line endings or spelling.
-    mtd const eventText(event: const *LogEvent)->string
+    mtd const eventText(event: *const LogEvent)->string
     {
         return .source[event.startOffset until event.endOffset]
     }
@@ -48,7 +48,7 @@ impl LogDocument
 
         func severityAt(line: string, offset: *u64)->LogSeverity
         {
-            var at = offset[]
+            var at = deref offset
             while at < line.count and (line[at] == '[' or line[at] == ' ' or line[at] == '\t')
             {
                 at += 1
@@ -107,7 +107,7 @@ impl LogDocument
                 return .Unknown
             }
 
-            offset[] = at
+            deref offset = at
             let lowerToken = String.toLower(token)
             switch lowerToken.toString()
             {
@@ -282,7 +282,7 @@ impl LogDocument
 
             let line            = text[lineStart until contentEnd]
             var levelOffset     = 0_u64
-            let severity        = severityAt(line, &levelOffset)
+            let severity        = severityAt(line, ref levelOffset)
             let timestampLength = timestampEnd(line)
             let recognized      = severity != .Unknown or timestampLength > 0
 

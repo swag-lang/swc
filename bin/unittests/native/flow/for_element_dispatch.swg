@@ -36,7 +36,7 @@ impl CountedBag
 #test
 {
     var arr:   [3] s32        = [10, 20, 30]
-    let slice: const [..] s32 = arr
+    let slice: [..] const s32 = arr
     var sum = 0
     for v in slice
     {
@@ -73,9 +73,9 @@ impl CountedBag
 #test
 {
     var arr: [3] s32 = [10, 20, 30]
-    for &v in arr
+    for ref v in arr
     {
-        v[] += 1
+        deref v += 1
     }
     Swag.require(arr[0] == 11 and arr[1] == 21 and arr[2] == 31)
 }

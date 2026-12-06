@@ -1,15 +1,15 @@
 #global private
 
-struct(T) SemaGenericSizeEntry
+struct SemaGenericSizeEntry!{T}
 {
     hash:   u32
     first:  T
     second: s32
 }
 
-struct(T) SemaGenericSizeBox
+struct SemaGenericSizeBox!{T}
 {
-    entries: [*] SemaGenericSizeEntry?
+    entries: maybe [*] SemaGenericSizeEntry
 }
 
 alias SemaGenericSizeEntryAlias = SemaGenericSizeEntry

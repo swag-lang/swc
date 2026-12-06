@@ -62,7 +62,7 @@ func reportSccContainer(image: *BinaryImage, report: *Report, fileName: string)
 
 // Reports the SCC manifest: version, profile, description, dates and tags, then its properties and
 // entries.
-private func reportSccManifest(report: *Report, manifest: const *Scc.Manifest)
+private func reportSccManifest(report: *Report, manifest: *const Scc.Manifest)
 {
     let texts = texts()
     report.beginGroup(texts.scc_Manifest, manifest.name, "", open: true)
@@ -115,7 +115,7 @@ private func reportSccManifest(report: *Report, manifest: const *Scc.Manifest)
     report.endGroup()
 }
 
-private func reportSccProperties(report: *Report, properties: const [..] Scc.Property)
+private func reportSccProperties(report: *Report, properties: [..] const Scc.Property)
 {
     if not properties.count
     {
@@ -128,7 +128,7 @@ private func reportSccProperties(report: *Report, properties: const [..] Scc.Pro
 
     for property in properties
     {
-        let value = sccValueText(&property.value)
+        let value = sccValueText(ref property.value)
         report.derived(property.name, value)
     }
 
@@ -136,7 +136,7 @@ private func reportSccProperties(report: *Report, properties: const [..] Scc.Pro
 }
 
 // Returns one typed metadata value in the reading its own kind calls for.
-private func sccValueText(value: const *Scc.MetadataValue)->String
+private func sccValueText(value: *const Scc.MetadataValue)->String
 {
     switch value.kind
     {
@@ -151,7 +151,7 @@ private func sccValueText(value: const *Scc.MetadataValue)->String
 }
 
 // Adds the virtual hierarchy the manifest declares, parents before the entries they own.
-private func reportSccEntries(report: *Report, entries: const [..] Scc.Entry)
+private func reportSccEntries(report: *Report, entries: [..] const Scc.Entry)
 {
     if not entries.count
     {
@@ -196,7 +196,7 @@ private func reportSccEntries(report: *Report, entries: const [..] Scc.Entry)
 
 // Reports every chunk of the container with its identities, codec, sizes and checksums, each as a
 // group spanning its stored payload.
-private func reportSccChunks(report: *Report, chunks: const [..] Scc.ChunkInfo)
+private func reportSccChunks(report: *Report, chunks: [..] const Scc.ChunkInfo)
 {
     let texts = texts()
     let total = countText(chunks.count, texts.word_Chunk, texts.word_Chunks)

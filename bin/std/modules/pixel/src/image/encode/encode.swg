@@ -9,7 +9,7 @@ using Swag, Core, Core.Errors
 struct ImageEncoder
 {
     format: ImageFormat
-    type:   const *TypeInfoStruct
+    type:   *const TypeInfoStruct
 }
 
 // Defines an encoder selected by filename extension.
@@ -26,7 +26,7 @@ public interface IImageEncoder
     //
     // `opt` is `null` for defaults or points to the encoder-specific options
     // structure. Fails for invalid images or unsupported dimensions/formats.
-    mtd encode(buf: *ConcatBuffer, img: Image, opt: any?) fail
+    mtd encode(buf: *ConcatBuffer, img: Image, opt: maybe any) fail
 }
 
 public impl Image
@@ -34,16 +34,16 @@ public impl Image
     private var encoders: Array!{ImageEncoder}
 
     // Returns the registered encoder claiming `fileName`, or `null` when none does.
-    private func getEncoder(fileName: string)->const *ImageEncoder?
+    private func getEncoder(fileName: string)->maybe *const ImageEncoder
     {
         var storage: String
-        let ext = normalizedImageExtension(fileName, &storage)
+        let ext = normalizedImageExtension(fileName, ref storage)
         if not ext.count
         {
             return null
         }
 
-        for &encoder in encoders where encoder.format.matchesLowercaseExtension(ext)
+        for ref encoder in encoders where encoder.format.matchesLowercaseExtension(ext)
         {
             return encoder
         }
@@ -52,7 +52,7 @@ public impl Image
     }
 
     // Registers an encoder type unless it is already present.
-    func(T) registerEncoder()
+    func registerEncoder!{T}()
     {
         #assert(Reflection.hasInterface(#typeof(T), IImageEncoder))
         registerEncoder(#typeof(T))
@@ -63,9 +63,9 @@ public impl Image
     // `type` must implement [[Pixel.IImageEncoder]]. Its format method must return static
     // metadata without reading an instance. Registration updates the module's shared registry;
     // an encoding already in progress keeps using its selected type.
-    func registerEncoder(type: const *TypeInfoStruct)
+    func registerEncoder(type: *const TypeInfoStruct)
     {
-        for &encoder in encoders where encoder.type == type
+        for ref encoder in encoders where encoder.type == type
         {
             return
         }
@@ -82,7 +82,7 @@ public impl Image
     {
         var result: #returntype
         result.reserve(encoders.count)
-        for &encoder in encoders
+        for ref encoder in encoders
         {
             result.add(encoder.format)
         }
@@ -100,7 +100,7 @@ public impl Image
     // [[Pixel.Png.EncodeOptions]]. A premultiplied image is converted to straight alpha first.
     // Fails if the image is invalid, no encoder accepts the extension, or the encoder rejects
     // the image.
-    mtd const encode(fileName: string, options: any? = null)->ConcatBuffer fail
+    mtd const encode(fileName: string, options: maybe any = null)->ConcatBuffer fail
     {
         if not .isValid()
         {
@@ -135,11 +135,11 @@ public impl Image
         if .alphaMode == .Premultiplied
         {
             let straight = .convertedAlphaTo(.Straight)
-            try itf.encode(&result, straight, options)
+            try itf.encode(ref result, straight, options)
         }
         else
         {
-            try itf.encode(&result, me, options)
+            try itf.encode(ref result, me, options)
         }
 
         return result
@@ -150,7 +150,7 @@ public impl Image
     // Selection works exactly as in [[Pixel.Image.encode]]. This is what a caller handing the
     // bytes to something that wants a single slice asks for — a clipboard medium, a drag payload,
     // a request body — rather than flattening the segmented buffer itself every time.
-    mtd const encodeToBytes(fileName: string, options: any? = null)->Array!{u8} fail
+    mtd const encodeToBytes(fileName: string, options: maybe any = null)->Array!{u8} fail
     {
         var buffer = try .encode(fileName, options)
         return buffer.moveToArray()
@@ -160,7 +160,7 @@ public impl Image
     //
     // The extension of `fileName` selects the encoder, and `options` is interpreted as by
     // [[Pixel.Image.encode]]. Encoding and file errors are reported through `fail`.
-    mtd const save(fileName: string, options: any? = null) fail
+    mtd const save(fileName: string, options: maybe any = null) fail
     {
         var result = try .encode(fileName, options)
         try File.writeAllBytes(fileName, result)

@@ -1,6 +1,6 @@
 #global private
 
-func(var T) genericPair(value: T, other: T) {}
+func genericPair!{T}(value: T, other: T) {}
 
 #test
 {

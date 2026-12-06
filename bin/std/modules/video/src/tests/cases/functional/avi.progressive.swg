@@ -12,7 +12,7 @@ using Core, Pixel
     const FrameCount = 5_u64
     const FrameBytes = cast(u64, Width * Height * 3)
 
-    func compareFrame(reader: *Reader, reference: const [..] u8, rank: u64)
+    func compareFrame(reader: *Reader, reference: [..] const u8, rank: u64)
     {
         let frame = expect reader.decodeFrame(rank)
         Swag.require(frame.width == Width and frame.height == Height)
@@ -39,11 +39,11 @@ using Core, Pixel
     for rank in FrameCount
     {
         Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
-        compareFrame(&reader, reference.toSlice(), rank)
+        compareFrame(ref reader, reference.toSlice(), rank)
     }
 
     for rank in [4_u64, 1, 3, 0, 2]
     {
-        compareFrame(&reader, reference.toSlice(), rank)
+        compareFrame(ref reader, reference.toSlice(), rank)
     }
 }

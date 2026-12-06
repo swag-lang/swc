@@ -94,9 +94,9 @@ struct Style
         // All face arrays borrow from Pixel's process-wide typeface cache.
         // A missing body or code slot uses the corresponding GUI theme face;
         // a missing heading slot uses the body face. Sizes remain controlled by this style.
-        bodyTypeFaces:     [FontFamilyStyle.count] (*TypeFace?)
-        headingTypeFaces:  [FontFamilyStyle.count] (*TypeFace?)     // Heading faces, with body-face fallback.
-        codeTypeFaces:     [FontFamilyStyle.count] (*TypeFace?)     // Code faces, with fixed-width theme fallback.
+        bodyTypeFaces:     [FontFamilyStyle.count] maybe *TypeFace
+        headingTypeFaces:  [FontFamilyStyle.count] maybe *TypeFace     // Heading faces, with body-face fallback.
+        codeTypeFaces:     [FontFamilyStyle.count] maybe *TypeFace     // Code faces, with fixed-width theme fallback.
         headingFontStyles: [6] FontFamilyStyle = [.Bold, .Bold, .Bold, .Bold, .Bold, .Bold]     // Base style for heading levels one through six.
     }
 }
@@ -110,9 +110,9 @@ impl Style
 internal struct VisualBlock
 {
     late wnd:   *Wnd
-    inline:     *InlineView?
-    table:      *TableView?
-    html:       *HtmlView?
+    inline:     maybe *InlineView
+    table:      maybe *TableView
+    html:       maybe *HtmlView
     kind:       BlockKind
     searchText: String
 
@@ -182,7 +182,7 @@ internal impl VisualBlock
         .inline?.releaseRenderCache()
         if .table
         {
-            for &cell in .table.cells
+            for ref cell in .table.cells
             {
                 cell.view.releaseRenderCache()
             }
@@ -284,7 +284,7 @@ struct View
     pendingImages:                HtmlImageCache
     pendingImageSources:          Array!{String}
     pendingImageIndex:            u64 = Swag.U64.Max
-    loadTimer:                    *Timer?
+    loadTimer:                    maybe *Timer
     contentHeight:                f32
     jumpToEnd:                    bool
     hasPendingTarget:             bool
@@ -367,7 +367,7 @@ private func streamBoundary(source: string)->u64
            isHtmlBlockStart(line)
         {
             htmlDocument = HtmlDocument.create()
-            htmlParser.start(&htmlDocument, .Fragment)
+            htmlParser.start(ref htmlDocument, .Fragment)
             html = true
         }
 
@@ -439,7 +439,7 @@ private func takeStreamSource(source: *String, sourceDone: bool)->String
 
     let result    = String.from(source.toString()[0 until boundary])
     var remaining = String.from(source.toString()[boundary to])
-    source[] = #move remaining
+    deref source = #move remaining
     return result
 }
 
@@ -452,7 +452,7 @@ private impl View
         let viewport = .scroll.paddedClientRect()
         let keepTop  = positionY - viewport.height
         let keepEnd  = positionY + viewport.height * 2
-        for &block in .blocks where block.wnd.position.bottom() < keepTop or block.wnd.position.y > keepEnd
+        for ref block in .blocks where block.wnd.position.bottom() < keepTop or block.wnd.position.y > keepEnd
         {
             block.releaseRenderCaches()
         }
@@ -498,7 +498,7 @@ private impl View
             let shift  = origin - .virtualOrigin
             if shift != 0
             {
-                for &block in .blocks
+                for ref block in .blocks
                 {
                     block.wnd.move(block.wnd.position.x, block.wnd.position.y + shift)
                 }
@@ -550,12 +550,12 @@ private impl View
         if collapse
         {
             let previousBottom = index > 0 ? .blockMargins(.blocks[index - 1].kind).y : 0
-            y[] += Math.max(.blockMargins(block.kind).x - previousBottom, 0)
+            deref y += Math.max(.blockMargins(block.kind).x - previousBottom, 0)
         }
 
         // Retain the current height while measuring. Collapsing an embedded HTML view first
         // makes it lay out once at zero height and again at its final size.
-        block.wnd.setPosition(Math.Rectangle{x, y[], width, block.wnd.position.height})
+        block.wnd.setPosition(Math.Rectangle{x, deref y, width, block.wnd.position.height})
         if block.kind == .Math
         {
             block.wnd.resize(width, assume cast (*MathView, block.wnd).preferredHeight())
@@ -574,7 +574,7 @@ private impl View
         }
 
         let gap = collapse ? .blockMargins(block.kind).y : blockGap(block.kind)
-        y[] += block.wnd.position.height + gap
+        deref y += block.wnd.position.height + gap
     }
 
     internal mtd layoutDocument(preservePosition = false)
@@ -591,7 +591,7 @@ private impl View
 
         // Keep the first visible block at the same relative reading position when metrics change.
         let position = .scroll.scrollPosition()
-        var anchor: *Wnd?
+        var anchor: maybe *Wnd
         var anchorY, anchorHeight: f32
         var fraction = 0_f32
         if preservePosition and position.y > 0
@@ -608,9 +608,9 @@ private impl View
 
         let geometry = .documentGeometry()
         var y        = .virtualOrigin + .documentStyle.topInset
-        for &block, index in .blocks
+        for ref block, index in .blocks
         {
-            .placeBlock(block, index, geometry.x, geometry.width, &y)
+            .placeBlock(block, index, geometry.x, geometry.width, ref y)
         }
 
         .contentHeight = y
@@ -663,7 +663,7 @@ private impl View
 
                 .blocks.add(visual)
                 let geometry = .documentGeometry()
-                .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, &.contentHeight)
+                .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, ref .contentHeight)
                 return
             }
         }
@@ -679,13 +679,13 @@ private impl View
 
             .blocks.add(visual)
             let geometry = .documentGeometry()
-            .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, &.contentHeight)
+            .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, ref .contentHeight)
             return
         }
         else if block.kind == .Html
         {
             let basePath = .fileName.isEmpty() ? "" : (Path.directoryName(.fileName.toString()) orelse "")
-            let prepared = .pendingImageIndex == .pendingIndex ? &.pendingImages : null
+            let prepared = .pendingImageIndex == .pendingIndex ? ref .pendingImages : null
             let html     = HtmlView.createEmbedded(.body, block.text.toString(), basePath, htmlStyle(.documentStyle), prepared)
             html.sigLinkActivated += func|markdown = me|(_, target)
             {
@@ -703,7 +703,7 @@ private impl View
 
             .blocks.add(visual)
             let geometry = .documentGeometry()
-            .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, &.contentHeight)
+            .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, ref .contentHeight)
             return
         }
 
@@ -725,7 +725,7 @@ private impl View
         .blocks.add(visual)
 
         let geometry = .documentGeometry()
-        .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, &.contentHeight)
+        .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, ref .contentHeight)
     }
 
     mtd needsMore()->bool
@@ -834,7 +834,7 @@ private impl View
             inline.orderIndex -= inlineCount
         }
 
-        for &block in .blocks
+        for ref block in .blocks
         {
             block.orderIndex -= inlineCount
         }
@@ -855,9 +855,9 @@ private impl View
             return
         }
 
-        let chunk = catch .stream.readUtf8Chunk(StreamChunkSize)
+        let chunk = catch .stream.readUtf8Chunk(StreamChunkSize) as e
         {
-            .reportLoadFailure(Errors.message(Swag.err))
+            .reportLoadFailure(Errors.message(e))
             return
         }
 
@@ -878,7 +878,7 @@ private impl View
         .sourceCarry += chunk
         var positionErrorOutcome: Swag.Error
         var position: #decltype(expect .stream.position())
-        catch { position = try .stream.position() } as positionErrorOutcome
+        catch { position = try .stream.position() } into positionErrorOutcome
         let positionError = positionErrorOutcome.value()
         if positionError == null
         {
@@ -911,11 +911,11 @@ private impl View
         .pendingBlocks.clear()
         .pendingIndex      = 0
         .pendingImageIndex = Swag.U64.Max
-        var source = takeStreamSource(&.sourceCarry, .sourceDone)
+        var source = takeStreamSource(ref .sourceCarry, .sourceDone)
         if source.isEmpty()
         {
             .readSource()
-            source = takeStreamSource(&.sourceCarry, .sourceDone)
+            source = takeStreamSource(ref .sourceCarry, .sourceDone)
         }
 
         if source.isEmpty()
@@ -926,7 +926,7 @@ private impl View
         let sourceSize   = .sourceCarry.length + source.length
         let sourceOffset = .bytesRead >= sourceSize ? .bytesRead - sourceSize : 0
         .pendingBlocks = parseBlocks(source.toString(), frontmatter: sourceOffset == 0)
-        for &block in .pendingBlocks
+        for ref block in .pendingBlocks
         {
             block.sourceOffset += sourceOffset
         }
@@ -948,12 +948,12 @@ private impl View
         .pendingImages.asynchronous = not .app().deterministicStreaming
         .pendingImageSources.clear()
         .pendingImageIndex = .pendingIndex
-        let block = &.pendingBlocks[.pendingIndex]
+        let block = ref .pendingBlocks[.pendingIndex]
         if block.kind == .Html
         {
             var document = HtmlDocument.create()
             var parser: HtmlParser
-            parser.start(&document, .Fragment)
+            parser.start(ref document, .Fragment)
             parser.feed(block.text.toString())
             parser.finish()
             for node, index in document.nodes where node.tag == .Img
@@ -1055,7 +1055,7 @@ private impl View
                     // Source identity, rather than byte/height ratios, keeps the old block at
                     // precisely the same screen position while the replacement grows around it.
                     let shift = .replacementAnchorY - appended.wnd.position.y
-                    for &block in .blocks
+                    for ref block in .blocks
                     {
                         block.wnd.move(block.wnd.position.x, block.wnd.position.y + shift)
                     }
@@ -1186,7 +1186,7 @@ private impl View
         if .replacementAnchorOffset != Swag.U64.Max
         {
             var oldIndex: u64
-            for &block in .blocks
+            for ref block in .blocks
             {
                 while oldIndex < .retainedBlocks.count and .retainedBlocks[oldIndex].sourceOffset < block.sourceOffset
                 {
@@ -1198,7 +1198,7 @@ private impl View
                     continue
                 }
 
-                let old = &.retainedBlocks[oldIndex]
+                let old = ref .retainedBlocks[oldIndex]
                 if old.kind != block.kind
                 {
                     continue
@@ -1217,13 +1217,13 @@ private impl View
             }
         }
 
-        for &block in .retainedBlocks
+        for ref block in .retainedBlocks
         {
             block.wnd.destroy()
         }
 
         .retainedBlocks.clear()
-        for &block in .blocks
+        for ref block in .blocks
         {
             block.wnd.show()
         }
@@ -1467,7 +1467,7 @@ private impl View
         // Arrow navigation advances by the same minimum line height used by body text. Page
         // navigation remains viewport-relative in handleDocumentKey.
         .scroll.verticalScrollStep = .documentStyle.bodyLineHeight > 0 ? .documentStyle.bodyLineHeight : .documentFont(.Paragraph, .documentStyle.bodyFontSize).height * .documentStyle.lineHeight
-        for &block in .blocks
+        for ref block in .blocks
         {
             block.releaseRenderCaches()
             if block.inline
@@ -1486,7 +1486,7 @@ private impl View
             if block.table
             {
                 block.table.layoutWidth = 0
-                for &cell in block.table.cells
+                for ref cell in block.table.cells
                 {
                     cell.view.layoutWidth = 0
                 }
@@ -1762,9 +1762,9 @@ impl View
         let result = View.create(contentParent, documentStyle)
         result.sourceDone = true
         let parsed = parseBlocks(source)
-        for &block in parsed
+        for ref block in parsed
         {
-            result.appendBlock(#move block[])
+            result.appendBlock(#move deref block)
         }
 
         if result.blocks.isEmpty()
@@ -1785,7 +1785,7 @@ impl View
         let result = View.create(contentParent, documentStyle)
         result.fileName = fileName
         var openErrorOutcome: Swag.Error
-        catch { result.stream = try File.openReadLive(fileName) } as openErrorOutcome
+        catch { result.stream = try File.openReadLive(fileName) } into openErrorOutcome
         let openError = openErrorOutcome.value()
         if openError != null
         {
@@ -1795,7 +1795,7 @@ impl View
         {
             var sizeErrorOutcome: Swag.Error
             var size: #decltype(expect result.stream.size())
-            catch { size = try result.stream.size() } as sizeErrorOutcome
+            catch { size = try result.stream.size() } into sizeErrorOutcome
             let sizeError = sizeErrorOutcome.value()
             if sizeError == null
             {
@@ -1826,7 +1826,7 @@ impl View
     {
         .documentThemeColors = styleSheetColors
         applyThemeColors(me, styleSheetColors)
-        for &block in .blocks
+        for ref block in .blocks
         {
             block.releaseRenderCaches()
         }
@@ -1891,7 +1891,7 @@ impl View
         }
 
         var started: bool
-        for &block in .blocks
+        for ref block in .blocks
         {
             if block.inline
             {
@@ -1914,7 +1914,7 @@ impl View
             if block.table
             {
                 var lastRow = Swag.U32.Max
-                for &cell in block.table.cells
+                for ref cell in block.table.cells
                 {
                     let piece = .selectionInInline(cell.view.orderIndex)
                     if not piece.has
@@ -2018,14 +2018,14 @@ impl View
         }
 
         var matchCount: u64
-        for &block in .blocks
+        for ref block in .blocks
         {
             matchCount += block.searchMatchCount(text)
         }
 
         if not matchCount
         {
-            for &block in .blocks
+            for ref block in .blocks
             {
                 block.clearSearchHighlight()
             }
@@ -2065,7 +2065,7 @@ impl View
             return false
         }
 
-        for &block in .blocks
+        for ref block in .blocks
         {
             block.clearSearchHighlight()
         }
@@ -2073,7 +2073,7 @@ impl View
         var remaining = occurrence
         for index in .blocks.count
         {
-            let block = &.blocks[index]
+            let block = ref .blocks[index]
             let count = block.searchMatchCount(text)
             if remaining >= count
             {
@@ -2127,7 +2127,7 @@ impl View
 
         let precedingBlocks = parseBlocks(source[0 until offset])
         var occurrence: u64
-        for &block in precedingBlocks
+        for ref block in precedingBlocks
         {
             if block.kind == .Math
             {
@@ -2137,7 +2137,7 @@ impl View
             {
                 var document = HtmlDocument.create()
                 var parser: HtmlParser
-                parser.start(&document, .Fragment)
+                parser.start(ref document, .Fragment)
                 parser.feed(block.text.toString())
                 parser.finish()
                 for node, index in document.nodes where node.kind == .Text
@@ -2151,7 +2151,7 @@ impl View
                 for line, index in lines where index != 1
                 {
                     let cells = parseTableCells(line)
-                    for &cell in cells
+                    for ref cell in cells
                     {
                         var inline: InlineView
                         inline.parse(renderInline(cell.toString()).toString())
@@ -2262,7 +2262,7 @@ impl View
         }
         else
         {
-            for &block in .blocks
+            for ref block in .blocks
             {
                 block.wnd.destroy()
             }
@@ -2433,7 +2433,7 @@ impl View
         .searchBlockIndex        = Swag.U64.Max
         .searchQuery.clear()
         .searchMatchOccurrenceInBlock = 0
-        for &block in .blocks
+        for ref block in .blocks
         {
             block.clearSearchHighlight()
         }
@@ -2450,7 +2450,7 @@ impl View
             return false
         }
 
-        let block = &.blocks[.searchBlockIndex]
+        let block = ref .blocks[.searchBlockIndex]
         if block.inline
         {
             return block.inline.searchMatchRect(result)
@@ -2619,7 +2619,7 @@ internal impl IWnd for View
         if evt.kind == .LanguageChanged
         {
             var changed = false
-            for &block in .blocks where block.kind >= .AlertNote and block.kind <= .AlertCaution
+            for ref block in .blocks where block.kind >= .AlertNote and block.kind <= .AlertCaution
             {
                 if not changed
                 {

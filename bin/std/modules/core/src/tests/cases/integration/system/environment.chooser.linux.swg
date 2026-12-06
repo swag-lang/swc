@@ -133,7 +133,7 @@ func desktopChooserPeer() fail
 
         let arguments  = ["--swag-chooser-peer", mode]
         let executable = Env.executablePath()
-        with let info  = Env.StartInfo{fileName: executable, arguments: arguments, environment: &environment}
+        with let info  = Env.StartInfo{fileName: executable, arguments: arguments, environment: ref environment}
         {
             .standardOutput = .Pipe
             .standardError  = .Pipe

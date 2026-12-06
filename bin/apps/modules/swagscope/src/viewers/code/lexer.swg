@@ -381,7 +381,7 @@ struct GenericLexer
 
 private impl GenericLexer
 {
-    mtd addWords(words: const [..] string)
+    mtd addWords(words: [..] const string)
     {
         for word in words
         {
@@ -839,7 +839,7 @@ impl IRichEditLexer for GenericLexer
 
     mtd impl insertRune(_: *RichEditCtrl, _: rune)->bool => false
 
-    mtd impl compute(linePrev: *RichEditLine?, line: *RichEditLine, lineNext: *RichEditLine?)
+    mtd impl compute(linePrev: maybe *RichEditLine, line: *RichEditLine, lineNext: maybe *RichEditLine)
     {
         let previous = linePrev ? linePrev.lexerState() : 0
         let state    = .computeLine(line, previous)

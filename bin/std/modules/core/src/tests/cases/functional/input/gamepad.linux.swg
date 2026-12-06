@@ -28,9 +28,9 @@
     Swag.require(not Input.Gamepad.isConnected(Swag.U32.Max))
     var state:   Input.GamepadState
     var outcome: Swag.Error
-    catch state.update(Swag.U32.Max) as outcome
+    catch state.update(Swag.U32.Max) into outcome
     Swag.require(outcome.value() != null)
     var vibration: Swag.Error
-    catch Input.Gamepad.setVibration(Swag.U32.Max, 0, 0) as vibration
+    catch Input.Gamepad.setVibration(Swag.U32.Max, 0, 0) into vibration
     Swag.require(vibration.value() != null)
 }

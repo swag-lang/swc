@@ -24,23 +24,23 @@ func unbreakableMessage()->String
     host.setup(900, 500)
 
     host.clickModalButtonWhenShown(Dialog.BtnOk)
-    MessageDlg.ok(&host.surface, "The operation is complete.")
+    MessageDlg.ok(ref host.surface, "The operation is complete.")
     Swag.require(host.autoHandled)
 
     host.clickModalButtonWhenShown(Dialog.BtnOk)
-    let okCancel = MessageDlg.okCancel(&host.surface, "Save the changes?")
+    let okCancel = MessageDlg.okCancel(ref host.surface, "Save the changes?")
     Swag.require(host.autoHandled and okCancel == Dialog.BtnOk)
 
     host.clickModalButtonWhenShown(Dialog.BtnYes)
-    let yesNo = MessageDlg.yesNo(&host.surface, "Continue?")
+    let yesNo = MessageDlg.yesNo(ref host.surface, "Continue?")
     Swag.require(host.autoHandled and yesNo == Dialog.BtnYes)
 
     host.clickModalButtonWhenShown(Dialog.BtnCancel)
-    let yesNoCancel = MessageDlg.yesNoCancel(&host.surface, "Save the changes?")
+    let yesNoCancel = MessageDlg.yesNoCancel(ref host.surface, "Save the changes?")
     Swag.require(host.autoHandled and yesNoCancel == Dialog.BtnCancel)
 
     host.clickModalButtonWhenShown(Dialog.BtnNo)
-    let confirmation = MessageDlg.confirm(&host.surface, "The file could not be found.", "Remove it from the history?")
+    let confirmation = MessageDlg.confirm(ref host.surface, "The file could not be found.", "Remove it from the history?")
     Swag.require(host.autoHandled and confirmation == Dialog.BtnNo)
 }
 
@@ -55,7 +55,7 @@ func unbreakableMessage()->String
     host.setup(900, 400)
 
     let message  = unbreakableMessage()
-    with let dlg = MessageDlg.create(&host.surface, message.toString(), {markupMessage: true})
+    with let dlg = MessageDlg.create(ref host.surface, message.toString(), {markupMessage: true})
     {
         .addButton("Ok", Dialog.BtnOk, true)
     }
@@ -66,14 +66,14 @@ func unbreakableMessage()->String
 
     // The box sizes itself as it opens, so its rectangle is read from inside the modal loop.
     var width = 0_f32
-    host.app.sigFrame += func|host = &host, dlg, width = &width|(_)
+    host.app.sigFrame += func|host = ref host, dlg, width = ref width|(_)
     {
-        if width[] != 0
+        if deref width != 0
         {
             return
         }
 
-        width[] = dlg.surface!.position.width
+        deref width = dlg.surface!.position.width
         let modalButtonClicked = host.clickModalButton(Dialog.BtnOk)
         Swag.require(modalButtonClicked)
     }
@@ -95,7 +95,7 @@ func unbreakableMessage()->String
     host.setup(900, 400)
 
     let before = host.app.timing.frameCount
-    let caught = Swag.catchPanic(func|host = &host|() { MessageDlg.error(&host.surface, "The file is gone") })
+    let caught = Swag.catchPanic(func|host = ref host|() { MessageDlg.error(ref host.surface, "The file is gone") })
     Swag.require(caught.raised)
     Swag.require(host.app.timing.frameCount - before <= 2)
 
@@ -107,6 +107,6 @@ func unbreakableMessage()->String
 
     // Armed, the same box is answered.
     host.clickModalButtonWhenShown(Dialog.BtnOk)
-    MessageDlg.error(&host.surface, "The file is gone")
+    MessageDlg.error(ref host.surface, "The file is gone")
     Swag.require(host.autoHandled)
 }

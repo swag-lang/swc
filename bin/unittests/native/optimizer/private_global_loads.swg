@@ -5,17 +5,17 @@
 // other way of reaching it must still be observed.
 
 var g_TableStorage: [64] u64
-var g_PrivateTable: [*] u64?
+var g_PrivateTable: maybe [*] u64
 var g_PrivateCount: u64
 
 var g_TakenCount:   u64
-var g_TakenAddress: *u64?
+var g_TakenAddress: maybe *u64
 
 var g_DirectCount: u64
 var g_CalledCount: u64
 
 #[Swag.NoInline]
-func takeCountAddress() { g_TakenAddress = &g_TakenCount }
+func takeCountAddress() { g_TakenAddress = ref g_TakenCount }
 
 #[Swag.NoInline]
 func bumpCalledCount() { g_CalledCount += 1 }
@@ -43,7 +43,7 @@ func countThroughEscapedAddress(slots: [*] u64, target: *u64)->u64
     var seen = 0_u64
     for i in 8
     {
-        target[] = cast(u64, i) + 100
+        deref target = cast(u64, i) + 100
         slots[i] = g_TakenCount
         seen     += g_TakenCount
     }
@@ -80,33 +80,33 @@ func countAcrossCalls(slots: [*] u64)->u64
 
 #test
 {
-    g_PrivateTable = &g_TableStorage[0]
+    g_PrivateTable = ref g_TableStorage[0]
     g_PrivateCount = 10
     Swag.require(fillPrivateTable() == 135)
 
     var slots: [8] u64
     takeCountAddress()
     g_TakenCount = 0
-    Swag.require(countThroughEscapedAddress(&slots[0], unwrap g_TakenAddress) == 828)
+    Swag.require(countThroughEscapedAddress(ref slots[0], unwrap g_TakenAddress) == 828)
     Swag.require(slots[7] == 107)
 
     g_DirectCount = 1
-    Swag.require(countDirectWrites(&slots[0]) == 80)
+    Swag.require(countDirectWrites(ref slots[0]) == 80)
     Swag.require(slots[7] == 15)
 
     g_CalledCount = 0
-    Swag.require(countAcrossCalls(&slots[0]) == 36)
+    Swag.require(countAcrossCalls(ref slots[0]) == 36)
     Swag.require(slots[7] == 7)
 
     g_PrivateCount = 13
     var target = 0_u64
-    Swag.require(readPrivateAroundStores(&target, false) == 26)
+    Swag.require(readPrivateAroundStores(ref target, false) == 26)
     Swag.require(target == 20 and g_DirectCount == 99)
-    Swag.require(readPrivateAroundStores(&target, true) == 26)
+    Swag.require(readPrivateAroundStores(ref target, true) == 26)
     Swag.require(target == 24)
     g_CalledCount = 0
     var laterSlots: [4] u64
-    Swag.require(readBeforeLaterCall(&laterSlots[0]) == 6)
+    Swag.require(readBeforeLaterCall(ref laterSlots[0]) == 6)
     Swag.require(laterSlots[0] == 0 and laterSlots[3] == 3 and g_CalledCount == 4)
 }
 
@@ -116,11 +116,11 @@ func countAcrossCalls(slots: [*] u64)->u64
 func readPrivateAroundStores(target: *u64, alternate: bool)->u64
 {
     let before = g_PrivateCount
-    target[]      = before + 7
+    deref target      = before + 7
     g_DirectCount = 99
     if alternate
     {
-        target[] = before + 11
+        deref target = before + 11
     }
     return before + g_PrivateCount
 }

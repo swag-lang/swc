@@ -83,7 +83,7 @@ func reportIconContainer(image: *BinaryImage, report: *Report, previews: *Array!
         one[2] = cast(u8, kind)
         one[4] = 1
         Memory.copy(one.storage() + 6, image.bytes.buffer + at, 16)
-        writePreviewU32(&one, 18, 22)
+        writePreviewU32(ref one, 18, 22)
         Memory.copy(one.storage() + 22, image.bytes.buffer + offset, size)
         let decoded = catch Image.decode(kind == 1 ? "entry.ico" : "entry.cur", one.toSlice()) { continue }
         var preview: Preview
@@ -99,26 +99,36 @@ func reportIconContainer(image: *BinaryImage, report: *Report, previews: *Array!
 private func previewGuid(text: string)->Guid128
 {
     var result: Guid128
-    discard Guid128.tryParse(text, &result)
+    discard Guid128.tryParse(text, ref result)
     return result
 }
 
-private func captureContainerKind()->Guid128  => previewGuid("4a67acc2-5930-4e81-81dc-d12675bc6deb")
-private func capturePreviewRole()->Guid128    => previewGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
-private func captureBackgroundRole()->Guid128 => previewGuid("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
-private func captureOriginalRole()->Guid128   => previewGuid("7206ea20-cd74-4832-afa9-0ce33c7699cd")
+private func captureContainerKind()->Guid128    => previewGuid("4a67acc2-5930-4e81-81dc-d12675bc6deb")
+private func capturePreviewRole()->Guid128      => previewGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
+private func captureBackgroundRole()->Guid128   => previewGuid("648e64f2-ca4b-43ef-8076-6e0dd0523ec5")
+private func captureOriginalRole()->Guid128     => previewGuid("7206ea20-cd74-4832-afa9-0ce33c7699cd")
+private func captureTagBinImageType()->Guid128 => previewGuid("f82a6014-8c76-404c-a361-9eb3b2b038d9")
 
-// Adds the image a TagBin payload serializes as one preview labelled `label`.
-private func addTagBinImage(bytes: const [..] u8, label: string, previews: *Array!{Preview})
+// Adds a background or original image, including images from the TagBin migration pilot.
+private func addCaptureImage(reader: *Scc.Reader, chunk: *const Scc.ChunkInfo, label: string, previews: *Array!{Preview})
 {
-    var decoder: Decoder!{Read.TagBin}
     catch
     {
-        let image = try decoder.readAll!{Image}(bytes)
-        defer Memory.delete(image)
-
         var preview: Preview
-        preview.image = #move image[]
+        if chunk.typeId == SccImage.descriptorType()
+        {
+            preview.image = try SccImage.read(reader, chunk.id)
+        }
+        else if chunk.typeId == captureTagBinImageType()
+        {
+            let bytes = try reader.readChunk(chunk.id)
+            try TagBin.decodeNamed(bytes.toSlice(), ref preview.image, Image, chunk.typeId)
+        }
+        else
+        {
+            return
+        }
+
         preview.label = label
         previews.add(#move preview)
     }
@@ -133,14 +143,14 @@ func loadSccImagePreviews(fileName: string, previews: *Array!{Preview})
 {
     var reader: Scc.Reader
     var openErrorOutcome: Swag.Error
-    catch reader.initialize(fileName) as openErrorOutcome
+    catch reader.initialize(fileName) into openErrorOutcome
     let openError = openErrorOutcome.value()
     if openError != null or reader.kind() != captureContainerKind()
     {
         return
     }
 
-    for chunk in reader.chunks() where previews.count < PreviewLimit
+    for ref chunk in reader.chunks() where previews.count < PreviewLimit
     {
         if chunk.roleId != capturePreviewRole() and
            chunk.roleId != captureBackgroundRole() and
@@ -149,10 +159,9 @@ func loadSccImagePreviews(fileName: string, previews: *Array!{Preview})
             continue
         }
 
-        let bytes = catch reader.readChunk(chunk.id) { continue }
-
         if chunk.roleId == capturePreviewRole()
         {
+            let bytes = catch reader.readChunk(chunk.id) { continue }
             let image = catch Image.decode("preview.png", bytes.toSlice()) { continue }
             var preview: Preview
             preview.image = #move image
@@ -161,11 +170,11 @@ func loadSccImagePreviews(fileName: string, previews: *Array!{Preview})
         }
         else if chunk.roleId == captureBackgroundRole()
         {
-            addTagBinImage(bytes.toSlice(), "Background", previews)
+            addCaptureImage(ref reader, chunk, "Background", previews)
         }
         else
         {
-            addTagBinImage(bytes.toSlice(), "Original", previews)
+            addCaptureImage(ref reader, chunk, "Original", previews)
         }
     }
 }

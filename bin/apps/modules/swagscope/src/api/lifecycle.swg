@@ -28,9 +28,9 @@ struct LifecycleApi
 {
     public
     {
-        isLoading: IsLoading?     // Reports unfinished viewer work.
-        needsLoadingOverlay: NeedsLoadingOverlay?     // Reports whether useful content is unavailable.
-        retire:    Retire?        // Releases external resources before destruction.
+        isLoading: maybe IsLoading     // Reports unfinished viewer work.
+        needsLoadingOverlay: maybe NeedsLoadingOverlay     // Reports whether useful content is unavailable.
+        retire:    maybe Retire        // Releases external resources before destruction.
     }
 }
 
@@ -38,7 +38,7 @@ struct LifecycleApi
 //
 // The viewer is loading, and has nothing to show yet, while that load is pending; it retires
 // through its own `retire`, which must retire the load.
-func(T) loadLifecycle(view: *T)->LifecycleApi
+func loadLifecycle!{T}(view: *T)->LifecycleApi
 {
     with var result: #returntype
     {
@@ -63,7 +63,7 @@ struct BackgroundOperation
 {
     task:    Swag.Task     // The scheduled work; borrowed by the runtime until it completes.
     started: bool          // Whether the runtime owns this operation, or its result is not collected yet.
-    owner:   *Wnd?         // The window waiting for the end of the work; null when nobody waits for it.
+    owner:   maybe *Wnd         // The window waiting for the end of the work; null when nobody waits for it.
 }
 
 impl BackgroundOperation
@@ -74,12 +74,12 @@ impl BackgroundOperation
     // work such as thumbnails. Work the reader explicitly requested keeps normal priority.
     // `executor` keeps work on its own thread; its owner starts it before submission and closes it
     // after this operation has finished.
-    mtd submit(body: func||(), owner: *Wnd? = null, priority = Swag.TaskPriority.Normal, executor: *Swag.Executor? = null)
+    mtd submit(body: func||(), owner: maybe *Wnd = null, priority = Swag.TaskPriority.Normal, executor: maybe *Swag.Executor = null)
     {
         Swag.assert(not .started)
         .started = true
         .owner   = owner
-        .task.submit(body, owner ? owner.taskNotifier(&.task) : null, priority: priority, executor: executor)
+        .task.submit(body, owner ? owner.taskNotifier(ref .task) : null, priority: priority, executor: executor)
     }
 
     // Reports whether a started operation has finished running on its worker.
@@ -107,7 +107,7 @@ impl BackgroundOperation
     // Returns whether `evt` reports the end of this operation; the owner then stops waiting for it.
     mtd claim(evt: *TaskEvent)->bool
     {
-        if evt.task != &.task or .owner == null or not .isDone()
+        if evt.task != ref .task or .owner == null or not .isDone()
         {
             return false
         }
@@ -129,11 +129,11 @@ impl BackgroundOperation
 // operation through [[Viewer.Retire]] and is destroyed only after `retire` succeeds.
 // [[Swag.Task]] may run the work during submission or while waiting; a separate worker
 // thread is not guaranteed.
-struct(T) BackgroundLoad
+struct BackgroundLoad!{T}
 {
     task:      Swag.Task!{T}     // The scheduled work and its outcome.
     started:   bool              // Whether the runtime owns this load, or its result is not collected yet.
-    owner:     *Wnd?             // The window waiting for the end of the load; null when nobody waits for it.
+    owner:     maybe *Wnd             // The window waiting for the end of the load; null when nobody waits for it.
     retiring:  bool              // Whether the owner has requested cancellation and will discard the outcome.
     fileName:  String
     late load: func(string)->T fail
@@ -146,7 +146,7 @@ impl BackgroundLoad
     // When `owner` is given, it receives a [[Gui.TaskEvent]] once the load ends, which
     // [[Viewer.BackgroundLoad.claim]] recognizes. [[Viewer.BackgroundLoad.finish]] then hands over
     // the value, or the failure as a message.
-    mtd start(fileName: string, load: func(string)->T fail, owner: *Wnd? = null)
+    mtd start(fileName: string, load: func(string)->T fail, owner: maybe *Wnd = null)
     {
         Swag.assert(not .started)
         .fileName = fileName
@@ -158,13 +158,13 @@ impl BackgroundLoad
 
     // Starts a fallible load that captures its own inputs. The owner receives the completion
     // event and takes the result through [[Viewer.BackgroundLoad.finish]].
-    mtd start(body: func||()->T fail, owner: *Wnd? = null)
+    mtd start(body: func||()->T fail, owner: maybe *Wnd = null)
     {
         Swag.assert(not .started)
         .started  = true
         .owner    = owner
         .retiring = false
-        .task.submit(body, owner ? owner.taskNotifier(&.task) : null)
+        .task.submit(body, owner ? owner.taskNotifier(ref .task) : null)
     }
 
     // Reports whether a started load has finished running on its worker.
@@ -176,7 +176,7 @@ impl BackgroundLoad
     // Returns whether `evt` reports the end of this load; the owner then stops waiting for it.
     mtd claim(evt: *TaskEvent)->bool
     {
-        if evt.task != &.task or .owner == null or .retiring or not .isDone()
+        if evt.task != ref .task or .owner == null or .retiring or not .isDone()
         {
             return false
         }
@@ -194,7 +194,7 @@ impl BackgroundLoad
         .started = false
         .owner   = null
         var loadErrorOutcome: Swag.Error
-        catch { value[] = try .task.take() } as loadErrorOutcome
+        catch { deref value = try .task.take() } into loadErrorOutcome
         let loadError = loadErrorOutcome.value()
         return Viewer.failureText(loadError)
     }

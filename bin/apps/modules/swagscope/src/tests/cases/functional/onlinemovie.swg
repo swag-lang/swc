@@ -9,13 +9,13 @@ struct MovieServerFixture
     port:          u16
     poster:        Array!{u8}
     requests:      [8] String
-    cancelTask:    *Swag.Task?
+    cancelTask:    maybe *Swag.Task
     appleMiss:     bool
     tmdbHit:       bool
     tmdbMiss:      bool
 }
 
-func writeMovieBytes(stream: *TcpStream, bytes: const [..] u8)
+func writeMovieBytes(stream: *TcpStream, bytes: [..] const u8)
 {
     var written = 0_u64
     while written < bytes.count
@@ -30,7 +30,7 @@ func writeMovieBytes(stream: *TcpStream, bytes: const [..] u8)
     }
 }
 
-func serveMovies(thread: const *Threading.Thread)
+func serveMovies(thread: *const Threading.Thread)
 {
     let fixture = cast(*MovieServerFixture, unwrap thread.userParam)
     for index in (fixture.cancelTask ? 8 : (fixture.tmdbMiss ? 4 : (fixture.appleMiss or fixture.tmdbHit ? 3 : 2)))
@@ -52,41 +52,41 @@ func serveMovies(thread: const *Threading.Thread)
         if fixture.cancelTask
         {
             fixture.cancelTask.cancel()
-            body.add(cast(const [..] u8, """{"results":[],"resultCount":0,"query":{"pages":[]}}"""))
+            body.add(cast([..] const u8, """{"results":[],"resultCount":0,"query":{"pages":[]}}"""))
         }
         else if fixture.tmdbMiss and index < 2
         {
-            body.add(cast(const [..] u8, """{"results":[]}"""))
+            body.add(cast([..] const u8, """{"results":[]}"""))
         }
         else if fixture.tmdbHit and index == 0
         {
             let json = """{"results":[{"id":78,"title":"Blade Runner","original_title":"Blade Runner","release_date":"1982-06-25","overview":"A detective hunts replicants.","poster_path":"/blade-runner.jpg","vote_average":8.1,"vote_count":1000},{"id":335984,"title":"Blade Runner 2049","release_date":"2017-10-06"}]}"""
-            body.add(cast(const [..] u8, json))
+            body.add(cast([..] const u8, json))
         }
         else if fixture.tmdbHit and index == 1
         {
             let json = """{"genres":[{"name":"Science Fiction"},{"name":"Drama"}],"credits":{"cast":[{"name":"Harrison Ford"},{"name":"Rutger Hauer"},{"name":"Sean Young"},{"name":"Extra Performer"}],"crew":[{"name":"Ridley Scott","job":"Director"}]}}"""
-            body.add(cast(const [..] u8, json))
+            body.add(cast([..] const u8, json))
         }
         else if fixture.appleMiss and index == 0
         {
-            body.add(cast(const [..] u8, """{"resultCount":0,"results":[]}"""))
+            body.add(cast([..] const u8, """{"resultCount":0,"results":[]}"""))
         }
         else if fixture.appleMiss and index == 1
         {
             let json = Format.toString("""{"query":{"pages":[{"title":"Blade Runner (film)","description":"film de Ridley Scott sorti en 1982","extract":"A futuristic detective story.","pageprops":{"wikibase_item":"Q184843"},"thumbnail":{"source":"http://127.0.0.1:%/poster.png","width":100,"height":150}}]}}""", fixture.port)
-            body.add(cast(const [..] u8, json.toString()))
+            body.add(cast([..] const u8, json.toString()))
         }
         else if fixture.appleMiss and index == 2
         {
             let json = """{"results":{"bindings":[{"directorLabel":{"value":"Ridley Scott"},"castLabel":{"value":"Harrison Ford"},"genreLabel":{"value":"Science fiction"},"score":{"value":"8.1/10"},"scoreDate":{"value":"2026-02-25T00:00:00Z"}}]}}"""
-            body.add(cast(const [..] u8, json))
+            body.add(cast([..] const u8, json))
         }
         else if index == 0 or (fixture.tmdbMiss and index == 2)
         {
             // A trimmed catalogue response: one exact match and one different sequel.
             let json = Format.toString("""{"resultCount":2,"results":[{"trackName":"Blade Runner","trackViewUrl":"https://tv.apple.com/movie/blade-runner","releaseDate":"1982-06-25T07:00:00Z","artworkUrl100":"http://127.0.0.1:%/poster/100x100bb.jpg","longDescription":"In a dark future, a blade runner hunts replicants.","primaryGenreName":"Sci-Fi & Fantasy"},{"trackName":"Blade Runner 2049","releaseDate":"2017-10-06T07:00:00Z","artworkUrl100":"http://127.0.0.1:%/other/100x100bb.jpg"}]}""", fixture.port, fixture.port)
-            body.add(cast(const [..] u8, json.toString()))
+            body.add(cast([..] const u8, json.toString()))
         }
         else
         {
@@ -94,8 +94,8 @@ func serveMovies(thread: const *Threading.Thread)
         }
 
         let header = Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n", body.count)
-        writeMovieBytes(&stream, cast(const [..] u8, header.toString()))
-        writeMovieBytes(&stream, body.toSlice())
+        writeMovieBytes(ref stream, cast([..] const u8, header.toString()))
+        writeMovieBytes(ref stream, body.toSlice())
         if Utf8.contains(fixture.requests[index], "GET /stop ")
         {
             return
@@ -109,9 +109,9 @@ func serveMovies(thread: const *Threading.Thread)
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
     var task:   Swag.Task
-    var fixture  = MovieServerFixture{listener: &listener, port: endpoint.port, cancelTask: &task}
+    var fixture  = MovieServerFixture{listener: ref listener, port: endpoint.port, cancelTask: ref task}
     var thread: Threading.Thread
-    expect thread.init(&serveMovies, &fixture)
+    expect thread.init(ref serveMovies, ref fixture)
     expect thread.start()
     task.submit(func|port = endpoint.port|()
     {
@@ -132,12 +132,12 @@ func serveMovies(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MovieServerFixture{listener: &listener, port: endpoint.port, tmdbMiss: true}
+    var fixture  = MovieServerFixture{listener: ref listener, port: endpoint.port, tmdbMiss: true}
     var image    = Image.create(8, 8, .RGB8)
     let encoded  = expect image.encode("poster.png")
     fixture.poster.add(unwrap encoded.toSlice())
     var thread: Threading.Thread
-    expect thread.init(&serveMovies, &fixture)
+    expect thread.init(ref serveMovies, ref fixture)
     expect thread.start()
     let host = MovieSource{tmdbHost: "127.0.0.1", tmdbToken: "fixture-token-abcdefghijkl", appleHost: "127.0.0.1",
                            imageHost: "127.0.0.1", port: endpoint.port, secure: false, useLocalCredentials: false}
@@ -157,12 +157,12 @@ func serveMovies(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MovieServerFixture{listener: &listener, port: endpoint.port, tmdbHit: true}
+    var fixture  = MovieServerFixture{listener: ref listener, port: endpoint.port, tmdbHit: true}
     var image    = Image.create(8, 8, .RGB8)
     let encoded  = expect image.encode("poster.png")
     fixture.poster.add(unwrap encoded.toSlice())
     var thread: Threading.Thread
-    expect thread.init(&serveMovies, &fixture)
+    expect thread.init(ref serveMovies, ref fixture)
     expect thread.start()
     let host = MovieSource{tmdbHost: "127.0.0.1", tmdbKey: "0123456789abcdef0123456789abcdef",
                            imageHost: "127.0.0.1", port: endpoint.port, secure: false, useLocalCredentials: false}
@@ -196,7 +196,7 @@ func serveMovies(thread: const *Threading.Thread)
     Swag.require(leading.title == "2001 A Space Odyssey" and leading.year == "1968")
     let json   = """{"query":{"pages":[{"title":"Blade Runner","description":"1982 film","pageprops":{"wikibase_item":"Q1"}},{"title":"Blade Runner (film)","description":"1982 film","pageprops":{"wikibase_item":"Q2"}}]}}"""
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let search = expect decoder.readAll!{MovieSearch}(cast(const [..] u8, json))
+    let search = expect decoder.readAll!{MovieSearch}(cast([..] const u8, json))
     defer Memory.delete(search)
     Swag.require(query.choose(search) == Swag.U64.Max)
 }
@@ -206,12 +206,12 @@ func serveMovies(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MovieServerFixture{listener: &listener, port: endpoint.port}
+    var fixture  = MovieServerFixture{listener: ref listener, port: endpoint.port}
     var image    = Image.create(8, 8, .RGB8)
     let encoded  = expect image.encode("poster.png")
     fixture.poster.add(unwrap encoded.toSlice())
     var thread: Threading.Thread
-    expect thread.init(&serveMovies, &fixture)
+    expect thread.init(ref serveMovies, ref fixture)
     expect thread.start()
     let host = MovieSource{wikiHost: "127.0.0.1", dataHost: "127.0.0.1", appleHost: "127.0.0.1", tmdbHost: "",
                            imageHost: "127.0.0.1", port: endpoint.port, secure: false}
@@ -223,8 +223,8 @@ func serveMovies(thread: const *Threading.Thread)
     Swag.require(Utf8.contains(fixture.requests[0].toString(), "/search?term=Blade%20Runner&entity=movie"))
     Swag.require(Utf8.contains(fixture.requests[1].toString(), "/poster/600x900bb.jpg"))
     Swag.require(movie.sources == "Apple" and movie.articleUrl == "https://tv.apple.com/movie/blade-runner")
-    movie.label(&poster)
-    let summary = MovieSummary.fromImage(&poster)
+    movie.label(ref poster)
+    let summary = MovieSummary.fromImage(ref poster)
     Swag.require(summary.title == "Blade Runner" and summary.director.isEmpty())
     Swag.require(summary.overview == "In a dark future, a blade runner hunts replicants.")
     Swag.require(summary.sources == "Apple" and Utf8.contains(summary.text().toString(), "Apple: https://tv.apple.com"))
@@ -233,7 +233,7 @@ func serveMovies(thread: const *Threading.Thread)
     // films share is not taken.
     let json   = """{"results":[{"trackName":"Dune","releaseDate":"1984-12-14T08:00:00Z"},{"trackName":"Dune","releaseDate":"2021-10-22T07:00:00Z"}]}"""
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let search = expect decoder.readAll!{AppleSearch}(cast(const [..] u8, json))
+    let search = expect decoder.readAll!{AppleSearch}(cast([..] const u8, json))
     defer Memory.delete(search)
     let dated   = MovieQuery{title: "Dune", year: "2021"}
     let undated = MovieQuery{title: "Dune"}
@@ -247,9 +247,9 @@ func serveMovies(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MovieServerFixture{listener: &listener, port: endpoint.port, appleMiss: true}
+    var fixture  = MovieServerFixture{listener: ref listener, port: endpoint.port, appleMiss: true}
     var thread: Threading.Thread
-    expect thread.init(&serveMovies, &fixture)
+    expect thread.init(ref serveMovies, ref fixture)
     expect thread.start()
     let host = MovieSource{wikiHost: "127.0.0.1", dataHost: "127.0.0.1", appleHost: "127.0.0.1", tmdbHost: "",
                            port: endpoint.port, secure: false}
@@ -265,12 +265,12 @@ func serveMovies(thread: const *Threading.Thread)
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var fixture  = MovieServerFixture{listener: &listener, port: endpoint.port, tmdbHit: true}
+    var fixture  = MovieServerFixture{listener: ref listener, port: endpoint.port, tmdbHit: true}
     var image    = Image.create(8, 8, .RGB8)
     let encoded  = expect image.encode("poster.png")
     fixture.poster.add(unwrap encoded.toSlice())
     var thread: Threading.Thread
-    expect thread.init(&serveMovies, &fixture)
+    expect thread.init(ref serveMovies, ref fixture)
     expect thread.start()
     let host = MovieSource{tmdbHost: "127.0.0.1", tmdbToken: "fixture-token-abcdefghijkl", appleHost: "127.0.0.1",
                            imageHost: "127.0.0.1", port: endpoint.port, secure: false, useLocalCredentials: false}
@@ -289,14 +289,14 @@ func serveMovies(thread: const *Threading.Thread)
     Swag.require(Utf8.contains(fixture.requests[1].toString(), "/3/movie/78?language=fr-FR&append_to_response=credits"))
     Swag.require(Utf8.contains(fixture.requests[1].toString(), "Authorization: Bearer fixture-token-abcdefghijkl"))
     Swag.require(Utf8.contains(fixture.requests[2].toString(), "/t/p/w500/blade-runner.jpg"))
-    movie.label(&poster)
-    let summary = MovieSummary.fromImage(&poster)
+    movie.label(ref poster)
+    let summary = MovieSummary.fromImage(ref poster)
     Swag.require(summary.ratingSource == "TMDB" and Utf8.contains(summary.text().toString(), "TMDB rating: 8.1/10"))
     Swag.require(summary.genre == "Science Fiction, Drama")
 
     let json   = """{"results":[{"id":10,"title":"Dune","release_date":"1984-12-14"},{"id":11,"title":"Dune","release_date":"2021-10-22"}]}"""
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    let search = expect decoder.readAll!{TmdbSearch}(cast(const [..] u8, json))
+    let search = expect decoder.readAll!{TmdbSearch}(cast([..] const u8, json))
     defer Memory.delete(search)
     Swag.require(MovieQuery{title: "Dune", year: "2021"}.chooseTMDB(search) == 1)
     Swag.require(MovieQuery{title: "Dune"}.chooseTMDB(search) == Swag.U64.Max)

@@ -14,7 +14,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(1440, 900)
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 480)
     view.applyLayout()
     let anchor = view.blocks[31].wnd
@@ -44,7 +44,7 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(720, 480)
     view.applyLayout()
     let anchor = view.blocks[30].wnd
@@ -82,16 +82,16 @@ using Swag, Core
 
     var host: Testing.HeadlessHost
     host.setup(720, 900, 1.5)
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(720, 900)
     view.applyLayout()
     var commands: u64
     view.wndFlags.add(.AfterChildrenPaint)
-    view.hookOnEvent = func|count = &commands|(_, evt)
+    view.hookOnEvent = func|count = ref commands|(_, evt)
     {
         if evt is PaintEvent as paint where paint.kind == .After
         {
-            count[] = paint.paintContext.painter.commandBuffer.count
+            deref count = paint.paintContext.painter.commandBuffer.count
         }
 
         return false
@@ -148,17 +148,17 @@ using Swag, Core
     source += "## Tendre l'oreille\n\nThe next section remains a Markdown paragraph."
     let parsed = Markdown.parseBlocks(source.toString())
     var hasCaption: bool
-    for &block in parsed where block.kind == .Quote
+    for ref block in parsed where block.kind == .Quote
     {
         hasCaption = Utf8.contains(block.text.toString(), "FIG. 10 — <b>Bourges au centre.")
     }
 
     Swag.require(hasCaption)
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
     for 64 where view.hasUnloadedSource()
@@ -179,7 +179,7 @@ using Swag, Core
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("markdown_%.svg", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     let source = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"40\" height=\"20\" fill=\"#285078\"/></svg>"
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source))
     var cache: HtmlImageCache
     cache.basePath = unwrap Path.directoryName(fileName.toString())
     let entry = cache.fetch(unwrap Path.fileName(fileName.toString()))
@@ -200,14 +200,14 @@ using Swag, Core
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("markdown_svg_size_%.svg", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     let source = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"464\" height=\"464\" viewBox=\"40 40 928 928\"><rect x=\"40\" y=\"40\" width=\"928\" height=\"928\" fill=\"#285078\"/></svg>"
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source))
 
     var host: Testing.HeadlessHost
     host.setup(1000, 700)
-    let view = Markdown.View.createText(&host.root, Format.toString("![Figure](<%>)", fileName).toString())
+    let view = Markdown.View.createText(ref host.root, Format.toString("![Figure](<%>)", fileName).toString())
     view.resize(1000, 700)
     view.applyLayout()
-    let atom = &view.blocks[0].inline!.atoms[0]
+    let atom = ref view.blocks[0].inline!.atoms[0]
     Swag.require(atom.imageLoaded and atom.position.width == 464 and atom.position.height == 464)
     view.resize(360, 700)
     view.applyLayout()
@@ -220,12 +220,12 @@ using Swag, Core
     centered.imageAlignment = .Center
     view.setDocumentStyle(centered)
     let inline       = unwrap view.blocks[0].inline
-    let centeredAtom = &inline.atoms[0]
+    let centeredAtom = ref inline.atoms[0]
     Swag.require(Math.abs(centeredAtom.position.x - (inline.position.width - 464) * 0.5) < 1)
     Swag.require(centeredAtom.position.width == 464 and centeredAtom.position.height == 464)
     view.destroy()
 
-    let mixed = Markdown.View.createText(&host.root, Format.toString("![Figure](<%>) Caption.", fileName).toString(), centered)
+    let mixed = Markdown.View.createText(ref host.root, Format.toString("![Figure](<%>) Caption.", fileName).toString(), centered)
     mixed.resize(1000, 700)
     mixed.applyLayout()
     Swag.require(mixed.blocks[0].inline!.atoms[0].position.x == 0)
@@ -245,11 +245,11 @@ using Swag, Core
     expect picture.save(imagePath)
 
     let source = Format.toString("![Local figure](<%>)\n\n![Embedded](%)\n\n![Reference][figure] and <img src=\"%\" alt=\"Inline\">\n\n[figure]: <%>\n\n![Remote](https://example.com/image.png)\n\n![Missing](missing-image.png)", unwrap Path.fileName(imagePath.toString()), Embedded, unwrap Path.fileName(imagePath.toString()), unwrap Path.fileName(imagePath.toString()))
-    discard expect File.writeAllBytes(markdownPath, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(markdownPath, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(640, 900)
-    let view = Markdown.View.createFile(&host.root, markdownPath)
+    let view = Markdown.View.createFile(ref host.root, markdownPath)
     view.resize(640, 900)
     view.applyLayout()
     for 64 where view.hasUnloadedSource()
@@ -285,7 +285,7 @@ using Swag, Core
     Swag.require(view.blocks[0].inline!.images.entries[0].uploaded)
     view.destroy()
 
-    let memory = Markdown.View.createText(&host.root, Format.toString("![Absolute](<%>) ![Embedded](%)", imagePath, Embedded).toString())
+    let memory = Markdown.View.createText(ref host.root, Format.toString("![Absolute](<%>) ![Embedded](%)", imagePath, Embedded).toString())
     memory.resize(640, 900)
     memory.applyLayout()
     Swag.require(memory.blocks[0].inline!.images.entries.count == 2)
@@ -311,7 +311,7 @@ using Swag, Core
         var host: Testing.HeadlessHost
         host.setup(640, 480)
         host.app.deterministicStreaming = false
-        let view = Markdown.View.createFile(&host.root, fileName)
+        let view = Markdown.View.createFile(ref host.root, fileName)
         view.resize(640, 480)
         view.applyLayout()
         let pending = view.preparePending()
@@ -322,7 +322,7 @@ using Swag, Core
         expect File.delete(imagePath)
         view.streamStep()
         Swag.require(view.blocks.count == 1 and view.blocks[0].wnd.position.height > 0)
-        let cache = embedded ? &view.blocks[0].html!.images : &view.blocks[0].inline!.images
+        let cache = embedded ? ref view.blocks[0].html!.images : ref view.blocks[0].inline!.images
         Swag.require(cache.entries.count == 1 and cache.entries[0].loaded)
         Swag.require(cache.entries[0].naturalSize == Math.Vector2{120, 60})
         Swag.require(not cache.entries[0].uploaded)
@@ -342,7 +342,7 @@ using Swag, Core
     var host: Testing.HeadlessHost
     host.setup(640, 480)
     host.app.deterministicStreaming = false
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(640, 480)
     view.applyLayout()
     let pending = view.preparePending()
@@ -369,10 +369,10 @@ using Swag, Core
     }
 
     source += "\n-->\n<div align=\"center\">\n\n<p>Visible spread</p>\n\n</div>\n\nAfter."
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(640, 480)
     view.applyLayout()
     for 64 where view.hasUnloadedSource()
@@ -400,7 +400,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     var hasTable: bool
     var hasMath:  bool
     var hasCode:  bool
-    for &block in blocks
+    for ref block in blocks
     {
         hasTable = hasTable or block.kind == .Table
         hasMath  = hasMath or block.kind == .Math
@@ -418,7 +418,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
 
     let rules = Markdown.parseBlocks("***\n\n* * *\n\n___")
     Swag.require(rules.count == 3)
-    for &rule in rules
+    for ref rule in rules
     {
         Swag.require(rule.kind == .Rule)
     }
@@ -486,13 +486,13 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     var host: Testing.HeadlessHost
     host.setup(640, 240)
 
-    let view = Markdown.View.createText(&host.root, "a < b")
+    let view = Markdown.View.createText(ref host.root, "a < b")
     view.resize(640, 240)
     view.applyLayout()
     view.layoutDocument()
 
     var rebuilt: String
-    for &atom in view.blocks[0].inline!.atoms where not atom.isSpace and not atom.isBreak
+    for ref atom in view.blocks[0].inline!.atoms where not atom.isSpace and not atom.isBreak
     {
         rebuilt += atom.text
     }
@@ -557,7 +557,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     var host: Testing.HeadlessHost
     host.setup(720, 480)
 
-    let view = Markdown.View.createText(&host.root, source)
+    let view = Markdown.View.createText(ref host.root, source)
     view.resize(720, 480)
     view.applyLayout()
     view.layoutDocument()
@@ -599,7 +599,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
 
     var host: Testing.HeadlessHost
     host.setup(640, 240)
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 240)
     view.applyLayout()
 
@@ -622,7 +622,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     var host: Testing.HeadlessHost
     host.setup(640, 240)
     host.setReducedMotion(false)
-    let view = Markdown.View.createText(&host.root, source.toString())
+    let view = Markdown.View.createText(ref host.root, source.toString())
     view.resize(640, 240)
     view.applyLayout()
     let step = view.scroll.verticalScrollStep * 3
@@ -666,7 +666,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     var host: Testing.HeadlessHost
     host.setup(320, 240)
 
-    let view = Markdown.View.createFile(&host.root, markdownPath)
+    let view = Markdown.View.createFile(ref host.root, markdownPath)
     view.resize(320, 240)
     view.applyLayout()
     for 64 where view.hasUnloadedSource()
@@ -724,7 +724,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     var host: Testing.HeadlessHost
     host.setup(640, 240)
 
-    let view = Markdown.View.createText(&host.root, "```\nzero\n    four\n```")
+    let view = Markdown.View.createText(ref host.root, "```\nzero\n    four\n```")
     view.resize(640, 240)
     view.applyLayout()
     view.layoutDocument()
@@ -732,7 +732,7 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     Swag.require(view.blocks.count == 1)
     var zeroX = -1_f32
     var fourX = -1_f32
-    for &atom in view.blocks[0].inline!.atoms where atom.visible
+    for ref atom in view.blocks[0].inline!.atoms where atom.visible
     {
         if atom.text == "zero"
         {
@@ -752,7 +752,7 @@ func paragraphLineEdges(view: *Markdown.View)->Array!{f32}
 {
     var result: #returntype
     var line = -1_f32
-    for &atom in view.blocks[0].inline!.atoms where atom.visible and not atom.isSpace
+    for ref atom in view.blocks[0].inline!.atoms where atom.visible and not atom.isSpace
     {
         if atom.position.y != line
         {
@@ -784,13 +784,13 @@ func paragraphLineEdges(view: *Markdown.View)->Array!{f32}
     style.horizontalInset = 20
 
     let source = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen"
-    let ragged = Markdown.View.createText(&host.root, source, style)
+    let ragged = Markdown.View.createText(ref host.root, source, style)
     ragged.resize(420, 320)
     ragged.applyLayout()
     ragged.layoutDocument()
 
     style.paragraphAlignment = .Justify
-    let flush = Markdown.View.createText(&host.root, source, style)
+    let flush = Markdown.View.createText(ref host.root, source, style)
     flush.resize(420, 320)
     flush.applyLayout()
     flush.layoutDocument()
@@ -816,7 +816,7 @@ func paragraphLineEdges(view: *Markdown.View)->Array!{f32}
 // Returns the laid-out rectangle of one word of one block, in that block's own coordinates.
 func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rectangle
 {
-    for &atom in view.blocks[block].inline!.atoms where atom.visible and atom.text == word
+    for ref atom in view.blocks[block].inline!.atoms where atom.visible and atom.text == word
     {
         return atom.position
     }
@@ -831,7 +831,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     host.setup(640, 480)
     expect Clipboard.resetFake()
 
-    let view = Markdown.View.createText(&host.root, "alpha beta\n\ngamma delta")
+    let view = Markdown.View.createText(ref host.root, "alpha beta\n\ngamma delta")
     view.resize(640, 480)
     view.applyLayout()
     view.layoutDocument()
@@ -858,7 +858,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     var host: Testing.HeadlessHost
     host.setup(640, 480)
 
-    let view = Markdown.View.createText(&host.root, "alpha beta\n\ngamma delta")
+    let view = Markdown.View.createText(ref host.root, "alpha beta\n\ngamma delta")
     view.resize(640, 480)
     view.applyLayout()
     view.layoutDocument()
@@ -898,7 +898,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     host.setup(640, 480)
 
     let source = "| A | B |\n| --- | --- |\n| x | y |"
-    let view   = Markdown.View.createText(&host.root, source)
+    let view   = Markdown.View.createText(ref host.root, source)
     view.resize(640, 480)
     view.applyLayout()
     view.layoutDocument()
@@ -916,7 +916,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     host.setup(760, 620)
 
     let source = expect File.readAllText(markdownFixturePath())
-    let view   = Markdown.View.createText(&host.root, source.toString())
+    let view   = Markdown.View.createText(ref host.root, source.toString())
     view.resize(760, 620)
     view.applyLayout()
     view.layoutDocument()
@@ -949,7 +949,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     style.maxContentWidth = 300
     style.horizontalInset = 20
 
-    let view = Markdown.View.createText(&host.root, "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen", style)
+    let view = Markdown.View.createText(ref host.root, "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen", style)
     view.resize(420, 260)
     view.applyLayout()
     view.layoutDocument()
@@ -962,7 +962,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         Swag.require(Math.abs(inline.lines[index].top + inline.lines[index].height - inline.lines[index + 1].top) < 0.01)
     }
 
-    var image = host.renderSettled(&host.root)
+    var image = host.renderSettled(ref host.root)
 
     // A column an early word stands in, walked across the boundary between the first two lines.
     let ground = view.themeColors().view_Bk
@@ -983,7 +983,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     host.setup(640, 480)
     expect Clipboard.resetFake()
 
-    let view = Markdown.View.createText(&host.root, "menu content")
+    let view = Markdown.View.createText(ref host.root, "menu content")
     view.resize(640, 480)
     view.applyLayout()
     view.layoutDocument()
@@ -1017,7 +1017,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     var host: Testing.HeadlessHost
     host.setup(640, 240)
 
-    let view = Markdown.View.createText(&host.root, "alpha beta alpha\n\nalpha beta alpha")
+    let view = Markdown.View.createText(ref host.root, "alpha beta alpha\n\nalpha beta alpha")
     view.resize(640, 240)
     view.applyLayout()
     view.layoutDocument()
@@ -1026,7 +1026,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     var inline = unwrap view.blocks[0].inline
     Swag.require(inline.searchStart == 0 and inline.searchEnd == 5)
     var bounds: Math.Rectangle
-    Swag.require(view.searchMatchRect(&bounds) and bounds.width > 0 and bounds.width < inline.position.width)
+    Swag.require(view.searchMatchRect(ref bounds) and bounds.width > 0 and bounds.width < inline.position.width)
     Swag.require(view.findText("ALPHA"))
     Swag.require(inline.searchStart == 11 and inline.searchEnd == 16)
     Swag.require(view.findText("alpha"))
@@ -1041,7 +1041,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     Swag.require(inline.searchStart == 0 and inline.searchEnd == 5)
 
     Swag.require(not view.findText("missing"))
-    Swag.require(not view.searchMatchRect(&bounds))
+    Swag.require(not view.searchMatchRect(ref bounds))
     Swag.require(view.findText("beta"))
     Swag.require(view.searchBlockIndex == 0)
     Swag.require(view.findText("alpha"))
@@ -1060,19 +1060,19 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     var host: Testing.HeadlessHost
     host.setup(640, 240)
 
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(640, 240)
     view.applyLayout()
     let revealed = view.revealFileOffset(11, "alpha")
     Swag.require(revealed)
 
     var bounds: Math.Rectangle
-    for 128 where not view.searchMatchRect(&bounds)
+    for 128 where not view.searchMatchRect(ref bounds)
     {
         host.fireTimers()
     }
 
-    Swag.require(view.searchMatchRect(&bounds))
+    Swag.require(view.searchMatchRect(ref bounds))
     Swag.require(view.blocks[0].inline!.searchStart == 11 and view.blocks[0].inline!.searchEnd == 16)
 }
 
@@ -1101,7 +1101,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
 
     var host: Testing.HeadlessHost
     host.setup(720, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 360)
     view.applyLayout()
 
@@ -1123,14 +1123,14 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         }
 
         var bounds: Math.Rectangle
-        for 2_048 where not view.searchMatchRect(&bounds)
+        for 2_048 where not view.searchMatchRect(ref bounds)
         {
             host.fireTimers()
         }
 
         Swag.require(view.pendingSearch.isEmpty())
         Swag.require(view.searchBlockIndex < view.blocks.count)
-        Swag.require(view.searchMatchRect(&bounds))
+        Swag.require(view.searchMatchRect(ref bounds))
         Swag.require(view.residentStart <= target and target < view.bytesRead)
         Swag.require(not view.pendingSeek and not view.hasPendingTarget and view.pendingSearch.isEmpty())
         let resident = view.residentStart
@@ -1139,18 +1139,18 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
             host.fireTimers()
         }
 
-        Swag.require(view.residentStart == resident and view.searchMatchRect(&bounds))
+        Swag.require(view.residentStart == resident and view.searchMatchRect(ref bounds))
     }
 
     let previousRevealed = view.revealFileOffset(offsets[1], Query)
     Swag.require(previousRevealed)
     var previousBounds: Math.Rectangle
-    for 2_048 where not view.searchMatchRect(&previousBounds)
+    for 2_048 where not view.searchMatchRect(ref previousBounds)
     {
         host.fireTimers()
     }
 
-    Swag.require(view.searchMatchRect(&previousBounds) and
+    Swag.require(view.searchMatchRect(ref previousBounds) and
                  view.residentStart <= offsets[1] and
                  offsets[1] < view.bytesRead)
 }
@@ -1162,7 +1162,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     host.setup(720, 360)
 
     let source = "| A | Description |\n| --- | --- |\n| x | A much longer description cell |"
-    let view   = Markdown.View.createText(&host.root, source)
+    let view   = Markdown.View.createText(ref host.root, source)
     view.resize(720, 360)
     view.applyLayout()
     view.layoutDocument()
@@ -1179,7 +1179,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     var host: Testing.HeadlessHost
     host.setup(640, 320)
 
-    let view = Markdown.View.createText(&host.root, "Inline $\\frac{x}{2}$ mathematics.")
+    let view = Markdown.View.createText(ref host.root, "Inline $\\frac{x}{2}$ mathematics.")
     view.resize(640, 320)
     view.applyLayout()
     view.layoutDocument()
@@ -1187,7 +1187,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     Swag.require(view.blocks.count == 1)
     Swag.require(view.blocks[0].inline != null)
     var mathAtoms = 0_u32
-    for &atom in view.blocks[0].inline!.atoms where atom.isMath
+    for ref atom in view.blocks[0].inline!.atoms where atom.isMath
     {
         mathAtoms += 1
     }
@@ -1202,14 +1202,14 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     var host: Testing.HeadlessHost
     host.setup(640, 240)
 
-    let view = Markdown.View.createText(&host.root, "Before **split search** result.")
+    let view = Markdown.View.createText(ref host.root, "Before **split search** result.")
     view.resize(640, 240)
     view.applyLayout()
     view.layoutDocument()
 
     Swag.require(view.findText("split search"))
     var hits = 0_u32
-    for &atom in view.blocks[0].inline!.atoms where atom.searchHit
+    for ref atom in view.blocks[0].inline!.atoms where atom.searchHit
     {
         hits += 1
     }
@@ -1235,7 +1235,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
 
     var host: Testing.HeadlessHost
     host.setup(720, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 360)
     view.applyLayout()
     host.fireTimer(view.loadTimer)
@@ -1285,11 +1285,11 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     }
 
     Swag.require(source.length > 8 * 1024)
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 360)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 360)
     view.applyLayout()
     view.setFocus()
@@ -1344,11 +1344,11 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         source += "One paragraph per block.\n\n"
     }
 
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 1000)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 1000)
     view.applyLayout()
     Swag.require(view.blocks.isEmpty())
@@ -1370,11 +1370,11 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         source += "Another paragraph stays in reading order.\n\n"
     }
 
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
 
     var host: Testing.HeadlessHost
     host.setup(720, 1000)
-    let view = Markdown.View.createFile(&host.root, fileName)
+    let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 1000)
     view.applyLayout()
     host.fireTimer(view.loadTimer)
@@ -1391,29 +1391,29 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let firstPosition = first.position
     let htmlPosition  = html.position
     var resizes, extents: u64
-    first.hookOnEvent = func|count = &resizes|(_, evt)
+    first.hookOnEvent = func|count = ref resizes|(_, evt)
     {
         if evt is ResizeEvent
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
     }
 
-    html.hookOnEvent = func|count = &resizes|(_, evt)
+    html.hookOnEvent = func|count = ref resizes|(_, evt)
     {
         if evt is ResizeEvent
         {
-            count[] += 1
+            deref count += 1
         }
 
         return false
     }
 
-    view.scroll.sigScrollSizeChanged += func|count = &extents|(_, _, _)
+    view.scroll.sigScrollSizeChanged += func|count = ref extents|(_, _, _)
     {
-        count[] += 1
+        deref count += 1
     }
 
     host.app.setMotionPreference(.Full)
@@ -1441,9 +1441,9 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
 {
     var host: Testing.HeadlessHost
     host.setup(720, 1000)
-    defer discard catch applyLanguage(&host.app.resources, ReferenceLanguage)
+    defer discard catch applyLanguage(ref host.app.resources, ReferenceLanguage)
 
-    let text = Markdown.View.createText(&host.root, "> [!WARNING]\n> Retain this body.")
+    let text = Markdown.View.createText(ref host.root, "> [!WARNING]\n> Retain this body.")
     text.resize(720, 1000)
     let textInline = unwrap text.blocks[0].inline
     Swag.require(Utf8.contains(textInline.text().toString(), strings().markdown_AlertWarning))
@@ -1456,8 +1456,8 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         source += "> [!WARNING]\n> Retain this body.\n\n"
     }
 
-    discard expect File.writeAllBytes(fileName, cast(const [..] u8, source.toString()))
-    let file = Markdown.View.createFile(&host.root, fileName)
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
+    let file = Markdown.View.createFile(ref host.root, fileName)
     file.resize(720, 1000)
     file.applyLayout()
     host.fireTimer(file.loadTimer)
@@ -1465,7 +1465,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let firstInline  = unwrap file.blocks[0].inline
     let englishTitle = String.from(strings().markdown_AlertWarning)
 
-    expect applyLanguage(&host.app.resources, "fr")
+    expect applyLanguage(ref host.app.resources, "fr")
     host.notify(.LanguageChanged)
     Swag.require(strings().markdown_AlertWarning != englishTitle.toString())
     Swag.require(text.blocks[0].inline == textInline)
@@ -1476,14 +1476,14 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     // These blocks were already parsed in English, but had not been materialized yet.
     file.streamStep()
     Swag.require(file.blocks.count == 16)
-    for &block in file.blocks
+    for ref block in file.blocks
     {
         let displayed = block.inline!.text()
         Swag.require(Utf8.contains(displayed.toString(), strings().markdown_AlertWarning))
         Swag.require(Utf8.contains(displayed.toString(), "Retain this body."))
     }
 
-    expect applyLanguage(&host.app.resources, ReferenceLanguage)
+    expect applyLanguage(ref host.app.resources, ReferenceLanguage)
     host.notify(.LanguageChanged)
     Swag.require(Utf8.contains(firstInline.text().toString(), englishTitle.toString()))
 }
@@ -1495,7 +1495,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     host.setup(640, 360)
 
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("missing_gui_markdown_%.md", Guid64.random()).toString())
-    let view = Markdown.View.createFile(&host.root, path)
+    let view = Markdown.View.createFile(ref host.root, path)
     Swag.require(not view.failureReason.isEmpty())
     for 64 where view.hasUnloadedSource()
     {
@@ -1517,8 +1517,8 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     host.setup(640, 360)
 
     var reported: String
-    let view = Markdown.View.createFile(&host.root, path)
-    view.sigLoadFailed += func|&reported|(_, reason)
+    let view = Markdown.View.createFile(ref host.root, path)
+    view.sigLoadFailed += func|ref reported|(_, reason)
     {
         reported = reason
     }

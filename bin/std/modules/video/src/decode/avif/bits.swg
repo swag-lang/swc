@@ -5,7 +5,7 @@ using Core, Core.Errors
 
 struct BitReader
 {
-    bytes:    const [..] u8
+    bytes:    [..] const u8
     position: u64
 }
 
@@ -57,7 +57,7 @@ impl BitReader
 
 struct SymbolReader
 {
-    bytes:    const [..] u8
+    bytes:    [..] const u8
     code:     u64
     width:    u32 = 32768
     stored:   u32 = 1     // The initial code starts with one leading zero.
@@ -65,7 +65,7 @@ struct SymbolReader
     bitsLeft: s64
 }
 
-func startSymbols(tile: const [..]u8)->SymbolReader fail
+func startSymbols(tile: [..] const u8)->SymbolReader fail
 {
     if not tile.count
     {
@@ -86,7 +86,7 @@ impl SymbolReader
         if .bytes.count - .offset >= 4
         {
             var value: u32
-            Memory.copy(&value, .bytes.buffer + .offset, 4)
+            Memory.copy(ref value, .bytes.buffer + .offset, 4)
             .code   |= cast(u64, ~Math.bigEndianToNative(value)) << (32 - .stored)
             .offset += 4
             .stored += 32
@@ -106,7 +106,7 @@ impl SymbolReader
     }
 
     #[Swag.Inline]
-    mtd(Scaled: bool = false) readSymbol(cdf: const [..] u16)->u32 fail
+    mtd readSymbol!{Scaled: bool = false}(cdf: [..] const u16)->u32 fail
     {
         let unit  = .width >> 8
         let last  = cast(u32, cdf.count - 1)
@@ -150,13 +150,13 @@ impl SymbolReader
     }
 
     #[Swag.Inline]
-    mtd readPaletteSymbol(factors: const *[8] u16, adjustments: const *[8] u16)->u32 fail
+    mtd readPaletteSymbol(factors: *const ([8] u16), adjustments: *const ([8] u16))->u32 fail
     {
         // The inputs have shifts of eight and seven bits, so the high half gives
         // the scaled frequency divided by two. The last active threshold is zero.
         let unit   = Math.Simd.splat(cast(u16, .width & 0xFF00))
-        let packed = Math.Simd.load(factors[])
-        let limits = Math.Simd.mulHigh(unit, packed) + Math.Simd.load(adjustments[])
+        let packed = Math.Simd.load(deref factors)
+        let limits = Math.Simd.mulHigh(unit, packed) + Math.Simd.load(deref adjustments)
         let value  = Math.Simd.splat(cast(u16, .code >> 48))
         let symbol = Math.trailingZeros(Math.Simd.bitmask(value >= limits))
         let bounds = cast #bit([8] u16, limits)

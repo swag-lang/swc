@@ -10,7 +10,7 @@ private struct Nv12Rgb
 }
 
 #[Swag.Inline]
-private func nv12Rgb(pixel: const [*] u8, redIndex, blueIndex: u64)->Nv12Rgb
+private func nv12Rgb(pixel: [*] const u8, redIndex, blueIndex: u64)->Nv12Rgb
     =>
 {pixel[redIndex], pixel[1], pixel[blueIndex]}
 
@@ -26,7 +26,7 @@ private func nv12Chroma(value: s32)->u8
 }
 
 #[Swag.Inline]
-private func nv12BgraLuma(pixel: const [*] u8)->u8
+private func nv12BgraLuma(pixel: [*] const u8)->u8
     => cast #wrap(u8, 16 + (11_966 * cast(s32, pixel[2]) + 40_254 * cast(s32, pixel[1]) + 4_064 * cast(s32, pixel[0]) + 32_768) / 65_536)
 
 private const Nv12BlueBytes  = cast(Math.Simd.U8x16, [0_u8, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128])
@@ -65,7 +65,7 @@ private func nv12BgraChroma2(top, bottom: Math.Simd.U8x16, uv: [*] u8)
 }
 
 #[Swag.Inline]
-private func nv12BgraChroma(top, bottom: const [*] u8, uv: [*] u8)
+private func nv12BgraChroma(top, bottom: [*] const u8, uv: [*] u8)
 {
     let red   = cast(s32, top[2]) + cast(s32, top[6]) + cast(s32, bottom[2]) + cast(s32, bottom[6])
     let green = cast(s32, top[1]) + cast(s32, top[5]) + cast(s32, bottom[1]) + cast(s32, bottom[5])
@@ -75,7 +75,7 @@ private func nv12BgraChroma(top, bottom: const [*] u8, uv: [*] u8)
 }
 
 // One pair of luma rows and its chroma row can be converted independently.
-private func convertBgraNv12Band(source: const [*] u8, target: [*] u8, width, height, rowStride, lumaSize, blockY: u64)
+private func convertBgraNv12Band(source: [*] const u8, target: [*] u8, width, height, rowStride, lumaSize, blockY: u64)
 {
     let topRow    = source + (height - 1 - blockY * 2) * rowStride
     let bottomRow = topRow - rowStride
@@ -107,7 +107,7 @@ private func convertBgraNv12Band(source: const [*] u8, target: [*] u8, width, he
 }
 
 // The screen readback path supplies BGRA8. Keep its channel positions constant in the hot loop.
-private func convertBgraToNv12(source: const [*] u8, target: [*] u8, width, height, rowStride, lumaSize: u64)
+private func convertBgraToNv12(source: [*] const u8, target: [*] u8, width, height, rowStride, lumaSize: u64)
 {
     parallel for |source, target, width, height, rowStride, lumaSize| blockY in height / 2
     {
@@ -133,7 +133,7 @@ struct Nv12Frame
 
 impl Nv12Frame
 {
-    internal mtd copyPacked(width, height: s32, pixels: const [..] u8)
+    internal mtd copyPacked(width, height: s32, pixels: [..] const u8)
     {
         .width  = width
         .height = height
@@ -142,10 +142,10 @@ impl Nv12Frame
     }
 
     // Borrows the full-resolution luma plane until the next conversion or frame mutation.
-    mtd const luma()->const [..] u8 => .bytes.toSlice()[until cast(u64, .width) * cast(u64, .height)]
+    mtd const luma()->[..] const u8 => .bytes.toSlice()[until cast(u64, .width) * cast(u64, .height)]
 
     // Borrows the interleaved Cb/Cr plane until the next conversion or frame mutation.
-    mtd const chroma()->const [..] u8 => .bytes.toSlice()[cast(u64, .width) * cast(u64, .height) until .bytes.count]
+    mtd const chroma()->[..] const u8 => .bytes.toSlice()[cast(u64, .width) * cast(u64, .height) until .bytes.count]
 
     // Converts a bottom-up packed image into top-down NV12 using the BT.709 studio range.
     //
@@ -153,7 +153,7 @@ impl Nv12Frame
     // and even, and the image must own a complete pixel buffer matching its geometry. Invalid
     // inputs leave the previous picture intact. Conversion keeps and reuses the owned byte
     // capacity when dimensions stay the same.
-    mtd convertFrom(image: const *Image) fail
+    mtd convertFrom(image: *const Image) fail
     {
         if image.width <= 0 or image.height <= 0 or image.width % 2 or image.height % 2
         {
@@ -236,7 +236,7 @@ impl Nv12Frame
     // have padding; output planes are tightly packed and top-down. Invalid planes or odd dimensions
     // fail with [[Core.Errors.BadParameterError]]. Other chroma layouts, matrices, or ranges fail
     // with [[Core.Errors.UnsupportedFormatError]]. A failure leaves the previous picture intact.
-    mtd convertFrom(frame: const *PlanarFrame) fail
+    mtd convertFrom(frame: *const PlanarFrame) fail
     {
         if not frame.isValid() or frame.width % 2 or frame.height % 2
         {

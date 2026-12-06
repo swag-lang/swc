@@ -32,7 +32,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("timed ending reopened", func|main, &path, end, trim|()->bool
+    journey.waitFor("timed ending reopened", func|main, ref path, end, trim|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and

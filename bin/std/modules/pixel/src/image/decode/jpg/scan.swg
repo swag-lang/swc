@@ -9,8 +9,8 @@ using Swag, Core, Core.Errors
 
 private struct ProgressiveRowBlock
 {
-    coefficients:    const [*] s16?
-    quantization:    const [*] s16?
+    coefficients:    maybe [*] const s16
+    quantization:    maybe [*] const s16
     coefficientStep: u64
 }
 
@@ -56,7 +56,7 @@ impl Decoder
         {
             for i in blockCount
             {
-                let block        = &blocks[i]
+                let block        = ref blocks[i]
                 let coefficients = (unwrap block.coefficients) + cast(u64, mcu) * block.coefficientStep
                 let quantization = unwrap block.quantization
                 for row in 8
@@ -113,7 +113,7 @@ impl Decoder
             fail InvalidFormatError{"bad restart marker"}
         }
 
-        Memory.clear(&.lastDcVal, cast(u64, .compsInFrame) * #sizeof(u32))
+        Memory.clear(ref .lastDcVal, cast(u64, .compsInFrame) * #sizeof(u32))
 
         .eobRun         = 0
         .restartsLeft   = .restartInterval
@@ -156,19 +156,19 @@ impl Decoder
     #[Swag.Inline]
     mtd skipLocalEntropyBits(bits: *u64, count: *s32, consumed: s32)
     {
-        bits[]  <<= consumed
-        count[] -= consumed
-        if count[] < 16
+        deref bits  <<= consumed
+        deref count -= consumed
+        if deref count < 16
         {
-            bits[]  |= cast(u64, .readBaselineEntropyWord()) << (32 - count[])
-            count[] += 32
+            deref bits  |= cast(u64, .readBaselineEntropyWord()) << (32 - deref count)
+            deref count += 32
         }
     }
 
     #[Swag.Inline]
     mtd readLocalEntropyBits(bits: *u64, count: *s32, consumed: s32)->u32
     {
-        let value = cast(u32, bits[] >> (64 - consumed))
+        let value = cast(u32, deref bits >> (64 - consumed))
         .skipLocalEntropyBits(bits, count, consumed)
         return value
     }
@@ -188,7 +188,7 @@ impl Decoder
         }
     }
 
-    mtd(Factor: u32, Render422: bool = false, Rgb: bool = false) decodeNextRow(output: [*] u8? = null, rows: s32 = 0) fail
+    mtd decodeNextRow!{Factor: u32, Render422: bool = false, Rgb: bool = false}(output: maybe [*] u8 = null, rows: s32 = 0) fail
     {
         try checkDecodeCancellation()
         let missing = .maxBlocksPerRow - .mcusPerRow * cast(s32, .blocksPerMcu)
@@ -200,7 +200,7 @@ impl Decoder
         const BlockBytes = (8 / Factor) * (8 / Factor)
 
         var coefficients: [64] s16
-        let p      = cast([*] s16, &coefficients[0])
+        let p      = cast([*] s16, ref coefficients[0])
         var sample = .safeSampleBuf()
         var bits   = .entropyBits
         var count  = .entropyCount
@@ -215,7 +215,7 @@ impl Decoder
 
             for mcuBlock in .blocksPerMcu
             {
-                let block      = &.baselineBlocks[mcuBlock]
+                let block      = ref .baselineBlocks[mcuBlock]
                 let q          = unwrap block.quant
                 let previousDc = unwrap block.previousDc
 
@@ -224,21 +224,21 @@ impl Decoder
                 var s: s32
                 if code < 0
                 {
-                    s = .readLocalLongCode(dc, code, HuffLookupBits, &bits, &count)
+                    s = .readLocalLongCode(dc, code, HuffLookupBits, ref bits, ref count)
                 }
                 else
                 {
-                    .skipLocalEntropyBits(&bits, &count, code >> 8)
+                    .skipLocalEntropyBits(ref bits, ref count, code >> 8)
                     s = code & 255
                 }
 
                 if s != 0
                 {
-                    s = extendSign(.readLocalEntropyBits(&bits, &count, s), s)
+                    s = extendSign(.readLocalEntropyBits(ref bits, ref count, s), s)
                 }
 
-                s += previousDc[]
-                previousDc[] = s
+                s += deref previousDc
+                deref previousDc = s
 
                 p[0] = cast(s16, (s * q[0]))
                 let ph     = unwrap block.ac
@@ -253,7 +253,7 @@ impl Decoder
                     if entry >= 1 << 24
                     {
                         // This prefix includes both the code and the amplitude bits.
-                        .skipLocalEntropyBits(&bits, &count, entry >> 24)
+                        .skipLocalEntropyBits(ref bits, ref count, entry >> 24)
                         run       = (entry >> 4) & 0x0F
                         amplitude = (entry << 8) >> 24
                     }
@@ -261,11 +261,11 @@ impl Decoder
                     {
                         if entry < 0
                         {
-                            s = .readLocalLongCode(ph, entry, BaselineAcLookupBits, &bits, &count)
+                            s = .readLocalLongCode(ph, entry, BaselineAcLookupBits, ref bits, ref count)
                         }
                         else
                         {
-                            .skipLocalEntropyBits(&bits, &count, entry >> 8)
+                            .skipLocalEntropyBits(ref bits, ref count, entry >> 8)
                             s = entry & 0xFF
                         }
 
@@ -287,7 +287,7 @@ impl Decoder
                             continue
                         }
 
-                        amplitude = extendSign(.readLocalEntropyBits(&bits, &count, s), s)
+                        amplitude = extendSign(.readLocalEntropyBits(ref bits, ref count, s), s)
                     }
 
                     k += run
@@ -365,7 +365,7 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) decodeScanLine(destination: [*] u8? = null)->[*] u8 fail
+    mtd decodeScanLine!{Rgb: bool}(destination: maybe [*] u8 = null)->[*] u8 fail
     {
         if .mcuLinesLeft == 0
         {
@@ -644,10 +644,10 @@ impl Decoder
             {
                 let component = .mcuOrg[index]
                 .baselineBlocks[index] = BaselineBlock{
-                    dc: &.h[.compDcTab[component]],
-                    ac: &.h[.compAcTab[component]],
+                    dc: ref .h[.compDcTab[component]],
+                    ac: ref .h[.compAcTab[component]],
                     quant: .quant[.compQuant[component]].storage(),
-                    previousDc: &.lastDcVal[component]}
+                    previousDc: ref .lastDcVal[component]}
             }
         }
 
@@ -668,7 +668,7 @@ impl Decoder
     {
         .inBufOfs -= 1
         let inBufOfs = unwrap .inBufOfs
-        inBufOfs[] = q
+        deref inBufOfs = q
         .inBufLeft += 1
     }
 
@@ -727,7 +727,7 @@ impl Decoder
         let packAmplitude = idx >= MaxHuffTables / 2 and (.decOptions.decodePixels or (.progressiveFlag and .decOptions.decodeMetadata))
         let wideAc        = packAmplitude and not .progressiveFlag and .decOptions.decodePixels
         let lookupBits    = wideAc ? BaselineAcLookupBits : HuffLookupBits
-        var lookup        = cast([*] s32, &hs.lookUp[0])
+        var lookup        = cast([*] s32, ref hs.lookUp[0])
         if wideAc
         {
             hs.baselineAc.resize(BaselineAcLookupCount)
@@ -750,7 +750,7 @@ impl Decoder
         buildHuffMap(counts, symbols, lookup, hs.tree, lookupBits, packAmplitude)
     }
 
-    func buildHuffMap(counts, symbols: const [*] u8, lookup, tree: [*] s32, lookupBits: s32, packAmplitude: bool)
+    func buildHuffMap(counts, symbols: [*] const u8, lookup, tree: [*] s32, lookupBits: s32, packAmplitude: bool)
     {
         var huffSize: [257] u8
         var huffCode: [257] u32
@@ -898,7 +898,7 @@ impl Decoder
 
         for i in MaxHuffTables where .huffNum[i].count and not .h[i].ready
         {
-            .makeHuffTable(i, &.h[i])
+            .makeHuffTable(i, ref .h[i])
             .h[i].ready = true
         }
     }

@@ -58,7 +58,7 @@ private func pageLabelStyle(name: string)->PageLabelStyle
 // A PDF text string uses PDFDocEncoding unless it carries a Unicode byte order mark.
 internal func decodePdfTextString(text: string)->String
 {
-    let bytes = cast(const [..] u8, text)
+    let bytes = cast([..] const u8, text)
     if bytes.count >= 2 and bytes[0] == 0xFE and bytes[1] == 0xFF
     {
         return Text.decode(bytes[2 until], .Utf16Be)
@@ -163,19 +163,19 @@ internal func readPageLabelRanges(parser: *PdfParser)->Array!{PageLabelRange}
 }
 
 // The caller reads page indexes in order, starting with a zero cursor.
-internal func readPageLabel(ranges: const [..] PageLabelRange, index: u64, cursor: *u64)->PageLabel
+internal func readPageLabel(ranges: [..] const PageLabelRange, index: u64, cursor: *u64)->PageLabel
 {
-    while cursor[] < ranges.count and ranges[cursor[]].start <= index
+    while deref cursor < ranges.count and ranges[deref cursor].start <= index
     {
-        cursor[] += 1
+        deref cursor += 1
     }
 
-    if not cursor[]
+    if not deref cursor
     {
         return {}
     }
 
-    let range = &ranges[cursor[] - 1]
+    let range = ref ranges[deref cursor - 1]
     var label = range.label
     if label.style != .PrefixOnly
     {

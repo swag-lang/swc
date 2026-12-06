@@ -40,7 +40,7 @@ private struct NikonSmallRawChroma
     doubleProduct: f64
 }
 
-private func(Blue: bool) buildNikonSmallRawChroma()->[4096] NikonSmallRawChroma
+private func buildNikonSmallRawChroma!{Blue: bool}()->[4096] NikonSmallRawChroma
 {
     var result: #returntype
     for index in result.count
@@ -69,7 +69,7 @@ private struct NikonSmallRawPair
 }
 
 #[Swag.Inline]
-private func readNikonSmallRawPair(source: const [*] u8)->NikonSmallRawPair
+private func readNikonSmallRawPair(source: [*] const u8)->NikonSmallRawPair
 {
     let luma   = cast(u32, Tiff.rd16(source, true)) | (cast(u32, source[2]) << 16)
     let chroma = cast(u32, Tiff.rd16(source + 3, true)) | (cast(u32, source[5]) << 16)
@@ -93,8 +93,8 @@ private func writeNikonSmallRawPixel(target: [*] u8, luminance, chromaBlue, chro
     }
 
     // Preserve the coefficient precision used to characterize the separate color channels.
-    let cb    = &NikonSmallRawCb[chromaBlue]
-    let cr    = &NikonSmallRawCr[chromaRed]
+    let cb    = ref NikonSmallRawCb[chromaBlue]
+    let cr    = ref NikonSmallRawCr[chromaRed]
     let red   = y + cr.singleProduct
     let green = cast(f32, cast(f64, y - cb.singleProduct) - cr.doubleProduct)
     let blue  = cast(f32, cast(f64, y) + cb.doubleProduct)
@@ -103,7 +103,7 @@ private func writeNikonSmallRawPixel(target: [*] u8, luminance, chromaBlue, chro
     target[2] = NikonSmallRawRamp[nikonSmallRawIndex(blue)]
 }
 
-private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, encoded: const [*] u8, first, last: u32) fail
+private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, encoded: [*] const u8, first, last: u32) fail
 {
     let rows = cast(u32, result.height)
     let cols = cast(u32, result.width)
@@ -154,7 +154,7 @@ private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, e
     }
 }
 
-private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encoded: const [*] u8) fail
+private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encoded: [*] const u8) fail
 {
     result.allocPixels()
     let rows  = cast(u32, result.height)
@@ -180,7 +180,7 @@ private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encod
     try group.join()
 }
 
-internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
+internal func developNikonSmallRaw(reader: *Reader, root: *const Directory, options: DecodeOptions, rasterSide: u32, progress: SensorPreviewProgress)->Preview fail
 {
     var note = try readNikonMakerNote(reader, root)
     if not note.bytes.count
@@ -188,8 +188,8 @@ internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, opti
         fail UnsupportedFormatError{"Nikon small RAW needs camera metadata"}
     }
 
-    let noteFields = try DngSensorIfd.open(&note, note.read32(4))
-    if try nikonCompressionKind(&noteFields) != 8 or try noteFields.integer(0x001E) != 1
+    let noteFields = try DngSensorIfd.open(ref note, note.read32(4))
+    if try nikonCompressionKind(ref noteFields) != 8 or try noteFields.integer(0x001E) != 1
     {
         fail UnsupportedFormatError{"Nikon small RAW needs the D4S sRGB storage mode"}
     }
@@ -224,7 +224,7 @@ internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, opti
     }
 
     let encoded     = try reader.checkedRange(offset, size)
-    let found       = try reader.orientationOf(root[])
+    let found       = try reader.orientationOf(deref root)
     let orientation = found ? found : 1
     let longer      = Math.max(width, height)
     let step        = rasterSide ? Math.max(longer / rasterSide, 1_u32) : 1_u32
@@ -245,11 +245,11 @@ internal func developNikonSmallRaw(reader: *Reader, root: const *Directory, opti
         {
             var early: Image
             early.init(cast(s32, (width + reducedStep - 1) / reducedStep), cast(s32, (height + reducedStep - 1) / reducedStep), .RGB8)
-            try renderNikonSmallRaw(&early, width, height, reducedStep, encoded.buffer)
-            publish(&early, orientation)
+            try renderNikonSmallRaw(ref early, width, height, reducedStep, encoded.buffer)
+            publish(ref early, orientation)
         }
     }
 
-    try renderNikonSmallRaw(&result.image, width, height, step, encoded.buffer)
+    try renderNikonSmallRaw(ref result.image, width, height, step, encoded.buffer)
     return #move result
 }

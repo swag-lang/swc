@@ -19,7 +19,7 @@ struct CodeGenLoweringPayload
     // avoiding a fresh frame slot on every rerun.
     SymbolVariable* registeredRuntimeStorageSym = nullptr;
 
-    SymbolVariable* errBindingSym      = nullptr; // the captured-error local 'Swag.err' reads
+    SymbolVariable* errBindingSym      = nullptr; // the captured-error local that 'as e' names
     SymbolVariable* errOwnerSym        = nullptr; // lexical owner of the captured error view
     SymbolVariable* errHandlerOwnerSym = nullptr; // owner while a catch handler is active
 

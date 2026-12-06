@@ -115,8 +115,8 @@ impl Writer
         }
 
         var header: [WriterPrologueBytes] u8
-        try source.readExact(Swag.makeSlice(&header[0], header.count))
-        let prologue = Swag.makeSlice(&header[0], header.count)
+        try source.readExact(Swag.makeSlice(ref header[0], header.count))
+        let prologue = Swag.makeSlice(ref header[0], header.count)
         if Memory.compare(prologue.buffer, "fLaC".buffer, 4) != 0 or
            prologue[4] != 0 or
            prologue[5] != 0 or
@@ -146,7 +146,7 @@ impl Writer
         let declared     = codec.info.totalSamples
         let frameLimit   = cast(u64, WriterBlockFrames) * channelCount * 2 + 64
         var expectedDigest: [16] u8
-        Memory.copy(&expectedDigest[0], prologue.buffer + 26, 16)
+        Memory.copy(ref expectedDigest[0], prologue.buffer + 26, 16)
         try source.seek(50)
         let committedEnd = try source.readBigEndian!{u64}()
         if committedEnd < WriterPrologueBytes or
@@ -156,7 +156,7 @@ impl Writer
             fail InvalidFormatError{"FLAC resume checkpoint is outside the committed prefix"}
         }
 
-        let decoder: IPacketCodec = &codec
+        let decoder: IPacketCodec = ref codec
         try decoder.initialize(prologue[until 42], sampleRateHz, channelCount)
         var pcm: Array!{u8}
         pcm.resize(cast(u64, WriterBlockFrames) * channelCount * 2)
@@ -170,7 +170,7 @@ impl Writer
         var maxFrameBytes = 0_u32
         while offset < committedEnd
         {
-            let next   = try findFrameEnd(&source, offset, committedEnd, frameLimit)
+            let next   = try findFrameEnd(ref source, offset, committedEnd, frameLimit)
             let length = next - offset
             if length < 10 or length > frameLimit
             {
@@ -199,11 +199,11 @@ impl Writer
 
             if Core.BIG_ENDIAN
             {
-                let samples = cast(const [*] s16, pcm.storage())
+                let samples = cast([*] const s16, pcm.storage())
                 for index in decoded / 2
                 {
                     var little = Math.nativeToLittleEndian(samples[index])
-                    checksum.update(Swag.makeSlice(cast(const [*] u8, &little), 2))
+                    checksum.update(Swag.makeSlice(cast([*] const u8, ref little), 2))
                 }
             }
             else
@@ -243,7 +243,7 @@ impl Writer
 
         var finalHash    = checksum
         let actualDigest = finalHash.finalize()
-        if frames and Memory.compare(&actualDigest[0], &expectedDigest[0], 16) != 0
+        if frames and Memory.compare(ref actualDigest[0], ref expectedDigest[0], 16) != 0
         {
             fail InvalidFormatError{"FLAC resume PCM checksum differs from STREAMINFO"}
         }
@@ -286,7 +286,7 @@ impl Writer
     //
     // Input is copied or encoded before returning. The 36-bit FLAC sample count is checked
     // before appending; a malformed input leaves the file and writer state unchanged.
-    mtd addFrames(samples: const [..] s16) fail
+    mtd addFrames(samples: [..] const s16) fail
     {
         if .isEnded
         {
@@ -314,12 +314,12 @@ impl Writer
             for sample in samples
             {
                 var little = Math.nativeToLittleEndian(sample)
-                .checksum.update(Swag.makeSlice(cast(const [*] u8, &little), 2))
+                .checksum.update(Swag.makeSlice(cast([*] const u8, ref little), 2))
             }
         }
         else
         {
-            .checksum.update(Swag.makeSlice(cast(const [*] u8, samples.buffer), samples.count * 2))
+            .checksum.update(Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * 2))
         }
 
         var offset = 0_u64
@@ -376,7 +376,7 @@ impl Writer
 
 private impl Writer
 {
-    func readSampleNumber(packet: const [..] u8)->u64
+    func readSampleNumber(packet: [..] const u8)->u64
     {
         let lead = packet[4]
         if lead == 0xFF
@@ -493,12 +493,12 @@ private impl Writer
         var description = Math.nativeToBigEndian((cast(u64, .sampleRate) << 44) |
                                                  (cast(u64, .channels - 1) << 41) |
                                                  (15_u64 << 36) | .writtenFrames)
-        try .sink.patch(18, Swag.makeSlice(cast(const [*] u8, &description), 8))
+        try .sink.patch(18, Swag.makeSlice(cast([*] const u8, ref description), 8))
         var hash   = .checksum
         let digest = hash.finalize()
         try .sink.patch(26, digest)
         var checkpoint = Math.nativeToBigEndian(.sink.position())
-        try .sink.patch(50, Swag.makeSlice(cast(const [*] u8, &checkpoint), 8))
+        try .sink.patch(50, Swag.makeSlice(cast([*] const u8, ref checkpoint), 8))
     }
 
     mtd writeFrame() fail
@@ -526,7 +526,7 @@ private impl Writer
         case .Duplicated:
 
             // Equal channels have the original signal as their mid channel and a zero side.
-            .writeChannel(cast(const [*] s16, .pending.storage()), 0, cast(u64, .channels), count)
+            .writeChannel(cast([*] const s16, .pending.storage()), 0, cast(u64, .channels), count)
             .writeBits(0, 8)
             .writeBits(0, 17)
 
@@ -539,7 +539,7 @@ private impl Writer
             }
 
         default:
-            let samples = cast(const [*] s16, .pending.storage())
+            let samples = cast([*] const s16, .pending.storage())
             if .channels == 6 and not Core.BIG_ENDIAN
             {
                 .planeScratch.resize(cast(u64, count) * 6)
@@ -574,7 +574,7 @@ private impl Writer
     }
 
     // Stereo frames with two copies of a varying signal need to code that signal once.
-    func stereoMode(samples: const [*] s16, count: u32)->WriterStereoMode
+    func stereoMode(samples: [*] const s16, count: u32)->WriterStereoMode
     {
         let firstSample = samples[0]
         let finalPair   = (count - 1) * 2
@@ -586,7 +586,7 @@ private impl Writer
         let bits      = cast(u32, cast #bit(u16, firstSample))
         let reference = Math.Simd.splat(bits * 0x1_0001)
         let low       = Math.Simd.splat(0xFFFF_u32)
-        let pairs     = cast(const [*] u32, samples)
+        let pairs     = cast([*] const u32, samples)
         var variation = Math.Simd.splat(0_u32)
         var index     = 0_u32
         while count - index >= 4
@@ -617,7 +617,7 @@ private impl Writer
     }
 
     // Deinterleave four 5.1 frames at a time into six contiguous channel planes.
-    func deinterleaveSix(source: const [*] s16, planes: [*] s16, count: u32)
+    func deinterleaveSix(source: [*] const s16, planes: [*] s16, count: u32)
     {
         const FirstLeft = cast(Math.Simd.U32x4, [0_u32, 3, 6, 1])
         const FirstNext = cast(Math.Simd.U32x4, [0_u32, 1, 2, 5])
@@ -628,7 +628,7 @@ private impl Writer
         var index = 0_u32
         while count - index >= 4
         {
-            let input  = cast(const [*] u32, source + index * 6)
+            let input  = cast([*] const u32, source + index * 6)
             let first  = Math.Simd.load(input)
             let second = Math.Simd.load(input + 4)
             let third  = Math.Simd.load(input + 8)
@@ -709,7 +709,7 @@ private impl Writer
         }
     }
 
-    mtd writeChannel(input: const [*] s16, channel, stride: u64, count: u32)
+    mtd writeChannel(input: [*] const s16, channel, stride: u64, count: u32)
     {
         let samples = input + channel
         let first   = cast(s32, samples[0])
@@ -756,7 +756,7 @@ private impl Writer
     }
 
     #[Swag.NoInline]
-    mtd writeTrimmedChannel(samples: const [*] s16, stride: u64, count, wasted: u32)
+    mtd writeTrimmedChannel(samples: [*] const s16, stride: u64, count, wasted: u32)
     {
         var plane: [WriterBlockFrames] s16
         var cursor = samples
@@ -766,11 +766,11 @@ private impl Writer
             cursor       += stride
         }
 
-        .writePredictedChannel!{true}(cast(const [*] s16, &plane[0]), 0, 1, count, wasted)
+        .writePredictedChannel!{true}(cast([*] const s16, ref plane[0]), 0, 1, count, wasted)
     }
 
     #[Swag.Inline]
-    mtd(Trimmed: bool) writeSubframeHeader(kind, wasted: u32)
+    mtd writeSubframeHeader!{Trimmed: bool}(kind, wasted: u32)
     {
         #static if Trimmed
         {
@@ -784,7 +784,7 @@ private impl Writer
         }
     }
 
-    mtd(Trimmed: bool) writePredictedChannel(input: const [*] s16, channel, stride: u64, count, wasted: u32)
+    mtd writePredictedChannel!{Trimmed: bool}(input: [*] const s16, channel, stride: u64, count, wasted: u32)
     {
         let samples = input + channel
         let depth   = Trimmed ? 16 - wasted : 16_u32
@@ -806,8 +806,8 @@ private impl Writer
         var plannedOrder    = 0_u32
         var partitionPlan: WriterRicePlan
         let estimateNeeded  = availableOrder or count >= 256
-        let firstEstimate   = estimateNeeded ? estimatePartitions(&sums.partitionSums[0, 0], count, 1, availableOrder, header + depth) : verbatimBits
-        let secondEstimate  = estimateNeeded ? estimatePartitions(&sums.partitionSums[1, 0], count, 2, availableOrder, header + 2 * depth) : verbatimBits
+        let firstEstimate   = estimateNeeded ? estimatePartitions(ref sums.partitionSums[0, 0], count, 1, availableOrder, header + depth) : verbatimBits
+        let secondEstimate  = estimateNeeded ? estimatePartitions(ref sums.partitionSums[1, 0], count, 2, availableOrder, header + 2 * depth) : verbatimBits
         let estimatedBase   = Math.min(firstEstimate, secondEstimate)
         let pilotDepth      = Math.min(availableOrder, 3_u32)
         if estimatedBase < verbatimBits and (count >> pilotDepth) >= 256
@@ -821,7 +821,7 @@ private impl Writer
                                   fillHigherOrder!{4}(secondResiduals, count, availableOrder, destination)
                 if availableOrder
                 {
-                    let plan = planRicePartitions(higher, &parts[0], count, predictor, availableOrder, bestBits, header + depth * predictor)
+                    let plan = planRicePartitions(higher, ref parts[0], count, predictor, availableOrder, bestBits, header + depth * predictor)
                     if plan.bits < bestBits
                     {
                         bestBits      = plan.bits
@@ -858,7 +858,7 @@ private impl Writer
         {
             let predictor = firstEstimate <= secondEstimate ? 1_u32 : 2
             let residuals = predictor == 1 ? firstResiduals : secondResiduals
-            let sumByPart = &sums.partitionSums[predictor - 1, 0]
+            let sumByPart = ref sums.partitionSums[predictor - 1, 0]
             if bestBits == verbatimBits or minimumPartitionCost(sumByPart, count, predictor, availableOrder, header + depth * predictor) < bestBits
             {
                 let plan = planRicePartitions(residuals, sumByPart, count, predictor, availableOrder, bestBits, header + depth * predictor)
@@ -959,7 +959,7 @@ private impl Writer
 
     // Fold both fixed predictors together. Mono and stereo use contiguous loads.
     // Other layouts copy one channel into a bounded sample plane first.
-    func fillFixedPairs(input: const [*] s16, channel, stride: u64, count, partitionOrder: u32, first, second: [*] u32)->WriterFixedStats
+    func fillFixedPairs(input: [*] const s16, channel, stride: u64, count, partitionOrder: u32, first, second: [*] u32)->WriterFixedStats
     {
         var plane: [WriterBlockFrames] s16
         var inputBase    = input
@@ -968,14 +968,14 @@ private impl Writer
         if stride > 2
         {
             var cursor  = input + channel
-            let compact = cast([*] s16, &plane[0])
+            let compact = cast([*] s16, ref plane[0])
             for frame in count
             {
                 compact[frame] = cursor[0]
                 cursor         += stride
             }
 
-            inputBase    = cast(const [*] s16, compact)
+            inputBase    = cast([*] const s16, compact)
             inputStride  = 1
             inputChannel = 0
         }
@@ -1071,7 +1071,7 @@ private impl Writer
         => (cast #bit(Math.Simd.U32x4, value) << 1) ^ cast #bit(Math.Simd.U32x4, value >> 31)
 
     // Scores the exact size of a single Rice partition, including fixed warmup.
-    func selectRice(residuals: const [..] u32, foldedSum: u32, overhead, limitBits: u64)->{bits: u64, rice: u32}
+    func selectRice(residuals: [..] const u32, foldedSum: u32, overhead, limitBits: u64)->{bits: u64, rice: u32}
     {
         let count = cast(u32, residuals.count)
         let range = riceRange(foldedSum, count)
@@ -1154,7 +1154,7 @@ private impl Writer
     }
 
     // A lower bound allows a measured higher-order plan to skip the standard partition scan.
-    func minimumPartitionCost(sums: const [*] u32, count, order, partitionOrder: u32, overhead: u64)->u64
+    func minimumPartitionCost(sums: [*] const u32, count, order, partitionOrder: u32, overhead: u64)->u64
     {
         let size = count >> partitionOrder
         var bits = overhead
@@ -1167,7 +1167,7 @@ private impl Writer
     }
 
     // The estimated size only decides which partitioned predictor to measure.
-    func estimatePartitions(sums: const [*] u32, count, order, partitionOrder: u32, overhead: u64)->u64
+    func estimatePartitions(sums: [*] const u32, count, order, partitionOrder: u32, overhead: u64)->u64
     {
         let size = count >> partitionOrder
         var bits = overhead
@@ -1183,7 +1183,7 @@ private impl Writer
         return bits
     }
 
-    func planRicePartitions(residuals: const [..] u32, sums: const [*] u32, count, order, partitionOrder: u32, limit, overhead: u64)->WriterRicePlan
+    func planRicePartitions(residuals: [..] const u32, sums: [*] const u32, count, order, partitionOrder: u32, limit, overhead: u64)->WriterRicePlan
     {
         var plan: WriterRicePlan
         plan.bits = overhead
@@ -1210,7 +1210,7 @@ private impl Writer
     }
 
     // Estimate the extra predictors from sampled differences and compare with the measured incumbent.
-    func chooseHigherOrder(second: const [..] u32, count, partitionOrder: u32, incumbent, header: u64, depth: u32)->u32
+    func chooseHigherOrder(second: [..] const u32, count, partitionOrder: u32, incumbent, header: u64, depth: u32)->u32
     {
         let size  = count >> partitionOrder
         let parts = 1_u32 << partitionOrder
@@ -1264,7 +1264,7 @@ private impl Writer
     }
 
     // Third and fourth differences are the first and second differences of order two.
-    func(Order: u32) fillHigherOrder(second: const [..] u32, count, partitionOrder: u32, target: [*] u32)->[WriterMaxPartitions] u32
+    func fillHigherOrder!{Order: u32}(second: [..] const u32, count, partitionOrder: u32, target: [*] u32)->[WriterMaxPartitions] u32
     {
         let size  = count >> partitionOrder
         let input = second.buffer
@@ -1319,7 +1319,7 @@ private impl Writer
     }
 
     // The exact Rice cost lets us allocate all complete output words once.
-    mtd writeRiceRun(residuals: const [..] u32, parameter: u32, encodedBits: u64)
+    mtd writeRiceRun(residuals: [..] const u32, parameter: u32, encodedBits: u64)
     {
         let wordCount = (encodedBits + .bufferedBits) >> 5
         let output    = cast([*] u32, .frame.emplaceAddress(cast(u32, (wordCount + 1) * 4)))
@@ -1399,7 +1399,7 @@ private impl Writer
     }
 
     // Write pairs of narrow samples with one word reservation for the whole subframe.
-    mtd writeNarrowVerbatim(samples: const [*] s16, count, depth: u32)
+    mtd writeNarrowVerbatim(samples: [*] const s16, count, depth: u32)
     {
         var index = .writeAlignedVerbatim(samples, count, depth)
         if index == count
@@ -1443,7 +1443,7 @@ private impl Writer
         .bufferedBits = buffered
     }
 
-    mtd writeAlignedVerbatim(samples: const [*] s16, count, depth: u32)->u32
+    mtd writeAlignedVerbatim(samples: [*] const s16, count, depth: u32)->u32
     {
         var index = 0_u32
         #static if not Core.BIG_ENDIAN
@@ -1485,7 +1485,7 @@ private impl Writer
     }
 
     // A pair of 12-bit samples occupies three bytes in the bitstream.
-    mtd writeVerbatim12Vectors(samples: const [*] s16, groups: u32)->u32
+    mtd writeVerbatim12Vectors(samples: [*] const s16, groups: u32)->u32
     {
         const FirstWords  = cast(Math.Simd.U16x8, [0xFFFF_u16, 0, 0xFFFF, 0, 0xFFFF, 0, 0xFFFF, 0])
         const LastWords   = cast(Math.Simd.U16x8, [0_u16, 0x0FFF, 0, 0x0FFF, 0, 0x0FFF, 0, 0x0FFF])
@@ -1539,7 +1539,7 @@ private impl Writer
         .bufferedBits = 0
     }
 
-    func crc8(bytes: const [..] u8)->u8
+    func crc8(bytes: [..] const u8)->u8
     {
         var checksum = 0_u8
         for byte in bytes

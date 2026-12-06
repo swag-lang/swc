@@ -76,7 +76,7 @@ impl ActionCapture
     // Returns the monitor `id` captures, or `Swag.U64.Max` when it captures no monitor.
     func screenIndex(id: WndId)->u64
     {
-        for &minted, index in screenIds where minted[] == id
+        for ref minted, index in screenIds where deref minted == id
         {
             return index
         }
@@ -102,7 +102,7 @@ impl ActionCapture
     // Returns the recorded monitor, or `Swag.U64.Max` for another command.
     func recordScreenIndex(id: WndId)->u64
     {
-        for &minted, index in recordScreenIds where minted[] == id
+        for ref minted, index in recordScreenIds where deref minted == id
         {
             return index
         }
@@ -344,7 +344,7 @@ impl MainWnd
     // Opens `img` in the editor as a new capture, or as `from` when given, gives it a
     // library file, saves it, and adds it to the recent strip. `linked` names the
     // image file the capture came from.
-    mtd newCapture(img: Image, linked: string = "", from: *Capture? = null, sourceKind = CaptureSourceKind.Unknown)
+    mtd newCapture(img: Image, linked: string = "", from: maybe *Capture = null, sourceKind = CaptureSourceKind.Unknown)
     {
         if not img.isValid()
         {
@@ -440,7 +440,7 @@ impl MainWnd
     mtd captureScreen(mode: CaptureMode, monitorIndex: u64 = 0)
     {
         g_CaptureMedia = .Picture
-        catch screenShot(me, mode, monitorIndex) { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedCaptureScreen, Swag.err) }
+        catch screenShot(me, mode, monitorIndex) as e { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedCaptureScreen, e) }
     }
 
     // Records an animation of an area chosen on the screen, or ends the recording in progress:
@@ -454,7 +454,7 @@ impl MainWnd
         }
 
         g_CaptureMedia = .Animation
-        catch screenShot(me, .Area) { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedRecordScreen, Swag.err) }
+        catch screenShot(me, .Area) as e { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedRecordScreen, e) }
     }
 
     // Starts a screen recording with the selected video sound tracks.
@@ -467,7 +467,7 @@ impl MainWnd
         }
 
         g_CaptureMedia = .Video
-        catch screenShot(me, mode, monitorIndex) { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedRecordScreen, Swag.err) }
+        catch screenShot(me, mode, monitorIndex) as e { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedRecordScreen, e) }
     }
 
     // Starts a screen recording on the monitor under the pointer.

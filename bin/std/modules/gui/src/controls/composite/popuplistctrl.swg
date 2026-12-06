@@ -15,7 +15,7 @@ struct PopupListCtrlItem
         // icon and wording. It receives Checked for the stored selection and Hot for the row
         // under the pointer, so a visual preset keeps the same interaction language as a text
         // entry without becoming a grid of buttons.
-        contentPainter: (func||(*PopupListCtrlItem, *PaintContext, Math.Rectangle, PaintItemFlags))?
+        contentPainter: maybe func||(*PopupListCtrlItem, *PaintContext, Math.Rectangle, PaintItemFlags)
     }
 
     commandId: String     // Owns a dynamically supplied identifier for as long as this item exists.
@@ -53,7 +53,7 @@ struct PopupListCtrl
         markSelectionOnly: bool
 
         // Emitted when the popup closes; the index is U32.Max when the action was canceled.
-        sigClosed: (func||(*PopupListCtrl, u32))?
+        sigClosed: maybe func||(*PopupListCtrl, u32)
 
         readonly
         {
@@ -309,7 +309,7 @@ internal impl IWnd for PopupListView
                 paintFlags.add(.Hot)
             }
 
-            theme.drawSubRect(painter, labelPos, &rects.selectionBox_Bk, colorSel)
+            theme.drawSubRect(painter, labelPos, ref rects.selectionBox_Bk, colorSel)
             labelPos.moveLeft(metrics.popupList_Padding)
 
             // The mark leads the row, the way a menu marks a checked entry: it is found before
@@ -329,7 +329,7 @@ internal impl IWnd for PopupListView
                     checkPos.y      = checkPos.vertCenter() - fntHeight * 0.5
                     checkPos.width  = fntHeight
                     checkPos.height = fntHeight
-                    theme.drawSubRect(painter, checkPos, &rects.btnCheck_CheckedMark, colorCheck)
+                    theme.drawSubRect(painter, checkPos, ref rects.btnCheck_CheckedMark, colorCheck)
                 }
 
                 labelPos.moveLeft(fntHeight + metrics.popupList_IconTextMargin)
@@ -361,12 +361,12 @@ internal impl IWnd for PopupListView
                 }
 
                 // Text
-                theme.setTextColors(&format, colorText)
+                theme.setTextColors(ref format, colorText)
                 format.horzAlignment = .Left
                 format.vertAlignment = .OpticalCenter
                 format.flags         = .Clip
                 format.font          = .font()
-                painter.drawRichString(labelPos, &it.name, format)
+                painter.drawRichString(labelPos, ref it.name, format)
             }
 
             y += .list.itemHeight
@@ -596,7 +596,7 @@ impl PopupListCtrl
 
     // Appends a selectable item and returns its stable heap object.
     #[Swag.Discardable]
-    mtd addItem(name: string, id: WndId? = null, icon: Icon = {}, userData0: *void? = null, userData1: *void? = null)->*PopupListCtrlItem
+    mtd addItem(name: string, id: maybe WndId = null, icon: Icon = {}, userData0: maybe *void = null, userData1: maybe *void = null)->*PopupListCtrlItem
     {
         with let item = .items.allocate()
         {

@@ -228,7 +228,7 @@ namespace
             case TokenId::SymTilde:
                 return constantFoldTilde(sema, result, node, view);
 
-            case TokenId::SymLeftBracket:
+            case TokenId::KwdDeref:
                 return constantFoldDeref(sema, result, view);
 
             default:
@@ -480,7 +480,7 @@ namespace
         {
             // Folding a dereference does not change the location it designates.
             // In particular, '&p[]' must preserve p even when p targets a subobject.
-            if (view.node() && view.node()->is(AstNodeId::UnaryExpr) && sema.token(view.node()->codeRef()).id == TokenId::SymLeftBracket)
+            if (view.node() && view.node()->is(AstNodeId::UnaryExpr) && sema.token(view.node()->codeRef()).id == TokenId::KwdDeref)
             {
                 const auto&        dereference = view.node()->cast<AstUnaryExpr>();
                 const SemaNodeView pointerView = sema.viewTypeConstant(dereference.nodeExprRef);
@@ -620,10 +620,10 @@ namespace
             case TokenId::SymTilde:
                 return checkTilde(sema, node, view);
 
-            case TokenId::SymAmpersand:
+            case TokenId::KwdRef:
                 return checkTakeAddress(sema, node, view);
 
-            case TokenId::SymLeftBracket:
+            case TokenId::KwdDeref:
                 return checkDeref(sema, view);
 
             case TokenId::ModifierMove:
@@ -644,14 +644,14 @@ Result AstUnaryExpr::semaPostNode(Sema& sema)
 
     // Parentheses preserve the designated storage, including a folded array index
     // or dereference whose address can be computed directly.
-    if (opId == TokenId::SymAmpersand)
+    if (opId == TokenId::KwdRef)
     {
         while (view.node() && view.node()->is(AstNodeId::ParenExpr))
             view = sema.viewNodeTypeConstantSymbol(view.node()->cast<AstParenExpr>().nodeExprRef);
     }
 
     // Function declarations are addressable even if they are not plain value expressions.
-    const bool takesFunctionAddress = opId == TokenId::SymAmpersand && isFunctionAddressOperand(view);
+    const bool takesFunctionAddress = opId == TokenId::KwdRef && isFunctionAddressOperand(view);
     if (!takesFunctionAddress)
         SWC_RESULT(SemaCheck::isValue(sema, view.nodeRef()));
 
@@ -696,7 +696,7 @@ Result AstUnaryExpr::semaPostNode(Sema& sema)
 
     // Index folding preserves the array's storage. Clear the folded element
     // value so codegen can emit its address; retain a pointer constant when possible.
-    if (opId == TokenId::SymAmpersand && view.cstRef().isValid() && isAddressableConstantIndex(sema, view))
+    if (opId == TokenId::KwdRef && view.cstRef().isValid() && isAddressableConstantIndex(sema, view))
     {
         const TypeRef childTypeRef = view.typeRef();
         sema.setType(view.nodeRef(), childTypeRef);
@@ -721,7 +721,7 @@ Result AstUnaryExpr::semaPostNode(Sema& sema)
         if (result.isValid())
         {
             sema.setConstant(sema.curNodeRef(), result);
-            if (opId == TokenId::SymLeftBracket)
+            if (opId == TokenId::KwdDeref)
                 sema.setIsLValue(*this);
 
             return Result::Continue;
@@ -730,10 +730,10 @@ Result AstUnaryExpr::semaPostNode(Sema& sema)
 
     switch (opId)
     {
-        case TokenId::SymLeftBracket:
+        case TokenId::KwdDeref:
             return semaDeref(sema, *this, view);
 
-        case TokenId::SymAmpersand:
+        case TokenId::KwdRef:
             // Address-taking permits mutation through aliases. Discard narrowing
             // so the result points to the declared storage type.
             if (sema.anyFrameHasNarrowFacts())

@@ -5,7 +5,7 @@ using Core, Gui
 
 // Opens a time address for editing. Relative jumps use the position at the time the sheet opened.
 // The reader supplies localized wording and receives the validated destination in seconds.
-func(T) createTimeDialog(view: *T, origin, duration: f64, title, help, error, confirm: string, seek: func(*T, f64))->*EditDlg
+func createTimeDialog!{T}(view: *T, origin, duration: f64, title, help, error, confirm: string, seek: func(*T, f64))->*EditDlg
 {
     let initial = timeText(origin)
     with var options: EditDlgOptions

@@ -12,12 +12,12 @@ private struct ParallelProfile
 private var g_ParallelProfiles:   [256] ParallelProfile
 private var g_ParallelTickBudget: AtomicValue!{u64}
 
-private func parallelProfile(entry: u64)->*ParallelProfile?
+private func parallelProfile(entry: u64)->maybe *ParallelProfile
 {
     let first = ((entry >> 4) ^ (entry >> 12) ^ (entry >> 20)) & 255
     for offset in 4
     {
-        let profile = &g_ParallelProfiles[(first + offset) & 255]
+        let profile = ref g_ParallelProfiles[(first + offset) & 255]
         var known   = profile.entry.load()
         if known == entry
         {
@@ -37,7 +37,7 @@ private func parallelProfile(entry: u64)->*ParallelProfile?
     return null
 }
 
-private func recordParallelCost(profile: *ParallelProfile?, count, elapsed: u64)->u64
+private func recordParallelCost(profile: maybe *ParallelProfile, count, elapsed: u64)->u64
 {
     var budget = g_ParallelTickBudget.load()
     if budget == 0
@@ -73,8 +73,8 @@ private struct ParallelDispatch
     next:        AtomicValue!{u64}
     end:         u64
     step:        u64
-    body:        (func||(u64, u64))?
-    cancelScope: *CancelScope?     // The caller's cancellation state, observed by every partition.
+    body:        maybe func||(u64, u64)
+    cancelScope: maybe *CancelScope     // The caller's cancellation state, observed by every partition.
 }
 
 // One runner of a parallel range, submitted to the scheduler as its own unit of work.
@@ -82,7 +82,7 @@ private struct ParallelDispatch
 struct ParallelChunk
 {
     using node: WorkNode     // Scheduler state and dynamic identity.
-    dispatch:   *ParallelDispatch?     // Borrowed until all runners have joined.
+    dispatch:   maybe *ParallelDispatch     // Borrowed until all runners have joined.
 }
 
 // Runs the compiler-generated body over [begin, end), splitting it across the worker pool.
@@ -107,7 +107,7 @@ struct ParallelChunk
 #[Swag.NoDoc]
 internal func __parallelRange(begin, end: u64, body: func||(u64, u64))
 {
-    let entry = cast(u64, cast(const *ClosureValue, &body).invoke)
+    let entry = cast(u64, cast(*const ClosureValue, ref body).invoke)
     parallelRange(begin, end, body, entry)
 }
 
@@ -117,7 +117,7 @@ internal func __parallelRange(begin, end: u64, body: func||(u64, u64))
 private struct ParallelFailure
 {
     mutex:      Mutex
-    ownedError: *ErrorRecord?
+    ownedError: maybe *ErrorRecord
 }
 
 impl ParallelFailure
@@ -148,10 +148,10 @@ impl ParallelFailure
 internal func __parallelRangeFallible(begin, end: u64, body: func||(u64, u64) fail) fail
 {
     var failure: ParallelFailure
-    let entry     = cast(u64, cast(const *ClosureValue, &body).invoke)
-    let partition = func|&body, &failure|(first, last: u64)
+    let entry     = cast(u64, cast(*const ClosureValue, ref body).invoke)
+    let partition = func|ref body, ref failure|(first, last: u64)
     {
-        catch body(first, last) { failure.record(Swag.err) }
+        catch body(first, last) as e { failure.record(e) }
     }
 
     parallelRange(begin, end, partition, entry)
@@ -235,7 +235,7 @@ private func parallelRange(begin, end: u64, body: func||(u64, u64), entry: u64)
 // Keep the partition storage out of serial calls, including empty and nested short loops.
 // Inlining would put the full worker array and its stack probes back in their entry frame.
 #[Swag.NoInline]
-private func dispatchParallelRange(begin, end, chunks, grain: u64, body: func||(u64, u64), profile: *ParallelProfile?, measure: bool)
+private func dispatchParallelRange(begin, end, chunks, grain: u64, body: func||(u64, u64), profile: maybe *ParallelProfile, measure: bool)
 {
     // Several blocks per runner let an idle runner take remaining work from a costly region.
     // The cost hint still imposes a minimum useful block size. At most eight times as many
@@ -256,20 +256,20 @@ private func dispatchParallelRange(begin, end, chunks, grain: u64, body: func||(
 
     for index in chunks
     {
-        let slice = &slices[index]
-        slice.dispatch   = &dispatch
-        slice.node.entry = &parallelChunkEntry
+        let slice = ref slices[index]
+        slice.dispatch   = ref dispatch
+        slice.node.entry = ref parallelChunkEntry
 
         // The caller participates directly, so its runner is never queued.
         if index != 0
         {
-            submitWork(&slice.node)
+            submitWork(ref slice.node)
         }
     }
 
     let started = measure ? __hostMonotonicTicks() : 0_u64
     body(begin, firstEnd)
-    let completed = dispatch.step + runParallelChunk(&slices[0])
+    let completed = dispatch.step + runParallelChunk(ref slices[0])
     if measure
     {
         discard recordParallelCost(profile, completed, __hostMonotonicTicks() - started)
@@ -277,7 +277,7 @@ private func dispatchParallelRange(begin, end, chunks, grain: u64, body: func||(
 
     for index in 1 until chunks
     {
-        waitWork(&slices[index].node)
+        waitWork(ref slices[index].node)
     }
 }
 

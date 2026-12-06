@@ -27,7 +27,7 @@ func audioPcmPacketSound()->SoundFile fail
     Swag.require(Slice.equals(destination, [0_s16, Swag.S16.Max, Swag.S16.Min, -1_s16]))
 
     var voice: Voice
-    voice.file = &file
+    voice.file = ref file
     voice.requestedEncoding = .Pcm16
     let decoded = expect voice.readBuffer()
     audioAssertBufferBytes(decoded.buffer, decoded.size, payload.toSlice())
@@ -36,7 +36,7 @@ func audioPcmPacketSound()->SoundFile fail
     let first = expect file.packet(0)
     let malformed:        [1] SoundPacket = [SoundPacket{first.sourceOffset, 3, 1}]
     var chunkSizeOutcome: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(file.sourcePath(), .Pcm16, 44_100, 2, malformed) as chunkSizeOutcome
+    discard catch SoundFile.openPcmPacketStream(file.sourcePath(), .Pcm16, 44_100, 2, malformed) into chunkSizeOutcome
     let chunkSize = chunkSizeOutcome.value()
     Swag.require((chunkSize is Errors.InvalidFormatError))
 }
@@ -46,7 +46,7 @@ func audioPcmPacketSound()->SoundFile fail
     var file = expect audioPcmPacketSound()
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     defer voice.destroy()
 
     discard expect voice.seekSampleFrame(1)
@@ -59,7 +59,7 @@ func audioPcmPacketSound()->SoundFile fail
 {
     var file = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"))
     var voice: Voice
-    voice.file = &file
+    voice.file = ref file
     voice.requestedEncoding = .Pcm16
 
     let {buffer: buffer0, size: size0} = expect voice.readBuffer()
@@ -79,16 +79,16 @@ func audioPcmPacketSound()->SoundFile fail
 {
     var file = expect SoundFile.load(audioGetTestDataPath("pcm8_mono_odd.wav"))
     var voice: Voice
-    voice.file = &file
+    voice.file = ref file
     voice.requestedEncoding = .Pcm16
 
     var decoded: [6] u8
-    let size = expect voice.decodeData(&decoded[0], decoded.count)
+    let size = expect voice.decodeData(ref decoded[0], decoded.count)
     Swag.require(size == decoded.count)
     Swag.require(voice.streamCurSeek == file.dataSize)
     audioAssertSamples(decoded, [-32768_s16, 0_s16, 32512_s16])
 
-    let empty = expect voice.decodeData(&decoded[0], decoded.count)
+    let empty = expect voice.decodeData(ref decoded[0], decoded.count)
     Swag.require(empty == 0)
 }
 
@@ -96,21 +96,21 @@ func audioPcmPacketSound()->SoundFile fail
 {
     var file = expect SoundFile.load(audioGetTestDataPath("pcm16_stereo.wav"), preloadData: false)
     var voice: Voice
-    voice.file = &file
+    voice.file = ref file
     voice.requestedEncoding = .Pcm16
 
     var buffer: [4] u8
-    let size0 = expect voice.decodeData(&buffer[0], buffer.count)
+    let size0 = expect voice.decodeData(ref buffer[0], buffer.count)
     Swag.require(size0 == 4)
     Swag.require(Slice.equals(buffer, [0x00, 0x80, 0xFF, 0xFF]))
     Swag.require(voice.streamCurSeek == 4)
 
-    let size1 = expect voice.decodeData(&buffer[0], buffer.count)
+    let size1 = expect voice.decodeData(ref buffer[0], buffer.count)
     Swag.require(size1 == 4)
     Swag.require(Slice.equals(buffer, [0x00, 0x00, 0xFF, 0x7F]))
     Swag.require(voice.streamCurSeek == 8)
 
-    let size2 = expect voice.decodeData(&buffer[0], buffer.count)
+    let size2 = expect voice.decodeData(ref buffer[0], buffer.count)
     Swag.require(size2 == 0)
 
     voice.closeBuffer()
@@ -129,18 +129,18 @@ func audioPcmPacketSound()->SoundFile fail
     var file = expect SoundFile.load(path.toString(), preloadData: false)
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(&file)
+    let voice = expect Voice.create(ref file)
     defer voice.destroy()
 
     expect File.writeAllBytes(path, bytes.toSlice()[0 until file.dataOffset + 1])
 
     var rejected: Swag.Error
-    discard catch file.readPayload(0, file.dataSize) as rejected
+    discard catch file.readPayload(0, file.dataSize) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
-    discard catch voice.readBuffer() as rejected
+    discard catch voice.readBuffer() into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
     var destination: [4] s16
-    catch file.decodePcm16(0, destination) as rejected
+    catch file.decodePcm16(0, destination) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }
 
@@ -160,12 +160,12 @@ func audioPcmPacketSound()->SoundFile fail
 
     const PastEnd: [1] SoundPacket = [SoundPacket{5, 4, 1}]
     var pastEndError: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, 2, PastEnd) as pastEndError
+    discard catch SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, 2, PastEnd) into pastEndError
     Swag.require(pastEndError.value() is Errors.InvalidFormatError)
 
     const WrappedOffset: [1] SoundPacket = [SoundPacket{Swag.U64.Max, 4, 1}]
     var wrappedOffsetError: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, 2, WrappedOffset) as wrappedOffsetError
+    discard catch SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, 2, WrappedOffset) into wrappedOffsetError
     Swag.require(wrappedOffsetError.value() is Errors.InvalidFormatError)
 }
 
@@ -185,7 +185,7 @@ func audioPcmPacketSound()->SoundFile fail
     const Packet: [1] SoundPacket = [SoundPacket{0, FrameBytes, 1}]
     let sound = expect SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, ChannelCount, Packet)
     var decodedSamples = 0_u64
-    expect sound.decodePcm16(func|&decodedSamples|(samples: const [..] s16)->bool
+    expect sound.decodePcm16(func|ref decodedSamples|(samples: [..] const s16)->bool
     {
         decodedSamples += samples.count
         return true

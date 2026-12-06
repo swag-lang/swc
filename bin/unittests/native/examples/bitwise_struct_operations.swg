@@ -12,7 +12,7 @@ struct ArtifactDigest
 }
 
 #[Swag.Safety(.Overflow, false)]
-func computeCrc32(bytes: const [..] u8)->u32
+func computeCrc32(bytes: [..] const u8)->u32
 {
     var crc = 0xFFFF_FFFF_u32
     for ch in bytes
@@ -35,7 +35,7 @@ func computeCrc32(bytes: const [..] u8)->u32
 }
 
 #[Swag.Safety(.Overflow, false)]
-func computeCrc64(bytes: const [..] u8)->u64
+func computeCrc64(bytes: [..] const u8)->u64
 {
     const Polynomial = 0x42F0_E1EB_A9EA_3693_u64
 
@@ -61,7 +61,7 @@ func computeCrc64(bytes: const [..] u8)->u64
 
 func buildDigest(payload: string, expectedCrc32: u32, expectedCrc64: u64)->ArtifactDigest
 {
-    let bytes = cast(const [..] u8, payload)
+    let bytes = cast([..] const u8, payload)
 
     var result: ArtifactDigest
     result.byteCount    = cast(u32, bytes.count)
@@ -75,7 +75,7 @@ func buildDigest(payload: string, expectedCrc32: u32, expectedCrc64: u64)->Artif
 #test
 {
     const manifest = "name,size,mtime\ntexture.png,24576,1712661000\nshader.bin,4096,1712662000"
-    let manifestBytes = cast(const [..] u8, manifest)
+    let manifestBytes = cast([..] const u8, manifest)
 
     Swag.require(manifestBytes.count == 71)
     Swag.require(computeCrc32("") == 0x0000_0000_u32)

@@ -7,7 +7,7 @@ func completeDynamicSwitch(value: any)->s32
     switch #complete value
     {
     case s32 as number:
-        return number[]
+        return deref number
     }
 }
 

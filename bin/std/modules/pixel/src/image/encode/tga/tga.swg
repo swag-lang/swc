@@ -17,7 +17,7 @@ public struct EncodeOptions
 }
 
 #[Swag.Inline]
-private func writeTgaPixel(target: [*] u8, src: const [*] u8, pixelFormat: PixelFormat)
+private func writeTgaPixel(target: [*] u8, src: [*] const u8, pixelFormat: PixelFormat)
 {
     switch pixelFormat
     {
@@ -25,11 +25,11 @@ private func writeTgaPixel(target: [*] u8, src: const [*] u8, pixelFormat: Pixel
         target[0] = src[0]
 
     case .BGR8:
-        cast(*u16, target)[] = cast(const *u16, src)[]
+        deref cast(*u16, target) = deref cast(*const u16, src)
         target[2] = src[2]
 
     case .BGRA8:
-        cast(*u32, target)[] = cast(const *u32, src)[]
+        deref cast(*u32, target) = deref cast(*const u32, src)
 
     case .RGB8:
         target[0] = src[2]
@@ -48,7 +48,7 @@ private func writeTgaPixel(target: [*] u8, src: const [*] u8, pixelFormat: Pixel
 }
 
 #[Swag.Inline]
-func sameTgaPixel(left, right: const [*] u8, bytesPerPixel: u64)->bool
+func sameTgaPixel(left, right: [*] const u8, bytesPerPixel: u64)->bool
 {
     if bytesPerPixel == 1
     {
@@ -57,13 +57,13 @@ func sameTgaPixel(left, right: const [*] u8, bytesPerPixel: u64)->bool
 
     if bytesPerPixel == 4
     {
-        return cast(const *u32, left)[] == cast(const *u32, right)[]
+        return deref cast(*const u32, left) == deref cast(*const u32, right)
     }
 
-    return cast(const *u16, left)[] == cast(const *u16, right)[] and left[2] == right[2]
+    return deref cast(*const u16, left) == deref cast(*const u16, right) and left[2] == right[2]
 }
 
-func tgaRunLength(src: const [*] u8, index, rowEnd, bytesPerPixel: u64)->u64
+func tgaRunLength(src: [*] const u8, index, rowEnd, bytesPerPixel: u64)->u64
 {
     var result: #returntype = 1
     let first = src + index * bytesPerPixel
@@ -100,7 +100,7 @@ func tgaRunLength(src: const [*] u8, index, rowEnd, bytesPerPixel: u64)->u64
     return result
 }
 
-private func nextTgaRawEnd(source: const [*] u8, first, packetEnd, rowEnd, bytesPerPixel: u64)->u64
+private func nextTgaRawEnd(source: [*] const u8, first, packetEnd, rowEnd, bytesPerPixel: u64)->u64
 {
     using Math.Simd
 
@@ -113,7 +113,7 @@ private func nextTgaRawEnd(source: const [*] u8, first, packetEnd, rowEnd, bytes
     var x = first
     if bytesPerPixel == 4
     {
-        let pixels = cast(const [*] u32, source)
+        let pixels = cast([*] const u32, source)
         while end - x >= 4
         {
             let matches = bitmask(load(pixels + x) == load(pixels + x + 1))
@@ -156,7 +156,7 @@ private func nextTgaRawEnd(source: const [*] u8, first, packetEnd, rowEnd, bytes
 
 func writeTgaRle(result: *ConcatBuffer, image: Image)
 {
-    let src = cast(const [*] u8, image.pixels.storage())
+    let src = cast([*] const u8, image.pixels.storage())
     let bytesPerPixel = cast(u64, image.bytesPerPixel)
     const BucketBytes = 32 * 1024
     result.setBucketSize(Math.min(image.byteCount + 128, cast(u64, BucketBytes)))
@@ -205,7 +205,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"TGA - Truevision Targa", ".tga;.icb;.vda;.vst"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var userOptions: EncodeOptions
         if options.buffer != null
@@ -215,7 +215,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"TGA encoder options must be Tga.EncodeOptions"}
             }
 
-            userOptions = cast(const *EncodeOptions, unwrap options.buffer)[]
+            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if image.width <= 0 or image.height <= 0 or not image.pixels.buffer
@@ -267,7 +267,7 @@ internal impl IImageEncoder for Encoder
             return
         }
 
-        let src           = cast(const [*] u8, image.pixels.storage())
+        let src           = cast([*] const u8, image.pixels.storage())
         let bytesPerPixel = cast(u64, image.bytesPerPixel)
         let pixelCount    = cast(u64, image.width) * cast(u64, image.height)
 

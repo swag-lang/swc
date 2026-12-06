@@ -16,9 +16,9 @@ public impl Image
         if .pixelFormat.isGrayscale() or .pixelFormat.bitDepth() != 8 or .alphaMode == .Premultiplied
         {
             var context = Math.clamp(factor, -1.0, 1.0)
-            .transformLogicalPixels(&context)
+            .transformLogicalPixels(ref context)
             {
-                let adjustment = cast(const *f32, unwrap userData)[]
+                let adjustment = deref cast(*const f32, unwrap userData)
                 value.r += adjustment
                 value.g += adjustment
                 value.b += adjustment
@@ -32,7 +32,7 @@ public impl Image
         var context   = {adjustment: cast(u8, Math.abs(level)), keepAlpha: keepAlpha}
         if level >= 0
         {
-            .visitVectorBytes(&context) #code(block, data)
+            .visitVectorBytes(ref context) #code(block, data)
             {
                 let params     = cast(*#decltype(context), unwrap data)
                 let adjustment = Math.Simd.splat(params.adjustment)
@@ -51,7 +51,7 @@ public impl Image
         }
         else
         {
-            .visitVectorBytes(&context) #code(block, data)
+            .visitVectorBytes(ref context) #code(block, data)
             {
                 let params     = cast(*#decltype(context), unwrap data)
                 let adjustment = Math.Simd.splat(params.adjustment)

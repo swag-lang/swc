@@ -98,8 +98,8 @@ const MaxSchematics = 512_u32
 
 struct ParseResult
 {
-    locks:     [*] Heights?
-    keys:      [*] Heights?
+    locks:     maybe [*] Heights
+    keys:      maybe [*] Heights
     lockCount: u32
     keyCount:  u32
 }
@@ -107,8 +107,8 @@ struct ParseResult
 func parseInit()->ParseResult
 {
     var r: ParseResult
-    r.locks = cast([*] Heights?, testAlloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
-    r.keys  = cast([*] Heights?, testAlloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
+    r.locks = cast(maybe [*] Heights, testAlloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
+    r.keys  = cast(maybe [*] Heights, testAlloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
     return r
 }
 
@@ -126,7 +126,7 @@ func parseFree(r: *ParseResult)
 
 // Parse a single 7-row schematic starting at `startPos`.
 // Returns the position after the schematic (past trailing blank line).
-func parseOneSchematic(bytes: const [..] u8, startPos: u32, result: *ParseResult)->u32
+func parseOneSchematic(bytes: [..] const u8, startPos: u32, result: *ParseResult)->u32
 {
     var pos = startPos
 
@@ -233,7 +233,7 @@ func parseOneSchematic(bytes: const [..] u8, startPos: u32, result: *ParseResult
 func parse(text: string)->ParseResult
 {
     var result = parseInit()
-    let bytes  = cast(const [..] u8, text)
+    let bytes  = cast([..] const u8, text)
     var pos: u32
 
     for
@@ -242,7 +242,7 @@ func parse(text: string)->ParseResult
         {
             break
         }
-        let newPos = parseOneSchematic(bytes, pos, &result)
+        let newPos = parseOneSchematic(bytes, pos, ref result)
         if newPos == pos
         {
             break
@@ -287,10 +287,10 @@ struct SolveResult
 func solve(text: string)->SolveResult
 {
     var pr = parse(text)
-    defer parseFree(&pr)
+    defer parseFree(ref pr)
 
     var result: SolveResult
-    result.part1 = countFittingPairs(&pr)
+    result.part1 = countFittingPairs(ref pr)
     return result
 }
 
@@ -342,7 +342,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var pr = parse(SampleInput)
-    defer parseFree(&pr)
+    defer parseFree(ref pr)
 
     Swag.require(pr.lockCount == 2_u32)
     Swag.require(pr.keyCount == 3_u32)
@@ -368,7 +368,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var pr = parse(SampleInput)
-    defer parseFree(&pr)
+    defer parseFree(ref pr)
 
     let keys = unwrap pr.keys
 
@@ -398,8 +398,8 @@ func solve(text: string)->SolveResult
 #test
 {
     var pr = parse(SampleInput)
-    defer parseFree(&pr)
-    let count = countFittingPairs(&pr)
+    defer parseFree(ref pr)
+    let count = countFittingPairs(ref pr)
     Swag.require(count == 3_u64)
 }
 
@@ -414,7 +414,7 @@ func solve(text: string)->SolveResult
 #test
 {
     var sr: SolveResult
-    with &sr
+    with ref sr
     {
         .part1 = 42
     }
@@ -470,7 +470,7 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
     var pr = parseInit()
     Swag.require(pr.lockCount == 0_u32)
     Swag.require(pr.keyCount == 0_u32)
-    parseFree(&pr)
+    parseFree(ref pr)
 }
 
 // Single lock schematic
@@ -485,7 +485,7 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 .#...
 ....."""
     var pr = parse(single)
-    defer parseFree(&pr)
+    defer parseFree(ref pr)
     Swag.require(pr.lockCount == 1_u32)
     Swag.require(pr.keyCount == 0_u32)
     let locks = unwrap pr.locks
@@ -508,7 +508,7 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #.###
 #####"""
     var pr = parse(single)
-    defer parseFree(&pr)
+    defer parseFree(ref pr)
     Swag.require(pr.lockCount == 0_u32)
     Swag.require(pr.keyCount == 1_u32)
     let keys = unwrap pr.keys
@@ -570,7 +570,7 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     var pr = parse(SampleInput)
-    defer parseFree(&pr)
+    defer parseFree(ref pr)
 
     let locks = unwrap pr.locks
     let keys  = unwrap pr.keys
@@ -602,7 +602,7 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #.#.#
 #####"""
     var pr = parse(keyStr)
-    defer parseFree(&pr)
+    defer parseFree(ref pr)
     Swag.require(pr.keyCount == 1_u32)
     let keys = unwrap pr.keys
     // Only bottom 2 rows have '#' → heights should be 1 for cols 0,2,4

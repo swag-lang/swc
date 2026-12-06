@@ -16,7 +16,7 @@ func autoInlineValue(value: u8)->u8
 #[Swag.Inline]
 func storeWidenedAutoInlineValue(value: u64, result: *u64)
 {
-    result[] = value
+    deref result = value
 }
 
 struct AutoInlineReceiver
@@ -52,7 +52,7 @@ func invokeMaterializedAutoInlineClosure(callback: AutoInlineCallback)->u32
 #test
 {
     var widened: u64
-    storeWidenedAutoInlineValue(autoInlineValue(41), &widened)
+    storeWidenedAutoInlineValue(autoInlineValue(41), ref widened)
     Swag.require(widened == 42)
 
     let kind = AutoInlineArgumentKind.Second
@@ -62,6 +62,6 @@ func invokeMaterializedAutoInlineClosure(callback: AutoInlineCallback)->u32
     Swag.require(invokeMaterializedAutoInlineClosure(func|offset|(value) => value + offset) == 42)
 
     var receiver = AutoInlineReceiver{41}
-    receiver.storeNextValue(&widened)
+    receiver.storeNextValue(ref widened)
     Swag.require(widened == 42)
 }

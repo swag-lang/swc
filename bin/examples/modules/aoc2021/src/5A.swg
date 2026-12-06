@@ -57,7 +57,7 @@ func day5A()
     {
         expect
         {
-            discard try r.match(#raw "(\d+),(\d+) -> (\d+),(\d+)", l[])
+            discard try r.match(#raw "(\d+),(\d+) -> (\d+),(\d+)", deref l)
             var x0 = try StrConv.toS32(r.getCapture(1))
             var y0 = try StrConv.toS32(r.getCapture(2))
             var x1 = try StrConv.toS32(r.getCapture(3))
@@ -69,8 +69,8 @@ func day5A()
             continue
         }
 
-        Core.orderMinMax(&x0, &x1)
-        Core.orderMinMax(&y0, &y1)
+        Core.orderMinMax(ref x0, ref x1)
+        Core.orderMinMax(ref y0, ref y1)
 
         if x0 != x1
         {
@@ -78,8 +78,8 @@ func day5A()
             for x in cast(u64, x0) to cast(u64, x1)
             {
                 let c = m.ptr2(x, yy0, W)
-                total += (c[] == 1 ? 1 : 0)
-                c[]   += 1
+                total += (deref c == 1 ? 1 : 0)
+                deref c   += 1
             }
         }
         else if y0 != y1
@@ -88,8 +88,8 @@ func day5A()
             for y in cast(u64, y0) to cast(u64, y1)
             {
                 let c = m.ptr2(xx0, y, W)
-                total += (c[] == 1 ? 1 : 0)
-                c[]   += 1
+                total += (deref c == 1 ? 1 : 0)
+                deref c   += 1
             }
         }
     }

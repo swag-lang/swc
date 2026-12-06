@@ -25,7 +25,7 @@ impl Text
     #[Swag.Inline]
     mtd const view()->string
     {
-        return Swag.makeString(&.storage[0], .len)
+        return Swag.makeString(ref .storage[0], .len)
     }
 }
 

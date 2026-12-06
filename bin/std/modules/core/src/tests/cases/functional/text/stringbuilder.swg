@@ -42,7 +42,7 @@ func assertBuilderString(value: String, expected: string)->bool
     var allocator: Swag.Allocator
     allocator.setup()
     allocator.configure(false, false, false, false, false)
-    let backing: Swag.IAllocator = &allocator
+    let backing: Swag.IAllocator = ref allocator
 
     scope
     {

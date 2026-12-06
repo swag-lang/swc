@@ -12,7 +12,6 @@ private func determinant3x3(a, b, c, d, e, f, g, h, i: f32)->f32
 // [[Core.Math.Matrix4x4.multiplied]] applies `A` first and then `B`. OpenGL reads this row-major
 // storage as column-major, which represents the equivalent transposed matrix under its
 // column-vector convention.
-#[Serialization.Final]
 struct Matrix4x4
 {
     public m: [4, 4] f32     // Matrix elements addressed by row, then column.
@@ -219,7 +218,7 @@ impl Matrix4x4
     // Replaces this matrix with its inverse; the determinant must be nonzero.
     mtd invert()
     {
-        me[] = me.inverted()
+        deref me = me.inverted()
     }
 
     // Returns the inverse matrix; its determinant must be nonzero.

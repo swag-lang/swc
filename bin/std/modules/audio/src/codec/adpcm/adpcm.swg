@@ -79,7 +79,7 @@ internal func blockFrameCount(encoding: SoundFileEncoding, channels: u32, blockB
     }
 }
 
-private func readS16(bytes: const [..] u8, offset: u64)->s32
+private func readS16(bytes: [..] const u8, offset: u64)->s32
 {
     let low  = bytes[offset]
     let high = bytes[offset + 1]
@@ -185,7 +185,7 @@ private impl Codec
 {
     // Reads the predictor table a Microsoft `fmt ` chunk carries after its samples-per-block
     // field, or installs the format's own seven pairs when the chunk carries none.
-    mtd readCoefficients(config: const [..] u8)
+    mtd readCoefficients(config: [..] const u8)
     {
         .coefficients.clear()
         if config.count >= 4
@@ -205,7 +205,7 @@ private impl Codec
         .coefficients.add(MsCoefficients)
     }
 
-    mtd decodeMs(destination: [*] s16, packet: const [..] u8, frames: u64) fail
+    mtd decodeMs(destination: [*] s16, packet: [..] const u8, frames: u64) fail
     {
         let channelCount = cast(u64, .channels)
         var states: [MaxChannels] MsChannel
@@ -217,7 +217,7 @@ private impl Codec
                 fail InvalidFormatError{"Microsoft ADPCM block selects a predictor outside its table"}
             }
 
-            with let state = &states[channel]
+            with let state = ref states[channel]
             {
                 .previousCoefficient = me.coefficients[choice * 2]
                 .olderCoefficient    = me.coefficients[choice * 2 + 1]
@@ -248,7 +248,7 @@ private impl Codec
         }
     }
 
-    mtd decodeIma(destination: [*] s16, packet: const [..] u8, frames: u64) fail
+    mtd decodeIma(destination: [*] s16, packet: [..] const u8, frames: u64) fail
     {
         let channelCount = cast(u64, .channels)
         var states: [MaxChannels] ImaChannel
@@ -309,7 +309,7 @@ impl IPacketCodec for Codec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .AdpcmMs or encoding == .AdpcmIma
 
-    mtd impl initialize(config: const [..] u8, sampleRateHz, channels: u32) fail
+    mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
         if not sampleRateHz or not channels or channels > MaxChannels
         {
@@ -325,7 +325,7 @@ impl IPacketCodec for Codec
 
     mtd impl reset() {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: const [..] u8)->u64 fail
+    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let frames = blockFrameCount(.sourceEncoding, .channels, packet.count)
         if not frames

@@ -72,13 +72,13 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.archive
 private var g_Texts: Texts
 
 // Returns the visible strings of the archive viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Registers this viewer's strings before the registry names its plugin.
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.archive")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.archive")
 }
 
 #run

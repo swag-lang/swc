@@ -31,7 +31,7 @@ private const PizDirectBits = 12_u32
 
 private struct PizBits
 {
-    source:    const [..] u8
+    source:    [..] const u8
     remaining: u64
     cursor:    u64
     window:    u64
@@ -50,7 +50,7 @@ private impl PizBits
 
         if .source.count - .cursor >= 8
         {
-            let word  = Math.bigEndianToNative(cast(const [*] u64, .source.buffer + .cursor)[0])
+            let word  = Math.bigEndianToNative(cast([*] const u64, .source.buffer + .cursor)[0])
             let bytes = (64 - .buffered) >> 3
             .window   |= word >> .buffered
             .cursor   += bytes
@@ -108,7 +108,7 @@ private struct PizHuffman
 
 private impl PizHuffman
 {
-    mtd build(packed: const [..] u8, firstSymbol, repeatSymbol: u32, scratch: *PizScratch) fail
+    mtd build(packed: [..] const u8, firstSymbol, repeatSymbol: u32, scratch: *PizScratch) fail
     {
         let alphabet = cast(u64, repeatSymbol - firstSymbol) + 1
         scratch.lengths.resize(alphabet)
@@ -221,7 +221,7 @@ private impl PizHuffman
     }
 
     #[Swag.Inline]
-    mtd const readLong(bits: *PizBits, symbols: const [..] u32)->u32 fail
+    mtd const readLong(bits: *PizBits, symbols: [..] const u32)->u32 fail
     {
         if bits.buffered < .longest
         {
@@ -263,7 +263,7 @@ private impl PizHuffman
 }
 
 #[Swag.Inline]
-private func decodeDirectPizSamples(bits: *PizBits, direct: const [*] u32, rootBits: u32, output: [..] u16, first: u64)->u64
+private func decodeDirectPizSamples(bits: *PizBits, direct: [*] const u32, rootBits: u32, output: [..] u16, first: u64)->u64
 {
     let source     = bits.source.buffer
     let inputLimit = bits.source.count >= 8 ? bits.source.count - 7 : 0
@@ -284,7 +284,7 @@ private func decodeDirectPizSamples(bits: *PizBits, direct: const [*] u32, rootB
                 break
             }
 
-            let word  = Math.bigEndianToNative(cast(const [*] u64, source + cursor)[0])
+            let word  = Math.bigEndianToNative(cast([*] const u64, source + cursor)[0])
             let bytes = (64 - buffered) >> 3
             window   |= word >> buffered
             cursor   += bytes
@@ -312,7 +312,7 @@ private func decodeDirectPizSamples(bits: *PizBits, direct: const [*] u32, rootB
     return index
 }
 
-private func decodePizHuffman(packed: const [..] u8, output: [..] u16, scratch: *PizScratch) fail
+private func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScratch) fail
 {
     if packed.count < 20
     {
@@ -338,7 +338,7 @@ private func decodePizHuffman(packed: const [..] u8, output: [..] u16, scratch: 
     var index: u64
     while bits.remaining
     {
-        index = decodeDirectPizSamples(&bits, scratch.direct.storage(), table.rootBits, output, index)
+        index = decodeDirectPizSamples(ref bits, scratch.direct.storage(), table.rootBits, output, index)
         if not bits.remaining
         {
             break
@@ -374,7 +374,7 @@ private func decodePizHuffman(packed: const [..] u8, output: [..] u16, scratch: 
         }
         else
         {
-            symbol = try table.readLong(&bits, scratch.symbols.toSlice())
+            symbol = try table.readLong(ref bits, scratch.symbols.toSlice())
         }
 
         if symbol == repeatSymbol
@@ -412,7 +412,7 @@ private func decodePizHuffman(packed: const [..] u8, output: [..] u16, scratch: 
 }
 
 #[Swag.Inline]
-private func(FullRange: bool) pizWaveletPair(low, high: u16)->[2] u16
+private func pizWaveletPair!{FullRange: bool}(low, high: u16)->[2] u16
 {
     #static if FullRange
     {
@@ -430,7 +430,7 @@ private func(FullRange: bool) pizWaveletPair(low, high: u16)->[2] u16
 }
 
 #[Swag.Inline]
-private func(FullRange: bool) pizWaveletVectors(low, high: Simd.U16x8)->[2] Simd.U16x8
+private func pizWaveletVectors!{FullRange: bool}(low, high: Simd.U16x8)->[2] Simd.U16x8
 {
     #static if FullRange
     {
@@ -446,7 +446,7 @@ private func(FullRange: bool) pizWaveletVectors(low, high: Simd.U16x8)->[2] Simd
 }
 
 #[Swag.Inline]
-private func(FullRange: bool, Lane) writeFinePizWaveletRow(target: [*] u16, first, second: Simd.U16x8)
+private func writeFinePizWaveletRow!{FullRange: bool, Lane}(target: [*] u16, first, second: Simd.U16x8)
 {
     // A 32-bit lane holds both words of a FLOAT sample so they stay together
     // through the horizontal permutation. The arithmetic remains word-sized.
@@ -461,7 +461,7 @@ private func(FullRange: bool, Lane) writeFinePizWaveletRow(target: [*] u16, firs
     Simd.store(target + 8, cast #bit(Simd.U16x8, Simd.interleaveHigh(even, odd)))
 }
 
-private func(FullRange: bool, SampleWords: u64) undoPizWavelet(samples: [*] u16, width, rows: u64)
+private func undoPizWavelet!{FullRange: bool, SampleWords: u64}(samples: [*] u16, width, rows: u64)
 {
     let rowStride = width * SampleWords
     let limit     = Math.min(width, rows)
@@ -560,7 +560,7 @@ private func(FullRange: bool, SampleWords: u64) undoPizWavelet(samples: [*] u16,
     }
 }
 
-private func(FullRange: bool) undoPizChannel(samples: [*] u16, width, rows, sampleWords: u64)
+private func undoPizChannel!{FullRange: bool}(samples: [*] u16, width, rows, sampleWords: u64)
 {
     if sampleWords == 1
     {
@@ -572,7 +572,7 @@ private func(FullRange: bool) undoPizChannel(samples: [*] u16, width, rows, samp
     }
 }
 
-func decodePizScanlines(packed: const [..] u8, expected, width, rows: u64, channels: const [..] Channel, scratch: *PizScratch, output: *Array!{u8}) fail
+func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, channels: [..] const Channel, scratch: *PizScratch, output: *Array!{u8}) fail
 {
     if packed.count < 8
     {

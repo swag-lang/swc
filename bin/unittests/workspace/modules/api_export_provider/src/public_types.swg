@@ -1,7 +1,7 @@
 #global public
 
 alias DepCount = s32
-alias DepNullableCallback = func(value: const *u8?)->s32
+alias DepNullableCallback = func(value: maybe *const u8)->s32
 
 #[Swag.NoDuplicate]
 enum DepMode: s16
@@ -95,7 +95,7 @@ func makeDepDefaultAccessField(value: s32)->DepDefaultAccessField
     return {shownValue: value, defaultValue: value + 1}
 }
 
-struct(T) DepGenericLayout
+struct DepGenericLayout!{T}
 {
     public value: T
 }
@@ -132,7 +132,7 @@ impl DepOpaqueGenericBox
         .seed = seed
     }
 
-    mtd(T) addSeed(value: T)->T
+    mtd addSeed!{T}(value: T)->T
     {
         return value + cast(T, .seed)
     }
@@ -164,7 +164,7 @@ namespace DepTools
     }
 
     #[Swag.ConstExpr]
-    func(T) hash32WithGeneratedFullName(value: T)->u32
+    func hash32WithGeneratedFullName!{T}(value: T)->u32
     {
         #static if #defined(T.IHash32)
         {
@@ -203,7 +203,7 @@ namespace DepSharedRng
     }
 
     #[Swag.Opaque]
-    struct(T = MWC) Rng
+    struct Rng!{T = MWC}
     {
         public rng: T
     }
@@ -211,7 +211,7 @@ namespace DepSharedRng
     impl Rng
     {
         #[Inline]
-        func(TA) makeScratch()->Rng!{TA}
+        func makeScratch!{TA}()->Rng!{TA}
         {
             var result: #returntype
             return result

@@ -30,14 +30,14 @@ const PersistentText: string = #run
     return cast(string, data)
 }
 
-const PersistentBytes: const [..] u8 = #run
+const PersistentBytes: [..] const u8 = #run
 {
     var data: [4] u8
     data[0] = 1
     data[1] = 2
     data[2] = 3
     data[3] = 4
-    return cast(const [..] u8, data)
+    return cast([..] const u8, data)
 }
 
 struct TextHolder
@@ -47,7 +47,7 @@ struct TextHolder
 
 struct BytesHolder
 {
-    bytes: const [..] u8
+    bytes: [..] const u8
 }
 
 struct AnyPair
@@ -114,7 +114,7 @@ const PersistentBytesHolder: BytesHolder = #run
     data[3] = 4
 
     var holder: BytesHolder
-    holder.bytes = cast(const [..] u8, data)
+    holder.bytes = cast([..] const u8, data)
     return holder
 }
 

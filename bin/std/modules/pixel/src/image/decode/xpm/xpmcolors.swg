@@ -543,7 +543,7 @@ private const MaxNameBytes = 20
 #[Swag.Inline]
 private func packColor(red, green, blue: u32)->u32 => 0xFF00_0000 | (blue << 16) | (green << 8) | red
 
-private func namedColor(source: const [..] u8)->{value: u32, found: bool}
+private func namedColor(source: [..] const u8)->{value: u32, found: bool}
 {
     var word:   [MaxNameBytes] u8
     var length: u64
@@ -599,8 +599,8 @@ private func namedColor(source: const [..] u8)->{value: u32, found: bool}
     while first < end
     {
         let middle = first + (end - first) / 2
-        let color  = &Colors[middle]
-        let order  = Latin1.compare(name, cast(const [..] u8, color.name))
+        let color  = ref Colors[middle]
+        let order  = Latin1.compare(name, cast([..] const u8, color.name))
         if order == 0
         {
             return {color.value, true}
@@ -619,7 +619,7 @@ private func namedColor(source: const [..] u8)->{value: u32, found: bool}
     return {0, false}
 }
 
-private func readHex(bytes: const [..] u8)->u32 fail
+private func readHex(bytes: [..] const u8)->u32 fail
 {
     var result: u32
     for byte in bytes
@@ -636,7 +636,7 @@ private func readHex(bytes: const [..] u8)->u32 fail
     return result
 }
 
-private func sharpColor(bytes: const [..] u8)->u32 fail
+private func sharpColor(bytes: [..] const u8)->u32 fail
 {
     let digits = bytes.count / 3
     if not digits or digits > 4 or digits * 3 != bytes.count
@@ -656,7 +656,7 @@ private func sharpColor(bytes: const [..] u8)->u32 fail
     return packColor(channels[0], channels[1], channels[2])
 }
 
-private func deviceColor(bytes: const [..] u8)->u32 fail
+private func deviceColor(bytes: [..] const u8)->u32 fail
 {
     var channels: [3] u32
     var offset:   u64
@@ -686,7 +686,7 @@ private func deviceColor(bytes: const [..] u8)->u32 fail
     return packColor(channels[0], channels[1], channels[2])
 }
 
-internal func decodeColor(bytes: const [..] u8)->u32 fail
+internal func decodeColor(bytes: [..] const u8)->u32 fail
 {
     if not bytes.count
     {
@@ -698,7 +698,7 @@ internal func decodeColor(bytes: const [..] u8)->u32 fail
         return try sharpColor(bytes[1 until bytes.count])
     }
 
-    if bytes.count > 4 and not Latin1.compare(bytes[until 4], cast(const [..] u8, "rgb:"), ignoreCase: true)
+    if bytes.count > 4 and not Latin1.compare(bytes[until 4], cast([..] const u8, "rgb:"), ignoreCase: true)
     {
         return try deviceColor(bytes[4 until bytes.count])
     }

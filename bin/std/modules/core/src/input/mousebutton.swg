@@ -21,13 +21,13 @@ public func mouseButtonFromStorageIndex(index: u64)->MouseButton
         Swag.panic("invalid mouse button storage index", #curlocation)
     }
 
-    let typeEnum = assume cast(const *TypeInfoEnum, #typeof(MouseButton))
+    let typeEnum = assume cast(*const TypeInfoEnum, #typeof(MouseButton))
     let value    = cast(s32, index)
-    for &caseInfo in typeEnum.values where caseInfo.value
+    for ref caseInfo in typeEnum.values where caseInfo.value
     {
-        if cast(const *s32, caseInfo.value)[] == value
+        if deref cast(*const s32, caseInfo.value) == value
         {
-            return cast(const *MouseButton, caseInfo.value)[]
+            return deref cast(*const MouseButton, caseInfo.value)
         }
     }
 

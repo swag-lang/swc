@@ -9,14 +9,14 @@ namespace WinFsp
     struct NativeMountContext
     {
         late volume:     *Volume
-        defaultSecurity: *void?
+        defaultSecurity: maybe *void
         activity:        MountActivity
     }
 
     // The directory buffer `emitFspDir` appends entries to.
     struct FspEmitContext
     {
-        buffer:      *void?
+        buffer:      maybe *void
         length:      u32
         transferred: *u32
     }
@@ -29,11 +29,11 @@ namespace WinFsp
         => mountContext(fileSystem).volume
 
     // A file context is the node id itself, so there is nothing to allocate or release.
-    func idFromContext(context: *void?)->u64 => cast(u64, context)
-    func contextFromId(nodeId: u64)->*void?  => cast(*void?, nodeId)
+    func idFromContext(context: maybe *void)->u64 => cast(u64, context)
+    func contextFromId(nodeId: u64)->maybe *void  => cast(maybe *void, nodeId)
 
     // Converts a zero-terminated UTF-16 string from WinFsp; null gives an empty string.
-    func stringFromWide(value: [*] u16?)->String
+    func stringFromWide(value: maybe [*] u16)->String
     {
         if not value
         {
@@ -45,7 +45,7 @@ namespace WinFsp
 
     // Copies the security descriptor of a node, or the default one when it stores none, and
     // reports the size needed when the buffer is too short.
-    func copySecurity(fileSystem: *FspFileSystem, nodeId: u64, security: *void?, securitySize: *u64)->s32
+    func copySecurity(fileSystem: *FspFileSystem, nodeId: u64, security: maybe *void, securitySize: *u64)->s32
     {
         let context = mountContext(fileSystem)
         context.volume.accessLock.lockShared()
@@ -56,11 +56,11 @@ namespace WinFsp
             return StatusObjectNameNotFound
         }
 
-        let available = securitySize[]
+        let available = deref securitySize
         let stored    = node.security.toSlice()
         if stored.count
         {
-            securitySize[] = stored.count
+            deref securitySize = stored.count
             if security and available < stored.count
             {
                 return StatusBufferOverflow
@@ -75,7 +75,7 @@ namespace WinFsp
         }
 
         let required = cast(u64, GetSecurityDescriptorLength(context.defaultSecurity))
-        securitySize[] = required
+        deref securitySize = required
         if security and available < required
         {
             return StatusBufferOverflow
@@ -96,7 +96,7 @@ namespace WinFsp
     func fspGetVolumeInfo(fileSystem: *FspFileSystem, info: *FspVolumeInfo)->s32
     {
         var label: [128] u8
-        let status = callbackGetVolumeInfo(mountedVolume(fileSystem), &info.totalSize, &info.freeSize, label.buffer, cast(u32, label.count))
+        let status = callbackGetVolumeInfo(mountedVolume(fileSystem), ref info.totalSize, ref info.freeSize, label.buffer, cast(u32, label.count))
         if status != StatusSuccess
         {
             return status
@@ -114,7 +114,7 @@ namespace WinFsp
     }
 
     #[Swag.CallingConvention(.C)]
-    func fspSetVolumeLabel(fileSystem: *FspFileSystem, label: [*] u16?, info: *FspVolumeInfo)->s32
+    func fspSetVolumeLabel(fileSystem: *FspFileSystem, label: maybe [*] u16, info: *FspVolumeInfo)->s32
     {
         let value  = stringFromWide(label)
         let status = callbackSetVolumeLabel(mountedVolume(fileSystem), value.buffer)
@@ -123,12 +123,12 @@ namespace WinFsp
 
     // Answers the access check made before an open: the attributes and security of `path`.
     #[Swag.CallingConvention(.C)]
-    func fspGetSecurityByName(fileSystem: *FspFileSystem, path: [*] u16?, attributes: *u32?, security: *void?, securitySize: *u64?)->s32
+    func fspGetSecurityByName(fileSystem: *FspFileSystem, path: maybe [*] u16, attributes: maybe *u32, security: maybe *void, securitySize: maybe *u64)->s32
     {
         let value  = stringFromWide(path)
         var nodeId: u64
         var info:   FileInfo
-        let status = callbackLookup(mountedVolume(fileSystem), value.buffer, &nodeId, &info)
+        let status = callbackLookup(mountedVolume(fileSystem), value.buffer, ref nodeId, ref info)
         if status != StatusSuccess
         {
             return status
@@ -136,14 +136,14 @@ namespace WinFsp
 
         if attributes
         {
-            attributes[] = info.fileAttributes
+            deref attributes = info.fileAttributes
         }
 
         return securitySize ? copySecurity(fileSystem, nodeId, security, securitySize) : StatusSuccess
     }
 
     // If the normalized name is unset, WinFsp reports an uppercase path to Windows.
-    private func writeNormalizedPath(openInfo: *FspOpenFileInfo, requested: [*] u16?, stored: string)
+    private func writeNormalizedPath(openInfo: *FspOpenFileInfo, requested: maybe [*] u16, stored: string)
     {
         let buffer = openInfo.normalizedName
         if not buffer or not requested
@@ -171,9 +171,9 @@ namespace WinFsp
 
     // Creates the node; bit 0 of `createOptions`, `FILE_DIRECTORY_FILE`, asks for a directory.
     #[Swag.CallingConvention(.C)]
-    func fspCreate(fileSystem: *FspFileSystem, path: [*] u16?, createOptions, _, attributes: u32, security: *void?, allocationSize: u64, fileContext: *(*void?), info: *FspOpenFileInfo)->s32
+    func fspCreate(fileSystem: *FspFileSystem, path: maybe [*] u16, createOptions, _, attributes: u32, security: maybe *void, allocationSize: u64, fileContext: *maybe *void, info: *FspOpenFileInfo)->s32
     {
-        let activity = &mountContext(fileSystem).activity
+        let activity = ref mountContext(fileSystem).activity
         activity.mutex.lock()
         defer activity.mutex.unlock()
         if activity.stopping
@@ -187,11 +187,11 @@ namespace WinFsp
         let securitySize = security ? GetSecurityDescriptorLength(security) : 0
         var nodeId:         u64
         var normalizedPath: String
-        let status       = callbackCreate(mounted, value.buffer, directory, attributes, allocationSize, security, securitySize, &nodeId, &info.fileInfo, &normalizedPath)
+        let status       = callbackCreate(mounted, value.buffer, directory, attributes, allocationSize, security, securitySize, ref nodeId, ref info.fileInfo, ref normalizedPath)
         if status == StatusSuccess
         {
             writeNormalizedPath(info, path, normalizedPath)
-            fileContext[]    = contextFromId(nodeId)
+            deref fileContext    = contextFromId(nodeId)
             activity.handles += 1
         }
 
@@ -199,9 +199,9 @@ namespace WinFsp
     }
 
     #[Swag.CallingConvention(.C)]
-    func fspOpen(fileSystem: *FspFileSystem, path: [*] u16?, _, _: u32, fileContext: *(*void?), info: *FspOpenFileInfo)->s32
+    func fspOpen(fileSystem: *FspFileSystem, path: maybe [*] u16, _, _: u32, fileContext: *maybe *void, info: *FspOpenFileInfo)->s32
     {
-        let activity = &mountContext(fileSystem).activity
+        let activity = ref mountContext(fileSystem).activity
         activity.mutex.lock()
         defer activity.mutex.unlock()
         if activity.stopping
@@ -212,11 +212,11 @@ namespace WinFsp
         let value  = stringFromWide(path)
         var nodeId:         u64
         var normalizedPath: String
-        let status = callbackLookup(mountedVolume(fileSystem), value.buffer, &nodeId, &info.fileInfo, &normalizedPath)
+        let status = callbackLookup(mountedVolume(fileSystem), value.buffer, ref nodeId, ref info.fileInfo, ref normalizedPath)
         if status == StatusSuccess
         {
             writeNormalizedPath(info, path, normalizedPath)
-            fileContext[]    = contextFromId(nodeId)
+            deref fileContext    = contextFromId(nodeId)
             activity.handles += 1
         }
 
@@ -224,56 +224,56 @@ namespace WinFsp
     }
 
     #[Swag.CallingConvention(.C)]
-    func fspOverwrite(fileSystem: *FspFileSystem, fileContext: *void?, attributes: u32, replaceAttributes: u8, allocationSize: u64, info: *FileInfo)->s32
+    func fspOverwrite(fileSystem: *FspFileSystem, fileContext: maybe *void, attributes: u32, replaceAttributes: u8, allocationSize: u64, info: *FileInfo)->s32
         => callbackOverwrite(mountedVolume(fileSystem), idFromContext(fileContext), attributes, replaceAttributes, allocationSize, info)
 
     #[Swag.CallingConvention(.C)]
-    func fspCleanup(fileSystem: *FspFileSystem, fileContext: *void?, _: [*] u16?, flags: u32)
+    func fspCleanup(fileSystem: *FspFileSystem, fileContext: maybe *void, _: maybe [*] u16, flags: u32)
     {
         callbackCleanup(mountedVolume(fileSystem), idFromContext(fileContext), flags)
     }
 
     // Keep cached and mapped files busy until the driver's final close, after cleanup.
     #[Swag.CallingConvention(.C)]
-    func fspClose(fileSystem: *FspFileSystem, _: *void?)
+    func fspClose(fileSystem: *FspFileSystem, _: maybe *void)
     {
         mountContext(fileSystem).activity.release()
     }
 
     #[Swag.CallingConvention(.C)]
-    func fspRead(fileSystem: *FspFileSystem, fileContext: *void?, buffer: *void?, offset: u64, length: u32, transferred: *u32)->s32
+    func fspRead(fileSystem: *FspFileSystem, fileContext: maybe *void, buffer: maybe *void, offset: u64, length: u32, transferred: *u32)->s32
         => callbackRead(mountedVolume(fileSystem), idFromContext(fileContext), buffer, offset, length, transferred)
 
     #[Swag.CallingConvention(.C)]
-    func fspWrite(fileSystem: *FspFileSystem, fileContext: *void?, buffer: *void?, offset: u64, length: u32, writeToEnd, constrained: u8, transferred: *u32, info: *FileInfo)->s32
+    func fspWrite(fileSystem: *FspFileSystem, fileContext: maybe *void, buffer: maybe *void, offset: u64, length: u32, writeToEnd, constrained: u8, transferred: *u32, info: *FileInfo)->s32
         => callbackWrite(mountedVolume(fileSystem), idFromContext(fileContext), buffer, offset, length, writeToEnd, constrained, transferred, info)
 
     // WinFsp passes no information when it flushes the whole volume.
     #[Swag.CallingConvention(.C)]
-    func fspFlush(fileSystem: *FspFileSystem, fileContext: *void?, info: *FileInfo?)->s32
+    func fspFlush(fileSystem: *FspFileSystem, fileContext: maybe *void, info: maybe *FileInfo)->s32
     {
         var scratch: FileInfo
-        return callbackFlush(mountedVolume(fileSystem), idFromContext(fileContext), info ? info : &scratch)
+        return callbackFlush(mountedVolume(fileSystem), idFromContext(fileContext), info ? info : ref scratch)
     }
 
     #[Swag.CallingConvention(.C)]
-    func fspGetFileInfo(fileSystem: *FspFileSystem, fileContext: *void?, info: *FileInfo)->s32
+    func fspGetFileInfo(fileSystem: *FspFileSystem, fileContext: maybe *void, info: *FileInfo)->s32
         => callbackGetFileInfo(mountedVolume(fileSystem), idFromContext(fileContext), info)
 
     #[Swag.CallingConvention(.C)]
-    func fspSetBasicInfo(fileSystem: *FspFileSystem, fileContext: *void?, attributes: u32, creationTime, lastAccessTime, lastWriteTime, changeTime: u64, info: *FileInfo)->s32
+    func fspSetBasicInfo(fileSystem: *FspFileSystem, fileContext: maybe *void, attributes: u32, creationTime, lastAccessTime, lastWriteTime, changeTime: u64, info: *FileInfo)->s32
         => callbackSetBasicInfo(mountedVolume(fileSystem), idFromContext(fileContext), attributes, creationTime, lastAccessTime, lastWriteTime, changeTime, info)
 
     #[Swag.CallingConvention(.C)]
-    func fspSetFileSize(fileSystem: *FspFileSystem, fileContext: *void?, newSize: u64, setAllocationSize: u8, info: *FileInfo)->s32
+    func fspSetFileSize(fileSystem: *FspFileSystem, fileContext: maybe *void, newSize: u64, setAllocationSize: u8, info: *FileInfo)->s32
         => callbackSetFileSize(mountedVolume(fileSystem), idFromContext(fileContext), newSize, setAllocationSize, info)
 
     #[Swag.CallingConvention(.C)]
-    func fspCanDelete(fileSystem: *FspFileSystem, fileContext: *void?, _: [*] u16?)->s32
+    func fspCanDelete(fileSystem: *FspFileSystem, fileContext: maybe *void, _: maybe [*] u16)->s32
         => callbackCanDelete(mountedVolume(fileSystem), idFromContext(fileContext))
 
     #[Swag.CallingConvention(.C)]
-    func fspRename(fileSystem: *FspFileSystem, fileContext: *void?, oldPath, newPath: [*] u16?, replace: u8)->s32
+    func fspRename(fileSystem: *FspFileSystem, fileContext: maybe *void, oldPath, newPath: maybe [*] u16, replace: u8)->s32
     {
         let oldValue = stringFromWide(oldPath)
         let newValue = stringFromWide(newPath)
@@ -281,13 +281,13 @@ namespace WinFsp
     }
 
     #[Swag.CallingConvention(.C)]
-    func fspGetSecurity(fileSystem: *FspFileSystem, fileContext: *void?, security: *void?, securitySize: *u64)->s32
+    func fspGetSecurity(fileSystem: *FspFileSystem, fileContext: maybe *void, security: maybe *void, securitySize: *u64)->s32
         => copySecurity(fileSystem, idFromContext(fileContext), security, securitySize)
 
     // Applies a security change to the descriptor of a node, starting from the default one when it
     // stores none.
     #[Swag.CallingConvention(.C)]
-    func fspSetSecurity(fileSystem: *FspFileSystem, fileContext: *void?, information: u32, modification: *void?)->s32
+    func fspSetSecurity(fileSystem: *FspFileSystem, fileContext: maybe *void, information: u32, modification: maybe *void)->s32
     {
         let context = mountContext(fileSystem)
         let nodeId  = idFromContext(fileContext)
@@ -305,9 +305,9 @@ namespace WinFsp
             stored.add(node.security.toSlice())
         }
 
-        let input  = stored.count ? cast(const *void?, stored.buffer) : context.defaultSecurity
-        var updated: *void?
-        let status = (g_WinFsp.setSecurityDescriptor)(input, information, modification, &updated)
+        let input  = stored.count ? cast(maybe *const void, stored.buffer) : context.defaultSecurity
+        var updated: maybe *void
+        let status = (g_WinFsp.setSecurityDescriptor)(input, information, modification, ref updated)
         if status != StatusSuccess
         {
             return status
@@ -320,7 +320,7 @@ namespace WinFsp
     }
 
     // Appends one entry to the WinFsp directory buffer; 0 once it is full.
-    func emitFspDir(emitContext: *void?, name: const [*] u8?, info: const *FileInfo)->u8
+    func emitFspDir(emitContext: maybe *void, name: maybe [*] const u8, info: *const FileInfo)->u8
     {
         let context    = cast(*FspEmitContext, unwrap emitContext)
         let name16     = Utf16.toZeroTerminated(cString(name))
@@ -336,10 +336,10 @@ namespace WinFsp
         Swag.memset(storage.storage(), 0, bytes)
         let dirInfo = cast(*FspDirInfo, storage.storage())
         dirInfo.size     = cast(u16, bytes)
-        dirInfo.fileInfo = info[]
+        dirInfo.fileInfo = deref info
         if nameLength
         {
-            Swag.memcpy(&dirInfo.fileName[0], name16.storage(), nameLength * #sizeof(u16))
+            Swag.memcpy(ref dirInfo.fileName[0], name16.storage(), nameLength * #sizeof(u16))
         }
 
         return (g_WinFsp.addDirInfo)(dirInfo, context.buffer, context.length, context.transferred)
@@ -347,12 +347,12 @@ namespace WinFsp
 
     // Lists a directory into `buffer`, and marks its end once every entry fit.
     #[Swag.CallingConvention(.C)]
-    func fspReadDirectory(fileSystem: *FspFileSystem, fileContext: *void?, _, marker: [*] u16?, buffer: *void?, length: u32, transferred: *u32)->s32
+    func fspReadDirectory(fileSystem: *FspFileSystem, fileContext: maybe *void, _, marker: maybe [*] u16, buffer: maybe *void, length: u32, transferred: *u32)->s32
     {
         let markerValue = stringFromWide(marker)
         var context     = FspEmitContext{buffer: buffer, length: length, transferred: transferred}
         var complete: u8
-        let status      = callbackReadDirectory(mountedVolume(fileSystem), idFromContext(fileContext), markerValue.buffer, &emitFspDir, &context, &complete)
+        let status      = callbackReadDirectory(mountedVolume(fileSystem), idFromContext(fileContext), markerValue.buffer, ref emitFspDir, ref context, ref complete)
         if status == StatusSuccess and complete
         {
             discard (g_WinFsp.addDirInfo)(null, buffer, length, transferred)
@@ -363,12 +363,12 @@ namespace WinFsp
 
     // Reports one entry of a directory by name, in the WinFsp layout.
     #[Swag.CallingConvention(.C)]
-    func fspGetDirInfoByName(fileSystem: *FspFileSystem, fileContext: *void?, name: [*] u16?, dirInfo: *FspDirInfo)->s32
+    func fspGetDirInfoByName(fileSystem: *FspFileSystem, fileContext: maybe *void, name: maybe [*] u16, dirInfo: *FspDirInfo)->s32
     {
         let value  = stringFromWide(name)
         var info:       FileInfo
         var storedName: String
-        let status = callbackGetDirInfoByName(mountedVolume(fileSystem), idFromContext(fileContext), value.buffer, &info, &storedName)
+        let status = callbackGetDirInfoByName(mountedVolume(fileSystem), idFromContext(fileContext), value.buffer, ref info, ref storedName)
         if status != StatusSuccess
         {
             return status
@@ -384,7 +384,7 @@ namespace WinFsp
         let bytes     = #offsetof(FspDirInfo.fileName) + nameBytes
         dirInfo.size     = cast(u16, bytes)
         dirInfo.fileInfo = info
-        Swag.memcpy(&dirInfo.fileName[0], name16.storage(), nameBytes)
+        Swag.memcpy(ref dirInfo.fileName[0], name16.storage(), nameBytes)
         return StatusSuccess
     }
 
@@ -392,7 +392,7 @@ namespace WinFsp
     #[Swag.CallingConvention(.C)]
     func fspDispatcherStopped(fileSystem: *FspFileSystem, _: u8)
     {
-        let activity = &mountContext(fileSystem).activity
+        let activity = ref mountContext(fileSystem).activity
         activity.mutex.lock()
         defer activity.mutex.unlock()
         activity.stopping = true
@@ -408,27 +408,27 @@ namespace WinFsp
     {
         with var result: #returntype
         {
-            .getVolumeInfo     = &fspGetVolumeInfo
-            .setVolumeLabel    = &fspSetVolumeLabel
-            .getSecurityByName = &fspGetSecurityByName
-            .create            = &fspCreate
-            .open              = &fspOpen
-            .overwrite         = &fspOverwrite
-            .cleanup           = &fspCleanup
-            .close             = &fspClose
-            .read              = &fspRead
-            .write             = &fspWrite
-            .flush             = &fspFlush
-            .getFileInfo       = &fspGetFileInfo
-            .setBasicInfo      = &fspSetBasicInfo
-            .setFileSize       = &fspSetFileSize
-            .canDelete         = &fspCanDelete
-            .rename            = &fspRename
-            .getSecurity       = &fspGetSecurity
-            .setSecurity       = &fspSetSecurity
-            .readDirectory     = &fspReadDirectory
-            .getDirInfoByName  = &fspGetDirInfoByName
-            .dispatcherStopped = &fspDispatcherStopped
+            .getVolumeInfo     = ref fspGetVolumeInfo
+            .setVolumeLabel    = ref fspSetVolumeLabel
+            .getSecurityByName = ref fspGetSecurityByName
+            .create            = ref fspCreate
+            .open              = ref fspOpen
+            .overwrite         = ref fspOverwrite
+            .cleanup           = ref fspCleanup
+            .close             = ref fspClose
+            .read              = ref fspRead
+            .write             = ref fspWrite
+            .flush             = ref fspFlush
+            .getFileInfo       = ref fspGetFileInfo
+            .setBasicInfo      = ref fspSetBasicInfo
+            .setFileSize       = ref fspSetFileSize
+            .canDelete         = ref fspCanDelete
+            .rename            = ref fspRename
+            .getSecurity       = ref fspGetSecurity
+            .setSecurity       = ref fspSetSecurity
+            .readDirectory     = ref fspReadDirectory
+            .getDirInfoByName  = ref fspGetDirInfoByName
+            .dispatcherStopped = ref fspDispatcherStopped
         }
 
         return result

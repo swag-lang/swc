@@ -13,7 +13,7 @@ struct RenderOglReadback
 {
     buffer:    GLuint
     capacity:  s64
-    mapping:   *void?
+    mapping:   maybe *void
     drawing:   GLsync
     transfer:  GLsync
     source:    GLuint
@@ -45,7 +45,7 @@ impl RenderOglReadback
     // Returns false if OpenGL refuses the resources. Only one transfer may be pending.
     // Buffer storage is reused across submissions of the same or smaller size. The positive
     // rectangle must fit in a signed 32-bit byte count at four bytes per pixel.
-    mtd submit(target: const *RenderTarget, x, y, width, height: s32)->bool
+    mtd submit(target: *const RenderTarget, x, y, width, height: s32)->bool
     {
         Swag.assert(not .isPending() and not .failed)
         Swag.assert(x >= 0 and y >= 0 and width > 0 and height > 0)
@@ -55,9 +55,9 @@ impl RenderOglReadback
         if .capacity < bytes
         {
             var previous: GLint
-            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous)
+            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref previous)
             .releaseBuffer()
-            glGenBuffers(1, &.buffer)
+            glGenBuffers(1, ref .buffer)
             if not .buffer
             {
                 .failed = true
@@ -67,8 +67,8 @@ impl RenderOglReadback
             glBindBuffer(GL_PIXEL_PACK_BUFFER, .buffer)
             defer glBindBuffer(GL_PIXEL_PACK_BUFFER, cast(GLuint, previous))
             var major, minor: GLint
-            glGetIntegerv(GL_MAJOR_VERSION, &major)
-            glGetIntegerv(GL_MINOR_VERSION, &minor)
+            glGetIntegerv(GL_MAJOR_VERSION, ref major)
+            glGetIntegerv(GL_MINOR_VERSION, ref minor)
             let persistent = major > 4 or
                              (major == 4 and minor >= 4) or
                              RenderOgl.hasExtension("GL_ARB_buffer_storage")
@@ -91,7 +91,7 @@ impl RenderOglReadback
             }
 
             var allocated: GLint
-            glGetBufferParameteriv(GL_PIXEL_PACK_BUFFER, GL_BUFFER_SIZE, &allocated)
+            glGetBufferParameteriv(GL_PIXEL_PACK_BUFFER, GL_BUFFER_SIZE, ref allocated)
             if allocated < bytes
             {
                 .failed = true
@@ -174,7 +174,7 @@ impl RenderOglReadback
         }
 
         var previous: GLint
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous)
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref previous)
         glBindBuffer(GL_PIXEL_PACK_BUFFER, .buffer)
         defer glBindBuffer(GL_PIXEL_PACK_BUFFER, cast(GLuint, previous))
         if not .mapping and stride == rowBytes
@@ -195,7 +195,7 @@ impl RenderOglReadback
                 return false
             }
 
-            let source = cast(const [*] u8, mapped)
+            let source = cast([*] const u8, mapped)
             if stride == rowBytes
             {
                 Memory.copy(destination.buffer, source, .byteCount)
@@ -266,7 +266,7 @@ private impl RenderOglReadback
         if .mapping
         {
             var previous: GLint
-            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous)
+            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref previous)
             glBindBuffer(GL_PIXEL_PACK_BUFFER, .buffer)
             discard glUnmapBuffer(GL_PIXEL_PACK_BUFFER)
             glBindBuffer(GL_PIXEL_PACK_BUFFER, cast(GLuint, previous))
@@ -275,7 +275,7 @@ private impl RenderOglReadback
 
         if .buffer
         {
-            glDeleteBuffers(1, &.buffer)
+            glDeleteBuffers(1, ref .buffer)
         }
 
         .buffer   = 0
@@ -296,12 +296,12 @@ private impl RenderOglReadback
     mtd startTransfer()
     {
         var framebuffer, buffer, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &framebuffer)
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer)
-        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment)
-        glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength)
-        glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows)
-        glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels)
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, ref framebuffer)
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref buffer)
+        glGetIntegerv(GL_PACK_ALIGNMENT, ref alignment)
+        glGetIntegerv(GL_PACK_ROW_LENGTH, ref rowLength)
+        glGetIntegerv(GL_PACK_SKIP_ROWS, ref skipRows)
+        glGetIntegerv(GL_PACK_SKIP_PIXELS, ref skipPixels)
         defer
         {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, cast(GLuint, framebuffer))

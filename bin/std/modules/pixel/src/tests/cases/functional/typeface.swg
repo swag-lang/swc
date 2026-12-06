@@ -2,14 +2,14 @@
 
 using Swag, Core
 
-private func checkTypeFaceCreation(name: string, bytes: const [..] u8) fail { discard try TypeFace.create(name, bytes) }
+private func checkTypeFaceCreation(name: string, bytes: [..] const u8) fail { discard try TypeFace.create(name, bytes) }
 
 // A rejected face must not try to destroy the uninitialized native face during failure cleanup.
 #test
 {
     const truncated: [4] u8 = [0, 1, 0, 0]
     var loadErrorOutcome: Swag.Error
-    catch checkTypeFaceCreation("pixel-test-truncated-font", truncated) as loadErrorOutcome
+    catch checkTypeFaceCreation("pixel-test-truncated-font", truncated) into loadErrorOutcome
     let loadError = loadErrorOutcome.value()
     Swag.require(loadError != null)
 }

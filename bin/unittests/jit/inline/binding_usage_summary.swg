@@ -16,24 +16,24 @@ func mixedUses(repeated, assigned, addressed: s32, values: [..] s32)->s32
     var assignedValue  = assigned
     var addressedValue = addressed
     assignedValue += 3
-    let pointer = &addressedValue
-    pointer[] += 5
+    let pointer = ref addressedValue
+    deref pointer += 5
     for value in values
     {
         total += value
     }
-    return total + assignedValue + pointer[]
+    return total + assignedValue + deref pointer
 }
 
 #[Swag.Inline]
 func readAddressed(value: s32)->s32
 {
-    let pointer = &value
-    return pointer[]
+    let pointer = ref value
+    return deref pointer
 }
 
 #[Swag.Inline]
-func(T) genericRepeat(value: T)->T => value + value
+func genericRepeat!{T}(value: T)->T => value + value
 
 #[Swag.Inline]
 func countOnly(values: s32...)->u64 => values.count
@@ -53,8 +53,8 @@ func sumPack(values: s32...)->s32
 func mutateElement(values: [..] s32, index: u32)->s32
 {
     values[index] += 7
-    let pointer = &values[index]
-    pointer[] += 3
+    let pointer = ref values[index]
+    deref pointer += 3
     return values[index]
 }
 

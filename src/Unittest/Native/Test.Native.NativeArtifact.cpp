@@ -8,6 +8,7 @@
 #include "Backend/Debug/SymbolTable.h"
 #include "Backend/JIT/JITExecManager.h"
 #include "Backend/Linker/LinkDebugMerge.CodeView.h"
+#include "Backend/Linker/Linker.PE.h"
 #include "Backend/Linker/ObjectWriter.ELF.h"
 #include "Backend/Linker/Reader.COFF.h"
 #include "Backend/Micro/MachineCode.h"
@@ -937,6 +938,66 @@ SWC_TEST_BEGIN(NativeArtifact_LinkMergesArchiveMemberDebugInfo)
 }
 SWC_TEST_END()
 
+// An executable that links static dependencies keeps each of its functions and read-only allocations
+// as an object of its own until the link has reduced them with the members of its dependencies.
+SWC_TEST_BEGIN(NativeArtifact_PeExecutableKeepsItsContentAsObjectsUntilTheLink)
+{
+    static constexpr auto           K_TEST_NAME = "NativeArtifact_PeExecutableKeepsItsContentAsObjectsUntilTheLink";
+    const NativeArtifactTestFixture fixture(ctx.global(), makeNativeArtifactCmdLine());
+    NativeBackendBuilder&           builder = *fixture.nativeBuilder;
+    builder.mergedRData.name                = ".rdata";
+    builder.mergedRData.bytes.append("padpayload");
+    builder.mergedRData.bytes.pushBack(std::byte{0});
+    builder.rdataAllocations.push_back({.sourceOffset = 0, .size = 11, .align = 1, .emittedOffset = 0});
+    builder.mergedData.name            = ".data";
+    builder.mergedData.characteristics = PE::SCN_CNT_INITIALIZED_DATA | PE::SCN_MEM_READ | PE::SCN_MEM_WRITE | PE::SCN_ALIGN_8BYTES;
+    builder.mergedData.bytes.appendLe64(0);
+    builder.mergedData.relocations.push_back({.offset = 0, .symbolName = builder.scopedSymbolNames().rdataBase, .addend = 3});
+
+    MachineCode code;
+    code.bytes.pushBack(std::byte{0xC3});
+    NativeFunctionInfo info{.symbol = makeTestFunction(*fixture.compilerCtx, "own_function"), .machineCode = &code, .symbolName = "__swc_fn_00000001_000001_aaaaaaaa", .debugName = "own_function"};
+
+    builder.objectDescriptions.resize(3);
+    for (uint32_t index = 0; index < 3; ++index)
+    {
+        builder.objectDescriptions[index].index                = index;
+        builder.objectDescriptions[index].objPath              = std::format("own_{}.obj", index);
+        builder.objectDescriptions[index].splitRDataReferences = true;
+    }
+    builder.objectDescriptions[0].includeData = true;
+    builder.objectDescriptions[1].functions.push_back(&info);
+    builder.objectDescriptions[2].rdataAllocationIndex = 0;
+    builder.objectDescriptions[2].rdataAllocationCount = 1;
+
+    LinkImage               image;
+    std::vector<CoffObject> own;
+    SWC_RESULT(PELinker::buildOwnContentForTest(builder, image, own));
+
+    const Utf8 constant = builder.rdataAllocationSymbol(builder.rdataAllocations.front());
+    const auto defines  = [](const CoffObject& object, const std::string_view section, const Utf8& name) {
+        return object.definedSymbols.size() == 1 && object.definedSymbols.front().name == name && object.definedSymbols.front().value == 0 &&
+               object.sections[object.definedSymbols.front().sectionIndex].name.view() == section;
+    };
+    if (own.size() != 2 || !defines(own[0], ".text", info.symbolName) || !defines(own[1], ".rdata", constant))
+        return failNativeArtifactTest(K_TEST_NAME, "the function and the constant are not objects of their own");
+    if (std::ranges::contains(image.symbols, info.symbolName, &LinkSymbol::name) || std::ranges::contains(image.symbols, constant, &LinkSymbol::name))
+        return failNativeArtifactTest(K_TEST_NAME, "the image already holds what the objects define");
+
+    bool namesConstant = false;
+    for (const LinkSection& section : image.sections)
+        namesConstant |= std::ranges::contains(section.relocs, constant, &LinkReloc::symbolName);
+    if (!namesConstant)
+        return failNativeArtifactTest(K_TEST_NAME, "the writable data does not name the constant it points into");
+
+    Diagnostic diag;
+    if (!mergeCoffObjectsIntoImage(image, diag, std::move(own)))
+        return failNativeArtifactTest(K_TEST_NAME, "the objects do not merge into the image");
+    if (!std::ranges::contains(image.symbols, info.symbolName, &LinkSymbol::name) || !std::ranges::contains(image.symbols, constant, &LinkSymbol::name))
+        return failNativeArtifactTest(K_TEST_NAME, "the merged image lost a function or a constant");
+}
+SWC_TEST_END()
+
 // Every archive member names its functions for the runtime, whatever the configuration. A program that
 // links the member folds those names into its own table, so its stack traces keep the library's frames.
 SWC_TEST_BEGIN(NativeArtifact_ArchiveMemberNamesItsFunctions)
@@ -1703,7 +1764,7 @@ func addOne(value: s32)->s32
     return value + 1
 }
 
-var GAddOne: UnaryFn = &addOne
+var GAddOne: UnaryFn = ref addOne
 var GValue = 41
 var GZero: s32
 
@@ -1875,7 +1936,7 @@ func directlyUsed()->u32
 #[Swag.NoInline]
 func staticallyReferenced()->u32 => 17
 
-var GValueFn: ValueFn = &staticallyReferenced
+var GValueFn: ValueFn = ref staticallyReferenced
 var GHolder:  Holder
 
 #main
@@ -1943,17 +2004,17 @@ struct ExportedHolder
     text: string = ""
 }
 
-struct(T) GenericHolder
+struct GenericHolder!{T}
 {
     text: string = ""
     value: T
 }
 
 #[Swag.NoInline]
-func equalSmall(left, right: const *GenericHolder!{s32})->bool => left[] == right[]
+func equalSmall(left, right: *const GenericHolder!{s32})->bool => deref left == deref right
 
 #[Swag.NoInline]
-func equalLarge(left, right: const *GenericHolder!{u64})->bool => left[] == right[]
+func equalLarge(left, right: *const GenericHolder!{u64})->bool => deref left == deref right
 
 #[Swag.NoInline]
 internal func reachedFromExport()->u32 => 11

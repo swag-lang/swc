@@ -17,7 +17,7 @@ using Swag, Core, File
     host.setup(900, 700, dpiScale: 1.5)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
-    let dlg  = FileDlg.create(&host.surface, {mode: .SelectFolder, initialFolder: root.toString(), showLocationsPane: false})
+    let dlg  = FileDlg.create(ref host.surface, {mode: .SelectFolder, initialFolder: root.toString(), showLocationsPane: false})
     var rect = dlg.surface!.position
     rect.width = 540 * dlg.surface.dpiScale
     dlg.surface.setPosition(rect)
@@ -70,9 +70,9 @@ using Swag, Core, File
     var host: Testing.HeadlessHost
     host.setup(700, 460)
     let current = Path.combine(root, "Folder 2")
-    let browser = FileBrowserCtrl.create(&host.root, {initialFolder: current.toString(), showLocationsPane: false}, {0, 0, 680, 420})
+    let browser = FileBrowserCtrl.create(ref host.root, {initialFolder: current.toString(), showLocationsPane: false}, {0, 0, 680, 420})
     var opened: bool
-    host.app.sigFrame += func|host = &host, &opened|(_)
+    host.app.sigFrame += func|host = ref host, ref opened|(_)
     {
         if opened
         {
@@ -98,7 +98,7 @@ using Swag, Core, File
     browser.pathBar.breadcrumb.openMenu(browser.pathBar.breadcrumb.items.count - 2)
     Swag.require(opened)
     var expected = Path.combine(root, "Folder 1")
-    Path.normalize(&expected)
+    Path.normalize(ref expected)
     Swag.require(browser.currentFolder == expected, Format.toString("expected %, found %", expected, browser.currentFolder))
 }
 
@@ -116,7 +116,7 @@ using Swag, Core, File
     opt.showLocationsPane = false
     opt.filters.add({name: "Text", extensions: ".txt;.md"})
 
-    let fb = FileBrowserCtrl.create(&host.root, opt, {0, 0, 600, 400})
+    let fb = FileBrowserCtrl.create(ref host.root, opt, {0, 0, 600, 400})
     Swag.require((fb.editFile != null))
     Swag.require((fb.comboType != null))
     Swag.require((fb.listCtrl != null))
@@ -171,7 +171,7 @@ using Swag, Core, File
     opt.showLocationsPane = false
     opt.shortcuts.add({type: Env.SpecialDirectory.Desktop, name: "Workspace"})
 
-    let fb = FileBrowserCtrl.create(&host.root, opt, {0, 0, 600, 400})
+    let fb = FileBrowserCtrl.create(ref host.root, opt, {0, 0, 600, 400})
     Swag.require(fb.comboType.items.count == 1)
     Swag.require(fb.options.shortcuts.count == 6)
     Swag.require((fb.editFile != null))
@@ -223,11 +223,11 @@ using Swag, Core, File
     options.mode              = .SelectFolder
     options.initialFolder     = upper.toString()
     options.showLocationsPane = false
-    options.state             = &state
+    options.state             = ref state
 
     var host: Testing.HeadlessHost
     host.setup(640, 460)
-    let browser = FileBrowserCtrl.create(&host.root, options, {0, 0, 600, 400})
+    let browser = FileBrowserCtrl.create(ref host.root, options, {0, 0, 600, 400})
     browser.recordRecentFolder(upper.toString())
     browser.recordRecentFolder(lower.toString())
 
@@ -247,11 +247,11 @@ using Swag, Core, File
     {
         .mode  = .SelectFile
         .showLocationsPane = false
-        .state = &state
+        .state = ref state
         .filters.add({name: "Text", extensions: ".txt"})
     }
 
-    let fb = FileBrowserCtrl.create(&host.root, opt, {0, 0, 600, 400})
+    let fb = FileBrowserCtrl.create(ref host.root, opt, {0, 0, 600, 400})
     Swag.require(Math.abs(fb.listCtrl.header.itemWidthAt(1) - 155) < 0.5)
     Swag.require(Math.abs(fb.listCtrl.header.itemWidthAt(2) - 77) < 0.5)
 
@@ -272,9 +272,9 @@ using Swag, Core, File
     host.root.applyLayout()
     host.pump()
     var checked: bool
-    host.app.sigFrame += func|host = &host, fb, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, fb, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -290,7 +290,7 @@ using Swag, Core, File
             Swag.require(item!.icon.color == host.theme.colors.arc)
         }
 
-        checked[] = true
+        deref checked = true
         popup.setEndModal(null)
     }
 
@@ -315,7 +315,7 @@ using Swag, Core, File
     opt.showLocationsPane = false
     opt.filters.add({name: "Encrypted container", extensions: ".scv"})
 
-    let fb = FileBrowserCtrl.create(&host.root, opt)
+    let fb = FileBrowserCtrl.create(ref host.root, opt)
     fb.dockStyle = .Center
     host.root.applyLayout()
     fb.applyLayout()
@@ -345,7 +345,7 @@ using Swag, Core, File
 
     var host: Testing.HeadlessHost
     host.setup(640, 460)
-    let fb = FileBrowserCtrl.create(&host.root, {mode: .SelectFile, showLocationsPane: false, initialFolder: root.toString()}, {0, 0, 600, 400})
+    let fb = FileBrowserCtrl.create(ref host.root, {mode: .SelectFile, showLocationsPane: false, initialFolder: root.toString()}, {0, 0, 600, 400})
     Swag.require(fb.listCtrl.lines.count == 3)
 
     fb.pathField.setText("md")
@@ -377,7 +377,7 @@ using Swag, Core, File
     opt.showDrives    = false
     opt.initialFolder = root.toString()
     opt.shortcuts.add({type: Env.SpecialDirectory.Temp, name: "Current"})
-    let fb     = FileBrowserCtrl.create(&host.root, opt, {0, 0, 180, 300})
+    let fb     = FileBrowserCtrl.create(ref host.root, opt, {0, 0, 180, 300})
     let places = unwrap fb.placesBar
     for name in ["Documents", "Downloads", "Pictures", "Music", "Videos"]
     {
@@ -392,16 +392,16 @@ using Swag, Core, File
     let target = places.stops[places.visibleCount].path.toString()
 
     var opened: bool
-    host.app.sigFrame += func|host = &host, places, target, opened = &opened|(_)
+    host.app.sigFrame += func|host = ref host, places, target, opened = ref opened|(_)
     {
-        if opened[]
+        if deref opened
         {
             return
         }
 
         let popup = unwrap host.capturedPopupMenu()
         Swag.require(popup.items.count == places.stops.count - places.visibleCount)
-        opened[] = true
+        deref opened = true
         popup.setEndModal(target)
     }
 
@@ -433,7 +433,7 @@ using Swag, Core, File
     options.mode          = .SelectFile
     options.showDrives    = false
     options.initialFolder = folder.toString()
-    let browser = FileBrowserCtrl.create(&host.root, options, {0, 0, 600, 400})
+    let browser = FileBrowserCtrl.create(ref host.root, options, {0, 0, 600, 400})
     let places  = unwrap browser.placesBar
     places.addPlace("Case", place.toString())
 
@@ -449,7 +449,7 @@ using Swag, Core, File
     var opt: FileDlgOptions
     opt.mode = .SelectFile
     opt.initialFolder = Env.getSpecialDirectory(.Temp).toString()
-    let fb     = FileBrowserCtrl.create(&host.root, opt, {0, 0, 1400, 300})
+    let fb     = FileBrowserCtrl.create(ref host.root, opt, {0, 0, 1400, 300})
     let places = unwrap fb.placesBar
     let drives = expect Directory.drives()
     Swag.require(drives.count > 0 and places.visibleCount > 0)
@@ -463,17 +463,17 @@ using Swag, Core, File
         }
 
         var path = String.from(drive.toString())
-        Path.normalize(&path)
+        Path.normalize(ref path)
         Swag.require(places.stops[idx].name == name)
         Swag.require(places.stops[idx].path == path)
     }
 
     var downloads = Env.getSpecialDirectory(.Downloads)
-    Path.normalize(&downloads)
+    Path.normalize(ref downloads)
     Swag.require(Directory.exists(downloads.toString()))
 
     var downloadsIndex = Swag.U64.Max
-    for &stop, idx in places.stops where stop.path == downloads
+    for ref stop, idx in places.stops where stop.path == downloads
     {
         downloadsIndex = idx
     }
@@ -481,9 +481,9 @@ using Swag, Core, File
     Swag.require(downloadsIndex != Swag.U64.Max and downloadsIndex >= places.visibleCount)
 
     var opened: bool
-    host.app.sigFrame += func|host = &host, downloads = &downloads, opened = &opened|(_)
+    host.app.sigFrame += func|host = ref host, downloads = ref downloads, opened = ref opened|(_)
     {
-        if opened[]
+        if deref opened
         {
             return
         }
@@ -495,14 +495,14 @@ using Swag, Core, File
             let item = popup.itemAt(cast(u32, idx))
             if item.name.text.toString() == strings().browser_Downloads
             {
-                Swag.require((item.id orelse "") == downloads[].toString())
+                Swag.require((item.id orelse "") == (deref downloads).toString())
                 found = true
             }
         }
 
         Swag.require(found)
-        opened[] = true
-        popup.setEndModal(downloads[].toString())
+        deref opened = true
+        popup.setEndModal((deref downloads).toString())
     }
 
     let moreButton = unwrap places.moreButton
@@ -524,24 +524,24 @@ using Swag, Core, File
 
     var host: Testing.HeadlessHost
     host.setup(640, 460)
-    let dlg = FileDlg.create(&host.surface, {mode: .SelectFile, showLocationsPane: false, initialFolder: root.toString()})
+    let dlg = FileDlg.create(ref host.surface, {mode: .SelectFile, showLocationsPane: false, initialFolder: root.toString()})
 
     var browsed: bool
-    host.app.sigFrame += func|host = &host, dlg, folder = &folder, browsed = &browsed|(_)
+    host.app.sigFrame += func|host = ref host, dlg, folder = ref folder, browsed = ref browsed|(_)
     {
-        if browsed[]
+        if deref browsed
         {
             return
         }
 
         dlg.browser.pathField.setText("sub/")
         dlg.browser.pathField.sigSubmitted.call(dlg.browser.pathField)
-        Swag.require(dlg.browser.currentFolder == folder[])
+        Swag.require(dlg.browser.currentFolder == deref folder)
         Swag.require(dlg.browser.listCtrl.lines.count == 1)
         dlg.browser.listCtrl.selectLine(0)
         let clicked = host.clickModalButton(Dialog.BtnOk)
         Swag.require(clicked)
-        browsed[] = true
+        deref browsed = true
     }
 
     Swag.require(dlg.doModal() == Dialog.BtnOk)
@@ -560,12 +560,12 @@ using Swag, Core, File
     options.showDrives = false
     options.shortcuts.add({type: Env.SpecialDirectory.Desktop, name: "Desktop"})
     options.shortcuts.add({type: Env.SpecialDirectory.UserDocuments, name: "Documents"})
-    let dlg = FileDlg.create(&host.surface, options)
+    let dlg = FileDlg.create(ref host.surface, options)
     var navigated: bool
 
-    host.app.sigFrame += func|host = &host, dlg, navigated = &navigated|(_)
+    host.app.sigFrame += func|host = ref host, dlg, navigated = ref navigated|(_)
     {
-        if navigated[]
+        if deref navigated
         {
             return
         }
@@ -573,16 +573,16 @@ using Swag, Core, File
         let places = unwrap dlg.browser.placesBar
         Swag.require(places.stops.count >= 2)
         Swag.require(places.currentIndex() == 0)
-        let documentPlace = &places.stops[1]
+        let documentPlace = ref places.stops[1]
         var point         = places.surfaceRect().topLeft()
         point.x += documentPlace.rect.x + documentPlace.rect.width * 0.5
         point.y += documentPlace.rect.vertCenter()
         Swag.require(not dlg.surface!.wnd.hitTestCaption(point))
-        dlg.surface.surfaceToScreen(&point)
+        dlg.surface.surfaceToScreen(ref point)
         host.click(point)
 
         var expected = Env.getSpecialDirectory(.UserDocuments)
-        Path.normalize(&expected)
+        Path.normalize(ref expected)
         if expected.back() == '/' and expected.length > Path.rootLength(expected.toString())
         {
             expected.removeBack()
@@ -591,7 +591,7 @@ using Swag, Core, File
         Swag.require(dlg.browser.currentFolder == expected and places.currentIndex() == 1)
         let clicked = host.clickModalButton(Dialog.BtnCancel)
         Swag.require(clicked)
-        navigated[] = true
+        deref navigated = true
     }
 
     Swag.require(dlg.doModal() == Dialog.BtnCancel)
@@ -605,12 +605,12 @@ using Swag, Core, File
 {
     var host: Testing.HeadlessHost
     host.setup(900, 700)
-    let dlg = FileDlg.create(&host.surface, {mode: .SelectFile, showLocationsPane: false})
+    let dlg = FileDlg.create(ref host.surface, {mode: .SelectFile, showLocationsPane: false})
     var checked: bool
 
-    host.app.sigFrame += func|host = &host, dlg, checked = &checked|(_)
+    host.app.sigFrame += func|host = ref host, dlg, checked = ref checked|(_)
     {
-        if checked[]
+        if deref checked
         {
             return
         }
@@ -622,7 +622,7 @@ using Swag, Core, File
         Swag.require(surface.wnd.hitTestCaption(start))
         let clicked = host.clickModalButton(Dialog.BtnCancel)
         Swag.require(clicked)
-        checked[] = true
+        deref checked = true
     }
 
     Swag.require(dlg.doModal() == Dialog.BtnCancel)
@@ -643,7 +643,7 @@ using Swag, Core, File
     var host: Testing.HeadlessHost
     host.setup(640, 460)
 
-    let folders = FileBrowserCtrl.create(&host.root, {mode: .SelectFolder, showLocationsPane: false, initialFolder: root.toString()}, {0, 0, 600, 400})
+    let folders = FileBrowserCtrl.create(ref host.root, {mode: .SelectFolder, showLocationsPane: false, initialFolder: root.toString()}, {0, 0, 600, 400})
     Swag.require(not folders.comboType.isLocallyVisible())
     Swag.require(folders.typeRow.isLocallyVisible())
     Swag.require(folders.choiceLabel.text().count == 0)
@@ -656,7 +656,7 @@ using Swag, Core, File
     folders.listCtrl.selectLine(0, false)
     Swag.require(folders.choiceLabel.text().count == 0)
 
-    let files = FileBrowserCtrl.create(&host.root, {mode: .SelectFiles, showLocationsPane: false, initialFolder: root.toString()}, {0, 0, 600, 400})
+    let files = FileBrowserCtrl.create(ref host.root, {mode: .SelectFiles, showLocationsPane: false, initialFolder: root.toString()}, {0, 0, 600, 400})
     Swag.require(files.choiceLabel.text().count == 0)
     files.listCtrl.selectLine(1)
     files.listCtrl.selectLine(2)

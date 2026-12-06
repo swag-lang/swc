@@ -5,7 +5,7 @@
 // lowering it into a 'string' field, as '#include' text often is, asserted in the compiler.
 const Bytes: [3] u8        = [65, 66, 67]
 const Text = cast(string, Bytes)
-const Slice: const [..] u8 = [68, 69]
+const Slice: [..] const u8 = [68, 69]
 
 struct Named
 {

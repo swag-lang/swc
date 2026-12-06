@@ -22,9 +22,9 @@ using Swag, Core
 
     var renderer: RenderCpu
     renderer.begin(Size + 2, Size)
-    let render: IRenderer = &renderer
+    let render: IRenderer = ref renderer
     var texture = render.addImage(source)
-    defer render.removeTexture(&texture)
+    defer render.removeTexture(ref texture)
     defer render.end()
 
     var images: [2] Image
@@ -47,7 +47,7 @@ using Swag, Core
         }
 
         painter.end()
-        expect render.draw(&painter)
+        expect render.draw(ref painter)
         images[index] = renderer.surfaceImage()
     }
 

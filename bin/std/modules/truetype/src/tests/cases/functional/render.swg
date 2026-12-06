@@ -6,7 +6,7 @@ using Swag, Core
 {
     var grayPixels: [10] u8 = [1, 2, 3, 99, 99, 4, 5, 6, 99, 99]
     var gray:       Bitmap
-    gray.set(2, 3, 5, &grayPixels[0], .Gray)
+    gray.set(2, 3, 5, ref grayPixels[0], .Gray)
 
     let grayRow = expect gray.row(1)
     Swag.require(grayRow.count == 3)
@@ -19,20 +19,20 @@ using Swag, Core
     }
 
     var rgba: Bitmap
-    rgba.set(2, 2, 12, &rgbaPixels[0], .Rgba)
+    rgba.set(2, 2, 12, ref rgbaPixels[0], .Rgba)
 
     let rgbaRow = expect rgba.row(1)
     Swag.require(rgbaRow.count == 8)
     Swag.require(rgbaRow[0] == 12 and rgbaRow[7] == 19)
 
     var badRowOutcome: Swag.Error
-    discard catch gray.row(2) as badRowOutcome
+    discard catch gray.row(2) into badRowOutcome
     Swag.require(badRowOutcome.value() != null)
 
     var badPitch: Bitmap
-    badPitch.set(1, 3, 2, &grayPixels[0], .Gray)
+    badPitch.set(1, 3, 2, ref grayPixels[0], .Gray)
     var badPitchOutcome: Swag.Error
-    discard catch badPitch.row(0) as badPitchOutcome
+    discard catch badPitch.row(0) into badPitchOutcome
     Swag.require(badPitchOutcome.value() != null)
 }
 
@@ -49,11 +49,11 @@ using Swag, Core
     Swag.require(face.glyph.bitmap.rows > 0)
     Swag.require(face.glyph.bitmap.pitch == cast(s32, face.glyph.bitmap.width))
     Swag.require(face.glyph.bitmap.pixelMode.bytesPerPixel() == 1)
-    Swag.require(countBitmapCoverage(&face.glyph.bitmap) > 0)
+    Swag.require(countBitmapCoverage(ref face.glyph.bitmap) > 0)
 
     discard expect face.loadChar(' ', .Default)
     discard expect face.renderGlyph()
-    Swag.require(countBitmapCoverage(&face.glyph.bitmap) == 0)
+    Swag.require(countBitmapCoverage(ref face.glyph.bitmap) == 0)
 }
 
 #test
@@ -70,7 +70,7 @@ using Swag, Core
     let normalTop  = face.glyph.bitmapTop
 
     discard expect face.renderGlyphSdf(8)
-    let sdf = &face.glyph.bitmap
+    let sdf = ref face.glyph.bitmap
     Swag.require(sdf.width > normal.width)
     Swag.require(sdf.rows > normal.rows)
     Swag.require(sdf.pitch == cast(s32, sdf.width))
@@ -99,7 +99,7 @@ using Swag, Core
 }
 
 // Scalar reference for the sign of a sample in the SDF tests.
-func referenceSdfInside(edges: const [..] Edge, x, y: f64)->bool
+func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
 {
     var winding = 0
     for edge in edges
@@ -146,18 +146,18 @@ func referenceSdfInside(edges: const [..] Edge, x, y: f64)->bool
             discard expect face.loadChar(character, .Default)
 
             let spread = 8
-            let bounds = computeOutlineBounds(&face.glyph.outline)
+            let bounds = computeOutlineBounds(ref face.glyph.outline)
             let left   = Math.floorS32(bounds.minX / 64.0) - spread
             let right  = Math.ceilS32(bounds.maxX / 64.0) + spread
             let bottom = Math.floorS32(bounds.minY / 64.0) - spread
             let top    = Math.ceilS32(bounds.maxY / 64.0) + spread
             let width  = Math.max(0, right - left)
             let rows   = Math.max(0, top - bottom)
-            let edges  = buildEdges(&face.glyph.outline)
+            let edges  = buildEdges(ref face.glyph.outline)
             let scale  = 127.0 / cast(f64, spread)
 
             discard expect face.renderGlyphSdf(spread)
-            let bitmap = &face.glyph.bitmap
+            let bitmap = ref face.glyph.bitmap
             Swag.require(bitmap.width == width)
             Swag.require(bitmap.rows == rows)
             if width & 1
@@ -195,7 +195,7 @@ func referenceSdfInside(edges: const [..] Edge, x, y: f64)->bool
     discard expect face.setPixelSize(0, 40)
     discard expect face.loadChar('A', .Default)
     discard expect face.renderGlyph()
-    let bmp = &face.glyph.bitmap
+    let bmp = ref face.glyph.bitmap
     Swag.require(bmp.width > 0)
     Swag.require(bmp.rows > 0)
 
@@ -234,7 +234,7 @@ func referenceSdfInside(edges: const [..] Edge, x, y: f64)->bool
     discard expect face.setPixelSize(0, 20)
     discard expect face.loadChar('A', .Default)
     var err15Outcome: Swag.Error
-    discard catch face.loadGlyph(face.glyphCount + 1, .Default) as err15Outcome
+    discard catch face.loadGlyph(face.glyphCount + 1, .Default) into err15Outcome
     let err15 = err15Outcome.value()
     Swag.require(err15 != null)
 }
@@ -260,7 +260,7 @@ func referenceSdfInside(edges: const [..] Edge, x, y: f64)->bool
 
     let spread = 8_u32
     discard expect face.renderGlyphMsdf(spread)
-    let msdf = &face.glyph.bitmap
+    let msdf = ref face.glyph.bitmap
     Swag.require(msdf.width > normalWidth)
     Swag.require(msdf.rows > normalRows)
 
@@ -338,13 +338,13 @@ func referenceSdfInside(edges: const [..] Edge, x, y: f64)->bool
     var points: [8] Vector = [{0, 0}, {256, 0}, {256, 1088}, {0, 1088},
                               {64, 64}, {64, 576}, {192, 576}, {192, 64}]
     var tags: [8] u8
-    Memory.set(&tags[0], CURVE_TAG_ON, tags.count)
+    Memory.set(ref tags[0], CURVE_TAG_ON, tags.count)
     var contours: [2] s16 = [3, 7]
     face.glyph.beginLoad(0)
-    face.glyph.outline.setView(&points[0], &tags[0], &contours[0], 8, 2)
+    face.glyph.outline.setView(ref points[0], ref tags[0], ref contours[0], 8, 2)
 
     expect face.renderGlyph()
-    let bitmap = &face.glyph.bitmap
+    let bitmap = ref face.glyph.bitmap
     Swag.require(bitmap.width == 4 and bitmap.rows == 17)
     for row in bitmap.rows
     {

@@ -15,8 +15,8 @@
 
 struct Box { v: u32; a: u8 }
 
-var g_outer: (func||(u32))?
-var g_inner: (func||(u32))?
+var g_outer: maybe func||(u32)
+var g_inner: maybe func||(u32)
 var g_sink:  u32
 
 // The closures under test are stored in globals, so what they capture has to outlive the
@@ -30,7 +30,7 @@ var g_item:  Box
 #[Swag.NoInline]
 func blend(x, y: u32)->u32 => ((x << 1) ^ (y >> 1) ^ (x & y)) & 0xFFFFFF
 
-struct Owner { tag: u32; pop: *Box? }
+struct Owner { tag: u32; pop: maybe *Box }
 
 impl Owner
 {
@@ -98,12 +98,12 @@ impl Owner
 #test
 {
     g_owner.tag = 7
-    g_owner.build(&g_color, &g_item, true, false)
+    g_owner.build(ref g_color, ref g_item, true, false)
 
     let outerFn = unwrap g_outer
     outerFn(0)
     // The early use must have written through the captured pointers.
-    Swag.require(g_owner.pop == &g_item)
+    Swag.require(g_owner.pop == ref g_item)
     Swag.require(g_item.a == 1)
 
     let innerFn = unwrap g_inner

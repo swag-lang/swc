@@ -24,13 +24,13 @@ struct PlanLookupProbe
 
 func buildSerializationPlan(type: typeinfo) fail
 {
-    let structType = assume cast(const *Swag.TypeInfoStruct, type)
+    let structType = assume cast(*const Swag.TypeInfoStruct, type)
     discard try Serialization.planFor(structType)
 }
 
-func lookupProbePlan()->const *Serialization.Plan fail
+func lookupProbePlan()->*const Serialization.Plan fail
 {
-    let structType = assume cast(const *Swag.TypeInfoStruct, PlanLookupProbe)
+    let structType = assume cast(*const Swag.TypeInfoStruct, PlanLookupProbe)
     return try Serialization.planFor(structType)
 }
 
@@ -38,7 +38,7 @@ func lookupProbePlan()->const *Serialization.Plan fail
 #test
 {
     var errorOutcome: Swag.Error
-    catch buildSerializationPlan(DuplicatePlanKeys) as errorOutcome
+    catch buildSerializationPlan(DuplicatePlanKeys) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is Errors.SerializationError)
     let message = Errors.message(error)
@@ -49,7 +49,7 @@ func lookupProbePlan()->const *Serialization.Plan fail
 #test
 {
     var errorOutcome: Swag.Error
-    catch buildSerializationPlan(EmptyPlanKey) as errorOutcome
+    catch buildSerializationPlan(EmptyPlanKey) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is Errors.SerializationError)
     Swag.require(Errors.message(error) == "serialized field needs a non-empty key")

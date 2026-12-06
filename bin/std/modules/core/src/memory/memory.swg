@@ -8,7 +8,7 @@ using Swag
 // Both pointers must be non-null, including when `size` is zero.
 // Use [[Core.Memory.copyOverlapping]] for regions that can overlap.
 #[Inline]
-func copy(destination: [*] void, source: const [*] void, size: u64)
+func copy(destination: [*] void, source: [*] const void, size: u64)
 {
     if size
     {
@@ -20,7 +20,7 @@ func copy(destination: [*] void, source: const [*] void, size: u64)
 //
 // Both pointers must be non-null, including when `size` is zero.
 #[Inline]
-func copyOverlapping(destination: [*] void, source: const [*] void, size: u64)
+func copyOverlapping(destination: [*] void, source: [*] const void, size: u64)
 {
     if size
     {
@@ -33,7 +33,7 @@ func copyOverlapping(destination: [*] void, source: const [*] void, size: u64)
 // Returns a negative value, zero, or a positive value when `left` orders before, equal to, or
 // after `right`. A zero `size` compares equal; both pointers must still be non-null.
 #[Inline]
-func compare(left, right: const [*] void, size: u64)->s32
+func compare(left, right: [*] const void, size: u64)->s32
 {
     if not size
     {
@@ -45,7 +45,7 @@ func compare(left, right: const [*] void, size: u64)->s32
 
 // Returns whether two values have identical object representations.
 #[Inline]
-func(T) bytesEqual(left, right: const *T)->bool => Swag.memcmp(left, right, #sizeof(T)) == 0
+func bytesEqual!{T}(left, right: *const T)->bool => Swag.memcmp(left, right, #sizeof(T)) == 0
 
 // Fills `size` bytes at `dest` with zeros.
 //
@@ -92,7 +92,7 @@ func align(value: u64, alignment: u32)->u64
 
 // Rounds `value` up to an address that is a multiple of `alignment`, which must be a power of two.
 #[Inline]
-func align(value: const [*] void, alignment: u32)->const [*] void => cast(const [*] void, align(cast(u64, value), alignment))
+func align(value: [*] const void, alignment: u32)->[*] const void => cast([*] const void, align(cast(u64, value), alignment))
 
 // Releases every allocation owned by the context's temporary allocator.
 func releaseTemporaryAllocations()
@@ -102,12 +102,12 @@ func releaseTemporaryAllocations()
 
 // Runs `stmt` with `allocator` installed as the context allocator, then restores the previous context.
 #[Swag.Macro]
-func withAllocator(allocator: Swag.IAllocator?, stmt: #code)
+func withAllocator(allocator: maybe Swag.IAllocator, stmt: #code)
 {
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.allocator = allocator
     Swag.setContext(cxt)
 
@@ -121,7 +121,7 @@ func withTemporaryAllocator(stmt: #code)
     let prev = Swag.getContext()
     defer Swag.setContext(prev)
 
-    var cxt = prev[]
+    var cxt = deref prev
     cxt.allocator = Swag.getContext().tempAllocator
     Swag.setContext(cxt)
 

@@ -124,7 +124,7 @@ struct LibraryWnd
     }
 
     // The first capture, offered where an empty library says it holds none.
-    emptyCapture: *PushButton?
+    emptyCapture: maybe *PushButton
 
     // The folder each tab opens, in the order of the tabs, and what the tabs of the sub-folders
     // counted last.
@@ -174,9 +174,9 @@ struct LibraryWnd
     exportFiles:  Array!{String}
     exportFolder: String
     exportIndex:  u64
-    exportJob:    *CaptureLoadJob?
-    videoCopyJob: *CaptureVideoCopyJob?
-    exportTimer:  *Gui.Timer?
+    exportJob:    maybe *CaptureLoadJob
+    videoCopyJob: maybe *CaptureVideoCopyJob
+    exportTimer:  maybe *Gui.Timer
     exporting:    bool
 }
 
@@ -185,7 +185,7 @@ impl IWnd for LibraryWnd
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         let videoCopy = .videoCopyJob
-        if videoCopy and evt.task == &videoCopy.task
+        if videoCopy and evt.task == ref videoCopy.task
         {
             .videoCopyJob = null
             let file   = String.from(videoCopy.source)
@@ -206,7 +206,7 @@ impl IWnd for LibraryWnd
         }
 
         let job = .exportJob
-        if not job or evt.task != &job.task
+        if not job or evt.task != ref job.task
         {
             evt.accepted = false
             return
@@ -233,9 +233,9 @@ impl IWnd for LibraryWnd
             .videoCopyJob = copy
             copy.task.submit(func|copy|()
             {
-                catch exportOriginalVideo(copy.source, copy.target) as copy.error
+                catch exportOriginalVideo(copy.source, copy.target) into copy.error
             },
-                             .taskNotifier(&copy.task))
+                             .taskNotifier(ref copy.task))
             return
         }
 
@@ -258,13 +258,13 @@ impl IWnd for LibraryWnd
             return
         }
 
-        .stopTimer(&.exportTimer)
+        .stopTimer(ref .exportTimer)
         .startNextExport()
     }
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .stopTimer(&.exportTimer)
+        .stopTimer(ref .exportTimer)
         if .videoCopyJob
         {
             let job = .videoCopyJob
@@ -352,7 +352,7 @@ impl LibraryWnd
         .invalidate()
     }
 
-    mtd getCapture()->*Capture?
+    mtd getCapture()->maybe *Capture
     {
         if not .trashMode and .view.focusItem < .view.items.count
         {
@@ -762,7 +762,7 @@ impl LibraryWnd
         .folderCounts = #move counts
 
         let current = .currentFolder()
-        for folder, i in .tabFolders where folder[] == current
+        for folder, i in .tabFolders where deref folder == current
         {
             .folderTabs.setSelectedIndex(cast(u32, i))
             break
@@ -860,7 +860,7 @@ impl LibraryWnd
         let initialFolder = makeLibrary ? Library.getFolder() : .currentFolder()
         var options: FileDlgOptions
         options.mode          = .SelectFolder
-        options.state         = &.main.libraryFolderDlgState
+        options.state         = ref .main.libraryFolderDlgState
         options.initialFolder = initialFolder
         options.title         = makeLibrary ? appStrings().dlg_TitleChooseLibrary : appStrings().dlg_TitleBrowseFolder
 
@@ -885,9 +885,9 @@ impl LibraryWnd
     // shows it from its top level. The choice is kept only when the folder can be used.
     mtd setLibraryFolder(folder: String)
     {
-        discard catch g_Library.setFolder(folder)
+        discard catch g_Library.setFolder(folder) as e
         {
-            MessageDlg.error(unwrap .main.surface, appStrings().msg_FailedOpenLibrary, Swag.err)
+            MessageDlg.error(unwrap .main.surface, appStrings().msg_FailedOpenLibrary, e)
             return
         }
 
@@ -1044,7 +1044,7 @@ impl LibraryWnd
         var failed = false
         for name in .selectedFiles()
         {
-            catch Capture.deleteFiles(name[])
+            catch Capture.deleteFiles(deref name)
             {
                 failed = true
             }
@@ -1173,7 +1173,7 @@ impl LibraryWnd
         return result
     }
 
-    mtd refreshPreviewMetadata(file: String, tags: const *Array!{String}? = null, favorite: const *bool? = null, rating: const *u8? = null)
+    mtd refreshPreviewMetadata(file: String, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null)
     {
         .view.mutexLoaded.lock()
         defer .view.mutexLoaded.unlock()
@@ -1181,17 +1181,17 @@ impl LibraryWnd
         {
             if tags
             {
-                item.capture!.tags = tags[]
+                item.capture!.tags = deref tags
             }
 
             if favorite
             {
-                item.capture!.favorite = favorite[]
+                item.capture!.favorite = deref favorite
             }
 
             if rating
             {
-                item.capture!.rating = rating[]
+                item.capture!.rating = deref rating
             }
         }
 
@@ -1200,17 +1200,17 @@ impl LibraryWnd
         {
             if tags
             {
-                active.tags = tags[]
+                active.tags = deref tags
             }
 
             if favorite
             {
-                active.favorite = favorite[]
+                active.favorite = deref favorite
             }
 
             if rating
             {
-                active.rating = rating[]
+                active.rating = deref rating
             }
         }
 
@@ -1219,7 +1219,7 @@ impl LibraryWnd
     }
 
     // Queues a metadata edit in the file-writer lane, then updates the visible preview.
-    mtd updateMetadata(file: String, tags: const *Array!{String}? = null, favorite: const *bool? = null, rating: const *u8? = null)
+    mtd updateMetadata(file: String, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null)
     {
         .main.queueCaptureMetadata(file, tags: tags, favorite: favorite, rating: rating)
         .refreshPreviewMetadata(file, tags, favorite, rating)
@@ -1247,7 +1247,7 @@ impl LibraryWnd
                         text += ", "
                     }
 
-                    text += tag[]
+                    text += deref tag
                 }
             }
         }
@@ -1286,7 +1286,7 @@ impl LibraryWnd
 
         for file in files
         {
-            .updateMetadata(file, tags: &tags)
+            .updateMetadata(file, tags: ref tags)
         }
     }
 
@@ -1304,7 +1304,7 @@ impl LibraryWnd
 
         for file in files
         {
-            .updateMetadata(file, favorite: &favorite)
+            .updateMetadata(file, favorite: ref favorite)
         }
     }
 
@@ -1312,7 +1312,7 @@ impl LibraryWnd
     {
         for file in .selectedCaptureFiles()
         {
-            .updateMetadata(file, rating: &value)
+            .updateMetadata(file, rating: ref value)
         }
     }
 
@@ -1361,7 +1361,7 @@ impl LibraryWnd
         let initialFolder = .currentFolder()
         var options: FileDlgOptions
         options.mode              = .SelectFolder
-        options.state             = &.main.exportFolderDlgState
+        options.state             = ref .main.exportFolderDlgState
         options.initialFolder     = initialFolder
         options.title             = appStrings().dlg_TitleMoveCaptures
         options.confirmButtonText = appStrings().dlg_BtnMove
@@ -1410,7 +1410,7 @@ impl LibraryWnd
         let initialFolder = .currentFolder()
         var options: FileDlgOptions
         options.mode              = .SelectFolder
-        options.state             = &.main.exportFolderDlgState
+        options.state             = ref .main.exportFolderDlgState
         options.initialFolder     = initialFolder
         options.title             = appStrings().dlg_TitleExportCaptures
         options.confirmButtonText = appStrings().dlg_BtnExport
@@ -1474,14 +1474,14 @@ impl LibraryWnd
         .exportJob = job
         job.task.submit(func|job|()
         {
-            catch { job.capture = try Capture.load(job.file) } as job.error
+            catch { job.capture = try Capture.load(job.file) } into job.error
         },
-                        .taskNotifier(&job.task))
+                        .taskNotifier(ref job.task))
     }
 
     private mtd finishExport(completed = false)
     {
-        .stopTimer(&.exportTimer)
+        .stopTimer(ref .exportTimer)
         .exportFiles.clear()
         .exportFolder.clear()
         .exportIndex = 0
@@ -1507,10 +1507,10 @@ impl LibraryWnd
                    executable: string)
         {
             let key   = LibraryNamedFilterKey{String.toLower(name), entries.count}
-            let found = index[].add(#move key)
+            let found = (deref index).add(#move key)
             if found.key.index < entries.count
             {
-                let entry = &entries[found.key.index]
+                let entry = ref entries[found.key.index]
                 entry.count += 1
                 if entry.executable.isEmpty() and executable.count != 0
                 {
@@ -1538,15 +1538,15 @@ impl LibraryWnd
 
             if not capture.sourceApplication.isEmpty()
             {
-                count(&result.applications,
-                      &applications,
+                count(ref result.applications,
+                      ref applications,
                       capture.sourceApplication,
                       capture.sourceExecutable)
             }
 
             for tag in capture.tags
             {
-                count(&result.tags, &tags, tag[], "")
+                count(ref result.tags, ref tags, deref tag, "")
             }
         }
 
@@ -1688,8 +1688,8 @@ impl LibraryWnd
         .describeFolders(results, query)
         .describeDates(results, query)
         .lensNames.clear()
-        .describeNamed(results, query, texts.act_Application, &.sidebarApplications, application: true)
-        .describeNamed(results, query, texts.act_Tags, &.sidebarTags, application: false)
+        .describeNamed(results, query, texts.act_Application, ref .sidebarApplications, application: true)
+        .describeNamed(results, query, texts.act_Tags, ref .sidebarTags, application: false)
     }
 
     // Answers the lens at rest on the library page: what can be done with the chosen captures —
@@ -1752,7 +1752,7 @@ impl LibraryWnd
     }
 
     // Adds the commands of `ids` the query names, with their wording and state, under `family`.
-    mtd describeCommands(results: *Lens.Results, query: string, family: string, ids: const [..] WndId)
+    mtd describeCommands(results: *Lens.Results, query: string, family: string, ids: [..] const WndId)
     {
         for id in ids
         {
@@ -1890,9 +1890,9 @@ impl LibraryWnd
         // closed still names its folder.
         .lensFolders.clear()
         .lensFolders.add(Library.getFolder())
-        for folder in .tabFolders where not .lensFolders.contains(folder[])
+        for folder in .tabFolders where not .lensFolders.contains(deref folder)
         {
-            .lensFolders.add(folder[])
+            .lensFolders.add(deref folder)
         }
 
         let dirs = catch Directory.enumerateDirectories(.currentFolder()) orelse {}
@@ -1903,7 +1903,7 @@ impl LibraryWnd
 
         for entryFolder, index in .lensFolders
         {
-            let folder       = entryFolder[]
+            let folder       = deref entryFolder
             var name: String = Path.fileName(folder) orelse folder.toString()
             if folder == Library.getFolder()
             {
@@ -1982,7 +1982,7 @@ impl LibraryWnd
     // `lensNames`, which lives until the lens asks again, and finds it there by index.
     mtd describeNamed(results: *Lens.Results, query: string, family: string, values: *Array!{LibraryNamedFilter}, application: bool)
     {
-        for value in values[]
+        for value in deref values
         {
             let name = value.name.toString()
             if not Lens.match(query, name).matched and not Lens.match(query, family).matched
@@ -2019,9 +2019,9 @@ impl LibraryWnd
     mtd currentFilterNames(applications: bool)->Array!{String}
     {
         .refreshAutomaticFilters()
-        let names = applications ? &.sidebarApplications : &.sidebarTags
+        let names = applications ? ref .sidebarApplications : ref .sidebarTags
         var result: #returntype
-        for value in names[]
+        for value in deref names
         {
             result.add(value.name)
         }

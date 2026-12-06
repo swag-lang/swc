@@ -21,7 +21,7 @@ internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"BMP - Windows Bitmap", ".bmp"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
         var userOptions: EncodeOptions
         if options.buffer != null
@@ -31,7 +31,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"BMP encoder options must be Bmp.EncodeOptions"}
             }
 
-            userOptions = cast(const *EncodeOptions, unwrap options.buffer)[]
+            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if image.width <= 0 or image.height <= 0 or not image.pixels.buffer

@@ -106,20 +106,20 @@ func runtimeFloat(value: f64)->f64 => value
 }
 
 #[Swag.NoInline]
-func loadFloat(value: const *f64)->f64 => value[]
+func loadFloat(value: *const f64)->f64 => deref value
 
 #test
 {
     var zeros: [2] f64 = [0.0, -0.0]
-    let positive       = {value: loadFloat(&zeros[0])}
-    let negative       = {value: loadFloat(&zeros[1])}
+    let positive       = {value: loadFloat(ref zeros[0])}
+    let negative       = {value: loadFloat(ref zeros[1])}
     Swag.require(positive == negative)
 }
 
 #[Swag.NoInline]
 func evaluateRecord(calls: *s32)->{y: s32, x: s32}
 {
-    calls[] += 1
+    deref calls += 1
     return {y: 20, x: 10}
 }
 
@@ -127,19 +127,19 @@ func evaluateRecord(calls: *s32)->{y: s32, x: s32}
 {
     var calls: s32
     var point = {x: 0, y: 0}
-    point = evaluateRecord(&calls)
+    point = evaluateRecord(ref calls)
     Swag.require(calls == 1 and point.x == 10 and point.y == 20)
-    let {x, y} = evaluateRecord(&calls)
+    let {x, y} = evaluateRecord(ref calls)
     Swag.require(calls == 2 and x == 10 and y == 20)
 }
 
 #[Swag.NoInline]
-func floatRecord(value: const *f64)->{value: f64} => {value: value[]}
+func floatRecord(value: *const f64)->{value: f64} => {value: deref value}
 
 #test
 {
     var zeros: [2] f64 = [0.0, -0.0]
-    Swag.require(floatRecord(&zeros[0]) == floatRecord(&zeros[1]))
+    Swag.require(floatRecord(ref zeros[0]) == floatRecord(ref zeros[1]))
     const left  = {point: {x: 10, y: 20}, tag: 3}
     const right = {tag: 3, point: {y: 20, x: 10}}
     #assert(left == right)
@@ -148,7 +148,7 @@ func floatRecord(value: const *f64)->{value: f64} => {value: value[]}
 struct RecordCounter { value: s32 }
 
 #[Swag.NoInline]
-func countRecords(counter: *RecordCounter?)->s32
+func countRecords(counter: maybe *RecordCounter)->s32
 {
     if not counter
     {
@@ -169,7 +169,7 @@ func countRecords(counter: *RecordCounter?)->s32
 #test
 {
     var counter: RecordCounter
-    Swag.require(countRecords(&counter) == 3)
+    Swag.require(countRecords(ref counter) == 3)
 }
 
 #test
@@ -183,6 +183,6 @@ func countRecords(counter: *RecordCounter?)->s32
 {
     var calls: s32
     var point: {x: s32, y: s32}
-    (point,) = (evaluateRecord(&calls),)
+    (point,) = (evaluateRecord(ref calls),)
     Swag.require(calls == 1 and point.x == 10 and point.y == 20)
 }

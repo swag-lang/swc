@@ -59,7 +59,7 @@ struct Entry
         glyph:  Icon       // Glyph leading the row when it has no lead reading.
         // Paints alternate title content in place of the words and match marks. The title stays
         // searchable, and the callback receives a borrowed painter and content rectangle.
-        paint: (func||(*Painter, Math.Rectangle))?
+        paint: maybe func||(*Painter, Math.Rectangle)
 
         // Width of the alternate painted content in logical units; zero measures `title`.
         paintWidth: f32
@@ -69,8 +69,8 @@ struct Entry
         critical:   bool                     // Whether the command removes content and uses the theme critical ink while enabled.
         checked:    bool                     // Whether the row is the choice or the setting in force, marked with a check in Arc.
         checkable:  bool                     // Whether the row is a setting or a choice, which `Ctrl Enter` runs keeping the lens open.
-        id:         WndId?                   // Command posted to the owner of the lens when the row is chosen; borrowed for the life of the row.
-        run:        (func||())?              // Action run when the row is chosen, once the lens has left the screen.
+        id:         maybe WndId                   // Command posted to the owner of the lens when the row is chosen; borrowed for the life of the row.
+        run:        maybe func||()              // Action run when the row is chosen, once the lens has left the screen.
         bindId:     String                   // Stable identifier for a bindable action supplied by a lens source.
         defaultKey: KeyShortcut              // Default chord of that action, when it has one.
         alternateDefaultKey: KeyShortcut     // Optional second default chord for the same action.
@@ -89,8 +89,8 @@ struct Picture
     public
     {
         title: String          // What the picture shows, said when the pointer rests on it.
-        paint: (func||(*Painter, Math.Rectangle))?     // Paints the picture into its cell, in local coordinates.
-        run:   (func||())?     // Action run when the picture is chosen, once the lens has left the screen.
+        paint: maybe func||(*Painter, Math.Rectangle)     // Paints the picture into its cell, in local coordinates.
+        run:   maybe func||()     // Action run when the picture is chosen, once the lens has left the screen.
     }
 }
 
@@ -111,7 +111,7 @@ struct Section
         entries:  Array!{Entry}       // Rows of the group, in the order their source gave them.
         pictures: Array!{Picture}     // Pictures of the strip after the rows, in reading order.
         link:     String              // Words of the link ending the strip; empty for none.
-        linkRun:  (func||())?         // Action run when the link is chosen, once the lens has left the screen.
+        linkRun:  maybe func||()         // Action run when the link is chosen, once the lens has left the screen.
         inline:   bool                // Whether the rows show side by side as the segments of one row, for an exclusive choice.
     }
 

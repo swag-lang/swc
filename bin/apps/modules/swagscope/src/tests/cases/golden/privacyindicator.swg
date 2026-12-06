@@ -16,11 +16,11 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     host.setup(880, 560)
     defer host.shutdown()
-    shipFrame(&host)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    shipFrame(ref host)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let explorer = unwrap window.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     explorer.setMode(.Names)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Swag Vault")
@@ -28,8 +28,8 @@ using Core, Gui, Pixel
     explorer.address.refreshPath()
     window.applyLayout()
     Swag.require(window.privacy.caption!.isLocallyVisible())
-    let image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "privacy.folder.encre")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "privacy.folder.encre")
 }
 
 // A private document retains the same mark when the folder's navigation is replaced, in Papier.
@@ -48,11 +48,11 @@ using Core, Gui, Pixel
     defer host.shutdown()
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    shipFrame(&host)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    shipFrame(ref host)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.queueFile(file)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.privacy.caption!.isLocallyVisible())
-    let image = host.renderSettled(&host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(&image, "privacy.document.papier")
+    let image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "privacy.document.papier")
 }

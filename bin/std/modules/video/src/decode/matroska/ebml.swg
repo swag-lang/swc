@@ -90,13 +90,13 @@ struct Vint
 // reading the compressed pictures and sound packets between them.
 struct Cursor
 {
-    bytes:    const [..] u8
+    bytes:    [..] const u8
     position: u64
 }
 
 impl Cursor
 {
-    func open(bytes: const [..] u8)->Cursor => Cursor{bytes, 0}
+    func open(bytes: [..] const u8)->Cursor => Cursor{bytes, 0}
 
     mtd seek(position: u64) fail
     {

@@ -10,13 +10,13 @@ public struct Bus
     public readonly
     {
         channelCount: u32       // Number of channels mixed by this bus.
-        parent:       *Bus?     // Parent bus, or `null` for the mastering output.
+        parent:       maybe *Bus     // Parent bus, or `null` for the mastering output.
     }
 
     internal
     {
         late allocationAllocator: IAllocator     // Allocator that owns this bus.
-        handle: *void?     // Backend-owned submix handle.
+        handle: maybe *void     // Backend-owned submix handle.
     }
 }
 
@@ -28,7 +28,7 @@ public impl Bus
     // otherwise it sends to the mastering output. The caller owns the returned
     // allocation and must eventually call [[Audio.Bus.destroy]]. The parent
     // must outlive this bus. Success returns a non-null pointer.
-    func create(channelCount: u32, parent: *Bus? = null)->*Bus fail
+    func create(channelCount: u32, parent: maybe *Bus = null)->*Bus fail
     {
         if not g_Driver.isCreated
         {
@@ -53,7 +53,7 @@ public impl Bus
         bus.channelCount = channelCount
         bus.parent       = parent
 
-        Sync.scopedLock(&g_Driver.mutexBuses)
+        Sync.scopedLock(ref g_Driver.mutexBuses)
         g_Driver.buses.add(bus)
         return bus
     }
@@ -66,7 +66,7 @@ public impl Bus
     {
         .destroyNative()
 
-        Sync.scopedLock(&g_Driver.mutexBuses)
+        Sync.scopedLock(ref g_Driver.mutexBuses)
 
         // Preserve creation order: shutdown releases children before their parents.
         let index = Slice.findLinear(g_Driver.buses.toSlice(), me)

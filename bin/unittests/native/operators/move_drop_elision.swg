@@ -94,7 +94,7 @@ impl Tracked
     {
         var src = Tracked{3}
         var dst = Tracked{7}
-        let p   = &src
+        let p   = ref src
         g_sink = p.value
         dst    = #move src
     }
@@ -233,8 +233,8 @@ impl Tracked
         var src = Tracked{3}
         var dst: Tracked
         dst = #relocate src
-        let ptr = &src
-        ptr[] = Tracked{8}
+        let ptr = ref src
+        deref ptr = Tracked{8}
     }
     Swag.require(DropCount == 3)
     Swag.require(DropTrace == 52328)

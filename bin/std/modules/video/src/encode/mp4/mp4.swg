@@ -43,14 +43,14 @@ private func writeU64(sink: *ByteSink, value: u64) fail => try sink.writeBigEndi
 private func patchU32(sink: *ByteSink, offset: u64, value: u32) fail
 {
     let stored = Math.nativeToBigEndian(value)
-    try sink.patch(offset, Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(u32)))
+    try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(u32)))
 }
 
 // Rewrites a big-endian 64-bit integer.
 private func patchU64(sink: *ByteSink, offset: u64, value: u64) fail
 {
     let stored = Math.nativeToBigEndian(value)
-    try sink.patch(offset, Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(u64)))
+    try sink.patch(offset, Swag.makeSlice(cast([*] const u8, ref stored), #sizeof(u64)))
 }
 
 // Starts a compact box and returns its stream offset.
@@ -116,7 +116,7 @@ impl IEncoder for Encoder
 {
     mtd impl format()->StreamFormat => {"MP4 - ISO Base Media File Format", ".mp4;.m4v;.mov"}
 
-    mtd impl begin(sink: *ByteSink, info: StreamInfo, options: any?) fail
+    mtd impl begin(sink: *ByteSink, info: StreamInfo, options: maybe any) fail
     {
         if info.width > MaxFrameSide or info.height > MaxFrameSide
         {
@@ -127,7 +127,7 @@ impl IEncoder for Encoder
         if options.buffer != null
         {
             Swag.assert(Swag.kindOf(options) == EncodeOptions)
-            .options = cast(const *EncodeOptions, unwrap options.buffer)[]
+            .options = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
         if (.options.pixelAspectWidth == 0) != (.options.pixelAspectHeight == 0)

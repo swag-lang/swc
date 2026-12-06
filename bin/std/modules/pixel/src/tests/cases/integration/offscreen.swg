@@ -10,10 +10,10 @@ using Core
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IRenderer = &renderer
+    let gpu: IRenderer = ref renderer
     Swag.require(not gpu.needsNativeWindow())
     var first  = expect gpu.createContext(null, 64, 48)
-    var second = expect gpu.createContext(null, 32, 24, &first)
+    var second = expect gpu.createContext(null, 32, 24, ref first)
     gpu.setCurrentContext(first)
     gpu.init()
     var target = gpu.createRenderTarget(32, 24)
@@ -22,13 +22,13 @@ using Core
         gpu.begin(context)
         var painter = Painter.create(gpu)
         painter.begin()
-        painter.bindRenderTarget(&target)
+        painter.bindRenderTarget(ref target)
         painter.setColorMaskFull()
         painter.clear(Argb.Red)
         painter.unbindRenderTarget()
         painter.end()
-        expect gpu.draw(&painter)
-        let pixels = gpu.readRenderTarget(&target, 0, 0, 32, 24)
+        expect gpu.draw(ref painter)
+        let pixels = gpu.readRenderTarget(ref target, 0, 0, 32, 24)
         Swag.require(pixels.pixelColor(17, 13).argb == Argb.Red)
         gpu.end()
     }
@@ -43,17 +43,17 @@ using Core
     releasePainter.begin()
     releasePainter.releaseRenderTarget(transient)
     releasePainter.end()
-    expect gpu.draw(&releasePainter)
+    expect gpu.draw(ref releasePainter)
     let reused = gpu.acquireRenderTarget(8, 8)
     Swag.require(reused == transient)
     gpu.releaseRenderTarget(reused)
     gpu.end()
 
-    gpu.deleteContext(&first)
+    gpu.deleteContext(ref first)
     gpu.begin(second)
-    let retained = gpu.readRenderTarget(&target, 0, 0, 32, 24)
+    let retained = gpu.readRenderTarget(ref target, 0, 0, 32, 24)
     Swag.require(retained.pixelColor(17, 13).argb == Argb.Red)
-    gpu.deleteRenderTarget(&target)
+    gpu.deleteRenderTarget(ref target)
     gpu.end()
-    gpu.deleteContext(&second)
+    gpu.deleteContext(ref second)
 }

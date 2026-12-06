@@ -42,7 +42,7 @@ interface IForm is BaseForm
     mtd setBaseForm(newPosX, newPosY, newSizeX, newSizeY: s32)
     mtd movePoint(pt: u32, newPosX, newPosY: s32)
     mtd edit(evt: *MouseEvent, movingStart: Math.Point, localPos: Math.Point, zoom: f32)->bool
-    mtd setup(capt: *Capture?)
+    mtd setup(capt: maybe *Capture)
     mtd isSame(ptr: *BaseForm)->bool
     mtd copy(dst, src: *BaseForm)
 
@@ -100,7 +100,7 @@ struct BaseForm
 
     #[Serialization.NoSerialize]
     {
-        capture:  *Capture?
+        capture:  maybe *Capture
         paintPos: Math.Rectangle
         freeze:   bool
     }
@@ -115,7 +115,7 @@ impl BaseForm
             return .capture.editView.app()
         }
 
-        return &g_App
+        return ref g_App
     }
 
     // Whether the form is painted turned; highlighter strokes and pixel
@@ -322,7 +322,7 @@ impl BaseForm
         var cxt: FormPaintContext
         cxt.z       = z
         cxt.hitTest = true
-        itf.paint(&painter, cxt)
+        itf.paint(ref painter, cxt)
 
         painter.end()
 
@@ -348,7 +348,7 @@ impl BaseForm
 // Shared geometry of the forms defined by a cloud of points (FormDraw & FormPolygon)
 func offsetPoints(points: *Array!{Math.Vector2}, newPosX, newPosY: s32)
 {
-    for &pt in points[]
+    for ref pt in deref points
     {
         pt.x += newPosX
         pt.y += newPosY
@@ -357,7 +357,7 @@ func offsetPoints(points: *Array!{Math.Vector2}, newPosX, newPosY: s32)
 
 func scalePointsBy(points: *Array!{Math.Vector2}, scale: f32)
 {
-    for &pt in points[]
+    for ref pt in deref points
     {
         pt.x, pt.y *= scale
     }
@@ -371,7 +371,7 @@ func scalePointsTo(points: *Array!{Math.Vector2}, bound: Math.Rectangle, newPosX
     let fx = Math.isZeroEpsilon(bound.width) ? 1_f32 : newSizeX / bound.width
     let fy = Math.isZeroEpsilon(bound.height) ? 1_f32 : newSizeY / bound.height
 
-    for &pt in points[]
+    for ref pt in deref points
     {
         pt.x = ((pt.x - bound.x) * fx) + newPosX
         pt.y = ((pt.y - bound.y) * fy) + newPosY
@@ -390,7 +390,7 @@ func boundOfPoints(points: *Array!{Math.Vector2}, pad: f32 = 0)->Math.Rectangle
     // negative coordinates stay clamped at 0 and produce oversized/misplaced bounds.
     var x1 = -Swag.F32.Max
     var y1 = -Swag.F32.Max
-    for &pt in points[]
+    for ref pt in deref points
     {
         x0 = Math.min(x0, pt.x - pad)
         y0 = Math.min(y0, pt.y - pad)

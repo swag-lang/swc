@@ -9,25 +9,25 @@
 // Basic generic structs
 // ---------------------------------------------------------------------------
 
-struct(T) Vec2
+struct Vec2!{T}
 {
     x: T
     y: T
 }
 
 // Field types also benefit from deduction: Vec2 deduced as Vec2!{T}
-struct(T) Rect
+struct Rect!{T}
 {
     min: Vec2
     max: Vec2
 }
 
-struct(T) Wrapper
+struct Wrapper!{T}
 {
     inner: T
 }
 
-struct(A, B) Duo
+struct Duo!{A, B}
 {
     first:  A
     second: B
@@ -104,7 +104,7 @@ impl Wrapper
 // (Pair with matching params CAN be deduced)
 // ---------------------------------------------------------------------------
 
-struct(T) Container
+struct Container!{T}
 {
     val: Vec2!{T}
 }
@@ -138,7 +138,7 @@ impl Container
 {
     let r:      Rect!{s32} = {min: {x: 0, y: 0}, max: {x: 10, y: 10}}
     var offset: Vec2!{s32} = {x: 5, y: -3}
-    let moved = r.translate(&offset)
+    let moved = r.translate(ref offset)
 
     #assert(#typeof(moved) == Rect!{s32})
     Swag.require(moved.min.x == 5)
@@ -165,7 +165,7 @@ impl Container
 {
     var a: Vec2!{s32} = {x: 1, y: 2}
     var b: Vec2!{s32} = {x: 10, y: 20}
-    let sum = a.add(&b)
+    let sum = a.add(ref b)
 
     #assert(#typeof(sum) == Vec2!{s32})
     Swag.require(sum.x == 11)

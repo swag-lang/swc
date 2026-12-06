@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 #test
 {
     let book  = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.default-styles.xlsx"))
-    let sheet = &book.sheets[0]
+    let sheet = ref book.sheets[0]
     Swag.require(sheet.cellAt({1, 1})!.text == "€18.50")
     Swag.require(sheet.cellAt({2, 1})!.text == "75.00")
     Swag.require(sheet.cellAt({3, 1})!.text == "€24.0")
@@ -25,7 +25,7 @@ using Core, Gui, Viewers
     let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", xml, replacePart: true)
     defer discard catch File.delete(path)
     let book  = expect Xlsx.Workbook.load(path)
-    let sheet = &book.sheets[0]
+    let sheet = ref book.sheets[0]
     Swag.require(sheet.cellAt({0, 0})!.style == 2)
     Swag.require(sheet.cellAt({0, 1})!.style == 0)
     Swag.require(sheet.cellAt({0, 2})!.style == 3)
@@ -51,7 +51,7 @@ using Core, Gui, Viewers
     for column in ["<col min='0' max='1' style='1'/>", "<col min='2' max='1' style='1'/>", "<col min='1' max='16385' style='1'/>", "<col min='1' max='1' style='-1'/>"]
     {
         var error: Swag.Error
-        discard catch Xlsx.SheetStyleDefaults.parse(column) as error
+        discard catch Xlsx.SheetStyleDefaults.parse(column) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }

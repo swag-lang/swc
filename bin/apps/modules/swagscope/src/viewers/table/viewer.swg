@@ -11,11 +11,11 @@ func viewerPlugin()->Viewer.Plugin
         .key          = "table"
         .staticName   = "Table"
         .resolveName  = func()->string => texts().ui_Name
-        .attach       = &registerTexts
+        .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Table)
-        .create       = &createViewer
-        .thumbnail    = &loadThumbnail
+        .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .textual      = true
         .smokeFixture = "viewer.csv"
         .addSelectors(".csv;.tsv;.tab")
@@ -52,7 +52,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     let tableWidth  = cast(f32, width) - Margin * 2
     let rowHeight   = cast(f32, height - cast(s32, Margin * 2)) / cast(f32, shownRows + 1)
     let columnWidth = tableWidth / cast(f32, columns)
-    let painter     = &canvas.painter
+    let painter     = ref canvas.painter
     painter.fillRect({left, top, tableWidth, rowHeight}, Color.fromRgb(232, 235, 238))
 
     let face = try Gui.embeddedTypeFace(false, .Regular)
@@ -71,7 +71,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
             var value = model.columns[column].toString()
             if not header
             {
-                let row = &model.rows[rowIndex - 1]
+                let row = ref model.rows[rowIndex - 1]
                 value = column < row.cells.count ? row.cells[column].toString() : ""
             }
 
@@ -87,7 +87,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
                                     y + 2,
                                     Math.max(columnWidth - 6, 1),
                                     Math.max(rowHeight - 4, 1)},
-                                   &text,
+                                   ref text,
                                    format)
             painter.fillRect({left + cast(f32, column + 1) * columnWidth - 1, y, 1, rowHeight},
                              Color.fromRgb(224, 227, 230))
@@ -179,8 +179,8 @@ impl Document
     mtd finishRow(row: *Row, cell: *Array!{u8})
     {
         row.finishCell(cell)
-        .rows.add(#move row[])
-        row[] = {}
+        .rows.add(#move deref row)
+        deref row = {}
     }
 }
 
@@ -274,7 +274,7 @@ func parseDocument(text: string, delimiter: u8)->Document fail
 
         if value == delimiter
         {
-            row.finishCell(&cell)
+            row.finishCell(ref cell)
             touched     = true
             closedQuote = false
             at          += 1
@@ -283,7 +283,7 @@ func parseDocument(text: string, delimiter: u8)->Document fail
 
         if value == '\r' or value == '\n'
         {
-            result.finishRow(&row, &cell)
+            result.finishRow(ref row, ref cell)
             touched     = false
             closedQuote = false
             at          += value == '\r' and at + 1 < text.count and text[at + 1] == '\n' ? 2 : 1
@@ -324,7 +324,7 @@ func parseDocument(text: string, delimiter: u8)->Document fail
 
     if touched or not cell.isEmpty() or not row.cells.isEmpty()
     {
-        result.finishRow(&row, &cell)
+        result.finishRow(ref row, ref cell)
     }
 
     if not result.promoteHeader()
@@ -574,7 +574,7 @@ func quantityOf(text: string, result: *f64)->bool
     if not commas and not dropped
     {
         let value = catch StrConv.toF64(text) { return false }
-        result[] = value
+        deref result = value
         return true
     }
 
@@ -606,7 +606,7 @@ func quantityOf(text: string, result: *f64)->bool
     }
 
     let value = catch StrConv.toF64(clean.toString()) { return false }
-    result[] = value
+    deref result = value
     return true
 }
 
@@ -794,7 +794,7 @@ private impl IWnd for Panel
             return
         }
 
-        .failureReason = .load.finish(&.document)
+        .failureReason = .load.finish(ref .document)
         if not .failureReason.isEmpty()
         {
             .services.failed(me, .failureReason)
@@ -976,7 +976,7 @@ private impl Panel
         for row in .document.rows where column < row.cells.count
         {
             var value: f64
-            if quantityOf(row.cells[column].toString(), &value)
+            if quantityOf(row.cells[column].toString(), ref value)
             {
                 total += value
             }
@@ -1038,7 +1038,7 @@ private impl Panel
                 continue
             }
 
-            let row = &.document.rows[.documentRow(line)]
+            let row = ref .document.rows[.documentRow(line)]
             for cell, column in row.cells
             {
                 if column
@@ -1069,7 +1069,7 @@ private impl Panel
                 result += "\n"
             }
 
-            let row = &.document.rows[.documentRow(line)]
+            let row = ref .document.rows[.documentRow(line)]
             if column < row.cells.count
             {
                 result += row.cells[column]
@@ -1115,7 +1115,7 @@ private impl Panel
 
             if text.count == 0 or
                (isDateColumn and key.quantity == cast(f64, Swag.U32.Max)) or
-               (numeric and not quantityOf(text, &key.quantity))
+               (numeric and not quantityOf(text, ref key.quantity))
             {
                 empty.add(key.row)
             }
@@ -1168,7 +1168,7 @@ private impl Panel
         var foot    = Format.toString("% · % · % · UTF-8", rows, columns, delimiterKind(.document.delimiter))
         if .list.focusIndex < .document.rows.count
         {
-            let row = &.document.rows[.documentRow(.list.focusIndex)]
+            let row = ref .document.rows[.documentRow(.list.focusIndex)]
             foot = Format.toString("% · %", foot, Format.toString(texts().ui_RowAt, .list.focusIndex + 1))
             if row.cells.count and row.cells[0].length
             {
@@ -1207,7 +1207,7 @@ private impl Panel
         }
 
         let rowIndex = .documentRow(index)
-        let row      = &.document.rows[rowIndex]
+        let row      = ref .document.rows[rowIndex]
         for column in .document.columns.count
         {
             let value = column < row.cells.count ? row.cells[column].toString() : ""
@@ -1268,7 +1268,7 @@ private impl Panel
             .setFirstColumnIconMargin(false)
             .updateFlags(.HotTrack | .HorizontalLines | .Ellipsis)
             .header.form       = .Transparent
-            .onFillVirtualLine = &fillVirtualLine
+            .onFillVirtualLine = ref fillVirtualLine
 
             // The name of a column is the text ink in bold over its kind in faint mono.
             .header.style.setFont(result.theme().createDefaultFont(result.themeMetrics().defaultFontSize, .Bold), .Regular)
@@ -1294,7 +1294,7 @@ impl Panel
         {
             for cell, column in row.cells
             {
-                Viewer.collectTextMatches(cell.toString(), &matcher, rowIndex, column, 0, result)
+                Viewer.collectTextMatches(cell.toString(), ref matcher, rowIndex, column, 0, result)
             }
         }
     }
@@ -1423,7 +1423,7 @@ impl Panel
         with let result = Panel.createBase(parent)
         {
             .services = services
-            .load.start(fileName, &loadDocument, result)
+            .load.start(fileName, ref loadDocument, result)
         }
 
         return result
@@ -1442,7 +1442,7 @@ impl Panel
     }
 }
 
-private func fillVirtualLine(list: *ListCtrl, line: *ListLine?, index: u32)
+private func fillVirtualLine(list: *ListCtrl, line: maybe *ListLine, index: u32)
 {
     if line == null
     {
@@ -1497,11 +1497,11 @@ impl Panel
 
         .profiles.clear()
         .profiles.resize(shown)
-        for &row in .document.rows
+        for ref row in .document.rows
         {
             for column in shown
             {
-                let profile = &.profiles[column]
+                let profile = ref .profiles[column]
                 let text    = column < row.cells.count ? Latin1.trim(row.cells[column].toString()) : ""
                 if not text.count
                 {
@@ -1514,10 +1514,10 @@ impl Panel
                     let kind = .kinds[column]
                     var value: f64
                     if (kind == .Integer and
-                        (not quantityOf(text, &value) or
+                        (not quantityOf(text, ref value) or
                          Utf8.contains(text, ".") or
                          (Utf8.contains(text, ",") and not isThousands(text)))) or
-                       (kind == .Decimal and not quantityOf(text, &value)) or
+                       (kind == .Decimal and not quantityOf(text, ref value)) or
                        (kind == .Date and not isDateCell(text))
                     {
                         profile.inconsistent += 1
@@ -1525,7 +1525,7 @@ impl Panel
                 }
 
                 var value: f64
-                if column < .numeric.count and .numeric[column] and quantityOf(text, &value)
+                if column < .numeric.count and .numeric[column] and quantityOf(text, ref value)
                 {
                     profile.minimum    = profile.quantities ? Math.min(profile.minimum, value) : value
                     profile.maximum    = profile.quantities ? Math.max(profile.maximum, value) : value
@@ -1540,7 +1540,7 @@ impl Panel
     // its empty cells.
     mtd profileText(column: u64)->String
     {
-        let profile = &.profiles[column]
+        let profile = ref .profiles[column]
         var result  = String.from(kindName(.kinds[column]))
         if profile.quantities
         {

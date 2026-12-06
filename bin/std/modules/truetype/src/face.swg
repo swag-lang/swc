@@ -106,7 +106,7 @@ public struct Face
 //
 // A PDF hands over the font program exactly as the document stores it, which for the two
 // PostScript formats is neither an sfnt file nor self-describing beyond this signature.
-private func detectProgramSource(bytes: const [..] u8)->{ source: OutlineSource, sfnt: bool }
+private func detectProgramSource(bytes: [..] const u8)->{ source: OutlineSource, sfnt: bool }
 {
     var result: #returntype
     result.sfnt = true
@@ -134,7 +134,7 @@ private func detectProgramSource(bytes: const [..] u8)->{ source: OutlineSource,
     return result
 }
 
-func loadFaceBytes(bytes: const [..] u8, faceIndex: u32, fallbackFamilyName: string, allocator: IAllocator?, fileName: string? = null, source: const *FontSource? = null)->*Face fail
+func loadFaceBytes(bytes: [..] const u8, faceIndex: u32, fallbackFamilyName: string, allocator: maybe IAllocator, fileName: maybe string = null, source: maybe *const FontSource = null)->*Face fail
 {
     let allocationAllocator = unwrap (allocator orelse Swag.getContext().allocator)
     let context = Swag.getContext()
@@ -171,7 +171,7 @@ func loadFaceBytes(bytes: const [..] u8, faceIndex: u32, fallbackFamilyName: str
     }
     else if let shared = source
     {
-        faceData.fontSource = shared[]
+        faceData.fontSource = deref shared
     }
     else if not fileName
     {
@@ -191,7 +191,7 @@ func loadFaceBytes(bytes: const [..] u8, faceIndex: u32, fallbackFamilyName: str
     if detected.sfnt
     {
         try parseFace(faceData, memberIndex, fallbackFamilyName)
-        return &faceData.face
+        return ref faceData.face
     }
 
     if faceIndex
@@ -201,7 +201,7 @@ func loadFaceBytes(bytes: const [..] u8, faceIndex: u32, fallbackFamilyName: str
 
     faceData.outlineSource = detected.source
     try parseProgramFace(faceData, fallbackFamilyName)
-    return &faceData.face
+    return ref faceData.face
 }
 
 // Converts a 26.6 point size to an integer pixels-per-em value at the requested DPI.
@@ -244,15 +244,15 @@ public impl Face
     internal mtd releaseMetadataStrings()
     {
         .familyName.opDrop()
-        Swag.init(&.familyName, 1)
+        Swag.init(ref .familyName, 1)
         .styleName.opDrop()
-        Swag.init(&.styleName, 1)
+        Swag.init(ref .styleName, 1)
         .version.opDrop()
-        Swag.init(&.version, 1)
+        Swag.init(ref .version, 1)
         .designer.opDrop()
-        Swag.init(&.designer, 1)
+        Swag.init(ref .designer, 1)
         .copyright.opDrop()
-        Swag.init(&.copyright, 1)
+        Swag.init(ref .copyright, 1)
     }
 
     internal mtd setUnderline(position, thickness: s16)
@@ -331,7 +331,7 @@ public impl Face
     // let face  = try TrueType.Face.load(bytes.toSlice())
     // defer face.destroy()
     // ```
-    func load(bytes: const [..] u8, allocator: IAllocator? = null)->*Face fail => try Face.loadAt(bytes, 0, allocator)
+    func load(bytes: [..] const u8, allocator: maybe IAllocator = null)->*Face fail => try Face.loadAt(bytes, 0, allocator)
 
     // Loads a rendering-only TrueType subset from an in-memory font program.
     //
@@ -345,7 +345,7 @@ public impl Face
     // [[TrueType.Face.load]] for standalone font files, where missing metadata is an error.
     //
     // Ownership and cleanup match [[TrueType.Face.load]].
-    func loadSubset(bytes: const [..] u8, familyName: string, allocator: IAllocator? = null)->*Face fail
+    func loadSubset(bytes: [..] const u8, familyName: string, allocator: maybe IAllocator = null)->*Face fail
     {
         if not familyName.count
         {
@@ -372,7 +372,7 @@ public impl Face
     //     defer face.destroy()
     // }
     // ```
-    func loadAt(bytes: const [..] u8, faceIndex: u32, allocator: IAllocator? = null)->*Face fail => try loadFaceBytes(bytes, faceIndex, "", allocator)
+    func loadAt(bytes: [..] const u8, faceIndex: u32, allocator: maybe IAllocator = null)->*Face fail => try loadFaceBytes(bytes, faceIndex, "", allocator)
 
     // Loads one face from a font file into storage owned by the face.
     //
@@ -380,7 +380,7 @@ public impl Face
     // Later writes or removal of the file do not affect the loaded face. File errors, invalid
     // indices and unsupported or malformed font data fail. The accepted formats, allocator
     // and cleanup follow [[TrueType.Face.load]].
-    func loadFile(fileName: string, faceIndex: u32 = 0, allocator: IAllocator? = null)->*Face fail =>
+    func loadFile(fileName: string, faceIndex: u32 = 0, allocator: maybe IAllocator = null)->*Face fail =>
         try loadFaceBytes("", faceIndex, "", allocator, fileName)
 
     // Returns how many faces an in-memory font file holds.
@@ -388,7 +388,7 @@ public impl Face
     // A `ttcf` collection answers its declared face count; a valid WOFF1 or other
     // standalone font answers one. WOFF1 headers and table ranges are validated
     // without inflating table data. No face is loaded. Unsupported containers fail.
-    func countFaces(bytes: const [..] u8)->u32 fail => try countFacesIn(bytes)
+    func countFaces(bytes: [..] const u8)->u32 fail => try countFacesIn(bytes)
 
     // Returns the family name the face at `faceIndex` declares.
     //
@@ -409,7 +409,7 @@ public impl Face
     //         break
     // }
     // ```
-    func familyNameAt(bytes: const [..] u8, faceIndex: u32)->String fail => try familyNameIn(bytes, faceIndex)
+    func familyNameAt(bytes: [..] const u8, faceIndex: u32)->String fail => try familyNameIn(bytes, faceIndex)
 
     // Reads a face's names, weight, width class, style, and fixed-pitch flag without loading its glyphs.
     //
@@ -431,7 +431,7 @@ public impl Face
     // let metadata = try TrueType.Face.metadataAt(bytes.toSlice(), 1)
     // Swag.print(metadata.familyName.toString(), ": ", metadata.styleName.toString())
     // ```
-    func metadataAt(bytes: const [..] u8, faceIndex: u32)->FaceMetadata fail => try metadataIn(bytes, faceIndex)
+    func metadataAt(bytes: [..] const u8, faceIndex: u32)->FaceMetadata fail => try metadataIn(bytes, faceIndex)
 
     // Releases this face and every resource borrowed from it.
     //
@@ -533,7 +533,7 @@ public impl Face
     // inexpensive check to skip pair lookups for faces carrying neither.
     mtd const hasKerning()->bool
     {
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         return not faceData.gposPairSubtables.isEmpty() or
                faceData.kernData != null or
                not faceData.kernPairs.isEmpty()
@@ -544,17 +544,17 @@ public impl Face
     // The borrowed result remains valid until the face is destroyed. It is null when
     // the face has no `vhea` and `vmtx` tables. An index outside
     // [[TrueType.Face.glyphCount]] fails with an invalid-glyph error.
-    mtd const getVerticalMetrics(glyphIndex: u32)->const *GlyphVerticalMetrics? fail
+    mtd const getVerticalMetrics(glyphIndex: u32)->maybe *const GlyphVerticalMetrics fail
     {
         if glyphIndex >= .glyphCount
         {
             try fault(0x10)
         }
 
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         if let metrics = faceData.verticalMetrics
         {
-            return &metrics.entries()[glyphIndex]
+            return ref metrics.entries()[glyphIndex]
         }
 
         return null
@@ -572,7 +572,7 @@ public impl Face
             try fault(0x10)
         }
 
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         return faceData.glyphAdvance(glyphIndex)
     }
 
@@ -586,7 +586,7 @@ public impl Face
     // palette indices and malformed or unsupported layer and palette records fail.
     mtd const getColorLayers(baseGlyph: u32, paletteIndex: u16 = 0)->Array!{ColorGlyphLayer} fail
     {
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         return try readColorGlyphLayers(faceData, baseGlyph, paletteIndex)
     }
 
@@ -599,7 +599,7 @@ public impl Face
     // Missing pairs and invalid glyph indices return zero.
     mtd const getKerningDesignUnits(leftGlyph, rightGlyph: u32)->s16
     {
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         return lookupKerningDesignUnits(faceData, leftGlyph, rightGlyph)
     }
 
@@ -619,7 +619,7 @@ public impl Face
     // same rules, were discarded along with the rest.
     mtd const getKerning(leftGlyph, rightGlyph: u32)->Vector
     {
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         var result: #returntype
         let units    = lookupKerningDesignUnits(faceData, leftGlyph, rightGlyph)
         if not units
@@ -651,7 +651,7 @@ public impl Face
     // beyond U+10FFFF makes no calls. Keep the face alive for the duration of the visit.
     mtd const visitCharacters(first: u32, visitor: func||(rune, u32)->bool)
     {
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         visitMappedCharacters(faceData, first, visitor)
     }
 
@@ -683,7 +683,7 @@ public impl Face
     // if let name = face.glyphName(glyphIndex) do
     //     Swag.print("glyph name: ", name)
     // ```
-    mtd glyphName(glyphIndex: u32)->string?
+    mtd glyphName(glyphIndex: u32)->maybe string
     {
         let faceData = cast(*FaceImpl, cast(*void, me))
         return faceData.glyphName(glyphIndex)
@@ -714,7 +714,7 @@ public impl Face
     // Returns whether this face stores its outlines as PostScript charstrings.
     mtd const isPostScript()->bool
     {
-        let faceData = cast(const *FaceImpl, cast(const *void, me))
+        let faceData = cast(*const FaceImpl, cast(*const void, me))
         return faceData.outlineSource != .Glyf
     }
 
@@ -790,7 +790,7 @@ public impl Face
     // the bitmap empty. The loaded advances are retained.
     // The result is stored in [[TrueType.GlyphSlot.bitmap]] and replaces any
     // previous bitmap from this face.
-    mtd renderGlyph() fail => try renderCurrentOutline(&.glyph, allowEmbeddedBitmap: true)
+    mtd renderGlyph() fail => try renderCurrentOutline(ref .glyph, allowEmbeddedBitmap: true)
 
     // Aligns important vertical zones of the current outline to whole pixels.
     //
@@ -800,7 +800,7 @@ public impl Face
     mtd hintVertical() fail
     {
         let faceData = try getFaceImpl(me)
-        let o        = &.glyph.outline
+        let o        = ref .glyph.outline
         if o.pointCount <= 0
         {
             return
@@ -849,17 +849,17 @@ public impl Face
     //
     // `spread` is the pixel distance mapped across the field transition and is
     // clamped to 1 through 64. The result uses [[TrueType.PixelMode.Gray]].
-    mtd renderGlyphSdf(spread: u32 = 8) fail => try renderCurrentOutlineSdf(&.glyph, spread)
+    mtd renderGlyphSdf(spread: u32 = 8) fail => try renderCurrentOutlineSdf(ref .glyph, spread)
 
     // Renders the current outline as a multi-channel signed-distance field.
     //
     // `spread` is clamped to 1 through 64. The resulting four-byte pixels store
     // the multi-channel field in RGB and a true signed distance in alpha; the
     // bitmap reports [[TrueType.PixelMode.Rgba]].
-    mtd renderGlyphMsdf(spread: u32 = 8) fail => try renderCurrentOutlineMsdf(&.glyph, spread)
+    mtd renderGlyphMsdf(spread: u32 = 8) fail => try renderCurrentOutlineMsdf(ref .glyph, spread)
 }
 
-func lookupKerningDesignUnits(faceData: const *FaceImpl, leftGlyph, rightGlyph: u32)->s16
+func lookupKerningDesignUnits(faceData: *const FaceImpl, leftGlyph, rightGlyph: u32)->s16
 {
     if not leftGlyph or
        not rightGlyph or

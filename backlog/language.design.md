@@ -156,7 +156,7 @@ with exactly one language and keeps deliberately.
 
 ### language.design.045 — A scalar `is/as` binding reads like a value but binds a pointer
 
-- Evidence: the language reference writes `if value is s32 as number where number[] > 0 do`
+- Evidence: the language reference writes `if value is s32 as number where deref number > 0 do`
   ([005_001_if.swg](../bin/reference/modules/language/src/005_001_if.swg)). The name `number`
   suggests an `s32`, yet the binding has pointer type and needs `[]` even for a comparison.
 - Elsewhere: Rust identifier patterns copy or move a matched value by default; `ref` requests a
@@ -170,7 +170,7 @@ with exactly one language and keeps deliberately.
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 
 - Evidence: release disables `.Assert` outside `swc test`, so an assertion's argument is not
-  evaluated there. `Swag.assert(re.match(l[]))` in `bin/examples/modules/aoc2017` silently
+  evaluated there. `Swag.assert(re.match(deref l))` in `bin/examples/modules/aoc2017` silently
   skipped its regex in release (fixed in f995a79ae), and nothing diagnosed the dependence on
   the argument's effect.
 - Proposed contract: diagnose an assertion argument that calls a non-`const` method, assigns,
@@ -365,8 +365,8 @@ with exactly one language and keeps deliberately.
 
 - Evidence: a `#move` parameter also accepts a plain copyable argument. The compiler copies it
   into a call-site temporary (`opPostCopy`) and moves that temporary. With `Vector3`, the call
-  `assign(&b, a)` through a `#move` parameter yields `4, 5, 6` (one copy, then one move), and
-  `assign(&b, #move a)` yields `3, 4, 5`
+  `assign(ref b, a)` through a `#move` parameter yields `4, 5, 6` (one copy, then one move), and
+  `assign(ref b, #move a)` yields `3, 4, 5`
   ([006_009_custom_copy_and_move.swg](../bin/reference/modules/language/src/006_009_custom_copy_and_move.swg)).
   Nothing at the call site marks which call paid for the copy. `#copy value` now exists as
   an explicit copy expression, and `#fwd` avoids the temporary.
@@ -386,7 +386,7 @@ with exactly one language and keeps deliberately.
 
 ### language.design.059 — Declare recoverable error categories in public APIs
 
-- Evidence: `fail` exposes fallibility and [`Swag.err`](../bin/reference/modules/language/src/013_001_error_management.swg)
+- Evidence: `fail` exposes fallibility and the `as e` binding of [`catch`](../bin/reference/modules/language/src/013_001_error_management.swg)
   exposes a borrowed `any`. A caller handling only a missing file must otherwise learn which
   payloads can occur outside the signature.
 - Next: prototype declared error categories with file reading and parsing. Use existing

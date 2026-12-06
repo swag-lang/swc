@@ -1,6 +1,6 @@
 using Swag, Core
 
-var Errors: [0xFF] (string?)
+var Errors: [0xFF] maybe string
 
 func fault(code: u8) fail
 {

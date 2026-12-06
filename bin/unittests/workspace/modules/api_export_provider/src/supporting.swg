@@ -15,7 +15,7 @@ private func depSupportInner(value: s32)->s32 => value * 2
 private func depSupportOuter(value: s32)->s32 => depSupportInner(value) + 1
 
 // Scales through two private helpers and a private aggregate.
-func(T) depSupportCompute(value: T)->s32
+func depSupportCompute!{T}(value: T)->s32
 {
     var pair: DepSupportPair
     pair.first  = depSupportOuter(cast(s32, value))
@@ -36,7 +36,7 @@ impl DepSupportReader
     }
 
     // Reads after an internal method the interface publishes beside it.
-    mtd(T) read()->T
+    mtd read!{T}()->T
     {
         .bump()
         return cast(T, .value)

@@ -42,7 +42,7 @@ impl Guard
 {
     mtd opDrop()
     {
-        .count[] += 1
+        deref .count += 1
     }
 }
 
@@ -56,6 +56,6 @@ func guardLocal(count: *s32)
     discard unusedIndex()
     discardedLocal()
     var drops = 0
-    guardLocal(&drops)
+    guardLocal(ref drops)
     Swag.require(drops == 1)
 }

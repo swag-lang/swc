@@ -20,7 +20,7 @@ impl MarkedDerived
     mtd impl unrelated()->s32 => 3     // swc-expected-error {{sema_err_method_impl_outside_interface}}
 }
 
-struct(T) MarkedGeneric { item: T }
+struct MarkedGeneric!{T} { item: T }
 var generic: MarkedGeneric!{s32}
 
 impl MarkedGeneric

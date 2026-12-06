@@ -9,7 +9,7 @@ const ApplicationId = "swagscope"
 const SurfaceId     = "swag.scope"
 
 // Selects a path without touching its drive; classification happens after the first frame.
-func viewerStartupFiles(arguments: const [..] string)->Array!{String}
+func viewerStartupFiles(arguments: [..] const string)->Array!{String}
 {
     var result: #returntype
     if arguments.count <= 1
@@ -30,7 +30,7 @@ func viewerStartupFiles(arguments: const [..] string)->Array!{String}
 }
 
 // Selects the first path for callers that review a single file.
-func viewerStartupFile(arguments: const [..] string)->String
+func viewerStartupFile(arguments: [..] const string)->String
 {
     let files = viewerStartupFiles(arguments)
     return files.isEmpty() ? String{} : files[0]
@@ -40,7 +40,7 @@ func viewerStartupFile(arguments: const [..] string)->String
 const ViewerSmokeArgument = "--review-viewers="
 
 // Returns the fixture directory named by the smoke-review argument, or an empty string.
-func viewerSmokeDirectory(arguments: const [..] string)->String
+func viewerSmokeDirectory(arguments: [..] const string)->String
 {
     if arguments.count <= 1
     {
@@ -55,14 +55,14 @@ func viewerSmokeDirectory(arguments: const [..] string)->String
     return {}
 }
 
-private func registerViewerFileTypes(registry: const *ViewerPluginRegistry)
+private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
 {
     Env.registerApplication(ApplicationId, ProductName)
     for plugin in registry.plugins where plugin.matchNames
     {
-        for extension in plugin.selectors where extension[] != "*" and extension[].toString()[0] == '.'
+        for extension in plugin.selectors where deref extension != "*" and (deref extension).toString()[0] == '.'
         {
-            Env.associateFileExtension(extension[], ApplicationId, Env.executablePath())
+            Env.associateFileExtension(deref extension, ApplicationId, Env.executablePath())
         }
     }
 }
@@ -75,7 +75,7 @@ private func registerViewerFileTypes(registry: const *ViewerPluginRegistry)
     // registrations, which keeps both cold and warm launches on the shortest path.
     if Env.hasArgument("--register-file-types")
     {
-        registerViewerFileTypes(&index)
+        registerViewerFileTypes(ref index)
         return
     }
 
@@ -84,7 +84,7 @@ private func registerViewerFileTypes(registry: const *ViewerPluginRegistry)
 
     g_App.setAppIcon(expect Image.decode(".png", AppIcon))
     g_App.setStatePath(Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "settings.scc"))
-    registerAppStrings(&g_App.resources)
+    registerAppStrings(ref g_App.resources)
 
     let surface = try g_App.createSurface(80, 50, ViewerWindow.MinWidth, 680, SurfaceFlags.StandardWindow, surfaceId: SurfaceId)
     g_App.theme.setDark()

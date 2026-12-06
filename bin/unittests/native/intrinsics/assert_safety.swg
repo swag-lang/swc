@@ -2,19 +2,19 @@
 
 func condition(count: *s32)->bool
 {
-    count[] += 1
+    deref count += 1
     return true
 }
 
 func message(count: *s32)->string
 {
-    count[] += 10
+    deref count += 10
     return "assertion message"
 }
 
 func location(count: *s32)->Swag.SourceCodeLocation
 {
-    count[] += 100
+    deref count += 100
     return #curlocation
 }
 
@@ -22,7 +22,7 @@ func location(count: *s32)->Swag.SourceCodeLocation
 func defaultAssertions()->s32
 {
     var count = 0
-    Swag.assert(condition(&count), message(&count), location(&count))
+    Swag.assert(condition(ref count), message(ref count), location(ref count))
     return count
 }
 
@@ -30,7 +30,7 @@ func defaultAssertions()->s32
 func disabledAssertions()->s32
 {
     var count = 0
-    Swag.assert(condition(&count), message(&count), location(&count))
+    Swag.assert(condition(ref count), message(ref count), location(ref count))
     Swag.assert(false)
     return count
 }
@@ -39,7 +39,7 @@ func disabledAssertions()->s32
 func enabledAssertions()->s32
 {
     var count = 0
-    Swag.assert(condition(&count), message(&count), location(&count))
+    Swag.assert(condition(ref count), message(ref count), location(ref count))
     return count
 }
 
@@ -48,21 +48,21 @@ func scopedAssertions()->s32
     var count = 0
     #[Swag.Safety(.Assert, false)]
     {
-        Swag.assert(condition(&count), message(&count))
+        Swag.assert(condition(ref count), message(ref count))
         #[Swag.Safety(.Assert, true)]
         {
-            Swag.assert(condition(&count), message(&count))
+            Swag.assert(condition(ref count), message(ref count))
         }
-        Swag.assert(condition(&count))
+        Swag.assert(condition(ref count))
     }
     return count
 }
 
 #[Swag.Safety(.Assert, false)]
-func narrowedAssertion(value: *s32?)->s32
+func narrowedAssertion(value: maybe *s32)->s32
 {
     Swag.assert(value != null)
-    return value[]
+    return deref value
 }
 
 #test
@@ -96,7 +96,7 @@ func narrowedAssertion(value: *s32?)->s32
         Swag.panic("scoped assertion override", #curlocation)
     }
     var value = 42
-    if narrowedAssertion(&value) != 42
+    if narrowedAssertion(ref value) != 42
     {
         Swag.panic("assertion narrowing", #curlocation)
     }

@@ -9,7 +9,7 @@ private struct Jbig2Segment
     kind:         u8
     hasReference: bool
     reference:    u32
-    bytes:        const [..] u8
+    bytes:        [..] const u8
 }
 
 private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
@@ -87,7 +87,7 @@ private func combineJbig2Byte(target, source, op: u8)->u8
 }
 
 // Keep the samples outside the region, including those sharing its first and last bytes.
-private func placeJbig2Region(target: [*] u8, stride: u64, source: const [..] u8, x, y, width, height: u32, op: u8)
+private func placeJbig2Region(target: [*] u8, stride: u64, source: [..] const u8, x, y, width, height: u32, op: u8)
 {
     let shift       = x & 7
     let sourceBytes = (cast(u64, width) + 7) / 8
@@ -155,7 +155,7 @@ private func decodeMmrPatternDictionary(body: *ByteStream, pixelBudget: *u64)->J
     }
 
     let pixels = columns * height
-    if pixels > pixelBudget[]
+    if pixels > deref pixelBudget
     {
         fail UnsupportedFormatError{"JBIG2 patterns exceed the decoded pixel limit"}
     }
@@ -166,12 +166,12 @@ private func decodeMmrPatternDictionary(body: *ByteStream, pixelBudget: *u64)->J
     result.count  = cast(u32, count)
     result.stride = (columns + 7) / 8
     result.bitmap = #move try decodeMmrRows(body.remainingBytes(), cast(u32, columns), height)
-    pixelBudget[] -= pixels
+    deref pixelBudget -= pixels
     return #move result
 }
 
 // A pattern can straddle the clipped edge of the halftone region.
-private func placeJbig2Pattern(target: [*] u8, stride: u64, width, height: u32, dictionary: const *Jbig2PatternDictionary, index: u32, x, y: s64)
+private func placeJbig2Pattern(target: [*] u8, stride: u64, width, height: u32, dictionary: *const Jbig2PatternDictionary, index: u32, x, y: s64)
 {
     let left   = Math.max(0_s64, -x)
     let top    = Math.max(0_s64, -y)
@@ -199,7 +199,7 @@ private func placeJbig2Pattern(target: [*] u8, stride: u64, width, height: u32, 
     }
 }
 
-private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dictionary: const *Jbig2PatternDictionary, pixelBudget: *u64)->Array!{u8} fail
+private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dictionary: *const Jbig2PatternDictionary, pixelBudget: *u64)->Array!{u8} fail
 {
     if body.remainingBytes().count < 21
     {
@@ -225,7 +225,7 @@ private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dict
     let planes = 32 - Math.leadingZeros(dictionary.count - 1)
     let cells  = cast(u64, gridWidth) * gridHeight
     let work   = cast(u64, dictionary.width) * dictionary.height + planes
-    if cells > pixelBudget[] / work
+    if cells > deref pixelBudget / work
     {
         fail UnsupportedFormatError{"JBIG2 halftone grid exceeds the decoded pixel limit"}
     }
@@ -238,7 +238,7 @@ private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dict
     for planes
     {
         var planeBytes: u64
-        let plane = #move try decodeMmrRows(data[consumed until], gridWidth, gridHeight, &planeBytes)
+        let plane = #move try decodeMmrRows(data[consumed until], gridWidth, gridHeight, ref planeBytes)
         consumed += planeBytes
         for row in gridHeight
         {
@@ -278,13 +278,13 @@ private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dict
         }
     }
 
-    pixelBudget[] -= cells * work
+    deref pixelBudget -= cells * work
     return #move result
 }
 
 internal const Jbig2GlobalsByteLimit = 64_u64 * 1024 * 1024
 
-private func decodeGlobalDictionaries(data: const [..] u8, pixelBudget: *u64)->HashTable!{u32, Array!{Jbig2.SymbolBitmap}} fail
+private func decodeGlobalDictionaries(data: [..] const u8, pixelBudget: *u64)->HashTable!{u32, Array!{Jbig2.SymbolBitmap}} fail
 {
     const MaxDictionaries = 65_536
     var result:   #returntype
@@ -297,7 +297,7 @@ private func decodeGlobalDictionaries(data: const [..] u8, pixelBudget: *u64)->H
             fail UnsupportedFormatError{"JBIG2 globals exceed the dictionary limit"}
         }
 
-        let segment = try readJbig2Segment(&input)
+        let segment = try readJbig2Segment(ref input)
         if segment.page or (result.count and segment.number <= previous)
         {
             fail InvalidFormatError{"JBIG2 globals must have ordered page-zero segment numbers"}
@@ -316,7 +316,7 @@ private func decodeGlobalDictionaries(data: const [..] u8, pixelBudget: *u64)->H
     return #move result
 }
 
-internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals: const [..] u8 = [])->Array!{u8} fail
+internal func decodeJbig2Bitmap(data: [..] const u8, width, height: s64, globals: [..] const u8 = [])->Array!{u8} fail
 {
     if width <= 0 or height <= 0 or width > Swag.S32.Max or height > Swag.S32.Max
     {
@@ -337,11 +337,11 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
     var stripeRows:                    u32
     var pageFlags:                     u8
     var ended, striped, unknownHeight: bool
-    var dictionaries = #move try decodeGlobalDictionaries(globals, &remainingPixels)
+    var dictionaries = #move try decodeGlobalDictionaries(globals, ref remainingPixels)
     var patterns:                      HashTable!{u32, Jbig2PatternDictionary}
     while input.remainingBytes().count
     {
-        let segment = try readJbig2Segment(&input)
+        let segment = try readJbig2Segment(ref input)
         if page and segment.number <= previousNumber
         {
             fail InvalidFormatError{"JBIG2 segment numbers are out of order"}
@@ -390,7 +390,7 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
                 fail InvalidFormatError{"JBIG2 symbol dictionary has no valid page"}
             }
 
-            var symbols = #move try Jbig2.decodeSymbolDictionary(segment.bytes, &remainingPixels)
+            var symbols = #move try Jbig2.decodeSymbolDictionary(segment.bytes, ref remainingPixels)
             dictionaries.add(segment.number, #move symbols)
 
         case 16:     // Local pattern dictionary.
@@ -399,7 +399,7 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
                 fail InvalidFormatError{"JBIG2 pattern dictionary has no valid page"}
             }
 
-            var dictionary = #move try decodeMmrPatternDictionary(&body, &remainingPixels)
+            var dictionary = #move try decodeMmrPatternDictionary(ref body, ref remainingPixels)
             patterns.add(segment.number, #move dictionary)
 
         case 6, 7, 22, 23, 38, 39:     // Immediate text, halftone and generic regions.
@@ -455,7 +455,7 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
                     fail InvalidFormatError{"JBIG2 text region refers to a missing symbol dictionary"}
                 }
 
-                region = #move try Jbig2.decodeArithmeticTextRegion(body.remainingBytes(), regionWidth, regionHeight, dictionary.value.toSlice(), &remainingPixels)
+                region = #move try Jbig2.decodeArithmeticTextRegion(body.remainingBytes(), regionWidth, regionHeight, dictionary.value.toSlice(), ref remainingPixels)
             }
             else if halftoneRegion
             {
@@ -470,7 +470,7 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
                     fail InvalidFormatError{"JBIG2 halftone region refers to a missing pattern dictionary"}
                 }
 
-                region = #move try decodeMmrHalftoneRegion(&body, regionWidth, regionHeight, &dictionary.value, &remainingPixels)
+                region = #move try decodeMmrHalftoneRegion(ref body, regionWidth, regionHeight, ref dictionary.value, ref remainingPixels)
             }
             else
             {
@@ -512,7 +512,7 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
                     continue
                 }
 
-                initializeJbig2Bitmap(&bitmap, stride * pageHeight, black)
+                initializeJbig2Bitmap(ref bitmap, stride * pageHeight, black)
             }
 
             placeJbig2Region(bitmap.storage(), stride, region.toSlice(), x, y, regionWidth, regionHeight, op)
@@ -561,13 +561,13 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
 
     if not bitmap.count
     {
-        initializeJbig2Bitmap(&bitmap, stride * pageHeight, (pageFlags & 4) != 0)
+        initializeJbig2Bitmap(ref bitmap, stride * pageHeight, (pageFlags & 4) != 0)
     }
 
     // JBIG2 uses one for black, while the PDF sample domain uses zero for black.
-    for &byte in bitmap
+    for ref byte in bitmap
     {
-        byte[] = ~byte[]
+        deref byte = ~deref byte
     }
 
     return #move bitmap

@@ -4,7 +4,7 @@
 // pointer must reach the base subobject through the using path. The castless UFCS route
 // only holds when the receiver IS the pointee; skipping the cast here once dereferenced
 // the receiver value as the pointer.
-struct(T) Box
+struct Box!{T}
 {
     slot:  T
     count: u64
@@ -33,9 +33,9 @@ impl Box
     }
 }
 
-struct(T) BoxPtr
+struct BoxPtr!{T}
 {
-    using base: Box!{*T?}
+    using base: Box!{maybe *T}
 }
 
 #test
@@ -51,9 +51,9 @@ struct(T) BoxPtr
     // By-value argument.
     var i = 7_s32
     var b: BoxPtr!{s32}
-    b.addValue(&i)
+    b.addValue(ref i)
     Swag.require(b.count == 1)
-    Swag.require(b.slot == &i)
+    Swag.require(b.slot == ref i)
 }
 
 #test
@@ -61,10 +61,10 @@ struct(T) BoxPtr
     // '#fwd' argument, including a typed null constant.
     var i = 7_s32
     var b: BoxPtr!{s32}
-    b.addFwd(&i)
+    b.addFwd(ref i)
     Swag.require(b.count == 1)
-    Swag.require(b.slot == &i)
-    b.addFwd(cast(*s32?, null))
+    Swag.require(b.slot == ref i)
+    b.addFwd(cast(maybe *s32, null))
     Swag.require(b.count == 2)
     Swag.require(b.slot == null)
 }
@@ -73,10 +73,10 @@ struct(T) BoxPtr
 {
     // Control: the same calls on the base struct directly.
     var i = 7_s32
-    var b: Box!{*s32?}
+    var b: Box!{maybe *s32}
     b.bump()
-    b.addValue(&i)
-    b.addFwd(&i)
+    b.addValue(ref i)
+    b.addFwd(ref i)
     Swag.require(b.count == 3)
-    Swag.require(b.slot == &i)
+    Swag.require(b.slot == ref i)
 }

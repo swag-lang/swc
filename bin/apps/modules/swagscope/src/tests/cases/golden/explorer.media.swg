@@ -9,10 +9,10 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(880, 420)
-    shipFrame(&host)
+    shipFrame(ref host)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    registerAppStrings(&host.app.resources)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
     let explorer = Explorer.create(window.documentPanel, window)
@@ -22,7 +22,7 @@ using Core, Gui, Pixel
                           movie: {title: "Blade Runner", imdbRating: "8.1/10", director: "Ridley Scott", actors: "Harrison Ford"}})
     explorer.entries.add({name: "notes.txt", attempted: true})
     let artwork = expect Image.load(Path.combine(testSourceRoot(#curlocation), "datas", "title.png"))
-    explorer.entries[0].texture = host.app.renderer.addImage(&artwork)
+    explorer.entries[0].texture = host.app.renderer.addImage(ref artwork)
     explorer.fill()
     explorer.setShown(true)
     explorer.grid.select(0)
@@ -32,7 +32,7 @@ using Core, Gui, Pixel
     Swag.require(Utf8.contains(window.infoSheet.text(), "8.1 IMDb"))
     Swag.require(Utf8.contains(window.infoSheet.text(), "Director\nRidley Scott"))
     let english = host.render(window)
-    Pixel.Testing.assertImageGolden(&english, "explorer.movie")
+    Pixel.Testing.assertImageGolden(ref english, "explorer.movie")
 
     discard expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -65,14 +65,14 @@ using Core, Gui, Pixel
     host.setup(880, 640)
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    shipFrame(&host)
-    let window   = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    shipFrame(ref host)
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
     explorer.entries.add({name: "Northbound.mp4", size: 82_000_000, attempted: true,
                           movie: {title: "Northbound", date: "2024"}})
-    with let technical = &explorer.entries[0].technical
+    with let technical = ref explorer.entries[0].technical
     {
         .add(.Format, "MPEG-4")
         .add(.Codec, "H.264 / AVC")
@@ -91,7 +91,7 @@ using Core, Gui, Pixel
     window.infoSheet.selectPage(1)
     window.applyLayout()
     var image = host.render(window)
-    Pixel.Testing.assertImageGolden(&image, "explorer.movie.technical.paper")
+    Pixel.Testing.assertImageGolden(ref image, "explorer.movie.technical.paper")
 }
 
 // The correction prompt fits a two-sentence explanation at normal and scaled DPI.
@@ -102,9 +102,9 @@ using Core, Gui, Pixel
     {
         var host: Testing.HeadlessHost
         host.setup(900, 700, scale)
-        shipFrame(&host)
-        registerAppStrings(&host.app.resources)
-        let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+        shipFrame(ref host)
+        registerAppStrings(ref host.app.resources)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.onlineMovies = false
         window.onlineMusic  = false
         let explorer = Explorer.create(window.documentPanel, window)
@@ -117,7 +117,7 @@ using Core, Gui, Pixel
         if scale == 1.0
         {
             var image = host.renderSurface(unwrap musicDialog.surface)
-            Pixel.Testing.assertImageGolden(&image, "explorer.music.choice")
+            Pixel.Testing.assertImageGolden(ref image, "explorer.music.choice")
         }
 
         musicDialog.surface!.destroy()

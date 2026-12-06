@@ -988,9 +988,10 @@ milliseconds. The 38,082 packed YUV420p bytes have SHA-256
 from FFmpeg 7.1.5 `testsrc2=size=96x64:rate=1` with libvpx-vp9, one frame,
 one worker, no lookahead, and alternate references disabled. Its 2,549 bytes
 have SHA-256 `d9b6f6f2ec5719843ed76592ad740000e09604c45063fb35f28d453facbc2185`.
-FFmpeg identifies VP9 Profile 0, 8-bit `yuv420p`, at 96×64. This fixture is
-used to check only the uncompressed keyframe header; it does not represent
-decoder coverage. The generated source and file use the repository's licence.
+FFmpeg identifies VP9 Profile 0, 8-bit `yuv420p`, at 96×64. A strict FFmpeg decode
+produces 9,216 visible Y, Cb and Cr samples with MD5
+`c6ed0146cbd6e0b0dbc525af6b76e407`. The generated source and file use the repository's
+licence.
 
 The following lossless one-frame 96×64 VP9 IVF files use the same test pattern
 and FFmpeg 7.1.5/libvpx-vp9 settings as the Profile 0 fixture, selecting the
@@ -1042,10 +1043,406 @@ then adds a one-byte Profile 0 `show_existing_frame` header (`0x88`, slot 0) as 
 frame twice, each with MD5 `d59b3d3dd408a399353dcc4886ddbdaa`. The IVF is 1,920 bytes, SHA-256
 `ff724a4bf352138d095d312ca3058e74e303a61081c9a4b7699419c07ac47dec`.
 
-These fixtures exercise uncompressed header identification only. They are not Swag VP9 pixel
-decoding coverage. The show-existing fixture is a valid FFmpeg-accepted stream assembled from
-one libvpx packet and a synthetic VP9 header; both files and their source use the repository
-licence.
+`vp9-profile0-intra-only.ivf` combines three generated Profile 0 fixtures. Its first
+packet is the key picture from `vp9-profile0.ivf`. The next packet is a two-frame
+superframe. Its hidden intra-only frame uses the compressed header and tile of
+`vp9-profile0-lossy-tx8-texture.ivf` with the Profile 0 intra-only uncompressed
+header, context reset 3 and refresh mask `0x24`. The second frame replays slot 2.
+The following packets replay slots 0 and 5, replace the reference map using the
+key picture from `vp9-profile0-lossy-tx4.ivf`, and replay slot 2 again. FFmpeg 9.1
+with strict error handling and libvpx 1.15.0 agree on all 20,928 visible YUV
+samples across six presentations at 96×64, 32×24, 96×64, 32×24, 8×8 and 8×8.
+Their concatenated visible-plane MD5 is `c0f27f77d31e6066fdcd9fc585ef8e11`.
+The 3,646-byte IVF has SHA-256
+`3d2099b02d27d1e9f21b452db6dada40c3d9c2a06a6c028ad6633345e338dafd`.
+
+The sequence test consumes each borrowed presentation before submitting the next
+coded frame and verifies that slots 2 and 5 share one luma surface. A separate
+superframe test truncates the second coded frame and checks that the first
+frame's successful refresh remains visible.
+
+`vp9-profile0-stationary.ivf` repeats the first frame from FFmpeg's
+`testsrc2=size=128x96:rate=1` four times as `yuv420p`. FFmpeg 7.1.5 with libvpx-vp9
+encodes the repeated raw frames with `-lossless 1 -threads 1 -deadline good
+-error-resilient default -cpu-used 2 -g 60 -lag-in-frames 0 -tile-columns 0
+-tile-rows 0`. Its three inter packets have only skipped single LAST blocks, with
+zero motion predicted from the available neighbors. FFmpeg 9.1 strict and
+libvpx 1.15.0 agree on all 73,728 samples, each picture with raw YUV MD5
+`f9db7bbaf792b693d4c88d3039a68d75`. The 3,652-byte IVF has SHA-256
+`f78a1083573d401021d46f09b1d70d10c09c2f637a106b112f1089193d9c4b80`.
+
+`vp9-profile0-stationary-modes.ivf` starts with the 16×8 profile-zero key packet
+used by the transform-size neighbor test. An independently coded stationary
+inter packet refreshes slots 2 and 5, followed by one show-existing packet for
+each slot. The first 8×8 leaf uses four 4×4 prediction modes in raster order
+ZEROMV, NEARMV, NEARESTMV and ZEROMV. That last mode selects the next block's
+motion probability context. The compressed header updates skip context zero
+from 192 to 196 and the second 8×8 partition probability for context zero from
+122 to 118. FFmpeg 9.1 strict and libvpx 1.15.0 agree on all 768 visible samples,
+with all four pictures giving raw YUV MD5 `13522cc92f793cdd3c273ca78b4c88bd`.
+The 130-byte IVF has SHA-256
+`b01af1dd36cbab06550562a4dd74a7586c279f798f20df69d06417e91ecb387f`.
+
+`vp9-profile0-stationary-parallel.ivf` repeats the same 128×96 source as
+`vp9-profile0-stationary.ivf`, with `-error-resilient 0 -frame-parallel 1`.
+Three ordinary inter packets refresh entropy context zero and have 21 skipped
+NEARESTMV blocks using LAST. FFmpeg 9.1 strict and libvpx 1.15.0 agree on all
+73,728 visible YUV samples, raw MD5 `3e450e7e08953612eee6f85c52660b61`.
+The 3,643-byte IVF has SHA-256
+`37ff3c77ba3c9e67e57c9c8ed7cdc2bb9b210cf8a4c3e379bf4de625213a068f`.
+
+`vp9-profile0-stationary-contexts.ivf` is an independently range-coded 16×8
+conformance clip. The ordinary key refreshes context zero with a skip probability
+of 230 instead of 192. Inter pictures publish skip and inter probability changes
+to context two, use an update without publishing it, select an unchanged
+context three, and reset all contexts on an error-resilient frame. A separately
+truncated inter packet tries to replace context two and all eight references.
+The eight valid pictures match all 1,536 visible YUV samples in FFmpeg 9.1
+strict and libvpx 1.15.0, raw MD5 `b8a24b9e33b5b90ed627a72133cb9d74`.
+The 289-byte IVF has SHA-256
+`07214f486304bc7692cdf1820e43c02470fa2589024d1a9ef8e3f65deb04f9bc`.
+
+`vp9-profile0-stationary-switchable.ivf` starts with a conventional
+24×24 lossless libvpx key encoded from FFmpeg's `testsrc2=size=24x24:rate=1`.
+Eight independently range-coded stationary P packets follow. Their
+filters exercise all four contexts and all three choices, before motion
+on 4×4 subblocks and after motion on 8×8 blocks. The sequence publishes
+filter changes in context two, reuses them after a fixed-filter frame,
+applies a local update without refreshing, selects context three, and
+resets every context on an error-resilient frame. One P frame is lossy
+with no residual and another uses high-precision motion syntax with a
+two-byte lossless header. FFmpeg 9.1 strict and libvpx 1.15.0 software
+agree on all 7,776 visible samples, raw YUV MD5
+`f9160d5ffd0e43d84b19d5135fa5d866`. The 1,024-byte IVF has SHA-256
+`254f1de94250ee02ed8bd3549b9a400f706b48a005ad6605b8f5e3b935a36845`.
+
+`vp9-profile0-stationary-multitile.ivf` repeats a 513×193 crop of FFmpeg's
+`testsrc2=size=514x194:rate=1` four times. FFmpeg 7.1.5 with libvpx-vp9
+uses `-lossless 1 -threads 1 -deadline good -error-resilient 0
+-frame-parallel 1 -cpu-used 2 -g 60 -lag-in-frames 0 -tile-columns 1
+-tile-rows 1`. Every picture contains four tiles with clipped right and
+bottom superblocks. Each P picture has 37 skipped NEARESTMV blocks
+using LAST. The first P picture updates three probabilities, including
+skip context one from 128 to 7, and the next two P pictures use two-byte
+compressed headers. FFmpeg 9.1 strict and libvpx 1.15.0 agree on all
+595,468 visible samples, raw YUV MD5 `05e4cabbef03f4fc4c6e9538d3e7ffff`.
+The 11,962-byte IVF has SHA-256
+`0ea5a8dca73045e8fbbf5b573616a588c3e401b599dae160a4c87877eb59a18c`.
+Tests omit the last tile or declare an empty earlier tile and check that
+the decoder still presents the previously retained surface. A separate
+test changes active color range with a hidden intra picture and checks
+that stationary replay rejects the stale LAST surface.
+
+`vp9-profile0-stationary-nonparallel.ivf` and
+`vp9-profile0-stationary-nonparallel-multitile.ivf` repeat the same
+128×96 and 513×193 sources as the corresponding frame-parallel fixtures
+with `-frame-parallel 0`. Their P frames refresh a context with backward
+entropy adaptation. The four-tile clip aggregates counts at clipped
+right and bottom superblocks, including implied split partition symbols.
+FFmpeg 9.1 strict and libvpx 1.15.0 agree on all 73,728 and 595,468 visible
+samples, raw YUV MD5 `3e450e7e08953612eee6f85c52660b61` and
+`05e4cabbef03f4fc4c6e9538d3e7ffff` respectively. The 3,643-byte and
+11,963-byte IVFs have SHA-256
+`4829cd5431acf1dbca592b7f56f63f6a8ad68837e724295770b3a7fea86f0b57` and
+`058747cd1754963a64458f2c380f5b05c33d484ec6c31775d2714792bfce43e8`.
+
+`vp9-profile0-stationary-adaptation.ivf` reuses the 24×24 libvpx key
+from the switchable fixture with independently coded P packets. These
+pictures exercise forward probability changes followed by backward
+adaptation from the saved context, fixed and switchable interpolation,
+multiple sub-8×8 motion modes, refreshing and nonrefreshing frames, and
+an error-resilient reset. A separate truncated P tries to change the
+entropy context and all eight references. The valid pictures agree
+between both independent decoders on all 7,776 bytes, raw YUV MD5
+`f9160d5ffd0e43d84b19d5135fa5d866`. The 1,034-byte IVF has SHA-256
+`933fcad1de79666911ec7a6c9351892c99a210e03e9cf444e9b273c59687e773`.
+
+`vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
+tile columns and two tile rows. Its source is FFmpeg's
+`testsrc2=size=512x194:rate=1` cropped by one luma row. FFmpeg 7.1.5 with
+libvpx-vp9 encodes it with `-lossless 1 -threads 1 -deadline good -cpu-used 2
+-g 1 -tile-columns 1 -tile-rows 1 -aq-mode 0`. FFmpeg 9.1 strict and
+libvpx 1.15.0 agree on all 148,480 visible samples, raw YUV MD5
+`befc6d19f6130a7153cd42ff8c113d19`. The 10,919-byte IVF has SHA-256
+`cfaf1d3d26f926bd54d686b8de75a2ca3565c0a926b7ddada48a19ec12908d9e`.
+
+`vp9-profile0-key-multitile-lossy.ivf` uses a procedural 513×193
+`yuv420p` texture and the same two-column, two-row libvpx layout with
+`-b:v 0 -crf 17` in place of lossless. The encoded loop filter level is
+zero and the test also decodes the key with a level of 24. Both references
+agree on all 148,867 visible samples per picture. Their YUV MD5 values
+are `41f6a5d5324fc9153e18800341361627` and
+`27e5b88d2da213786565d6f9d9ce17bf` respectively. Filtering changes
+8,055 samples, including luma and chroma immediately adjoining both tile
+seams. The 92,417-byte IVF has SHA-256
+`bda32f516aca6a4ce3db428fee4a103c51927e185e8c0ee4d10890e561fa5738`.
+
+`vp9-profile0-four-tiles.ivf` is a synthetic 512×192 Profile 0 key picture from FFmpeg
+7.1.5-0+deb13u1 with libvpx-vp9 and `testsrc2=size=512x192:rate=1`. The encode uses
+`-pix_fmt yuv420p -threads 1 -deadline good -cpu-used 2 -g 1 -crf 34 -b:v 0 -aq-mode 1
+-tile-columns 1 -tile-rows 1`. FFmpeg `trace_headers` reports base quantizer 43, segmentation,
+a 161-byte compressed header and two rows of two tiles. A strict FFmpeg decode yields raw YUV
+MD5 `5e2c805fe22660b3c3d54df792c4f2a2`. The IVF is 5,982 bytes, SHA-256
+`31dbc13e248f8daa7cff643c83311da13d44a6cd68cecb77f412db3d7eecf49d`.
+
+`vp9-profile0-neutral-8x8.ivf` is a synthetic 8×8 `yuv420p` picture with every sample
+set to 128. FFmpeg 7.1.5-0+deb13u1 with libvpx-vp9 encodes it using `-lossless 1
+-deadline best -g 1 -threads 1`. The key picture's single skipped DC block reconstructs
+all 96 samples with FFmpeg YUV MD5 `817dbf600caced6f1556c6690595f08f`. The IVF is
+66 bytes, SHA-256 `1e77e0e4758f47f271d13c15c0a28be2e780bf095a3e2d6174842ac98660d55c`.
+
+`vp9-profile0-neutral-crop.ivf` uses the same encoder command and sample value with
+odd 137×73 dimensions. The picture spans three by two superblocks. The decoder compares
+all 15,107 visible luma and chroma samples to FFmpeg YUV MD5
+`b2a90a0a8965d89388f8bfb527926082`. The IVF is 72 bytes, SHA-256
+`8bb71f7b56c3347016e89dad06b913cfb56e70eb2cde93f9281f322afe27977d`.
+
+`vp9-profile0-lossless-odd.ivf` uses the same lossless command as the neutral fixtures
+on odd 137×73 `yuv420p` input. The source values, reduced modulo 256, are
+`11*x + 7*y + 3*(x xor y) + x*y` for Y, `19 + 11*x + 31*y + (x*y mod 97)` for Cb,
+and `211 + 13*x - 17*y + (x*y mod 67)` for Cr. A strict FFmpeg 7.1.5 decode reproduces
+all 15,107 source samples with MD5 `dc1cb4b959f404a2fef1446ce2410345`.
+The IVF is 15,979 bytes, SHA-256
+`d0abc618c703bb25c663a5f58dea16c0289cf63cb6f90e104ee8ca1e1ccb0d71`.
+
+`vp9-profile0-lossless-640.ivf` uses FFmpeg 7.1.5-0+deb13u1 with libvpx-vp9 and
+`testsrc2=size=640x360:rate=1`. The encode uses one frame, `-pix_fmt yuv420p -lossless 1
+-row-mt 0 -tile-columns 0 -tile-rows 0 -deadline good -g 1 -threads 1`. FFmpeg 9.1
+produces 345,600 visible YUV samples, MD5 `4a00a383b2f92d153fe427660c80baea`.
+The 17,870-byte IVF has SHA-256
+`bf96c96d2d78cc0d166c3b4c0d4fba49438b4ec1cac75d691d861874cd92ece9`.
+
+`vp9-profile0-lossy-tx4.ivf` and `vp9-profile0-lossy-tx4-texture.ivf` are single
+Profile 0 key pictures from the libvpx 1.15.0 software encoder. Both use `VPX_Q`
+with minimum, maximum and CQ quantizers set to 7, one worker, no lag, `cpu-used=0`,
+`VPX_DL_GOOD_QUALITY`, and a forced key picture. Adaptive quantization is disabled
+and `VP9E_SET_DISABLE_LOOPFILTER` is set to 2. FFmpeg identifies base quantizer
+index 28, one tile and filter level zero for both files.
+
+The 8×8 source uses four 4×4 luma cells with DC levels `[141,88,188,155]` and
+multipliers `[6,3,2,4]`, in raster order. Each luma sample is
+`(cellDc + ((3*x) xor (5*y))*cellMultiplier) mod 256`. The 96×64 source uses the
+same formula, with all DC levels sampled from `[20,230]` and then all multipliers
+from `[1,7]` using Python `random.Random(12)`. For both sources, the same random
+stream supplies the Cb then Cr samples from `[32,223]` after those luma cell
+parameters. Both use planar `yuv420p`.
+
+- `vp9-profile0-lossy-tx4.ivf` is 163 bytes, SHA-256
+  `6c9ab43904098a087533c459cbfb0046a112fd2374a8054906a9896847120bfe`.
+  The four 4×4 luma blocks use all four combinations of DCT and ADST. Strict
+  FFmpeg raw YUV MD5 is `20d8bef1967a3b622cacc08908975996` for all 96 samples.
+- `vp9-profile0-lossy-tx4-texture.ivf` is 6,669 bytes, SHA-256
+  `99a7bd052ccaaf9f24cfb133242aa4cb7732b6e18e5d71c557225babee08eb89`.
+  The picture selects only 4×4 transforms and uses a 161-byte compressed header.
+  Strict FFmpeg raw YUV MD5 is `cb9c5450a7fb61df3e8b8d75a9744551` for all 9,216 samples.
+
+`vp9-profile0-lossy-tx8.ivf` uses the same encoder controls with quantizers set to
+8. The 8×8 input uses the Y, Cb and Cr formulas of the lossless odd fixture. Its
+luma block selects an 8×8 transform. FFmpeg 9.1 decodes all 96 visible samples
+with MD5 `649390048b4c5dc0f8d57126e5e0a40c`. The IVF is 108 bytes, SHA-256
+`411001898b973d6125b291be51856d97bba28bb206f2464e3fc9d9ac3484a769`.
+
+The 32×24 and 97×65 input patterns use the same seeded luma cell and chroma
+sample generation as `vp9-profile0-lossy-tx4-texture.ivf`. The encoder controls
+are unchanged except for the quantizer, set to 7 and 2, respectively. Their
+single unfiltered tiles use both 4×4 and 8×8 transforms. The odd dimensions
+exercise clipped prediction and chroma edges.
+
+- `vp9-profile0-lossy-tx8-texture.ivf`, 951 bytes, SHA-256
+  `d7223f259abafc5383c13dc92be70b53627e2a4d3aa9ad4bf45bf3719d85a3d6`.
+  The 1,152 visible samples have MD5 `61ccc2c47e34630e11851986a15402de`.
+- `vp9-profile0-lossy-tx8-odd.ivf`, 8,566 bytes, SHA-256
+  `66b96a757843de727014c6ebb7bdf7542f1d69b081aed36681626395a349ae50`.
+  The 9,539 visible samples have MD5 `a1589748a7a4e8ba2057177b77905aac`.
+
+The loop-filter tests reuse `vp9-profile0-lossy-tx4-texture.ivf` and set only the
+six uncompressed loop filter level bits to 24 and 32. Strict FFmpeg 9.1 decodes
+change 157 and 335 visible samples from the original unfiltered picture and
+produce raw YUV MD5 `14069ea97677eaa528995e2e397b70f0` and
+`f774ab4f102f7374e2c9169695f3495d`, respectively.
+
+`vp9-profile0-lossy-tx8-chroma-clip.ivf` is a synthetic 65×24 Profile 0 key
+picture with two skipped DC prediction blocks. It retains the compressed header
+from `vp9-profile0-lossy-tx8.ivf`, changes the dimensions and replaces the tile
+with the four bytes `0d9b0000`. The 64×32 left block crosses the bottom edge.
+The 16×32 right block crosses both the right and bottom edges, and its 8×8
+chroma transforms span a clipped 1×3 grid of four-sample cells. Strict FFmpeg
+9.1 decodes all 2,352 visible samples to 128, raw YUV MD5
+`f3857106089bf142600fca58ab114eee`. The IVF is 68 bytes, SHA-256
+`cbf5d48121bc69aa3755a55de2280a0bf2ddb712c7aec8bd106caa98eab0aa44`.
+
+`vp9-profile0-lossy-tx8-bench-512.ivf` and `vp9-profile0-lossy-tx8-bench-odd.ivf`
+are procedural textures encoded as single-tile Profile 0 keys by libvpx 1.15.0.
+Both use one thread, quantizer 17, zero encoder lag and loop filter level zero.
+The 512×288 picture uses random low-frequency cosine bases in adjacent 8×8 cells
+with seed 7 and encoder speed 0. The 319×193 picture uses diagonal cosine bands
+and offsets with seed 109 and encoder speed 3. They exercise 3,456 and 1,375 AC
+8×8 DCTs, including coefficients outside the packed path's range. FFmpeg 9.1
+produces 221,184 and 92,607 visible samples with MD5 `3d35652873084c13871ef260f4c0554c`
+and `861ea39cd50d9ca8304e201a7ad9ec50`. SHA-256 values are
+`8975aafb7cfd39ffbde319100ad70958ce62e24ac8095625d15ac0783788fa45` and
+`7c8bd26d043f795662c53c7c896e81cc510d359fc89f71e2cfbd2fd072b30363`.
+
+`vp9-profile0-segmented-absolute-skip.ivf` is a synthetic 64×64 Profile 0 key
+with 32×64 vertical partitions and fixed 16×16 transforms. Segment zero sets
+absolute quantizer 147 over the picture's base 43. Segment one codes its skip
+flag in the segment data. FFmpeg 9.1 and libvpx 1.15.0 agree on all 6,144 samples,
+MD5 `796165c405665d92d1d86222d7e61fce`. Its SHA-256 is
+`c0314d5d6f33ec074791e86cabe437246603d84f01c9169818ff39ac2624197d`.
+`vp9-profile0-segmented-absolute-filter.ivf` adds a segment filter level of 17
+while the picture filter level stays zero. Both references produce the same
+unfiltered samples. SHA-256
+`ec23bb25a81757fc7622a414804dd3073cbb5e32eb085f2f0f2b71ffba9d50da`.
+
+Three synthetic 65×24 Profile 0 keys exercise segment loop filter levels on a
+clipped chroma edge. They use 4×4 transforms and DC prediction. A skipped
+64×32 left block uses segment zero. A 16×32 right block uses segment one and
+codes only the first Cb transform's DC coefficient. FFmpeg 9.1 and libvpx
+1.15.0 agree byte for byte on all 2,352 visible samples.
+
+- `vp9-profile0-segmented-filter-absolute-odd.ivf` sets absolute levels zero
+  and 24 at picture level 24. It changes 44 Cb samples from the unfiltered
+  picture. Its raw YUV MD5 is `0760e82331589a7826ee8d82076e0bb8` and its
+  85-byte IVF SHA-256 is `0cbf0307a6e86e1f4bed344461d7841219c7e68c000109045a5602d5e615fab4`.
+- `vp9-profile0-segmented-filter-absolute-zero-edge.ivf` swaps the absolute
+  levels so the positive-side segment suppresses the filter. Its raw MD5 is
+  `bc8a12c9e591fe7a43b58b2be43fd161`, the same as clearing the picture level
+  in the first fixture. Its 85-byte IVF SHA-256 is
+  `5755a6c91da54e646d28a71a13aea09ff6de0016fe11b88973433c4684257ccf`.
+- `vp9-profile0-segmented-filter-delta-odd.ivf` sets picture level 31, segment
+  deltas −31 and 12, and intra reference delta 1. The effective levels are 1
+  and 44. Its raw MD5 is `0760e82331589a7826ee8d82076e0bb8` and its 86-byte
+  IVF SHA-256 is `23af36d495ed2abcedb574dbd160c5914b7d0feaf51c6e89b27c8bde02243e0e`.
+
+`vp9-profile0-segmented-filter-multitile.ivf` reuses the 513×193, four-tile
+lossy picture with a picture level of 24. Seven aligned bytes add absolute
+segment filter levels 44, 9 and 17 without changing the tile payload. The
+unchanged segment map selects segment zero throughout. FFmpeg 9.1 and libvpx
+1.15.0 agree on all 148,867 samples. Its raw MD5 is
+`37dfa652b614d32caef538e674d839d5`, with 43,631 samples changed from
+using picture level 24 without segmentation. The 92,424-byte IVF SHA-256 is
+`1ce2df00ed58f854f69f8d0d9c546aed378f25ce7ace4e3d9ba2ce0c0f606e79`.
+
+`vp9-profile0-segmented-filter-multitile-map.ivf` reuses the adaptive
+quantization map and tile payload of `vp9-profile0-four-tiles.ivf`, crops the
+visible size to 511×191 without changing the 64×24 coded MI grid, and adds
+seven bytes of segment filter data. The picture loop level is 24. Across the
+existing coded map, the new segment levels are 0, 12, 24, 32, 40, 48, 0 and 60
+before the intra reference delta. FFmpeg 9.1 and libvpx 1.15.0 agree byte for
+byte on all 146,753 visible samples, raw YUV MD5
+`069c6b93d5ce2e0b8aa64bcc5c18018e`. Substituting any of the seven individual
+strengths for the entire map while preserving quantization changes at least
+2,252 visible samples. The 5,989-byte IVF SHA-256 is
+`fa6574d8836b4a5f6aadc39082153328503a8a9162d4590bf0b66a5262cc069a`.
+
+`vp9-profile0-lossy-dc-grid16.ivf` is a procedural 448×320 Profile 0 key. Python
+`random.Random(74163)` chooses constant values from 48 through 207 for 16×16
+cells in each plane. libvpx 1.15.0 encodes it with one thread, one tile, quantizer
+12, no lag and filter level zero. Its 831 DC-only DCT blocks decode to 215,040
+samples matching FFmpeg 9.1 and libvpx 1.15.0, MD5 `3cbe3af4b988be4f5934ad3267a7a368`.
+The 1,142-byte IVF has SHA-256 `103bbdca394d6600fb8880e9a8dd4a5ba5400b45b7ccd7a9e450dc9e1cb394ab`.
+
+`vp9-profile0-lossy-tx16-sparse.ivf` and `vp9-profile0-lossy-tx16-dense.ivf`
+are 448×320 procedural Profile 0 keys. Adjacent 16×16 cells use random offsets
+and separable cosine modes. The sparse input uses seed 234 and the first two
+modes. The dense input uses seed 736, six modes, crossed cosine texture and a
+small periodic term. libvpx 1.15.0 encodes both with speed 0, quantizer 12, one
+thread, one tile, no lag and filter level zero. Each has 840 AC 16×16 DCTs.
+FFmpeg 9.1 and libvpx 1.15.0 agree on all 215,040 visible samples per fixture.
+The packed MD5 values are `fe113a10e6627ec0703285beb3c41b7b` and
+`da0a209708881b2ebe72f7581cae39c8`. The IVF SHA-256 values are
+`ae3b7d9d7f8dc6bd8eb2b727f17f28dbb103f85bbda0618c10f68365da03d65a` and
+`1e7d8adf0d6636e758984d682c622c5adf5796cae9573777f4e3f4db2d21bba5`.
+
+`vp9-profile0-lossy-tx16-modes.ivf` and `vp9-profile0-lossy-tx16-odd.ivf` are
+synthetic profile-zero key pictures. They use VP9 boolean coding with one unfiltered
+tile, quantizer index 255, zero quantizer deltas and no segmentation. Their residuals
+use signed quantized values from -2 through 2. FFmpeg 9.1 (`AV_EF_EXPLODE`) and
+libvpx 1.15.0 software decoders agree on every visible sample.
+
+- `vp9-profile0-lossy-tx16-modes.ivf` places DC, vertical, horizontal and true-motion
+  modes in four 32×32 coding blocks on a 49×49 picture. It exercises all four luma
+  transform pairs, all three 16×16 scans, DC-only and AC residuals, and a compressed
+  update of the 16×16 luma end-of-block probability. Its 3,651 visible samples have
+  MD5 `0a9bc0d73a5eef4c71ac639d801a35b6`. The IVF is 236 bytes, SHA-256
+  `e2ccfdf4e937b35f72de56be392099409abc00ee1860c3848f876cf4a766e5e9`.
+- `vp9-profile0-lossy-tx16-odd.ivf` places two 64×32 coding blocks on a 33×33 picture.
+  The last visible row and column of 16×16 chroma transforms extend into padded
+  storage. Its 1,667 visible samples have MD5 `58207fcaea706d2dfbcdb010e2178d1a`.
+  The IVF is 165 bytes, SHA-256
+  `4aae04738c01fc5c736912e9318ab4b3884ea66532e95c4a09967084773e09c1`.
+- `vp9-profile0-lossy-tx32.ivf` is a skipped 64×64 coding block with DC prediction
+  and 32×32 luma transforms on a 33×33 picture. FFmpeg produces neutral samples in
+  all three planes, with raw MD5 `c67b40cf211af9669d773da9f40dcbc1`. The IVF has
+  SHA-256 `d6c9ac9fb8422d7ae15fddd3a4206503aa31a8d686aba73148628da91086f5cf`.
+
+`vp9-profile0-lossy-tx32-odd.ivf` places a 64×64 coding block on a 33×49 picture.
+It uses true-motion luma and diagonal chroma prediction with 32×32 DCT in all three
+planes. Signed coefficients reach scan index 1000 and odd quantizers exercise
+prescaling. FFmpeg 9.1 and libvpx 1.15.0 agree on all 2,467 visible samples, MD5
+`a1afa1c2ab3204dd7a0a8ba5dec419a0`. The 210-byte IVF has SHA-256
+`e14afac377eecc58a51e60c6d0725cce1f9d900eb3936b390ecd8c9078c97d34`.
+
+`vp9-profile0-lossy-tx32-filtered-tile.ivf` stores four clipped 64×64 blocks in a
+97×97 picture. 32×32 transforms use DC prediction and alternating signed DC
+residuals. The level-24 filter changes 6,726 visible samples, including 2,892
+beyond the write span of an eight-sample filter. FFmpeg 9.1 and libvpx 1.15.0
+agree on all 14,211 visible samples. The active and level-zero MD5 values are
+`f72540093b1e165a21830d0042af324e` and `9766f955fa90ec86a1e8513f5cd8446a`.
+The 88-byte IVF has SHA-256 `3b37db09e841261055c5311c0939a81a743d298c66b62f0c9478fce19aaa9d82`.
+
+`vp9-profile0-lossy-tx4-filtered-odd.ivf` is a synthetic 65×24 Profile 0 key
+picture with only 4×4 transforms and loop filter level 24. A 64×32 left block
+skips all residuals. The clipped 16×32 right block uses DC prediction and codes
+only the first Cb transform's DC coefficient. FFmpeg 9.1 and libvpx 1.15.0
+produce identical values for all 2,352 visible samples, with raw YUV MD5
+`0760e82331589a7826ee8d82076e0bb8`. Clearing the same six loop-level bits yields
+`bc8a12c9e591fe7a43b58b2be43fd161`. The input activates filtering on 44 visible
+samples while preserving the clipped group's internal horizontal edge. The IVF is
+72 bytes, SHA-256
+`87a36ba6072fdda0feed9e4b20db78b4d7d5b306862e95f9ac84170ecb4651ed`.
+
+`vp9-profile0-lossy-dc-grid4.ivf` and `vp9-profile0-lossy-dc-grid8.ivf` are
+procedural 320×192 Profile 0 keys. The luma samples are constant within 4×4 or
+8×8 cells and each chroma plane uses 4×4 cells. For each picture, Python
+`random.Random(147 + cell_size)` chooses one value from 40 through 215 per cell,
+starting with luma and continuing through Cb and Cr in raster order. libvpx
+1.15.0 encodes each picture with one thread, `VPX_Q` at 9, `cpu-used=0`, and no
+lag, loop filter or segmentation. Strict FFmpeg 9.1 software decode yields
+92,160 visible samples in each case.
+
+- The 4×4 grid IVF is 6,828 bytes, SHA-256
+  `b2f9ebc1d32939eb244c1a96501a71a26ffa87ae2928d2fbf02a1ff5a74a9e0f`.
+  Its packed YUV MD5 is `7e8a2201f8895a981c0122c5c4400d64`.
+- The 8×8 grid IVF is 3,643 bytes, SHA-256
+  `1ca0d33f829e75b0914e9bb8bfbe011d4d5c5a8a4d682ec21b1f3e1b5cac93dc`.
+  Its packed YUV MD5 is `e8137847159f7a79fcd5400a4a9405b3`.
+
+The mixed-transform filter test sets level 24 in the existing
+`vp9-profile0-lossy-tx8-texture.ivf` and `vp9-profile0-lossy-tx8-odd.ivf` packets.
+The 32×24 control allows 8×8 transforms but selects 4×4 throughout luma.
+The 97×65 picture uses both transform sizes in luma and exercises the clipped
+chroma mask. FFmpeg 9.1 and libvpx 1.15.0 agree byte for byte, with raw YUV MD5
+`72d5707fbf253af727bcbdf7bb67fc48` and `0f5866f1e5701f25589d30f4f59a04b4`.
+Filtering changes 6 and 177 visible samples from the original packets,
+respectively.
+
+The 16×16 filter tests set levels 24 and 32 in the existing
+`vp9-profile0-lossy-tx16-modes.ivf` and `vp9-profile0-lossy-tx16-odd.ivf` packets.
+The 33×33 picture leaves only four coded chroma samples on the far side of the
+last horizontal and vertical filter edges. FFmpeg 9.1 and libvpx 1.15.0 agree
+byte for byte at both levels.
+
+- The 49×49 picture has raw YUV MD5 `9a231355ee3f10e1a6eea73049380c7c`
+  and `1b0689140cd7b202dfc61696aa7c3b74`. Filtering changes 688 and 706
+  visible samples from level zero, respectively.
+- The 33×33 picture has raw YUV MD5 `6502743cb63dfd75ca6108e676fdb4fa`
+  and `e677f65f1fb28aa164bfa18d42f3717f`. Filtering changes 114 and 143
+  visible samples from level zero, respectively.
+
+These fixtures exercise VP9 headers, probability updates, partition bounds and key block
+modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
+and a synthetic VP9 header. The generated fixtures and their source use the repository licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and
 `ffmpeg-h264-eac3-5.1.mkv` combine the repository's synthetic H.264 fixture with the corresponding

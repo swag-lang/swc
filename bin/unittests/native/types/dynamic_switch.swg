@@ -18,7 +18,7 @@ func readDynamicCase(value: const any)->s32
     case SwitchDynamicValue as item:
         return item.value
     case s32 as number:
-        return number[]
+        return deref number
     default:
         return 0
     }
@@ -27,15 +27,15 @@ func readDynamicCase(value: const any)->s32
 #test
 {
     var value: SwitchDynamicValue
-    Swag.require(readDynamicCase(&value) == 17)
+    Swag.require(readDynamicCase(ref value) == 17)
     Swag.require(readDynamicCase(42_s32) == 42)
     Swag.require(readDynamicCase(false) == 0)
 }
 
-func inspectCaseCalls(value: const any, calls: *s32)->const *s32?
+func inspectCaseCalls(value: const any, calls: *s32)->maybe *const s32
 {
-    calls[] += 1
-    return (catch cast(const *s32?, value) orelse null)
+    deref calls += 1
+    return (catch cast(maybe *const s32, value) orelse null)
 }
 
 func readCompleteDynamicCase(value: const any)->s32
@@ -43,9 +43,9 @@ func readCompleteDynamicCase(value: const any)->s32
     switch #complete value
     {
     case s64 as number where true:
-        return cast(s32, number[])
+        return cast(s32, deref number)
     case s32 as number where true:
-        return number[]
+        return deref number
     }
 }
 
@@ -62,11 +62,11 @@ func readCompleteDynamicCase(value: const any)->s32
     let value: const any = 42_s32
     switch
     {
-    case let number = inspectCaseCalls(false, &calls) where number[] == 0:
+    case let number = inspectCaseCalls(false, ref calls) where deref number == 0:
         result = -1
-    case let number = inspectCaseCalls(value, &calls) where number[] == 42:
-        result = number[]
-    case let number = inspectCaseCalls(value, &calls):
+    case let number = inspectCaseCalls(value, ref calls) where deref number == 42:
+        result = deref number
+    case let number = inspectCaseCalls(value, ref calls):
         discard number
         result = -2
     }
@@ -86,7 +86,7 @@ func readCompleteDynamicCase(value: const any)->s32
     case s64:
         result = -1
     case s32 as number:
-        result += number[]
+        result += deref number
     }
     Swag.require(result == 43)
 }

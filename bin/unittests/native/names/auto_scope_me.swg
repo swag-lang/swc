@@ -17,7 +17,7 @@ struct AutoScopeFileInfo
     attributes = AutoScopeAttributes.Zero
 }
 
-func(T) has(flags, value: T)->bool
+func has!{T}(flags, value: T)->bool
 {
     return (flags & value) != cast(T, 0)
 }
@@ -42,14 +42,14 @@ impl AutoScopeFileInfo
     Swag.require(info.isDirectory())
 }
 
-struct(T) AutoScopeUnaryBox
+struct AutoScopeUnaryBox!{T}
 {
     value: T
 }
 
 impl AutoScopeUnaryBox
 {
-    func(op: Swag.Operator) opUnary(const me)->AutoScopeUnaryBox!{T}
+    func opUnary!{op: Swag.Operator}(const me)->AutoScopeUnaryBox!{T}
         where op == .BitNot
     {
         return {value: ~.value}

@@ -26,7 +26,7 @@ using Swag, Core, Pixel, Audio
     var before = expect Mp4.FragmentedPacketReader.open(source)
     var after  = expect Mp4.FragmentedPacketReader.open(target)
     var a, b: Array!{u8}
-    Swag.require(Slice.equals((expect before.readPacket(8, &a)).bytes, (expect after.readPacket(6, &b)).bytes))
+    Swag.require(Slice.equals((expect before.readPacket(8, ref a)).bytes, (expect after.readPacket(6, ref b)).bytes))
 }
 
 // A renderer failure must preserve the previous destination just like a failed packet copy.
@@ -44,7 +44,7 @@ using Swag, Core, Pixel, Audio
     }
 
     var failure: Swag.Error
-    discard catch Mp4.trimSoftwareRecording(source, target, 2, 15, edits: Mp4.SoftwareTrimEdits{Ranges, renderer}) as failure
+    discard catch Mp4.trimSoftwareRecording(source, target, 2, 15, edits: Mp4.SoftwareTrimEdits{Ranges, renderer}) into failure
     Swag.require(failure.value() is Errors.InvalidFormatError)
     Swag.require(expect File.readAllText(target) == "previous destination")
 }
@@ -57,7 +57,7 @@ func softwareTrimSource(rate: u32)->String
     for index in 16_u64
     {
         let image = videoGrayImage(64, 48, cast(u8, 32 + index * 10))
-        expect writer.addFrame(&image, {index, index * 100_000, 100_000, 0})
+        expect writer.addFrame(ref image, {index, index * 100_000, 100_000, 0})
     }
 
     var mono, stereo: Array!{s16}
@@ -102,7 +102,7 @@ func softwareTrimSource(rate: u32)->String
     let picture = videoGrayImage(64, 48, 96)
     for index in 8_u64
     {
-        expect writer.addFrame(&picture, FrameSlot{index, index * 100_000, 100_000, 0})
+        expect writer.addFrame(ref picture, FrameSlot{index, index * 100_000, 100_000, 0})
     }
 
     expect writer.end()
@@ -144,8 +144,8 @@ func softwareTrimSource(rate: u32)->String
         var left, right: Array!{u8}
         for index in 7_u64
         {
-            let before = expect originalPackets.readPacket(index + 4, &left)
-            let after  = expect cutPackets.readPacket(index + 2, &right)
+            let before = expect originalPackets.readPacket(index + 4, ref left)
+            let after  = expect cutPackets.readPacket(index + 2, ref right)
             Swag.require(Slice.equals(before.bytes, after.bytes), "interior H.264 packets must be byte-identical")
         }
 
@@ -155,12 +155,12 @@ func softwareTrimSource(rate: u32)->String
             let output = unwrap cut.audioTrack(track)
             Swag.require(output.sampleFrameCount() == cast(u64, rate) * 9 / 10)
             var sourcePcm, cutPcm: Array!{s16}
-            expect input.decodePcm16(func|&sourcePcm|(part: const [..] s16)->bool
+            expect input.decodePcm16(func|ref sourcePcm|(part: [..] const s16)->bool
             {
                 sourcePcm.add(part)
                 return true
             })
-            expect output.decodePcm16(func|&cutPcm|(part: const [..] s16)->bool
+            expect output.decodePcm16(func|ref cutPcm|(part: [..] const s16)->bool
             {
                 cutPcm.add(part)
                 return true
@@ -178,12 +178,12 @@ func softwareTrimSource(rate: u32)->String
         let secondSound   = unwrap secondCut.audioTrack(0)
         let originalSound = unwrap original.audioTrack(0)
         var originalPcm, nestedPcm: Array!{s16}
-        expect originalSound.decodePcm16(func|&originalPcm|(part: const [..] s16)->bool
+        expect originalSound.decodePcm16(func|ref originalPcm|(part: [..] const s16)->bool
         {
             originalPcm.add(part)
             return true
         })
-        expect secondSound.decodePcm16(func|&nestedPcm|(part: const [..] s16)->bool
+        expect secondSound.decodePcm16(func|ref nestedPcm|(part: [..] const s16)->bool
         {
             nestedPcm.add(part)
             return true
@@ -221,9 +221,9 @@ func softwareTrimSource(rate: u32)->String
     defer discard catch File.delete(target)
     discard expect File.writeAllText(target, "previous destination")
     var failure: Swag.Error
-    discard catch Mp4.trimSoftwareRecording(source, target, 8, 8) as failure
+    discard catch Mp4.trimSoftwareRecording(source, target, 8, 8) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
-    discard catch Mp4.trimSoftwareRecording(source, target, 8, 20) as failure
+    discard catch Mp4.trimSoftwareRecording(source, target, 8, 20) into failure
     Swag.require(failure.value() is Errors.BadParameterError)
     Swag.require(expect File.readAllText(target) == "previous destination")
 }

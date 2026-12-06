@@ -4,7 +4,7 @@
 using Core, Pixel
 
 // Converts one planar sample the way the packed path does, so the two outputs are comparable.
-func planarPixel(picture: const *PlanarFrame, x, y: s32)->Color
+func planarPixel(picture: *const PlanarFrame, x, y: s32)->Color
 {
     let luma = cast(s32, picture.luma[cast(u64, y) * cast(u64, picture.strideLuma) + cast(u64, x)])
     let cb   = videoReferenceChroma(picture.chromaB.storage(), picture.strideChroma, (picture.width + 1) / 2, (picture.height + 1) / 2, picture.width, picture.height, x, y)
@@ -26,7 +26,7 @@ func planarPixel(picture: const *PlanarFrame, x, y: s32)->Color
 func assertPlanarMatchesPacked(reader: *Reader, index: u64)
 {
     var picture: PlanarFrame
-    expect reader.decodeFramePlanesInto(&picture, index)
+    expect reader.decodeFramePlanesInto(ref picture, index)
     Swag.require(picture.isValid())
     Swag.require(picture.width == reader.width() and picture.height == reader.height())
     Swag.require(picture.strideLuma == cast(u32, reader.width()))
@@ -35,12 +35,12 @@ func assertPlanarMatchesPacked(reader: *Reader, index: u64)
     Swag.require(picture.luma.count == cast(u64, picture.width) * cast(u64, picture.height))
 
     var packed: Image
-    expect reader.decodeFrameInto(&packed, index)
+    expect reader.decodeFrameInto(ref packed, index)
     for y in picture.height
     {
         for x in picture.width
         {
-            let planar = planarPixel(&picture, x, y)
+            let planar = planarPixel(ref picture, x, y)
             let target = packed.pixelColor(x, y)
             Swag.require(planar.r == target.r and planar.g == target.g and planar.b == target.b)
         }
@@ -140,7 +140,7 @@ func assertPlanarMatchesPacked(reader: *Reader, index: u64)
     Swag.require(reader.hasPlanarFrames())
     for index in 3_u64
     {
-        assertPlanarMatchesPacked(&reader, index)
+        assertPlanarMatchesPacked(ref reader, index)
     }
 }
 
@@ -149,8 +149,8 @@ func assertPlanarMatchesPacked(reader: *Reader, index: u64)
 {
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-crop.mp4"))
     Swag.require(reader.hasPlanarFrames())
-    assertPlanarMatchesPacked(&reader, 0)
-    assertPlanarMatchesPacked(&reader, 1)
+    assertPlanarMatchesPacked(ref reader, 0)
+    assertPlanarMatchesPacked(ref reader, 1)
 }
 
 // Motion JPEG rides in the same container and does not reconstruct planes, so the reader says so
@@ -162,7 +162,7 @@ func assertPlanarMatchesPacked(reader: *Reader, index: u64)
 
     var picture: PlanarFrame
     var planarErrorOutcome: Swag.Error
-    catch reader.decodeFramePlanesInto(&picture, 0) as planarErrorOutcome
+    catch reader.decodeFramePlanesInto(ref picture, 0) into planarErrorOutcome
     let planarError = planarErrorOutcome.value()
     Swag.require(planarError != null)
 }

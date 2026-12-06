@@ -3,9 +3,9 @@
 
 using Swag, Core, Core.Errors
 
-internal func outputWidth(container: const *Container)->u32    => (container.orientation & 4) ? container.height : container.width
-internal func outputHeight(container: const *Container)->u32   => (container.orientation & 4) ? container.width : container.height
-internal func outputChannels(container: const *Container)->u32 => cast(u32, container.channels) + (container.hasAlpha ? 1 : 0)
+internal func outputWidth(container: *const Container)->u32    => (container.orientation & 4) ? container.height : container.width
+internal func outputHeight(container: *const Container)->u32   => (container.orientation & 4) ? container.width : container.height
+internal func outputChannels(container: *const Container)->u32 => cast(u32, container.channels) + (container.hasAlpha ? 1 : 0)
 
 internal func sampleSize(depth: ComponentDepth)->u32
 {
@@ -24,7 +24,7 @@ private func sampleHalf(value: s64, scaled: bool)->u16
     return sign | cast(u16, Math.min(Math.abs(sample), 32767_s64))
 }
 
-private func sampleFloat(value: s64, plane: const *PlaneHeader)->u32
+private func sampleFloat(value: s64, plane: *const PlaneHeader)->u32
 {
     let sample    = plane.scaled ? (value + 3) >> 3 : value
     let sign      = sample < 0 ? 0x80000000_u32 : 0_u32
@@ -53,7 +53,7 @@ private func sampleFloat(value: s64, plane: const *PlaneHeader)->u32
            cast(u32, fraction << (23 - plane.mantissaBits))
 }
 
-private func sampleFixed(value: s64, plane: const *PlaneHeader, depth: ComponentDepth)->f32
+private func sampleFixed(value: s64, plane: *const PlaneHeader, depth: ComponentDepth)->f32
 {
     let sample    = plane.scaled ? (value + 3) >> 3 : value
     let wholeBits = depth == .SignedWord ? 15_u32 : 31_u32
@@ -88,7 +88,7 @@ private func storePacked(output: [*]u8, values: [3]s64, depth: ComponentDepth, s
     }
 }
 
-private func storeSample(output: [*]u8, value: s64, plane: const *PlaneHeader, depth: ComponentDepth)
+private func storeSample(output: [*]u8, value: s64, plane: *const PlaneHeader, depth: ComponentDepth)
 {
     switch depth
     {
@@ -142,7 +142,7 @@ private func storeRgbe(output: [*]u8, values: [3]s64, scaled: bool)
     }
 }
 
-internal func validatePlane(stream: const *StreamHeader, width, height: u32, depth: ComponentDepth, channels: u8, color = ContainerColor.Natural, encodedChannels = 0_u8) fail
+internal func validatePlane(stream: *const StreamHeader, width, height: u32, depth: ComponentDepth, channels: u8, color = ContainerColor.Natural, encodedChannels = 0_u8) fail
 {
     let mono = depth == .Bilevel and stream.depth == .BilevelInverted
     let rgbe = depth == .Rgbe and stream.depth == .Byte
@@ -167,14 +167,14 @@ internal func validatePlane(stream: const *StreamHeader, width, height: u32, dep
         fail UnsupportedFormatError{"unsupported JPEG XR color model"}
     }
 
-    try validatePrecision(&stream.primary, depth)
+    try validatePrecision(ref stream.primary, depth)
     if stream.alphaPlane
     {
-        try validatePrecision(&stream.alpha, depth)
+        try validatePrecision(ref stream.alpha, depth)
     }
 }
 
-private func validatePrecision(plane: const *PlaneHeader, depth: ComponentDepth) fail
+private func validatePrecision(plane: *const PlaneHeader, depth: ComponentDepth) fail
 {
     if ((depth == .Word or depth == .SignedWord) and plane.sampleShift >= 16) or
        (depth == .Float and plane.mantissaBits > 23)
@@ -186,25 +186,25 @@ private func validatePrecision(plane: const *PlaneHeader, depth: ComponentDepth)
 internal const MinimumVectorPixels = 1_000_000_u64
 
 #[Swag.Inline]
-private func narrowFourSamples(source: const [*]s64, overflow: *Math.Simd.U32x4)->Math.Simd.S32x4
+private func narrowFourSamples(source: [*] const s64, overflow: *Math.Simd.U32x4)->Math.Simd.S32x4
 {
     using Math.Simd
     let lowPair  = cast #bit(U32x4, load(source))
     let highPair = cast #bit(U32x4, load(source + 2))
     let values   = cast #bit(S32x4, deinterleaveEven(lowPair, highPair))
     let sign     = cast #bit(U32x4, values >> 31)
-    overflow[] |= deinterleaveOdd(lowPair, highPair) ^ sign
+    deref overflow |= deinterleaveOdd(lowPair, highPair) ^ sign
     return values
 }
 
 #[Swag.Inline]
-internal func projectFourRgb8(output: [*]u8, luma, first, second: const [*]s64, scaled: bool)->bool
+internal func projectFourRgb8(output: [*]u8, luma, first, second: [*] const s64, scaled: bool)->bool
 {
     using Math.Simd
     var overflow: U32x4
-    let y         = narrowFourSamples(luma, &overflow)
-    let u         = narrowFourSamples(first, &overflow)
-    let v         = narrowFourSamples(second, &overflow)
+    let y         = narrowFourSamples(luma, ref overflow)
+    let u         = narrowFourSamples(first, ref overflow)
+    let v         = narrowFourSamples(second, ref overflow)
     let magnitude = cast #bit(U32x4, Math.abs(y) | Math.abs(u) | Math.abs(v))
 
     // Leave room for the additions and subtractions in the inverse color transform.
@@ -235,15 +235,15 @@ internal func projectFourRgb8(output: [*]u8, luma, first, second: const [*]s64, 
 }
 
 #[Swag.Inline]
-internal func(Sample) projectFourGrayAlpha(output: [*]u8, gray, opacity: const [*]s64, scaled, alphaScaled: bool, alphaBias: s64)->bool
+internal func projectFourGrayAlpha!{Sample}(output: [*]u8, gray, opacity: [*] const s64, scaled, alphaScaled: bool, alphaBias: s64)->bool
 {
     using Math.Simd
     const Wide  = Sample == u16
     const Round = Wide ? 4 : 3
     const Bias  = Wide ? 32768 : 128
     var overflow: U32x4
-    var color     = narrowFourSamples(gray, &overflow)
-    var alpha     = narrowFourSamples(opacity, &overflow)
+    var color     = narrowFourSamples(gray, ref overflow)
+    var alpha     = narrowFourSamples(opacity, ref overflow)
     let magnitude = cast #bit(U32x4, Math.abs(color) | Math.abs(alpha))
     if maximum(overflow | (magnitude >> 28))
     {
@@ -279,7 +279,7 @@ internal func(Sample) projectFourGrayAlpha(output: [*]u8, gray, opacity: const [
     return true
 }
 
-private func(IsWord: bool, Scaled: bool, HasAlpha: bool) packGrayRgbRows(stream, alpha: const *StreamHeader, lumaSamples, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func packGrayRgbRows!{IsWord: bool, Scaled: bool, HasAlpha: bool}(stream, alpha: *const StreamHeader, lumaSamples, alphaSamples: [..] const s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     const Channels = HasAlpha ? 4_u64 : 3_u64
     let stride       = cast(u64, stream.columns) * 16
@@ -333,7 +333,7 @@ private func(IsWord: bool, Scaled: bool, HasAlpha: bool) packGrayRgbRows(stream,
     }
 }
 
-private func(IsWord: bool, Scaled: bool) packGrayRgb(stream, alpha: const *StreamHeader, luma, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func packGrayRgb!{IsWord: bool, Scaled: bool}(stream, alpha: *const StreamHeader, luma, alphaSamples: [..] const s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     if alphaSamples.count
     {
@@ -345,7 +345,7 @@ private func(IsWord: bool, Scaled: bool) packGrayRgb(stream, alpha: const *Strea
     }
 }
 
-private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func packByteRows!{Channels: u32, Scaled: bool}(stream, alpha: *const StreamHeader, planes: *const ([4]Array!{s64}), alphaSamples: [..] const s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     let stride       = cast(u64, stream.columns) * 16
     let alphaStride  = cast(u64, alpha.columns) * 16
@@ -360,7 +360,7 @@ private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *Str
     for y in height
     {
         let at     = (stream.top + y) * stride + stream.left
-        let luma   = planes[][0].storage() + at
+        let luma   = (deref planes)[0].storage() + at
         let target = output.buffer + (bottomUp ? height - 1 - y : y) * packedStride
         #static if Channels == 1
         {
@@ -371,8 +371,8 @@ private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *Str
         }
         else
         {
-            let first  = planes[][1].storage() + at
-            let second = planes[][2].storage() + at
+            let first  = (deref planes)[1].storage() + at
+            let second = (deref planes)[2].storage() + at
             let a      = Channels == 4 ? alphaSamples.buffer + (alpha.top + y) * alphaStride + alpha.left : luma
             var start: u64
             #static if Channels == 3
@@ -410,7 +410,7 @@ private func(Channels: u32, Scaled: bool) packByteRows(stream, alpha: const *Str
     }
 }
 
-private func(Scaled: bool) packBytes(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func packBytes!{Scaled: bool}(stream, alpha: *const StreamHeader, planes: *const ([4]Array!{s64}), alphaSamples: [..] const s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     if stream.outputModel == 0
     {
@@ -426,7 +426,7 @@ private func(Scaled: bool) packBytes(stream, alpha: const *StreamHeader, planes:
     }
 }
 
-private func(Channels: u32, Scaled: bool) packWordRows(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaScaled, bottomUp: bool)
+private func packWordRows!{Channels: u32, Scaled: bool}(stream, alpha: *const StreamHeader, planes: *const ([4]Array!{s64}), alphaSamples: [..] const s64, output: [..]u8, alphaScaled, bottomUp: bool)
 {
     let stride       = cast(u64, stream.columns) * 16
     let alphaStride  = cast(u64, alpha.columns) * 16
@@ -436,7 +436,7 @@ private func(Channels: u32, Scaled: bool) packWordRows(stream, alpha: const *Str
     for y in height
     {
         let at     = (stream.top + y) * stride + stream.left
-        let luma   = planes[][0].storage() + at
+        let luma   = (deref planes)[0].storage() + at
         let target = cast([*]u16, output.buffer) + (bottomUp ? height - 1 - y : y) * packedStride
         #static if Channels == 1
         {
@@ -447,8 +447,8 @@ private func(Channels: u32, Scaled: bool) packWordRows(stream, alpha: const *Str
         }
         else
         {
-            let first  = planes[][1].storage() + at
-            let second = planes[][2].storage() + at
+            let first  = (deref planes)[1].storage() + at
+            let second = (deref planes)[2].storage() + at
             let a      = Channels == 4 ? alphaSamples.buffer + (alpha.top + y) * alphaStride + alpha.left : luma
             for x in width
             {
@@ -474,7 +474,7 @@ private func(Channels: u32, Scaled: bool) packWordRows(stream, alpha: const *Str
     }
 }
 
-private func(Scaled: bool) packWords(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaScaled, bottomUp: bool)
+private func packWords!{Scaled: bool}(stream, alpha: *const StreamHeader, planes: *const ([4]Array!{s64}), alphaSamples: [..] const s64, output: [..]u8, alphaScaled, bottomUp: bool)
 {
     if stream.outputModel == 0
     {
@@ -491,7 +491,7 @@ private func(Scaled: bool) packWords(stream, alpha: const *StreamHeader, planes:
 }
 
 #[Swag.Inline]
-private func(Scaled: bool) writeRgbByte(dst: [*]u8, luma, first, second: s64)
+private func writeRgbByte!{Scaled: bool}(dst: [*]u8, luma, first, second: s64)
 {
     let green = luma - ((-first) >> 1)
     let red   = green - first - ((second + 1) >> 1)
@@ -500,7 +500,7 @@ private func(Scaled: bool) writeRgbByte(dst: [*]u8, luma, first, second: s64)
     dst[2] = sampleByte(red + second, Scaled)
 }
 
-private func(Channels: u32, Scaled: bool) packSubsampledByteRows(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func packSubsampledByteRows!{Channels: u32, Scaled: bool}(stream, alpha: *const StreamHeader, planes: *const ([4]Array!{s64}), alphaSamples: [..] const s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     let stride       = cast(u64, stream.columns) * 16
     let chromaStride = stride / 2
@@ -509,13 +509,13 @@ private func(Channels: u32, Scaled: bool) packSubsampledByteRows(stream, alpha: 
     let alphaStride  = cast(u64, alpha.columns) * 16
     let width        = cast(u64, stream.width)
     let height       = cast(u64, stream.height)
-    let alphaBase    = Channels == 4 ? alphaSamples.buffer + alpha.top * alphaStride + alpha.left : planes[][0].storage()
+    let alphaBase    = Channels == 4 ? alphaSamples.buffer + alpha.top * alphaStride + alpha.left : (deref planes)[0].storage()
     let chromaColumn = cast(u64, stream.left / 2)
     let packedStride = width * Channels
     for y in height
     {
         let sourceY  = stream.top + y
-        let row      = planes[][0].storage() + sourceY * stride + stream.left
+        let row      = (deref planes)[0].storage() + sourceY * stride + stream.left
         let alphaRow = alphaBase + y * alphaStride
         let target   = output.buffer + (bottomUp ? height - 1 - y : y) * packedStride
         let chromaY  = vertical ? sourceY / 2 : sourceY
@@ -523,10 +523,10 @@ private func(Channels: u32, Scaled: bool) packSubsampledByteRows(stream, alpha: 
         let at       = chromaY * chromaStride + chromaColumn
         let below    = nextY * chromaStride + chromaColumn
         let limit    = chromaStride - chromaColumn - 1
-        let u0       = planes[][1].storage() + at
-        let v0       = planes[][2].storage() + at
-        let u1       = planes[][1].storage() + below
-        let v1       = planes[][2].storage() + below
+        let u0       = (deref planes)[1].storage() + at
+        let v0       = (deref planes)[2].storage() + at
+        let u1       = (deref planes)[1].storage() + below
+        let v1       = (deref planes)[2].storage() + below
         var prevU    = (u0[0] + u1[0] + 1) >> 1
         var prevV    = (v0[0] + v1[0] + 1) >> 1
         for pair in width / 2
@@ -568,7 +568,7 @@ private func(Channels: u32, Scaled: bool) packSubsampledByteRows(stream, alpha: 
     }
 }
 
-private func(Scaled: bool) packSubsampledBytes(stream, alpha: const *StreamHeader, planes: const *[4]Array!{s64}, alphaSamples: const [..]s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
+private func packSubsampledBytes!{Scaled: bool}(stream, alpha: *const StreamHeader, planes: *const ([4]Array!{s64}), alphaSamples: [..] const s64, output: [..]u8, alphaBias: s64, alphaScaled, bottomUp: bool)
 {
     if alphaSamples.count
     {
@@ -580,7 +580,7 @@ private func(Scaled: bool) packSubsampledBytes(stream, alpha: const *StreamHeade
     }
 }
 
-private func chromaSample(samples: const [*]s64, stream: const *StreamHeader, x, y: u64)->s64
+private func chromaSample(samples: [*] const s64, stream: *const StreamHeader, x, y: u64)->s64
 {
     let width      = stream.columns * 8_u64
     let halfHeight = stream.primary.model == .Yuv420
@@ -619,7 +619,7 @@ private func inverseInk(luma, first, second, black: s64, direct: bool)->[4]s64
     return [cyan, magenta, cyan - second, key]
 }
 
-private func storeInk(output: [*]u8, ink: [4]s64, plane: const *PlaneHeader, depth: ComponentDepth, direct: bool)
+private func storeInk(output: [*]u8, ink: [4]s64, plane: *const PlaneHeader, depth: ComponentDepth, direct: bool)
 {
     let maximum = depth == .Byte ? 255_s64 : 65535_s64
     let shift   = depth == .Byte ? 0_u32 : plane.sampleShift
@@ -648,7 +648,7 @@ private func storeInk(output: [*]u8, ink: [4]s64, plane: const *PlaneHeader, dep
     }
 }
 
-internal func renderBytes(container: const *Container, stream: const *StreamHeader, output: [..]u8, bottomUp: bool) fail
+internal func renderBytes(container: *const Container, stream: *const StreamHeader, output: [..]u8, bottomUp: bool) fail
 {
     try validatePlane(stream, container.width, container.height, container.depth, container.channels, container.color, container.encodedChannels)
     if stream.alphaPlane and (not container.hasAlpha or container.alpha.count)
@@ -696,19 +696,19 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
         }
 
         separate = try readStreamHeader(container.alpha)
-        try validatePlane(&separate, stream.width, stream.height, stream.depth, 1)
+        try validatePlane(ref separate, stream.width, stream.height, stream.depth, 1)
         if separate.alphaPlane
         {
             fail InvalidFormatError{"JPEG XR separate opacity stream also declares alpha"}
         }
 
-        var opacity = try reconstructFrame(&separate)
+        var opacity = try reconstructFrame(ref separate)
         frame.alpha = #move opacity.color[0]
     }
 
-    let planes        = &frame.color
-    let alphaGeometry = stream.alphaPlane ? stream : &separate
-    let alphaPlane    = stream.alphaPlane ? &stream.alpha : &separate.primary
+    let planes        = ref frame.color
+    let alphaGeometry = stream.alphaPlane ? stream : ref separate
+    let alphaPlane    = stream.alphaPlane ? ref stream.alpha : ref separate.primary
     let alphaSamples  = frame.alpha.toSlice()
     let alphaScaled   = alphaPlane.scaled
     let alphaBias     = stream.alphaPlane and alphaScaled and container.depth != .Word ? 1_s64 : 0_s64
@@ -819,13 +819,13 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
             let sourceX = (orientation & 4) ? yy : xx
             let sourceY = (orientation & 4) ? stream.height - 1 - xx : yy
             let at      = (stream.top + sourceY) * stride + stream.left + sourceX
-            let luma    = planes[][0][at]
+            let luma    = (deref planes)[0][at]
             let dst     = output.buffer + (row * width + x) * channels * size
             if container.color == .Ink
             {
                 let direct = stream.outputModel == 5
-                let inks   = inverseInk(luma, planes[][1][at], planes[][2][at], planes[][3][at], direct)
-                storeInk(dst, inks, &stream.primary, container.depth, direct)
+                let inks   = inverseInk(luma, (deref planes)[1][at], (deref planes)[2][at], (deref planes)[3][at], direct)
+                storeInk(dst, inks, ref stream.primary, container.depth, direct)
             }
             else if rgb
             {
@@ -834,15 +834,15 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
                 {
                     let cx = cast(u64, stream.left) + sourceX
                     let cy = cast(u64, stream.top) + sourceY
-                    components = inverseColor(luma, chromaSample(planes[][1].storage(), stream, cx, cy), chromaSample(planes[][2].storage(), stream, cx, cy))
+                    components = inverseColor(luma, chromaSample((deref planes)[1].storage(), stream, cx, cy), chromaSample((deref planes)[2].storage(), stream, cx, cy))
                 }
                 else if container.color == .Independent
                 {
-                    components = [luma, planes[][1][at], planes[][2][at]]
+                    components = [luma, (deref planes)[1][at], (deref planes)[2][at]]
                 }
                 else if stream.primary.model != .Gray
                 {
-                    components = inverseColor(luma, planes[][1][at], planes[][2][at])
+                    components = inverseColor(luma, (deref planes)[1][at], (deref planes)[2][at])
                 }
 
                 if container.depth == .Rgbe
@@ -857,13 +857,13 @@ internal func renderBytes(container: const *Container, stream: const *StreamHead
                 {
                     for component in 3
                     {
-                        storeSample(dst + component * size, components[component], &stream.primary, container.depth)
+                        storeSample(dst + component * size, components[component], ref stream.primary, container.depth)
                     }
                 }
             }
             else
             {
-                storeSample(dst, luma, &stream.primary, stream.depth)
+                storeSample(dst, luma, ref stream.primary, stream.depth)
             }
 
             if container.hasAlpha

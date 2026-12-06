@@ -7,16 +7,16 @@ using Core, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let lens = backdropLens(&host, false, 1.5, compact: true)
+    let lens = backdropLens(ref host, false, 1.5, compact: true)
     lens.open()
     let expected = host.renderSettled()
     for count in 3
     {
         discard count
         host.surface.invalidateRect({40, 40, 12, 12})
-        host.surface.paintWnd(&host.root)
-        let actual = host.app.renderer.readRenderTarget(&host.surface.rt, 0, 0, expected.width, expected.height)
-        Pixel.Testing.assertImagesNear(&expected, &actual, "backdrop.partial", {maxChannelDelta: 0})
+        host.surface.paintWnd(ref host.root)
+        let actual = host.app.renderer.readRenderTarget(ref host.surface.rt, 0, 0, expected.width, expected.height)
+        Pixel.Testing.assertImagesNear(ref expected, ref actual, "backdrop.partial", {maxChannelDelta: 0})
     }
 
     lens.close()
@@ -28,7 +28,7 @@ using Core, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let lens  = backdropLens(&host, true, compact: true)
+    let lens  = backdropLens(ref host, true, compact: true)
     let clear = host.render()
     lens.open()
     let blurred = host.renderSettled()

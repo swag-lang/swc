@@ -15,8 +15,8 @@ func anchoredContextGolden(golden: string, withIcon: bool, withText: bool, light
 
     host.notify(.ThemeChanged)
     host.root.backgroundStyle = .Dialog
-    discard EditBox.create(&host.root, "", {28, 28, 484, 34})
-    let button = IconButton.createQuiet(&host.root)
+    discard EditBox.create(ref host.root, "", {28, 28, 484, 34})
+    let button = IconButton.createQuiet(ref host.root)
     if withText
     {
         button.setQuietText("Projects")
@@ -29,19 +29,19 @@ func anchoredContextGolden(golden: string, withIcon: bool, withText: bool, light
 
     button.setArrowPosition(.RightDownward)
     button.setPosition({190, 28, withText ? 120 : 44, 34})
-    discard Label.create(&host.root, "Project folders", {28, 88, 240, 24})
-    discard Label.create(&host.root, "Recently opened", {28, 130, 240, 24})
+    discard Label.create(ref host.root, "Project folders", {28, 88, 240, 24})
+    discard Label.create(ref host.root, "Recently opened", {28, 130, 240, 24})
 
-    let popup = MenuCtrl.createPopup(&host.root)
+    let popup = MenuCtrl.createPopup(ref host.root)
     popup.addItem("Illustrations", "illustrations", host.theme.icon(.Folder, 16))
     popup.addItem("Documents", "documents", host.theme.icon(.Folder, 16), checked: true)
     popup.addSeparator()
     popup.addItem("New folder…", "new", rightName: "Ctrl N")
 
     var captured: bool
-    host.app.sigFrame += func|host = &host, popup, button, golden, withText, captured = &captured|(_)
+    host.app.sigFrame += func|host = ref host, popup, button, golden, withText, captured = ref captured|(_)
     {
-        if captured[]
+        if deref captured
         {
             return
         }
@@ -60,8 +60,8 @@ func anchoredContextGolden(golden: string, withIcon: bool, withText: bool, light
         }
 
         var image = host.render()
-        Pixel.Testing.assertImageGolden(&image, golden)
-        captured[] = true
+        Pixel.Testing.assertImageGolden(ref image, golden)
+        deref captured = true
         popup.setEndModal(null)
     }
 

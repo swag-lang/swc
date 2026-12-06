@@ -13,7 +13,7 @@ internal struct ReconstructedPlane
 
 internal impl ReconstructedPlane
 {
-    mtd allocate(stream: const *StreamHeader, plane: const *PlaneHeader, component: u64)
+    mtd allocate(stream: *const StreamHeader, plane: *const PlaneHeader, component: u64)
     {
         .columns = blockColumns(plane.model, component)
         .rows    = blockRows(plane.model, component)
@@ -28,7 +28,7 @@ internal impl ReconstructedPlane
         }
     }
 
-    mtd write(left, top: u64, lows: const *[16]s64, highs: const *[16][16]s32, active: u32)
+    mtd write(left, top: u64, lows: *const ([16]s64), highs: *const ([16][16]s32), active: u32)
     {
         let width   = .width
         let columns = cast(u64, .columns)
@@ -47,7 +47,7 @@ internal impl ReconstructedPlane
         let low      = .lowpass.storage() + y * lowWidth + x
         for row in rows
         {
-            Memory.copy(low + row * lowWidth, lows[].buffer + row * columns, columns * #sizeof(s64))
+            Memory.copy(low + row * lowWidth, (deref lows).buffer + row * columns, columns * #sizeof(s64))
         }
 
         for row in rows
@@ -63,12 +63,12 @@ internal impl ReconstructedPlane
                     continue
                 }
 
-                let high = &highs[][index]
+                let high = ref (deref highs)[index]
                 for blockY in 4
                 {
                     for blockX in 4
                     {
-                        dst[blockY * width + blockX] = high[][blockY * 4 + blockX]
+                        dst[blockY * width + blockX] = (deref high)[blockY * 4 + blockX]
                     }
                 }
 
@@ -78,7 +78,7 @@ internal impl ReconstructedPlane
         }
     }
 
-    mtd finish(stream: const *StreamHeader)
+    mtd finish(stream: *const StreamHeader)
     {
         let width  = .width
         let height = .height
@@ -106,7 +106,7 @@ internal impl ReconstructedPlane
 }
 
 #[Swag.Inline]
-internal func writeSpatialMacroblock(start: [*]s64, width, columns, rows: u64, lows: const *[16]s64, highs: const *[16][16]s32, active: u32)
+internal func writeSpatialMacroblock(start: [*]s64, width, columns, rows: u64, lows: *const ([16]s64), highs: *const ([16][16]s32), active: u32)
 {
     for row in rows
     {
@@ -116,24 +116,24 @@ internal func writeSpatialMacroblock(start: [*]s64, width, columns, rows: u64, l
             let target = start + (row * width + col) * 4
             if not ((active >> index) & 1)
             {
-                writeDcBlock(target, width, lows[][index])
+                writeDcBlock(target, width, (deref lows)[index])
                 continue
             }
 
             var block: [16]s64
-            let high = &highs[][index]
+            let high = ref (deref highs)[index]
             for sample in 1 until 16
             {
-                block[sample] = high[][sample]
+                block[sample] = (deref high)[sample]
             }
 
-            block[0] = lows[][index]
-            writeBlock(target, width, &block)
+            block[0] = (deref lows)[index]
+            writeBlock(target, width, ref block)
         }
     }
 }
 
-private func inverseHighpassRows(samples: [*]s64, lows: const [*]s64, width, first, last: u64)
+private func inverseHighpassRows(samples: [*]s64, lows: [*] const s64, width, first, last: u64)
 {
     let columns = width / 4
     for row in first until last
@@ -157,12 +157,12 @@ private func inverseHighpassRows(samples: [*]s64, lows: const [*]s64, width, fir
             }
 
             block[0] = dc
-            writeBlock(blockStart, width, &block)
+            writeBlock(blockStart, width, ref block)
         }
     }
 }
 
-private func inverseHighpass(samples: [*]s64, lows: const [*]s64, width, height: u64)
+private func inverseHighpass(samples: [*]s64, lows: [*] const s64, width, height: u64)
 {
     let rows  = height / 4
     let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
@@ -214,7 +214,7 @@ private func writeDcBlock(target: [*]s64, width: u64, dc: s64)
 }
 
 #[Swag.Inline]
-private func writeBlock(target: [*]s64, width: u64, coefficients: const *[16]s64)
+private func writeBlock(target: [*]s64, width: u64, coefficients: *const ([16]s64))
 {
     let samples = inverse4x4(coefficients)
     for row in 4

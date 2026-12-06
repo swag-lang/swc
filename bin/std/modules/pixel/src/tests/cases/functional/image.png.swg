@@ -24,13 +24,13 @@ using Swag, Core
     var released = Image.create(1, 1, .RGBA8)
     released.pixels.free()
     var errorOutcome: Swag.Error
-    catch { discard try released.encodeToBytes("released.png") } as errorOutcome
+    catch { discard try released.encodeToBytes("released.png") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     var truncated = Image.create(1, 1, .RGBA8)
     truncated.pixels.count = 0
     errorOutcome = {}
-    catch { discard try truncated.encodeToBytes("truncated.png") } as errorOutcome
+    catch { discard try truncated.encodeToBytes("truncated.png") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -54,7 +54,7 @@ func assertLoadedPng(fileName: string, width, height: s32, pf: PixelFormat, r, g
     assertPngPixelAt(img, 0, 0, r, g, b, a)
 }
 
-func assertPngHasChunk(bytes: const [..] u8, c0, c1, c2, c3: u8)
+func assertPngHasChunk(bytes: [..] const u8, c0, c1, c2, c3: u8)
 {
     var i = 8_u64
     while i + 12 <= bytes.count
@@ -74,7 +74,7 @@ func assertPngHasChunk(bytes: const [..] u8, c0, c1, c2, c3: u8)
     Swag.require(false)
 }
 
-func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: any? = null)
+func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: maybe any = null)
 {
     let cb    = expect src.encode("memory.png", options)
     let bytes = nnBytes(cb.toSlice())
@@ -157,7 +157,7 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
                 expected[3 + i] = cast(u8, (value & 0xFF))
             }
 
-            PackedPixel.restoreHorizontalDeltas(&source[1], &actual[3], count, bytesPerPixel)
+            PackedPixel.restoreHorizontalDeltas(ref source[1], ref actual[3], count, bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -165,7 +165,7 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
 
             if count % bytesPerPixel == 0
             {
-                Memory.copy(&actual[3], &source[1], count)
+                Memory.copy(ref actual[3], ref source[1], count)
                 Swag.require(PackedPixel.restoreHorizontalDeltasInPlace(actual[3 until 3 + count], bytesPerPixel))
                 for i in Capacity
                 {
@@ -218,7 +218,7 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
                 expected[3 + i] = cast(u8, ((cast(u16, source[1 + i]) + average) & 0xFF))
             }
 
-            Png.defilterAverageRow(&source[1], &previous[2], &actual[3], count, bytesPerPixel)
+            Png.defilterAverageRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -263,7 +263,7 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
                 expected[3 + i] = cast(u8, ((cast(u16, source[1 + i]) + predictor) & 0xFF))
             }
 
-            Png.defilterPaethRow(&source[1], &previous[2], &actual[3], count, bytesPerPixel)
+            Png.defilterPaethRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -312,19 +312,19 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
                 expectedScore   += 128 - Math.abs(cast(s32, value) - 128)
             }
 
-            Png.filterPaethRow(&source[1], &previous[2], &actual[3], count, bytesPerPixel)
+            Png.filterPaethRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
             }
 
-            Swag.require(Png.filterSumPaeth(&source[1], &previous[2], count, bytesPerPixel) == expectedScore)
+            Swag.require(Png.filterSumPaeth(ref source[1], ref previous[2], count, bytesPerPixel) == expectedScore)
 
-            let adaptive = Png.filterAllScores(&source[1], &previous[2], count, bytesPerPixel)
-            Swag.require(adaptive[0] == Png.filterSumIndependent(&source[1], &previous[2], count, false))
-            Swag.require(adaptive[1] == Png.filterSumSub(&source[1], count, bytesPerPixel))
-            Swag.require(adaptive[2] == Png.filterSumIndependent(&source[1], &previous[2], count, true))
-            Swag.require(adaptive[3] == Png.filterSumAverage(&source[1], &previous[2], count, bytesPerPixel))
+            let adaptive = Png.filterAllScores(ref source[1], ref previous[2], count, bytesPerPixel)
+            Swag.require(adaptive[0] == Png.filterSumIndependent(ref source[1], ref previous[2], count, false))
+            Swag.require(adaptive[1] == Png.filterSumSub(ref source[1], count, bytesPerPixel))
+            Swag.require(adaptive[2] == Png.filterSumIndependent(ref source[1], ref previous[2], count, true))
+            Swag.require(adaptive[3] == Png.filterSumAverage(ref source[1], ref previous[2], count, bytesPerPixel))
             Swag.require(adaptive[4] == expectedScore)
         }
     }
@@ -385,13 +385,13 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
                 expectedScore   += 128 - Math.abs(cast(s32, value) - 128)
             }
 
-            Png.filterAverageRow(&source[1], &previous[2], &actual[3], count, bytesPerPixel)
+            Png.filterAverageRow(ref source[1], ref previous[2], ref actual[3], count, bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
             }
 
-            Swag.require(Png.filterSumAverage(&source[1], &previous[2], count, bytesPerPixel) == expectedScore)
+            Swag.require(Png.filterSumAverage(ref source[1], ref previous[2], count, bytesPerPixel) == expectedScore)
         }
     }
 }
@@ -427,13 +427,13 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
                 expectedScore   += 128 - Math.abs(cast(s32, value) - 128)
             }
 
-            Png.filterSubRow(&source[1], &actual[3], count, bytesPerPixel)
+            Png.filterSubRow(ref source[1], ref actual[3], count, bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
             }
 
-            Swag.require(Png.filterSumSub(&source[1], count, bytesPerPixel) == expectedScore)
+            Swag.require(Png.filterSumSub(ref source[1], count, bytesPerPixel) == expectedScore)
         }
     }
 }
@@ -467,8 +467,8 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
             expectedUp   += 128 - Math.abs(cast(s32, up) - 128)
         }
 
-        Swag.require(Png.filterSumIndependent(&source[1], &previous[2], count, false) == expectedNone)
-        Swag.require(Png.filterSumIndependent(&source[1], &previous[2], count, true) == expectedUp)
+        Swag.require(Png.filterSumIndependent(ref source[1], ref previous[2], count, false) == expectedNone)
+        Swag.require(Png.filterSumIndependent(ref source[1], ref previous[2], count, true) == expectedUp)
     }
 }
 
@@ -497,8 +497,8 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
 
     switch bitDepth
     {
-    case 1:  Png.expand1Row(&packed[1], &actual[3], sampleCount, multiplier)
-    case 2:  Png.expand2Row(&packed[1], &actual[3], sampleCount, multiplier)
+    case 1:  Png.expand1Row(ref packed[1], ref actual[3], sampleCount, multiplier)
+    case 2:  Png.expand2Row(ref packed[1], ref actual[3], sampleCount, multiplier)
     default: unreachable
     }
 
@@ -529,8 +529,8 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
 
     switch bitDepth
     {
-    case 1:  Png.expand1Row(&actual[sourceOffset], &actual[3], sampleCount, multiplier)
-    case 2:  Png.expand2Row(&actual[sourceOffset], &actual[3], sampleCount, multiplier)
+    case 1:  Png.expand1Row(ref actual[sourceOffset], ref actual[3], sampleCount, multiplier)
+    case 2:  Png.expand2Row(ref actual[sourceOffset], ref actual[3], sampleCount, multiplier)
     default: unreachable
     }
 
@@ -587,7 +587,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
             expected[3 + i] = cast(u8, ((cast(u16, source[1 + i]) + previous[2 + i]) & 0xFF))
         }
 
-        Png.defilterUpRow(&source[1], &previous[2], &actual[3], count)
+        Png.defilterUpRow(ref source[1], ref previous[2], ref actual[3], count)
         for i in Capacity
         {
             Swag.require(actual[i] == expected[i])
@@ -622,7 +622,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
                 expected[3 + i] = nibble * multiplier
             }
 
-            Png.expand4Row(&packed[1], &actual[3], sampleCount, multiplier)
+            Png.expand4Row(ref packed[1], ref actual[3], sampleCount, multiplier)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -647,7 +647,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
                 expected[3 + i] = nibble * multiplier
             }
 
-            Png.expand4Row(&actual[sourceOffset], &actual[3], sampleCount, multiplier)
+            Png.expand4Row(ref actual[sourceOffset], ref actual[3], sampleCount, multiplier)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -716,7 +716,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
             expected[3 + i] = cast #bit(u8, (source[1 + i] - #wrap previous[2 + i]))
         }
 
-        Png.filterUpRow(&source[1], &previous[2], &actual[3], count)
+        Png.filterUpRow(ref source[1], ref previous[2], ref actual[3], count)
         for i in Capacity
         {
             Swag.require(actual[i] == expected[i])
@@ -755,20 +755,20 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
                 encodedPrevious[2 + (i ^ 1)] = previous[2 + i]
             }
 
-            let nativeScores  = Png.filterAllScores(&source[1], &previous[2], count, pixelBytes)
-            let encodedScores = Png.filterAllScores(&encodedSource[1], &encodedPrevious[2], count, pixelBytes)
+            let nativeScores  = Png.filterAllScores(ref source[1], ref previous[2], count, pixelBytes)
+            let encodedScores = Png.filterAllScores(ref encodedSource[1], ref encodedPrevious[2], count, pixelBytes)
             Swag.require(nativeScores == encodedScores)
 
-            Png.filterUpRow(&encodedSource[1], &encodedPrevious[2], &expected[3], count)
-            Png.filterUpRow!{true}(&source[1], &previous[2], &actual[3], count)
+            Png.filterUpRow(ref encodedSource[1], ref encodedPrevious[2], ref expected[3], count)
+            Png.filterUpRow!{true}(ref source[1], ref previous[2], ref actual[3], count)
             Swag.require(actual == expected)
             if count
             {
                 Swag.require(actual[3] == 128 and actual[4] == 255)
             }
 
-            Png.filterSubRow(&encodedSource[1], &expected[3], count, pixelBytes)
-            Png.filterSubRow!{true}(&source[1], &actual[3], count, pixelBytes)
+            Png.filterSubRow(ref encodedSource[1], ref expected[3], count, pixelBytes)
+            Png.filterSubRow!{true}(ref source[1], ref actual[3], count, pixelBytes)
             Swag.require(actual == expected)
         }
     }
@@ -788,7 +788,7 @@ func addPngU32Be(result: *ConcatBuffer, value: u32)
     result.addNative(cast(u8, (value & 0xFF)))
 }
 
-func addPngChunk(result: *ConcatBuffer, chunkType: string, data: const [..] u8)
+func addPngChunk(result: *ConcatBuffer, chunkType: string, data: [..] const u8)
 {
     Swag.require(chunkType.count == 4)
     addPngU32Be(result, cast(u32, data.count))
@@ -810,8 +810,8 @@ func addPngSignature(result: *ConcatBuffer)
 func addPngHeader(result: *ConcatBuffer, width, height: u32, bitDepth, colorType: u8, interlaced = false)
 {
     var ihdr: ConcatBuffer
-    addPngU32Be(&ihdr, width)
-    addPngU32Be(&ihdr, height)
+    addPngU32Be(ref ihdr, width)
+    addPngU32Be(ref ihdr, height)
     ihdr.addNative(bitDepth)
     ihdr.addNative(colorType)
     ihdr.addNative(0_u8)
@@ -820,7 +820,7 @@ func addPngHeader(result: *ConcatBuffer, width, height: u32, bitDepth, colorType
     addPngChunk(result, "IHDR", nnBytes(ihdr.toSlice()))
 }
 
-func addPngImageData(result: *ConcatBuffer, raw: const [..] u8)
+func addPngImageData(result: *ConcatBuffer, raw: [..] const u8)
 {
     var zlib: Compress.ZLib
     let compressed = expect zlib.compress(raw, .Default)
@@ -840,16 +840,16 @@ func buildPalettedPng(width: u32, transparency = true)->Array!{u8}
     }
 
     var result: ConcatBuffer
-    addPngSignature(&result)
-    addPngHeader(&result, width, 1, 8, 3)
-    addPngChunk(&result, "PLTE", palette)
+    addPngSignature(ref result)
+    addPngHeader(ref result, width, 1, 8, 3)
+    addPngChunk(ref result, "PLTE", palette)
     if transparency
     {
-        addPngChunk(&result, "tRNS", alpha)
+        addPngChunk(ref result, "tRNS", alpha)
     }
 
-    addPngImageData(&result, nnBytes(raw.toSlice()))
-    addPngChunk(&result, "IEND", "")
+    addPngImageData(ref result, nnBytes(raw.toSlice()))
+    addPngChunk(ref result, "IEND", "")
     return result.toArray()
 }
 
@@ -865,10 +865,10 @@ func buildGrayscalePng(width: u32)->Array!{u8}
     raw.makeLinear()
 
     var result: ConcatBuffer
-    addPngSignature(&result)
-    addPngHeader(&result, width, 1, 8, 0)
-    addPngImageData(&result, nnBytes(raw.toSlice()))
-    addPngChunk(&result, "IEND", "")
+    addPngSignature(ref result)
+    addPngHeader(ref result, width, 1, 8, 0)
+    addPngImageData(ref result, nnBytes(raw.toSlice()))
+    addPngChunk(ref result, "IEND", "")
     return result.toArray()
 }
 
@@ -888,11 +888,11 @@ func buildGrayscaleTransparencyPng(width, height: u32, key: u8)->Array!{u8}
 
     let transparency: [2] u8 = [0, key]
     var result:       ConcatBuffer
-    addPngSignature(&result)
-    addPngHeader(&result, width, height, 8, 0)
-    addPngChunk(&result, "tRNS", transparency)
-    addPngImageData(&result, nnBytes(raw.toSlice()))
-    addPngChunk(&result, "IEND", "")
+    addPngSignature(ref result)
+    addPngHeader(ref result, width, height, 8, 0)
+    addPngChunk(ref result, "tRNS", transparency)
+    addPngImageData(ref result, nnBytes(raw.toSlice()))
+    addPngChunk(ref result, "IEND", "")
     return result.toArray()
 }
 
@@ -909,10 +909,10 @@ func buildGrayscaleAlphaPng(width: u32)->Array!{u8}
     raw.makeLinear()
 
     var result: ConcatBuffer
-    addPngSignature(&result)
-    addPngHeader(&result, width, 1, 8, 4)
-    addPngImageData(&result, nnBytes(raw.toSlice()))
-    addPngChunk(&result, "IEND", "")
+    addPngSignature(ref result)
+    addPngHeader(ref result, width, 1, 8, 4)
+    addPngImageData(ref result, nnBytes(raw.toSlice()))
+    addPngChunk(ref result, "IEND", "")
     return result.toArray()
 }
 
@@ -935,11 +935,11 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
 
     const transparency: [6] u8 = [0, KeyR, 0, KeyG, 0, KeyB]
     var result: ConcatBuffer
-    addPngSignature(&result)
-    addPngHeader(&result, width, 1, 8, 2)
-    addPngChunk(&result, "tRNS", transparency)
-    addPngImageData(&result, nnBytes(raw.toSlice()))
-    addPngChunk(&result, "IEND", "")
+    addPngSignature(ref result)
+    addPngHeader(ref result, width, 1, 8, 2)
+    addPngChunk(ref result, "tRNS", transparency)
+    addPngImageData(ref result, nnBytes(raw.toSlice()))
+    addPngChunk(ref result, "IEND", "")
     return result.toArray()
 }
 
@@ -953,14 +953,14 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
     let split  = bytes.count / 2
 
     var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, 2, 1, 8, 2)
-    addPngChunk(&encoded, "IDAT", "")
-    addPngChunk(&encoded, "IDAT", bytes[until split])
-    addPngChunk(&encoded, "IDAT", "")
-    addPngChunk(&encoded, "IDAT", bytes[split to])
-    addPngChunk(&encoded, "IDAT", "")
-    addPngChunk(&encoded, "IEND", "")
+    addPngSignature(ref encoded)
+    addPngHeader(ref encoded, 2, 1, 8, 2)
+    addPngChunk(ref encoded, "IDAT", "")
+    addPngChunk(ref encoded, "IDAT", bytes[until split])
+    addPngChunk(ref encoded, "IDAT", "")
+    addPngChunk(ref encoded, "IDAT", bytes[split to])
+    addPngChunk(ref encoded, "IDAT", "")
+    addPngChunk(ref encoded, "IEND", "")
 
     let image = expect Image.decode("split-idat.png", nnBytes(encoded.toSlice()))
     assertImage(image, 2, 1, .RGB8)
@@ -976,24 +976,24 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
     const animationControl: [8] u8 = [0, 0, 0, 1, 0, 0, 0, 0]
 
     var frameControl: ConcatBuffer
-    addPngU32Be(&frameControl, 0)      // sequence number
-    addPngU32Be(&frameControl, 1)      // width
-    addPngU32Be(&frameControl, 1)      // height
-    addPngU32Be(&frameControl, 0)      // x
-    addPngU32Be(&frameControl, 0)      // y
-    addPngU16Be(&frameControl, 1)      // delay numerator
-    addPngU16Be(&frameControl, 10)     // delay denominator
+    addPngU32Be(ref frameControl, 0)      // sequence number
+    addPngU32Be(ref frameControl, 1)      // width
+    addPngU32Be(ref frameControl, 1)      // height
+    addPngU32Be(ref frameControl, 0)      // x
+    addPngU32Be(ref frameControl, 0)      // y
+    addPngU16Be(ref frameControl, 1)      // delay numerator
+    addPngU16Be(ref frameControl, 10)     // delay denominator
     frameControl.addNative(0_u8)       // dispose
     frameControl.addNative(0_u8)       // blend
 
     const rawRgbRow: [4] u8 = [0, 17, 34, 51]
     var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, 1, 1, 8, 2)
-    addPngChunk(&encoded, "acTL", animationControl)
-    addPngChunk(&encoded, "fcTL", nnBytes(frameControl.toSlice()))
-    addPngImageData(&encoded, rawRgbRow)
-    addPngChunk(&encoded, "IEND", "")
+    addPngSignature(ref encoded)
+    addPngHeader(ref encoded, 1, 1, 8, 2)
+    addPngChunk(ref encoded, "acTL", animationControl)
+    addPngChunk(ref encoded, "fcTL", nnBytes(frameControl.toSlice()))
+    addPngImageData(ref encoded, rawRgbRow)
+    addPngChunk(ref encoded, "IEND", "")
 
     let image = expect Image.decode("unaligned-apng-controls.png", nnBytes(encoded.toSlice()), {})
     assertImage(image, 1, 1, .RGB8)
@@ -1020,18 +1020,18 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
     let split      = bytes.count / 2
 
     var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, 2, 1, 1, 3)
-    addPngChunk(&encoded, "PLTE", Palette)
-    addPngChunk(&encoded, "tRNS", Alpha)
-    addPngChunk(&encoded, "acTL", AnimationControl)
-    addPngImageData(&encoded, Poster)
-    addPngChunk(&encoded, "fcTL", FrameControl)
+    addPngSignature(ref encoded)
+    addPngHeader(ref encoded, 2, 1, 1, 3)
+    addPngChunk(ref encoded, "PLTE", Palette)
+    addPngChunk(ref encoded, "tRNS", Alpha)
+    addPngChunk(ref encoded, "acTL", AnimationControl)
+    addPngImageData(ref encoded, Poster)
+    addPngChunk(ref encoded, "fcTL", FrameControl)
 
     for part in 3
     {
         var data: ConcatBuffer
-        addPngU32Be(&data, cast(u32, part + 1))
+        addPngU32Be(ref data, cast(u32, part + 1))
         if part == 0
         {
             data.addBytes(bytes[until split])
@@ -1041,14 +1041,14 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
             data.addBytes(bytes[split to])
         }
 
-        addPngChunk(&encoded, "fdAT", nnBytes(data.toSlice()))
+        addPngChunk(ref encoded, "fdAT", nnBytes(data.toSlice()))
         if part == 0
         {
-            addPngChunk(&encoded, "tEXt", Metadata)
+            addPngChunk(ref encoded, "tEXt", Metadata)
         }
     }
 
-    addPngChunk(&encoded, "IEND", "")
+    addPngChunk(ref encoded, "IEND", "")
     let fileBytes = nnBytes(encoded.toSlice())
     for enabled in [false, true]
     {
@@ -1078,24 +1078,24 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
     var zlib:      Compress.ZLib
     let compressed = expect zlib.compress(GoodRow)
     var frameData: ConcatBuffer
-    addPngU32Be(&frameData, 2)
+    addPngU32Be(ref frameData, 2)
     frameData.addBytes(compressed.toSlice())
 
     var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, 1, 1, 8, 2)
-    addPngChunk(&encoded, "acTL", Animation)
-    addPngChunk(&encoded, "fcTL", First)
-    addPngChunk(&encoded, "IDAT", "invalid zlib data")
-    addPngChunk(&encoded, "fcTL", second)
-    addPngChunk(&encoded, "fdAT", nnBytes(frameData.toSlice()))
-    addPngChunk(&encoded, "IEND", "")
+    addPngSignature(ref encoded)
+    addPngHeader(ref encoded, 1, 1, 8, 2)
+    addPngChunk(ref encoded, "acTL", Animation)
+    addPngChunk(ref encoded, "fcTL", First)
+    addPngChunk(ref encoded, "IDAT", "invalid zlib data")
+    addPngChunk(ref encoded, "fcTL", second)
+    addPngChunk(ref encoded, "fdAT", nnBytes(frameData.toSlice()))
+    addPngChunk(ref encoded, "IEND", "")
 
     var reader = expect ImageReader.decode("corrupt-prefix.apng", nnBytes(encoded.toSlice()))
     let frame  = expect reader.readFrame(1, composeAnimation: false)
     Swag.require(frame.pixelColor(0, 0).r == 47)
     var rejected: Swag.Error
-    discard catch reader.read(1) as rejected
+    discard catch reader.read(1) into rejected
     Swag.require(rejected.value() != null)
 }
 
@@ -1104,12 +1104,12 @@ func assertPngDecodeFails(fileName: string, encoded: *ConcatBuffer)
     let bytes = encoded.toArray()
     var image: Image
     var decodeErrorOutcome: Swag.Error
-    catch { image = try Image.decode(fileName, nnBytes(bytes.toSlice()), {}) } as decodeErrorOutcome
+    catch { image = try Image.decode(fileName, nnBytes(bytes.toSlice()), {}) } into decodeErrorOutcome
     let decodeError = decodeErrorOutcome.value()
     Swag.require(decodeError != null)
 }
 
-func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: const [..] u16, transparency: const [..] u16? = null)->Array!{u8}
+func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..] const u16, transparency: maybe [..] const u16 = null)->Array!{u8}
 {
     var channels: s32
     switch colorType
@@ -1134,7 +1134,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
                 let pixel = cast(u64, (y * width + x)) * cast(u64, channels)
                 for c in channels
                 {
-                    addPngU16Be(&raw, samples[pixel + cast(u64, c)])
+                    addPngU16Be(ref raw, samples[pixel + cast(u64, c)])
                 }
             }
         }
@@ -1161,7 +1161,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
                     let pixel = cast(u64, (y * width + x)) * cast(u64, channels)
                     for c in channels
                     {
-                        addPngU16Be(&raw, samples[pixel + cast(u64, c)])
+                        addPngU16Be(ref raw, samples[pixel + cast(u64, c)])
                     }
                 }
             }
@@ -1171,31 +1171,31 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     var zlib:   Compress.ZLib
     let compressed = expect zlib.compress(nnBytes(raw.toSlice()), .Default)
     var result: ConcatBuffer
-    addPngSignature(&result)
+    addPngSignature(ref result)
 
     var ihdr: ConcatBuffer
-    addPngU32Be(&ihdr, cast(u32, width))
-    addPngU32Be(&ihdr, cast(u32, height))
+    addPngU32Be(ref ihdr, cast(u32, width))
+    addPngU32Be(ref ihdr, cast(u32, height))
     ihdr.addNative(16_u8)
     ihdr.addNative(colorType)
     ihdr.addNative(0_u8)
     ihdr.addNative(0_u8)
     ihdr.addNative(interlace ? 1_u8 : 0_u8)
-    addPngChunk(&result, "IHDR", nnBytes(ihdr.toSlice()))
+    addPngChunk(ref result, "IHDR", nnBytes(ihdr.toSlice()))
 
     if transparency != null
     {
         var trns: ConcatBuffer
         for value in transparency
         {
-            addPngU16Be(&trns, value)
+            addPngU16Be(ref trns, value)
         }
 
-        addPngChunk(&result, "tRNS", nnBytes(trns.toSlice()))
+        addPngChunk(ref result, "tRNS", nnBytes(trns.toSlice()))
     }
 
-    addPngChunk(&result, "IDAT", nnBytes(compressed.toSlice()))
-    addPngChunk(&result, "IEND", "")
+    addPngChunk(ref result, "IDAT", nnBytes(compressed.toSlice()))
+    addPngChunk(ref result, "IEND", "")
     return result.toArray()
 }
 
@@ -1205,23 +1205,23 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     const RawRow:       [7] u8 = [0, 0, 0, 0, 0, 0, 0]
 
     var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, 300_000_000, 1, 16, 2)
-    addPngChunk(&encoded, "tRNS", Transparency)
-    addPngImageData(&encoded, RawRow)
-    addPngChunk(&encoded, "IEND", "")
+    addPngSignature(ref encoded)
+    addPngHeader(ref encoded, 300_000_000, 1, 16, 2)
+    addPngChunk(ref encoded, "tRNS", Transparency)
+    addPngImageData(ref encoded, RawRow)
+    addPngChunk(ref encoded, "IEND", "")
     let bytes = encoded.toArray()
 
     var image:        Image
     var errorOutcome: Swag.Error
-    catch { image = try Image.decode("wide-transparent.png", nnBytes(bytes.toSlice())) } as errorOutcome
+    catch { image = try Image.decode("wide-transparent.png", nnBytes(bytes.toSlice())) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     var options: DecodeOptions
     options.maxPixels       = 0
     options.maxDecodedBytes = 0
     errorOutcome            = {}
-    catch { image = try Image.decode("wide-transparent.png", nnBytes(bytes.toSlice()), options) } as errorOutcome
+    catch { image = try Image.decode("wide-transparent.png", nnBytes(bytes.toSlice()), options) } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }
 
@@ -1236,12 +1236,12 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
         row[width] = 3
 
         var encoded: ConcatBuffer
-        addPngSignature(&encoded)
-        addPngHeader(&encoded, width, 1, 8, 3)
-        addPngChunk(&encoded, "PLTE", Palette)
-        addPngImageData(&encoded, row.toSlice())
-        addPngChunk(&encoded, "IEND", "")
-        assertPngDecodeFails("palette-index-out-of-range.png", &encoded)
+        addPngSignature(ref encoded)
+        addPngHeader(ref encoded, width, 1, 8, 3)
+        addPngChunk(ref encoded, "PLTE", Palette)
+        addPngImageData(ref encoded, row.toSlice())
+        addPngChunk(ref encoded, "IEND", "")
+        assertPngDecodeFails("palette-index-out-of-range.png", ref encoded)
     }
 }
 
@@ -1254,83 +1254,83 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     const alpha:        [1] u8 = [127]
 
     var shortHeader: ConcatBuffer
-    addPngSignature(&shortHeader)
+    addPngSignature(ref shortHeader)
     var shortIHDR: [12] u8
-    addPngChunk(&shortHeader, "IHDR", shortIHDR)
-    addPngChunk(&shortHeader, "IEND", "")
-    assertPngDecodeFails("short-ihdr.png", &shortHeader)
+    addPngChunk(ref shortHeader, "IHDR", shortIHDR)
+    addPngChunk(ref shortHeader, "IEND", "")
+    assertPngDecodeFails("short-ihdr.png", ref shortHeader)
 
     var truncatedChecksum: ConcatBuffer
-    addPngSignature(&truncatedChecksum)
-    addPngHeader(&truncatedChecksum, 1, 1, 8, 2)
-    addPngU32Be(&truncatedChecksum, 1)
+    addPngSignature(ref truncatedChecksum)
+    addPngHeader(ref truncatedChecksum, 1, 1, 8, 2)
+    addPngU32Be(ref truncatedChecksum, 1)
     truncatedChecksum.addBytes("IDAT")
     truncatedChecksum.addNative(0_u8)
-    assertPngDecodeFails("truncated-checksum.png", &truncatedChecksum)
+    assertPngDecodeFails("truncated-checksum.png", ref truncatedChecksum)
 
     var shortScanline: ConcatBuffer
-    addPngSignature(&shortScanline)
-    addPngHeader(&shortScanline, 1, 1, 8, 2)
+    addPngSignature(ref shortScanline)
+    addPngHeader(ref shortScanline, 1, 1, 8, 2)
     const shortRgbRow: [1] u8 = [0]
-    addPngImageData(&shortScanline, shortRgbRow)
-    addPngChunk(&shortScanline, "IEND", "")
-    assertPngDecodeFails("short-scanline.png", &shortScanline)
+    addPngImageData(ref shortScanline, shortRgbRow)
+    addPngChunk(ref shortScanline, "IEND", "")
+    assertPngDecodeFails("short-scanline.png", ref shortScanline)
 
     var shortAdam7: ConcatBuffer
-    addPngSignature(&shortAdam7)
-    addPngHeader(&shortAdam7, 1, 1, 8, 2, true)
-    addPngImageData(&shortAdam7, shortRgbRow)
-    addPngChunk(&shortAdam7, "IEND", "")
-    assertPngDecodeFails("short-adam7.png", &shortAdam7)
+    addPngSignature(ref shortAdam7)
+    addPngHeader(ref shortAdam7, 1, 1, 8, 2, true)
+    addPngImageData(ref shortAdam7, shortRgbRow)
+    addPngChunk(ref shortAdam7, "IEND", "")
+    assertPngDecodeFails("short-adam7.png", ref shortAdam7)
 
     var hugeImage: ConcatBuffer
-    addPngSignature(&hugeImage)
-    addPngHeader(&hugeImage, 0xFFFFFFFF, 1, 8, 2)
-    addPngImageData(&hugeImage, trueColorRow)
-    addPngChunk(&hugeImage, "IEND", "")
-    assertPngDecodeFails("huge.png", &hugeImage)
+    addPngSignature(ref hugeImage)
+    addPngHeader(ref hugeImage, 0xFFFFFFFF, 1, 8, 2)
+    addPngImageData(ref hugeImage, trueColorRow)
+    addPngChunk(ref hugeImage, "IEND", "")
+    assertPngDecodeFails("huge.png", ref hugeImage)
 
     var unknownCritical: ConcatBuffer
-    addPngSignature(&unknownCritical)
-    addPngHeader(&unknownCritical, 1, 1, 8, 2)
-    addPngChunk(&unknownCritical, "ABCD", "")
-    addPngImageData(&unknownCritical, trueColorRow)
-    addPngChunk(&unknownCritical, "IEND", "")
-    assertPngDecodeFails("unknown-critical.png", &unknownCritical)
+    addPngSignature(ref unknownCritical)
+    addPngHeader(ref unknownCritical, 1, 1, 8, 2)
+    addPngChunk(ref unknownCritical, "ABCD", "")
+    addPngImageData(ref unknownCritical, trueColorRow)
+    addPngChunk(ref unknownCritical, "IEND", "")
+    assertPngDecodeFails("unknown-critical.png", ref unknownCritical)
 
     var transparencyBeforePalette: ConcatBuffer
-    addPngSignature(&transparencyBeforePalette)
-    addPngHeader(&transparencyBeforePalette, 1, 1, 1, 3)
-    addPngChunk(&transparencyBeforePalette, "tRNS", alpha)
-    addPngChunk(&transparencyBeforePalette, "PLTE", palette)
-    addPngImageData(&transparencyBeforePalette, indexedRow)
-    addPngChunk(&transparencyBeforePalette, "IEND", "")
-    assertPngDecodeFails("trns-before-plte.png", &transparencyBeforePalette)
+    addPngSignature(ref transparencyBeforePalette)
+    addPngHeader(ref transparencyBeforePalette, 1, 1, 1, 3)
+    addPngChunk(ref transparencyBeforePalette, "tRNS", alpha)
+    addPngChunk(ref transparencyBeforePalette, "PLTE", palette)
+    addPngImageData(ref transparencyBeforePalette, indexedRow)
+    addPngChunk(ref transparencyBeforePalette, "IEND", "")
+    assertPngDecodeFails("trns-before-plte.png", ref transparencyBeforePalette)
 
     var duplicateTransparency: ConcatBuffer
-    addPngSignature(&duplicateTransparency)
-    addPngHeader(&duplicateTransparency, 1, 1, 1, 3)
-    addPngChunk(&duplicateTransparency, "PLTE", palette)
-    addPngChunk(&duplicateTransparency, "tRNS", alpha)
-    addPngChunk(&duplicateTransparency, "tRNS", alpha)
-    addPngImageData(&duplicateTransparency, indexedRow)
-    addPngChunk(&duplicateTransparency, "IEND", "")
-    assertPngDecodeFails("duplicate-trns.png", &duplicateTransparency)
+    addPngSignature(ref duplicateTransparency)
+    addPngHeader(ref duplicateTransparency, 1, 1, 1, 3)
+    addPngChunk(ref duplicateTransparency, "PLTE", palette)
+    addPngChunk(ref duplicateTransparency, "tRNS", alpha)
+    addPngChunk(ref duplicateTransparency, "tRNS", alpha)
+    addPngImageData(ref duplicateTransparency, indexedRow)
+    addPngChunk(ref duplicateTransparency, "IEND", "")
+    assertPngDecodeFails("duplicate-trns.png", ref duplicateTransparency)
 
     var emptyPalette: ConcatBuffer
-    addPngSignature(&emptyPalette)
-    addPngHeader(&emptyPalette, 1, 1, 1, 3)
-    addPngChunk(&emptyPalette, "PLTE", "")
-    addPngImageData(&emptyPalette, indexedRow)
-    addPngChunk(&emptyPalette, "IEND", "")
-    assertPngDecodeFails("empty-plte.png", &emptyPalette)
+    addPngSignature(ref emptyPalette)
+    addPngHeader(ref emptyPalette, 1, 1, 1, 3)
+    addPngChunk(ref emptyPalette, "PLTE", "")
+    addPngImageData(ref emptyPalette, indexedRow)
+    addPngChunk(ref emptyPalette, "IEND", "")
+    assertPngDecodeFails("empty-plte.png", ref emptyPalette)
 
     var nonEmptyEnd: ConcatBuffer
-    addPngSignature(&nonEmptyEnd)
-    addPngHeader(&nonEmptyEnd, 1, 1, 8, 2)
-    addPngImageData(&nonEmptyEnd, trueColorRow)
-    addPngChunk(&nonEmptyEnd, "IEND", alpha)
-    assertPngDecodeFails("non-empty-iend.png", &nonEmptyEnd)
+    addPngSignature(ref nonEmptyEnd)
+    addPngHeader(ref nonEmptyEnd, 1, 1, 8, 2)
+    addPngImageData(ref nonEmptyEnd, trueColorRow)
+    addPngChunk(ref nonEmptyEnd, "IEND", alpha)
+    assertPngDecodeFails("non-empty-iend.png", ref nonEmptyEnd)
 }
 
 // bKGD must be unique, precede IDAT, have the color type's sample layout, and follow PLTE for indexed images.
@@ -1348,83 +1348,83 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     const invalidIndex: [1] u8 = [1]
 
     var validGray: ConcatBuffer
-    addPngSignature(&validGray)
-    addPngHeader(&validGray, 1, 1, 8, 0)
-    addPngChunk(&validGray, "bKGD", grayBg)
-    addPngImageData(&validGray, grayRow)
-    addPngChunk(&validGray, "IEND", "")
+    addPngSignature(ref validGray)
+    addPngHeader(ref validGray, 1, 1, 8, 0)
+    addPngChunk(ref validGray, "bKGD", grayBg)
+    addPngImageData(ref validGray, grayRow)
+    addPngChunk(ref validGray, "IEND", "")
     let grayImage = expect Image.decode("valid-gray-bkgd.png", nnBytes(validGray.toSlice()))
     Swag.require(grayImage.isValid())
 
     var validTrueColor: ConcatBuffer
-    addPngSignature(&validTrueColor)
-    addPngHeader(&validTrueColor, 1, 1, 8, 2)
-    addPngChunk(&validTrueColor, "bKGD", trueColorBg)
-    addPngImageData(&validTrueColor, trueColorRow)
-    addPngChunk(&validTrueColor, "IEND", "")
+    addPngSignature(ref validTrueColor)
+    addPngHeader(ref validTrueColor, 1, 1, 8, 2)
+    addPngChunk(ref validTrueColor, "bKGD", trueColorBg)
+    addPngImageData(ref validTrueColor, trueColorRow)
+    addPngChunk(ref validTrueColor, "IEND", "")
     let trueColorImage = expect Image.decode("valid-truecolor-bkgd.png", nnBytes(validTrueColor.toSlice()))
     Swag.require(trueColorImage.isValid())
 
     var validIndexed: ConcatBuffer
-    addPngSignature(&validIndexed)
-    addPngHeader(&validIndexed, 1, 1, 1, 3)
-    addPngChunk(&validIndexed, "PLTE", palette)
-    addPngChunk(&validIndexed, "bKGD", indexedBg)
-    addPngImageData(&validIndexed, indexedRow)
-    addPngChunk(&validIndexed, "IEND", "")
+    addPngSignature(ref validIndexed)
+    addPngHeader(ref validIndexed, 1, 1, 1, 3)
+    addPngChunk(ref validIndexed, "PLTE", palette)
+    addPngChunk(ref validIndexed, "bKGD", indexedBg)
+    addPngImageData(ref validIndexed, indexedRow)
+    addPngChunk(ref validIndexed, "IEND", "")
     let indexedImage = expect Image.decode("valid-indexed-bkgd.png", nnBytes(validIndexed.toSlice()))
     Swag.require(indexedImage.isValid())
 
     var duplicate: ConcatBuffer
-    addPngSignature(&duplicate)
-    addPngHeader(&duplicate, 1, 1, 8, 0)
-    addPngChunk(&duplicate, "bKGD", grayBg)
-    addPngChunk(&duplicate, "bKGD", grayBg)
-    addPngImageData(&duplicate, grayRow)
-    addPngChunk(&duplicate, "IEND", "")
-    assertPngDecodeFails("duplicate-bkgd.png", &duplicate)
+    addPngSignature(ref duplicate)
+    addPngHeader(ref duplicate, 1, 1, 8, 0)
+    addPngChunk(ref duplicate, "bKGD", grayBg)
+    addPngChunk(ref duplicate, "bKGD", grayBg)
+    addPngImageData(ref duplicate, grayRow)
+    addPngChunk(ref duplicate, "IEND", "")
+    assertPngDecodeFails("duplicate-bkgd.png", ref duplicate)
 
     var afterData: ConcatBuffer
-    addPngSignature(&afterData)
-    addPngHeader(&afterData, 1, 1, 8, 0)
-    addPngImageData(&afterData, grayRow)
-    addPngChunk(&afterData, "bKGD", grayBg)
-    addPngChunk(&afterData, "IEND", "")
-    assertPngDecodeFails("late-bkgd.png", &afterData)
+    addPngSignature(ref afterData)
+    addPngHeader(ref afterData, 1, 1, 8, 0)
+    addPngImageData(ref afterData, grayRow)
+    addPngChunk(ref afterData, "bKGD", grayBg)
+    addPngChunk(ref afterData, "IEND", "")
+    assertPngDecodeFails("late-bkgd.png", ref afterData)
 
     var wrongGraySize: ConcatBuffer
-    addPngSignature(&wrongGraySize)
-    addPngHeader(&wrongGraySize, 1, 1, 8, 0)
-    addPngChunk(&wrongGraySize, "bKGD", badGrayBg)
-    addPngImageData(&wrongGraySize, grayRow)
-    addPngChunk(&wrongGraySize, "IEND", "")
-    assertPngDecodeFails("bad-gray-bkgd-size.png", &wrongGraySize)
+    addPngSignature(ref wrongGraySize)
+    addPngHeader(ref wrongGraySize, 1, 1, 8, 0)
+    addPngChunk(ref wrongGraySize, "bKGD", badGrayBg)
+    addPngImageData(ref wrongGraySize, grayRow)
+    addPngChunk(ref wrongGraySize, "IEND", "")
+    assertPngDecodeFails("bad-gray-bkgd-size.png", ref wrongGraySize)
 
     var wrongColorSize: ConcatBuffer
-    addPngSignature(&wrongColorSize)
-    addPngHeader(&wrongColorSize, 1, 1, 8, 2)
-    addPngChunk(&wrongColorSize, "bKGD", badColorBg)
-    addPngImageData(&wrongColorSize, trueColorRow)
-    addPngChunk(&wrongColorSize, "IEND", "")
-    assertPngDecodeFails("bad-color-bkgd-size.png", &wrongColorSize)
+    addPngSignature(ref wrongColorSize)
+    addPngHeader(ref wrongColorSize, 1, 1, 8, 2)
+    addPngChunk(ref wrongColorSize, "bKGD", badColorBg)
+    addPngImageData(ref wrongColorSize, trueColorRow)
+    addPngChunk(ref wrongColorSize, "IEND", "")
+    assertPngDecodeFails("bad-color-bkgd-size.png", ref wrongColorSize)
 
     var beforePalette: ConcatBuffer
-    addPngSignature(&beforePalette)
-    addPngHeader(&beforePalette, 1, 1, 1, 3)
-    addPngChunk(&beforePalette, "bKGD", indexedBg)
-    addPngChunk(&beforePalette, "PLTE", palette)
-    addPngImageData(&beforePalette, indexedRow)
-    addPngChunk(&beforePalette, "IEND", "")
-    assertPngDecodeFails("bkgd-before-plte.png", &beforePalette)
+    addPngSignature(ref beforePalette)
+    addPngHeader(ref beforePalette, 1, 1, 1, 3)
+    addPngChunk(ref beforePalette, "bKGD", indexedBg)
+    addPngChunk(ref beforePalette, "PLTE", palette)
+    addPngImageData(ref beforePalette, indexedRow)
+    addPngChunk(ref beforePalette, "IEND", "")
+    assertPngDecodeFails("bkgd-before-plte.png", ref beforePalette)
 
     var badPaletteIndex: ConcatBuffer
-    addPngSignature(&badPaletteIndex)
-    addPngHeader(&badPaletteIndex, 1, 1, 1, 3)
-    addPngChunk(&badPaletteIndex, "PLTE", palette)
-    addPngChunk(&badPaletteIndex, "bKGD", invalidIndex)
-    addPngImageData(&badPaletteIndex, indexedRow)
-    addPngChunk(&badPaletteIndex, "IEND", "")
-    assertPngDecodeFails("bkgd-index-out-of-palette.png", &badPaletteIndex)
+    addPngSignature(ref badPaletteIndex)
+    addPngHeader(ref badPaletteIndex, 1, 1, 1, 3)
+    addPngChunk(ref badPaletteIndex, "PLTE", palette)
+    addPngChunk(ref badPaletteIndex, "bKGD", invalidIndex)
+    addPngImageData(ref badPaletteIndex, indexedRow)
+    addPngChunk(ref badPaletteIndex, "IEND", "")
+    assertPngDecodeFails("bkgd-index-out-of-palette.png", ref badPaletteIndex)
 }
 
 // Decoder and encoder registries recognise PNG files.
@@ -1565,10 +1565,10 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
         }
 
         var encoded: ConcatBuffer
-        addPngSignature(&encoded)
-        addPngHeader(&encoded, Width, Height, 8, colorType)
-        addPngImageData(&encoded, nnBytes(raw.toSlice()))
-        addPngChunk(&encoded, "IEND", "")
+        addPngSignature(ref encoded)
+        addPngHeader(ref encoded, Width, Height, 8, colorType)
+        addPngImageData(ref encoded, nnBytes(raw.toSlice()))
+        addPngChunk(ref encoded, "IEND", "")
         let image = expect Image.decode("paeth-batches.png", nnBytes(encoded.toSlice()), {})
         Swag.require(image.pixelFormat == format)
         Swag.require(image.width == 25 and image.height == 10)
@@ -1611,10 +1611,10 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
         0x00, 0xB1, 0x80, 0x02, 0x15, 0x40      // Pass 7 (None, Up)
         ]
     var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, Width, Height, 2, 0, true)
-    addPngImageData(&encoded, Rows)
-    addPngChunk(&encoded, "IEND", "")
+    addPngSignature(ref encoded)
+    addPngHeader(ref encoded, Width, Height, 2, 0, true)
+    addPngImageData(ref encoded, Rows)
+    addPngChunk(ref encoded, "IEND", "")
 
     let image = expect Image.decode("gray2-adam7.png", nnBytes(encoded.toSlice()), {})
     Swag.require(image.pixelFormat == .Gray8)
@@ -1651,7 +1651,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
             expected[4 + 2 * i] = source[1 + 2 * i]
         }
 
-        Png.convert16Samples(&source[1], &actual[3], count)
+        Png.convert16Samples(ref source[1], ref actual[3], count)
         Swag.require(actual == expected)
     }
 }
@@ -1681,7 +1681,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     let rgbaImg = expect Image.decode("rgba16.png", nnBytes(rgbaPng.toSlice()), {})
     Swag.require(rgbaImg.pixelFormat == .RGBA16)
     assertPngPixelAt(rgbaImg, 0, 0, 18_u8, 128_u8, 255_u8, 1_u8)
-    let rgbaRaw = cast(const [*] u16, rgbaImg.pixels.storage())
+    let rgbaRaw = cast([*] const u16, rgbaImg.pixels.storage())
     Swag.require(rgbaRaw[0] == 0x1234 and rgbaRaw[1] == 0x8080 and rgbaRaw[2] == 0xFFFF and rgbaRaw[3] == 0x0101)
 }
 
@@ -1716,7 +1716,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
             expected[6 + 4 * i] = equal ? 0 : 255
         }
 
-        Png.convertGray16Transparency(&source[1], &actual[3], count, 0x1234)
+        Png.convertGray16Transparency(ref source[1], ref actual[3], count, 0x1234)
         Swag.require(actual == expected)
 
         for i in Capacity
@@ -1724,9 +1724,9 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
             actual[i] = 0xA5
         }
 
-        let overlapping = &actual[3 + 2 * count]
-        Memory.copy(overlapping, &source[1], 2 * count)
-        Png.convertGray16Transparency(overlapping, &actual[3], count, 0x1234)
+        let overlapping = ref actual[3 + 2 * count]
+        Memory.copy(overlapping, ref source[1], 2 * count)
+        Png.convertGray16Transparency(overlapping, ref actual[3], count, 0x1234)
         Swag.require(actual == expected)
     }
 }
@@ -1746,14 +1746,14 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     samples[0] = Key
     samples[samples.count - 1] = Key
     let transparent: [1] u16 = [Key]
-    let source = Swag.makeSlice(&samples[0], samples.count)
-    let key    = Swag.makeSlice(&transparent[0], transparent.count)
+    let source = Swag.makeSlice(ref samples[0], samples.count)
+    let key    = Swag.makeSlice(ref transparent[0], transparent.count)
     for interlace in [false, true]
     {
         let png   = buildPng16(Width, Height, 0, interlace, source, key)
         let image = expect Image.decode("gray16-alpha.png", nnBytes(png.toSlice()))
         Swag.require(image.pixelFormat == .GrayAlpha16 and image.width == Width and image.height == Height)
-        let pixels = cast(const [*] u16, image.pixels.storage())
+        let pixels = cast([*] const u16, image.pixels.storage())
         let width  = cast(u64, Width)
         let height = cast(u64, Height)
         for y in height
@@ -1814,7 +1814,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
             expected[10 + 8 * i] = equal ? 0 : 255
         }
 
-        Png.convertRgb16Transparency(&source[1], &actual[3], count, 0x1234, 0x8001, 0xFFFF)
+        Png.convertRgb16Transparency(ref source[1], ref actual[3], count, 0x1234, 0x8001, 0xFFFF)
         Swag.require(actual == expected)
     }
 }
@@ -1832,7 +1832,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     let alphaPng   = buildPng16(9, 1, 4, false, alphaSamples.toSlice())
     let alphaImage = expect Image.decode("gray-alpha16.png", nnBytes(alphaPng.toSlice()), {})
     Swag.require(alphaImage.pixelFormat == .GrayAlpha16)
-    let alphaRaw = cast(const [*] u16, alphaImage.pixels.storage())
+    let alphaRaw = cast([*] const u16, alphaImage.pixels.storage())
     for i in 18
     {
         Swag.require(alphaRaw[i] == alphaSamples[i])
@@ -1846,7 +1846,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     let grayPng   = buildPng16(2, 1, 0, false, graySamples.toSlice(), key.toSlice())
     let grayImage = expect Image.decode("gray16-trns.png", nnBytes(grayPng.toSlice()), {})
     Swag.require(grayImage.pixelFormat == .GrayAlpha16)
-    let grayRaw = cast(const [*] u16, grayImage.pixels.storage())
+    let grayRaw = cast([*] const u16, grayImage.pixels.storage())
     Swag.require(grayRaw[0] == 0x1234 and grayRaw[1] == 0)
     Swag.require(grayRaw[2] == 0x1235 and grayRaw[3] == 0xFFFF)
 }
@@ -1871,7 +1871,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     let img = expect Image.decode("rgb16-trns.png", nnBytes(png.toSlice()), {})
     Swag.require(img.pixelFormat == .RGBA16)
     Swag.require(img.pixels.buffer != null)
-    let raw = cast(const [*] u16, img.pixels.storage())
+    let raw = cast([*] const u16, img.pixels.storage())
     Swag.require(raw[3] == 0_u16)
     Swag.require(raw[7] == 0xFFFF_u16)
 }
@@ -1889,11 +1889,11 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     }
 
     var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, Width, 1, 8, 0)
-    addPngChunk(&encoded, "tRNS", Key)
-    addPngImageData(&encoded, nnBytes(row.toSlice()))
-    addPngChunk(&encoded, "IEND", "")
+    addPngSignature(ref encoded)
+    addPngHeader(ref encoded, Width, 1, 8, 0)
+    addPngChunk(ref encoded, "tRNS", Key)
+    addPngImageData(ref encoded, nnBytes(row.toSlice()))
+    addPngChunk(ref encoded, "IEND", "")
 
     let image = expect Image.decode("gray8-key.png", nnBytes(encoded.toSlice()))
     Swag.require(image.pixelFormat == .GrayAlpha8)
@@ -1921,12 +1921,12 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
         }
 
         var encoded: ConcatBuffer
-        addPngSignature(&encoded)
-        addPngHeader(&encoded, width, 1, 8, 2)
-        addPngChunk(&encoded, "tRNS", Key)
+        addPngSignature(ref encoded)
+        addPngHeader(ref encoded, width, 1, 8, 2)
+        addPngChunk(ref encoded, "tRNS", Key)
         let bytes = row.toArray()
-        addPngImageData(&encoded, bytes.toSlice())
-        addPngChunk(&encoded, "IEND", "")
+        addPngImageData(ref encoded, bytes.toSlice())
+        addPngChunk(ref encoded, "IEND", "")
 
         let image = expect Image.decode("rgb8-key.png", nnBytes(encoded.toSlice()))
         Swag.require(image.pixelFormat == .RGBA8)
@@ -1964,7 +1964,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
         let png   = buildPng16(Width, Height, 2, interlace, samples.toSlice(), key.toSlice())
         let image = expect Image.decode("rgb16-trns-vector.png", nnBytes(png.toSlice()))
         Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGBA16)
-        let raw = cast(const [*] u16, image.pixels.storage())
+        let raw = cast([*] const u16, image.pixels.storage())
         for y in height
         {
             for x in width
@@ -2018,34 +2018,34 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     const GrayRaw: [2] u8 = [0, 10]
     const GrayKey: [2] u8 = [1, 10]
     var badGray: ConcatBuffer
-    addPngSignature(&badGray)
-    addPngHeader(&badGray, 1, 1, 8, 0)
-    addPngChunk(&badGray, "tRNS", GrayKey)
-    addPngImageData(&badGray, GrayRaw)
-    addPngChunk(&badGray, "IEND", "")
-    assertPngDecodeFails("bad-gray-key.png", &badGray)
+    addPngSignature(ref badGray)
+    addPngHeader(ref badGray, 1, 1, 8, 0)
+    addPngChunk(ref badGray, "tRNS", GrayKey)
+    addPngImageData(ref badGray, GrayRaw)
+    addPngChunk(ref badGray, "IEND", "")
+    assertPngDecodeFails("bad-gray-key.png", ref badGray)
 
     const RgbRaw: [4] u8 = [0, 10, 0, 0]
     const RgbKey: [6] u8 = [1, 10, 0, 0, 0, 0]
     var badRgb: ConcatBuffer
-    addPngSignature(&badRgb)
-    addPngHeader(&badRgb, 1, 1, 8, 2)
-    addPngChunk(&badRgb, "tRNS", RgbKey)
-    addPngImageData(&badRgb, RgbRaw)
-    addPngChunk(&badRgb, "IEND", "")
-    assertPngDecodeFails("bad-rgb-key.png", &badRgb)
+    addPngSignature(ref badRgb)
+    addPngHeader(ref badRgb, 1, 1, 8, 2)
+    addPngChunk(ref badRgb, "tRNS", RgbKey)
+    addPngImageData(ref badRgb, RgbRaw)
+    addPngChunk(ref badRgb, "IEND", "")
+    assertPngDecodeFails("bad-rgb-key.png", ref badRgb)
 
     const ValidRaw: [2] u8 = [0, 255]
     const ValidKey: [2] u8 = [0, 255]
     var validGray: ConcatBuffer
-    addPngSignature(&validGray)
-    addPngHeader(&validGray, 1, 1, 8, 0)
-    addPngChunk(&validGray, "tRNS", ValidKey)
-    addPngImageData(&validGray, ValidRaw)
-    addPngChunk(&validGray, "IEND", "")
+    addPngSignature(ref validGray)
+    addPngHeader(ref validGray, 1, 1, 8, 0)
+    addPngChunk(ref validGray, "tRNS", ValidKey)
+    addPngImageData(ref validGray, ValidRaw)
+    addPngChunk(ref validGray, "IEND", "")
     let image = expect Image.decode("gray-key-limit.png", nnBytes(validGray.toSlice()), {})
     Swag.require(image.pixelFormat == .GrayAlpha8)
-    let pixel = cast(const [*] u8, image.pixels.storage())
+    let pixel = cast([*] const u8, image.pixels.storage())
     Swag.require(pixel[0] == 255 and pixel[1] == 0)
 }
 
@@ -2073,16 +2073,16 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     for hasAlpha in [false, true]
     {
         var encoded: ConcatBuffer
-        addPngSignature(&encoded)
-        addPngHeader(&encoded, Width, Height, 1, 3)
-        addPngChunk(&encoded, "PLTE", Palette)
+        addPngSignature(ref encoded)
+        addPngHeader(ref encoded, Width, Height, 1, 3)
+        addPngChunk(ref encoded, "PLTE", Palette)
         if hasAlpha
         {
-            addPngChunk(&encoded, "tRNS", Alpha)
+            addPngChunk(ref encoded, "tRNS", Alpha)
         }
 
-        addPngImageData(&encoded, nnBytes(rows.toSlice()))
-        addPngChunk(&encoded, "IEND", "")
+        addPngImageData(ref encoded, nnBytes(rows.toSlice()))
+        addPngChunk(ref encoded, "IEND", "")
         let image = expect Image.decode("one-bit-table.png", nnBytes(encoded.toSlice()))
         assertImage(image, Width, Height, hasAlpha ? .RGBA8 : .RGB8)
         for y in Height
@@ -2174,7 +2174,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     let path = makeTempPngPath()
     defer discard catch File.delete(path.toString())
     var src = Image.create(2, 1, .RGB8)
-    fillSolidPngImage(&src, 1_u8, 2_u8, 3_u8, 255_u8)
+    fillSolidPngImage(ref src, 1_u8, 2_u8, 3_u8, 255_u8)
 
     var md: ImageMetadata
     md.tag   = "Editor.SourceFile"
@@ -2205,27 +2205,27 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     image.metadata.add(longTag)
     var encoded:      ConcatBuffer
     var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("long-keyword.png") } as errorOutcome
+    catch { encoded = try image.encode("long-keyword.png") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     var nulTag: ImageMetadata
     const TagWithNul: [3] u8 = ['A', 0, 'B']
-    nulTag.tag   = cast(string, Swag.makeSlice(&TagWithNul[0], TagWithNul.count))
+    nulTag.tag   = cast(string, Swag.makeSlice(ref TagWithNul[0], TagWithNul.count))
     nulTag.value = "value"
     image.metadata.clear()
     image.metadata.add(nulTag)
     errorOutcome = {}
-    catch { encoded = try image.encode("nul-keyword.png") } as errorOutcome
+    catch { encoded = try image.encode("nul-keyword.png") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     var controlTag: ImageMetadata
     const TagWithControl: [3] u8 = ['A', 1, 'B']
-    controlTag.tag   = cast(string, Swag.makeSlice(&TagWithControl[0], TagWithControl.count))
+    controlTag.tag   = cast(string, Swag.makeSlice(ref TagWithControl[0], TagWithControl.count))
     controlTag.value = "value"
     image.metadata.clear()
     image.metadata.add(controlTag)
     errorOutcome = {}
-    catch { encoded = try image.encode("control-keyword.png") } as errorOutcome
+    catch { encoded = try image.encode("control-keyword.png") } into errorOutcome
     Swag.require(errorOutcome.value() != null)
 
     var validTag: ImageMetadata
@@ -2274,13 +2274,13 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     let bad: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     var img: Image
     var err11Outcome: Swag.Error
-    catch { img = try Image.decode("bad.png", Swag.makeSlice(&bad[0], bad.count), {}) } as err11Outcome
+    catch { img = try Image.decode("bad.png", Swag.makeSlice(ref bad[0], bad.count), {}) } into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
 
     let bytes = expect File.readAllBytes(getTestDataPath("rgb.png"))
     var err13Outcome: Swag.Error
-    catch { img = try Image.decode("truncated.png", Swag.makeSlice(bytes.buffer, 32), {}) } as err13Outcome
+    catch { img = try Image.decode("truncated.png", Swag.makeSlice(bytes.buffer, 32), {}) } into err13Outcome
     let err13 = err13Outcome.value()
     Swag.require(err13 != null)
 }
@@ -2396,7 +2396,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     let path = makeTempPngPath()
     defer discard catch File.delete(path.toString())
     var src = Image.create(3, 2, .RGB8)
-    fillSolidPngImage(&src, 24_u8, 48_u8, 96_u8, 255_u8)
+    fillSolidPngImage(ref src, 24_u8, 48_u8, 96_u8, 255_u8)
 
     var opts: Png.EncodeOptions
     opts.filtering        = false
@@ -2416,7 +2416,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 #test
 {
     var src = Image.create(64, 64, .RGB8)
-    fillSolidPngImage(&src, 24_u8, 48_u8, 96_u8, 255_u8)
+    fillSolidPngImage(ref src, 24_u8, 48_u8, 96_u8, 255_u8)
 
     let sourceChecksum = Hash.Crc64.compute(src.pixels.toSlice())
     let compressed     = expect src.encode("memory.png")

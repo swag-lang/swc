@@ -14,9 +14,9 @@ const GridRowInset = 8.0
 const SliderValueWidth = 44.0
 
 // The enum popup buttons stash the value they represent in the untyped `userData` slot.
-func(T) enumToUserData(value: T)->*void => cast(*void, cast(u64, value))
+func enumToUserData!{T}(value: T)->*void => cast(*void, cast(u64, value))
 
-func(T) enumFromStoredValue(raw: u64)->T
+func enumFromStoredValue!{T}(raw: u64)->T
 {
     for value in T where cast(u64, value) == raw
     {
@@ -26,7 +26,7 @@ func(T) enumFromStoredValue(raw: u64)->T
     Swag.panic("stored value is not a declared enum member", #curlocation)
 }
 
-func(T) enumFromUserData(data: *void?)->T => enumFromStoredValue!{T}(cast(u64, data))
+func enumFromUserData!{T}(data: maybe *void)->T => enumFromStoredValue!{T}(cast(u64, data))
 
 // Reports whether a line end is one the "Start Size" and "End Size" rows can resize.
 //
@@ -156,8 +156,8 @@ struct PropWnd
     // Concrete type bound to the grid (BaseForm for an heterogeneous selection)
     late gridBindType: typeinfo
 
-    positionForm:   *BaseForm?
-    positionFields: [4] (*EditBox?)
+    positionForm:   maybe *BaseForm
+    positionFields: [4] maybe *EditBox
 
     // Set when a change handler needs the whole panel rebuilt: done on the next frame,
     // never from inside the grid's own change notification.
@@ -200,7 +200,7 @@ impl PropWnd
     // survives to the kind the editor was made for reads one form's bytes as another's, and a
     // field the two do not share comes back as whatever lay at that offset — which is how a
     // '#complete switch' over a three-value enum ends up with a value it has no case for.
-    mtd(T) getSelectedForm()->*T? => catch cast(*T?, .getSelectedBaseForm()) orelse null
+    mtd getSelectedForm!{T}()->maybe *T => catch cast(maybe *T, .getSelectedBaseForm()) orelse null
 
     mtd getSelectedFormType()->typeinfo
     {
@@ -227,7 +227,7 @@ impl PropWnd
             let form   = .getSelectedBaseForm()
             let field  = unwrap Reflection.findField(type, name)
             var valU32 = val
-            Reflection.writeFieldValue(form, field, &valU32)
+            Reflection.writeFieldValue(form, field, ref valU32)
         }
         // Change selection
         else
@@ -275,7 +275,7 @@ impl PropWnd
 
         var allSame  = true
         var lineOnly = true
-        var firstType: typeinfo?
+        var firstType: maybe typeinfo
         foreachSelected!{BaseForm}(capture, capture.selection)
         {
             let t = Swag.kindOf(itf)
@@ -314,14 +314,14 @@ impl PropWnd
     mtd bindGrid()
     {
         let capture = .main.getCapture()
-        var bases: Array!{*u8?}
+        var bases: Array!{maybe *u8}
 
         if not capture or not capture.selection.count
         {
             // Tool model: direct edition, no undo (as before)
             let mdl = .main.editModeToModel(.main.editMode)
             .gridBindType = Swag.kindOf(mdl)
-            bases.add(cast(*u8?, mdl.buffer))
+            bases.add(cast(maybe *u8, mdl.buffer))
             .grid.setExternalUndoMgr(null)
             .grid.setUndoEnabled(false)
         }
@@ -329,12 +329,12 @@ impl PropWnd
         {
             foreachSelected!{BaseForm}(capture, capture.selection)
             {
-                bases.add(cast(*u8?, form))
+                bases.add(cast(maybe *u8, form))
             }
 
             .gridBindType = .commonFormType()
 
-            .grid.setExternalUndoMgr(&capture.undoMgr)
+            .grid.setExternalUndoMgr(ref capture.undoMgr)
             .grid.setUndoEnabled(true)
         }
 
@@ -438,7 +438,7 @@ impl PropWnd
 
     // Returns the labelled combo of a field: the one the grid knows, or the one an editor of
     // Swag Capture built on the line of the row.
-    func fieldComboCtrl(item: *PropertiesItem)->*ComboCtrl?
+    func fieldComboCtrl(item: *PropertiesItem)->maybe *ComboCtrl
     {
         if item.comboBox != null
         {
@@ -463,7 +463,7 @@ impl PropWnd
 
     // Returns the label a generated field writes before its editor, or null for a field that
     // names itself another way.
-    func fieldLabel(item: *PropertiesItem)->*Label?
+    func fieldLabel(item: *PropertiesItem)->maybe *Label
     {
         if item.sliderBox != null
         {
@@ -727,7 +727,7 @@ impl PropWnd
 
         button.sigPopupRequested += func|prop = me, slot, label|(button)
         {
-            let popover = ColorPopover.open(assume cast(*IconButton, button), label, prop.slotColor(slot), &prop.main.recentColors)
+            let popover = ColorPopover.open(assume cast(*IconButton, button), label, prop.slotColor(slot), ref prop.main.recentColors)
             prop.colorPicking = true
             popover.standBeside(prop.main.inspector, button)
 
@@ -1139,7 +1139,7 @@ impl PropWnd
             let words = formEditableText(form)
             if words and not words.isEmpty()
             {
-                name = words[]
+                name = deref words
             }
 
             with let button = IconButton.create(.addHeadRow(""), .main.icon(mode.glyph(), metrics.menuPopup_IconSize), {}, flags: .Radio)
@@ -1484,7 +1484,7 @@ impl IPropertyNotify for PropWnd
         return true
     }
 
-    mtd impl itemHasChanged(_: *Properties, item: *PropertiesItem?)
+    mtd impl itemHasChanged(_: *Properties, item: maybe *PropertiesItem)
     {
         let capture = .main.getCapture()
         if capture and (capture.selection.count or item == null)

@@ -209,7 +209,7 @@ private func arImportTypeName(value: u16)->string
 }
 
 // Returns where the member holding the long file names starts, or `Swag.U64.Max`.
-private func arLongNamesAt(image: *BinaryImage, offsets: const [..] u64)->u64
+private func arLongNamesAt(image: *BinaryImage, offsets: [..] const u64)->u64
 {
     for at in offsets where image.fixedTextAt(at, 16) == "//"
     {

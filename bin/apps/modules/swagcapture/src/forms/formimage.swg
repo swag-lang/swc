@@ -44,7 +44,7 @@ struct FormImage
         xc, yc:      s32
         wc, hc:      s32
         texture:     Texture
-        textureApp:  *Application?
+        textureApp:  maybe *Application
         gizmo:       GizmoRect
         textureKind: FormImageKind = .Image
     }
@@ -61,7 +61,7 @@ impl FormImage
     {
         if .textureApp
         {
-            .textureApp.renderer.removeTexture(&.texture)
+            .textureApp.renderer.removeTexture(ref .texture)
         }
 
         .textureApp = null
@@ -69,7 +69,7 @@ impl FormImage
 
     mtd opPostCopy()
     {
-        Swag.init(&.texture, 1)
+        Swag.init(ref .texture, 1)
         .textureApp = null
     }
 
@@ -80,7 +80,7 @@ impl FormImage
         {
             if .textureApp
             {
-                .textureApp.renderer.removeTexture(&.texture)
+                .textureApp.renderer.removeTexture(ref .texture)
             }
 
             .textureApp = app
@@ -101,11 +101,11 @@ impl FormImage
             pix1 += maskImg.width * y * 4
             if not pix1[0]
             {
-                cast(*u32, pix)[] = 0
+                deref cast(*u32, pix) = 0
             }
         }
 
-        renderer.removeTexture(&.texture)
+        renderer.removeTexture(ref .texture)
         .texture = renderer.addImage(.image)
     }
 
@@ -123,13 +123,13 @@ impl FormImage
             .isReadyToCapture = false
             .dirty            = false
             .textureKind      = .kind
-            renderer.removeTexture(&.texture)
+            renderer.removeTexture(ref .texture)
             .image   = capture.backImg.cropped(x1, y1, .w, .h)
             .texture = renderer.addImage(.image)
         }
         else
         {
-            renderer.removeTexture(&.texture)
+            renderer.removeTexture(ref .texture)
             if .image.isValid()
             {
                 .texture = renderer.addImage(.image)
@@ -203,7 +203,7 @@ impl FormImage
             {
                 .dirty       = false
                 .textureKind = .kind
-                renderer.removeTexture(&.texture)
+                renderer.removeTexture(ref .texture)
                 .texture = renderer.addImage(.image)
                 if not .freePos.width
                 {
@@ -233,7 +233,7 @@ impl FormImage
                 .yc          = .y
                 .wc          = .w
                 .hc          = .h
-                renderer.removeTexture(&.texture)
+                renderer.removeTexture(ref .texture)
                 .texture = renderer.addImage(.effectImage(capture))
             }
         }
@@ -246,7 +246,7 @@ impl IForm for FormImage
 
     mtd impl isSame(ptr: *BaseForm)->bool
     {
-        let other = catch cast(*FormImage?, ptr) orelse null
+        let other = catch cast(maybe *FormImage, ptr) orelse null
         if not other
         {
             return false
@@ -505,7 +505,7 @@ impl IForm for FormImage
         }
     }
 
-    mtd impl setup(capt: *Capture?)
+    mtd impl setup(capt: maybe *Capture)
     {
         .capture = capt
         .gizmo.setupForForm(me)

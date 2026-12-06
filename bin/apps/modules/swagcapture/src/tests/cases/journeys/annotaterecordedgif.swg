@@ -37,7 +37,7 @@ using Core, Gui, Pixel
     main.saveCapture(capture)
     journey.openLibrary(1)
     main.libWnd.view.openItem(main.libWnd.view.items[0])
-    journey.waitFor("timed annotation reopened", func|main, &path, start|()->bool
+    journey.waitFor("timed annotation reopened", func|main, ref path, start|()->bool
     {
         let opened = main.editWnd.getCapture()
         return not main.libraryMode and

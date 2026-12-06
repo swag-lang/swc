@@ -27,7 +27,7 @@ using Core, Core.Errors, Pixel
     {
         let jpeg = expect frame.encodeToBytes("frame.jpg", Jpg.EncodeOptions{quality: 100, chroma: mode})
         var reference: Image
-        expect Jpg.decodeRgbInto(&reference, jpeg.toSlice())
+        expect Jpg.decodeRgbInto(ref reference, jpeg.toSlice())
         let avi = expect clip.encodeToBytes("frames.avi", Avi.EncodeOptions{quality: 100, chroma: mode})
         let mp4 = expect clip.encodeToBytes("frames.mp4", Mp4.EncodeOptions{quality: 100, chroma: mode})
 

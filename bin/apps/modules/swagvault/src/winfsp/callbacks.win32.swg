@@ -21,10 +21,10 @@ namespace WinFsp
     }
 
     // Receives one directory entry; returns 0 once the caller has no room left.
-    alias EmitDirFn = func(emitContext: *void?, name: const [*] u8?, info: const *FileInfo)->u8
+    alias EmitDirFn = func(emitContext: maybe *void, name: maybe [*] const u8, info: *const FileInfo)->u8
 
     // Views a zero-terminated UTF-8 string as a `string`, without copying.
-    func cString(value: const [*] u8?)->string
+    func cString(value: maybe [*] const u8)->string
     {
         if not value
         {
@@ -46,7 +46,7 @@ namespace WinFsp
 
     func writableVolume(volume: *Volume)->s32
     {
-        discard catch volume.requireWritable() { return statusFromError(Swag.err) }
+        discard catch volume.requireWritable() as e { return statusFromError(e) }
         return StatusSuccess
     }
 
@@ -90,7 +90,7 @@ namespace WinFsp
     }
 
     // Reports the size, the free space, and the label of the volume, cut to `labelCapacity`.
-    func callbackGetVolumeInfo(context: *void?, total, free: *u64, label: [*] u8, labelCapacity: u32)->s32
+    func callbackGetVolumeInfo(context: maybe *void, total, free: *u64, label: [*] u8, labelCapacity: u32)->s32
     {
         if not labelCapacity
         {
@@ -100,8 +100,8 @@ namespace WinFsp
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lockShared()
         defer volume.accessLock.unlockShared()
-        total[] = volume.totalBytes()
-        free[]  = volume.freeBytes()
+        deref total = volume.totalBytes()
+        deref free  = volume.freeBytes()
         let bytes = volume.label.toSlice()
         var count = Math.min(bytes.count, cast(u64, labelCapacity) - 1)
         while count and count < bytes.count and (bytes[count] & 0xC0) == 0x80
@@ -111,7 +111,7 @@ namespace WinFsp
 
         if count
         {
-            Swag.memcpy(label, &bytes[0], count)
+            Swag.memcpy(label, ref bytes[0], count)
         }
 
         label[count] = 0
@@ -119,7 +119,7 @@ namespace WinFsp
     }
 
     // Renames the volume and commits; WinFsp stores labels in 32 UTF-16 code units.
-    func callbackSetVolumeLabel(context: *void?, label: const [*] u8?)->s32
+    func callbackSetVolumeLabel(context: maybe *void, label: maybe [*] const u8)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -136,7 +136,7 @@ namespace WinFsp
             return StatusInvalidParameter
         }
 
-        let bytes  = cast(const [..] u8, value)
+        let bytes  = cast([..] const u8, value)
         var offset = 0_u64
         var units  = 0_u32
         while offset < bytes.count
@@ -154,7 +154,7 @@ namespace WinFsp
         volume.label = value
         volume.touchScalars()
         var errOutcome: Swag.Error
-        discard catch volume.commit() as errOutcome
+        discard catch volume.commit() into errOutcome
         let err = errOutcome.value()
         return err == null ? StatusSuccess : statusFromError(err)
     }
@@ -185,7 +185,7 @@ namespace WinFsp
         return result
     }
 
-    func callbackLookup(context: *void?, path: const [*] u8?, nodeId: *u64, info: *FileInfo, normalizedPath: *String? = null)->s32
+    func callbackLookup(context: maybe *void, path: maybe [*] const u8, nodeId: *u64, info: *FileInfo, normalizedPath: maybe *String = null)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lockShared()
@@ -196,18 +196,18 @@ namespace WinFsp
             return StatusObjectNameNotFound
         }
 
-        nodeId[] = node.id
+        deref nodeId = node.id
         if normalizedPath
         {
-            normalizedPath[] = storedPath(volume, node)
+            deref normalizedPath = storedPath(volume, node)
         }
 
-        return fillInfo(volume, nodeId[], info)
+        return fillInfo(volume, deref nodeId, info)
     }
 
     // Creates a file or a directory at `path`. The record stays pending until cleanup, so the first
     // data and times are journaled with it.
-    func callbackCreate(context: *void?, path: const [*] u8?, directory: u8, attributes: u32, allocationSize: u64, security: const *void?, securitySize: u32, nodeId: *u64, info: *FileInfo, normalizedPath: *String? = null)->s32
+    func callbackCreate(context: maybe *void, path: maybe [*] const u8, directory: u8, attributes: u32, allocationSize: u64, security: maybe *const void, securitySize: u32, nodeId: *u64, info: *FileInfo, normalizedPath: maybe *String = null)->s32
     {
         if securitySize and not security
         {
@@ -229,29 +229,29 @@ namespace WinFsp
             return StatusObjectNameNotFound
         }
 
-        var securityBytes = cast(const [..] u8, "")
+        var securityBytes = cast([..] const u8, "")
         if securitySize
         {
-            securityBytes = Swag.makeSlice(cast(const [*] u8, unwrap security), securitySize)
+            securityBytes = Swag.makeSlice(cast([*] const u8, unwrap security), securitySize)
         }
 
-        let id = catch volume.createNodePending(name, directory != 0, attributes, securityBytes) { return statusFromError(Swag.err) }
-        nodeId[] = id
+        let id = catch volume.createNodePending(name, directory != 0, attributes, securityBytes) as e { return statusFromError(e) }
+        deref nodeId = id
         if not directory and allocationSize
         {
-            discard catch volume.resizeNode(id, 0) { return statusFromError(Swag.err) }
+            discard catch volume.resizeNode(id, 0) as e { return statusFromError(e) }
         }
 
         if normalizedPath
         {
-            normalizedPath[] = storedPath(volume, unwrap volume.nodeById(id))
+            deref normalizedPath = storedPath(volume, unwrap volume.nodeById(id))
         }
 
         return fillInfo(volume, id, info)
     }
 
     // Empties a file opened for overwrite, and replaces or merges its attributes.
-    func callbackOverwrite(context: *void?, nodeId: u64, attributes: u32, replaceAttributes: u8, _: u64, info: *FileInfo)->s32
+    func callbackOverwrite(context: maybe *void, nodeId: u64, attributes: u32, replaceAttributes: u8, _: u64, info: *FileInfo)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -294,14 +294,14 @@ namespace WinFsp
         node.lastWriteTime = node.changeTime
         volume.touch(nodeId)
         var errOutcome: Swag.Error
-        discard catch volume.commit() as errOutcome
+        discard catch volume.commit() into errOutcome
         let err = errOutcome.value()
         return err == null ? fillInfo(volume, nodeId, info) : statusFromError(err)
     }
 
     // Runs when the last handle closes: deletes the node when asked, applies the requested time and
     // attribute updates, and commits what is pending.
-    func callbackCleanup(context: *void?, nodeId: u64, flags: u32)
+    func callbackCleanup(context: maybe *void, nodeId: u64, flags: u32)
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -365,11 +365,11 @@ namespace WinFsp
 
     // Reads up to `length` bytes of a file at `offset` into `buffer`, and reports how many it
     // read.
-    func callbackRead(context: *void?, nodeId: u64, buffer: *void?, offset: u64, length: u32, transferred: *u32)->s32
+    func callbackRead(context: maybe *void, nodeId: u64, buffer: maybe *void, offset: u64, length: u32, transferred: *u32)->s32
     {
         if not length
         {
-            transferred[] = 0
+            deref transferred = 0
             return StatusSuccess
         }
 
@@ -381,7 +381,7 @@ namespace WinFsp
 
         #static if #hastag("vault.integration")
         {
-            defer Atomic.add(&Integration.g_ReadCallbackMicroseconds, Time.monotonicMicroseconds() - started)
+            defer Atomic.add(ref Integration.g_ReadCallbackMicroseconds, Time.monotonicMicroseconds() - started)
         }
 
         volume.accessLock.lockShared()
@@ -397,18 +397,18 @@ namespace WinFsp
             return StatusFileIsDirectory
         }
 
-        let count = catch volume.readNode(nodeId, offset, Swag.makeSlice(cast([*] u8, unwrap buffer), length)) { return statusFromError(Swag.err) }
-        transferred[] = count
+        let count = catch volume.readNode(nodeId, offset, Swag.makeSlice(cast([*] u8, unwrap buffer), length)) as e { return statusFromError(e) }
+        deref transferred = count
         return StatusSuccess
     }
 
     // Writes to a file, at its end or within its size when asked, once the blocks it needs are
     // known to be free.
-    func callbackWrite(context: *void?, nodeId: u64, buffer: const *void?, offset: u64, length: u32, writeToEnd, constrained: u8, transferred: *u32, info: *FileInfo)->s32
+    func callbackWrite(context: maybe *void, nodeId: u64, buffer: maybe *const void, offset: u64, length: u32, writeToEnd, constrained: u8, transferred: *u32, info: *FileInfo)->s32
     {
         if not length
         {
-            transferred[] = 0
+            deref transferred = 0
             return callbackGetFileInfo(context, nodeId, info)
         }
 
@@ -475,18 +475,18 @@ namespace WinFsp
             }
         }
 
-        let count = catch volume.writeNode(nodeId, offset, Swag.makeSlice(cast(const [*] u8, unwrap buffer), length), writeToEnd != 0, constrained != 0) { return statusFromError(Swag.err, volume.freeBlockCount() ? StatusIoDeviceError : StatusDiskFull) }
-        transferred[] = count
+        let count = catch volume.writeNode(nodeId, offset, Swag.makeSlice(cast([*] const u8, unwrap buffer), length), writeToEnd != 0, constrained != 0) as e { return statusFromError(e, volume.freeBlockCount() ? StatusIoDeviceError : StatusDiskFull) }
+        deref transferred = count
         return fillInfo(volume, nodeId, info)
     }
 
     // Commits every pending change, which is how Windows learns of a durability failure.
-    func callbackFlush(context: *void?, nodeId: u64, info: *FileInfo)->s32
+    func callbackFlush(context: maybe *void, nodeId: u64, info: *FileInfo)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
         defer volume.accessLock.unlock()
-        discard catch volume.commit() { return statusFromError(Swag.err) }
+        discard catch volume.commit() as e { return statusFromError(e) }
         if nodeId
         {
             return fillInfo(volume, nodeId, info)
@@ -495,7 +495,7 @@ namespace WinFsp
         return StatusSuccess
     }
 
-    func callbackGetFileInfo(context: *void?, nodeId: u64, info: *FileInfo)->s32
+    func callbackGetFileInfo(context: maybe *void, nodeId: u64, info: *FileInfo)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lockShared()
@@ -505,7 +505,7 @@ namespace WinFsp
 
     // Changes the attributes and times Windows passes; a zero time, or `U32.Max` attributes, keeps
     // the current value.
-    func callbackSetBasicInfo(context: *void?, nodeId: u64, attributes: u32, creationTime, lastAccessTime, lastWriteTime, changeTime: u64, info: *FileInfo)->s32
+    func callbackSetBasicInfo(context: maybe *void, nodeId: u64, attributes: u32, creationTime, lastAccessTime, lastWriteTime, changeTime: u64, info: *FileInfo)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -562,7 +562,7 @@ namespace WinFsp
 
     // Changes the size of a file, or only trims what it holds when Windows sets its allocation
     // size, refusing a growth the volume has no block left for.
-    func callbackSetFileSize(context: *void?, nodeId, newSize: u64, setAllocationSize: u8, info: *FileInfo)->s32
+    func callbackSetFileSize(context: maybe *void, nodeId, newSize: u64, setAllocationSize: u8, info: *FileInfo)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -599,12 +599,12 @@ namespace WinFsp
             return StatusDiskFull
         }
 
-        discard catch volume.resizeNode(nodeId, targetSize) { return statusFromError(Swag.err) }
+        discard catch volume.resizeNode(nodeId, targetSize) as e { return statusFromError(e) }
         return fillInfo(volume, nodeId, info)
     }
 
     // Refuses to delete the root, a read-only node, or a directory that is not empty.
-    func callbackCanDelete(context: *void?, nodeId: u64)->s32
+    func callbackCanDelete(context: maybe *void, nodeId: u64)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lockShared()
@@ -640,19 +640,19 @@ namespace WinFsp
     }
 
     // Moves a node to `newPath`, over an existing target when `replace` allows it.
-    func callbackRename(context: *void?, nodeId: u64, _, newPath: const [*] u8?, replace: u8)->s32
+    func callbackRename(context: maybe *void, nodeId: u64, _, newPath: maybe [*] const u8, replace: u8)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
         defer volume.accessLock.unlock()
         var errOutcome: Swag.Error
-        discard catch volume.renameNode(nodeId, cString(newPath), replace != 0) as errOutcome
+        discard catch volume.renameNode(nodeId, cString(newPath), replace != 0) into errOutcome
         let err = errOutcome.value()
         return err == null ? StatusSuccess : statusFromError(err, StatusAccessDenied)
     }
 
     // Copies the security descriptor of a node; without a buffer, only reports its size.
-    func callbackGetSecurity(context: *void?, nodeId: u64, security: *void?, securitySize: *u32)->s32
+    func callbackGetSecurity(context: maybe *void, nodeId: u64, security: maybe *void, securitySize: *u32)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lockShared()
@@ -664,8 +664,8 @@ namespace WinFsp
         }
 
         let stored    = node.security.toSlice()
-        let available = securitySize[]
-        securitySize[] = cast(u32, stored.count)
+        let available = deref securitySize
+        deref securitySize = cast(u32, stored.count)
         if not stored.count
         {
             return StatusSuccess
@@ -680,7 +680,7 @@ namespace WinFsp
         return StatusSuccess
     }
 
-    func callbackSetSecurity(context: *void?, nodeId: u64, security: const *void?, securitySize: u32)->s32
+    func callbackSetSecurity(context: maybe *void, nodeId: u64, security: maybe *const void, securitySize: u32)->s32
     {
         if securitySize > MaximumSecuritySize or (securitySize and not security)
         {
@@ -718,7 +718,7 @@ namespace WinFsp
 
     // Lists a directory from after `marker`, with `.` and `..` first except at the root, until
     // `emit` has no room left.
-    func callbackReadDirectory(context: *void?, nodeId: u64, marker: const [*] u8?, emit: EmitDirFn, emitContext: *void?, complete: *u8)->s32
+    func callbackReadDirectory(context: maybe *void, nodeId: u64, marker: maybe [*] const u8, emit: EmitDirFn, emitContext: maybe *void, complete: *u8)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lockShared()
@@ -736,20 +736,20 @@ namespace WinFsp
 
         let markerName = cString(marker)
         var info:  FileInfo
-        var child: *Node?
+        var child: maybe *Node
         if not markerName.count
         {
             if nodeId != 1
             {
-                discard fillInfo(volume, nodeId, &info)
-                if not emit(emitContext, (".").buffer, &info)
+                discard fillInfo(volume, nodeId, ref info)
+                if not emit(emitContext, (".").buffer, ref info)
                 {
                     return StatusSuccess
                 }
 
                 let parentId = directory.parentId
-                discard fillInfo(volume, parentId, &info)
-                if not emit(emitContext, ("..").buffer, &info)
+                discard fillInfo(volume, parentId, ref info)
+                if not emit(emitContext, ("..").buffer, ref info)
                 {
                     return StatusSuccess
                 }
@@ -760,8 +760,8 @@ namespace WinFsp
         else if nodeId != 1 and sameName(markerName, ".")
         {
             let parentId = directory.parentId
-            discard fillInfo(volume, parentId, &info)
-            if not emit(emitContext, ("..").buffer, &info)
+            discard fillInfo(volume, parentId, ref info)
+            if not emit(emitContext, ("..").buffer, ref info)
             {
                 return StatusSuccess
             }
@@ -784,8 +784,8 @@ namespace WinFsp
         while child
         {
             let current = child
-            discard fillInfo(volume, current.id, &info)
-            if not emit(emitContext, current.name.buffer, &info)
+            discard fillInfo(volume, current.id, ref info)
+            if not emit(emitContext, current.name.buffer, ref info)
             {
                 return StatusSuccess
             }
@@ -793,12 +793,12 @@ namespace WinFsp
             child = volume.nextSibling(current.id)
         }
 
-        complete[] = 1
+        deref complete = 1
         return StatusSuccess
     }
 
     // Reports the entry `name` of a directory, `.` and `..` included.
-    func callbackGetDirInfoByName(context: *void?, directoryId: u64, name: const [*] u8?, info: *FileInfo, storedName: *String)->s32
+    func callbackGetDirInfoByName(context: maybe *void, directoryId: u64, name: maybe [*] const u8, info: *FileInfo, storedName: *String)->s32
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lockShared()
@@ -817,7 +817,7 @@ namespace WinFsp
         let value = cString(name)
         if value == "." or value == ".."
         {
-            storedName[] = value
+            deref storedName = value
             return fillInfo(volume, value == "." ? directoryId : directory.parentId, info)
         }
 
@@ -827,7 +827,7 @@ namespace WinFsp
             return StatusObjectNameNotFound
         }
 
-        storedName[] = child.name
+        deref storedName = child.name
         return fillInfo(volume, child.id, info)
     }
 }

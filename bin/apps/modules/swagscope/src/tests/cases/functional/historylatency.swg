@@ -11,9 +11,9 @@ using Core, Gui
     release.init(manual: true)
     var held: Swag.Task
     var host: Testing.HeadlessHost
-    let window = homeWindow(&host, false)
+    let window = homeWindow(ref host, false)
     window.historyCleanup.executor.start(.Background)
-    held.submit(func|gate = &release|() { gate.wait() }, executor: &window.historyCleanup.executor)
+    held.submit(func|gate = ref release|() { gate.wait() }, executor: ref window.historyCleanup.executor)
     defer release.signal()
 
     host.clickPopupMenuItemWhenShown("scope.home.clear.missing")
@@ -28,7 +28,7 @@ using Core, Gui
 
     let file = scopeTestDataPath("comprehensive.txt")
     window.queueFile(file)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView != null and window.recent.count == 1)
     release.signal()
     window.historyCleanup.task.wait()
@@ -53,9 +53,9 @@ using Core, Gui
     var held: Swag.Task
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.privacy.scan.executor.start(.Background)
-    held.submit(func|gate = &release|() { gate.wait() }, executor: &window.privacy.scan.executor)
+    held.submit(func|gate = ref release|() { gate.wait() }, executor: ref window.privacy.scan.executor)
     defer release.signal()
 
     window.recent.add(file)
@@ -96,9 +96,9 @@ using Core, Gui
     expect publisher.open(root, true)
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.queueFile(file)
-    completeQueuedViewerFile(&host, window)
+    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView != null and window.currentFile == file)
     Swag.require(window.recent.isEmpty() and window.folderHistory.isEmpty() and window.resumePoints.isEmpty())
     Swag.require(not Utf8.contains(saveViewerState(window), "scope-private-first-open-"))
@@ -109,7 +109,7 @@ using Core, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(960, 680)
-    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let file   = scopeTestDataPath("comprehensive.txt")
     window.recent.add(file)
     window.recentOpened.add(HomeNow)

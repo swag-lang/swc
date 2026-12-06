@@ -12,7 +12,7 @@ strings, arrays, slices, 'any' values, and interfaces.
     var values = [10, 20, 30]
 
     #assert(values.count == 3)
-    Swag.require(values.buffer == &values[0])
+    Swag.require(values.buffer == ref values[0])
 }
 
 /**
@@ -26,8 +26,8 @@ must not outlive its backing memory.
 {
     var bytes = ['S'_u8, 'w'_u8, 'a'_u8, 'g'_u8]
 
-    let slice = Swag.makeSlice(&bytes[0], bytes.count)
-    let text  = Swag.makeString(&bytes[0], bytes.count)
+    let slice = Swag.makeSlice(ref bytes[0], bytes.count)
+    let text  = Swag.makeString(ref bytes[0], bytes.count)
 
     #assert(#typeof(slice) == [..] u8)
     Swag.require(slice.count == 4)
@@ -47,10 +47,10 @@ so like 'Swag.makeSlice' above, it must not outlive the storage it points at.
 #test
 {
     var value = 42
-    let view  = Swag.makeAny(&value, s32)
+    let view  = Swag.makeAny(ref value, s32)
 
     Swag.require(Swag.kindOf(view) == s32)
-    Swag.require(view.buffer == &value)
+    Swag.require(view.buffer == ref value)
     Swag.require(assume cast(s32, view) == 42)
 }
 

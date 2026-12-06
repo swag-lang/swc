@@ -25,10 +25,10 @@ using Core, Gui, Pixel, Audio
     discard expect File.writeAllText(second, source)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([first, second], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let left  = assume cast(*Viewers.PlainText.Panel, scene.views[0].document!.currentView)
     let right = assume cast(*Viewers.PlainText.Panel, scene.views[1].document!.currentView)
@@ -43,7 +43,7 @@ using Core, Gui, Pixel, Audio
     }
 
     left.setZoom(145, remember: false)
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     Swag.require(left.editor.scrollToLogicalLine(15))
     Swag.require(left.editor.topLogicalLineNumber() == 15 and right.editor.topLogicalLineNumber() == 1)
 
@@ -62,15 +62,15 @@ using Core, Gui, Pixel, Audio
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let files = [scopeTestDataPath("sample.svg"), scopeTestDataPath("viewer.png")]
     workspace.openScene(files, .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let left  = assume cast(*Viewers.Picture.Panel, scene.views[0].document!.currentView)
     let right = assume cast(*Viewers.Picture.Panel, scene.views[1].document!.currentView)
-    host.paint(&host.surfaceWnd)
+    host.paint(ref host.surfaceWnd)
     left.imageView.setZoom(left.imageView.fittedZoom() * 2)
     left.imageView.setPanOffset({20, -15})
     Swag.require(right.imageView.isFitted and right.imageView.panOffset == {})
@@ -110,11 +110,11 @@ using Core, Gui, Pixel, Audio
     defer Sound.releaseEngine()
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let files = [scopeTestDataPath("viewer.wav"), scopeTestDataPath("pacman_beginning.wav")]
     workspace.openScene(files, .Stacked)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene  = unwrap workspace.scene()
     let first  = ScenePlayer.from(scene.views[0].document)
     let second = ScenePlayer.from(scene.views[1].document)
@@ -165,10 +165,10 @@ func scopedAlignmentWave(path: string, delay: u32)
     const Rate = 8000_u32
     let frames = Rate * 3 + delay
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
-    writer.writeBytes(cast(const [..] u8, "RIFF"))
+    var writer = ByteStream.openWrite(ref bytes)
+    writer.writeBytes(cast([..] const u8, "RIFF"))
     writer.writeLittleEndian(36 + frames * 2)
-    writer.writeBytes(cast(const [..] u8, "WAVEfmt "))
+    writer.writeBytes(cast([..] const u8, "WAVEfmt "))
     writer.writeLittleEndian(16_u32)
     writer.writeLittleEndian(1_u16)
     writer.writeLittleEndian(1_u16)
@@ -176,7 +176,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     writer.writeLittleEndian(Rate * 2)
     writer.writeLittleEndian(2_u16)
     writer.writeLittleEndian(16_u16)
-    writer.writeBytes(cast(const [..] u8, "data"))
+    writer.writeBytes(cast([..] const u8, "data"))
     writer.writeLittleEndian(frames * 2)
     for delay
     {
@@ -205,10 +205,10 @@ func scopedAlignmentWave(path: string, delay: u32)
     scopedAlignmentWave(second, 1_384)
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openScene([first, second], .Stacked)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene  = unwrap workspace.scene()
     let leader = ScenePlayer.from(scene.views[0].document)
     let other  = ScenePlayer.from(scene.views[1].document)
@@ -235,9 +235,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(not leader.sound!.backHistory.isEmpty() and Math.abs(leader.sound.backHistory.back() - 0.5) < 0.003)
 
     workspace.openDocument(scopeTestDataPath("sample.cpp"))
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     workspace.selectScene(0)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let document = workspace.activeDocument()
     for 8 where document.readingState.restoring
     {
@@ -256,11 +256,11 @@ func scopedAlignmentWave(path: string, delay: u32)
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let path = scopeTestDataPath("document-outline.pdf")
     workspace.openScene([path, path], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let first = assume cast(*Viewers.PdfDocument.Panel, scene.views[0].document!.currentView)
     let other = assume cast(*Viewers.PdfDocument.Panel, scene.views[1].document!.currentView)
@@ -282,10 +282,10 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host, width: ViewerWindow.MinWidth, height: 480)
+    let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth, height: 480)
     defer host.shutdown()
     workspace.openScene([scopeTestDataPath("pacman_beginning.wav"), scopeTestDataPath("viewer.wav")], .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let first = unwrap ScenePlayer.from(scene.views[0].document).sound
     let other = unwrap ScenePlayer.from(scene.views[1].document).sound
@@ -325,16 +325,16 @@ func scopedAlignmentWave(path: string, delay: u32)
     discard expect File.writeAllText(second, "Beta")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     expect host.app.setLanguage("fr")
     defer expect host.app.setLanguage(ReferenceLanguage)
 
     let action = SceneCommands.ExplorerFile
     Swag.require(workspace.primary.sendComputeCommandStateEvent(action).hidden)
     workspace.openDocument(first)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene   = unwrap workspace.scene()
     let reader  = workspace.activeDocument()
     let content = unwrap reader.currentView
@@ -353,14 +353,14 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     let left     = unwrap scene.views[scene.viewInCell(0)].document
     let explorer = unwrap left.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     Swag.require(left.isExploring() and Path.equals(explorer.listing.path, folder))
     Swag.require(left.sendComputeCommandStateEvent(action).hidden)
     explorer.setMode(.Names)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
-    host.surface.surfaceToScreen(&point)
-    clickLinkedExplorerFile(&host, point)
-    completeQueuedViewerFile(&host, reader)
+    host.surface.surfaceToScreen(ref point)
+    clickLinkedExplorerFile(ref host, point)
+    completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, second) and workspace.activeDocument() == left)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and workspace.scenes.count == 1)
     let linkedTitle = Format.toString("% ↔ Beta.txt", folderName)
@@ -388,19 +388,19 @@ func scopedAlignmentWave(path: string, delay: u32)
     discard expect File.writeAllText(second, "Beta")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.primary.openExplorer(folder)
     let explorer = unwrap workspace.primary.explorer
-    completeExplorer(&host, explorer)
+    completeExplorer(ref host, explorer)
     var rows: Lens.Results
-    workspace.primary.describeScenes(&rows, atRest: true)
+    workspace.primary.describeScenes(ref rows, atRest: true)
     Swag.require(rows.sections.count == 2 and
                  rows.sections[0]!.label == appStrings().scene_Layout and
                  rows.sections[1]!.label == appStrings().scene_ExplorerSetups)
     let grid   = SceneCommands.Layouts[4]
     var layout = CommandStateEvent{id: grid}
-    Swag.require(workspace.primary.computeSceneCommand(&layout) and not layout.hidden and not layout.disabled)
+    Swag.require(workspace.primary.computeSceneCommand(ref layout) and not layout.hidden and not layout.disabled)
     Swag.require(workspace.primary.runCommand(grid))
     let scene = unwrap workspace.scene()
     Swag.require(workspace.isTiled() and scene.cellCount() == 4 and scene.views.count == 1)
@@ -410,28 +410,28 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.linked and scene.links.explorer and not scene.links.explorerSingleClick)
     explorer.setMode(.Names)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
-    host.surface.surfaceToScreen(&point)
+    host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(scene.views.count == 1)
     host.doubleClick(point)
     let content = unwrap scene.views[1].document
-    completeQueuedViewerFile(&host, content)
+    completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == first and workspace.activeDocument() == workspace.primary)
     Swag.require(workspace.scenes.count == 1 and workspace.primary.isExploring())
 
     let singleClick = workspace.primary.runCommand(MediaCommands.ExplorerSingleClick)
     Swag.require(singleClick)
     point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
-    host.surface.surfaceToScreen(&point)
-    clickLinkedExplorerFile(&host, point)
-    completeQueuedViewerFile(&host, content)
+    host.surface.surfaceToScreen(ref point)
+    clickLinkedExplorerFile(ref host, point)
+    completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == second)
 
     explorer.setMode(.Medium)
     point = explorer.grid.localToSurface(explorer.grid.tileRect(0).center())
-    host.surface.surfaceToScreen(&point)
-    clickLinkedExplorerFile(&host, point)
-    completeQueuedViewerFile(&host, content)
+    host.surface.surfaceToScreen(ref point)
+    clickLinkedExplorerFile(ref host, point)
+    completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == first and scene.views[1].document == content)
     Swag.require(scene.views.count == 2 and
                  workspace.scenes.count == 1 and
@@ -452,11 +452,11 @@ func scopedAlignmentWave(path: string, delay: u32)
     discard expect File.writeAllText(inner, "Inner")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.primary.openExplorer(folder)
     let left = workspace.primary
-    completeExplorer(&host, unwrap left.explorer)
+    completeExplorer(ref host, unwrap left.explorer)
     workspace.setLayout(.SideBySide)
     let scene = unwrap workspace.scene()
     Swag.require(scene.views.count == 1 and scene.dimensions() == {2, 1})
@@ -466,12 +466,12 @@ func scopedAlignmentWave(path: string, delay: u32)
     let middle = unwrap workspace.vacancy
     middle.openExplorer(folder)
     Swag.require(scene.views.count == 2 and scene.viewInCell(1) != Swag.U64.Max)
-    completeExplorer(&host, unwrap middle.explorer)
+    completeExplorer(ref host, unwrap middle.explorer)
     Swag.require(workspace.canLinkExplorer())
 
     workspace.openBeside(first)
     let content = unwrap scene.views[scene.viewInCell(2)].document
-    completeQueuedViewerFile(&host, content)
+    completeQueuedViewerFile(ref host, content)
     Swag.require(scene.layout == .SideBySide and scene.dimensions() == {3, 1} and scene.views.count == 3)
     Swag.require(scene.views[scene.viewInCell(0)].document == left and scene.views[scene.viewInCell(1)].document == middle)
     workspace.setSceneLink(MediaCommands.Explorer, true)
@@ -496,7 +496,7 @@ func scopedAlignmentWave(path: string, delay: u32)
 
         Swag.require(row != Swag.U64.Max)
         var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * (cast(f32, row) + 0.5)})
-        host.surface.surfaceToScreen(&point)
+        host.surface.surfaceToScreen(ref point)
         clickLinkedExplorerFile(host, point)
         if double
         {
@@ -506,57 +506,57 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     // A folder selected in the first Explorer takes the middle one there and leaves the content alone.
     Swag.require(Path.equals(middleExplorer.listing.path, folder))
-    clickEntry(&host, leftExplorer, nested)
-    completeExplorer(&host, middleExplorer)
+    clickEntry(ref host, leftExplorer, nested)
+    completeExplorer(ref host, middleExplorer)
     Swag.require(Path.equals(middleExplorer.listing.path, nested) and Path.equals(leftExplorer.listing.path, folder))
     Swag.require(Path.equals(content.currentFile, first) and
                  scene.views.count == 3 and
                  workspace.activeDocument() == left)
 
     // A file selected in the middle Explorer opens in the third cell.
-    clickEntry(&host, middleExplorer, inner)
-    completeQueuedViewerFile(&host, content)
+    clickEntry(ref host, middleExplorer, inner)
+    completeQueuedViewerFile(ref host, content)
     Swag.require(Path.equals(content.currentFile, inner) and scene.views.count == 3)
     Swag.require(Path.equals(middleExplorer.listing.path, nested) and workspace.activeDocument() == middle)
 
     // A file selected in the first Explorer skips the middle one and reaches the same content.
-    clickEntry(&host, leftExplorer, first)
-    completeQueuedViewerFile(&host, content)
+    clickEntry(ref host, leftExplorer, first)
+    completeQueuedViewerFile(ref host, content)
     Swag.require(Path.equals(content.currentFile, first) and Path.equals(middleExplorer.listing.path, nested))
 
     // The last Explorer has no Explorer after it, so a folder there stays in its own cell.
     middleExplorer.navigate(folder)
-    completeExplorer(&host, middleExplorer)
-    clickEntry(&host, middleExplorer, nested)
+    completeExplorer(ref host, middleExplorer)
+    clickEntry(ref host, middleExplorer, nested)
     Swag.require(Path.equals(middleExplorer.listing.path, folder) and Path.equals(content.currentFile, first))
 
     // A double click enters the folder in its own cell, after the first click moved the next Explorer.
-    clickEntry(&host, leftExplorer, nested, double: true)
-    completeExplorer(&host, leftExplorer)
-    completeExplorer(&host, middleExplorer)
+    clickEntry(ref host, leftExplorer, nested, double: true)
+    completeExplorer(ref host, leftExplorer)
+    completeExplorer(ref host, middleExplorer)
     Swag.require(Path.equals(leftExplorer.listing.path, nested) and Path.equals(middleExplorer.listing.path, nested))
     leftExplorer.navigate(folder)
-    completeExplorer(&host, leftExplorer)
+    completeExplorer(ref host, leftExplorer)
 
     // Without the single click option, only activation follows.
     workspace.setSceneLink(MediaCommands.ExplorerSingleClick, false)
     middleExplorer.navigate(folder)
-    completeExplorer(&host, middleExplorer)
-    clickEntry(&host, leftExplorer, nested)
+    completeExplorer(ref host, middleExplorer)
+    clickEntry(ref host, leftExplorer, nested)
     Swag.require(Path.equals(middleExplorer.listing.path, folder))
     workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
 
     // The scene keeps its links on disk.
     let saved = saveViewerState(workspace.primary)
     loadViewerState(workspace.primary, saved.toSlice())
-    let state = &workspace.restored[0]
+    let state = ref workspace.restored[0]
     Swag.require(state.layout == .SideBySide and state.views.count == 3)
     Swag.require(state.linked and state.links.explorer and state.links.explorerSingleClick)
 
     // Unlinking stops the Explorer that follows.
     workspace.setSceneLink(MediaCommands.Explorer, false)
     Swag.require(not scene.links.explorer)
-    clickEntry(&host, leftExplorer, nested)
+    clickEntry(ref host, leftExplorer, nested)
     Swag.require(Path.equals(middleExplorer.listing.path, folder))
 }
 
@@ -607,13 +607,13 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     discard expect File.writeAllText(first, "Alpha")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     workspace.openDocument(first)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let columns = SceneCommands.Layouts[2]
     var state   = CommandStateEvent{id: columns}
-    Swag.require(workspace.primary.computeSceneCommand(&state) and
+    Swag.require(workspace.primary.computeSceneCommand(ref state) and
                  not state.hidden and
                  not state.disabled and
                  not state.checked)
@@ -624,7 +624,7 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
                  scene.viewInCell(1) == Swag.U64.Max and
                  scene.viewInCell(2) == Swag.U64.Max)
     state = CommandStateEvent{id: columns}
-    Swag.require(workspace.primary.computeSceneCommand(&state) and state.checked)
+    Swag.require(workspace.primary.computeSceneCommand(ref state) and state.checked)
     Swag.require(workspace.viewRect(scene, 0).width < workspace.clientRect().width / 2)
 }
 
@@ -644,12 +644,12 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     discard expect File.writeAllText(inner, "Gamma")
 
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let action = SceneCommands.ExplorerExplorerFile
     Swag.require(workspace.primary.sendComputeCommandStateEvent(action).hidden)
     workspace.openDocument(first)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
     let scene  = unwrap workspace.scene()
     let reader = workspace.activeDocument()
     Swag.require(not workspace.primary.sendComputeCommandStateEvent(action).hidden)
@@ -662,23 +662,23 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     Swag.require(left.isExploring() and middle.isExploring() and workspace.activeDocument() == left)
     let leftExplorer   = unwrap left.explorer
     let middleExplorer = unwrap middle.explorer
-    completeExplorer(&host, leftExplorer)
-    completeExplorer(&host, middleExplorer)
+    completeExplorer(ref host, leftExplorer)
+    completeExplorer(ref host, middleExplorer)
     Swag.require(Path.equals(leftExplorer.listing.path, folder) and Path.equals(middleExplorer.listing.path, folder))
     Swag.require(left.sendComputeCommandStateEvent(action).hidden)
 
     // A folder chosen in the first Explorer is shown by the second one, and no file opens.
     Swag.require(workspace.openLinkedExplorerFolder(left, nested))
-    completeExplorer(&host, middleExplorer)
+    completeExplorer(ref host, middleExplorer)
     Swag.require(Path.equals(middleExplorer.listing.path, nested) and Path.equals(leftExplorer.listing.path, folder))
     Swag.require(not workspace.openLinkedExplorerFolder(middle, folder))
 
     // A file chosen in either Explorer opens in the third cell, skipping the second Explorer.
     Swag.require(workspace.openLinkedExplorerFile(left, second, singleClick: true))
-    completeQueuedViewerFile(&host, reader)
+    completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, second) and scene.views.count == 3)
     Swag.require(workspace.openLinkedExplorerFile(middle, inner, singleClick: true))
-    completeQueuedViewerFile(&host, reader)
+    completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, inner) and scene.views[scene.viewInCell(2)].document == reader)
     Swag.require(workspace.scenes.count == 1)
 }

@@ -123,7 +123,7 @@ namespace
     Result runLifecycleInitWrapperStressCompile(const TaskContext& ctx, uint32_t seed)
     {
         static constexpr std::string_view SOURCE = R"(#global private
-struct(T) Wrapper
+struct Wrapper!{T}
 {
     value: T
 }
@@ -141,7 +141,7 @@ func touch()
     let i: Wrapper!{f32}
     let j: Wrapper!{f64}
     let k: Wrapper!{bool}
-    let l: Wrapper!{string?}
+    let l: Wrapper!{maybe string}
     let m: Wrapper!{Wrapper!{s32}}
     let n: Wrapper!{Wrapper!{u64}}
 
@@ -156,7 +156,7 @@ func touch()
     #assert(#typeof(i.value) == f32)
     #assert(#typeof(j.value) == f64)
     #assert(#typeof(k.value) == bool)
-    #assert(#typeof(l.value) == string?)
+    #assert(#typeof(l.value) == maybe string)
     #assert(#typeof(m.value.value) == s32)
     #assert(#typeof(n.value.value) == u64)
 }
@@ -234,12 +234,12 @@ struct GeneratedPair
 }
 
 #[Swag.Operators(opEquals, opCompare)]
-struct(T) GeneratedBox
+struct GeneratedBox!{T}
 {
     value: T
 }
 
-struct(T) LifecycleBox
+struct LifecycleBox!{T}
 {
     value: T
 }

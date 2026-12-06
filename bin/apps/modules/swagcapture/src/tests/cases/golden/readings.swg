@@ -8,7 +8,7 @@ using Swag
 #test
 {
     var host: Gui.Testing.HeadlessHost
-    let main = testSetupEditorSurface(&host, true)
+    let main = testSetupEditorSurface(ref host, true)
     defer
     {
         main.libWnd.requestClose()
@@ -36,9 +36,9 @@ using Swag
     Swag.require(bar.bottom() <= edge or bar.y >= edge)
 
     // The presets are those of the selection, a text, whatever the tool in hand.
-    Swag.require(main.editMode == .Shape and main.quickWnd.currentStyle == &main.quickWnd.qsText)
+    Swag.require(main.editMode == .Shape and main.quickWnd.currentStyle == ref main.quickWnd.qsText)
     Swag.require(not main.recentBar.isLocallyVisible())
 
     var image = host.render(main)
-    Pixel.Testing.assertImageGolden(&image, "surface")
+    Pixel.Testing.assertImageGolden(ref image, "surface")
 }

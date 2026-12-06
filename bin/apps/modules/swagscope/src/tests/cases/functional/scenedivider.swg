@@ -8,7 +8,7 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(&host)
+    let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
     let divider = unwrap workspace.columnDividers[0]
@@ -16,11 +16,11 @@ using Core, Gui
 
     let paths = [scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("sample.cpp")]
     workspace.openScene(paths, .SideBySide)
-    openViews(&host, workspace)
+    openViews(ref host, workspace)
 
     var point = divider.localToSurface(divider.clientRect().center())
     Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == divider)
-    host.surfaceWnd.surface!.surfaceToScreen(&point)
+    host.surfaceWnd.surface!.surfaceToScreen(ref point)
     host.sendMouseEvent(divider, .Pressed, point, .Left, .None)
     Swag.require(divider.mouseCapture() == divider)
     host.moveMouse(point + Math.Point{100, 0})

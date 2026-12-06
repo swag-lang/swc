@@ -116,9 +116,9 @@ func eventSum()->s32
     return result
 }
 
-func typeStruct(type: typeinfo)->const *Swag.TypeInfoStruct
+func typeStruct(type: typeinfo)->*const Swag.TypeInfoStruct
 {
-    return assume cast(const *Swag.TypeInfoStruct, type)
+    return assume cast(*const Swag.TypeInfoStruct, type)
 }
 
 func hasDropFlag(type: typeinfo)->bool    => (type.flags & Swag.TypeInfoFlags.HasDrop) ? true : false
@@ -172,7 +172,7 @@ func nestedDropOrderWorks()->bool
 
     resetEvents()
     var value = OuterLifecycle{head: EventProbe{value: 1}, middle: MiddleLifecycle{left: EventProbe{value: 2}, right: EventProbe{value: 3}}, stamp: 9}
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return EventCount == 5 and
            Events[0] == 1 and
            Events[1] == 10 and
@@ -191,7 +191,7 @@ func nestedInitRestoresDefaults()->bool
 
     var value = OuterLifecycle{head: EventProbe{value: 91}, middle: MiddleLifecycle{left: EventProbe{value: 92}, right: EventProbe{value: 93}, marker: -7}, stamp: -9}
     resetEvents()
-    runInit(type, &value)
+    runInit(type, ref value)
     return EventCount == 0 and
            value.head.value == 11 and
            value.middle.left.value == 11 and
@@ -210,7 +210,7 @@ func nestedCopyOrderWorks()->bool
 
     resetEvents()
     var value = OuterLifecycle{head: EventProbe{value: 1}, middle: MiddleLifecycle{left: EventProbe{value: 2}, right: EventProbe{value: 3}, marker: 7}, stamp: 9}
-    runCopy(type, &value)
+    runCopy(type, ref value)
     return EventCount == 5 and
            Events[0] == 201 and
            Events[1] == 202 and
@@ -234,7 +234,7 @@ func nestedMoveOrderWorks()->bool
 
     resetEvents()
     var value = OuterLifecycle{head: EventProbe{value: 1}, middle: MiddleLifecycle{left: EventProbe{value: 2}, right: EventProbe{value: 3}, marker: 7}, stamp: 9}
-    runMove(type, &value)
+    runMove(type, ref value)
     return EventCount == 5 and
            Events[0] == 301 and
            Events[1] == 302 and
@@ -262,7 +262,7 @@ func arrayInitTouchesEveryElement()->bool
     value.values[2].value = 3
 
     resetEvents()
-    runInit(type, &value)
+    runInit(type, ref value)
     return EventCount == 0 and
            value.values[0].value == 11 and
            value.values[1].value == 11 and
@@ -283,7 +283,7 @@ func arrayLifecycleTouchesEveryElement()->bool
     value.values[2].value = 3
 
     resetEvents()
-    runCopy(type, &value)
+    runCopy(type, ref value)
     if EventCount != 3 or
        eventSum() != 606 or
        value.values[0].value != 11 or
@@ -294,7 +294,7 @@ func arrayLifecycleTouchesEveryElement()->bool
     }
 
     resetEvents()
-    runMove(type, &value)
+    runMove(type, ref value)
     if EventCount != 3 or
        eventSum() != 936 or
        value.values[0].value != 111 or
@@ -305,7 +305,7 @@ func arrayLifecycleTouchesEveryElement()->bool
     }
 
     resetEvents()
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return EventCount == 3 and eventSum() == 636
 }
 
@@ -332,7 +332,7 @@ func deepInitRestoresNestedArrays()->bool
     value.stamp                    = 64
 
     resetEvents()
-    runInit(type, &value)
+    runInit(type, ref value)
     return EventCount == 0 and
            value.outer.head.value == 11 and
            value.outer.middle.left.value == 11 and

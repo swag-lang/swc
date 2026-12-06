@@ -9,7 +9,7 @@ func utoaCopy(result: [*] u8, value: u64)->[*] u8
     {
         let tmpValue = orgValue
         orgValue /= 10
-        ptr[]    = conv[35 + (tmpValue - (orgValue * 10))]
+        deref ptr    = conv[35 + (tmpValue - (orgValue * 10))]
         ptr      += 1
         if not orgValue
         {
@@ -18,16 +18,16 @@ func utoaCopy(result: [*] u8, value: u64)->[*] u8
     }
 
     let retVal = ptr
-    ptr[] = 0
+    deref ptr = 0
     ptr   -= 1
 
     var ptr1 = result
     while ptr1 < ptr
     {
-        let tmpChar = ptr[]
-        ptr[]  = ptr1[]
+        let tmpChar = deref ptr
+        deref ptr  = deref ptr1
         ptr    -= 1
-        ptr1[] = tmpChar
+        deref ptr1 = tmpChar
         ptr1   += 1
     }
 
@@ -37,8 +37,8 @@ func utoaCopy(result: [*] u8, value: u64)->[*] u8
 func utoaTestZero()->bool
 {
     var buf: [32] u8
-    let End = utoaCopy(&buf[0], 0_u64)
-    return End == &buf[1] and
+    let End = utoaCopy(ref buf[0], 0_u64)
+    return End == ref buf[1] and
            buf[0] == '0' and
            buf[1] == 0
 }
@@ -46,8 +46,8 @@ func utoaTestZero()->bool
 func utoaTestValue()->bool
 {
     var buf: [32] u8
-    let End = utoaCopy(&buf[0], 1234567890_u64)
-    return End == &buf[10] and
+    let End = utoaCopy(ref buf[0], 1234567890_u64)
+    return End == ref buf[10] and
            buf[0] == '1' and
            buf[1] == '2' and
            buf[2] == '3' and
@@ -64,8 +64,8 @@ func utoaTestValue()->bool
 func utoaTestLarge()->bool
 {
     var buf: [32] u8
-    let End = utoaCopy(&buf[0], 18446744073709551615_u64)
-    return End == &buf[20] and
+    let End = utoaCopy(ref buf[0], 18446744073709551615_u64)
+    return End == ref buf[20] and
            buf[0] == '1' and
            buf[1] == '8' and
            buf[2] == '4' and

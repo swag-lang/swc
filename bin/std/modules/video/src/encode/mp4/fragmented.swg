@@ -59,7 +59,7 @@ struct FragmentedAudioConfig
 {
     public sampleRate:    u32     // Sound sample frames per second, matching the AAC configuration.
     public channelCount:  u16     // One or two channels.
-    public decoderConfig: const [..] u8 = []     // Borrowed AAC-LC AudioSpecificConfig.
+    public decoderConfig: [..] const u8 = []     // Borrowed AAC-LC AudioSpecificConfig.
 }
 
 // Selects the audible part of one decoded AAC track, in its sample-rate clock.
@@ -182,7 +182,7 @@ impl FragmentedWriter
     // A packet above the byte bound is written alone. An indexed file uses temporary disk storage
     // for key-frame entries until `end` and keeps writer memory bounded. Failure may leave a partial
     // destination file.
-    func create(fileName: string, width, height: s32, timescale: u32, avcConfig: const [..] u8, options: FragmentedOptions = {})->FragmentedWriter fail
+    func create(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, options: FragmentedOptions = {})->FragmentedWriter fail
         => try createConfigured(fileName, width, height, timescale, avcConfig, [], options)
 
     // Creates a fragmented MP4 file with H.264 video and one AAC-LC sound track.
@@ -190,7 +190,7 @@ impl FragmentedWriter
     // Audio packets use `audio.sampleRate` ticks per second and carry 1024 samples each. The
     // `avcConfig` and `audio.decoderConfig` slices are copied. Submit sound through
     // [[Video.Mp4.FragmentedWriter.addAudioPacket]] after creation.
-    func createWithAudio(fileName: string, width, height: s32, timescale: u32, avcConfig: const [..] u8, audio: FragmentedAudioConfig, options: FragmentedOptions = {})->FragmentedWriter fail
+    func createWithAudio(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, audio: FragmentedAudioConfig, options: FragmentedOptions = {})->FragmentedWriter fail
     {
         if not audio.decoderConfig.count
         {
@@ -198,7 +198,7 @@ impl FragmentedWriter
         }
 
         let tracks: [1] FragmentedAudioConfig = [audio]
-        return try createWithAudioTracks(fileName, width, height, timescale, avcConfig, Swag.makeSlice(&tracks[0], 1), options)
+        return try createWithAudioTracks(fileName, width, height, timescale, avcConfig, Swag.makeSlice(ref tracks[0], 1), options)
     }
 
     // Creates a fragmented H.264 MP4 file with up to four independent AAC-LC sound tracks.
@@ -206,7 +206,7 @@ impl FragmentedWriter
     // Each track has its own sample-rate timescale and packet sequence. The configurations are
     // copied before returning. Use the zero-based `trackIndex` in
     // [[Video.Mp4.FragmentedWriter.addAudioPacket]] to select the destination track.
-    func createWithAudioTracks(fileName: string, width, height: s32, timescale: u32, avcConfig: const [..] u8, audioTracks: const [..] FragmentedAudioConfig, options: FragmentedOptions = {})->FragmentedWriter fail
+    func createWithAudioTracks(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, audioTracks: [..] const FragmentedAudioConfig, options: FragmentedOptions = {})->FragmentedWriter fail
     {
         if not audioTracks.count or audioTracks.count > 4
         {
@@ -265,7 +265,7 @@ impl FragmentedWriter
 
         var packet: FragmentedCursorPacket
         var lastFragment = Swag.U64.Max
-        while try cursor.nextPacket(&packet)
+        while try cursor.nextPacket(ref packet)
         {
             if packet.fragmentOffset != lastFragment
             {
@@ -292,13 +292,13 @@ impl FragmentedWriter
 
                     let entry = RandomAccessEntry{packet.info.decodeTime, packet.fragmentOffset,
                                                   packet.sampleNumber}
-                    try result.indexStream.writeAll(Swag.makeSlice(cast(const [*] u8, &entry), #sizeof(RandomAccessEntry)))
+                    try result.indexStream.writeAll(Swag.makeSlice(cast([*] const u8, ref entry), #sizeof(RandomAccessEntry)))
                     result.indexCount += 1
                 }
             }
             else
             {
-                let track = &result.audioTracks[packet.trackIndex]
+                let track = ref result.audioTracks[packet.trackIndex]
                 track.hasPackets  = true
                 track.packetCount += 1
                 track.nextTime    = packet.info.decodeTime + packet.info.duration
@@ -327,12 +327,12 @@ impl FragmentedWriter
         result.sink = try ByteSink.openAppendFile(fileName, .Read)
         if result.videoEditOffset
         {
-            try patchU32(&result.sink, result.videoEditOffset + 4, FreeBoxId)
+            try patchU32(ref result.sink, result.videoEditOffset + 4, FreeBoxId)
         }
 
-        for &track in result.audioTracks where track.editOffset
+        for ref track in result.audioTracks where track.editOffset
         {
-            try patchU32(&result.sink, track.editOffset + 4, FreeBoxId)
+            try patchU32(ref result.sink, track.editOffset + 4, FreeBoxId)
         }
 
         return result
@@ -407,13 +407,13 @@ impl FragmentedWriter
         {
             let one:     [1] BufferedPacket = [sample]
             var failure: Swag.Error
-            catch .writeFragment(Swag.makeSlice(&one[0], 1), packet.bytes) as failure
+            catch .writeFragment(Swag.makeSlice(ref one[0], 1), packet.bytes) into failure
             if not failure.isEmpty()
             {
                 try .rememberOutputFailure(failure)
             }
 
-            catch .sink.flush() as failure
+            catch .sink.flush() into failure
             if not failure.isEmpty()
             {
                 try .rememberOutputFailure(failure)
@@ -485,13 +485,13 @@ impl FragmentedWriter
             try .flush()
             let one:     [1] BufferedPacket = [sample]
             var failure: Swag.Error
-            catch .writeFragment(Swag.makeSlice(&one[0], 1), packet.bytes, 2 + trackIndex) as failure
+            catch .writeFragment(Swag.makeSlice(ref one[0], 1), packet.bytes, 2 + trackIndex) into failure
             if not failure.isEmpty()
             {
                 try .rememberOutputFailure(failure)
             }
 
-            catch .sink.flush() as failure
+            catch .sink.flush() into failure
             if not failure.isEmpty()
             {
                 try .rememberOutputFailure(failure)
@@ -532,7 +532,7 @@ impl FragmentedWriter
         }
 
         var failure: Swag.Error
-        catch .sink.flush() as failure
+        catch .sink.flush() into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
@@ -545,7 +545,7 @@ impl FragmentedWriter
     // frames of each AAC track in track order; pass zero for an empty track. This flushes
     // pending fragments and patches edit lists in place before [[Video.Mp4.FragmentedWriter.end]].
     // Invalid counts fail without changing the presentation ranges.
-    mtd setPresentationEdits(videoMediaStart: u64, audioFrameCounts: const [..] u64) fail
+    mtd setPresentationEdits(videoMediaStart: u64, audioFrameCounts: [..] const u64) fail
     {
         try .raiseOutputFailure()
         if .isEnded or
@@ -559,7 +559,7 @@ impl FragmentedWriter
 
         for index in audioFrameCounts.count
         {
-            let track  = &.audioTracks[index]
+            let track  = ref .audioTracks[index]
             let frames = audioFrameCounts[index]
             if frames > Swag.U64.Max / .movieTimescale or
                (not frames and track.hasPackets)
@@ -597,7 +597,7 @@ impl FragmentedWriter
     // and must fit submitted packets with less than one packet of trailing padding. This flushes
     // and patches edits before `end`; packet bytes
     // stay unchanged. Use this overload for packet-copy cuts that retain AAC transform history.
-    mtd setPresentationEdits(videoMediaStart: u64, audioRanges: const [..] AudioPresentationRange) fail
+    mtd setPresentationEdits(videoMediaStart: u64, audioRanges: [..] const AudioPresentationRange) fail
     {
         try .raiseOutputFailure()
         if .isEnded or
@@ -611,7 +611,7 @@ impl FragmentedWriter
 
         for range, index in audioRanges
         {
-            let track = &.audioTracks[index]
+            let track = ref .audioTracks[index]
             if range.firstSample > cast(u64, Swag.S64.Max) or
                range.sampleCount > Swag.U64.Max / .movieTimescale or
                (not range.sampleCount and track.hasPackets) or
@@ -629,7 +629,7 @@ impl FragmentedWriter
         try .flush()
         let videoDuration = (.nextDecodeTime - videoMediaStart) * .movieTimescale / .timescale
         var failure: Swag.Error
-        catch .publishEdit(.videoEditOffset, videoDuration, videoMediaStart) as failure
+        catch .publishEdit(.videoEditOffset, videoDuration, videoMediaStart) into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
@@ -642,19 +642,19 @@ impl FragmentedWriter
                 continue
             }
 
-            let track = &.audioTracks[index]
+            let track = ref .audioTracks[index]
 
             // The movie clock is at least as fine as this sample clock. Flooring here and
             // ceiling the inverse in Reader recovers `frames` exactly, including 44.1 kHz.
             let duration = range.sampleCount * .movieTimescale / track.sampleRate
-            catch .publishEdit(track.editOffset, duration, range.firstSample) as failure
+            catch .publishEdit(track.editOffset, duration, range.firstSample) into failure
             if not failure.isEmpty()
             {
                 try .rememberOutputFailure(failure)
             }
         }
 
-        catch .sink.flush() as failure
+        catch .sink.flush() into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
@@ -674,7 +674,7 @@ impl FragmentedWriter
         if .options.writeRandomAccessIndex
         {
             var failure: Swag.Error
-            catch .writeRandomAccessIndex() as failure
+            catch .writeRandomAccessIndex() into failure
             if not failure.isEmpty()
             {
                 try .rememberOutputFailure(failure)
@@ -683,7 +683,7 @@ impl FragmentedWriter
 
         .isEnded = true
         var failure: Swag.Error
-        catch .sink.close() as failure
+        catch .sink.close() into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
@@ -723,7 +723,7 @@ internal func writeFragmentRandomAccessIndex(sink: *ByteSink, entries: *File.Fil
     for count
     {
         var entry: RandomAccessEntry
-        let bytes = Swag.makeSlice(cast([*] u8, &entry), #sizeof(RandomAccessEntry))
+        let bytes = Swag.makeSlice(cast([*] u8, ref entry), #sizeof(RandomAccessEntry))
         if not entries.readExact(bytes)
         {
             fail InvalidFormatError{"fragmented MP4 random-access entries are truncated"}
@@ -774,7 +774,7 @@ private impl FragmentedWriter
     #[Swag.Propagate]
     mtd writeRandomAccessIndex() fail
     {
-        writeFragmentRandomAccessIndex(&.sink, &.indexStream, .indexCount)
+        writeFragmentRandomAccessIndex(ref .sink, ref .indexStream, .indexCount)
     }
 
     mtd flushVideo() fail
@@ -790,13 +790,13 @@ private impl FragmentedWriter
         }
 
         var failure: Swag.Error
-        catch .writeFragment(.pendingPackets.toSlice(), .pendingData.toSlice()) as failure
+        catch .writeFragment(.pendingPackets.toSlice(), .pendingData.toSlice()) into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
         }
 
-        catch .sink.flush() as failure
+        catch .sink.flush() into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
@@ -817,13 +817,13 @@ private impl FragmentedWriter
         var failure: Swag.Error
         catch .writeFragment(.audioTracks[index].pendingPackets.toSlice(),
                              .audioTracks[index].pendingData.toSlice(),
-                             2 + index) as failure
+                             2 + index) into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
         }
 
-        catch .sink.flush() as failure
+        catch .sink.flush() into failure
         if not failure.isEmpty()
         {
             try .rememberOutputFailure(failure)
@@ -846,7 +846,7 @@ private impl FragmentedWriter
         .indexCount += 1
     }
 
-    func createConfigured(fileName: string, width, height: s32, timescale: u32, avcConfig: const [..] u8, audioTracks: const [..] FragmentedAudioConfig, options: FragmentedOptions)->FragmentedWriter fail
+    func createConfigured(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, audioTracks: [..] const FragmentedAudioConfig, options: FragmentedOptions)->FragmentedWriter fail
     {
         if width <= 0 or width > Swag.U16.Max or height <= 0 or height > Swag.U16.Max
         {
@@ -935,7 +935,7 @@ private impl FragmentedWriter
     }
 
     // Reject incomplete parameter sets before opening the destination file.
-    func validateAvcConfig(bytes: const [..] u8) fail
+    func validateAvcConfig(bytes: [..] const u8) fail
     {
         if bytes.count < 7 or bytes.count > Swag.U32.Max - 8 or bytes[0] != 1 or (bytes[4] & 3) != 3
         {
@@ -992,7 +992,7 @@ private impl FragmentedWriter
     }
 
     // Checks the complete length-prefixed access unit before writing any part of its fragment.
-    func validateAvcPacket(bytes: const [..] u8) fail
+    func validateAvcPacket(bytes: [..] const u8) fail
     {
         var offset = 0_u64
         while offset < bytes.count
@@ -1016,15 +1016,15 @@ private impl FragmentedWriter
     #[Swag.Propagate]
     mtd writeInitialization() fail
     {
-        let fileType = beginBox(&.sink, FileTypeId)
-        writeU32(&.sink, IsomBrandId)
-        writeU32(&.sink, 0x0000_0200)
-        writeU32(&.sink, IsomBrandId)
-        writeU32(&.sink, Iso6BrandId)
-        writeU32(&.sink, AvcSampleEntryId)
-        endBox(&.sink, fileType)
+        let fileType = beginBox(ref .sink, FileTypeId)
+        writeU32(ref .sink, IsomBrandId)
+        writeU32(ref .sink, 0x0000_0200)
+        writeU32(ref .sink, IsomBrandId)
+        writeU32(ref .sink, Iso6BrandId)
+        writeU32(ref .sink, AvcSampleEntryId)
+        endBox(ref .sink, fileType)
 
-        let movie = beginBox(&.sink, MovieId)
+        let movie = beginBox(ref .sink, MovieId)
         .writeMovieHeader()
         .writeTrack()
         for index in .audioTracks.count
@@ -1033,7 +1033,7 @@ private impl FragmentedWriter
         }
 
         .writeMovieExtends()
-        endBox(&.sink, movie)
+        endBox(ref .sink, movie)
     }
 
     // A 44-byte edit list sits inside an ignored `free` box until the completed stream
@@ -1041,156 +1041,156 @@ private impl FragmentedWriter
     #[Swag.Propagate]
     mtd writeEditPlaceholder()->u64 fail
     {
-        let start = beginBox(&.sink, FreeBoxId)
-        let list  = beginBox(&.sink, EditListId)
-        writeFullBox(&.sink, 1, 0)
-        writeU32(&.sink, 1)
-        writeU64(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU16(&.sink, 1)
-        writeU16(&.sink, 0)
-        endBox(&.sink, list)
-        endBox(&.sink, start)
+        let start = beginBox(ref .sink, FreeBoxId)
+        let list  = beginBox(ref .sink, EditListId)
+        writeFullBox(ref .sink, 1, 0)
+        writeU32(ref .sink, 1)
+        writeU64(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU16(ref .sink, 1)
+        writeU16(ref .sink, 0)
+        endBox(ref .sink, list)
+        endBox(ref .sink, start)
         return start
     }
 
     mtd publishEdit(offset, duration, mediaTime: u64) fail
     {
-        try patchU64(&.sink, offset + 24, duration)
-        try patchU64(&.sink, offset + 32, mediaTime)
-        try patchU32(&.sink, offset + 4, EditContainerId)
+        try patchU64(ref .sink, offset + 24, duration)
+        try patchU64(ref .sink, offset + 32, mediaTime)
+        try patchU32(ref .sink, offset + 4, EditContainerId)
     }
 
     #[Swag.Propagate]
     mtd writeMovieHeader() fail
     {
-        let box = beginBox(&.sink, MovieHeaderId)
-        writeFullBox(&.sink, 1, 0)
-        writeU64(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, .movieTimescale)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, 0x0001_0000)
-        writeU16(&.sink, 0x0100)
-        writeU16(&.sink, 0)
-        writeU32(&.sink, 0)
-        writeU32(&.sink, 0)
-        writeIdentityMatrix(&.sink)
+        let box = beginBox(ref .sink, MovieHeaderId)
+        writeFullBox(ref .sink, 1, 0)
+        writeU64(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, .movieTimescale)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, 0x0001_0000)
+        writeU16(ref .sink, 0x0100)
+        writeU16(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        writeIdentityMatrix(ref .sink)
         for 6
         {
-            writeU32(&.sink, 0)
+            writeU32(ref .sink, 0)
         }
 
-        writeU32(&.sink, cast(u32, .audioTracks.count + 2))
-        endBox(&.sink, box)
+        writeU32(ref .sink, cast(u32, .audioTracks.count + 2))
+        endBox(ref .sink, box)
     }
 
     #[Swag.Propagate]
     mtd writeTrack() fail
     {
-        let track  = beginBox(&.sink, TrackId)
-        let header = beginBox(&.sink, TrackHeaderId)
-        writeFullBox(&.sink, 1, 7)
-        writeU64(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, 1)
-        writeU32(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, 0)
-        writeU32(&.sink, 0)
+        let track  = beginBox(ref .sink, TrackId)
+        let header = beginBox(ref .sink, TrackHeaderId)
+        writeFullBox(ref .sink, 1, 7)
+        writeU64(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, 1)
+        writeU32(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        writeU32(ref .sink, 0)
         for 4
         {
-            writeU16(&.sink, 0)
+            writeU16(ref .sink, 0)
         }
 
-        writeIdentityMatrix(&.sink)
-        writeU32(&.sink, cast(u32, .width) << 16)
-        writeU32(&.sink, cast(u32, .height) << 16)
-        endBox(&.sink, header)
+        writeIdentityMatrix(ref .sink)
+        writeU32(ref .sink, cast(u32, .width) << 16)
+        writeU32(ref .sink, cast(u32, .height) << 16)
+        endBox(ref .sink, header)
 
         .videoEditOffset = .writeEditPlaceholder()
 
-        let media = beginBox(&.sink, MediaId)
+        let media = beginBox(ref .sink, MediaId)
         .writeMediaHeader()
         .writeHandler()
         .writeMediaInfo()
-        endBox(&.sink, media)
-        endBox(&.sink, track)
+        endBox(ref .sink, media)
+        endBox(ref .sink, track)
     }
 
     #[Swag.Propagate]
     mtd writeMediaHeader() fail
     {
-        let box = beginBox(&.sink, MediaHeaderId)
-        writeFullBox(&.sink, 1, 0)
-        writeU64(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, .timescale)
-        writeU64(&.sink, 0)
-        writeU16(&.sink, UndLanguage)
-        writeU16(&.sink, 0)
-        endBox(&.sink, box)
+        let box = beginBox(ref .sink, MediaHeaderId)
+        writeFullBox(ref .sink, 1, 0)
+        writeU64(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, .timescale)
+        writeU64(ref .sink, 0)
+        writeU16(ref .sink, UndLanguage)
+        writeU16(ref .sink, 0)
+        endBox(ref .sink, box)
     }
 
     #[Swag.Propagate]
     mtd writeHandler() fail
     {
-        let box = beginBox(&.sink, HandlerId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, 0)
-        writeU32(&.sink, VideoHandlerId)
+        let box = beginBox(ref .sink, HandlerId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, 0)
+        writeU32(ref .sink, VideoHandlerId)
         for 3
         {
-            writeU32(&.sink, 0)
+            writeU32(ref .sink, 0)
         }
 
         .sink.writeText("Swag H.264\x00")
-        endBox(&.sink, box)
+        endBox(ref .sink, box)
     }
 
     #[Swag.Propagate]
     mtd writeMediaInfo() fail
     {
-        let mediaInfo   = beginBox(&.sink, MediaInfoId)
-        let videoHeader = beginBox(&.sink, VideoMediaHeaderId)
-        writeFullBox(&.sink, 0, 1)
+        let mediaInfo   = beginBox(ref .sink, MediaInfoId)
+        let videoHeader = beginBox(ref .sink, VideoMediaHeaderId)
+        writeFullBox(ref .sink, 0, 1)
         for 4
         {
-            writeU16(&.sink, 0)
+            writeU16(ref .sink, 0)
         }
 
-        endBox(&.sink, videoHeader)
+        endBox(ref .sink, videoHeader)
 
         .writeDataInfo()
         .writeSampleTable()
-        endBox(&.sink, mediaInfo)
+        endBox(ref .sink, mediaInfo)
     }
 
     #[Swag.Propagate]
     mtd writeDataInfo() fail
     {
-        let dataInfo  = beginBox(&.sink, DataInfoId)
-        let reference = beginBox(&.sink, DataReferenceId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, 1)
-        let url = beginBox(&.sink, DataEntryUrlId)
-        writeFullBox(&.sink, 0, 1)
-        endBox(&.sink, url)
-        endBox(&.sink, reference)
-        endBox(&.sink, dataInfo)
+        let dataInfo  = beginBox(ref .sink, DataInfoId)
+        let reference = beginBox(ref .sink, DataReferenceId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, 1)
+        let url = beginBox(ref .sink, DataEntryUrlId)
+        writeFullBox(ref .sink, 0, 1)
+        endBox(ref .sink, url)
+        endBox(ref .sink, reference)
+        endBox(ref .sink, dataInfo)
     }
 
     #[Swag.Propagate]
     mtd writeSampleTable() fail
     {
-        let table        = beginBox(&.sink, SampleTableId)
-        let descriptions = beginBox(&.sink, SampleDescriptionId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, 1)
+        let table        = beginBox(ref .sink, SampleTableId)
+        let descriptions = beginBox(ref .sink, SampleDescriptionId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, 1)
         .writeAvcSampleEntry()
-        endBox(&.sink, descriptions)
+        endBox(ref .sink, descriptions)
         .writeEmptySampleTables()
-        endBox(&.sink, table)
+        endBox(ref .sink, table)
     }
 
     #[Swag.Propagate]
@@ -1199,239 +1199,239 @@ private impl FragmentedWriter
         const EmptyTables: [3] u32 = [TimeToSampleId, SampleToChunkId, ChunkOffsetId]
         for kind in EmptyTables
         {
-            let box = beginBox(&.sink, kind)
-            writeFullBox(&.sink, 0, 0)
-            writeU32(&.sink, 0)
-            endBox(&.sink, box)
+            let box = beginBox(ref .sink, kind)
+            writeFullBox(ref .sink, 0, 0)
+            writeU32(ref .sink, 0)
+            endBox(ref .sink, box)
         }
 
-        let sizes = beginBox(&.sink, SampleSizeId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, 0)
-        writeU32(&.sink, 0)
-        endBox(&.sink, sizes)
+        let sizes = beginBox(ref .sink, SampleSizeId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        endBox(ref .sink, sizes)
     }
 
     #[Swag.Propagate]
     mtd writeAvcSampleEntry() fail
     {
-        let entry = beginBox(&.sink, AvcSampleEntryId)
-        writeU32(&.sink, 0)
-        writeU16(&.sink, 0)
-        writeU16(&.sink, 1)
+        let entry = beginBox(ref .sink, AvcSampleEntryId)
+        writeU32(ref .sink, 0)
+        writeU16(ref .sink, 0)
+        writeU16(ref .sink, 1)
         for 4
         {
-            writeU32(&.sink, 0)
+            writeU32(ref .sink, 0)
         }
 
-        writeU16(&.sink, .width)
-        writeU16(&.sink, .height)
-        writeU32(&.sink, 72 << 16)
-        writeU32(&.sink, 72 << 16)
-        writeU32(&.sink, 0)
-        writeU16(&.sink, 1)
+        writeU16(ref .sink, .width)
+        writeU16(ref .sink, .height)
+        writeU32(ref .sink, 72 << 16)
+        writeU32(ref .sink, 72 << 16)
+        writeU32(ref .sink, 0)
+        writeU16(ref .sink, 1)
         for 32
         {
-            writeU8(&.sink, 0)
+            writeU8(ref .sink, 0)
         }
 
-        writeU16(&.sink, 24)
-        writeU16(&.sink, 0xFFFF)
+        writeU16(ref .sink, 24)
+        writeU16(ref .sink, 0xFFFF)
 
-        let configBox = beginBox(&.sink, AvcConfigId)
+        let configBox = beginBox(ref .sink, AvcConfigId)
         .sink.write(.config.toSlice())
-        endBox(&.sink, configBox)
-        endBox(&.sink, entry)
+        endBox(ref .sink, configBox)
+        endBox(ref .sink, entry)
     }
 
     #[Swag.Propagate]
     mtd writeAudioTrack(index: u32) fail
     {
-        let track  = beginBox(&.sink, TrackId)
-        let header = beginBox(&.sink, TrackHeaderId)
-        writeFullBox(&.sink, 1, 7)
-        writeU64(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, 2 + index)
-        writeU32(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, 0)
-        writeU32(&.sink, 0)
-        writeU16(&.sink, 0)
-        writeU16(&.sink, 0)
-        writeU16(&.sink, 0x0100)
-        writeU16(&.sink, 0)
-        writeIdentityMatrix(&.sink)
-        writeU32(&.sink, 0)
-        writeU32(&.sink, 0)
-        endBox(&.sink, header)
+        let track  = beginBox(ref .sink, TrackId)
+        let header = beginBox(ref .sink, TrackHeaderId)
+        writeFullBox(ref .sink, 1, 7)
+        writeU64(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, 2 + index)
+        writeU32(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        writeU16(ref .sink, 0)
+        writeU16(ref .sink, 0)
+        writeU16(ref .sink, 0x0100)
+        writeU16(ref .sink, 0)
+        writeIdentityMatrix(ref .sink)
+        writeU32(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        endBox(ref .sink, header)
 
         .audioTracks[index].editOffset = .writeEditPlaceholder()
 
-        let media  = beginBox(&.sink, MediaId)
-        let timing = beginBox(&.sink, MediaHeaderId)
-        writeFullBox(&.sink, 1, 0)
-        writeU64(&.sink, 0)
-        writeU64(&.sink, 0)
-        writeU32(&.sink, .audioTracks[index].sampleRate)
-        writeU64(&.sink, 0)
-        writeU16(&.sink, UndLanguage)
-        writeU16(&.sink, 0)
-        endBox(&.sink, timing)
+        let media  = beginBox(ref .sink, MediaId)
+        let timing = beginBox(ref .sink, MediaHeaderId)
+        writeFullBox(ref .sink, 1, 0)
+        writeU64(ref .sink, 0)
+        writeU64(ref .sink, 0)
+        writeU32(ref .sink, .audioTracks[index].sampleRate)
+        writeU64(ref .sink, 0)
+        writeU16(ref .sink, UndLanguage)
+        writeU16(ref .sink, 0)
+        endBox(ref .sink, timing)
 
-        let handler = beginBox(&.sink, HandlerId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, 0)
-        writeU32(&.sink, AudioHandlerId)
+        let handler = beginBox(ref .sink, HandlerId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, 0)
+        writeU32(ref .sink, AudioHandlerId)
         for 3
         {
-            writeU32(&.sink, 0)
+            writeU32(ref .sink, 0)
         }
 
         .sink.writeText("Swag AAC-LC\x00")
-        endBox(&.sink, handler)
+        endBox(ref .sink, handler)
 
-        let mediaInfo   = beginBox(&.sink, MediaInfoId)
-        let soundHeader = beginBox(&.sink, SoundMediaHeaderId)
-        writeFullBox(&.sink, 0, 0)
-        writeU16(&.sink, 0)
-        writeU16(&.sink, 0)
-        endBox(&.sink, soundHeader)
+        let mediaInfo   = beginBox(ref .sink, MediaInfoId)
+        let soundHeader = beginBox(ref .sink, SoundMediaHeaderId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU16(ref .sink, 0)
+        writeU16(ref .sink, 0)
+        endBox(ref .sink, soundHeader)
         .writeDataInfo()
         .writeAudioSampleTable(index)
-        endBox(&.sink, mediaInfo)
-        endBox(&.sink, media)
-        endBox(&.sink, track)
+        endBox(ref .sink, mediaInfo)
+        endBox(ref .sink, media)
+        endBox(ref .sink, track)
     }
 
     #[Swag.Propagate]
     mtd writeAudioSampleTable(index: u32) fail
     {
-        let table        = beginBox(&.sink, SampleTableId)
-        let descriptions = beginBox(&.sink, SampleDescriptionId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, 1)
+        let table        = beginBox(ref .sink, SampleTableId)
+        let descriptions = beginBox(ref .sink, SampleDescriptionId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, 1)
         .writeAudioSampleEntry(index)
-        endBox(&.sink, descriptions)
+        endBox(ref .sink, descriptions)
         .writeEmptySampleTables()
-        endBox(&.sink, table)
+        endBox(ref .sink, table)
     }
 
     #[Swag.Propagate]
     mtd writeAudioSampleEntry(index: u32) fail
     {
-        let entry = beginBox(&.sink, Mpeg4AudioId)
+        let entry = beginBox(ref .sink, Mpeg4AudioId)
         for 6
         {
-            writeU8(&.sink, 0)
+            writeU8(ref .sink, 0)
         }
 
-        writeU16(&.sink, 1)
-        writeU16(&.sink, 0)
-        writeU16(&.sink, 0)
-        writeU32(&.sink, 0)
-        writeU16(&.sink, .audioTracks[index].channels)
-        writeU16(&.sink, 16)
-        writeU16(&.sink, 0)
-        writeU16(&.sink, 0)
-        writeU32(&.sink, .audioTracks[index].sampleRate << 16)
+        writeU16(ref .sink, 1)
+        writeU16(ref .sink, 0)
+        writeU16(ref .sink, 0)
+        writeU32(ref .sink, 0)
+        writeU16(ref .sink, .audioTracks[index].channels)
+        writeU16(ref .sink, 16)
+        writeU16(ref .sink, 0)
+        writeU16(ref .sink, 0)
+        writeU32(ref .sink, .audioTracks[index].sampleRate << 16)
 
-        let descriptor = beginBox(&.sink, ElementaryStreamId)
-        writeFullBox(&.sink, 0, 0)
+        let descriptor = beginBox(ref .sink, ElementaryStreamId)
+        writeFullBox(ref .sink, 0, 0)
 
         // ES_ID matches this track, followed by the MPEG-4 Audio decoder and its ASC.
-        writeU8(&.sink, 0x03)
-        writeU8(&.sink, 0x19)
-        writeU16(&.sink, cast(u16, 2 + index))
+        writeU8(ref .sink, 0x03)
+        writeU8(ref .sink, 0x19)
+        writeU16(ref .sink, cast(u16, 2 + index))
         const Decoder: [18] u8 = [0, 0x04, 0x11, 0x40, 0x15, 0, 0, 0,
                                   0, 0, 0, 0, 0, 0, 0, 0, 0x05, 0x02]
-        .sink.write(Swag.makeSlice(&Decoder[0], Decoder.count))
+        .sink.write(Swag.makeSlice(ref Decoder[0], Decoder.count))
         .sink.write(.audioTracks[index].config.toSlice())
         const Suffix: [3] u8 = [0x06, 0x01, 0x02]
-        .sink.write(Swag.makeSlice(&Suffix[0], Suffix.count))
-        endBox(&.sink, descriptor)
-        endBox(&.sink, entry)
+        .sink.write(Swag.makeSlice(ref Suffix[0], Suffix.count))
+        endBox(ref .sink, descriptor)
+        endBox(ref .sink, entry)
     }
 
     #[Swag.Propagate]
     mtd writeMovieExtends() fail
     {
-        let extends = beginBox(&.sink, MovieExtendsId)
-        let track   = beginBox(&.sink, TrackExtendsId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, 1)
-        writeU32(&.sink, 1)
+        let extends = beginBox(ref .sink, MovieExtendsId)
+        let track   = beginBox(ref .sink, TrackExtendsId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, 1)
+        writeU32(ref .sink, 1)
         for 3
         {
-            writeU32(&.sink, 0)
+            writeU32(ref .sink, 0)
         }
 
-        endBox(&.sink, track)
+        endBox(ref .sink, track)
         for index in .audioTracks.count
         {
-            let audio = beginBox(&.sink, TrackExtendsId)
-            writeFullBox(&.sink, 0, 0)
-            writeU32(&.sink, cast(u32, 2 + index))
-            writeU32(&.sink, 1)
+            let audio = beginBox(ref .sink, TrackExtendsId)
+            writeFullBox(ref .sink, 0, 0)
+            writeU32(ref .sink, cast(u32, 2 + index))
+            writeU32(ref .sink, 1)
             for 3
             {
-                writeU32(&.sink, 0)
+                writeU32(ref .sink, 0)
             }
 
-            endBox(&.sink, audio)
+            endBox(ref .sink, audio)
         }
 
-        endBox(&.sink, extends)
+        endBox(ref .sink, extends)
     }
 
     #[Swag.Propagate]
-    mtd writeFragment(samples: const [..] BufferedPacket, bytes: const [..] u8, trackId: u32 = 1) fail
+    mtd writeFragment(samples: [..] const BufferedPacket, bytes: [..] const u8, trackId: u32 = 1) fail
     {
         if .sequence == Swag.U32.Max
         {
             fail OverflowError{"fragmented MP4 sequence number is exhausted"}
         }
 
-        let fragment = beginBox(&.sink, MovieFragmentId)
-        let header   = beginBox(&.sink, MovieFragmentHeaderId)
-        writeFullBox(&.sink, 0, 0)
-        writeU32(&.sink, .sequence + 1)
-        endBox(&.sink, header)
+        let fragment = beginBox(ref .sink, MovieFragmentId)
+        let header   = beginBox(ref .sink, MovieFragmentHeaderId)
+        writeFullBox(ref .sink, 0, 0)
+        writeU32(ref .sink, .sequence + 1)
+        endBox(ref .sink, header)
 
-        let track       = beginBox(&.sink, TrackFragmentId)
-        let trackHeader = beginBox(&.sink, TrackFragmentHeaderId)
-        writeFullBox(&.sink, 0, 0x020000)
-        writeU32(&.sink, trackId)
-        endBox(&.sink, trackHeader)
+        let track       = beginBox(ref .sink, TrackFragmentId)
+        let trackHeader = beginBox(ref .sink, TrackFragmentHeaderId)
+        writeFullBox(ref .sink, 0, 0x020000)
+        writeU32(ref .sink, trackId)
+        endBox(ref .sink, trackHeader)
 
-        let decodeTime = beginBox(&.sink, DecodeTimeId)
-        writeFullBox(&.sink, 1, 0)
-        writeU64(&.sink, samples[0].decodeTime)
-        endBox(&.sink, decodeTime)
+        let decodeTime = beginBox(ref .sink, DecodeTimeId)
+        writeFullBox(ref .sink, 1, 0)
+        writeU64(ref .sink, samples[0].decodeTime)
+        endBox(ref .sink, decodeTime)
 
-        let run = beginBox(&.sink, TrackRunId)
-        writeFullBox(&.sink, 1, 0x000F01)
-        writeU32(&.sink, cast(u32, samples.count))
+        let run = beginBox(ref .sink, TrackRunId)
+        writeFullBox(ref .sink, 1, 0x000F01)
+        writeU32(ref .sink, cast(u32, samples.count))
         let dataOffset = .sink.position()
-        writeU32(&.sink, 0)
+        writeU32(ref .sink, 0)
         var described = 0_u64
         for sample in samples
         {
-            writeU32(&.sink, sample.duration)
-            writeU32(&.sink, sample.size)
-            writeU32(&.sink, sample.isKeyFrame ? 0x02000000 : 0x01010000)
-            writeU32(&.sink, cast #bit(u32, sample.compositionOffset))
+            writeU32(ref .sink, sample.duration)
+            writeU32(ref .sink, sample.size)
+            writeU32(ref .sink, sample.isKeyFrame ? 0x02000000 : 0x01010000)
+            writeU32(ref .sink, cast #bit(u32, sample.compositionOffset))
             described += sample.size
         }
 
-        endBox(&.sink, run)
-        endBox(&.sink, track)
-        endBox(&.sink, fragment)
+        endBox(ref .sink, run)
+        endBox(ref .sink, track)
+        endBox(ref .sink, fragment)
 
         Swag.assert(described == bytes.count)
-        patchU32(&.sink, dataOffset, cast(u32, .sink.position() - fragment + 8))
-        writeU32(&.sink, cast(u32, bytes.count + 8))
-        writeU32(&.sink, MediaDataId)
+        patchU32(ref .sink, dataOffset, cast(u32, .sink.position() - fragment + 8))
+        writeU32(ref .sink, cast(u32, bytes.count + 8))
+        writeU32(ref .sink, MediaDataId)
         .sink.write(bytes)
         if trackId == 1 and .options.writeRandomAccessIndex
         {
@@ -1443,7 +1443,7 @@ private impl FragmentedWriter
                 }
 
                 let entry = RandomAccessEntry{samples[index].decodeTime, fragment, index + 1}
-                .indexStream.writeAll(Swag.makeSlice(cast(const [*] u8, &entry), #sizeof(RandomAccessEntry)))
+                .indexStream.writeAll(Swag.makeSlice(cast([*] const u8, ref entry), #sizeof(RandomAccessEntry)))
                 .indexCount += 1
             }
         }

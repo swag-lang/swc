@@ -9,7 +9,7 @@ impl DataOfSpecBuffer
 {
     mtd opData()->[*] s32
     {
-        return &.data[0]
+        return ref .data[0]
     }
 }
 
@@ -26,9 +26,9 @@ alias StrictDataOfSlice = [..] s32
 
 impl ConstDataOfSpecBuffer
 {
-    mtd const opData()->const [*] u8
+    mtd const opData()->[*] const u8
     {
-        return &.data[0]
+        return ref .data[0]
     }
 }
 
@@ -42,12 +42,12 @@ impl ConstDataOfSpecBuffer
 
     var c: string = "x"
     var d         = c.buffer
-    #assert(#typeof(d) == const [*] u8)
+    #assert(#typeof(d) == [*] const u8)
 
     var ebuf: [2] u8  = ['x'_u8, 0]
-    var e:    cstring = cast(cstring, &ebuf[0])
+    var e:    cstring = cast(cstring, ref ebuf[0])
     var f = e.buffer
-    #assert(#typeof(f) == const [*] u8)
+    #assert(#typeof(f) == [*] const u8)
 
     var g: [5] s32
     var h = g.buffer
@@ -57,8 +57,8 @@ impl ConstDataOfSpecBuffer
     var j      = i.buffer
     #assert(#typeof(j) == [*] void)
     Swag.require(#typeof(b) == [*] s32)
-    Swag.require(#typeof(d) == const [*] u8)
-    Swag.require(#typeof(f) == const [*] u8)
+    Swag.require(#typeof(d) == [*] const u8)
+    Swag.require(#typeof(f) == [*] const u8)
     Swag.require(#typeof(h) == [*] s32)
     Swag.require(#typeof(j) == [*] void)
 }
@@ -86,9 +86,9 @@ impl ConstDataOfSpecBuffer
 // .buffer on null string returns null
 #test
 {
-    var s: string? = null
+    var s: maybe string = null
     var p = s.buffer
-    #assert(#typeof(p) == const [*] u8)
+    #assert(#typeof(p) == [*] const u8)
     Swag.require(p == null)
 }
 
@@ -107,20 +107,20 @@ impl ConstDataOfSpecBuffer
     const s: string = "abc"
     const p         = s.buffer
     #assert(p != null)
-    #assert(p[] == 'a'_u8)
+    #assert(deref p == 'a'_u8)
     Swag.require(p != null)
-    Swag.require(p[] == 'a'_u8)
+    Swag.require(deref p == 'a'_u8)
 }
 
 // .buffer on const slice at compile time
 #test
 {
-    const s: const [..] u8 = cast(const [..] u8, "abc")
+    const s: [..] const u8 = cast([..] const u8, "abc")
     const p = s.buffer
     #assert(p != null)
-    #assert(p[] == 'a'_u8)
+    #assert(deref p == 'a'_u8)
     Swag.require(p != null)
-    Swag.require(p[] == 'a'_u8)
+    Swag.require(deref p == 'a'_u8)
 }
 
 // .buffer on const fixed array at compile time
@@ -129,9 +129,9 @@ impl ConstDataOfSpecBuffer
     const arr: [2] s32 = [7, 9]
     const p = arr.buffer
     #assert(p != null)
-    #assert(p[] == 7)
+    #assert(deref p == 7)
     Swag.require(p != null)
-    Swag.require(p[] == 7)
+    Swag.require(deref p == 7)
 }
 
 #test
@@ -149,8 +149,8 @@ impl ConstDataOfSpecBuffer
 {
     const value: ConstDataOfSpecBuffer = ConstDataOfSpecBuffer{data: [7_u8, 9_u8]}
     let p = value.buffer
-    #assert(#typeof(p) == const [*] u8)
-    Swag.require(p[] == 7_u8)
+    #assert(#typeof(p) == [*] const u8)
+    Swag.require(deref p == 7_u8)
     Swag.require(p[1] == 9_u8)
 }
 
@@ -169,8 +169,8 @@ impl ConstDataOfSpecBuffer
 {
     const value: StrictDataOfArray = cast(StrictDataOfArray, [7, 8, 9])
     const p = value.buffer
-    #assert(#typeof(p) == const [*] s32)
-    #assert(p[] == 7)
+    #assert(#typeof(p) == [*] const s32)
+    #assert(deref p == 7)
     Swag.require(p[1] == 8)
 }
 

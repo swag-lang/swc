@@ -11,10 +11,10 @@ passed as arguments, or returned from other functions—enabling functional prog
     func myFunction0() {}
     func myFunction1(x: s32) => x * x
 
-    let ptr0: func() = &myFunction0
+    let ptr0: func() = ref myFunction0
     ptr0()
 
-    let ptr1 = &myFunction1
+    let ptr1 = ref myFunction1
     Swag.require(myFunction1(2) == 4)
     Swag.require(ptr1(2) == 4)
 }
@@ -28,7 +28,7 @@ A bare lambda type is non-null and must be initialized.
 */
 #test
 {
-    var lambda: (func()->bool)?
+    var lambda: maybe func()->bool
     Swag.require(lambda == null)
 }
 
@@ -44,7 +44,7 @@ other functions dynamically.
     func toDo(value: s32, ptr: Callback)->s32 => ptr(value)
 
     func square(x: s32) => x * x
-    Swag.require(toDo(4, &square) == 16)
+    Swag.require(toDo(4, ref square) == 16)
 }
 
 /**
@@ -98,7 +98,7 @@ When the variable type is known, parameter and return types can be omitted in th
 */
 #test
 {
-    var fct: (func(s32, s32)->bool)?
+    var fct: maybe func(s32, s32)->bool
 
     fct = func(x, y) => x == y
     Swag.require(fct(10, 10))
@@ -123,7 +123,7 @@ Lambdas may have parameters with default values, allowing flexible invocation.
 
     scope
     {
-        var x: (func(val: bool = true))?
+        var x: maybe func(val: bool = true)
         x = func(val) { Swag.assert(val == true) }
 
         x()
@@ -146,7 +146,7 @@ func doubleIt(value: s32)->s32 => value * 2
 
 #test
 {
-    let doubled = expect runChecked(&doubleIt, 21)
+    let doubled = expect runChecked(ref doubleIt, 21)
     Swag.require(doubled == 42)
 
     let negated = expect runChecked(func(x) => -x, 5)

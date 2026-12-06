@@ -3,7 +3,7 @@
 using Core, Core.Errors
 
 // Expands one byte-oriented PackBits row into the caller’s preallocated storage.
-func(ALLOW_TRAILING_NOOP: bool) decodePackBits(destination: [*] u8, expected: u64, source: const [..] u8) fail
+func decodePackBits!{ALLOW_TRAILING_NOOP: bool}(destination: [*] u8, expected: u64, source: [..] const u8) fail
 {
     var input  = 0_u64
     var output = 0_u64

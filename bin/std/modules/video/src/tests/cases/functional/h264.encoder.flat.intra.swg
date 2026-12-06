@@ -5,7 +5,7 @@ using Swag, Core, Pixel
 
 private impl H264.Encoder
 {
-    internal mtd const testFlatIntra(frame: const *Nv12Frame,
+    internal mtd const testFlatIntra(frame: *const Nv12Frame,
                                      mbX,
                                      mbY,
                                      sliceStartY: u32)->bool
@@ -49,7 +49,7 @@ private impl Nv12Frame
     var encoder = expect H264.Encoder.create(3840, 2160, 60, 28, 4)
     for mode in 2_u64
     {
-        let frame   = mode == 0 ? &flat : &textured
+        let frame   = mode == 0 ? ref flat : ref textured
         var matches = 0_u64
         for mbY in 135_u32
         {
@@ -68,8 +68,8 @@ private impl Nv12Frame
     var cropped: Nv12Frame
     cropped.fillFlatFixture(34, 18, false)
     var edge = expect H264.Encoder.create(34, 18, 60, 28)
-    Swag.require(not edge.testFlatIntra(&cropped, 0, 0, 0))
-    Swag.require(edge.testFlatIntra(&cropped, 2, 0, 0))
-    Swag.require(edge.testFlatIntra(&cropped, 0, 1, 0))
-    Swag.require(edge.testFlatIntra(&cropped, 2, 1, 0))
+    Swag.require(not edge.testFlatIntra(ref cropped, 0, 0, 0))
+    Swag.require(edge.testFlatIntra(ref cropped, 2, 0, 0))
+    Swag.require(edge.testFlatIntra(ref cropped, 0, 1, 0))
+    Swag.require(edge.testFlatIntra(ref cropped, 2, 1, 0))
 }

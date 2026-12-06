@@ -26,7 +26,7 @@ impl ILogWriter for OrderedLogWriter
 {
     mtd impl print(_: string)
     {
-        .order[] = .order[] * 10 + .marker
+        deref .order = deref .order * 10 + .marker
     }
 }
 
@@ -153,8 +153,8 @@ func currentLocation(loc = #callerlocation)->Swag.SourceCodeLocation => loc
 #test
 {
     var order   = 0_u32
-    var writerA = OrderedLogWriter{order: &order, marker: 1}
-    var writerB = OrderedLogWriter{order: &order, marker: 2}
+    var writerA = OrderedLogWriter{order: ref order, marker: 1}
+    var writerB = OrderedLogWriter{order: ref order, marker: 2}
 
     var log = Log.create()
     log.setFlags(LogFlags.None)

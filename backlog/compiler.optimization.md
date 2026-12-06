@@ -737,15 +737,20 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.085 — Reduce call overhead in short-key comparisons
 
-- Evidence: `Swag.memcmp`'s fallback compares 8/4/2/1-byte chunks. An inlined short-key
-  map probe still calls `Swag.memcmp` after checking equal lengths, while Go can inline
-  its byte comparison into an equivalent probe. A new `<8`-byte entry guard grew
-  `Swag.memcmp` across callers.
-- Next: find a representative existing consumer with short keys and inspect whether an
-  inlining rule can use established length facts to remove caller and callee work.
-  Include equal keys, unequal keys and long comparisons in the control inputs.
-- Done when: emitted code and repeated comparisons establish competitive cost on short
-  keys, or expose a reproducible remaining gap with a concrete implementation path.
+- Evidence: a `HashTable!{string, u32}` probe of 4 to 20 byte keys in separate buffers runs about
+  148 instructions per hit (callgrind), against about 90 for an equivalent C probe (gcc and clang
+  -O2, same hash and layout). Three calls remain on the hit path: `tryFind`, `hashBytes32`, and
+  `Swag.stringCmp`, whose size-class compare of 1 to 32 bytes is about 27 instructions.
+  A hash hit compares equal lengths almost always, so lowering string `==` with the length and
+  pointer-identity tests inline at the compare site only moved that work out of the callee and
+  raised the hit path by 8 to 11 instructions; that lowering helps unequal lengths and shared
+  buffers only, and is not worth its call-site code on the table path.
+- Next: attack the cost of the remaining string-compare call on a hit: the result
+  materialization (`setne` then a second test) after the call, and the spills `tryFind` keeps
+  around it; or compare a short equal-length pair at the site for a bounded size class.
+  Keep equal, unequal and long (over 32 byte) inputs among the controls.
+- Done when: a short-key probe is within about 1.5 times a C equivalent, or the remaining gap is
+  attributed to a named mechanism.
 
 ### compiler.optimization.133 — Calibrate optional optimizer work independently of convergence guards
 
@@ -788,6 +793,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   tails. Byte sums can rebase a signed index after a wrap check and hoist pure invariant
   address calculations, as in WebP row prediction. More reduction forms need a general
   analysis. Loops that write memory also need alias proofs or runtime checks.
+  Any unit-stride float elementwise loop over one store (global or pointer bases, several
+  inputs, invariant scalars, invariant loads guarded by a runtime range check) vectorizes the
+  same way. Loops with several stores or integer lanes stay scalar.
   The unit-stride float row update `c[j] = c[j] op (s op b[j])` (f32/f64; add, subtract,
   multiply) vectorizes in groups of four 256-bit registers, then single registers
   (contracted to FMA), behind a runtime overlap check, keeping the original loop for rows
@@ -987,37 +995,26 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 ### compiler.optimization.165 — Reuse the dying operand of a commutative operation instead of copying
 
 - Evidence: `Md5.transform` (core `crypto/md5.swg`) still executes 5.5% more instructions than
-  gcc -O2's `md5_block` (bench `md5`, cachegrind: 656M against 622M). In each round-3 step,
-  `x ^ (y ^ z)` comes out as `mov r10, r15; xor r10, rdx; mov r14, rcx; xor r14, r10;
-  add rdi, r14` although r10 dies at the second xor: `xor r10, rcx; add rdi, r10` drops one
-  copy per step, 16 per block. The rest is the message words, loaded once and spilled to the
-  frame or to xmm registers, where gcc reloads them from its own stack copy.
-- Next: a post-RA rule for `mov d, a; op d, b` with a commutative `op`, `b` dead after it and
-  `d` read once before its next write, that rewrites to `op b, a` and renames that one reader;
-  or teach the allocator to prefer the dying operand's register for a commutative result.
-- Done when: the round-3 step has one copy at most, with a micro test of the rewrite.
+  gcc -O2's `md5_block` (bench `md5`, cachegrind: 656M against 622M). The cited round-3 shape
+  (`mov r10, r15; xor r10, rdx; mov r14, rcx; xor r14, r10`) no longer appears in the release
+  final code: a step is `mov r10, r15; xor r10, rdx; xor r10, rcx; add rdi, r10`, one copy
+  whose source stays live. A post-RA rule for `mov d, a; d op= b; reader(d)` with `b` and `d`
+  dying matched nothing in `transform` and was dropped. What remains is the `b + rol(...)`
+  step, `mov r10, r15; add r10, rdi` with the rotated value dying, whose result stays live for
+  later steps (a live range rename, which belongs to the allocator), and the message words,
+  loaded once and spilled to the frame or to xmm registers, where gcc reloads them from its own
+  stack copy.
+- Next: recount the instructions against gcc on the current revision; if the gap remains,
+  attribute it to those two sources before changing a rule.
+- Done when: the remaining gap is attributed, or the step has one copy at most with a micro test.
 
-### compiler.optimization.166 — Pass and return small float structs in registers or fold them away after inlining
+### compiler.optimization.166 — Keep the third lane of a three-float struct in an xmm register
 
-- Evidence: kernel `particles` (20000 x 1000 updates of a `Vec3` of three f32, passed and returned by value) runs in 953 ms against 12 ms (gcc -O2), 27-28 ms (clang), 56 ms (rustc) and 68 ms (Go). Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- `#[Swag.PrintMicro]` on the `#main` loop shows `add` and `mul` inlined, but each 12-byte value goes through stack temporaries: two 4-byte stores then an 8-byte reload (`[rsp+0x54]`, `[rsp+0x58]` into `rbx`), a store-forwarding stall, and f32 lanes move through GPRs (`load_reg_reg rbx, xmm5, b32`, then `xmm3, rbx`). The non-inlined `P.add` is 11 instructions but returns through a hidden pointer.
-- Next: scalar-replace small structs of floats after inlining so lanes stay in xmm registers; keep field stores and reloads at the same width; consider a register ABI for structs of up to four f32.
-- Done when: `particles` is within 2x of clang -O2, with a micro test that the inlined loop contains no 8-byte reload of two 4-byte stores.
-- Related: compiler.optimization.144, compiler.optimization.150.
-
-### compiler.optimization.167 — Vectorize unit-stride float loops over global arrays
-
-- Evidence: `saxpy` (y[i] += a*x[i], global arrays) takes 1548 ms against 609-652 ms for rustc, clang and gcc -O2. `matmul` with a flat index takes 832 ms against 167-184 ms. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: find out whether the gap is missing vectorization, missing unrolling or aliasing between the two global arrays, by comparing Micro IR with the gcc -O2 loop; then add the missing step.
-- Done when: `saxpy` is within 1.3x of gcc -O2 and `matmul` within 2x, with a micro test of the loop shape.
-- Related: compiler.optimization.149.
-
-### compiler.optimization.168 — Close the matrix-row update through slice parameters
-
-- Evidence: `matmulS` (row update where rows reach the loop as slice parameters) takes 803 ms against 152-269 ms for gcc, clang and rustc, and 549 ms for Go. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: dump the Micro IR of the inner loop and check bounds-free access, loop-invariant hoisting of the slice data pointer and count, and the same vectorization as entry 167.
-- Done when: `matmulS` is within 2x of gcc -O2.
-- Related: compiler.optimization.167.
+- Evidence: kernel `particles` (20000 x 1000 updates of a `Vec3` of three f32, passed and returned by value) runs in 66 ms against 12 ms (gcc -O2), 27-28 ms (clang), 43-56 ms (rustc) and 53-68 ms (Go), after the store-forward split removed the stack temporaries (860 ms before; min of 7, one pinned core, a shared 4-vCPU host). Host: gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels particles`), checksums compared. The checksum's last digits differ from before because the products now contract into FMA, which `release` allows.
+- Evidence: the loop still copies the 4-byte `z` lane of each `Vec3` through an integer register (`rdi = xmm4`, then `xmm5 = rdi`, then the store): the 12-byte copy is an 8-byte chunk plus a 4-byte chunk through an integer temporary, and mem-to-reg promotes the 4-byte slot with one cross-class move that copy elimination does not forward. Entry 149 records that removing the same round trips in `benchVec3` ran slower there.
+- Next: forward `%g = %i` into `%g = %f` for the 4-byte lane (see entry 149), measure `particles` and `benchVec3` together, and keep the rewrite only where both gain.
+- Done when: `particles` is within 2x of clang -O2, with a micro test that the inlined loop moves no f32 lane through an integer register.
+- Related: compiler.optimization.144, compiler.optimization.149, compiler.optimization.150.
 
 ### compiler.optimization.169 — Reduce the cost of a recursive call
 

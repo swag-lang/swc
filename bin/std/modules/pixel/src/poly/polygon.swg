@@ -60,7 +60,7 @@ impl Polygon
 
     // Borrows the address of the point at zero-based index `i`, as read-only.
     #[Swag.Inline]
-    mtd const pointAt(i: u64)->const *Vector2
+    mtd const pointAt(i: u64)->*const Vector2
     {
         Swag.assert(i < .points.count)
         let points = .points.storage()
@@ -522,7 +522,7 @@ impl Polygon
 
         // Closed path needs last point to be the same as the first one; copy it out
         // before 'add' can reallocate the buffer it points into.
-        let v0 = .pointAt(0)[]
+        let v0 = deref .pointAt(0)
         .add(v0)
 
         // Clipper output contours never self-intersect, so the O(n^2) simplicity
@@ -535,7 +535,7 @@ impl Polygon
         if .isSimple
         {
             var path: Clipper.ClipperPath
-            .appendClipperPath(&path)
+            .appendClipperPath(ref path)
             off.addPath(path, joinType)
         }
         else
@@ -544,7 +544,7 @@ impl Polygon
             // non-simple. Cleaning simple glyph outlines first can fragment
             // inner contours into many tiny loops.
             var paths: Clipper.ClipperPaths
-            .cleanInto(&paths)
+            .cleanInto(ref paths)
             for path in paths
             {
                 off.addPath(path, joinType)
@@ -574,7 +574,7 @@ impl Polygon
 
         var off: Clipper.Offset
         off.arcTolerance = toler * ClipperScaleCoords
-        .addOffsetInputs(&off, joinType)
+        .addOffsetInputs(ref off, joinType)
 
         // Compute
         off.execute(res, cast(f64, (value * ClipperScaleCoords)))
@@ -588,7 +588,7 @@ impl Polygon
     {
         var res: Clipper.ClipperPaths
 
-        .offsetInto(&res, value, joinStyle, toler)
+        .offsetInto(ref res, value, joinStyle, toler)
         .clear()
         if res.count
         {
@@ -626,7 +626,7 @@ impl Polygon
         }
 
         var res: Clipper.ClipperPaths
-        .offsetInto(&res, value, joinStyle, tolerance)
+        .offsetInto(ref res, value, joinStyle, tolerance)
 
         for p, i in res
         {
@@ -659,8 +659,8 @@ impl Polygon
 
         // Register path
         var path: Clipper.ClipperPath
-        .appendClipperPath(&path)
-        trf.addPath(&path, .Subject)
+        .appendClipperPath(ref path)
+        trf.addPath(ref path, .Subject)
 
         // Compute
         trf.execute(.Union, res, .NonZero, .NonZero)
@@ -673,7 +673,7 @@ impl Polygon
     mtd clean()
     {
         var res: Clipper.ClipperPaths
-        .cleanInto(&res)
+        .cleanInto(ref res)
         .clear()
         if res.count
         {
@@ -690,7 +690,7 @@ impl Polygon
         var result: #returntype
 
         var res: Clipper.ClipperPaths
-        .cleanInto(&res)
+        .cleanInto(ref res)
 
         for p, i in res
         {
@@ -764,7 +764,7 @@ impl Polygon
         // two points at a time and folded once at the end. The perimeter and the signed area do
         // depend on that order — the sign of the area decides the winding direction — so they
         // stay in the sequential walk, added exactly as they were.
-        let coords    = cast(const [*] f32, points)
+        let coords    = cast([*] const f32, points)
         var packedMin = Simd.load(coords)
         var packedMax = packedMin
         var pair      = 0_u64

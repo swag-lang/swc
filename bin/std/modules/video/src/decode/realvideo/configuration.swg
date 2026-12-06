@@ -4,7 +4,7 @@
 using Core, Core.Errors
 
 // Matroska stores the RealMedia VIDO header, followed by the codec's private flags.
-func configurationSize(data: const [..] u8)->{width, height: s32} fail
+func configurationSize(data: [..] const u8)->{width, height: s32} fail
 {
     if data.count < 34
     {

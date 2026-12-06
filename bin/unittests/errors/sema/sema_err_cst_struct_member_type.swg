@@ -12,7 +12,7 @@ var ptrHolderSource: u8 = 1
 
 func makePtrHolder()->PtrHolder
 {
-    return {value: &ptrHolderSource}
+    return {value: ref ptrHolderSource}
 }
 
 struct FnHolder
@@ -21,7 +21,7 @@ struct FnHolder
 }
 
 func constFn()->s32 => 1
-func makeFnHolder()->FnHolder => {value: &constFn}
+func makeFnHolder()->FnHolder => {value: ref constFn}
 
 const ptrHolder = #run makePtrHolder()
 const ptrValue  = ptrHolder.value     // swc-expected-error {{sema_err_cst_struct_member_type}}

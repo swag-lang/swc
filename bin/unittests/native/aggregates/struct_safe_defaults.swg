@@ -16,7 +16,7 @@ struct PartialUndefinedEvent
     }
 
     kind: Kind
-    from: *void?
+    from: maybe *void
 }
 
 struct PartialUndefinedDefaults
@@ -59,10 +59,10 @@ struct PartialSliceLabels
     eight: string = "Eight"
 }
 
-func countHiddenDescriptors(values: const [..] PartialSliceDescriptor)->u64
+func countHiddenDescriptors(values: [..] const PartialSliceDescriptor)->u64
 {
     var result: u64
-    for &value in values where value.hidden
+    for ref value in values where value.hidden
     {
         result += 1
     }
@@ -72,7 +72,7 @@ func countHiddenDescriptors(values: const [..] PartialSliceDescriptor)->u64
 var g_PartialSliceLabels: PartialSliceLabels
 
 #[Swag.NoInline]
-func runtimeDescriptorLabels()->const *PartialSliceLabels => &g_PartialSliceLabels
+func runtimeDescriptorLabels()->*const PartialSliceLabels => ref g_PartialSliceLabels
 
 const PARTIAL_UNDEFINED_CONST: PartialUndefinedDefaults
 const ALL_UNDEFINED_CONST:     AllUndefinedDefaults
@@ -135,7 +135,7 @@ const ALL_UNDEFINED_CONST:     AllUndefinedDefaults
 // including when a temporary array is passed directly as a slice.
 #test
 {
-    let descriptors: const [..] PartialSliceDescriptor = [
+    let descriptors: [..] const PartialSliceDescriptor = [
         PartialSliceDescriptor{"one", runtimeDescriptorLabels().one, .Value},
         PartialSliceDescriptor{"two", runtimeDescriptorLabels().two, .Value},
         PartialSliceDescriptor{"three", runtimeDescriptorLabels().three, .Value},

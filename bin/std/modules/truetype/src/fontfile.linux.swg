@@ -54,7 +54,7 @@ func readParallelFontRange(stream: *File.FileStream, offset: u64, buffer: [..] u
     {
         let start = index * partSize
         let size  = index + 1 == workers ? length - start : partSize
-        group.spawn(func|fd, offset, destination, start, size, index, &parts|()
+        group.spawn(func|fd, offset, destination, start, size, index, ref parts|()
         {
             parts[index] = readPositionalPart(fd, offset + start, destination + start, size)
         })

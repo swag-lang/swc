@@ -1,22 +1,22 @@
 #global private
 
 // A slice parameter is a handle to storage owned elsewhere: whether the parameter can be
-// reassigned says nothing about its elements. '&name' must therefore bind a mutable address
+// reassigned says nothing about its elements. 'ref name' must therefore bind a mutable address
 // in an inline function and in a macro exactly as it does in an ordinary function.
 
 #[Swag.Inline]
 func forRefInlineBump(values: [..] s32, action: func||(*s32))
 {
-    for &value in values
+    for ref value in values
     {
         action(value)
     }
 }
 
 #[Swag.Inline]
-func(T) forRefInlineGenericBump(values: [..] T, action: func||(*T))
+func forRefInlineGenericBump!{T}(values: [..] T, action: func||(*T))
 {
-    for &value in values
+    for ref value in values
     {
         action(value)
     }
@@ -25,9 +25,9 @@ func(T) forRefInlineGenericBump(values: [..] T, action: func||(*T))
 #[Swag.Macro]
 func forRefMacroBump(values: [..] s32)
 {
-    for &value in values
+    for ref value in values
     {
-        value[] += 100
+        deref value += 100
     }
 }
 
@@ -36,8 +36,8 @@ func forRefMacroBump(values: [..] s32)
     func run()->s32
     {
         var values = [1, 2, 3]
-        forRefInlineBump(values, func(value: *s32) { value[] += 1 })
-        forRefInlineGenericBump(values, func(value: *s32) { value[] += 10 })
+        forRefInlineBump(values, func(value: *s32) { deref value += 1 })
+        forRefInlineGenericBump(values, func(value: *s32) { deref value += 10 })
         forRefMacroBump(values)
         return values[0] + values[1] + values[2]
     }

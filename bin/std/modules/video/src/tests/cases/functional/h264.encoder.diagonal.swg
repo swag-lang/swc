@@ -20,13 +20,13 @@ private func diagonalFixture()->Nv12Frame fail
 
     let image = Image.create(128, 128, .RGB8, rgb.toSlice())
     var result: Nv12Frame
-    try result.convertFrom(&image)
+    try result.convertFrom(ref image)
     return result
 }
 
 private impl Nv12Frame
 {
-    mtd setDiagonalDecoded(frame: const *PlanarFrame)
+    mtd setDiagonalDecoded(frame: *const PlanarFrame)
     {
         .width  = frame.width
         .height = frame.height
@@ -40,7 +40,7 @@ private impl Nv12Frame
         }
     }
 
-    mtd setDiagonalShift(source: const *Nv12Frame)
+    mtd setDiagonalShift(source: *const Nv12Frame)
     {
         .width  = source.width
         .height = source.height
@@ -72,7 +72,7 @@ private impl Nv12Frame
     }
 }
 
-private func requireDiagonalInterior(decoded: const *PlanarFrame, moved: const *Nv12Frame)
+private func requireDiagonalInterior(decoded: *const PlanarFrame, moved: *const Nv12Frame)
 {
     let expectedY = moved.luma()
     for row in 16_u64 until 128
@@ -107,20 +107,20 @@ private func requireDiagonalInterior(decoded: const *PlanarFrame, moved: const *
         let source  = expect diagonalFixture()
         var encoder = expect H264.Encoder.create(128, 128, quantizationQp: 0, sliceCount: count)
         var writer  = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
-        expect writer.addPacket(expect encoder.encode(&source, 0, 3_000))
+        expect writer.addPacket(expect encoder.encode(ref source, 0, 3_000))
         expect writer.flush()
         var decodedSource: Nv12Frame
         scope
         {
             var reader = expect Reader.open(path)
             var decoded: PlanarFrame
-            expect reader.decodeFramePlanesInto(&decoded, 0)
-            decodedSource.setDiagonalDecoded(&decoded)
+            expect reader.decodeFramePlanesInto(ref decoded, 0)
+            decodedSource.setDiagonalDecoded(ref decoded)
         }
 
         var moved: Nv12Frame
-        moved.setDiagonalShift(&decodedSource)
-        let packet = expect encoder.encode(&moved, 3_000, 3_000)
+        moved.setDiagonalShift(ref decodedSource)
+        let packet = expect encoder.encode(ref moved, 3_000, 3_000)
         Swag.require(packet.bytes.count < 7_000)
         expect writer.addPacket(packet)
         expect writer.flush()
@@ -129,20 +129,20 @@ private func requireDiagonalInterior(decoded: const *PlanarFrame, moved: const *
         {
             var prefix = expect Reader.open(path)
             var picture: PlanarFrame
-            expect prefix.decodeFramePlanesInto(&picture, 1)
-            requireDiagonalInterior(&picture, &moved)
-            firstDecoded.setDiagonalDecoded(&picture)
+            expect prefix.decodeFramePlanesInto(ref picture, 1)
+            requireDiagonalInterior(ref picture, ref moved)
+            firstDecoded.setDiagonalDecoded(ref picture)
         }
 
         var movedAgain: Nv12Frame
-        movedAgain.setDiagonalShift(&firstDecoded)
-        let second = expect encoder.encode(&movedAgain, 6_000, 3_000)
+        movedAgain.setDiagonalShift(ref firstDecoded)
+        let second = expect encoder.encode(ref movedAgain, 6_000, 3_000)
         Swag.require(second.bytes.count < 4_000)
         expect writer.addPacket(second)
         expect writer.end()
         var reader = expect Reader.open(path)
         var decoded: PlanarFrame
-        expect reader.decodeFramePlanesInto(&decoded, 2)
-        requireDiagonalInterior(&decoded, &movedAgain)
+        expect reader.decodeFramePlanesInto(ref decoded, 2)
+        requireDiagonalInterior(ref decoded, ref movedAgain)
     }
 }

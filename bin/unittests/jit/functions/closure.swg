@@ -25,7 +25,7 @@ func makeCounter(start: s32)->func||()->s32
 
 func runParamRefCapture(seed: s32)->s32
 {
-    let cb: func||()->s32 = func|&seed|()->s32
+    let cb: func||()->s32 = func|ref seed|()->s32
     {
         seed += 2
         return seed
@@ -39,7 +39,7 @@ func runParamRefCapture(seed: s32)->s32
 func runLocalRefCapture()->s32
 {
     var total = 5
-    let cb: func||(s32)->s32 = func|&total|(value: s32)->s32
+    let cb: func||(s32)->s32 = func|ref total|(value: s32)->s32
     {
         total += value
         return total
@@ -69,7 +69,7 @@ func makeNested(base: s32)->func||()->s32
 #test
 {
     let fromLambda:   func||(s32)->s32 = func(value: s32)->s32 { return value * 3 }
-    let fromFunction: func||(s32)->s32 = &addOne
+    let fromFunction: func||(s32)->s32 = ref addOne
     Swag.require(fromLambda(4) == 12)
     Swag.require(fromFunction(4) == 5)
 }

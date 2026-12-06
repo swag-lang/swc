@@ -29,14 +29,14 @@ internal func blockBytes(format: Format)->u64
 }
 
 #[Swag.Inline]
-func readBlockWord(source: const [*] u8)->u32
+func readBlockWord(source: [*] const u8)->u32
 {
-    let word = cast(const *u32, source)[]
+    let word = deref cast(*const u32, source)
     return Core.BIG_ENDIAN ? Swag.byteSwap(word) : word
 }
 
 #[Swag.Inline]
-func colorPalette(source: const [*] u8, forceFourColors: bool)->Simd.U32x4
+func colorPalette(source: [*] const u8, forceFourColors: bool)->Simd.U32x4
 {
     const EndpointWords = cast(Simd.U8x16, [0_u8, 1, 0, 1, 0, 1, 0, 1, 2, 3, 2, 3, 2, 3, 2, 3])
     const HighShift     = cast(Simd.U16x8, [1_u16, 32, 2048, 0, 1, 32, 2048, 0])
@@ -70,7 +70,7 @@ func colorPalette(source: const [*] u8, forceFourColors: bool)->Simd.U32x4
 }
 
 #[Swag.Inline]
-func alphaPalette(result: *[8] u8, source: const [*] u8)
+func alphaPalette(result: *[8] u8, source: [*] const u8)
 {
     const WeightsA7 = cast(Simd.U16x8, [7_u16, 0, 6, 5, 4, 3, 2, 1])
     const WeightsB7 = cast(Simd.U16x8, [0_u16, 7, 1, 2, 3, 4, 5, 6])
@@ -85,13 +85,13 @@ func alphaPalette(result: *[8] u8, source: const [*] u8)
                 ? Simd.mulHigh(a * WeightsA7 + b * WeightsB7, Simd.splat(9363_u16))
                 : Simd.mulHigh(a * WeightsA5 + b * WeightsB5, Simd.splat(13108_u16)) | LastValue
     let values = cast #bit(Simd.S16x8, words)
-    cast(*u64, result)[] = cast #bit(Simd.U64x2, Simd.packUnsigned(values, values))[0]
+    deref cast(*u64, result) = cast #bit(Simd.U64x2, Simd.packUnsigned(values, values))[0]
 }
 
 #[Swag.Inline]
-func loadAlphaBits(source: const [*] u8)->u64
+func loadAlphaBits(source: [*] const u8)->u64
 {
-    let indices = cast(const *u64, source)[]
+    let indices = deref cast(*const u64, source)
     return Core.BIG_ENDIAN ? Swag.byteSwap(indices) : indices
 }
 
@@ -123,12 +123,12 @@ func alphaRow(palette: *[8] u8, indices: u16)->Simd.U32x4
     // Bring each three-bit index to bit 9 in two lanes and replicate the key over RGBA.
     const Shift = cast(Simd.U16x8, [512_u16, 512, 64, 64, 8, 8, 1, 1])
     let keys   = ((Simd.splat(indices) * Shift) >> 9) & 7_u16
-    let lookup = cast #bit(Simd.U8x16, Simd.splat(cast(*u64, palette)[]))
+    let lookup = cast #bit(Simd.U8x16, Simd.splat(deref cast(*u64, palette)))
     return cast #bit(Simd.U32x4, Simd.shuffle(lookup, cast #bit(Simd.U8x16, (keys * 257_u16))))
 }
 
 #[Swag.Inline]
-private func alphaBlock(palette: const *[8] u8, indices: u64)->Simd.U8x16
+private func alphaBlock(palette: *const ([8] u8), indices: u64)->Simd.U8x16
 {
     // Each group uses the same three source bytes, laid out as eight little-endian words.
     const FirstWords  = cast(Simd.U8x16, [0_u8, 1, 0, 1, 0, 1, 1, 2, 1, 2, 1, 2, 2, 3, 2, 3])
@@ -139,12 +139,12 @@ private func alphaBlock(palette: const *[8] u8, indices: u64)->Simd.U8x16
     let second = cast #bit(Simd.U16x8, Simd.shuffle(packed, SecondWords))
     let low    = cast #bit(Simd.S16x8, ((first * Shifts) >> 13))
     let high   = cast #bit(Simd.S16x8, ((second * Shifts) >> 13))
-    let lookup = cast #bit(Simd.U8x16, Simd.splat(cast(const *u64, palette)[]))
+    let lookup = cast #bit(Simd.U8x16, Simd.splat(deref cast(*const u64, palette)))
     return Simd.shuffle(lookup, Simd.packUnsigned(low, high))
 }
 
 #[Swag.Inline]
-private func(FMT: Format) storeChannelBlock(target: [*] u32, rowStep: s64, red, green: Simd.U8x16)
+private func storeChannelBlock!{FMT: Format}(target: [*] u32, rowStep: s64, red, green: Simd.U8x16)
 {
     let opaque = Simd.splat(255_u8)
     let blue   = FMT == .BC4 ? red : Simd.splat(0_u8)
@@ -168,7 +168,7 @@ private func explicitAlphaBlock(indices: u64)->Simd.U8x16
     return nibbles | cast #bit(Simd.U8x16, (cast #bit(Simd.U16x8, nibbles) << 4))
 }
 
-private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, columns, first, end, oneBlock: u64, sourceTopDown: bool)
+private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool)
 {
     let width     = cast(u64, image.width)
     let height    = cast(u64, image.height)
@@ -191,11 +191,11 @@ private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, 
             #static if FMT == .BC7
             {
                 var rgba: [16] u32
-                decodeBc7Block(block, &rgba)
+                decodeBc7Block(block, ref rgba)
                 for row in countY
                 {
                     let target = targetRow + cast(s64, row) * rowStep + firstX
-                    Memory.copy(target, &rgba[row * 4], countX * 4)
+                    Memory.copy(target, ref rgba[row * 4], countX * 4)
                 }
 
                 continue
@@ -218,13 +218,13 @@ private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, 
             }
             else if FMT == .BC3 or FMT == .BC4 or FMT == .BC5
             {
-                alphaPalette(&firstPalette, block)
+                alphaPalette(ref firstPalette, block)
                 firstIndices = loadAlphaBits(block) >> 16
             }
 
             #static if FMT == .BC5
             {
-                alphaPalette(&secondPalette, block + 8)
+                alphaPalette(ref secondPalette, block + 8)
                 secondIndices = loadAlphaBits(block + 8) >> 16
             }
 
@@ -232,14 +232,14 @@ private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, 
             {
                 if countX == 4 and countY == 4
                 {
-                    let red = alphaBlock(&firstPalette, firstIndices)
+                    let red = alphaBlock(ref firstPalette, firstIndices)
                     #static if FMT == .BC4
                     {
                         storeChannelBlock!{Format.BC4}(targetRow + firstX, rowStep, red, red)
                     }
                     else
                     {
-                        let green = alphaBlock(&secondPalette, secondIndices)
+                        let green = alphaBlock(ref secondPalette, secondIndices)
                         storeChannelBlock!{Format.BC5}(targetRow + firstX, rowStep, red, green)
                     }
 
@@ -258,7 +258,7 @@ private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, 
                     }
                     else
                     {
-                        blockAlpha = alphaBlock(&firstPalette, firstIndices)
+                        blockAlpha = alphaBlock(ref firstPalette, firstIndices)
                     }
                 }
             }
@@ -272,14 +272,14 @@ private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, 
                     var rgba: Simd.U32x4
                     #static if FMT == .BC4 or FMT == .BC5
                     {
-                        let red = alphaRow(&firstPalette, cast(u16, ((firstIndices >> (row * 12)) & 0xFFF)))
+                        let red = alphaRow(ref firstPalette, cast(u16, ((firstIndices >> (row * 12)) & 0xFFF)))
                         #static if FMT == .BC4
                         {
                             rgba = red | 0xFF000000_u32
                         }
                         else
                         {
-                            let green = alphaRow(&secondPalette, cast(u16, ((secondIndices >> (row * 12)) & 0xFFF)))
+                            let green = alphaRow(ref secondPalette, cast(u16, ((secondIndices >> (row * 12)) & 0xFFF)))
                             rgba = (red & 255_u32) | (green & 0xFF00_u32) | 0xFF000000_u32
                         }
                     }
@@ -342,15 +342,15 @@ private func(FMT: Format) decodeBlockRange(image: *Image, source: const [*] u8, 
 
 private const ParallelOutputBytes = 64_u64 * 1024 * 1024
 
-private func repeatedTextureBlock(source: const [*] u8, blockCount, blockSize: u64)->bool
+private func repeatedTextureBlock(source: [*] const u8, blockCount, blockSize: u64)->bool
 {
     let size    = blockCount * blockSize
     let last    = source + size - blockSize
     var pattern = Simd.load(source)
     if blockSize == 8
     {
-        let word = cast(const *u64, source)[]
-        if cast(const *u64, last)[] != word
+        let word = deref cast(*const u64, source)
+        if deref cast(*const u64, last) != word
         {
             return false
         }
@@ -377,10 +377,10 @@ private func repeatedTextureBlock(source: const [*] u8, blockCount, blockSize: u
     return true
 }
 
-private func(FMT: Format) fillRepeatedTexture(image: *Image, source: const [*] u8, blockSize: u64, sourceTopDown: bool)
+private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const u8, blockSize: u64, sourceTopDown: bool)
 {
     var tile = Image.create(4, 4, .RGBA8)
-    decodeBlockRange!{FMT}(&tile, source, 1, 0, 1, blockSize, false)
+    decodeBlockRange!{FMT}(ref tile, source, 1, 0, 1, blockSize, false)
     let width     = cast(u64, image.width)
     let height    = cast(u64, image.height)
     let rowBytes  = cast(u64, image.rowStride)
@@ -428,7 +428,7 @@ private func(FMT: Format) fillRepeatedTexture(image: *Image, source: const [*] u
     }
 }
 
-private func(FMT: Format) decodeBlocks(image: *Image, source: const [*] u8, columns, rows, oneBlock: u64, sourceTopDown: bool)
+private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, columns, rows, oneBlock: u64, sourceTopDown: bool)
 {
     // Scanning encoded blocks costs much less than reconstructing identical rows.
     if image.byteCount >= 1024 * 1024 and repeatedTextureBlock(source, columns * rows, oneBlock)
@@ -459,7 +459,7 @@ private func(FMT: Format) decodeBlocks(image: *Image, source: const [*] u8, colu
     decodeBlockRange!{FMT}(image, source, columns, 0, rows, oneBlock, sourceTopDown)
 }
 
-internal func decode(image: *Image, source: const [..] u8, format: Format, sourceTopDown = true) fail
+internal func decode(image: *Image, source: [..] const u8, format: Format, sourceTopDown = true) fail
 {
     let columns  = (cast(u64, image.width) + 3) / 4
     let rows     = (cast(u64, image.height) + 3) / 4

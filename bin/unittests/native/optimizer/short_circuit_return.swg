@@ -11,9 +11,9 @@ struct Box
 }
 
 #[Swag.Optimize(true), Swag.NoInline]
-func inside(b: const *Box, px, py: s32)->bool => px >= b.x and py >= b.y and px < b.x + b.w and py < b.y + b.h
+func inside(b: *const Box, px, py: s32)->bool => px >= b.x and py >= b.y and px < b.x + b.w and py < b.y + b.h
 #[Swag.Optimize(false), Swag.NoInline]
-func insideRef(b: const *Box, px, py: s32)->bool => px >= b.x and py >= b.y and px < b.x + b.w and py < b.y + b.h
+func insideRef(b: *const Box, px, py: s32)->bool => px >= b.x and py >= b.y and px < b.x + b.w and py < b.y + b.h
 
 #[Swag.Optimize(true), Swag.NoInline]
 func anyEdge(a, b, c, d: s64)->bool => a == 0 or b < 0 or c > d or d == 7
@@ -32,7 +32,7 @@ func mixedRef(a, b, c: u32)->bool => (a < b and b < c) or c == 0
     {
         for py in -1 to 8
         {
-            Swag.require(inside(&box, px, py) == insideRef(&box, px, py))
+            Swag.require(inside(ref box, px, py) == insideRef(ref box, px, py))
         }
     }
 

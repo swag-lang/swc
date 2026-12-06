@@ -3,13 +3,13 @@
 struct Value { first, second: u64 }
 
 #[Swag.NoInline]
-func fillLocal(target: *u64) { target[] = 223 }
+func fillLocal(target: *u64) { deref target = 223 }
 
 #[Swag.NoInline]
 func makeAfterLocalWrite()->Value
 {
     var local: u64
-    fillLocal(&local)
+    fillLocal(ref local)
     return {first: local}
 }
 
@@ -19,21 +19,21 @@ func makeFallible(value: u64)->Value fail => {first: value}
 #[Swag.NoInline]
 func writeOther(value: Value, target: *u64)->u64
 {
-    target[] = 227
+    deref target = 227
     return value.first
 }
 
 #test
 {
     var other: u64
-    let result = writeOther(makeAfterLocalWrite(), &other)
+    let result = writeOther(makeAfterLocalWrite(), ref other)
     Swag.require(result == 223 and other == 227)
 }
 
 #test
 {
     var other: u64
-    let result = writeOther(expect makeFallible(229), &other)
+    let result = writeOther(expect makeFallible(229), ref other)
     Swag.require(result == 229 and other == 227)
 }
 
@@ -46,6 +46,6 @@ func relayFallible(value: u64, target: *u64)->u64 fail
 #test
 {
     var other: u64
-    let result = expect relayFallible(239, &other)
+    let result = expect relayFallible(239, ref other)
     Swag.require(result == 239 and other == 227)
 }

@@ -49,17 +49,17 @@ func buildExpandedImage(source: Image)->Image
 
 func buildTransformCards(source: Image)
 {
-    setImageCard(&g_TransformCards[0], "Detail crop", "cropped(...) + expand(...)", buildDetailCropImage(source))
-    setImageCard(&g_TransformCards[1], "Wide crop", "cropped(...) + expand(...)", buildPanoramaCropImage(source))
-    setImageCard(&g_TransformCards[2], "Mirror", "mirror()", buildMirroredImage(source))
-    setImageCard(&g_TransformCards[3], "Flip", "flip()", buildFlippedImage(source))
-    setImageCard(&g_TransformCards[4], "Rotate 90", "rotated(.Clockwise90)", buildRotatedImage(source, .Clockwise90))
-    setImageCard(&g_TransformCards[5], "Rotate 180", "rotated(.HalfTurn)", buildRotatedImage(source, .HalfTurn))
-    setImageCard(&g_TransformCards[6],
+    setImageCard(ref g_TransformCards[0], "Detail crop", "cropped(...) + expand(...)", buildDetailCropImage(source))
+    setImageCard(ref g_TransformCards[1], "Wide crop", "cropped(...) + expand(...)", buildPanoramaCropImage(source))
+    setImageCard(ref g_TransformCards[2], "Mirror", "mirror()", buildMirroredImage(source))
+    setImageCard(ref g_TransformCards[3], "Flip", "flip()", buildFlippedImage(source))
+    setImageCard(ref g_TransformCards[4], "Rotate 90", "rotated(.Clockwise90)", buildRotatedImage(source, .Clockwise90))
+    setImageCard(ref g_TransformCards[5], "Rotate 180", "rotated(.HalfTurn)", buildRotatedImage(source, .HalfTurn))
+    setImageCard(ref g_TransformCards[6],
                  "Rotate 270",
                  "rotated(.Clockwise270)",
                  buildRotatedImage(source, .Clockwise270))
-    setImageCard(&g_TransformCards[7], "Expand frame", "expand(30, 18, 30, 18)", buildExpandedImage(source))
+    setImageCard(ref g_TransformCards[7], "Expand frame", "expand(30, 18, 30, 18)", buildExpandedImage(source))
 }
 
 func drawTransformPage(painter: *Pixel.Painter)

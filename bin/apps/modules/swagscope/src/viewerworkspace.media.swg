@@ -25,13 +25,13 @@ struct SceneLinks
 
 struct ScenePlayer
 {
-    film:  *Viewers.Film.Panel?
-    sound: *Viewers.Sound.Panel?
+    film:  maybe *Viewers.Film.Panel
+    sound: maybe *Viewers.Sound.Panel
 }
 
 impl ScenePlayer
 {
-    func from(document: *ViewerWindow?)->ScenePlayer
+    func from(document: maybe *ViewerWindow)->ScenePlayer
     {
         switch document?.currentView
         {
@@ -162,7 +162,7 @@ impl ViewerWorkspace
         return .allMedia(scene)
     }
 
-    mtd allMedia(scene: const *ViewerScene)->bool
+    mtd allMedia(scene: *const ViewerScene)->bool
     {
         for view in scene.views where not isTimedMedia(.scenePlaybackKind(view))
         {
@@ -188,9 +188,9 @@ impl ViewerWorkspace
         return false
     }
 
-    private mtd isScenePlaybackView(view: const *SceneView)->bool => .scenePlaybackKind(view) != .None
+    private mtd isScenePlaybackView(view: *const SceneView)->bool => .scenePlaybackKind(view) != .None
 
-    private mtd scenePlaybackKind(view: const *SceneView)->ScenePlaybackKind
+    private mtd scenePlaybackKind(view: *const SceneView)->ScenePlaybackKind
     {
         let document = view.document
         if document and
@@ -221,7 +221,7 @@ impl ViewerWorkspace
 
         let name:  string = document and not document.pendingFile.isEmpty() ? document.pendingFile : view.path
         var index: u64
-        if .primary.index.namePlugin(name, &index)
+        if .primary.index.namePlugin(name, ref index)
         {
             return playbackKindForPlugin(.primary.index.plugins[index].key)
         }
@@ -240,29 +240,29 @@ impl ViewerWorkspace
         }
     }
 
-    mtd usesLinkedTransport(scene: const *ViewerScene)->bool =>
+    mtd usesLinkedTransport(scene: *const ViewerScene)->bool =>
         .usesSharedEnd(scene) or (.comparisonVisible() and scene.linked and scene.links.playback and .isMediaScene())
 
-    private mtd usesSharedEnd(scene: const *ViewerScene)->bool =>
+    private mtd usesSharedEnd(scene: *const ViewerScene)->bool =>
         .isMediaScene() and
         .effectiveEndMode(scene) != .Independent
 
-    mtd effectiveEndMode(scene: const *ViewerScene)->SceneEndMode =>
+    mtd effectiveEndMode(scene: *const ViewerScene)->SceneEndMode =>
         scene.linked and scene.links.playback ? scene.links.end : .Independent
 
     mtd scenePlayer()->ScenePlayer => ScenePlayer.from(.activeDocument())
 
-    mtd mediaLeader(scene: const *ViewerScene)->u64 =>
+    mtd mediaLeader(scene: *const ViewerScene)->u64 =>
         scene.links.mode == .Leader and scene.links.leader < scene.views.count ? scene.links.leader : scene.active
 
-    mtd audibleIndex(scene: const *ViewerScene)->u64
+    mtd audibleIndex(scene: *const ViewerScene)->u64
     {
         if scene.links.solo < scene.views.count
         {
             return scene.links.solo
         }
 
-        if isTimedMedia(.scenePlaybackKind(&scene.views[scene.active]))
+        if isTimedMedia(.scenePlaybackKind(ref scene.views[scene.active]))
         {
             return scene.active
         }
@@ -359,7 +359,7 @@ impl ViewerWorkspace
     {
         let workspace = me
         let anchor    = .isMediaScene() ? .mediaLinks : .mediaTransport
-        return OptionSheet.View.create(&anchor.button,
+        return OptionSheet.View.create(ref anchor.button,
                                        func|workspace|(page) { workspace.describeLinks(page) },
                                        owner: .activeDocument())
     }
@@ -367,19 +367,19 @@ impl ViewerWorkspace
     mtd showMediaLinks()
     {
         let anchor = .isMediaScene() ? .mediaLinks : .mediaTransport
-        .createMediaLinkSheet().doModal(&anchor.button, autoDestroy: true)
+        .createMediaLinkSheet().doModal(ref anchor.button, autoDestroy: true)
     }
 
     mtd createMediaTransportSheet()->*OptionSheet.View
     {
-        return OptionSheet.View.create(&.mediaTransport.button,
+        return OptionSheet.View.create(ref .mediaTransport.button,
                                        func|workspace = me|(page) { workspace.describeTransport(page) },
                                        owner: .activeDocument())
     }
 
     mtd showMediaTransport()
     {
-        .createMediaTransportSheet().doModal(&.mediaTransport.button, autoDestroy: true)
+        .createMediaTransportSheet().doModal(ref .mediaTransport.button, autoDestroy: true)
     }
 
     mtd canPlayScene()->bool
@@ -398,7 +398,7 @@ impl ViewerWorkspace
         return false
     }
 
-    private mtd canPlayView(view: const *SceneView)->bool
+    private mtd canPlayView(view: *const SceneView)->bool
     {
         let kind = .scenePlaybackKind(view)
         if isTimedMedia(kind)
@@ -460,7 +460,7 @@ impl ViewerWorkspace
         }
         else if not transport
         {
-            .stopTimer(&.mediaTimer)
+            .stopTimer(ref .mediaTimer)
         }
     }
 
@@ -626,7 +626,7 @@ impl ViewerWorkspace
     {
         let scene = unwrap .scene()
         scene.links.end = .Independent
-        for &view in scene.views where .isScenePlaybackView(view)
+        for ref view in scene.views where .isScenePlaybackView(view)
         {
             view.playMode = mode
             view.document?.setPlayMode(mode, save: false)
@@ -787,7 +787,7 @@ impl ViewerWorkspace
         .seekLinkedViews(scene, seconds, source)
     }
 
-    private mtd seekLinkedViews(scene: const *ViewerScene, seconds: f64, source: u64)
+    private mtd seekLinkedViews(scene: *const ViewerScene, seconds: f64, source: u64)
     {
         if not scene.linked or not scene.links.time or not .isMediaScene()
         {
@@ -856,7 +856,7 @@ impl ViewerWorkspace
         }
 
         let origin = .scenePlayer().seconds()
-        for &view in scene.views
+        for ref view in scene.views
         {
             view.offset = ScenePlayer.from(view.document).seconds() - origin
         }
@@ -875,7 +875,7 @@ impl ViewerWorkspace
         var beginning, end: f64
         if shared
         {
-            for &view in scene.views
+            for ref view in scene.views
             {
                 let sound = ScenePlayer.from(view.document).sound
                 if sound
@@ -887,7 +887,7 @@ impl ViewerWorkspace
             }
         }
 
-        for &view in scene.views
+        for ref view in scene.views
         {
             let sound = ScenePlayer.from(view.document).sound
             if sound
@@ -976,7 +976,7 @@ impl ViewerWorkspace
             }
         }
 
-        for &view, index in scene.views
+        for ref view, index in scene.views
         {
             let wasBehind = view.behind
             defer statusChanged = statusChanged or view.behind != wasBehind

@@ -45,7 +45,7 @@ namespace compiler1629
     #test
     {
         var arr: [64] u8
-        var ptr = cast([*] ([*] void?), &arr[0])
+        var ptr = cast([*] maybe [*] void, ref arr[0])
         ptr[0] = null
         Swag.require(ptr[0] == null)
     }
@@ -113,7 +113,7 @@ namespace compiler1640
     //
     #test
     {
-        var c: [*] u8? = null
+        var c: maybe [*] u8 = null
         c += 0xFF00
         var usedBuckets: u32
         usedBuckets = c ? 1 : 0
@@ -191,15 +191,15 @@ namespace compiler1661
 
     #test
     {
-        var addr1: *TT?        = null
-        var addr:  [1] *(*TT?) = [&addr1]
+        var addr1: maybe *TT        = null
+        var addr:  [1] *maybe *TT = [ref addr1]
         var value: TT
         discard value
 
         // addr1[0] = &value
 
         // Swag.print(addr[0].value)
-        Swag.require(addr[0] == &addr1)
+        Swag.require(addr[0] == ref addr1)
     }
 }
 
@@ -215,8 +215,8 @@ namespace compiler1662
     #test
     {
         var value: s64             = 666
-        var addr1: [*] s64         = cast([*] s64, &value)
-        var addr:  [1] [*] [*] s64 = [cast([*] [*] s64, &addr1)]
+        var addr1: [*] s64         = cast([*] s64, ref value)
+        var addr:  [1] [*] [*] s64 = [cast([*] [*] s64, ref addr1)]
 
         Swag.require(addr[0][0][0] == 666)
     }
@@ -234,8 +234,8 @@ namespace compiler1663
     #test
     {
         var value: TT
-        var addr1: [*] TT         = cast([*] TT, &value)
-        var addr:  [1] [*] [*] TT = [cast([*] [*] TT, &addr1)]
+        var addr1: [*] TT         = cast([*] TT, ref value)
+        var addr:  [1] [*] [*] TT = [cast([*] [*] TT, ref addr1)]
 
         // Swag.print(addr1.value)
         Swag.require(addr[0][0].value == 456)
@@ -254,9 +254,9 @@ namespace compiler1664
     #test
     {
         var value: TT
-        var addr:  [2, 2] (*TT?) = cast(*TT?, null)
+        var addr:  [2, 2] maybe *TT = cast(maybe *TT, null)
 
-        addr[0, 0] = &value
+        addr[0, 0] = ref value
 
         // Swag.print(addr[0,0].value)
         Swag.require(addr[0, 0]!.value == 456)
@@ -302,7 +302,7 @@ namespace compiler1668
 
     #test
     {
-        let ptr = &function
+        let ptr = ref function
         Swag.require(ptr(50) == 100)
     }
 }
@@ -319,7 +319,7 @@ namespace compiler1669
 
     #test
     {
-        let ptr = &function
+        let ptr = ref function
         Swag.require(ptr(50) == 0)
     }
 }
@@ -942,16 +942,16 @@ namespace compiler287
     #test
     {
         var a: bool = true
-        let b       = &a
-        let c       = b[]
+        let b       = ref a
+        let c       = deref b
         Swag.require(c == true)
     }
 
     #test
     {
         var a: s32 = 666
-        let b      = &a
-        let c      = b[]
+        let b      = ref a
+        let c      = deref b
         Swag.require(c == 666)
     }
 }
@@ -977,10 +977,10 @@ namespace compiler322
     #test
     {
         var a: s32  = 666
-        let b       = &a
+        let b       = ref a
         var c: *s32 = b
-        c = b; Swag.require(b[] == 666)
-        Swag.require(c[] == 666)
+        c = b; Swag.require(deref b == 666)
+        Swag.require(deref c == 666)
         /*Swag.assert(a == 1);
     	b[0] = 666;
 	Swag.assert(a == 666);*/
@@ -994,9 +994,9 @@ namespace compiler323
     #test
     {
         var a: s32 = 1
-        var b      = &a
-        b[] = 666; Swag.require(a == 666)
-        Swag.require(b[] == a)
+        var b      = ref a
+        deref b = 666; Swag.require(a == 666)
+        Swag.require(deref b == a)
     }
 }
 
@@ -1091,9 +1091,9 @@ namespace compiler342
     {
         var a   = 0
         var b   = 0
-        let pa1 = &a
-        let pa2 = &a
-        let pb  = &b
+        let pa1 = ref a
+        let pa2 = ref a
+        let pb  = ref b
         Swag.require(pa1 == pa2)
         Swag.require(pb > pa1)
         Swag.require(pa1 < pb)
@@ -1109,7 +1109,7 @@ namespace compiler343
     //
     #test
     {
-        let a: *s32? = null
+        let a: maybe *s32 = null
         Swag.require(a == null)
     }
 }
@@ -1122,7 +1122,7 @@ namespace compiler344
     {
         var a: s32
         Swag.require(a == 0)
-        var b: *s32? = null
+        var b: maybe *s32 = null
         Swag.require(b == null)
     }
 }

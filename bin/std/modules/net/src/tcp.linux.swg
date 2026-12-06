@@ -25,7 +25,7 @@ private func finishInterruptedConnect(handle: s32) fail
     var descriptor = Linux.pollfd{fd: handle, events: Linux.POLLOUT}
     for
     {
-        if Linux.poll(&descriptor, 1, -1) >= 0
+        if Linux.poll(ref descriptor, 1, -1) >= 0
         {
             break
         }
@@ -39,7 +39,7 @@ private func finishInterruptedConnect(handle: s32) fail
 
     var code: s32
     var size = cast(u32, #sizeof(s32))
-    if Linux.getsockopt(handle, Linux.SOL_SOCKET, Linux.SO_ERROR, &code, &size) < 0
+    if Linux.getsockopt(handle, Linux.SOL_SOCKET, Linux.SO_ERROR, ref code, ref size) < 0
     {
         fail NetworkError{code: Linux.errno()}
     }
@@ -61,7 +61,7 @@ impl TcpStream
         }
 
         let value = enabled ? 1_s32 : 0_s32
-        if Linux.setsockopt(cast(s32, .handle), Linux.IPPROTO_TCP, Linux.TCP_NODELAY, cast(const *void, &value), #sizeof(s32)) < 0
+        if Linux.setsockopt(cast(s32, .handle), Linux.IPPROTO_TCP, Linux.TCP_NODELAY, cast(*const void, ref value), #sizeof(s32)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
@@ -76,7 +76,7 @@ impl TcpStream
         }
 
         let value = enabled ? 1_s32 : 0_s32
-        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_KEEPALIVE, cast(const *void, &value), #sizeof(s32)) < 0
+        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_KEEPALIVE, cast(*const void, ref value), #sizeof(s32)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
@@ -92,7 +92,7 @@ impl TcpStream
 
         let timeout = Linux.timeval{tv_sec: cast(s64, timeoutMs / 1000),
                                     tv_usec: cast(s64, (timeoutMs % 1000) * 1000)}
-        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_RCVTIMEO, cast(const *void, &timeout), #sizeof(Linux.timeval)) < 0
+        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_RCVTIMEO, cast(*const void, ref timeout), #sizeof(Linux.timeval)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
@@ -108,7 +108,7 @@ impl TcpStream
 
         let timeout = Linux.timeval{tv_sec: cast(s64, timeoutMs / 1000),
                                     tv_usec: cast(s64, (timeoutMs % 1000) * 1000)}
-        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_SNDTIMEO, cast(const *void, &timeout), #sizeof(Linux.timeval)) < 0
+        if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_SNDTIMEO, cast(*const void, ref timeout), #sizeof(Linux.timeval)) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
@@ -129,11 +129,11 @@ impl TcpStream
         var result: s32
         if endpoint.address.family == .IPv4
         {
-            result = Linux.connect(handle, cast(const *Linux.sockaddr, cast(const *void, &address)), #sizeof(Linux.sockaddr_in))
+            result = Linux.connect(handle, cast(*const Linux.sockaddr, cast(*const void, ref address)), #sizeof(Linux.sockaddr_in))
         }
         else
         {
-            result = Linux.connect(handle, cast(const *Linux.sockaddr, cast(const *void, &address)), #sizeof(Linux.sockaddr_in6))
+            result = Linux.connect(handle, cast(*const Linux.sockaddr, cast(*const void, ref address)), #sizeof(Linux.sockaddr_in6))
         }
 
         if result < 0
@@ -207,7 +207,7 @@ impl TcpStream
     // A closed peer reports [[Net.NetworkError]] without raising SIGPIPE in the process.
     //
     // Fails with [[Core.Errors.BadParameterError]] when the stream is not open.
-    mtd write(buffer: const [..] u8)->u64 fail
+    mtd write(buffer: [..] const u8)->u64 fail
     {
         if not .open
         {
@@ -258,7 +258,7 @@ impl TcpListener
         let handle  = try newSocket(family)
         let address = nativeSocketAddress(endpoint)
         let length  = cast(u32, endpoint.address.family == .IPv4 ? #sizeof(Linux.sockaddr_in) : #sizeof(Linux.sockaddr_in6))
-        if Linux.bind(handle, cast(const *Linux.sockaddr, cast(const *void, &address)), length) < 0 or
+        if Linux.bind(handle, cast(*const Linux.sockaddr, cast(*const void, ref address)), length) < 0 or
            Linux.listen(handle, backlog) < 0
         {
             let code = Linux.errno()
@@ -310,12 +310,12 @@ impl TcpListener
 
         var address: NativeSocketAddress
         var size = cast(u32, #sizeof(NativeSocketAddress))
-        if Linux.getsockname(cast(s32, .handle), cast(*Linux.sockaddr, cast(*void, &address)), &size) < 0
+        if Linux.getsockname(cast(s32, .handle), cast(*Linux.sockaddr, cast(*void, ref address)), ref size) < 0
         {
             fail NetworkError{code: Linux.errno()}
         }
 
-        return try portableSocketEndpoint(cast(const *Linux.sockaddr, cast(const *void, &address)))
+        return try portableSocketEndpoint(cast(*const Linux.sockaddr, cast(*const void, ref address)))
     }
 
     // Blocks until a peer connects and returns an independently owned stream.

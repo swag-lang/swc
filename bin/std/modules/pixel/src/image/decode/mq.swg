@@ -83,7 +83,7 @@ internal struct Decoder
 {
     internal
     {
-        bytes:            const [..] u8 = ""
+        bytes:            [..] const u8 = ""
         offset:           u64
         code, interval:   u32
         bits:             u32
@@ -133,7 +133,7 @@ internal impl Decoder
 
     // Restarts the decoder on borrowed entropy bytes. Keep them alive until the last decision.
     // The byte reader supplies virtual termination bytes at the end of the slice.
-    mtd start(bytes: const [..] u8)
+    mtd start(bytes: [..] const u8)
     {
         .bytes            = bytes
         .offset           = 0
@@ -172,7 +172,7 @@ internal impl Decoder
     // A group of zero MPS decisions needs no context update when neither the code nor
     // the interval reaches the exchange or renormalization threshold.
     #[Swag.Inline]
-    mtd readEightZeros(context: const *Context)->bool
+    mtd readEightZeros(context: *const Context)->bool
     {
         let encoded = context.state
         let loss    = (Transitions[encoded] & 0xFFFF) * 8

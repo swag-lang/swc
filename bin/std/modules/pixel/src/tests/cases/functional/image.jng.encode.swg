@@ -58,9 +58,9 @@ using Swag, Core, Core.Errors
 
     let invalid = Image.create(9, 3, .RGB16)
     var error: Swag.Error
-    discard catch invalid.encode("test.jng") as error
+    discard catch invalid.encode("test.jng") into error
     Swag.require(error.value() is UnsupportedFormatError)
     let valid = Image.create(9, 3, .RGB8)
-    discard catch valid.encode("test.jng", Png.EncodeOptions{}) as error
+    discard catch valid.encode("test.jng", Png.EncodeOptions{}) into error
     Swag.require(error.value() is BadParameterError)
 }

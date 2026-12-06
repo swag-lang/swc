@@ -13,7 +13,7 @@ func waitForViewerNativeBounds(app: *Application, surface: *Surface, expected: M
     {
         app.runFrame()
         var origin = Math.Point{0, 0}
-        surface.surfaceToScreen(&origin)
+        surface.surfaceToScreen(ref origin)
         if surface.position == expected and
            origin == {expected.x, expected.y} and
            surface.renderingContext().width == cast(s32, expected.width) and
@@ -27,7 +27,7 @@ func waitForViewerNativeBounds(app: *Application, surface: *Surface, expected: M
     }
 
     var origin = Math.Point{0, 0}
-    surface.surfaceToScreen(&origin)
+    surface.surfaceToScreen(ref origin)
     Console.println("Requested bounds: ",
                     expected.x,
                     ",",
@@ -63,7 +63,7 @@ func waitForViewerNativeBounds(app: *Application, surface: *Surface, expected: M
 {
     Swag.require(Env.variable("SWAG_TEST_ISOLATED_X11") == "1")
     var app: Application
-    registerAppStrings(&app.resources)
+    registerAppStrings(ref app.resources)
     let surface = expect app.createSurface(80, 50, ViewerWindow.MinWidth, 680, surfaceId: "scope-linux-placement-test")
     let window  = ViewerWindow.create(surface.wnd, createViewerPluginRegistry())
     window.openFile(Path.combine(testSourceRoot(#curlocation), "datas/markdown.images.md"), remember: false)
@@ -85,28 +85,28 @@ func waitForViewerNativeBounds(app: *Application, surface: *Surface, expected: M
     Swag.require(not expect cast(*Markdown.View, window.currentView).isLoading())
     let normal  = surface.position
     let monitor = Env.monitorForRectangle(normal)
-    expect waitForViewerNativeBounds(&app, surface, normal)
+    expect waitForViewerNativeBounds(ref app, surface, normal)
 
     for fromMaximized in [false, true, false]
     {
         if fromMaximized
         {
             surface.showMaximized()
-            expect waitForViewerNativeBounds(&app, surface, monitor.physicalWorkArea)
+            expect waitForViewerNativeBounds(ref app, surface, monitor.physicalWorkArea)
             Swag.require(surface.isMaximized)
         }
 
         let previous = surface.position
         window.sendCommandEvent(ViewerCommands.FullScreen)
         Swag.require(window.fullScreen and not surface.isMaximized)
-        expect waitForViewerNativeBounds(&app, surface, monitor.physicalBounds)
+        expect waitForViewerNativeBounds(ref app, surface, monitor.physicalBounds)
         Swag.require(window.currentView!.padding.y == 0 and window.documentHost.padding.y == 0)
 
         window.sendCommandEvent(ViewerCommands.FullScreen)
-        expect waitForViewerNativeBounds(&app, surface, previous)
+        expect waitForViewerNativeBounds(ref app, surface, previous)
         Swag.require(not window.fullScreen and surface.isMaximized == fromMaximized)
         Swag.require(window.currentView.padding.y == window.stripInset())
         surface.showNormal()
-        expect waitForViewerNativeBounds(&app, surface, normal)
+        expect waitForViewerNativeBounds(ref app, surface, normal)
     }
 }

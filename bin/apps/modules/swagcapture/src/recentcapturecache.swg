@@ -1,7 +1,7 @@
 // A decoded picture is owned by the recent window while it is away from the editor.
 struct RecentCachedCapture
 {
-    capture:  *Capture?
+    capture:  maybe *Capture
     revision: File.FileInfo
     bytes:    u64
 }
@@ -37,7 +37,7 @@ impl RecentCaptureCache
         a.lastWriteTime == b.lastWriteTime
 
     // Returns ownership only while the on-disk file still has the version that was decoded.
-    mtd take(file: string, revision: *File.FileInfo)->*Capture?
+    mtd take(file: string, revision: *File.FileInfo)->maybe *Capture
     {
         for item, i in .entries
         {
@@ -58,7 +58,7 @@ impl RecentCaptureCache
             if valid
             {
                 entry.capture = null
-                revision[]    = current
+                deref revision    = current
             }
 
             .bytes -= entry.bytes

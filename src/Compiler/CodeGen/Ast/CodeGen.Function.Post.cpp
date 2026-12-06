@@ -1806,7 +1806,7 @@ Result CodeGenFunctionHelpers::emitFallibleWrapperPostNode(CodeGen& codeGen, Ast
     payload->fallibleFailLabel = MicroLabelRef::invalid();
 
     // 'catch e orelse V': evaluated on the failure path only, after the capture is bound so
-    // 'V' can read 'Swag.err'. It writes the result slot the success value inherited, joining both
+    // 'V' can read the name 'as e' gives the error. It writes the result slot the success value inherited, joining both
     // paths.
     if (fallbackRef.isValid())
     {

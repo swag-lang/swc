@@ -93,7 +93,7 @@ struct FilePlacesBar
     private primaryCount: u64                         // Preferred locations kept on the row before built-in folders.
     hotIdx = Swag.U64.Max                             // Place under the pointer.
     visibleCount:         u64                         // Places that fit before the overflow button.
-    moreButton:           *IconButton?                // Opens built-in folders, drives and preferred places that do not fit.
+    moreButton:           maybe *IconButton                // Opens built-in folders, drives and preferred places that do not fit.
 }
 
 // Browses folders with places as text tabs, a path field that filters, a quiet file list, and name and type editors.
@@ -107,7 +107,7 @@ struct FileBrowserCtrl
         {
             options:       FileDlgOptions      // Effective browsing and selection options.
             currentFolder: String              // Normalized folder currently displayed.
-            placesBar:     *FilePlacesBar?     // Places, unless [[Gui.FileDlgOptions.showLocationsPane]] is off.
+            placesBar:     maybe *FilePlacesBar     // Places, unless [[Gui.FileDlgOptions.showLocationsPane]] is off.
 
             late
             {
@@ -133,7 +133,7 @@ struct FileBrowserCtrl
     currentEntries: Array!{FileInfo}      // Filesystem entries backing visible rows.
     history:        NavigationHistory     // Folder-navigation history.
     dateScale:      f32                   // Device scale used to fit the date column.
-    dateFont:       *Pixel.Font?          // Font used for its last measurement.
+    dateFont:       maybe *Pixel.Font          // Font used for its last measurement.
 }
 
 impl IWnd for FileBrowserCtrl
@@ -235,7 +235,7 @@ impl FilePlacesBar
     {
         var result = Swag.U64.Max
         var length = 0_u64
-        for &stop, idx in .stops
+        for ref stop, idx in .stops
         {
             if stop.path.length > length and isInside(.browser.currentFolder.toString(), stop.path.toString())
             {
@@ -319,7 +319,7 @@ impl FilePlacesBar
     mtd addPlace(name, path: string)
     {
         var normalized = String.from(path)
-        Path.normalize(&normalized)
+        Path.normalize(ref normalized)
         .stops.add({name: String.from(name), path: normalized})
     }
 }
@@ -346,9 +346,9 @@ private func isInside(folder, place: string)->bool
 }
 
 // Returns the stop whose words are under `pos`, or `Swag.U64.Max`.
-private func hitStop(stops: const [..] FileBrowserStop, pos: Math.Point)->u64
+private func hitStop(stops: [..] const FileBrowserStop, pos: Math.Point)->u64
 {
-    for &stop, idx in stops where pos.x >= stop.rect.x and pos.x < stop.rect.right()
+    for ref stop, idx in stops where pos.x >= stop.rect.x and pos.x < stop.rect.right()
     {
         return idx
     }
@@ -367,7 +367,7 @@ private impl FileBrowserCtrl
         }
 
         entries.sort(func(a, b) => Text.compareNames(a.fullName, b.fullName))
-        for &entry in entries where entry.isDirectory()
+        for ref entry in entries where entry.isDirectory()
         {
             let name     = Path.fileName(entry.fullName) orelse entry.fullName.toString()
             let selected = index + 1 < .pathBar.breadcrumb.items.count and .pathBar.breadcrumb.items[index + 1].tag == entry.fullName
@@ -395,7 +395,7 @@ private impl FileBrowserCtrl
 
         // History is already in memory. Probe only the chosen location when navigating;
         // a disconnected network volume must not delay opening the whole menu.
-        for &recent in state.recentFolders
+        for ref recent in state.recentFolders
         {
             var name = Path.fileName(recent.toString()) orelse ""
             if not name.count
@@ -430,7 +430,7 @@ private impl FileBrowserCtrl
         }
 
         var normalized = String.from(folder)
-        Path.normalize(&normalized)
+        Path.normalize(ref normalized)
         if normalized.back() == '/' and normalized.length > Path.rootLength(normalized.toString())
         {
             normalized.removeBack()
@@ -530,7 +530,7 @@ private impl FileBrowserCtrl
         }
 
         .listCtrl.selectLine(0)
-        let fi = cast(const *FileInfo, unwrap .listCtrl.lines[0]!.userData0)
+        let fi = cast(*const FileInfo, unwrap .listCtrl.lines[0]!.userData0)
         if fi.isDirectory()
         {
             .setCurrentFolder(fi.fullName)
@@ -617,7 +617,7 @@ private impl FileBrowserCtrl
             var bytes = 0_u64
             for line in .listCtrl.selectedLines()
             {
-                let fi = cast(const *FileInfo, unwrap line!.userData0)
+                let fi = cast(*const FileInfo, unwrap line!.userData0)
                 if fi.isDirectory()
                 {
                     continue
@@ -840,7 +840,7 @@ private impl FileBrowserCtrl
                         break
                     }
 
-                    let fi = cast(const *FileInfo, unwrap line.userData0)
+                    let fi = cast(*const FileInfo, unwrap line.userData0)
                     if fi.isDirectory()
                     {
                         evt.accepted = true
@@ -866,7 +866,7 @@ private impl FileBrowserCtrl
                     return
                 }
 
-                var fi = cast(const *FileInfo, unwrap l.userData0)
+                var fi = cast(*const FileInfo, unwrap l.userData0)
                 if fi.isDirectory()
                 {
                     fileBrowser.setCurrentFolder(fi.fullName)
@@ -884,7 +884,7 @@ private impl FileBrowserCtrl
                 var txt: String
                 for l in sel
                 {
-                    let fi = cast(const *FileInfo, unwrap l!.userData0)
+                    let fi = cast(*const FileInfo, unwrap l!.userData0)
                     if fi.isDirectory()
                     {
                         if fileBrowser.options.mode != .SelectFolder
@@ -1011,7 +1011,7 @@ impl FileBrowserCtrl
             let index = .placesBar.currentIndex()
             if index != Swag.U64.Max
             {
-                let place  = &.placesBar.stops[index]
+                let place  = ref .placesBar.stops[index]
                 var result = String.from(place.name)
                 for part in Tokenize.split(.currentFolder.toString()[place.path.length to], '/'_rune) where part.count
                 {
@@ -1051,7 +1051,7 @@ impl FileBrowserCtrl
 
         func addDefaultShortcut(browser: *FileBrowserCtrl, directory: Env.SpecialDirectory, name: string)
         {
-            for &shortcut in browser.options.shortcuts where shortcut.type == directory
+            for ref shortcut in browser.options.shortcuts where shortcut.type == directory
             {
                 return
             }
@@ -1144,7 +1144,7 @@ impl FileBrowserCtrl
             {
                 for f, idx in fileBrowser.options.filters
                 {
-                    .addItem(f.name, userData0: cast(*void?, idx))
+                    .addItem(f.name, userData0: cast(maybe *void, idx))
                 }
             }
 
@@ -1372,7 +1372,7 @@ impl FileBrowserCtrl
         let nameMatcher = assume Text.NameMatcher.create(typed.toString())
         let now         = Time.DateTime.now()
 
-        for &fi in .currentEntries
+        for ref fi in .currentEntries
         {
             let fname = unwrap Path.fileName(fi.fullName)
 
@@ -1464,7 +1464,7 @@ impl FileBrowserCtrl
             // Use the same shaped chunks and DPI-resolved advances as the cell painter.
             // Nominal font metrics can undercount a timestamp enough to trigger an ellipsis.
             item.name.compute()
-            Painter.computeLayout({}, &item.name, format, .dateScale)
+            Painter.computeLayout({}, ref item.name, format, .dateScale)
             width = Math.max(width, item.name.boundRect.width)
         }
 
@@ -1490,7 +1490,7 @@ impl FileBrowserCtrl
     }
 
     // Changes the contents of the file or folder name editor.
-    mtd setFileName(name: string?)
+    mtd setFileName(name: maybe string)
     {
         .editFile.setText(name)
         .updateChoice()
@@ -1565,8 +1565,8 @@ impl FileBrowserCtrl
         }
 
         var normalized = String.from(folder)
-        Path.normalize(&normalized)
-        for &existing, idx in state.recentFolders
+        Path.normalize(ref normalized)
+        for ref existing, idx in state.recentFolders
         {
             if Path.equals(existing.toString(), normalized.toString())
             {
@@ -1597,7 +1597,7 @@ impl FileBrowserCtrl
     // Returns the extensions of the file-type filter chosen in the type selector, or null for none.
     //
     // Folder selection has no filters, so it lists and returns folders only.
-    private mtd activeFilterExtensions()->string?
+    private mtd activeFilterExtensions()->maybe string
     {
         if .options.mode == .SelectFolder or .options.filters.isEmpty()
         {

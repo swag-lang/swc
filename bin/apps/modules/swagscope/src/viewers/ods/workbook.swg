@@ -3,7 +3,7 @@
 
 using Core
 
-private func repeatCount(token: const *Package.Token, name: string, maximum: u32)->u32 fail
+private func repeatCount(token: *const Package.Token, name: string, maximum: u32)->u32 fail
 {
     let count = catch StrConv.toU32(token.attribute(name) orelse "1") orelse 0
     if not count
@@ -27,7 +27,7 @@ private struct EmptyRows
 
 private struct Reader
 {
-    late styles:      const *Styles
+    late styles:      *const Styles
     workbook:         Xlsx.Workbook
     sheet:            Xlsx.Sheet
     row:              Xlsx.Row
@@ -56,7 +56,7 @@ private struct Reader
 
 private impl Reader
 {
-    mtd beginSheet(token: const *Package.Token) fail
+    mtd beginSheet(token: *const Package.Token) fail
     {
         .sheet = {}
         .emptyRows.clear()
@@ -79,7 +79,7 @@ private impl Reader
         .sheet.columns.resize(512)
     }
 
-    mtd column(token: const *Package.Token) fail
+    mtd column(token: *const Package.Token) fail
     {
         let count = try repeatCount(token, "number-columns-repeated", 16384)
         if .columnDefinition > 16384 - count
@@ -93,7 +93,7 @@ private impl Reader
         let last      = Math.min(next, 512)
         while .columnDefinition < last
         {
-            let item = &.sheet.columns[.columnDefinition]
+            let item = ref .sheet.columns[.columnDefinition]
             if geometry.width >= 0
             {
                 item.width    = geometry.width
@@ -111,7 +111,7 @@ private impl Reader
         .sheet.simplifiedStyles = .sheet.simplifiedStyles or geometry.look.limited
     }
 
-    mtd beginRow(token: const *Package.Token) fail
+    mtd beginRow(token: *const Package.Token) fail
     {
         .rowRepeat = try repeatCount(token, "number-rows-repeated", 1_048_576)
         if .rowIndex > 1_048_576 - .rowRepeat
@@ -138,7 +138,7 @@ private impl Reader
         .sheet.simplifiedStyles = .sheet.simplifiedStyles or geometry.look.limited
     }
 
-    mtd beginCell(token: const *Package.Token) fail
+    mtd beginCell(token: *const Package.Token) fail
     {
         .cellRepeat = try repeatCount(token, "number-columns-repeated", 16384)
         if .columnIndex > 16384 - .cellRepeat
@@ -371,7 +371,7 @@ private impl Reader
             var row = .sheet.findRow(range.first.row)
             while row < .sheet.rows.count and .sheet.rows[row].index <= range.last.row
             {
-                for &cell in .sheet.rows[row].cells where cell.column >= range.first.column and cell.column <= range.last.column
+                for ref cell in .sheet.rows[row].cells where cell.column >= range.first.column and cell.column <= range.last.column
                 {
                     cell.merge   = cast(u32, index)
                     cell.covered = .sheet.rows[row].index != range.first.row or cell.column != range.first.column
@@ -406,7 +406,7 @@ private impl Reader
         var table       = Swag.U64.Max
         var row         = Swag.U64.Max
         var skip        = Swag.U64.Max
-        while scan.next(&token)
+        while scan.next(ref token)
         {
             if token.kind == .Start
             {
@@ -438,24 +438,24 @@ private impl Reader
                         }
 
                         table = depth
-                        try .beginSheet(&token)
+                        try .beginSheet(ref token)
                     }
                     else if table != Swag.U64.Max
                     {
                         if token.isElement("table-column")
                         {
-                            try .column(&token)
+                            try .column(ref token)
                         }
                         else if token.isElement("table-row")
                         {
                             row = depth
-                            try .beginRow(&token)
+                            try .beginRow(ref token)
                         }
                         else if row != Swag.U64.Max
                         {
                             if token.isElement("table-cell") or token.isElement("covered-table-cell")
                             {
-                                try .beginCell(&token)
+                                try .beginCell(ref token)
                             }
                             else if .cellPresent
                             {
@@ -479,7 +479,7 @@ private impl Reader
                                 }
                                 else if token.isElement("s")
                                 {
-                                    let count = try repeatCount(&token, "c", 8192)
+                                    let count = try repeatCount(ref token, "c", 8192)
                                     for count
                                     {
                                         .cell.text += " "
@@ -550,14 +550,14 @@ private impl Reader
 func load(fileName: string)->Xlsx.Workbook fail
 {
     let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.spreadsheet", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
-    let parts   = Package.PartReader{fileName, &archive, texts().err_Invalid, texts().err_TooLarge}
+    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
     let source  = try parts.text("content.xml")
     var styles: Styles
     try styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
     try styles.read(source)
     styles.finish()
     var reader: Reader
-    reader.styles = &styles
+    reader.styles = ref styles
     var result = try reader.read(source)
     result.styles = #move styles.cells
     let settings = try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024)
@@ -565,7 +565,7 @@ func load(fileName: string)->Xlsx.Workbook fail
     var token: Package.Token
     var item:  String
     var value: String
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Start and token.isElement("config-item")
         {
@@ -589,7 +589,7 @@ func load(fileName: string)->Xlsx.Workbook fail
 
             if item == "ShowGrid"
             {
-                for &sheet in result.sheets
+                for ref sheet in result.sheets
                 {
                     sheet.showGridLines = value != "false"
                 }

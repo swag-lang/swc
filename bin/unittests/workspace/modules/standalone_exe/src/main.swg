@@ -17,7 +17,7 @@ var gPatchedContext: Swag.Context
 
 #drop
 {
-    gPatchedContext       = Swag.getContext()[]
+    gPatchedContext       = deref Swag.getContext()
     gPatchedContext.user0 = 43
     Swag.setContext(gPatchedContext)
 }

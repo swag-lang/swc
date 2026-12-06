@@ -13,10 +13,10 @@ public struct RichEditView
 
     internal
     {
-        ed:               *RichEditCtrl?     // Control owning the document.
+        ed:               maybe *RichEditCtrl     // Control owning the document.
         visibleCaret:     bool               // Whether the blinking caret is currently drawn.
         selMode:          bool               // Whether a mouse selection gesture is in progress.
-        timerCaret:       *Timer?            // Timer driving the caret blink.
+        timerCaret:       maybe *Timer            // Timer driving the caret blink.
         firstLineSelMode: u64                // Line the current selection gesture started on.
         lastClientRect:   Math.Rectangle     // Client rectangle of the last layout.
     }
@@ -524,11 +524,11 @@ impl RichEditView
         let snapPixels = info.snapPixels
 
         var drawShape: ShapedRun
-        var runToDraw = &shaped
+        var runToDraw = ref shaped
         if shaped.font != drawFont
         {
-            drawShape = Painter.shapeRunForFont(&shaped, drawFont)
-            runToDraw = &drawShape
+            drawShape = Painter.shapeRunForFont(ref shaped, drawFont)
+            runToDraw = ref drawShape
         }
 
         var right = x
@@ -553,7 +553,7 @@ impl RichEditView
 
         if visible
         {
-            painter.drawShapedRun(x, y, &shaped, font, Brush.createSolid(strStyle.colFg), strStyle.underline)
+            painter.drawShapedRun(x, y, ref shaped, font, Brush.createSolid(strStyle.colFg), strStyle.underline)
         }
 
         return right
@@ -569,8 +569,8 @@ impl RichEditView
         var dummyChar  = ' '_rune
         var dummyStyle = 0_u8
         var count      = line.length()
-        var pChar      = cast([*] rune, &dummyChar)
-        var pStyle     = cast([*] u8, &dummyStyle)
+        var pChar      = cast([*] rune, ref dummyChar)
+        var pStyle     = cast([*] u8, ref dummyStyle)
         if count
         {
             pChar  = line.chars.storage()
@@ -602,9 +602,9 @@ impl RichEditView
                 pStyle += 1
             }
 
-            newStyle = edn.styles[pStyle[]]
+            newStyle = edn.styles[deref pStyle]
 
-            let cr = pChar[]
+            let cr = deref pChar
             let isTabulation = cr == '\t'
 
             var selected = false
@@ -644,16 +644,16 @@ impl RichEditView
 
                 if not newStyle.colFg.a
                 {
-                    newStyle.colFg = edn.styles[pStyle[]].colFg
+                    newStyle.colFg = edn.styles[deref pStyle].colFg
                 }
 
-                newStyle.fontMode  = edn.styles[pStyle[]].fontMode
-                newStyle.underline = edn.styles[pStyle[]].underline
+                newStyle.fontMode  = edn.styles[deref pStyle].fontMode
+                newStyle.underline = edn.styles[deref pStyle].underline
             }
 
             // A blank is marked over its own advance rather than replaced by a printable rune,
             // whose different width would move every rune after it away from the caret.
-            let markBlank = edn.flags.has(.DrawBlanks) and cr == ' ' and pChar != &dummyChar
+            let markBlank = edn.flags.has(.DrawBlanks) and cr == ' ' and pChar != ref dummyChar
 
             // Paint accumulated string if we have a change of style
             let styleChange = newStyle != oldStyle

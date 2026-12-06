@@ -7,7 +7,7 @@ using Core, Core.Errors
 private func assertInvalidScreenRect(options: SourceOptions, desktopWidth, desktopHeight: u16)
 {
     var failure: Swag.Error
-    discard catch validateCaptureRect(options, desktopWidth, desktopHeight) as failure
+    discard catch validateCaptureRect(options, desktopWidth, desktopHeight) into failure
     Swag.require(failure.value() is BadParameterError)
 }
 

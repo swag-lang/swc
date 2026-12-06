@@ -1,6 +1,6 @@
 #global private
 
-union(T) ValueOrPtr
+union ValueOrPtr!{T}
 {
     value: T
 
@@ -11,12 +11,12 @@ union(T) ValueOrPtr
 alias ValueOrPtrAlias  = ValueOrPtr
 alias ValueOrPtrAlias2 = ValueOrPtrAlias
 
-struct(U) WrapperAliasUnion
+struct WrapperAliasUnion!{U}
 {
     item: ValueOrPtrAlias2
 }
 
-func(T) localAliasUnionValue()->ValueOrPtrAlias2
+func localAliasUnionValue!{T}()->ValueOrPtrAlias2
 {
     struct Local
     {

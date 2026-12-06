@@ -1,6 +1,6 @@
 #global private
 
-struct(T) List
+struct List!{T}
 {
     value: T
 }

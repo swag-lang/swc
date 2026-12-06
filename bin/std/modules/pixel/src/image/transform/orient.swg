@@ -36,7 +36,7 @@ impl Image
 
         if orientation >= 2 and orientation <= 8
         {
-            Exif.resetOrientation(&.metadata)
+            Exif.resetOrientation(ref .metadata)
         }
 
         if not keepWorkingBuffer

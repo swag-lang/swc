@@ -220,7 +220,7 @@ impl NumberFormat
 
     mtd const format(stored: string, date1904 = false)->FormattedCell
     {
-        func dateText(items: const [..] FormatToken, number: f64, date1904: bool)->FormattedCell
+        func dateText(items: [..] const FormatToken, number: f64, date1904: bool)->FormattedCell
         {
             var result: #returntype = {omitted: true}
             let maximum = date1904 ? 2_957_003.0 : 2_958_465.0

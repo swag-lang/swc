@@ -16,6 +16,6 @@ using Core, Viewers
     source += "</presentation:notes>"
     var styles: Odf.StyleCatalog
     var error:  Swag.Error
-    discard catch Odp.readSpeakerNotes(source, &styles) as error
+    discard catch Odp.readSpeakerNotes(source, ref styles) into error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

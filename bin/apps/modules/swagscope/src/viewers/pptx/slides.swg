@@ -16,7 +16,7 @@ impl Panel
 
     mtd clearPreviews()
     {
-        for &layer in .previews where layer.contentTarget
+        for ref layer in .previews where layer.contentTarget
         {
             layer.release()
         }
@@ -25,7 +25,7 @@ impl Panel
     mtd trimPreviews()
     {
         let range = .gallery.visibleRange()
-        for &layer, index in .previews where layer.contentTarget and (index < range.first or index >= range.end)
+        for ref layer, index in .previews where layer.contentTarget and (index < range.first or index >= range.end)
         {
             layer.release()
         }
@@ -35,10 +35,10 @@ impl Panel
     // scales its cached image, so a thumbnail has no nested scroll area, links or keyboard focus.
     mtd paintSlidePreview(context: *PaintContext, index: u64, paper: Math.Rectangle)
     {
-        let layer = &.previews[index]
+        let layer = ref .previews[index]
         if not layer.contentTarget or layer.deviceScale != context.painter.contentScale()
         {
-            let page   = &.presentation.slides[index]
+            let page   = ref .presentation.slides[index]
             let scale  = 384.0 / Math.max(.presentation.width, .presentation.height)
             let width  = Math.max(1, cast(s32, Math.round(.presentation.width * scale)))
             let height = Math.max(1, cast(s32, Math.round(.presentation.height * scale)))

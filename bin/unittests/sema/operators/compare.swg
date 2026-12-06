@@ -2,8 +2,8 @@
 
 func semaTest001()
 {
-    var a: *s32?
-    var b: *s8?
+    var a: maybe *s32
+    var b: maybe *s8
     let c = a == b
     discard c
     let d = a <= b
@@ -12,7 +12,7 @@ func semaTest001()
 
 func semaTest002()
 {
-    var a: *s32? = null
+    var a: maybe *s32 = null
     let b        = a == null
     let c        = a != null
     #assert(#typeof(b) == bool)
@@ -21,8 +21,8 @@ func semaTest002()
 
 func semaTest003()
 {
-    var a: *s32?
-    var b: *s8?
+    var a: maybe *s32
+    var b: maybe *s8
     let c = a < b
     discard c
     let d = a > b
@@ -34,15 +34,15 @@ func semaTest003()
 func semaTest004()
 {
     var value:    s32        = 42
-    let valueRef: const *s32 = &value
-    let eq0                  = valueRef[] == 42
-    let eq1                  = 42 == valueRef[]
-    let ne0                  = valueRef[] != 0
-    let lt0                  = valueRef[] < 100
-    let lt1                  = 0 < valueRef[]
-    let le0                  = valueRef[] <= 42
-    let ge0                  = valueRef[] >= 42
-    let cmp0                 = valueRef[] <=> 42
+    let valueRef: *const s32 = ref value
+    let eq0                  = deref valueRef == 42
+    let eq1                  = 42 == deref valueRef
+    let ne0                  = deref valueRef != 0
+    let lt0                  = deref valueRef < 100
+    let lt1                  = 0 < deref valueRef
+    let le0                  = deref valueRef <= 42
+    let ge0                  = deref valueRef >= 42
+    let cmp0                 = deref valueRef <=> 42
 
     #assert(#typeof(eq0) == bool)
     #assert(#typeof(eq1) == bool)
@@ -57,18 +57,18 @@ func semaTest004()
 func semaTest005()
 {
     var value:    s32  = 2
-    var refValue: *s32 = &value
-    let ok = refValue[] == 2
+    var refValue: *s32 = ref value
+    let ok = deref refValue == 2
     #assert(#typeof(ok) == bool)
 }
 
 func semaTest006()
 {
     var value:    f32        = 1.5
-    let valueRef: const *f32 = &value
-    let ok0                  = valueRef[] == 1.5
-    let ok1                  = valueRef[] < 2.0
-    let cmp                  = valueRef[] <=> 1.5
+    let valueRef: *const f32 = ref value
+    let ok0                  = deref valueRef == 1.5
+    let ok1                  = deref valueRef < 2.0
+    let cmp                  = deref valueRef <=> 1.5
 
     #assert(#typeof(ok0) == bool)
     #assert(#typeof(ok1) == bool)
@@ -97,7 +97,7 @@ impl ICompareAllocator for CompareAllocator
 
 struct CompareAllocatorHolder
 {
-    allocator: ICompareAllocator?
+    allocator: maybe ICompareAllocator
 }
 
 impl CompareAllocatorHolder

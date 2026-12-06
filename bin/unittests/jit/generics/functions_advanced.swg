@@ -1,9 +1,9 @@
 #global private
 
-func(T) identity(value: T)->T => value
-func(T) double(value: T)->T   => value + value
+func identity!{T}(value: T)->T => value
+func double!{T}(value: T)->T   => value + value
 
-func(T) minVal(a: T, b: T)->T
+func minVal!{T}(a: T, b: T)->T
 {
     if a < b
     {
@@ -12,7 +12,7 @@ func(T) minVal(a: T, b: T)->T
     return b
 }
 
-func(T) maxVal(a: T, b: T)->T
+func maxVal!{T}(a: T, b: T)->T
 {
     if a > b
     {
@@ -21,12 +21,12 @@ func(T) maxVal(a: T, b: T)->T
     return b
 }
 
-func(T) clamp(value: T, lo: T, hi: T)->T
+func clamp!{T}(value: T, lo: T, hi: T)->T
 {
     return maxVal(lo, minVal(value, hi))
 }
 
-func(T) absValue(value: T)->T
+func absValue!{T}(value: T)->T
 {
     if value < 0
     {
@@ -36,27 +36,27 @@ func(T) absValue(value: T)->T
 }
 
 // Chained generics
-func(T) addOne(value: T)->T => value + 1
-func(T) addTwo(value: T)->T => addOne(addOne(value))
+func addOne!{T}(value: T)->T => value + 1
+func addTwo!{T}(value: T)->T => addOne(addOne(value))
 
 // Cast between types
-func(A, B) castTo(value: A)->B => cast(B, value)
+func castTo!{A, B}(value: A)->B => cast(B, value)
 
 // Generic with const params and expressions
-func(N: s32, M: s32) constProduct()->s32 => N * M
-func(N: s32) constDoubled()->s32         => N + N
+func constProduct!{N: s32, M: s32}()->s32 => N * M
+func constDoubled!{N: s32}()->s32         => N + N
 
-struct(T) Box
+struct Box!{T}
 {
     value: T
 }
 
-func(T) makeBox(value: T)->Box!{T}
+func makeBox!{T}(value: T)->Box!{T}
 {
     return {value: value}
 }
 
-func(T) unbox(box: Box!{T})->T => box.value
+func unbox!{T}(box: Box!{T})->T => box.value
 
 // Compile-time type assertions
 #assert(#typeof(identity(42)) == s32)

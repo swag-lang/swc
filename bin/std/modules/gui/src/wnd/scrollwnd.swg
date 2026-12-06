@@ -38,7 +38,7 @@ public struct ScrollWnd
     // Scrollbar geometry, hover and drag state, and the color animations that follow them.
     // The layout pass and the mouse events maintain all of it; scroll with `setScrollPos`
     // and connect to the signals to react.
-    oldMouseCapture: *Wnd?     // Window that held the pointer capture before a drag took it.
+    oldMouseCapture: maybe *Wnd     // Window that held the pointer capture before a drag took it.
 
     scrollRequestPos: Math.Point     // Destination of the running glide, or the current position.
     scrollVelocity:   Math.Point     // Logical units per second, retained when a glide is retargeted.
@@ -81,7 +81,7 @@ public struct ScrollWnd
 
     // Hover follows each gutter independently. An explicit reveal can also raise both bars.
     barPresence:   f32         // Presence requested by revealScrollBars.
-    restTimer:     *Timer?     // Pending fade after an explicit reveal.
+    restTimer:     maybe *Timer     // Pending fade after an explicit reveal.
     barExpansionV: f32         // Animated extra thickness of the vertical bar.
     barExpansionH: f32         // Animated extra thickness of the horizontal bar.
 }
@@ -101,7 +101,7 @@ public impl IWnd for ScrollWnd
             return
         }
 
-        .stopTimer(&.restTimer)
+        .stopTimer(ref .restTimer)
 
         var options: AnimationOptions
         options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_PageSeconds)
@@ -114,7 +114,7 @@ public impl IWnd for ScrollWnd
                                            options)
     }
 
-    mtd impl onDestroyEvent(_: *DestroyEvent) => .stopTimer(&.restTimer)
+    mtd impl onDestroyEvent(_: *DestroyEvent) => .stopTimer(ref .restTimer)
 
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
@@ -191,8 +191,8 @@ public impl IWnd for ScrollWnd
                 options.easing   = .EaseOut
                 discard .app().animator.animatePointBorrowed(me,
                                                              AnimationChannel.from("Gui.Scroll.Position"),
-                                                             &.view.scrollPos,
-                                                             &.scrollRequestPos,
+                                                             ref .view.scrollPos,
+                                                             ref .scrollRequestPos,
                                                              func|scrollWnd=me|(_, value)
                                                              {
                                                                  discard scrollWnd.applyScrollPos(value.x, value.y)
@@ -319,7 +319,7 @@ public impl IWnd for ScrollWnd
             clientRect.x      = edge - clientRect.width
             clientRect.y      = .view.position.y
             clientRect.height = .view.position.height
-            theme.drawSubRect(bc.painter, clientRect, &rects.scrollBar_BkV, fadeColor(colorBk, presence))
+            theme.drawSubRect(bc.painter, clientRect, ref rects.scrollBar_BkV, fadeColor(colorBk, presence))
 
             var colBk = colors.scrollBar_HotBk
             if not .isHotBarV
@@ -328,7 +328,7 @@ public impl IWnd for ScrollWnd
             }
 
             .aniBkBarV.apply(me, colBk)
-            theme.drawSubRect(bc.painter, clientRect, &rects.scrollBar_BkV, fadeColor(.aniBkBarV.cur(), presence))
+            theme.drawSubRect(bc.painter, clientRect, ref rects.scrollBar_BkV, fadeColor(.aniBkBarV.cur(), presence))
 
             if .needV
             {
@@ -351,7 +351,7 @@ public impl IWnd for ScrollWnd
 
                 clientRect.inflate(-metrics.scrollBar_BoxPadding)
                 .aniBoxV.apply(me, colorBox)
-                theme.drawSubRect(bc.painter, clientRect, &rects.scrollBar_BoxV, fadeColor(.aniBoxV.cur(), presence))
+                theme.drawSubRect(bc.painter, clientRect, ref rects.scrollBar_BoxV, fadeColor(.aniBoxV.cur(), presence))
             }
         }
 
@@ -366,7 +366,7 @@ public impl IWnd for ScrollWnd
             clientRect.y     = edge - clientRect.height
             clientRect.x     = .view.position.x
             clientRect.width = .view.position.width
-            theme.drawSubRect(bc.painter, clientRect, &rects.scrollBar_BkH, fadeColor(colorBk, presence))
+            theme.drawSubRect(bc.painter, clientRect, ref rects.scrollBar_BkH, fadeColor(colorBk, presence))
 
             var colBk = colors.scrollBar_HotBk
             if not .isHotBarH
@@ -375,7 +375,7 @@ public impl IWnd for ScrollWnd
             }
 
             .aniBkBarH.apply(me, colBk)
-            theme.drawSubRect(bc.painter, clientRect, &rects.scrollBar_BkH, fadeColor(.aniBkBarH.cur(), presence))
+            theme.drawSubRect(bc.painter, clientRect, ref rects.scrollBar_BkH, fadeColor(.aniBkBarH.cur(), presence))
 
             if .needH
             {
@@ -398,7 +398,7 @@ public impl IWnd for ScrollWnd
 
                 clientRect.inflate(-metrics.scrollBar_BoxPadding)
                 .aniBoxH.apply(me, colorBox)
-                theme.drawSubRect(bc.painter, clientRect, &rects.scrollBar_BoxH, fadeColor(.aniBoxH.cur(), presence))
+                theme.drawSubRect(bc.painter, clientRect, ref rects.scrollBar_BoxH, fadeColor(.aniBoxH.cur(), presence))
             }
         }
 
@@ -410,7 +410,7 @@ public impl IWnd for ScrollWnd
             clientRect.y      = clientRect.bottom() - metrics.scrollBar_EdgeInset - .barHeightH
             clientRect.width  = .barWidthV
             clientRect.height = .barHeightH
-            theme.drawSubRect(bc.painter, clientRect, &rects.scrollBar_Corner, fadeColor(colors.scrollBar_Bk, rest))
+            theme.drawSubRect(bc.painter, clientRect, ref rects.scrollBar_Corner, fadeColor(colors.scrollBar_Bk, rest))
         }
     }
 }

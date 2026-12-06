@@ -23,7 +23,7 @@ private const FrenchStrings     = #include("../../../datas/lang/fr/scope.html.tw
 private var g_Texts: Texts
 
 // Returns the visible strings of the HTML viewer in the active language.
-func texts()->const *Texts => &g_Texts
+func texts()->*const Texts => ref g_Texts
 
 // Registers this viewer's string table with the application.
 //
@@ -32,7 +32,7 @@ func texts()->const *Texts => &g_Texts
 func registerTexts(app: *Application)
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
-    Gui.registerStrings!{Texts}(&g_Texts, "scope.html")
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.html")
 }
 
 #run

@@ -9,8 +9,8 @@ private const RedSamples: [12] u8 = [255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0]
 private func clipDocument(content: string)->Document
 {
     var objects: Array!{u8}
-    addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", RedSamples)
-    return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
+    addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", RedSamples)
+    return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), objects.toSlice()).toSlice())
 }
 
 // Renders the first page at one pixel per point over white.
@@ -22,7 +22,7 @@ private func isWhite(color: Color)->bool => color.r > 240 and color.g > 240 and 
 
 // Reports whether a pixel of the window around `(x, y)` is a mix of blue and white: the mark of
 // an antialiased edge, which a clip reduced to whole pixels never leaves.
-private func hasSoftBlueEdge(image: const *Image, x, y: s32)->bool
+private func hasSoftBlueEdge(image: *const Image, x, y: s32)->bool
 {
     for dy in -1 to 1
     {
@@ -66,7 +66,7 @@ private func circlePath(cx, cy, r: f32)->String
     Swag.require(item.clipPath != InvalidClipPath)
 
     // The centre is inside the circle; the corners of the image's square are outside it.
-    let image = renderClipped(&document)
+    let image = renderClipped(ref document)
     Swag.require(isRed(image.pixelColor(50, 50)))
     Swag.require(isWhite(image.pixelColor(13, 87)))
     Swag.require(isWhite(image.pixelColor(87, 13)))
@@ -93,20 +93,20 @@ private func circlePath(cx, cy, r: f32)->String
     var document = clipDocument(content.toString())
     Swag.require(onlyItem(document.pages[0], .Path).clipPath != InvalidClipPath)
 
-    let image = renderClipped(&document)
+    let image = renderClipped(ref document)
     Swag.require(isBlue(image.pixelColor(50, 50)))
     Swag.require(isWhite(image.pixelColor(13, 87)))
     Swag.require(isWhite(image.pixelColor(150, 50)))
 
     // The edge of the cut, where the circle runs diagonally, is antialiased.
-    Swag.require(hasSoftBlueEdge(&image, 78, 22))
+    Swag.require(hasSoftBlueEdge(ref image, 78, 22))
 }
 
 // `W*` clips under the alternating rule: two nested squares leave a ring.
 #test
 {
     var document = clipDocument("q 10 10 80 80 re 30 30 40 40 re W* n 0 0 1 rg 0 0 200 100 re f Q")
-    let image    = renderClipped(&document)
+    let image    = renderClipped(ref document)
     Swag.require(isBlue(image.pixelColor(20, 50)))
     Swag.require(isWhite(image.pixelColor(50, 50)))
     Swag.require(isWhite(image.pixelColor(150, 50)))
@@ -122,7 +122,7 @@ private func circlePath(cx, cy, r: f32)->String
     content += " W n 0 0 1 rg 0 0 200 100 re f Q"
 
     var document = clipDocument(content.toString())
-    let image    = renderClipped(&document)
+    let image    = renderClipped(ref document)
     Swag.require(isBlue(image.pixelColor(65, 50)))
     Swag.require(isWhite(image.pixelColor(20, 50)))
     Swag.require(isWhite(image.pixelColor(110, 50)))
@@ -142,7 +142,7 @@ private func circlePath(cx, cy, r: f32)->String
 
     var document = clipDocument(content.toString())
     Swag.require(onlyItem(document.pages[0], .Path).clipPath == InvalidClipPath)
-    Swag.require(isBlue(renderClipped(&document).pixelColor(150, 50)))
+    Swag.require(isBlue(renderClipped(ref document).pixelColor(150, 50)))
 }
 
 // Editing a nested-clipped image preserves its original local clip before or after a render.
@@ -152,7 +152,7 @@ private func circlePath(cx, cy, r: f32)->String
 
     var warm     = clipDocument(Content)
     var cold     = clipDocument(Content)
-    let original = renderClipped(&warm)
+    let original = renderClipped(ref warm)
     Swag.require(isRed(original.pixelColor(65, 50)))
     Swag.require(isWhite(original.pixelColor(20, 50)))
     Swag.require(isWhite(original.pixelColor(110, 50)))
@@ -161,8 +161,8 @@ private func circlePath(cx, cy, r: f32)->String
     transform.tx += 12
     warm.editPage(0).setItemTransform(0, transform)
     cold.editPage(0).setItemTransform(0, transform)
-    let before = renderClipped(&cold)
-    let after  = renderClipped(&warm)
+    let before = renderClipped(ref cold)
+    let after  = renderClipped(ref warm)
     Swag.require(before.pixels.count == after.pixels.count)
     for byte, index in before.pixels
     {

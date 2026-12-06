@@ -166,7 +166,7 @@ impl Ast
         return cast(u32, .nodes.count) - 1
     }
 
-    mtd addChildren(children: const [..] u32)->{ first: u32, count: u32 }
+    mtd addChildren(children: [..] const u32)->{ first: u32, count: u32 }
     {
         var result: #returntype
         result.first = cast(u32, .kids.count)
@@ -185,7 +185,7 @@ impl Ast
     }
 
     // Wraps a list of nodes into one node of 'kind', collapsing the trivial cases.
-    mtd addList(kind: NodeKind, children: const [..] u32)->u32
+    mtd addList(kind: NodeKind, children: [..] const u32)->u32
     {
         if children.count == 0
         {
@@ -953,7 +953,7 @@ impl Ast
                 var hi = high.scalar
                 if lo > hi
                 {
-                    swap(&lo, &hi)
+                    swap(ref lo, ref hi)
                 }
 
                 result.add(lo, hi)
@@ -1106,7 +1106,7 @@ impl Ast
 
         case .Class:
             var shortest = Ceiling
-            for &r in .classes[current.classIndex].ranges
+            for ref r in .classes[current.classIndex].ranges
             {
                 let length = encodedLength(r.lo)
                 if length < shortest

@@ -63,7 +63,7 @@ impl IAllocator for WebpSerialTestAllocator
     Swag.setWorkerCount(4)
     var allocator = WebpSerialTestAllocator{unwrap Swag.getContext().allocator, Env.Process.currentThreadId()}
     var serial: Array!{u8}
-    Memory.withAllocator(&allocator)
+    Memory.withAllocator(ref allocator)
     {
         serial = expect image.encodeToBytes("parallel.webp")
     }

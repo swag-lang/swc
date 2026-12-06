@@ -26,12 +26,12 @@ func decrementNonpositive(values: [*] s64, index: u64)
     {
         let decremented = initial == -9223372036854775808_s64 ? 9223372036854775807_s64 : initial - 1
         var positive    = [initial, 0_s64]
-        decrementPositive(&positive[0], 0)
+        decrementPositive(ref positive[0], 0)
         Swag.require(positive[0] == decremented)
         Swag.require(positive[1] == (decremented > 0 ? 0x55 : 0))
 
         var nonpositive = [initial, 0_s64]
-        decrementNonpositive(&nonpositive[0], 0)
+        decrementNonpositive(ref nonpositive[0], 0)
         Swag.require(nonpositive[0] == decremented)
         Swag.require(nonpositive[1] == (decremented <= 0 ? 0x55 : 0))
     }

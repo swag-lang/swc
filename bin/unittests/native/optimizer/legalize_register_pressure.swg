@@ -77,8 +77,8 @@ func reference(values: [*] u64, rounds: u32)
                 actual[i]   = seed ^ (cast(u64, i) * 0x123456789ABCDEF_u64)
                 expected[i] = actual[i]
             }
-            transform(&actual[0], rounds)
-            reference(&expected[0], rounds)
+            transform(ref actual[0], rounds)
+            reference(ref expected[0], rounds)
             for i in 14
             {
                 Swag.require(actual[i] == expected[i])

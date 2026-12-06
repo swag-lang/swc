@@ -27,7 +27,7 @@ struct OpaqueDefaultText
         text:        string     = "ready\n\"quoted\"\\path\0end"
         names:       [2] string = ["first", "second"]
         unicodeText: string     = "\u0080\u00FF\u00E9\U0001F642"
-        optional:    string?
+        optional:    maybe string
         suffix:      u16        = 513
     }
 }
@@ -72,7 +72,7 @@ private const OPAQUE_DEFAULT_POINTER_TEXT = "provider-owned-default"
 #[Swag.Opaque]
 struct OpaqueDefaultPointer
 {
-    private address: const [*] u8 = OPAQUE_DEFAULT_POINTER_TEXT.buffer
+    private address: [*] const u8 = OPAQUE_DEFAULT_POINTER_TEXT.buffer
 }
 
 impl OpaqueDefaultPointer

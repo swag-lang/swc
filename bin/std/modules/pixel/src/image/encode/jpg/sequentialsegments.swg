@@ -14,10 +14,10 @@ private struct EntropyFragment
 
 impl Encoder
 {
-    private mtd(HalfHeight: bool) writeEntropyFragment(first, end: u32, result: *EntropyFragment)
+    private mtd writeEntropyFragment!{HalfHeight: bool}(first, end: u32, result: *EntropyFragment)
     {
         const McuHeight = HalfHeight ? 16_u32 : 8_u32
-        .stream    = &result.bytes
+        .stream    = ref result.bytes
         .outCount  = 0
         .bitBuffer = 0
         .bitCount  = 0
@@ -34,11 +34,11 @@ impl Encoder
             var cb, cr: [64] s16
             if columns == 16
             {
-                .writeMcu!{HalfHeight, true, false, true}(source, 16, McuHeight, cb, cr, &dcy, &dccb, &dccr)
+                .writeMcu!{HalfHeight, true, false, true}(source, 16, McuHeight, cb, cr, ref dcy, ref dccb, ref dccr)
             }
             else
             {
-                .writeMcu!{HalfHeight, false, false, true}(source, columns, McuHeight, cb, cr, &dcy, &dccb, &dccr)
+                .writeMcu!{HalfHeight, false, false, true}(source, columns, McuHeight, cb, cr, ref dcy, ref dccb, ref dccr)
             }
 
             // One MCU emits less than the staging buffer size, so no bytes have escaped.
@@ -47,14 +47,14 @@ impl Encoder
             .bitCount  = 0
         }
 
-        .encodeSubsampledRows!{HalfHeight, false, true}(first, end, &dcy, &dccb, &dccr)
+        .encodeSubsampledRows!{HalfHeight, false, true}(first, end, ref dcy, ref dccb, ref dccr)
         .flushEntropyBytes!{true}()
         .flushStaged()
         result.tailBits = .bitCount
         result.tail     = cast(u32, (.bitBuffer & ((1_u64 << .bitCount) - 1)))
     }
 
-    mtd(HalfHeight: bool) tryEncodeSubsampledFragments()->bool
+    mtd tryEncodeSubsampledFragments!{HalfHeight: bool}()->bool
     {
         const McuHeight    = HalfHeight ? 16_u32 : 8_u32
         const BlocksPerMcu = HalfHeight ? 6_u64 : 4_u64
@@ -86,7 +86,7 @@ impl Encoder
             return false
         }
 
-        let encoder:   const *Encoder = me
+        let encoder:   *const Encoder = me
         var fragments: [MaxWorkers] EntropyFragment
         let parts = cast([*] EntropyFragment, fragments)
         for var start = 0_u32; start < rows; start += rowsPerBatch
@@ -107,7 +107,7 @@ impl Encoder
                 output.bytes.granularity = 65_536
                 let first        = (start + cast(u32, (index * count / fragmentCount))) * McuHeight
                 let end          = Math.min(height, (start + cast(u32, ((index + 1) * count / fragmentCount))) * McuHeight)
-                var localEncoder = encoder[]
+                var localEncoder = deref encoder
                 localEncoder.writeEntropyFragment!{HalfHeight}(first, end, output)
             }
 

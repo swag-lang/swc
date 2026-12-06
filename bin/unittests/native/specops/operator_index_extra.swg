@@ -14,7 +14,7 @@ impl RuntimeRefMutBox
     #[Swag.NoInline]
     mtd opIndexPtr(index: s32)->*s32
     {
-        return &.buffer[index]
+        return ref .buffer[index]
     }
 }
 
@@ -188,13 +188,13 @@ impl RuntimeConstMutBox
     mtd opIndexPtr(index: s32)->*s32
     {
         .mutReads += 1
-        return &.data[index]
+        return ref .data[index]
     }
 
     #[Swag.NoInline]
-    mtd const opIndexPtr(index: s32)->const *s32
+    mtd const opIndexPtr(index: s32)->*const s32
     {
-        return &.data[index]
+        return ref .data[index]
     }
 }
 

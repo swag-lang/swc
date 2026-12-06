@@ -17,7 +17,7 @@ struct ViewerClassifiedFile
 struct ViewerChoiceLoad
 {
     using operation:  Viewer.BackgroundOperation
-    index:            *ViewerPluginRegistry?
+    index:            maybe *ViewerPluginRegistry
     fileName:         String
     result:           ViewerClassifiedFile
     includeNeighbors: bool
@@ -28,7 +28,7 @@ impl ViewerChoiceLoad
     // Classifies `fileName` on the worker task: its absolute path, existence, viewer choices, size
     // and metadata, and the sorted files of its folder. `owner` receives a [[Gui.TaskEvent]] when
     // the classification ends.
-    mtd start(index: *ViewerPluginRegistry, fileName: string, owner: *Wnd? = null, includeNeighbors = true)
+    mtd start(index: *ViewerPluginRegistry, fileName: string, owner: maybe *Wnd = null, includeNeighbors = true)
     {
         Swag.assert(not .started)
 
@@ -44,7 +44,7 @@ impl ViewerChoiceLoad
         {
             var pathErrorOutcome: Swag.Error
             var absolute:         #decltype(expect Path.absolute(operation.fileName))
-            catch { absolute = try Path.absolute(operation.fileName) } as pathErrorOutcome
+            catch { absolute = try Path.absolute(operation.fileName) } into pathErrorOutcome
             let pathError = pathErrorOutcome.value()
             if pathError != null
             {
@@ -60,7 +60,7 @@ impl ViewerChoiceLoad
                 operation.result.choices = operation.index!.choices(operation.result.absoluteFileName)
                 var infoErrorOutcome: Swag.Error
                 var info: #decltype(expect File.info(operation.result.absoluteFileName))
-                catch { info = try File.info(operation.result.absoluteFileName) } as infoErrorOutcome
+                catch { info = try File.info(operation.result.absoluteFileName) } into infoErrorOutcome
                 let infoError = infoErrorOutcome.value()
                 if infoError == null
                 {

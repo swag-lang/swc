@@ -3,13 +3,13 @@
 func A() {}
 func A(a: s32) { discard a }
 
-func overloadProbe(type: typeinfo, value: string)->any?
+func overloadProbe(type: typeinfo, value: string)->maybe any
 {
     discard type, value
     return null
 }
 
-func(T) overloadProbe(type: const *u8, value: string, def: T)->T
+func overloadProbe!{T}(type: *const u8, value: string, def: T)->T
 {
     return def
 }
@@ -43,8 +43,8 @@ impl S
 #test
 {
     var s: S
-    S.foo(&s)
-    S.foo(&s, 10)
+    S.foo(ref s)
+    S.foo(ref s, 10)
 }
 
 #test
@@ -72,7 +72,7 @@ func takesNonNullRef(r: *NullableRefNode) { discard r }
     // Dereferencing a `?` pointer is allowed, but binding it to a non-null
     // reference parameter (not a UFCS receiver) stays a cast error.
     var storage: NullableRefNode
-    var p:       *NullableRefNode? = &storage
+    var p:       maybe *NullableRefNode = ref storage
     takesNonNullRef(p)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 

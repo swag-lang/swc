@@ -27,7 +27,7 @@ struct OutcomeFailure
     var valued: Swag.Task!{u64}
     valued.submit(func()->u64 fail { fail OutcomeFailure{3} })
     var errorOutcome: Swag.Error
-    discard catch valued.take() as errorOutcome
+    discard catch valued.take() into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is OutcomeFailure)
     if error is OutcomeFailure as failure
@@ -38,7 +38,7 @@ struct OutcomeFailure
     var plain: Swag.Task
     plain.submit(func() fail { fail OutcomeFailure{4} })
     var plainErrorOutcome: Swag.Error
-    catch plain.take() as plainErrorOutcome
+    catch plain.take() into plainErrorOutcome
     let plainError = plainErrorOutcome.value()
     Swag.require(plainError is OutcomeFailure)
     if plainError is OutcomeFailure as plainFailure
@@ -93,9 +93,9 @@ impl OwnedOutcome
     var notified: Swag.AtomicValue!{u32}
     var doneSeen: Swag.AtomicValue!{u32}
     var task:     Swag.Task!{u32}
-    let observed = &task
+    let observed = ref task
 
-    task.submit(func()->u32 => 5, func|&notified, &doneSeen, observed|()
+    task.submit(func()->u32 => 5, func|ref notified, ref doneSeen, observed|()
     {
         notified.add(1)
         if observed.isDone()
@@ -119,7 +119,7 @@ impl OwnedOutcome
 #test
 {
     var task: Swag.Task!{u64}
-    let self = &task
+    let self = ref task
 
     task.submit(func|self|()->u64
     {
@@ -127,7 +127,7 @@ impl OwnedOutcome
         Swag.assert(Swag.isCancelled())
 
         var seen: Swag.AtomicValue!{u64}
-        parallel for |&seen| 64
+        parallel for |ref seen| 64
         {
             if Swag.isCancelled()
             {
@@ -140,7 +140,7 @@ impl OwnedOutcome
             var group: Swag.TaskGroup
             for 4
             {
-                group.spawn(func|&seen|() { if Swag.isCancelled()
+                group.spawn(func|ref seen|() { if Swag.isCancelled()
                     {
                         seen.add(1)
                     } })
@@ -159,7 +159,7 @@ impl OwnedOutcome
 #test
 {
     var task: Swag.Task!{bool}
-    let self = &task
+    let self = ref task
     task.submit(func|self|()->bool
     {
         self.cancel()
@@ -176,7 +176,7 @@ impl OwnedOutcome
 #test
 {
     var outer: Swag.Task!{bool}
-    let self = &outer
+    let self = ref outer
     outer.submit(func|self|()->bool
     {
         self.cancel()
@@ -196,7 +196,7 @@ impl OwnedOutcome
     scope
     {
         var task: Swag.Task
-        task.submit(func|&stopped|()
+        task.submit(func|ref stopped|()
         {
             // Compile-time execution runs this inside the submission, before any request exists.
             let attempts = Swag.jit() ? 1_u64 : 2_000_000_000_u64
@@ -224,7 +224,7 @@ impl OwnedOutcome
         group.cancel()
         for 3
         {
-            group.spawn(func|&seen|() { if Swag.isCancelled()
+            group.spawn(func|ref seen|() { if Swag.isCancelled()
                 {
                     seen.add(1)
                 } })
@@ -247,7 +247,7 @@ impl OwnedOutcome
 #test
 {
     var task: Swag.Task
-    let self = &task
+    let self = ref task
     task.submit(func|self|() { self.cancel() })
     task.wait()
     Swag.require(task.isCancelled())
@@ -263,13 +263,13 @@ impl OwnedOutcome
 {
     var release: Swag.AtomicFlag
     var awaited: Swag.Task
-    awaited.submit(func|&release|()
+    awaited.submit(func|ref release|()
     {
         // Compile-time execution runs this during its submission, where nothing could release it.
         while not Swag.jit() and not release.isRaised() {}
     })
 
-    let target = &awaited
+    let target = ref awaited
     var waiter: Swag.Task!{bool}
     waiter.submit(func|target|()->bool => target.waitUnlessCancelled())
     waiter.cancel()
@@ -301,7 +301,7 @@ impl OwnedOutcome
     group.spawn(func() fail { fail OutcomeFailure{7} })
     for 3
     {
-        group.spawn(func|&stopped|()
+        group.spawn(func|ref stopped|()
         {
             // Compile-time execution runs each child during its spawn, after the failure.
             let attempts = Swag.jit() ? 1_u64 : 2_000_000_000_u64
@@ -317,11 +317,11 @@ impl OwnedOutcome
     }
 
     var errorOutcome: Swag.Error
-    catch group.join() as errorOutcome
+    catch group.join() into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is OutcomeFailure and stopped.load() == 3)
 
-    group.spawn(func|&fresh|() { if not Swag.isCancelled()
+    group.spawn(func|ref fresh|() { if not Swag.isCancelled()
         {
             fresh.add(1)
         } })
@@ -333,7 +333,7 @@ impl OwnedOutcome
 #test
 {
     var tasks: [3] Swag.Task!{u32}
-    for &task, index in tasks
+    for ref task, index in tasks
     {
         let value = cast(u32, index) * 10
         task.submit(func|value|()->u32 => value)
@@ -341,7 +341,7 @@ impl OwnedOutcome
 
     expect Swag.whenAll(tasks)
     var total = 0_u32
-    for &task in tasks
+    for ref task in tasks
     {
         total += expect task.take()
     }
@@ -358,7 +358,7 @@ impl OwnedOutcome
     Swag.require(tasks[0].hasFailed())
     for index in 1 until 3
     {
-        tasks[index].submit(func|&stopped|()->u32
+        tasks[index].submit(func|ref stopped|()->u32
         {
             let attempts = Swag.jit() ? 1_u64 : 100_000_000_u64
             for attempts
@@ -375,7 +375,7 @@ impl OwnedOutcome
     }
 
     var errorOutcome: Swag.Error
-    catch Swag.whenAll(tasks) as errorOutcome
+    catch Swag.whenAll(tasks) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is OutcomeFailure)
     Swag.require(Swag.jit() or stopped.load() == 2)
@@ -396,7 +396,7 @@ impl OwnedOutcome
     failing[0].submit(func()->u32 fail { fail OutcomeFailure{3} })
     failing[1].submit(func()->u32 fail { fail OutcomeFailure{4} })
     var errorOutcome: Swag.Error
-    discard catch Swag.whenAny(failing) as errorOutcome
+    discard catch Swag.whenAny(failing) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is OutcomeFailure)
     if error is OutcomeFailure as failure
@@ -413,11 +413,11 @@ func failWithTaskMessage()->s32 fail
     {
         context.errorAllocator.setCapacity(64, unwrap context.allocator)
     }
-    let allocator = Swag.makeInterface(&context.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
+    let allocator = Swag.makeInterface(ref context.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
     let text      = "a task retains the copied text of its failure"
     var request: Swag.AllocatorRequest
     request.size = text.count
-    allocator.alloc(&request)
+    allocator.alloc(ref request)
     let bytes = cast([*] u8, unwrap request.address)
     Swag.memcpy(bytes, text.buffer, text.count)
     fail Swag.BaseError{Swag.makeString(bytes, text.count)}
@@ -429,10 +429,10 @@ func failWithTaskMessage()->s32 fail
     task.submit(func()->s32 fail { return try failWithTaskMessage() })
     task.wait()
     var handled = false
-    discard catch task.take()
+    discard catch task.take() as e
     {
         handled = true
-        let failure = assume cast(Swag.BaseError, Swag.err)
+        let failure = assume cast(Swag.BaseError, e)
         Swag.require(failure.message == "a task retains the copied text of its failure")
     }
     Swag.require(handled)

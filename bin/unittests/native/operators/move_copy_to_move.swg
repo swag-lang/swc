@@ -97,7 +97,7 @@ func sinkIf(cond: bool, v: #move Tracked)
 #test
 {
     g_copies, g_moves, g_drops = 0
-    let f: func(v: #move Tracked) = &sink
+    let f: func(v: #move Tracked) = ref sink
     var e = Tracked{5}
     f(e)
     Swag.require(g_slot.x == 5)

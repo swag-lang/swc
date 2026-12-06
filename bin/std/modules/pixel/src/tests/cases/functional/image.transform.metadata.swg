@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-func assertOpaqueImageMetadata(image: const *Image)
+func assertOpaqueImageMetadata(image: *const Image)
 {
     Swag.require(image.metadata.count == 1)
     Swag.require(image.metadata[0].signature == 42 and image.metadata[0].isTag("opaque"))
@@ -49,5 +49,5 @@ func assertOpaqueImageMetadata(image: const *Image)
     inPlace.mirror()
     inPlace.rotate(.Clockwise90)
     inPlace.halve()
-    assertOpaqueImageMetadata(&inPlace)
+    assertOpaqueImageMetadata(ref inPlace)
 }

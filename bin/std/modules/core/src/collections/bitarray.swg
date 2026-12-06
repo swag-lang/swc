@@ -7,13 +7,13 @@ using Swag, Math
 // time.
 public struct BitArray
 {
-    public allocator: IAllocator?     // The allocator used for memory operations.
+    public allocator: maybe IAllocator     // The allocator used for memory operations.
 
     public readonly count: u64     // The number of bits in the array.
 
     private
     {
-        buffer:        [*] u32?
+        buffer:        maybe [*] u32
         capacityBytes: u64
     }
 }
@@ -38,7 +38,7 @@ private impl BitArray
 
     mtd dataPtr()->[*] u32 => unwrap .buffer
 
-    mtd const constDataPtr()->const [*] u32 => cast(const [*] u32, unwrap .buffer)
+    mtd const constDataPtr()->[*] const u32 => cast([*] const u32, unwrap .buffer)
 
     // Releases the storage and leaves the array empty; does nothing when nothing is allocated.
     mtd release()
@@ -62,7 +62,7 @@ private impl BitArray
             .allocator = Swag.getContext().allocator
         }
 
-        .buffer        = cast([*] u32?, Memory.realloc(.buffer, newCapacityBytes, .capacityBytes, .allocator))
+        .buffer        = cast(maybe [*] u32, Memory.realloc(.buffer, newCapacityBytes, .capacityBytes, .allocator))
         .capacityBytes = newCapacityBytes
     }
 
@@ -135,7 +135,7 @@ public impl BitArray
     }
 
     // Replaces the content with one bit per element of `values`.
-    mtd opSet(values: const [..] bool)
+    mtd opSet(values: [..] const bool)
     {
         .resize(values.count)
         for value, index in values
@@ -204,7 +204,7 @@ public impl BitArray
     //
     // Bits are visited by value only.
     #[Macro]
-    mtd(ptr: bool) opVisit(stmt: #code(item: bool, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item: bool, index: u64))
         where not ptr
     {
         if not .count

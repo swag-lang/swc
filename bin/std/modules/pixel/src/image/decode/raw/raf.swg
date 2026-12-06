@@ -9,13 +9,13 @@ using Core, Core.Errors
 private const RafSignature = "FUJIFILMCCD-RAW "
 private const RafMinimumHeaderBytes = 108
 
-internal func hasRafSignature(bytes: const [..] u8)->bool
+internal func hasRafSignature(bytes: [..] const u8)->bool
 {
     return bytes.count >= RafSignature.count and
            Memory.compare(bytes.buffer, RafSignature.buffer, RafSignature.count) == 0
 }
 
-internal func findRafPreview(bytes: const [..] u8, preferredSide: u32)->Candidate fail
+internal func findRafPreview(bytes: [..] const u8, preferredSide: u32)->Candidate fail
 {
     if not hasRafSignature(bytes)
     {

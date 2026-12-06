@@ -47,7 +47,7 @@ func murmur3Reference(a, b: u64)->u64
 }
 
 #[Swag.Safety(.Overflow, false)]
-func murmur3Reference(key: const [*] u8, len: u64, seed: u64)->u64
+func murmur3Reference(key: [*] const u8, len: u64, seed: u64)->u64
 {
     const M = 0xC6A4_A793_5BD1_E995_u64
     const R = 47
@@ -144,7 +144,7 @@ func fillMurmur3Pattern(buffer: [..] u8)
     Swag.require(Hash.murmur3(0x12345678_u32, 0_u32) != Hash.murmur3(0x12345678_u32, 1_u32))
 
     const LeVector: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
-    Swag.require(Hash.murmur3(cast(const [*] u8, LeVector.buffer), LeVector.count, 0) == 0x88B2_A580_3544_86B7_u64)
+    Swag.require(Hash.murmur3(cast([*] const u8, LeVector.buffer), LeVector.count, 0) == 0x88B2_A580_3544_86B7_u64)
 
     for value in 65536
     {
@@ -164,17 +164,17 @@ func fillMurmur3Pattern(buffer: [..] u8)
     assertMurmur3(0xFFFF_FFFF_FFFF_FFFF_u64)
 
     var backing: [41] u8
-    let base   = cast(u64, cast(const [*] u8, backing.buffer))
+    let base   = cast(u64, cast([*] const u8, backing.buffer))
     let offset = (1 + 8 - (base & 7)) & 7
     var view   = backing[offset to offset + 33]
     fillMurmur3Pattern(view)
-    Swag.require((cast(u64, cast(const [*] u8, view.buffer)) & 7) == 1)
+    Swag.require((cast(u64, cast([*] const u8, view.buffer)) & 7) == 1)
 
     var copiedBacking: [40] u8
-    let copiedBase   = cast(u64, cast(const [*] u8, copiedBacking.buffer))
+    let copiedBase   = cast(u64, cast([*] const u8, copiedBacking.buffer))
     let copiedOffset = (8 - (copiedBase & 7)) & 7
     var copied       = copiedBacking[copiedOffset to copiedOffset + 33]
-    Swag.require((cast(u64, cast(const [*] u8, copied.buffer)) & 7) == 0)
+    Swag.require((cast(u64, cast([*] const u8, copied.buffer)) & 7) == 0)
     for i in 33
     {
         copied[i] = view[i]
@@ -182,8 +182,8 @@ func fillMurmur3Pattern(buffer: [..] u8)
 
     for length in 34
     {
-        let ptr        = cast(const [*] u8, view.buffer)
-        let alignedPtr = cast(const [*] u8, copied.buffer)
+        let ptr        = cast([*] const u8, view.buffer)
+        let alignedPtr = cast([*] const u8, copied.buffer)
         let hash0      = Hash.murmur3(ptr, length, 0)
         let hash1      = Hash.murmur3(ptr, length, 0x1234_5678_9ABC_DEF0_u64)
         Swag.require(hash0 == murmur3Reference(ptr, length, 0))

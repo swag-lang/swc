@@ -6,7 +6,7 @@ using Swag
 #test
 {
     var errorOutcome: Swag.Error
-    discard catch DeleteTimerQueueTimer(null, null, null) as errorOutcome
+    discard catch DeleteTimerQueueTimer(null, null, null) into errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is SystemError)
 }

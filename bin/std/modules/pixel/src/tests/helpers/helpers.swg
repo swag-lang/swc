@@ -7,7 +7,7 @@ func renderCpu(width, height: s32, painter: *Painter)->Image
 {
     var renderer: RenderCpu
     renderer.begin(width, height)
-    let render: IRenderer = &renderer
+    let render: IRenderer = ref renderer
     expect render.draw(painter)
     render.end()
     return renderer.surfaceImage()
@@ -15,7 +15,7 @@ func renderCpu(width, height: s32, painter: *Painter)->Image
 
 // Samples centered chroma with integer area weights, independently of the renderer's floats.
 // Clamping repeats the plane's edge samples.
-func expectedChromaSample(plane: const [*] u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8
+func expectedChromaSample(plane: [*] const u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8
 {
     let dx = cast(s64, width) * 2
     let dy = cast(s64, height) * 2
@@ -63,9 +63,9 @@ func makeTempGifPath()->String  => makeTempImagePath(".gif")
 func makeTempTiffPath()->String => makeTempImagePath(".tif")
 func makeTempIcoPath()->String  => makeTempImagePath(".ico")
 
-func nnBytes(bytes: const [..] u8?)->const [..] u8 => unwrap bytes
+func nnBytes(bytes: maybe [..] const u8)->[..] const u8 => unwrap bytes
 
-func makeImage(width, height: s32, pf: PixelFormat, buffer: const [..] u8)->Image
+func makeImage(width, height: s32, pf: PixelFormat, buffer: [..] const u8)->Image
 {
     let expectedSize = cast(u64, (width * height * cast(s32, (pf.bitsPerPixel() >> 3))))
     Swag.require(buffer.count == expectedSize)
@@ -186,23 +186,23 @@ func makeTypeFaceCollection(secondWeight: u16 = 400, secondItalic: bool = false)
     let source = expect File.readAllBytes(getTestDataPath("segoeui.ttf"))
     var bytes: Array!{u8}
     bytes.resize(20)
-    write32(&bytes, 0, 0x74746366)
-    write32(&bytes, 4, 0x00010000)
-    write32(&bytes, 8, 2)
+    write32(ref bytes, 0, 0x74746366)
+    write32(ref bytes, 4, 0x00010000)
+    write32(ref bytes, 8, 2)
     for index in 2
     {
         bytes.resize((bytes.count + 3) & ~3_u64)
         let offset = cast(u32, bytes.count)
-        write32(&bytes, 12 + index * 4, offset)
+        write32(ref bytes, 12 + index * 4, offset)
         bytes.add(source.toSlice())
         let tables    = cast(u32, bytes[offset + 4]) << 8 | bytes[offset + 5]
         var foundHead = false
         for table in tables
         {
             let record = cast(u64, offset) + 12 + table * 16
-            let target = read32(&bytes, record + 8) + offset
-            write32(&bytes, record + 8, target)
-            if read32(&bytes, record) == 0x68656164
+            let target = read32(ref bytes, record + 8) + offset
+            write32(ref bytes, record + 8, target)
+            if read32(ref bytes, record) == 0x68656164
             {
                 bytes[target + 44] = 0
                 bytes[target + 45] = cast(u8, index)
@@ -213,7 +213,7 @@ func makeTypeFaceCollection(secondWeight: u16 = 400, secondItalic: bool = false)
 
                 foundHead = true
             }
-            else if index == 1 and read32(&bytes, record) == 0x4F532F32
+            else if index == 1 and read32(ref bytes, record) == 0x4F532F32
             {
                 bytes[target + 4] = cast(u8, secondWeight >> 8)
                 bytes[target + 5] = cast(u8, secondWeight & 255)
@@ -257,7 +257,7 @@ func makeFallbackTestBytes(symbols: bool)->Array!{u8} fail
     Swag.require(directory != 0)
 
     let offset = bytes.count
-    var writer = ByteStream.openWrite(&bytes)
+    var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(offset)
     writer.writeBigEndian(0_u16)
     writer.writeBigEndian(1_u16)

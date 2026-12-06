@@ -4,16 +4,16 @@ func readAggregatePointerMember(flag: bool)->u16
 {
     var first  = 70_u16
     var second = 80_u16
-    var value  = cast(*void, &second)
+    var value  = cast(*void, ref second)
     if flag
     {
-        value = cast(*void, &first)
+        value = cast(*void, ref first)
     }
 
     var payload = {ptr: value}
-    let data    = cast(*#decltype(payload), &payload)
-    let ptr     = cast(const *u16, data.ptr)
-    return ptr[]
+    let data    = cast(*#decltype(payload), ref payload)
+    let ptr     = cast(*const u16, data.ptr)
+    return deref ptr
 }
 
 #test

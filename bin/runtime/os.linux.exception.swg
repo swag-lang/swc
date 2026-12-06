@@ -5,15 +5,15 @@ namespace __LinuxRT
     // glibc x86-64 layouts, distinct from the kernel's compact rt_sigaction ABI.
     struct SignalAction
     {
-        handler:  *void?
+        handler:  maybe *void
         mask:     [16] u64
         flags:    u32
-        restorer: *void?
+        restorer: maybe *void
     }
 
     struct SignalStack
     {
-        address: *void?
+        address: maybe *void
         flags:   s32
         size:    u64
     }
@@ -24,14 +24,14 @@ namespace __LinuxRT
         error:   s32
         code:    s32
         padding: u32
-        address: *void?
+        address: maybe *void
     }
 
     // Only the prefix through the machine's general-purpose registers is accessed.
     struct SignalContext
     {
         flags:     u64
-        link:      *void?
+        link:      maybe *void
         stack:     SignalStack
         registers: [23] u64
     }
@@ -43,9 +43,9 @@ namespace __LinuxRT
 
     #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
     {
-        func sigaction(signal: s32, action: const *SignalAction?, previous: *SignalAction?)->s32
-        func sigaltstack(stack: const *SignalStack?, previous: *SignalStack?)->s32
-        func sigprocmask(operation: s32, mask: const *void?, previous: *void?)->s32
+        func sigaction(signal: s32, action: maybe *const SignalAction, previous: maybe *SignalAction)->s32
+        func sigaltstack(stack: maybe *const SignalStack, previous: maybe *SignalStack)->s32
+        func sigprocmask(operation: s32, mask: maybe *const void, previous: maybe *void)->s32
         func raise(signal: s32)->s32
         func __sigsetjmp(storage: *void, saveMask: s32)->s32
         #[Swag.NoReturn]
@@ -63,7 +63,7 @@ private struct LinuxTestFilter
     previous:      [4] __LinuxRT.SignalAction
     consumed:      [4] u32
     previousStack: __LinuxRT.SignalStack
-    mapping:       *void?
+    mapping:       maybe *void
     mappingSize:   u64
     stackTop:      u64
     installed:     u32
@@ -91,11 +91,11 @@ private func __linuxTestFaultTrampoline()
 private func __linuxTerminateSignal(signal: s32)
 {
     var action: __LinuxRT.SignalAction
-    discard __LinuxRT.sigaction(signal, &action, null)
+    discard __LinuxRT.sigaction(signal, ref action, null)
     discard __LinuxRT.raise(signal)
     var mask: [16] u64
     mask[0] = 1_u64 << cast(u32, signal - 1)
-    discard __LinuxRT.sigprocmask(1, &mask, null)     // SIG_UNBLOCK delivers the pending default action.
+    discard __LinuxRT.sigprocmask(1, ref mask, null)     // SIG_UNBLOCK delivers the pending default action.
     __LinuxRT._exit(128 + signal)
 }
 
@@ -119,14 +119,14 @@ private func __linuxTestSignal(signal: s32, info: *__LinuxRT.SignalInfo, context
         let pageError = context.registers[19]     // REG_ERR: page-fault write and instruction-fetch bits.
         linuxTestFilter.accessKind = (pageError & 16) != 0 ? 8 : (pageError & 2) != 0 ? 1 : 0
         context.registers[15]      = linuxTestFilter.stackTop     // REG_RSP, aligned as a System V call entry.
-        context.registers[16]      = cast(u64, cast(*void, &__linuxTestFaultTrampoline))
+        context.registers[16]      = cast(u64, cast(*void, ref __linuxTestFaultTrampoline))
         return
     }
 
     // Preserve the embedding process's handlers for asynchronous signals and other threads.
     for index in 4_u32 where LinuxFaultSignals[index] == signal
     {
-        let previous = &linuxTestFilter.previous[index]
+        let previous = ref linuxTestFilter.previous[index]
         let handler  = cast(u64, previous.handler)
         if handler == 1 and info.code <= 0
         {
@@ -136,7 +136,7 @@ private func __linuxTestSignal(signal: s32, info: *__LinuxRT.SignalInfo, context
         if handler > 1
         {
             if (previous.flags & LinuxSignalResetHand) != 0 and
-               Swag.atomicExchange(&linuxTestFilter.consumed[index], 1) != 0
+               Swag.atomicExchange(ref linuxTestFilter.consumed[index], 1) != 0
             {
                 __linuxTerminateSignal(signal)
             }
@@ -160,9 +160,9 @@ private func __linuxTestSignal(signal: s32, info: *__LinuxRT.SignalInfo, context
 }
 
 #[Swag.Safety(.ValueBorrow, false)]
-func __hostTestRestoreHardwareFilter(previous: *void?)
+func __hostTestRestoreHardwareFilter(previous: maybe *void)
 {
-    if previous != cast(*void, &linuxTestFilter)
+    if previous != cast(*void, ref linuxTestFilter)
     {
         __hostTestAbort()
     }
@@ -177,7 +177,7 @@ func __hostTestRestoreHardwareFilter(previous: *void?)
             action.handler = null
         }
 
-        if __LinuxRT.sigaction(LinuxFaultSignals[index], &action, null) != 0
+        if __LinuxRT.sigaction(LinuxFaultSignals[index], ref action, null) != 0
         {
             __hostTestAbort()
         }
@@ -186,7 +186,7 @@ func __hostTestRestoreHardwareFilter(previous: *void?)
     linuxTestFilter.installed = 0
     if linuxTestFilter.mapping
     {
-        if __LinuxRT.sigaltstack(&linuxTestFilter.previousStack, null) != 0
+        if __LinuxRT.sigaltstack(ref linuxTestFilter.previousStack, null) != 0
         {
             __hostTestAbort()
         }
@@ -223,7 +223,7 @@ func __hostTestInstallHardwareFilter()->*void
     }
 
     let stack = __LinuxRT.SignalStack{address: base, size: usable}
-    if __LinuxRT.sigaltstack(&stack, &linuxTestFilter.previousStack) != 0
+    if __LinuxRT.sigaltstack(ref stack, ref linuxTestFilter.previousStack) != 0
     {
         discard __LinuxRT.munmap(mapping, size)
         __hostTestAbort()
@@ -232,21 +232,21 @@ func __hostTestInstallHardwareFilter()->*void
     linuxTestFilter.mapping     = mapping
     linuxTestFilter.mappingSize = size
     linuxTestFilter.stackTop    = cast(u64, base) + usable - 8
-    cast(*u64, linuxTestFilter.stackTop)[] = 0     // End of the recovery stack for unwinding.
+    deref cast(*u64, linuxTestFilter.stackTop) = 0     // End of the recovery stack for unwinding.
 
-    let token = cast(*void, &linuxTestFilter)
+    let token = cast(*void, ref linuxTestFilter)
     for index in 4_u32
     {
-        if __LinuxRT.sigaction(LinuxFaultSignals[index], null, &linuxTestFilter.previous[index]) != 0
+        if __LinuxRT.sigaction(LinuxFaultSignals[index], null, ref linuxTestFilter.previous[index]) != 0
         {
             __hostTestRestoreHardwareFilter(token)
             __hostTestAbort()
         }
 
         var action = linuxTestFilter.previous[index]
-        action.handler = cast(*void, &__linuxTestSignal)
+        action.handler = cast(*void, ref __linuxTestSignal)
         action.flags   = LinuxSignalInfo | LinuxSignalOnStack | (action.flags & 0x50000000_u32)     // NODEFER, RESTART
-        if __LinuxRT.sigaction(LinuxFaultSignals[index], &action, null) != 0
+        if __LinuxRT.sigaction(LinuxFaultSignals[index], ref action, null) != 0
         {
             __hostTestRestoreHardwareFilter(token)
             __hostTestAbort()
@@ -293,7 +293,7 @@ private var linuxTestResume: [HostResumeStorageSize] u8
 #[Swag.Optimize(false)]
 func __hostTestCall(fn: *void)
 {
-    if __LinuxRT.__sigsetjmp(__linuxResumeStorage(&linuxTestResume[0]), 1) != 0
+    if __LinuxRT.__sigsetjmp(__linuxResumeStorage(ref linuxTestResume[0]), 1) != 0
     {
         return
     }
@@ -306,5 +306,5 @@ func __hostTestCall(fn: *void)
 func __hostTestResume()
 {
     Swag.__valueBorrowReset()
-    __hostResume(&linuxTestResume[0])
+    __hostResume(ref linuxTestResume[0])
 }

@@ -315,7 +315,7 @@ enum IfElseKind: u16
     {
         if flag
         {
-            let p: *void? = null
+            let p: maybe *void = null
             if p == null
             {
                 return 1
@@ -612,11 +612,11 @@ enum IfElseKind: u16
         }
     }
 
-    func matrixPointer(flag: bool)->*void?
+    func matrixPointer(flag: bool)->maybe *void
     {
         if flag
         {
-            let v: *void? = null
+            let v: maybe *void = null
             return v
         }
         else
@@ -751,8 +751,8 @@ enum IfElseKind: u16
 
     const PTR0 = #run matrixPointer(true)
     const PTR1 = #run matrixPointer(false)
-    #assert(#typeof(PTR0) == *void?)
-    #assert(#typeof(PTR1) == *void?)
+    #assert(#typeof(PTR0) == maybe *void)
+    #assert(#typeof(PTR1) == maybe *void)
     #assert(PTR0 == null)
     #assert(PTR1 != null)
 }

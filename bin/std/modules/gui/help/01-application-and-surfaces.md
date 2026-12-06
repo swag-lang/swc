@@ -31,7 +31,7 @@ the application:
 ```swag
 var cpu: Pixel.RenderCpu
 var app: Application
-app.setRenderer(&cpu)
+app.setRenderer(ref cpu)
 let surface = try app.createSurface(0, 0, 640, 420)
 ```
 

@@ -38,12 +38,12 @@ struct LifecycleContainer
     value: LifecycleProbe
 }
 
-struct(T) GenericLifecycleContainer
+struct GenericLifecycleContainer!{T}
 {
     value: T
 }
 
-struct(T) GenericDirectLifecycleProbe
+struct GenericDirectLifecycleProbe!{T}
 {
     value: T
 }
@@ -135,9 +135,9 @@ func resetEvents()
     EventCount = 0
 }
 
-func typeStruct(type: typeinfo)->const *Swag.TypeInfoStruct
+func typeStruct(type: typeinfo)->*const Swag.TypeInfoStruct
 {
-    return assume cast(const *Swag.TypeInfoStruct, type)
+    return assume cast(*const Swag.TypeInfoStruct, type)
 }
 
 func hasDropFlag(type: typeinfo)->bool        => (type.flags & Swag.TypeInfoFlags.HasDrop) ? true : false
@@ -178,7 +178,7 @@ func typeinfoDirectDropWorks()->bool
     }
 
     var value = LifecycleProbe{}
-    runDrop(#typeof(LifecycleProbe), &value)
+    runDrop(#typeof(LifecycleProbe), ref value)
     return DropCount == 1
 }
 
@@ -192,7 +192,7 @@ func typeinfoDirectCopyWorks()->bool
     }
 
     var value = LifecycleProbe{value: 5}
-    runPostCopy(#typeof(LifecycleProbe), &value)
+    runPostCopy(#typeof(LifecycleProbe), ref value)
     return PostCopyCount == 1 and value.value == 15
 }
 
@@ -206,7 +206,7 @@ func typeinfoDirectMoveWorks()->bool
     }
 
     var value = LifecycleProbe{value: 7}
-    runPostMove(#typeof(LifecycleProbe), &value)
+    runPostMove(#typeof(LifecycleProbe), ref value)
     return PostMoveCount == 1 and value.value == 107
 }
 
@@ -225,19 +225,19 @@ func typeinfoComposedLifecycleWorks()->bool
     }
 
     var value = LifecycleContainer{value: LifecycleProbe{value: 4}}
-    runPostCopy(type, &value)
+    runPostCopy(type, ref value)
     if PostCopyCount != 1 or value.value.value != 14
     {
         return false
     }
 
-    runPostMove(type, &value)
+    runPostMove(type, ref value)
     if PostMoveCount != 1 or value.value.value != 114
     {
         return false
     }
 
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return DropCount == 1
 }
 
@@ -254,15 +254,15 @@ func typeinfoGenericComposedLifecycleWorks()->bool
     Swag.assert(hasPostMovePointer(type))
 
     var value = GenericLifecycleContainer!{LifecycleProbe}{value: LifecycleProbe{value: 3}}
-    runPostCopy(type, &value)
+    runPostCopy(type, ref value)
     Swag.assert(PostCopyCount == 1)
     Swag.assert(value.value.value == 13)
 
-    runPostMove(type, &value)
+    runPostMove(type, ref value)
     Swag.assert(PostMoveCount == 1)
     Swag.assert(value.value.value == 113)
 
-    runDrop(type, &value)
+    runDrop(type, ref value)
     Swag.assert(DropCount == 1)
     return true
 }
@@ -280,13 +280,13 @@ func typeinfoGenericDirectLifecycleWorks()->bool
     Swag.assert(hasPostMovePointer(type))
 
     var value = GenericDirectLifecycleProbe!{s32}{value: 3}
-    runPostCopy(type, &value)
+    runPostCopy(type, ref value)
     Swag.assert(PostCopyCount == 10)
 
-    runPostMove(type, &value)
+    runPostMove(type, ref value)
     Swag.assert(PostMoveCount == 10)
 
-    runDrop(type, &value)
+    runDrop(type, ref value)
     Swag.assert(DropCount == 10)
     return true
 }
@@ -302,7 +302,7 @@ func typeinfoOrderedDropWorks()->bool
     }
 
     var value = OrderedLifecycleContainer{}
-    runDrop(type, &value)
+    runDrop(type, ref value)
     return EventCount == 2 and Events[0] == 1 and Events[1] == 2
 }
 
@@ -317,7 +317,7 @@ func typeinfoOrderedCopyWorks()->bool
     }
 
     var value = OrderedLifecycleContainer{child: OrderedLifecycleProbe{value: 8}, value: 11}
-    runPostCopy(type, &value)
+    runPostCopy(type, ref value)
     return EventCount == 2 and
            Events[0] == 3 and
            Events[1] == 5 and
@@ -336,7 +336,7 @@ func typeinfoOrderedMoveWorks()->bool
     }
 
     var value = OrderedLifecycleContainer{child: OrderedLifecycleProbe{value: 8}, value: 11}
-    runPostMove(type, &value)
+    runPostMove(type, ref value)
     return EventCount == 2 and
            Events[0] == 4 and
            Events[1] == 6 and

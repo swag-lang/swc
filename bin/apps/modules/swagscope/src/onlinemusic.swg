@@ -110,17 +110,17 @@ func clearMusicCaches()
     g_MusicCoverLock.unlock()
 }
 
-func musicSearchArtist(tags: const *SoundTags)->string
+func musicSearchArtist(tags: *const SoundTags)->string
 {
     return tags.albumArtist.isEmpty() ? tags.artist.toString() : tags.albumArtist.toString()
 }
 
-private func cachedMusic(tags: const *SoundTags, source: MusicSource, chosenId: string)->OnlineMusic
+private func cachedMusic(tags: *const SoundTags, source: MusicSource, chosenId: string)->OnlineMusic
 {
     let now = Time.monotonicMilliseconds()
     for index in reversed(g_MusicLookupCache.count)
     {
-        let item = &g_MusicLookupCache[index]
+        let item = ref g_MusicLookupCache[index]
         if now < item.fetchedAt or now - item.fetchedAt >= 10 * 60 * 1000
         {
             g_MusicLookupCache.removeAtOrdered(index)
@@ -147,7 +147,7 @@ private func cachedMusic(tags: const *SoundTags, source: MusicSource, chosenId: 
     return {}
 }
 
-private func rememberMusic(tags: const *SoundTags, source: MusicSource, chosenId: string, music: const *OnlineMusic)
+private func rememberMusic(tags: *const SoundTags, source: MusicSource, chosenId: string, music: *const OnlineMusic)
 {
     if music.id.isEmpty()
     {
@@ -161,7 +161,7 @@ private func rememberMusic(tags: const *SoundTags, source: MusicSource, chosenId
 
     g_MusicLookupCache.add({host: source.apiHost, port: source.apiPort, secure: source.secure,
                             chosenId: chosenId, album: tags.album, artist: musicSearchArtist(tags), year: tags.year,
-                            fetchedAt: Time.monotonicMilliseconds(), music: music[]})
+                            fetchedAt: Time.monotonicMilliseconds(), music: deref music})
 }
 
 func validMusicId(id: string)->bool
@@ -224,11 +224,11 @@ func stampMusicCache(image: *Image)
     musicTag(image, MusicCachedAtTag, Format.toString("%", Time.Timestamp.utcNow().ticks))
 }
 
-func localMusicSummary(tags: const *SoundTags)->MusicSummary =>
+func localMusicSummary(tags: *const SoundTags)->MusicSummary =>
 {title: tags.album, track: tags.title, artist: tags.artist, albumArtist: tags.albumArtist, date: tags.year,
  source: tags.album.isEmpty() ? "" : "tags"}
 
-func labelLocalMusic(image: *Image, tags: const *SoundTags)
+func labelLocalMusic(image: *Image, tags: *const SoundTags)
 {
     let summary = localMusicSummary(tags)
     musicTag(image, MusicTrackTag, summary.track)
@@ -278,33 +278,33 @@ func coverRedirect(location: string, current: CoverTarget, source: MusicSource)-
 
 impl MusicSummary
 {
-    func fromImage(image: const *Image)->MusicSummary
+    func fromImage(image: *const Image)->MusicSummary
     {
         var result: #returntype
-        for &record in image.metadata
+        for ref record in image.metadata
         {
             let value = cast(string, record.toSlice())
-            if record.isTag(cast(const [..] u8, MusicTrackTag))
+            if record.isTag(cast([..] const u8, MusicTrackTag))
             {
                 result.track = value
             }
-            else if record.isTag(cast(const [..] u8, MusicAlbumArtistTag))
+            else if record.isTag(cast([..] const u8, MusicAlbumArtistTag))
             {
                 result.albumArtist = value
             }
-            else if record.isTag(cast(const [..] u8, MusicTitleTag))
+            else if record.isTag(cast([..] const u8, MusicTitleTag))
             {
                 result.title = value
             }
-            else if record.isTag(cast(const [..] u8, MusicArtistTag))
+            else if record.isTag(cast([..] const u8, MusicArtistTag))
             {
                 result.artist = value
             }
-            else if record.isTag(cast(const [..] u8, MusicDateTag))
+            else if record.isTag(cast([..] const u8, MusicDateTag))
             {
                 result.date = value
             }
-            else if record.isTag(cast(const [..] u8, MusicSourceTag))
+            else if record.isTag(cast([..] const u8, MusicSourceTag))
             {
                 result.source = value
             }
@@ -340,7 +340,7 @@ impl MusicSummary
 impl MusicSearch
 {
     // A partial result list cannot establish that an exact match is unique.
-    mtd choose(tags: const *SoundTags)->u64
+    mtd choose(tags: *const SoundTags)->u64
     {
         if .count > .groups.count
         {
@@ -350,7 +350,7 @@ impl MusicSearch
         let album  = tags.album.toLower(.Unicode)
         let artist = String.from(musicSearchArtist(tags)).toLower(.Unicode)
         var chosen = Swag.U64.Max
-        for &group, index in .groups
+        for ref group, index in .groups
         {
             if group.title.toLower(.Unicode) != album
             {
@@ -395,7 +395,7 @@ impl OnlineMusic
     mtd const artistText()->String
     {
         var result: #returntype
-        for &credit in .artists
+        for ref credit in .artists
         {
             result += credit.name.isEmpty() ? credit.artist.name : credit.name
             result += credit.joinphrase
@@ -405,7 +405,7 @@ impl OnlineMusic
     }
 
     // An explicit release-group ID bypasses matching; otherwise require local album and artist.
-    func lookup(tags: const *SoundTags, source: MusicSource = {}, chosenId: string = "")->OnlineMusic fail
+    func lookup(tags: *const SoundTags, source: MusicSource = {}, chosenId: string = "")->OnlineMusic fail
     {
         var path: String
         if chosenId.count
@@ -429,12 +429,12 @@ impl OnlineMusic
             }
 
             let expression = Format.toString("releasegroup:\"%\" AND artist:\"%\"", musicQueryLiteral(tags.album), musicQueryLiteral(artist))
-            path = Format.toString("/ws/2/release-group/?query=%&fmt=json&limit=100", Url.encodeComponent(cast(const [..] u8, expression.toString())))
+            path = Format.toString("/ws/2/release-group/?query=%&fmt=json&limit=100", Url.encodeComponent(cast([..] const u8, expression.toString())))
         }
 
         // Space this process's requests below MusicBrainz's per-IP limit; other clients may
         // still share the same IP, in which case the server can refuse a request.
-        if not lockMediaLookup(&g_MusicLookupLock)
+        if not lockMediaLookup(ref g_MusicLookupLock)
         {
             return {}
         }
@@ -490,7 +490,7 @@ impl OnlineMusic
             }
 
             rememberMusic(tags, source, chosenId, music)
-            return music[]
+            return deref music
         }
 
         let search = try decoder.readAll!{MusicSearch}(response.body.toSlice())
@@ -501,11 +501,11 @@ impl OnlineMusic
             return {}
         }
 
-        rememberMusic(tags, source, chosenId, &search.groups[index])
+        rememberMusic(tags, source, chosenId, ref search.groups[index])
         return search.groups[index]
     }
 
-    mtd label(image: *Image, tags: const *SoundTags)
+    mtd label(image: *Image, tags: *const SoundTags)
     {
         musicTag(image, MusicTrackTag, tags.title)
         musicTag(image, MusicTitleTag, .title)
@@ -526,7 +526,7 @@ impl OnlineMusic
             return {}
         }
 
-        if not lockMediaLookup(&g_MusicCoverLock)
+        if not lockMediaLookup(ref g_MusicCoverLock)
         {
             return {}
         }
@@ -535,7 +535,7 @@ impl OnlineMusic
         let now = Time.monotonicMilliseconds()
         for index in reversed(g_MusicCoverCache.count)
         {
-            let item = &g_MusicCoverCache[index]
+            let item = ref g_MusicCoverCache[index]
             if now < item.fetchedAt or now - item.fetchedAt >= 10 * 60 * 1000
             {
                 g_MusicCoverCache.removeAtOrdered(index)

@@ -11,7 +11,7 @@ func guardedAssumption()->*s32 => assume failingAssumption()     // swc-expected
 }
 
 #[Swag.Safety(.All, false), Swag.Safety(.Assume, true)]
-func guardedPresence(value: *s32?)->*s32
+func guardedPresence(value: maybe *s32)->*s32
 {
     return assume (cast(*s32, value))     // swc-expected-error {{safety_err_runtime}}
 }

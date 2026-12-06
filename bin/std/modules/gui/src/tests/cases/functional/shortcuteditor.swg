@@ -30,7 +30,7 @@ func setupShortcutEditor(host: *Testing.HeadlessHost)->*Lens.View
         return false
     }
 
-    let lens = Lens.View.create(&host.root)
+    let lens = Lens.View.create(ref host.root)
     lens.addCommands("Document", [Open, Close, Inspect])
     return lens
 }
@@ -76,12 +76,12 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
 {
     var checked: bool
     var host:    Testing.HeadlessHost
-    let lens = setupShortcutEditor(&host)
+    let lens = setupShortcutEditor(ref host)
     host.root.registerKeyShortcut(.Control, .F1, Open)
     host.root.registerKeyShortcut(.Shift, .F2, Open)
     host.root.registerKeyShortcut(.Control, .F3, Close)
 
-    let drive: FrameCallback = func|host = &host, &checked|(app)
+    let drive: FrameCallback = func|host = ref host, ref checked|(app)
     {
         if checked
         {
@@ -121,7 +121,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
         Swag.require(app.endModal)
     }
 
-    runShortcutEditor(&host, lens, drive)
+    runShortcutEditor(ref host, lens, drive)
     Swag.require(checked and host.app.shortcutOverrides.isEmpty())
 }
 
@@ -130,16 +130,16 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
 {
     var stage: u32
     var host:  Testing.HeadlessHost
-    let lens = setupShortcutEditor(&host)
+    let lens = setupShortcutEditor(ref host)
     host.root.registerKeyShortcut(.Control, .F1, Open)
     host.root.registerKeyShortcut(.Control, .F2, Open)
     host.root.registerKeyShortcut(.Control, .F3, Close)
     var draft: Array!{ShortcutOverride}
-    setShortcutOverride(&draft, Open, .None, .None)
-    setShortcutOverride(&draft, Close, .Control, .F2)
+    setShortcutOverride(ref draft, Open, .None, .None)
+    setShortcutOverride(ref draft, Close, .Control, .F2)
     expect host.app.updateShortcuts(draft)
 
-    let drive: FrameCallback = func|host = &host, &stage|(app)
+    let drive: FrameCallback = func|host = ref host, ref stage|(app)
     {
         let editor = app.modalSurfaces.back().view()
         switch stage
@@ -174,7 +174,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
         }
     }
 
-    runShortcutEditor(&host, lens, drive)
+    runShortcutEditor(ref host, lens, drive)
     Swag.require(stage == 3 and host.app.shortcutOverrides.isEmpty())
     Swag.require(host.root.keyShortcut(.Control, .F1) == Open)
     Swag.require(host.root.keyShortcut(.Control, .F2) == Open)
@@ -186,11 +186,11 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
 {
     var stage: u32
     var host:  Testing.HeadlessHost
-    let lens = setupShortcutEditor(&host)
+    let lens = setupShortcutEditor(ref host)
     host.app.setGlobalHotKeysEnabled(false)
-    expect host.app.registerUserHotKey(.Control, .F6, Open, &host.root)
+    expect host.app.registerUserHotKey(.Control, .F6, Open, ref host.root)
 
-    let drive: FrameCallback = func|host = &host, &stage|(app)
+    let drive: FrameCallback = func|host = ref host, ref stage|(app)
     {
         let editor = app.modalSurfaces.back().view()
         switch stage
@@ -236,7 +236,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
         }
     }
 
-    runShortcutEditor(&host, lens, drive)
+    runShortcutEditor(ref host, lens, drive)
     Swag.require(stage == 3 and host.app.shortcutOverrides.isEmpty())
     Swag.require(host.app.hotKeyShortcut(.Control, .F6).id == Open)
     Swag.require(host.app.hotKeysDisabled)
@@ -253,11 +253,11 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
 
     var stage: u32
     var host:  Testing.HeadlessHost
-    let lens = setupShortcutEditor(&host)
+    let lens = setupShortcutEditor(ref host)
     host.root.registerKeyShortcut(.Control, .F1, Open)
     host.app.setStatePath(Path.combine(path, "preferences.scc"))
 
-    let drive: FrameCallback = func|host = &host, &stage, fixedPath = fixedPath.toString()|(app)
+    let drive: FrameCallback = func|host = ref host, ref stage, fixedPath = fixedPath.toString()|(app)
     {
         let editor = app.modalSurfaces.back().view()
         switch stage
@@ -296,7 +296,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
         }
     }
 
-    runShortcutEditor(&host, lens, drive)
+    runShortcutEditor(ref host, lens, drive)
     Swag.require(stage == 4 and File.exists(fixedPath))
     let original = expect File.readAllText(path)
     Swag.require(original == "existing file")
@@ -309,9 +309,9 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
 {
     var stage: u32
     var host:  Testing.HeadlessHost
-    let lens = setupShortcutEditor(&host)
+    let lens = setupShortcutEditor(ref host)
 
-    let drive: FrameCallback = func|host = &host, &stage|(app)
+    let drive: FrameCallback = func|host = ref host, ref stage|(app)
     {
         let editor = app.modalSurfaces.back().view()
         switch stage
@@ -343,7 +343,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
         }
     }
 
-    runShortcutEditor(&host, lens, drive)
+    runShortcutEditor(ref host, lens, drive)
     Swag.require(stage == 5 and host.root.keyShortcut(.Control, .F8) == Inspect)
 }
 
@@ -351,7 +351,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
 #test
 {
     var host: Testing.HeadlessHost
-    let lens = setupShortcutEditor(&host)
+    let lens = setupShortcutEditor(ref host)
     host.root.registerKeyShortcut(.Control, .F1, Open)
     host.root.registerKeyShortcut(.Control, .F2, Close)
     host.root.registerKeyShortcut(.Control, .F3, Close)
@@ -368,7 +368,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
     for replace in [false, true]
     {
         var stage: u32
-        let drive: FrameCallback = func|host = &host, &stage, replace|(app)
+        let drive: FrameCallback = func|host = ref host, ref stage, replace|(app)
         {
             let editor = app.modalSurfaces.back().view()
             switch stage
@@ -402,7 +402,7 @@ func editorAction(editor: *Wnd, title: string)->*Wnd
             }
         }
 
-        runShortcutEditor(&host, lens, drive)
+        runShortcutEditor(ref host, lens, drive)
         Swag.require(stage == 4)
         Swag.require(host.root.keyShortcut(.Control, .F3) == (replace ? Open : Close))
         Swag.require(host.root.keyShortcutName(Read, "Ctrl F3") == (replace ? "" : "Ctrl F3"))

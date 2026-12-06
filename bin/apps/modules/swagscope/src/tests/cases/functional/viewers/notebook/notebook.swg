@@ -22,7 +22,7 @@ using Core, Gui, Viewers
 {
     let source   = expect File.readAllText(scopeTestDataPath("viewer.field-notes.ipynb"))
     let document = expect Notebook.parseNotebook(source)
-    let reading  = Notebook.renderMarkdown(&document)
+    let reading  = Notebook.renderMarkdown(ref document)
     let rendered = reading.toString()
     Swag.require(Utf8.startsWith(rendered, "# Wetland survey") and
                  Utf8.contains(rendered, "## Code cell 2 · In [4]") and
@@ -41,7 +41,7 @@ using Core, Gui, Viewers
 #test
 {
     let document = expect Notebook.parseNotebook("{\"cells\":[],\"metadata\":{\"kernelspec\":{\"display_name\":\"<script>alert(1)</script>\",\"name\":\"py```\",\"language\":\"python\"},\"language_info\":{\"name\":\"Python\",\"version\":\"3.13\"}},\"nbformat\":4}")
-    let reading  = Notebook.renderMarkdown(&document)
+    let reading  = Notebook.renderMarkdown(ref document)
     let rendered = reading.toString()
     Swag.require(Utf8.contains(rendered, "Kernel: <script>alert(1)</script>") and
                  Utf8.contains(rendered, "Kernel identifier: py```") and
@@ -72,7 +72,7 @@ using Core, Gui, Viewers
 #test
 {
     let document = expect Notebook.parseNotebook("{\"cells\":[{\"cell_type\":\"code\",\"source\":[\"snippet = ```\\n<script>alert(1)</script>\"]}],\"nbformat\":4}")
-    let reading  = Notebook.renderMarkdown(&document)
+    let reading  = Notebook.renderMarkdown(ref document)
     let rendered = reading.toString()
     Swag.require(Utf8.contains(rendered, "````text") and Utf8.contains(rendered, "<script>alert(1)</script>"))
 }
@@ -86,7 +86,7 @@ using Core, Gui, Viewers
     Swag.require(output.data.textPlain.count == 3 and
                  Notebook.joinLines(output.data.textPlain).toString() == "station  readings  median_ph\nnorth    3         6.9\nsouth    2         7.1\n")
 
-    let reading  = Notebook.renderMarkdown(&document)
+    let reading  = Notebook.renderMarkdown(ref document)
     let rendered = reading.toString()
     Swag.require(Utf8.contains(rendered, "north    3         6.9") and
                  Utf8.contains(rendered, "Rich output omitted") and
@@ -102,7 +102,7 @@ using Core, Gui, Viewers
     let document = expect Notebook.parseNotebook("{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"source\":[],\"outputs\":[{\"output_type\":\"display_data\",\"data\":{\"text/plain\":\"single result\"}}]}],\"nbformat\":4}")
     Swag.require(Notebook.joinLines(document.cells[0].outputs[0].data.textPlain).toString() == "single result")
     Swag.require(document.cells[0].executionCount == "null" and
-                 Utf8.contains(Notebook.renderMarkdown(&document).toString(), "## Code cell 1 · In [ ]"))
+                 Utf8.contains(Notebook.renderMarkdown(ref document).toString(), "## Code cell 1 · In [ ]"))
 }
 
 #test
@@ -110,7 +110,7 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(960, 640)
     let fileName = scopeTestDataPath("viewer.field-notes.ipynb")
-    let result   = openTestViewer(Notebook.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
+    let result   = openTestViewer(Notebook.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.view is Notebook.Panel)
     Swag.require(result.details == "3 cells")
 }
@@ -120,7 +120,7 @@ using Core, Gui, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window  = framedViewerWindow(&host, scopeTestDataPath("viewer.field-notes.ipynb"), false)
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.field-notes.ipynb"), false)
     let panel   = assume cast(*Notebook.Panel, window.currentView)
     let view    = panel.markdown
     let outline = assume cast(*DocumentOutline, window.currentSidePanelHost!.children[0].children[0])
@@ -134,7 +134,7 @@ using Core, Gui, Viewers
     outline.list.selectLine(0)     // An authored Markdown heading remains navigable after sanitization.
     Swag.require(view.readingOffset() == outline.headings[0].sourceOffset)
 
-    registerAppStrings(&host.app.resources)
+    registerAppStrings(ref host.app.resources)
     defer expect host.app.setLanguage(ReferenceLanguage)
     outline.list.selectLine(1)
     expect host.app.setLanguage("fr")
@@ -148,6 +148,6 @@ using Core, Gui, Viewers
 #test
 {
     var errorOutcome: Swag.Error
-    discard catch Notebook.parseNotebook("{\"cells\": [\"unfinished\"]") as errorOutcome
+    discard catch Notebook.parseNotebook("{\"cells\": [\"unfinished\"]") into errorOutcome
     Swag.require(errorOutcome.value() != null)
 }

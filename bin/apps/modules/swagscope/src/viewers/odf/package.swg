@@ -32,7 +32,7 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
         }
     }
 
-    let parts    = Package.PartReader{fileName, &archive, invalid, tooLarge}
+    let parts    = Package.PartReader{fileName, ref archive, invalid, tooLarge}
     let manifest = try parts.text("META-INF/manifest.xml", required: mime == null, limit: 1024 * 1024, allowDocumentType: true)
     var scan     = Package.Scanner.create(manifest)
     scan.allowDocumentType = true
@@ -40,7 +40,7 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
     var rootEntry = false
     var depth     = 0_u32
     var token:    Package.Token
-    while scan.next(&token)
+    while scan.next(ref token)
     {
         if token.kind == .Start
         {
@@ -88,7 +88,7 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
 }
 
 // Safe embedded raster resolution shared by document readers; decoded URLs remain ZIP-local.
-func imageHtml(fileName: string, archive: const *Archive.Zip, path: string, width, height: u32, description: string, encodedBytes: *u64)->String
+func imageHtml(fileName: string, archive: *const Archive.Zip, path: string, width, height: u32, description: string, encodedBytes: *u64)->String
 {
     // ODF image URLs may be escaped, but every decoded component still stays inside the ZIP.
     let bytesPath = catch Net.Url.decodeComponent(path) { return {}; }
@@ -118,7 +118,7 @@ func imageHtml(fileName: string, archive: const *Archive.Zip, path: string, widt
     let entry = archive.tryFindEntry(resolved)
     if not entry or
        entry.uncompressedSize > 2 * 1024 * 1024 or
-       encodedBytes[] + entry.uncompressedSize > 8 * 1024 * 1024
+       deref encodedBytes + entry.uncompressedSize > 8 * 1024 * 1024
     {
         return {}
     }
@@ -127,7 +127,7 @@ func imageHtml(fileName: string, archive: const *Archive.Zip, path: string, widt
     let html  = Package.embeddedImageHtml(bytes.toSlice(), media, width, height, description)
     if not html.isEmpty()
     {
-        encodedBytes[] += bytes.count
+        deref encodedBytes += bytes.count
     }
 
     return html

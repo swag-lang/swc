@@ -40,14 +40,31 @@ impl Decoder
         let size = 1_u32 << log2TrafoSize
 
         var result: #returntype
-        Memory.set(&.coefficients, 0, cast(u64, (size * size)) * #sizeof(s16))
-        Memory.set(&.coefficientRows, 0, #sizeof(.coefficientRows))
+        Memory.set(ref .coefficients, 0, cast(u64, (size * size)) * #sizeof(s16))
+        Memory.set(ref .coefficientRows, 0, #sizeof(.coefficientRows))
         .coefficientColumns = 0
 
         if pps.transformSkipEnabled and not bypass and log2TrafoSize <= pps.log2MaxTransformSkipSize
         {
             let context = component == 0 ? CtxTransformSkipFlagLuma : CtxTransformSkipFlagChroma
             result.transformSkip = .cabac.decision(context) != 0
+        }
+
+        // Both prefixes are stated before either suffix, clause 7.3.8.11.
+        let prefixX = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffXPrefix)
+        let prefixY = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffYPrefix)
+        if not prefixX and not prefixY
+        {
+            // Every scan starts at (0, 0), so only the inferred coefficient is present.
+            .coefficients[0]    = .readDcLevel(component)
+            .coefficientRows[0] = 1
+            .coefficientColumns = 1
+            if .cabac.hasOverrun()
+            {
+                fail InvalidFormatError{"HEVC residual data runs past the end of its slice segment"}
+            }
+
+            return result
         }
 
         // The scan follows the intra direction in the small blocks where it pays for itself,
@@ -68,9 +85,6 @@ impl Decoder
             }
         }
 
-        // Both prefixes are stated before either suffix, clause 7.3.8.11.
-        let prefixX = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffXPrefix)
-        let prefixY = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffYPrefix)
         var lastX   = prefixX
         var lastY   = prefixY
         if prefixX > 3
@@ -122,7 +136,7 @@ impl Decoder
             var coded = true
             if index < lastSubBlock and index > 0
             {
-                coded = .cabac.decision(CtxCodedSubBlockFlag + .codedSubBlockContext(&codedSubBlock[0], xS, yS, subBlockLog2, component)) != 0
+                coded = .cabac.decision(CtxCodedSubBlockFlag + .codedSubBlockContext(ref codedSubBlock[0], xS, yS, subBlockLog2, component)) != 0
                 inferDcSignificant = true
             }
 
@@ -147,10 +161,10 @@ impl Decoder
             var base      = dcContext
             if not mapped
             {
-                base = .significanceContextBase(&codedSubBlock[0], xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, &pattern)
+                base = .significanceContextBase(ref codedSubBlock[0], xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component, ref pattern)
             }
 
-            let contexts = cast(const [*] u8, &SigCtxScan[pattern, scanIdx, 0])
+            let contexts = cast([*] const u8, ref SigCtxScan[pattern, scanIdx, 0])
             let flagBase = CtxSigCoeffFlag + base
             var position = first
             while position > 0
@@ -335,6 +349,30 @@ impl Decoder
         return result
     }
 
+    // With only DC, the sub-block context set is zero and its first greater-one context is one.
+    #[Swag.NoInline]
+    private mtd readDcLevel(component: u32)->s16
+    {
+        let greater1Context = CtxCoeffAbsLevelGreater1Flag + (component ? 17_u32 : 1_u32)
+        let greater1        = .cabac.decision(greater1Context)
+        var greater2        = 0_u32
+        if greater1
+        {
+            let greater2Context = CtxCoeffAbsLevelGreater2Flag + (component ? 4_u32 : 0_u32)
+            greater2 = .cabac.decision(greater2Context)
+        }
+
+        let negative = .cabac.bypass()
+        var level    = 1 + greater1 + greater2
+        if greater2
+        {
+            level += .readCoeffAbsLevelRemaining(0)
+        }
+
+        let value = cast(s32, Math.min(level, 32767_u32))
+        return cast(s16, negative ? -value : value)
+    }
+
     // Reads the prefix of one last-significant-coefficient position, clause 9.3.4.2.3.
     private mtd readLastPrefix(component, log2TrafoSize, contextBase: u32)->u32
     {
@@ -400,7 +438,7 @@ impl Decoder
     }
 
     // Returns the context of one `coded_sub_block_flag`, clause 9.3.4.2.4.
-    private mtd const codedSubBlockContext(coded: const [*] bool, xS, yS, subBlockLog2, component: u32)->u32
+    private mtd const codedSubBlockContext(coded: [*] const bool, xS, yS, subBlockLog2, component: u32)->u32
     {
         let limit   = (1_u32 << subBlockLog2) - 1
         var context = 0_u32
@@ -423,7 +461,7 @@ impl Decoder
     // Only the position inside the sub-block varies from one coefficient to the next: which
     // neighbouring sub-blocks are coded selects one of four patterns, and everything else adds a
     // constant. Both are answered once here, and a coefficient then reads one byte and adds it.
-    private mtd const significanceContextBase(coded: const [*] bool, xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component: u32, pattern: *u32)->u32
+    private mtd const significanceContextBase(coded: [*] const bool, xS, yS, scanIdx, log2TrafoSize, subBlockLog2, component: u32, pattern: *u32)->u32
     {
         let limit    = (1_u32 << subBlockLog2) - 1
         var previous = 0_u32
@@ -437,7 +475,7 @@ impl Decoder
             previous += 2
         }
 
-        pattern[] = previous
+        deref pattern = previous
 
         var base = component == 0 ? 0_u32 : 27_u32
         if not component

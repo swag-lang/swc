@@ -1,12 +1,12 @@
 #global private
 
 #[Swag.Strict]
-alias Handle = const *void?
+alias Handle = maybe *const void
 
 func runtimeHandleTruthy()->bool
 {
     var value: s32 = 1
-    let handle     = cast(Handle, &value)
+    let handle     = cast(Handle, ref value)
     if not handle
     {
         return false
@@ -29,8 +29,8 @@ func runtimeHandleOrelseNonNull()->bool
 {
     var first:  s32 = 1
     var second: s32 = 2
-    let primary     = cast(Handle, &first)
-    let fallback    = cast(Handle, &second)
+    let primary     = cast(Handle, ref first)
+    let fallback    = cast(Handle, ref second)
     let resolved    = primary orelse fallback
     #assert(#typeof(resolved) == Handle)
     return resolved == primary and resolved != fallback
@@ -39,7 +39,7 @@ func runtimeHandleOrelseNonNull()->bool
 func runtimeHandleOrelseFallback()->bool
 {
     var value: s32 = 3
-    let fallback   = cast(Handle, &value)
+    let fallback   = cast(Handle, ref value)
     let resolved   = cast(Handle, null) orelse fallback
     #assert(#typeof(resolved) == Handle)
     return resolved == fallback and resolved != null

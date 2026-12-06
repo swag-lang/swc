@@ -453,6 +453,58 @@ SWC_TEST_BEGIN(InstCombine_RipGlobalStoreForwardsOnlyLiveMatchingLoad)
 }
 SWC_TEST_END()
 
+// A 64-bit copy of a slot built by two 32-bit stores becomes two 32-bit stores of the registers
+// that built it: no store forwards half of the wide load. A write to the slot between the stores
+// and the copy, or a second reader of the loaded value, keeps the copy as it is.
+SWC_TEST_BEGIN(InstCombine_SplitsWideCopyOfNarrowStores)
+{
+    constexpr MicroReg slot  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg dst   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg value = MicroReg::virtualIntReg(3);
+    constexpr MicroReg other = MicroReg::virtualIntReg(4);
+    constexpr MicroReg lowF  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg highF = MicroReg::virtualFloatReg(2);
+    for (uint32_t variant = 0; variant < 3; ++variant)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadMemReg(slot, 0, lowF, MicroOpBits::B32);
+        builder.emitLoadMemReg(slot, 4, highF, MicroOpBits::B32);
+        builder.emitLoadRegMem(value, slot, 0, MicroOpBits::B64);
+        if (variant == 1)
+            builder.emitLoadMemReg(slot, 4, lowF, MicroOpBits::B32);
+        builder.emitLoadMemReg(dst, 8, value, MicroOpBits::B64);
+        const MicroInstrRef store = builder.instructions().lastInstructionRef();
+        if (variant == 2)
+            builder.emitLoadRegReg(other, value, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroSsaState ssa;
+        ssa.build(builder, builder.instructions(), builder.operands(), nullptr);
+        InstructionCombine::Context context;
+        context.builder  = &builder;
+        context.storage  = &builder.instructions();
+        context.operands = &builder.operands();
+        context.ssa      = &ssa;
+        InstructionCombine::runStoreToLoadForwarding(context);
+
+        bool inserted  = false;
+        bool rewritten = false;
+        for (const auto& action : context.actions)
+        {
+            if (action.ref != store || action.newOp != MicroInstrOpcode::LoadMemReg)
+                continue;
+            if (action.insert)
+                inserted = action.ops[0].reg == dst && action.ops[1].reg == highF && action.ops[2].opBits == MicroOpBits::B32 && action.ops[3].valueU64 == 12;
+            else
+                rewritten = action.ops[0].reg == dst && action.ops[1].reg == lowF && action.ops[2].opBits == MicroOpBits::B32 && action.ops[3].valueU64 == 8;
+        }
+        if ((inserted && rewritten) != (variant == 0))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(InstCombine_ForwardingCacheKeepsClaimedLoadsOut)
 {
     constexpr MicroReg base = MicroReg::intReg(8);

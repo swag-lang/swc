@@ -997,13 +997,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   or teach the allocator to prefer the dying operand's register for a commutative result.
 - Done when: the round-3 step has one copy at most, with a micro test of the rewrite.
 
-### compiler.optimization.166 — Pass and return small float structs in registers or fold them away after inlining
+### compiler.optimization.166 — Keep the third lane of a three-float struct in an xmm register
 
-- Evidence: kernel `particles` (20000 x 1000 updates of a `Vec3` of three f32, passed and returned by value) runs in 953 ms against 12 ms (gcc -O2), 27-28 ms (clang), 56 ms (rustc) and 68 ms (Go). Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- `#[Swag.PrintMicro]` on the `#main` loop shows `add` and `mul` inlined, but each 12-byte value goes through stack temporaries: two 4-byte stores then an 8-byte reload (`[rsp+0x54]`, `[rsp+0x58]` into `rbx`), a store-forwarding stall, and f32 lanes move through GPRs (`load_reg_reg rbx, xmm5, b32`, then `xmm3, rbx`). The non-inlined `P.add` is 11 instructions but returns through a hidden pointer.
-- Next: scalar-replace small structs of floats after inlining so lanes stay in xmm registers; keep field stores and reloads at the same width; consider a register ABI for structs of up to four f32.
-- Done when: `particles` is within 2x of clang -O2, with a micro test that the inlined loop contains no 8-byte reload of two 4-byte stores.
-- Related: compiler.optimization.144, compiler.optimization.150.
+- Evidence: kernel `particles` (20000 x 1000 updates of a `Vec3` of three f32, passed and returned by value) runs in 66 ms against 12 ms (gcc -O2), 27-28 ms (clang), 43-56 ms (rustc) and 53-68 ms (Go), after the store-forward split removed the stack temporaries (860 ms before; min of 7, one pinned core, a shared 4-vCPU host). Host: gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels particles`), checksums compared. The checksum's last digits differ from before because the products now contract into FMA, which `release` allows.
+- Evidence: the loop still copies the 4-byte `z` lane of each `Vec3` through an integer register (`rdi = xmm4`, then `xmm5 = rdi`, then the store): the 12-byte copy is an 8-byte chunk plus a 4-byte chunk through an integer temporary, and mem-to-reg promotes the 4-byte slot with one cross-class move that copy elimination does not forward. Entry 149 records that removing the same round trips in `benchVec3` ran slower there.
+- Next: forward `%g = %i` into `%g = %f` for the 4-byte lane (see entry 149), measure `particles` and `benchVec3` together, and keep the rewrite only where both gain.
+- Done when: `particles` is within 2x of clang -O2, with a micro test that the inlined loop moves no f32 lane through an integer register.
+- Related: compiler.optimization.144, compiler.optimization.149, compiler.optimization.150.
 
 ### compiler.optimization.167 — Vectorize unit-stride float loops over global arrays
 

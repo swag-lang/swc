@@ -987,15 +987,18 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 ### compiler.optimization.165 — Reuse the dying operand of a commutative operation instead of copying
 
 - Evidence: `Md5.transform` (core `crypto/md5.swg`) still executes 5.5% more instructions than
-  gcc -O2's `md5_block` (bench `md5`, cachegrind: 656M against 622M). In each round-3 step,
-  `x ^ (y ^ z)` comes out as `mov r10, r15; xor r10, rdx; mov r14, rcx; xor r14, r10;
-  add rdi, r14` although r10 dies at the second xor: `xor r10, rcx; add rdi, r10` drops one
-  copy per step, 16 per block. The rest is the message words, loaded once and spilled to the
-  frame or to xmm registers, where gcc reloads them from its own stack copy.
-- Next: a post-RA rule for `mov d, a; op d, b` with a commutative `op`, `b` dead after it and
-  `d` read once before its next write, that rewrites to `op b, a` and renames that one reader;
-  or teach the allocator to prefer the dying operand's register for a commutative result.
-- Done when: the round-3 step has one copy at most, with a micro test of the rewrite.
+  gcc -O2's `md5_block` (bench `md5`, cachegrind: 656M against 622M). The cited round-3 shape
+  (`mov r10, r15; xor r10, rdx; mov r14, rcx; xor r14, r10`) no longer appears in the release
+  final code: a step is `mov r10, r15; xor r10, rdx; xor r10, rcx; add rdi, r10`, one copy
+  whose source stays live. A post-RA rule for `mov d, a; d op= b; reader(d)` with `b` and `d`
+  dying matched nothing in `transform` and was dropped. What remains is the `b + rol(...)`
+  step, `mov r10, r15; add r10, rdi` with the rotated value dying, whose result stays live for
+  later steps (a live range rename, which belongs to the allocator), and the message words,
+  loaded once and spilled to the frame or to xmm registers, where gcc reloads them from its own
+  stack copy.
+- Next: recount the instructions against gcc on the current revision; if the gap remains,
+  attribute it to those two sources before changing a rule.
+- Done when: the remaining gap is attributed, or the step has one copy at most with a micro test.
 
 ### compiler.optimization.166 — Pass and return small float structs in registers or fold them away after inlining
 

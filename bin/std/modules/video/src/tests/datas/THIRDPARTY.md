@@ -2199,6 +2199,30 @@ ffmpeg9 -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -fps_mode passthrough \
 | `ffmpeg-hevc-main12.mp4` | 12,384 | `6cff4644ec42b7a5ff3d6aa74c54b6f7b3d2bd91fe6f33a355f89d602e838bd2` |
 | `ffmpeg-hevc-main12.yuv` | 221,184 | `430763964b9c2febe61f0e2a91623711363c01a4e1aa8911bfc4a53cc00262cc` |
 
+### H.265 Main 12 with scaled sample-adaptive offsets
+
+The scaled fixtures are derived from the twelve-picture Main 12 sequence above.
+Its PPS has transform skip disabled. Set the PPS extension-present and range
+extension flags, leave the other extension flags, cross-component prediction,
+and chroma QP offset list clear, and set the log2 SAO offset scales to 2 for
+luma and 1 for chroma. Preserve the RBSP trailing bit and escape the resulting
+PPS as an ordinary NAL unit.
+
+The Annex B copy replaces the PPS before its slices. The MP4 copy replaces that
+same PPS in the existing hvcC decoder configuration and adjusts the enclosing
+box lengths. Its media data precedes the movie box, so coded pictures, chunk
+offsets and presentation timestamps are shared with the original MP4.
+
+FFmpeg 9.1 decodes all twelve pictures in both containers to identical native
+YUV420p12le. The scaled output differs from the original in 52,000 luma, 2,186
+Cb and 1,257 Cr samples. The original source license applies to these derivatives.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main12-sao-scale.hevc` | 11,373 | `8efccb15b2f78dcbf8db85f0ce048b28d15c1d0647363db07e723d6d0ec3d14e` |
+| `ffmpeg-hevc-main12-sao-scale.mp4` | 12,386 | `40853498d925825c4ef8343a7ec7713656ede8eb65356a0a1d23a148f1775fdc` |
+| `ffmpeg-hevc-main12-sao-scale.yuv` | 221,184 | `7173fc990623f3591bde49048e427ff51973c2a1a64c1bcbb692aea98d7d89d6` |
+
 ## Identity-matrix HEIF color planes
 
 The source clips have one 40x32 frame. FFmpeg 7.1.5 and libx265 encoded

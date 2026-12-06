@@ -172,7 +172,8 @@ with 4:2:0, 4:2:2, or 4:4:4 sampling and matching luma and chroma depths from 8 
 This covers Main and Main 10 and the subsets of Main 4:2:2 10, Main 4:4:4, and
 Main 4:4:4 10 that use the prediction and transform tools of Main 10.
 The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
-and transform tools, unscaled sample-adaptive offset and transform skip up to 4×4.
+and transform tools, sample-adaptive offset scaling for luma and chroma, and
+transform skip up to 4×4.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 The readers also accept progressive 8-bit, 10-bit, and 12-bit monochrome H.265.

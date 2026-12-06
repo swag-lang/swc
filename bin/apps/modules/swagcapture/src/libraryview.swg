@@ -66,10 +66,9 @@ const ListRefreshDelay = 200
 // again the pixel it comes back, which is what a scroll does continuously.
 const TextureKeepBand = 0.5
 
-// How many retained thumbnails one paint is allowed to decode. A scroll brings a whole row
-// into view on the same frame. The cells left over are decoded by the frames that follow,
-// which the paint asks for while any remain.
-const MaxPreviewDecodesPerPaint = 3
+// How many thumbnails one paint is allowed to upload. A scroll brings a whole row into view on
+// the same frame. The cells left over are uploaded by the frames that follow.
+const MaxThumbnailUploadsPerPaint = 3
 
 // Whether a library entry is a capture document or a plain image.
 enum LibraryItemKind
@@ -380,7 +379,7 @@ impl IWnd for LibraryView
         content.badge       = it.kind == .Image ? appStrings().ui_ImageBadge : ""
         content.placeholder = ""
         content.icon        = .theme().icon(.HourGlass, 32)
-        if itemLoaded and it.kind == .Image
+        if itemLoaded and it.kind == .Image and not it.image.isValid()
         {
             content.icon = .theme().icon(.Warning, 32)
         }
@@ -428,43 +427,37 @@ impl IWnd for LibraryView
         }
     }
 
-    // Uploads the thumbnail of a visible capture, then releases the transient pixels. A preview
-    // that is already pixels only needs the upload; retained PNG bytes need the decoder first,
-    // which `decodeBudget` rations per frame. Returns false when the budget left it undecoded.
-    mtd uploadThumbnail(it: *LibraryItem, capture: *Capture, renderer: IRenderer, decodeBudget: *s32)->bool
+    // Uploads the thumbnail of a visible capture, then releases the transient pixels. `previewBudget`
+    // rations both PNG decoding and texture uploads, so a newly visible row streams over a few paints.
+    // Returns false when the budget defers this thumbnail to a later paint.
+    mtd uploadThumbnail(it: *LibraryItem, capture: *Capture, renderer: IRenderer, previewBudget: *s32)->bool
     {
-        var decoded = true
-        if not capture.preview.isValid() and not capture.previewBytes.isEmpty()
+        if capture.preview.isValid() or not capture.previewBytes.isEmpty()
         {
-            if deref decodeBudget == 0
+            if deref previewBudget == 0
             {
-                decoded = false
+                return false
             }
-            else
+
+            deref previewBudget -= 1
+            if not capture.preview.isValid()
             {
-                deref decodeBudget -= 1
                 catch capture.materializePreview()
-
-                // Bytes this build cannot turn into a picture. Drop them, so the cell settles on
-                // the preview-less icon instead of paying the decoder again on every frame the
-                // capture stays on screen.
-                if not capture.preview.isValid()
-                {
-                    capture.previewBytes.clear()
-                }
             }
-        }
 
-        if capture.preview.isValid()
-        {
-            it.texture = renderer.addImage(capture.preview)
-            if not capture.previewBytes.isEmpty()
+            // Bytes this build cannot turn into a picture. Drop them, so the cell settles on
+            // the preview-less icon instead of paying the decoder again on every paint.
+            if not capture.preview.isValid()
             {
-                capture.preview = {}
+                capture.previewBytes.clear()
+                return true
             }
+
+            it.texture = renderer.addImage(capture.preview)
+            capture.preview = {}
         }
 
-        return decoded
+        return true
     }
 
     mtd impl onPaint(evt: *PaintEvent)
@@ -513,8 +506,8 @@ impl IWnd for LibraryView
         let keepTop    = viewTop - .position.height * TextureKeepBand
         let keepBottom = viewBottom + .position.height * TextureKeepBand
 
-        var decodeBudget  = MaxPreviewDecodesPerPaint
-        var decodesRemain = false
+        var previewBudget = MaxThumbnailUploadsPerPaint
+        var uploadsRemain = false
         var animateNames  = false
 
         let cellHeight = h + FileTile.captionHeight(me)
@@ -558,14 +551,22 @@ impl IWnd for LibraryView
             // every frame the cell is shown.
             if capture and not it.texture.isValid()
             {
-                if not .uploadThumbnail(it, capture, evt.paintContext.renderer, ref decodeBudget)
+                if not .uploadThumbnail(it, capture, evt.paintContext.renderer, ref previewBudget)
                 {
-                    decodesRemain = true
+                    uploadsRemain = true
                 }
             }
             else if it.kind == .Image and itemLoaded and not it.texture.isValid() and it.image.isValid()
             {
-                it.texture = evt.paintContext.renderer.addImage(it.image)
+                if previewBudget > 0
+                {
+                    previewBudget -= 1
+                    it.texture = evt.paintContext.renderer.addImage(it.image)
+                }
+                else
+                {
+                    uploadsRemain = true
+                }
             }
 
             if .paintItem(painter, it, i, capture, itemLoaded)
@@ -595,9 +596,9 @@ impl IWnd for LibraryView
             painter.drawString(clientRect.x, font.opticalLineTop(clientRect.y + .themeMetrics().fileTile_NameHeight), text, font, .themeColors().faintText)
         }
 
-        // Cells this frame could not afford to decode. Ask for another one; the hourglass they
-        // carry meanwhile is the same one they carry while their capture is still loading.
-        if decodesRemain
+        // Cells this frame could not afford to upload. Ask for another paint; their hourglass is
+        // the same one they carry while their capture is still loading.
+        if uploadsRemain
         {
             .invalidate()
         }
@@ -657,6 +658,8 @@ impl LibraryView
     // runs.
     mtd startLoading() fail
     {
+        .markVisibleItems()
+
         var hasPending: bool
         for it in .allItems where not it!.loaded
         {
@@ -681,6 +684,25 @@ impl LibraryView
 
         try .thread.init(func|view = me|(th: *const Thread) { view.loadFiles(th) })
         try .thread.start()
+    }
+
+    // Marks the first viewport before the worker orders its first batch. No paint is guaranteed
+    // between fill() and startLoading(), so relying on onPaint() leaves every new item off-screen.
+    private mtd markVisibleItems()
+    {
+        let clientRect = .paddedClientRect()
+        let {h}        = .getPreviewSize()
+        let columns    = .numImagesPerLine()
+        let pitch      = h + FileTile.captionHeight(me) + LibraryRowGap
+        let viewTop    = .scrollWnd.scrollPosition().y
+        let viewBottom = viewTop + .position.height
+
+        for item, index in .items
+        {
+            let row = index / cast(u64, columns)
+            let y   = clientRect.y + cast(f32, row) * pitch
+            item.visible = y + pitch - LibraryRowGap >= viewTop and y <= viewBottom
+        }
     }
 
     // Opens `item` in the editor and leaves the library: an image as a new capture, a capture
@@ -1035,7 +1057,7 @@ impl LibraryView
                 if capture.preview.isValid()
                 {
                     haar = ImageStatistics.quickExtractHaarFeatures(capture.preview, 32)
-                    if not capture.previewBytes.isEmpty()
+                    if not it.visible and not capture.previewBytes.isEmpty()
                     {
                         capture.preview = {}
                     }

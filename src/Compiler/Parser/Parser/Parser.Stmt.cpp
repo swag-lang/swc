@@ -174,7 +174,7 @@ AstNodeRef Parser::parseAlias()
     {
         nodePtr->nodeExprRef = parseType();
     }
-    else if (Token::isType(id()) || isMaybeType(false))
+    else if (Token::isType(id()) || is(TokenId::KwdMaybe))
     {
         nodePtr->nodeExprRef = parseType();
     }

@@ -3,7 +3,7 @@
 
 using Core, Gui, Pixel
 
-// The Grid button's Layout page shows both folder arrangements after the standard layouts.
+// The Grid button shows every supported layout and both folder arrangements directly.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -23,7 +23,6 @@ using Core, Gui, Pixel
             return
         }
 
-        Swag.require(sheet.activateRow(appStrings().scene_Layout))
         host.finishAnimations()
         Swag.require(sheet.page.rows.count == 11)
         let divider = SceneCommands.LayoutValues.count

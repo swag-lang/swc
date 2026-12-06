@@ -739,7 +739,13 @@ impl Pps
             {
                 if .transformSkipEnabled
                 {
-                    .log2MaxTransformSkipSize = reader.ue() + 2
+                    let log2MaxTransformSkipSizeMinus2 = reader.ue()
+                    if log2MaxTransformSkipSizeMinus2 > sps.maxTbLog2Size - 2
+                    {
+                        fail InvalidFormatError{"HEVC transform skip size exceeds the sequence transform size"}
+                    }
+
+                    .log2MaxTransformSkipSize = log2MaxTransformSkipSizeMinus2 + 2
                 }
 
                 .crossComponentPrediction  = reader.bit() != 0
@@ -774,9 +780,13 @@ impl Pps
                 fail UnsupportedFormatError{"HEVC cross-component prediction and per-unit chroma offsets are not supported"}
             }
 
-            if sps.bitDepthLuma == 12 and .log2MaxTransformSkipSize > 2
+            if sps.bitDepthLuma == 12
             {
-                fail UnsupportedFormatError{"HEVC 12-bit video supports transform skip up to 4x4"}
+                let maximumSkipLog2Size = sps.chromaArrayType == 3 ? 3_u32 : 2_u32
+                if .log2MaxTransformSkipSize > maximumSkipLog2Size
+                {
+                    fail UnsupportedFormatError{"HEVC 12-bit transform skip supports up to 8x8 for 4:4:4 and 4x4 for other layouts"}
+                }
             }
 
             // The decoder requires matching luma and chroma bit depths.

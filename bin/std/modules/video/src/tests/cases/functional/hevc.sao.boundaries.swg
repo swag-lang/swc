@@ -15,14 +15,14 @@ struct SaoPicture
 
 impl SaoPicture
 {
-    mtd initialize()
+    mtd initialize(width = 64_s32, height = 64_s32)
     {
-        .sps.width          = 64
-        .sps.height         = 64
+        .sps.width          = cast(u32, width)
+        .sps.height         = cast(u32, height)
         .sps.ctbSize        = 32
-        .sps.widthInCtbs    = 2
-        .sps.heightInCtbs   = 2
-        .sps.sizeInCtbs     = 4
+        .sps.widthInCtbs    = (cast(u32, width) + 31) / 32
+        .sps.heightInCtbs   = (cast(u32, height) + 31) / 32
+        .sps.sizeInCtbs     = .sps.widthInCtbs * .sps.heightInCtbs
         .sps.subWidthC      = 2
         .sps.subHeightC     = 2
         .sps.bitDepthLuma   = 8
@@ -30,9 +30,9 @@ impl SaoPicture
         .sps.saoEnabled     = true
         .frame.prepare(ref .sps)
 
-        for y in 64_s32
+        for y in height
         {
-            for x in 64_s32
+            for x in width
             {
                 .frame.lumaAtMutable(x, y)[0] = 100
             }
@@ -42,11 +42,17 @@ impl SaoPicture
         .decoder.activePps = ref .pps
         .decoder.current   = ref .frame
         .decoder.saoUsed   = true
-        .decoder.sao.resize(4)
-        .decoder.ctbRsToTs.add([0_u32, 1, 2, 3])
-        .decoder.tileId.resize(4)
-        .decoder.ctbSliceAddr.resize(4)
-        .decoder.ctbSliceIndex.resize(4)
+        let blocks = cast(u64, .sps.sizeInCtbs)
+        .decoder.sao.resize(blocks)
+        .decoder.ctbRsToTs.resize(blocks)
+        .decoder.tileId.resize(blocks)
+        .decoder.ctbSliceAddr.resize(blocks)
+        .decoder.ctbSliceIndex.resize(blocks)
+        for block in blocks
+        {
+            .decoder.ctbRsToTs[block] = cast(u32, block)
+        }
+
         .decoder.sliceParams.add(Hevc.SliceDeblock{false, true, 0, 0})
     }
 
@@ -128,6 +134,37 @@ impl SaoPicture
     picture.decoder.applySampleAdaptiveOffset()
     Swag.require(picture.frame.lumaAtMutable(31, 32)[0] == 102)
     Swag.require(picture.frame.lumaAtMutable(28, 32)[0] == 100)
+}
+
+// A vertical edge at the parallel split must read the same unfiltered sample from each half.
+#test
+{
+    const Width  = 1280_s32
+    const Height = 720_s32
+    const X      = 131_s32
+    var picture: SaoPicture
+    picture.initialize(Width, Height)
+
+    let split  = picture.sps.heightInCtbs / 2
+    let y      = cast(s32, split * picture.sps.ctbSize)
+    let before = (split - 1) * picture.sps.widthInCtbs + cast(u32, X / 32)
+    let after  = before + picture.sps.widthInCtbs
+    picture.enableEdge(before, 1)
+    picture.enableEdge(after, 1)
+    picture.frame.lumaAtMutable(X, y)[0]     = 110
+    picture.frame.lumaAtMutable(X, y + 1)[0] = 110
+
+    picture.decoder.sao[after].typeIdx[1]    = 1
+    picture.decoder.sao[after].bandPosition[1] = 12
+    picture.decoder.sao[after].offsets[1, 1] = 3
+    picture.frame.chromaAtMutable(0, X / 2, y / 2)[0] = 100
+    let unchanged = picture.frame.chromaR.storage()
+
+    picture.decoder.applySampleAdaptiveOffset()
+    Swag.require(picture.frame.lumaAtMutable(X, y - 1)[0] == 102)
+    Swag.require(picture.frame.lumaAtMutable(X, y)[0] == 108)
+    Swag.require(picture.frame.chromaAtMutable(0, X / 2, y / 2)[0] == 103)
+    Swag.require(picture.frame.chromaR.storage() == unchanged)
 }
 
 func requireSaoReferencePlane(actual: [..] const u8, expected: [*] const u8, main10: bool)

@@ -1042,13 +1042,11 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::CompilerType:
             return parseCompilerTypeExpr();
 
+        case TokenId::KwdMaybe:
+            return parseType();
+
         case TokenId::Identifier:
         {
-            // A type value written with the 'maybe' prefix, most visibly on the right of
-            // '#typeof(x) == maybe T'.
-            if (isMaybeType(true))
-                return parseType();
-
             const TokenRef startRef = ref();
             AstNodeRef     nodeRef  = parseIdentifierWithGenericArguments();
 

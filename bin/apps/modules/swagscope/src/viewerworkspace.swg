@@ -477,17 +477,24 @@ impl ViewerWorkspace
 
     mtd adoptPrimary(path: string)
     {
-        if not .scenes.isEmpty()
+        if .scenes.isEmpty()
+        {
+            let scene = .scenes.addNew()
+            scene.layout = .Single
+            .activation  += 1
+            scene.recent = .activation
+            .active      = 0
+        }
+
+        let scene = .scene()
+        if not scene or not scene.views.isEmpty()
         {
             return
         }
 
-        let scene = .scenes.addNew()
+        .dismissVacancy()
         scene.views.add({path: String.from(path), document: .primary})
-        scene.layout = .Single
-        .activation  += 1
-        scene.recent = .activation
-        .active      = 0
+        .showScene()
     }
 
     mtd newTab(layout = SceneLayout.Single)

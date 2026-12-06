@@ -3,7 +3,7 @@
 
 using Core, Gui, Pixel
 
-// Explorer arrangements live inside the layout picker, after the generic layout choices.
+// The grid sheet lists its layout choices directly, followed by the Explorer arrangements.
 #test
 {
     let file = Testing.tempFilePath("scope-layout-picker-", ".txt")
@@ -19,24 +19,19 @@ using Core, Gui, Pixel
 
     var options: OptionSheet.Page
     workspace.describeTransport(ref options)
-    Swag.require(options.rows.count == 1 and options.rows[0].kind == .Link)
-    Swag.require(options.rows[0].label == appStrings().scene_Layout)
-
-    var layouts: OptionSheet.Page
-    options.rows[0].buildLink(ref layouts)
-    Swag.require(layouts.rows.count == 11)
+    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 3)
     for index in 0 until SceneCommands.LayoutValues.count
     {
-        Swag.require(layouts.rows[index].kind == .Choice)
+        Swag.require(options.rows[index].kind == .Choice)
     }
 
     let divider = SceneCommands.LayoutValues.count
-    Swag.require(layouts.rows[divider].kind == .Heading and
-                 layouts.rows[divider].label == appStrings().scene_ExplorerSetups)
-    Swag.require(layouts.rows[divider + 1].kind == .Action and
-                 layouts.rows[divider + 1].label == appStrings().scene_ExplorerFile)
-    Swag.require(layouts.rows[divider + 2].kind == .Action and
-                 layouts.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
+    Swag.require(options.rows[divider].kind == .Heading and
+                 options.rows[divider].label == appStrings().scene_ExplorerSetups)
+    Swag.require(options.rows[divider + 1].kind == .Action and
+                 options.rows[divider + 1].label == appStrings().scene_ExplorerFile)
+    Swag.require(options.rows[divider + 2].kind == .Action and
+                 options.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
 }
 
 // Folder / File starts from a chosen folder on a blank tab and opens selected files in its reader.
@@ -57,17 +52,18 @@ using Core, Gui, Pixel
 
     var options: OptionSheet.Page
     workspace.describeTransport(ref options)
-    let layoutRow = options.rows[0]
-    Swag.require(layoutRow.kind == .Link and layoutRow.label == appStrings().scene_Layout)
-    var layouts: OptionSheet.Page
-    layoutRow.buildLink(ref layouts)
+    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 3)
+    for index in 0 until SceneCommands.LayoutValues.count
+    {
+        Swag.require(options.rows[index].kind == .Choice)
+    }
+
     let divider = SceneCommands.LayoutValues.count
-    Swag.require(layouts.rows.count == divider + 3 and
-                 layouts.rows[divider].kind == .Heading and
-                 layouts.rows[divider + 1].kind == .Action and
-                 not layouts.rows[divider + 1].disabled and
-                 layouts.rows[divider + 2].kind == .Action and
-                 not layouts.rows[divider + 2].disabled)
+    Swag.require(options.rows[divider].kind == .Heading and
+                 options.rows[divider + 1].kind == .Action and
+                 not options.rows[divider + 1].disabled and
+                 options.rows[divider + 2].kind == .Action and
+                 not options.rows[divider + 2].disabled)
 
     let folderFile = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerFile)
     let twoFolders = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerExplorerFile)
@@ -120,4 +116,29 @@ using Core, Gui, Pixel
     Swag.require(workspace.openLinkedExplorerFile(middle, file, singleClick: true))
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, file) and scene.views[scene.viewInCell(2)].document == reader)
+}
+
+// A lone Explorer can open a linked layout and already owns its tab.
+#test
+{
+    let folder = Testing.tempFilePath("scope-layout-picker-solo-explorer-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    workspace.primary.openExplorer(folder)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
+
+    Swag.require(workspace.scene() and workspace.tabs.isVisible())
+    let state = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerFile)
+    Swag.require(not state.hidden and not state.disabled)
+    Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerFile))
+    openViews(ref host, workspace)
+
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
+    Swag.require(scene.views[scene.viewInCell(0)].document == workspace.primary)
 }

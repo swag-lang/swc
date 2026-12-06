@@ -49,37 +49,6 @@ namespace
         return prev[rhs.size()];
     }
 
-    // 'ref' and 'deref' open an expression only when an operand follows them on the same line,
-    // after a blank. Words that continue an expression keep the name reading: 'ref and x',
-    // 'ref in list'. A '.', '[' or '(' glued to the word, an operator or no blank leaves a plain name, so
-    // 'ref[1]', 'ref.x' and 'deref(p)' still address a variable or call a function of that name.
-    bool operandFollowsContextualKeyword(const LangSpec& langSpec, const char8_t* cursor, TokenId prevCodeTokenId)
-    {
-        if (prevCodeTokenId == TokenId::SymDot || prevCodeTokenId == TokenId::SymQuestionDot)
-            return false;
-
-        if (cursor[0] != u8' ' && cursor[0] != u8'\t')
-            return false;
-        while (cursor[0] == u8' ' || cursor[0] == u8'\t')
-            cursor++;
-
-        const uint8_t c = cursor[0];
-        if (c == u8'(' || c == u8'[' || c == u8'"' || c == u8'\'' || c == u8'@' || c == u8'#')
-            return true;
-        if (c == u8'.')
-            return langSpec.isIdentifierStart(cursor[1]);
-        if (!langSpec.isIdentifierStart(c) && !(c >= u8'0' && c <= u8'9'))
-            return false;
-
-        const char8_t* end = cursor;
-        while (langSpec.isIdentifierPart(end[0]))
-            end++;
-
-        static constexpr std::array<std::string_view, 14> CONTINUATIONS = {"and", "or", "orelse", "to", "until", "in", "as", "is", "if", "else", "do", "where", "while", "with"};
-        const std::string_view                            word          = std::string_view(reinterpret_cast<std::string_view::const_pointer>(cursor), static_cast<size_t>(end - cursor));
-        return std::ranges::find(CONTINUATIONS, word) == CONTINUATIONS.end();
-    }
-
     std::optional<std::string_view> findClosestTokenName(const std::string_view name, const bool compilerKind)
     {
         std::optional<std::string_view> bestCandidate;
@@ -954,12 +923,6 @@ void Lexer::lexIdentifier()
         const uint32_t hash32 = Math::hash(name);
 
         token_.id = langSpec_->keyword(name, hash32);
-        if (token_.id == TokenId::Identifier)
-        {
-            const bool isRef = name == Token::toName(TokenId::KwdRef);
-            if ((isRef || name == Token::toName(TokenId::KwdDeref)) && operandFollowsContextualKeyword(*langSpec_, buffer_, prevCodeTokenId_))
-                token_.id = isRef ? TokenId::KwdRef : TokenId::KwdDeref;
-        }
 
         if (token_.id == TokenId::Identifier)
         {

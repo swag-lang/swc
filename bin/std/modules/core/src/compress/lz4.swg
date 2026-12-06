@@ -3,6 +3,9 @@
 
 using Core.Errors
 
+private alias Lz4FastPresetMatchFinder    = LzBlockMatchFinder!{32, true, 4096}
+private alias Lz4FastestPresetMatchFinder = LzBlockMatchFinder!{32, true, 4096, 2}
+
 // Compresses `buffer` into an owned, independent LZ4 block.
 //
 // The block carries no decoded size, checksum, or frame header. Store the decoded byte count
@@ -19,12 +22,28 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
     return try encode!{LzMatchFinder}(buffer)
 }
 
-// Compresses `buffer` into an owned LZ4 block using a match index capped at 8,192 entries.
+// Compresses `buffer` into an owned LZ4 block using a match index capped at 4,096 entries.
 //
 // For inputs of at least 16 KiB, a sample with no repeated words skips match indexing. This can
 // improve speed and produce larger output than [[Core.Compress.Lz4.compress]]. The block uses the
 // same format and decodes with [[Core.Compress.Lz4.decompress]].
 func compressFast(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try compressFastWithFinder!{Lz4FastPresetMatchFinder}(buffer)
+}
+
+// Compresses `buffer` into an owned LZ4 block with sparse match searches for higher throughput.
+//
+// Inputs larger than 8 KiB with no repeated sampled words skip match indexing. Other inputs use a
+// match index capped at 4,096 entries with a sparser search than [[Core.Compress.Lz4.compressFast]].
+// This can produce larger output. The block follows the size limit and format of
+// [[Core.Compress.Lz4.compress]].
+func compressFastest(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try compressFastWithFinder!{Lz4FastestPresetMatchFinder}(buffer)
+}
+
+private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} fail
 {
     if buffer.count >= 16 * 1024 and buffer.count <= 0x7E000000 and not hasRepeatedWordSample(buffer)
     {
@@ -33,7 +52,7 @@ func compressFast(buffer: const [..] u8)->Array!{u8} fail
         return result
     }
 
-    return try encode!{Lz4FastMatchFinder}(buffer)
+    return try encode!{Finder}(buffer)
 }
 
 // Compresses `buffer` into an owned LZ4 block using a deeper match search.

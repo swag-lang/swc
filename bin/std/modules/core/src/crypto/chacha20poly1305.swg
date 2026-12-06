@@ -71,23 +71,6 @@ func chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext: [..] c
     return try authenticatePolyKey(stream[until Poly1305KeySize], associatedData, ciphertext)
 }
 
-internal func chacha20BuffersOverlap(input: [..] const u8, output: [..] u8)->bool
-{
-    if not input.count or not output.count
-    {
-        return false
-    }
-
-    let source      = cast(u64, input.buffer)
-    let destination = cast(u64, output.buffer)
-    return source <= destination ? destination - source < input.count : source - destination < output.count
-}
-
-internal func chacha20HasPartialOverlap(input: [..] const u8, output: [..] u8)->bool
-{
-    return chacha20BuffersOverlap(input, output) and input.buffer != output.buffer
-}
-
 #[Swag.Inline]
 private func chacha20SealTileCount(key, nonce, associatedData: [..] const u8, ciphertext: [..] u8)->u64
 {

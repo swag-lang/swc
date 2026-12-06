@@ -242,6 +242,11 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     value.insert(value.count, "")
     Swag.require(assertString(value, "[std:core]"))
 
+    value.insert(5, 0_u8)
+    Swag.require(value.length == 11 and value[5] == 0 and value.storage()[value.length] == 0)
+    value.remove(5)
+    Swag.require(assertString(value, "[std:core]"))
+
     value.remove(1, 4)
     Swag.require(assertString(value, "[core]"))
 

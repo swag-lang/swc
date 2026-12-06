@@ -515,11 +515,8 @@ impl String
     }
 
     // Inserts the byte `value` at `byteIndex`, which may be the length to append it.
-    //
-    // `value` must not be zero.
     mtd insert(byteIndex: u64, value: u8)
     {
-        Swag.assert(value != 0)
         if byteIndex == .length
         {
             .append(value)

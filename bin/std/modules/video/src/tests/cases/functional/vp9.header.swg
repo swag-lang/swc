@@ -854,3 +854,22 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(outcome.value() is InvalidFormatError)
     }
 }
+
+// A clipped 4:2:0 chroma group keeps its inner horizontal edge unfiltered.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx4-filtered-odd.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 65 and frame.height == 24)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 2352)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "0760E82331589A7826EE8D82076E0BB8")
+
+    var original: Array!{u8}
+    original.add(packet)
+    original[9] &= 0x81
+    let unfiltered = expect Vp9.decodeKeyPicture(original.toSlice())
+    let control    = packedVp9Frame(&unfiltered)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(control.toSlice())) == "BC8A12C9E591FE7A43B58B2BE43FD161")
+}

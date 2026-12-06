@@ -1159,6 +1159,17 @@ libvpx 1.15.0 software decoders agree on every visible sample.
   all three planes, with raw MD5 `c67b40cf211af9669d773da9f40dcbc1`. The IVF has
   SHA-256 `d6c9ac9fb8422d7ae15fddd3a4206503aa31a8d686aba73148628da91086f5cf`.
 
+`vp9-profile0-lossy-tx4-filtered-odd.ivf` is a synthetic 65×24 Profile 0 key
+picture with only 4×4 transforms and loop filter level 24. A 64×32 left block
+skips all residuals. The clipped 16×32 right block uses DC prediction and codes
+only the first Cb transform's DC coefficient. FFmpeg 9.1 and libvpx 1.15.0
+produce identical values for all 2,352 visible samples, with raw YUV MD5
+`0760e82331589a7826ee8d82076e0bb8`. Clearing the same six loop-level bits yields
+`bc8a12c9e591fe7a43b58b2be43fd161`. The input activates filtering on 44 visible
+samples while preserving the clipped group's internal horizontal edge. The IVF is
+72 bytes, SHA-256
+`87a36ba6072fdda0feed9e4b20db78b4d7d5b306862e95f9ac84170ecb4651ed`.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

@@ -62,7 +62,7 @@ private func filterKeyEdge(pixel: [*] u8, across: s32, wide: bool, limits: const
     }
 }
 
-private func filterKeyPlane4(data: [*] u8, stride, width, height, superblock: u32, limits: const *LoopThresholds)
+private func filterKeyPlane4(data: [*] u8, stride, width, height, superblock: u32, chroma: bool, limits: const *LoopThresholds)
 {
     for blockY in (height + superblock - 1) / superblock
     {
@@ -91,7 +91,12 @@ private func filterKeyPlane4(data: [*] u8, stride, width, height, superblock: u3
                 let row    = cast(u32, edge) * 4
                 let pixels = start + cast(u64, row) * stride
                 let wide   = (startY + row) % 32 == 0
-                for column in columns
+
+                // A cropped 4:2:0 chroma group has no inner vertical edge.
+                // The filter mask also clears that group's inner horizontal edge.
+                let clippedOddChroma = chroma and width % 8 != 0 and (startY + row) % 8 != 0 and startX + columns == width
+                let filteredColumns  = clippedOddChroma ? columns - 4 : columns
+                for column in filteredColumns
                 {
                     filterKeyEdge(pixels + column, cast(s32, stride), wide, limits)
                 }
@@ -114,7 +119,7 @@ func filterKeyPicture4(frame: *PlanarFrame, columns, rows: u32, filter: const *L
     let reduced   = level >> (cast(s32, sharpness > 0) + cast(s32, sharpness > 4))
     let inside    = max(1, sharpness ? min(reduced, 9 - sharpness) : reduced)
     let limits    = LoopThresholds{inside: inside, edge: 2 * (level + 2) + inside, high: level >> 4}
-    filterKeyPlane4(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, &limits)
-    filterKeyPlane4(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, &limits)
-    filterKeyPlane4(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, &limits)
+    filterKeyPlane4(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, &limits)
+    filterKeyPlane4(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits)
+    filterKeyPlane4(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits)
 }

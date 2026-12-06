@@ -1441,3 +1441,18 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(retained.info.decodeIndex == 0 and retained.frame().width == 96)
     Swag.require(retained.frame().luma.storage() == storage)
 }
+
+// Real sparse and dense 16x16 kernels reconstruct all visible planes exactly.
+#test
+{
+    const Names = ["vp9-profile0-lossy-tx16-sparse.ivf", "vp9-profile0-lossy-tx16-dense.ivf"]
+    const Md5   = ["FE113A10E6627EC0703285BEB3C41B7B", "DA0A209708881B2EBE72F7581CAE39C8"]
+    for ordinal in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[ordinal]))
+        let frame  = expect Vp9.decodeKeyPicture(expect ivfPacket(source.toSlice(), 0))
+        Swag.require(frame.isValid() and frame.width == 448 and frame.height == 320)
+        let packed = packedVp9Frame(&frame)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
+    }
+}

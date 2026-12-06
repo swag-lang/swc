@@ -561,7 +561,104 @@ private func inverseAdstLine16(source: const [*] s64)->[16] s32
             first[3], second[3], second[7], first[7], first[5], -second[5], second[1], -first[1]]
 }
 
-func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform, endOfBlock: u32)
+// Each lane is a separate column. The even frequencies are one 8-point DCT.
+private func inverseDctColumns16(columns: const [*] s32)->[16] Simd.S32x4
+{
+    const Cos8  = 15137_s32
+    const Cos16 = 11585_s32
+    const Cos24 = 6270_s32
+    var evenLow, evenHigh: [4] Simd.U32x4
+    for index in 4_u32
+    {
+        evenLow[index]  = cast #bit(Simd.U32x4, Simd.load(columns + 32 * index))
+        evenHigh[index] = cast #bit(Simd.U32x4, Simd.load(columns + 128 + 32 * index))
+    }
+    inverseDctParallel8(&evenLow, &evenHigh)
+
+    let x1  = Simd.load(columns + 16)
+    let x3  = Simd.load(columns + 48)
+    let x5  = Simd.load(columns + 80)
+    let x7  = Simd.load(columns + 112)
+    let x9  = Simd.load(columns + 144)
+    let x11 = Simd.load(columns + 176)
+    let x13 = Simd.load(columns + 208)
+    let x15 = Simd.load(columns + 240)
+    let p0  = roundTransform4(x1 * 1606 - x15 * 16305)
+    let p1  = roundTransform4(x9 * 12665 - x7 * 10394)
+    let p2  = roundTransform4(x5 * 7723 - x11 * 14449)
+    let p3  = roundTransform4(x13 * 15679 - x3 * 4756)
+    let p4  = roundTransform4(x13 * 4756 + x3 * 15679)
+    let p5  = roundTransform4(x5 * 14449 + x11 * 7723)
+    let p6  = roundTransform4(x9 * 10394 + x7 * 12665)
+    let p7  = roundTransform4(x1 * 16305 + x15 * 1606)
+
+    let a = p7 - p6
+    let b = p0 - p1
+    let c = p4 - p5
+    let d = p3 - p2
+    let low0  = roundTransform4(a * Cos24 - b * Cos8)
+    let low1  = roundTransform4(-c * Cos8 - d * Cos24)
+    let high0 = roundTransform4(a * Cos8 + b * Cos24)
+    let high1 = roundTransform4(c * Cos24 - d * Cos8)
+    let first  = p0 + p1 - p3 - p2
+    let second = p7 + p6 - p4 - p5
+    let third  = low0 - low1
+    let fourth = high0 - high1
+    let odd = [p0 + p1 + p3 + p2, low0 + low1,
+               roundTransform4((fourth - third) * Cos16),
+               roundTransform4((second - first) * Cos16),
+               roundTransform4((second + first) * Cos16),
+               roundTransform4((fourth + third) * Cos16),
+               high0 + high1, p7 + p6 + p4 + p5]
+
+    var result: [16] Simd.S32x4
+    for index in 4_u32
+    {
+        let low  = cast #bit(Simd.S32x4, evenLow[index])
+        let high = cast #bit(Simd.S32x4, evenHigh[index])
+        result[index]      = low + odd[7 - index]
+        result[4 + index]  = high + odd[3 - index]
+        result[11 - index] = high - odd[3 - index]
+        result[15 - index] = low - odd[7 - index]
+    }
+
+    return result
+}
+
+private func tryAddDctColumns16(dst: [*] u8, stride: u32, rows: const [*] s32)->bool
+{
+    var magnitude: Simd.U32x4
+    for vector in 64_u32
+    {
+        let samples = Simd.load(rows + vector * 4)
+        magnitude |= cast #bit(Simd.U32x4, samples ^ (samples >> 31))
+    }
+
+    // Inputs in [-16384, 16383] keep every unrounded rotation inside signed 32 bits.
+    if Simd.anyTrue(magnitude > Simd.splat(16383_u32))
+    {
+        return false
+    }
+
+    for group in 4_u32
+    {
+        let column = group * 4
+        let lines  = inverseDctColumns16(rows + column)
+        for row in 16_u32
+        {
+            let pixels = dst + row * stride + column
+            let bytes  = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, pixels)[0]))
+            let pred   = cast #bit(Simd.S32x4, Simd.widenLow(Simd.widenLow(bytes)))
+            let sum    = pred + ((lines[row] + 32) >> 6)
+            let packed = Simd.packSigned(sum, sum)
+            Simd.storeLow4(pixels, Simd.packUnsigned(packed, packed))
+        }
+    }
+
+    return true
+}
+
+func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform, scan, endOfBlock: u32)
 {
     if endOfBlock == 1 and transform == .DctDct
     {
@@ -569,12 +666,13 @@ func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: const [*] s32, q
         return
     }
 
+    let activeRows     = keyCoefficientRows16(scan, endOfBlock)
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
     var rows:   [256] s32
     var source: [16] s64
     let ac = cast(s64, quantizer.ac)
-    for row in 16_u32
+    for row in activeRows
     {
         let dc = cast(s64, row ? quantizer.ac : quantizer.dc)
         source[0] = coefficients[row * 16] * dc
@@ -590,9 +688,19 @@ func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: const [*] s32, q
         }
     }
 
+    for row in activeRows until 16
+    {
+        source[row] = 0
+    }
+
+    if not verticalAdst and tryAddDctColumns16(dst, stride, rows.buffer)
+    {
+        return
+    }
+
     for column in 16_u32
     {
-        for row in 16_u32
+        for row in activeRows
         {
             source[row] = rows[row * 16 + column]
         }

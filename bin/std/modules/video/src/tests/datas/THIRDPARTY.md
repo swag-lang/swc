@@ -1237,6 +1237,18 @@ cells in each plane. libvpx 1.15.0 encodes it with one thread, one tile, quantiz
 samples matching FFmpeg 9.1 and libvpx 1.15.0, MD5 `3cbe3af4b988be4f5934ad3267a7a368`.
 The 1,142-byte IVF has SHA-256 `103bbdca394d6600fb8880e9a8dd4a5ba5400b45b7ccd7a9e450dc9e1cb394ab`.
 
+`vp9-profile0-lossy-tx16-sparse.ivf` and `vp9-profile0-lossy-tx16-dense.ivf`
+are 448×320 procedural Profile 0 keys. Adjacent 16×16 cells use random offsets
+and separable cosine modes. The sparse input uses seed 234 and the first two
+modes. The dense input uses seed 736, six modes, crossed cosine texture and a
+small periodic term. libvpx 1.15.0 encodes both with speed 0, quantizer 12, one
+thread, one tile, no lag and filter level zero. Each has 840 AC 16×16 DCTs.
+FFmpeg 9.1 and libvpx 1.15.0 agree on all 215,040 visible samples per fixture.
+The packed MD5 values are `fe113a10e6627ec0703285beb3c41b7b` and
+`da0a209708881b2ebe72f7581cae39c8`. The IVF SHA-256 values are
+`ae3b7d9d7f8dc6bd8eb2b727f17f28dbb103f85bbda0618c10f68365da03d65a` and
+`1e7d8adf0d6636e758984d682c622c5adf5796cae9573777f4e3f4db2d21bba5`.
+
 `vp9-profile0-lossy-tx16-modes.ivf` and `vp9-profile0-lossy-tx16-odd.ivf` are
 synthetic profile-zero key pictures. They use VP9 boolean coding with one unfiltered
 tile, quantizer index 255, zero quantizer deltas and no segmentation. Their residuals

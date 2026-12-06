@@ -77,7 +77,8 @@ impl KeyTile
 
                     let context   = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
                     let transform = (Lossless or Units == 8) ? IntraTransform.DctDct : keyTransformType(mode, chroma)
-                    endOfBlock = try readKeyCoefficients!{Size}(&.reader, &.coefficientProbs, chroma, Scan[cast(u32, transform)], context, coefficients.buffer)
+                    let scan = Scan[cast(u32, transform)]
+                    endOfBlock = try readKeyCoefficients!{Size}(&.reader, &.coefficientProbs, chroma, scan, context, coefficients.buffer)
                     if endOfBlock
                     {
                         if Lossless
@@ -98,7 +99,7 @@ impl KeyTile
                         }
                         else if Units == 4
                         {
-                            addLossyResidual16(dst, stride, coefficients.buffer, quantizer, transform, endOfBlock)
+                            addLossyResidual16(dst, stride, coefficients.buffer, quantizer, transform, scan, endOfBlock)
                         }
                         else
                         {

@@ -859,6 +859,15 @@ ms with a maximum per-sample difference of one level.
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven
   winning brackets with 8.75% A/A drift. The six-fixture mix changes by −2.46%
   CPU against 6.84% A/A. All compared planes agree and 52 focused native tests pass.
+- Landed: 16 by 16 inverse transforms skip horizontal rows beyond the coefficient
+  scan prefix and use four signed lanes for the vertical DCT within the proven
+  input range. All 8,192 direct checks match, including wide fallback and padding.
+  The packed vertical kernel takes 162.14 ns per block versus 717.16 for scalar.
+  In seven one-worker brackets, the 448 by 320 sparse and dense libvpx keys use
+  68.97% and 23.22% less elapsed time against 2.15% and 5.86% A/A drift. Their
+  Swag/FFmpeg 9.1 medians are 456.93/224.75 and 2,086.94/1,684.49 microseconds.
+  The six-fixture mix uses 34.17% less CPU, with seven wins against 2.62% A/A.
+  All compared planes agree and the current compiler passes 63 focused tests.
 - Landed: interior DC prediction sums the complete top edge in SIMD lanes and
   reads the left edge directly. Elapsed time falls 11.02% and 18.83% on the two
   320 by 192 grid fixtures, with 5.38% and 9.15% A/A drift. The eight-fixture mix

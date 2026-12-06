@@ -157,6 +157,27 @@ private const KeyScan16 = #run
     return result
 }
 
+// The inverse transform need only process rows represented by the scan prefix.
+private const KeyScan16Rows = #run
+{
+    var result: [3, 256] u8
+    for order in 3_u32
+    {
+        var rows: u8
+        for index in 256_u32
+        {
+            let position = KeyScan16[order, index, 0]
+            rows = max(rows, (position >> 4) + 1)
+            result[order, index] = rows
+        }
+    }
+
+    return result
+}
+
+#[Swag.Inline]
+func keyCoefficientRows16(scan, endOfBlock: u32)->u32 => KeyScan16Rows[scan, endOfBlock - 1]
+
 // The 32x32 DCT uses the default scan with 16-bit raster indices.
 private const KeyScan32 = #run
 {

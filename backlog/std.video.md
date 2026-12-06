@@ -353,6 +353,17 @@ ms with a maximum per-sample difference of one level.
   absolute A/A drift. The WPP control, which keeps the second unescape pass, improves in only
   four of seven triplets. The reuse path stays outside production. Swag and FFmpeg use
   41.37 and 30.83 ms CPU per camera picture and 43.49 and 26.74 ms per synthetic picture.
+- Experiment: a SIMD mask detects complete emulation-prevention triplets in the shared NAL
+  reader and avoids zeroing the destination before copying. The isolated unescape stage uses
+  28.25–42.36% less CPU on three real packet corpora. All 368 H.264 and 282 H.265 pictures
+  match FFmpeg 9.1, and 161 focused native tests pass. On pre-ABI Release 1186, seven paired
+  brackets change whole-decode CPU by +0.84% on AVC Baseline texture, +0.61% on AVC High,
+  and −7.16%, +1.48%, and −1.41% on Main10 camera 4K, synthetic 4K, and Main WPP.
+  All results fall within their A/A controls, which vary by 4.43–17.37%.
+- Experiment: scanning 16 edge flags at a time skips unmarked positions in HEVC deblocking.
+  All 282 pictures match FFmpeg 9.1. The same three HEVC comparisons change CPU by
+  −4.68%, −1.50%, and −3.99%, within their respective A/A controls. Keep both SIMD
+  prototypes outside production pending a repeatable gain on the current compiler.
 - Experiment: decoding groups of five to sixteen CABAC bypass bins by a reciprocal
   quotient instead of one comparison per bin preserves 264 exact FFmpeg 9.1 pictures.
   A 1.32 million-state native proof covers refill and overrun. In seven whole-decode

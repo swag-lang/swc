@@ -807,7 +807,11 @@ ms with a maximum per-sample difference of one level.
   surfaces. Six displayed pictures, including a superframe with selective refresh,
   match all 20,928 visible samples against FFmpeg 9.1 and libvpx 1.15.0. All 40
   native tests pass. A malformed coded frame preserves earlier valid refreshes.
-- Next: add 32 by 32 transforms, filtering across mixed transform sizes and segmentation, then
+- Landed: the loop filter records edge widths for pictures mixing 4 by 4 and
+  8 by 8 transforms. In the 97 by 65 fixture, filtering changes 177 visible
+  samples and all 9,539 match FFmpeg 9.1 and libvpx 1.15.0. A 32 by 24 control
+  changes six samples with the same exactness. All 41 focused native tests pass.
+- Next: add 32 by 32 transforms, filtering at larger transform sizes and segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

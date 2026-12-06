@@ -1204,6 +1204,15 @@ lag, loop filter or segmentation. Strict FFmpeg 9.1 software decode yields
   `1ca0d33f829e75b0914e9bb8bfbe011d4d5c5a8a4d682ec21b1f3e1b5cac93dc`.
   Its packed YUV MD5 is `e8137847159f7a79fcd5400a4a9405b3`.
 
+The mixed-transform filter test sets level 24 in the existing
+`vp9-profile0-lossy-tx8-texture.ivf` and `vp9-profile0-lossy-tx8-odd.ivf` packets.
+The 32×24 control allows 8×8 transforms but selects 4×4 throughout luma.
+The 97×65 picture uses both transform sizes in luma and exercises the clipped
+chroma mask. FFmpeg 9.1 and libvpx 1.15.0 agree byte for byte, with raw YUV MD5
+`72d5707fbf253af727bcbdf7bb67fc48` and `0f5866f1e5701f25589d30f4f59a04b4`.
+Filtering changes 6 and 177 visible samples from the original packets,
+respectively.
+
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.

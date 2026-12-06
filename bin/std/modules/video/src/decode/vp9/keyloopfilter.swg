@@ -1,4 +1,4 @@
-//! Format: 8-bit VP9 intra pictures using 4x4 transforms in one tile.
+//! Format: 8-bit VP9 intra pictures using 4x4 and 8x8 transforms in one tile.
 //! Role: Applies the in-loop edge filter after all intra prediction has completed.
 //
 #global namespace Vp9
@@ -62,7 +62,7 @@ private func filterKeyEdge(pixel: [*] u8, across: s32, wide: bool, limits: const
     }
 }
 
-private func filterKeyPlane4(data: [*] u8, stride, width, height, superblock: u32, chroma: bool, limits: const *LoopThresholds)
+private func(Masked: bool) filterKeyPlane(data: [*] u8, stride, width, height, superblock: u32, chroma: bool, limits: const *LoopThresholds, mask: const *LoopEdgeGrid?)
 {
     for blockY in (height + superblock - 1) / superblock
     {
@@ -80,9 +80,29 @@ private func filterKeyPlane4(data: [*] u8, stride, width, height, superblock: u3
                 let column = cast(u32, edge) * 4
                 let pixels = start + column
                 let wide   = (startX + column) % 32 == 0
-                for row in rows
+                if Masked
                 {
-                    filterKeyEdge(pixels + cast(u64, row) * stride, 1, wide, limits)
+                    let edgeX = (startX + column) / 4
+                    for segment in rows / 4
+                    {
+                        let edgeY = startY / 4 + cast(u32, segment)
+                        let size  = mask!.vertical[edgeY * mask!.columns + edgeX]
+                        if size != .None
+                        {
+                            let section = pixels + cast(u64, segment * 4) * stride
+                            for row in 4_u64
+                            {
+                                filterKeyEdge(section + row * stride, 1, size == .Eight, limits)
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    for row in rows
+                    {
+                        filterKeyEdge(pixels + cast(u64, row) * stride, 1, wide, limits)
+                    }
                 }
             }
 
@@ -96,16 +116,36 @@ private func filterKeyPlane4(data: [*] u8, stride, width, height, superblock: u3
                 // The filter mask also clears that group's inner horizontal edge.
                 let clippedOddChroma = chroma and width % 8 != 0 and (startY + row) % 8 != 0 and startX + columns == width
                 let filteredColumns  = clippedOddChroma ? columns - 4 : columns
-                for column in filteredColumns
+                if Masked
                 {
-                    filterKeyEdge(pixels + column, cast(s32, stride), wide, limits)
+                    let edgeY = (startY + row) / 4
+                    for segment in filteredColumns / 4
+                    {
+                        let edgeX = startX / 4 + cast(u32, segment)
+                        let size  = mask!.horizontal[edgeY * mask!.columns + edgeX]
+                        if size != .None
+                        {
+                            let section = pixels + segment * 4
+                            for column in 4_u64
+                            {
+                                filterKeyEdge(section + column, cast(s32, stride), size == .Eight, limits)
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    for column in filteredColumns
+                    {
+                        filterKeyEdge(pixels + column, cast(s32, stride), wide, limits)
+                    }
                 }
             }
         }
     }
 }
 
-func filterKeyPicture4(frame: *PlanarFrame, columns, rows: u32, filter: const *LoopFilter)
+func filterKeyPicture(frame: *PlanarFrame, columns, rows: u32, filter: const *LoopFilter, masks: const *KeyLoopMasks? = null)
 {
     let base  = cast(s32, filter.level)
     let delta = filter.deltaEnabled ? cast(s32, filter.refDeltas[0]) * (1 << (base >> 5)) : 0_s32
@@ -119,7 +159,16 @@ func filterKeyPicture4(frame: *PlanarFrame, columns, rows: u32, filter: const *L
     let reduced   = level >> (cast(s32, sharpness > 0) + cast(s32, sharpness > 4))
     let inside    = max(1, sharpness ? min(reduced, 9 - sharpness) : reduced)
     let limits    = LoopThresholds{inside: inside, edge: 2 * (level + 2) + inside, high: level >> 4}
-    filterKeyPlane4(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, &limits)
-    filterKeyPlane4(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits)
-    filterKeyPlane4(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits)
+    if masks
+    {
+        filterKeyPlane!{true}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, &limits, &masks.luma)
+        filterKeyPlane!{true}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, &masks.chroma)
+        filterKeyPlane!{true}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, &masks.chroma)
+    }
+    else
+    {
+        filterKeyPlane!{false}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, &limits, null)
+        filterKeyPlane!{false}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, null)
+        filterKeyPlane!{false}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, &limits, null)
+    }
 }

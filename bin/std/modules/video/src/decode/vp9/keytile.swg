@@ -22,6 +22,7 @@ private struct KeyTile
     updates:          KeyProbabilityUpdates
     coefficientProbs: KeyCoefficientProbs
     quantizers:       [2] KeyQuantizer
+    loopMasks:        KeyLoopMasks
     above:            Array!{KeyTileNeighbor}
     left:             Array!{KeyTileNeighbor}
     aboveHasResidual: [3] Array!{bool}
@@ -72,8 +73,8 @@ impl KeyTile
                         }
                     }
 
-                    let context          = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
-                    let transform        = Lossless ? IntraTransform.DctDct : keyTransformType(mode, chroma)
+                    let context   = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
+                    let transform = Lossless ? IntraTransform.DctDct : keyTransformType(mode, chroma)
                     endOfBlock = try readKeyCoefficients!{Size}(&.reader, &.coefficientProbs, chroma, Scan[cast(u32, transform)], context, coefficients.buffer)
                     if endOfBlock
                     {
@@ -166,13 +167,19 @@ impl KeyTile
             fail UnsupportedFormatError{"VP9 key picture reconstruction supports transforms through 16x16"}
         }
 
-        if not Lossless and block.transformSize and .layout.loopFilter.level
+        if not Lossless and block.transformSize > 1 and .layout.loopFilter.level
         {
-            fail UnsupportedFormatError{"VP9 loop filtering supports only 4x4 transforms"}
+            fail UnsupportedFormatError{"VP9 loop filtering supports transforms through 8x8"}
         }
 
         let chromaMaxTransform = cast(u32, max(0, cast(s32, min(log2Width, log2Height)) - 3))
         let chromaTransform    = min(block.transformSize, chromaMaxTransform)
+        if not Lossless and .loopMasks.luma.columns
+        {
+            .loopMasks.luma.recordBlock(column * 2, row * 2, columns * 2, rows * 2, block.transformSize, false)
+            .loopMasks.chroma.recordBlock(column, row, columns, rows, chromaTransform, true)
+        }
+
         try .readTransformPlane!{Lossless}(.frame.luma.storage(), .frame.strideLuma, 0, column * 2, row * 2, columns * 2, rows * 2, width * 2, block.transformSize, &block)
         try .readTransformPlane!{Lossless}(.frame.chromaB.storage(), .frame.strideChroma, 1, column, row, columns, rows, width, chromaTransform, &block)
         try .readTransformPlane!{Lossless}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, chromaTransform, &block)
@@ -269,6 +276,12 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout)->Pl
 
     tile.columns = (header.width + 7) / 8
     tile.rows    = (header.height + 7) / 8
+    if layout.loopFilter.level and updates.transformMode
+    {
+        tile.loopMasks.luma.resize(tile.columns * 2, tile.rows * 2)
+        tile.loopMasks.chroma.resize(tile.columns, tile.rows)
+    }
+
     tile.above.resize(tile.columns)
     tile.left.resize(tile.rows)
     for plane in 3_u32
@@ -303,7 +316,7 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout)->Pl
 
     if layout.loopFilter.level
     {
-        filterKeyPicture4(&tile.frame, tile.columns, tile.rows, &layout.loopFilter)
+        filterKeyPicture(&tile.frame, tile.columns, tile.rows, &layout.loopFilter, updates.transformMode ? &tile.loopMasks : null)
     }
 
     tile.frame.width  = cast(s32, header.width)

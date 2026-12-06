@@ -734,7 +734,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 
     let filter = Vp9.LoopFilter{level: 24}
-    Vp9.filterKeyPicture4(&frame, 8, 1, &filter)
+    Vp9.filterKeyPicture(&frame, 8, 1, &filter)
     const Expected = [100_u8, 101, 102, 103, 105, 106, 107, 108]
     for row in 8_u64
     {
@@ -759,7 +759,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 
     let filter = Vp9.LoopFilter{level: 24, sharpness: 7}
-    Vp9.filterKeyPicture4(&frame, 8, 1, &filter)
+    Vp9.filterKeyPicture(&frame, 8, 1, &filter)
     for row in 8_u64
     {
         let at      = row * frame.strideLuma + 28
@@ -768,10 +768,10 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 }
 
-// A nonzero filter level requires all decoded transforms to be 4x4 in this decoder.
+// A nonzero filter level rejects decoded transforms larger than 8x8.
 #test
 {
-    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx8.ivf"))
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx16-modes.ivf"))
     var packet: Array!{u8}
     packet.add(expect ivfPacket(source.toSlice(), 0))
     packet[9] = (packet[9] & 0x81) | (24 << 1)
@@ -1035,4 +1035,23 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(other.info.decodeIndex == 1 and other.frame.luma.storage() == firstStorage)
     let old = unwrap (expect decoder.decodeFrame([0x88_u8]))
     Swag.require(old.info.decodeIndex == 0 and old.frame.width == 96)
+}
+
+// Filter only the decoded 4x4 and 8x8 transform edges, including at a cropped chroma edge.
+#test
+{
+    const Names  = ["vp9-profile0-lossy-tx8-texture.ivf", "vp9-profile0-lossy-tx8-odd.ivf"]
+    const Hashes = ["72D5707FBF253AF727BCBDF7BB67FC48", "0F5866F1E5701F25589D30F4F59A04B4"]
+    const Counts = [1152_u64, 9539]
+    for i in 2_u32
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[i]))
+        var packet: Array!{u8}
+        packet.add(expect ivfPacket(source.toSlice(), 0))
+        packet[9] = (packet[9] & 0x81) | (24 << 1)
+        let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
+        let packed = packedVp9Frame(&frame)
+        Swag.require(packed.count == Counts[i])
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i])
+    }
 }

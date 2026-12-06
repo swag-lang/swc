@@ -217,7 +217,7 @@ internal impl IImageEncoder for Encoder
                     }
 
                     let colorIndex = cast(u32, colors.count)
-                    colors.add(Color{cast(u8, key >> 16), cast(u8, key >> 8), cast(u8, key), (key & 0x01000000) != 0})
+                    colors.add(Color{cast(u8, (key >> 16) & 0xFF), cast(u8, (key >> 8) & 0xFF), cast(u8, key & 0xFF), (key & 0x01000000) != 0})
                     indexTable[slot] = (cast(u64, key) << 32) | (cast(u64, colorIndex) + 1)
                 }
             }
@@ -275,7 +275,7 @@ internal impl IImageEncoder for Encoder
             {
                 let key   = try colorKey(format, row + x * channels)
                 let slot  = findColorSlot(indexTable.storage(), indexTable.count - 1, key)
-                let color = cast(u32, indexTable[slot]) - 1
+                let color = cast(u32, indexTable[slot] & 0xFFFF_FFFF) - 1
                 writeCode(result, color, symbols)
             }
 

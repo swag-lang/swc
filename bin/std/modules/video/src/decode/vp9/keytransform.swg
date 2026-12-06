@@ -565,18 +565,7 @@ func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: const [*] s32, q
 {
     if endOfBlock == 1 and transform == .DctDct
     {
-        const Cos16 = 11585_s64
-        let first = roundTransform(cast(s64, coefficients[0]) * quantizer.dc * Cos16)
-        let delta = (roundTransform(first * Cos16) + 32) >> 6
-        for row in 16_u32
-        {
-            let pixels = dst + row * stride
-            for column in 16_u32
-            {
-                pixels[column] = cast(u8, clamp(cast(s32, pixels[column]) + delta, 0, 255))
-            }
-        }
-
+        addLossyDcResidual!{16}(dst, stride, coefficients[0], quantizer)
         return
     }
 

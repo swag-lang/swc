@@ -1377,3 +1377,14 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let longer = unwrap (expect decoder.decodeFrame(lossy.toSlice()))
     Swag.require(longer.info.decodeIndex == 5 and longer.frame().luma.storage() == storage)
 }
+
+// DC-only 16x16 residuals saturate every row in the same way as the full inverse DCT.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-dc-grid16.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 448 and frame.height == 320)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "3CBE3AF4B988BE4F5934AD3267A7A368")
+}

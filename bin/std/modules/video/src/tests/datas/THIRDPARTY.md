@@ -1210,6 +1210,13 @@ and `861ea39cd50d9ca8304e201a7ad9ec50`. SHA-256 values are
 `8975aafb7cfd39ffbde319100ad70958ce62e24ac8095625d15ac0783788fa45` and
 `7c8bd26d043f795662c53c7c896e81cc510d359fc89f71e2cfbd2fd072b30363`.
 
+`vp9-profile0-lossy-dc-grid16.ivf` is a procedural 448×320 Profile 0 key. Python
+`random.Random(74163)` chooses constant values from 48 through 207 for 16×16
+cells in each plane. libvpx 1.15.0 encodes it with one thread, one tile, quantizer
+12, no lag and filter level zero. Its 831 DC-only DCT blocks decode to 215,040
+samples matching FFmpeg 9.1 and libvpx 1.15.0, MD5 `3cbe3af4b988be4f5934ad3267a7a368`.
+The 1,142-byte IVF has SHA-256 `103bbdca394d6600fb8880e9a8dd4a5ba5400b45b7ccd7a9e450dc9e1cb394ab`.
+
 `vp9-profile0-lossy-tx16-modes.ivf` and `vp9-profile0-lossy-tx16-odd.ivf` are
 synthetic profile-zero key pictures. They use VP9 boolean coding with one unfiltered
 tile, quantizer index 255, zero quantizer deltas and no segmentation. Their residuals

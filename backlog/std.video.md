@@ -846,6 +846,11 @@ ms with a maximum per-sample difference of one level.
   Swag/FFmpeg 9.1 medians are 1,201.94/899.05, 1,922.57/2,126.75, and
   2,898.40/2,586.73 microseconds per picture. Mixed CPU falls 14.13% against 6.29%
   A/A. All compared samples agree and the integrated Release build passes 48 tests.
+- Landed: the sixteen-sample DC-only inverse transform uses packed saturating
+  residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
+  microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven
+  winning brackets with 8.75% A/A drift. The six-fixture mix changes by −2.46%
+  CPU against 6.84% A/A. All compared planes agree and 52 focused native tests pass.
 - Landed: interior DC prediction sums the complete top edge in SIMD lanes and
   reads the left edge directly. Elapsed time falls 11.02% and 18.83% on the two
   320 by 192 grid fixtures, with 5.38% and 9.15% A/A drift. The eight-fixture mix

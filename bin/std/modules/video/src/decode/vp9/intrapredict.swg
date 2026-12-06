@@ -83,6 +83,41 @@ private func(Size: u32) predictIntraSample(mode: IntraMode, edge: const [*] u8, 
 
 func(Size: u32) predictIntraSquare(dst: [*] u8, stride, availableWidth, availableHeight: u32, mode: IntraMode, hasAbove, hasLeft, hasRight: bool)
 {
+    if mode == .Dc and hasAbove and hasLeft and availableWidth >= Size and availableHeight >= Size
+    {
+        let source = dst - stride
+        var sum: u32
+        #static if Size == 4
+        {
+            let pixels: Math.Simd.U32x4 = [cast(const [*] u32, source)[0], 0, 0, 0]
+            sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
+        }
+        else if Size == 8
+        {
+            let pixels: Math.Simd.U64x2 = [cast(const [*] u64, source)[0], 0]
+            sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
+        }
+        else if Size == 16
+        {
+            sum = Math.Simd.sumWide(Math.Simd.load(source))
+        }
+        else
+        {
+            sum = Math.Simd.sumWide(Math.Simd.load(source)) + Math.Simd.sumWide(Math.Simd.load(source + 16))
+        }
+
+        for row in Size
+        {
+            sum += (dst + cast(u64, row) * stride - 1)[0]
+        }
+        let dc = cast(u8, (sum + Size) / (Size * 2))
+        for row in Size
+        {
+            Memory.set(dst + cast(u64, row) * stride, dc, Size)
+        }
+        return
+    }
+
     var edge: [3 * Size + 1] u8
     let above = edge.buffer + (Size + 1)
     let left  = edge.buffer + (Size - 1)

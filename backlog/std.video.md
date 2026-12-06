@@ -815,6 +815,12 @@ ms with a maximum per-sample difference of one level.
   11.55%, 10.62%, and 9.08% on the 96 by 64, 32 by 24, and 97 by 65 lossy
   fixtures, with 9.01%, 4.37%, and 4.21% A/A drift. Swag/FFmpeg 9.1 medians are
   427.95/346.41, 43.67/45.79, and 611.80/461.25 microseconds per picture.
+- Landed: interior DC prediction sums the complete top edge in SIMD lanes and
+  reads the left edge directly. Elapsed time falls 11.02% and 18.83% on the two
+  320 by 192 grid fixtures, with 5.38% and 9.15% A/A drift. The eight-fixture mix
+  uses 4.39% less process CPU in seven winning brackets against 2.64% A/A.
+  The combined predictor and 4 by 4 transform build passes all 45 focused
+  native tests on the current Linux Release compiler.
 - Landed: the internal decoder reconstructs hidden Profile 0 intra-only pictures,
   refreshes the selected slots, and returns show-existing pictures from shared
   surfaces. Six displayed pictures, including a superframe with selective refresh,

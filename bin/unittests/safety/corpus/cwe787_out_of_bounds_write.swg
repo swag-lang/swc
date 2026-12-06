@@ -351,6 +351,36 @@ func fillPastEndThroughDynamicLocalPointer(index: u64)
     #run fillPastEndThroughDynamicLocalPointer(opaqueU64(0))
 }
 
+func copySourcePastEndThroughDynamicLocalPointer(index: u64)
+{
+    var source:      [4] u8
+    var destination: [5] u8
+    let stableIndex  = index
+    let firstPointer = &source[stableIndex]
+    let pointer      = firstPointer
+    Swag.memcpy(&destination[0], pointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run copySourcePastEndThroughDynamicLocalPointer(opaqueU64(0))
+}
+
+func moveSourcePastEndThroughDynamicLocalPointer(index: u64)
+{
+    var source:      [4] u8
+    var destination: [5] u8
+    let stableIndex  = index
+    let firstPointer = &source[stableIndex]
+    let pointer      = firstPointer
+    Swag.memmove(&destination[0], pointer, destination.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run moveSourcePastEndThroughDynamicLocalPointer(opaqueU64(0))
+}
+
 func copySourcePastEndThroughLocalPointerChain()
 {
     var source:      [4] u8
@@ -435,6 +465,18 @@ func copyExactlyThroughDynamicLocalPointer(index: u64)->u8
     let firstPointer = &destination[stableIndex]
     let pointer      = firstPointer
     Swag.memcpy(pointer, &source[0], source.count - stableIndex)
+    return destination[3]
+}
+
+func moveAndFillExactlyThroughDynamicLocalPointer(index: u64)->u8
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    let stableIndex  = index
+    let sourceStart  = &source[stableIndex]
+    let destinationStart = &destination[stableIndex]
+    Swag.memmove(destinationStart, sourceStart, source.count - stableIndex)
+    Swag.memset(destinationStart, 0, destination.count - stableIndex)
     return destination[3]
 }
 
@@ -523,6 +565,7 @@ func sumWideRangeIndices()->s64
     Swag.require(copyArrayExactlyThroughLocalPointerChain() == 0)
     Swag.require(copyMoveAndFillExactlyThroughLocalPointerChain() == 0)
     Swag.require(copyExactlyThroughDynamicLocalPointer(opaqueU64(2)) == 0)
+    Swag.require(moveAndFillExactlyThroughDynamicLocalPointer(opaqueU64(1)) == 0)
     Swag.require(fillExactly() == 3)
     Swag.require(fillRangeExactly() == 3)
     Swag.require(fillRangeInclusive() == 3)

@@ -485,7 +485,7 @@ namespace
         AstNodeRef sourceRef = exprRef;
         if (const auto* unary = codeGen.node(exprRef).safeCast<AstUnaryExpr>())
         {
-            if (codeGen.token(unary->codeRef()).id == TokenId::ModifierMove)
+            if (isMoveTransferToken(codeGen.token(unary->codeRef()).id))
                 sourceRef = unary->nodeExprRef;
         }
 
@@ -505,7 +505,7 @@ namespace
     {
         AstNodeRef  placeRef     = exprRef;
         const auto* unary        = codeGen.node(exprRef).safeCast<AstUnaryExpr>();
-        const bool  explicitMove = unary && codeGen.token(unary->codeRef()).id == TokenId::ModifierMove;
+        const bool  explicitMove = unary && isMoveTransferToken(codeGen.token(unary->codeRef()).id);
         if (explicitMove)
             placeRef = unary->nodeExprRef;
 
@@ -514,7 +514,7 @@ namespace
         while (explicitMove)
         {
             const auto* inner = codeGen.node(placeRef).safeCast<AstUnaryExpr>();
-            if (!inner || codeGen.token(inner->codeRef()).id != TokenId::ModifierMove)
+            if (!inner || !isMoveTransferToken(codeGen.token(inner->codeRef()).id))
                 break;
             placeRef = inner->nodeExprRef;
         }

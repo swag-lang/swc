@@ -7130,7 +7130,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Move semantics can be expressed in function parameters by prefixing the parameter type with <span class="code-inline">#move</span>. At the call site, prefix the argument with <span class="code-inline">#move</span> to hand the value over instead of copying it.</p>
 <p>A <span class="code-inline">#move</span> parameter also accepts a plain (copyable) value: the compiler then materializes a temporary copy at the call site and moves from that temporary. A single <span class="code-inline">#move</span> function therefore serves both call styles — including through lambdas, function pointers and interface methods — at the price of one extra copy on the copy path. This works for structs, for plain scalar values (integers, floats, bool, rune, enums), and for untyped literals alike.</p>
 <p>Conversely, an explicit <span class="code-inline">#move</span> argument is always honored. Passed to a <span class="code-inline">#move</span> parameter, it is the zero-cost transfer above. Passed to a BY-VALUE parameter, the source is moved into a call-site temporary that the callee borrows: the caller drops the temporary right after the call, and the source is consumed. Passed to a pointer parameter, it is a compile-time error — the transfer would be silently ignored. On by-value scalars, <span class="code-inline">#move</span> is accepted and equivalent to a plain pass.</p>
-<p>A named function can avoid that extra copy by declaring the parameter with <span class="code-inline">#fwd</span> instead: the compiler emits two overloads, a copy variant (the parameter behaves like a plain value) and a move variant (the parameter behaves like <span class="code-inline">#move</span>). Inside the body, <span class="code-inline">#fwd</span> forwards the parameter with the mode of the selected variant. Calls without <span class="code-inline">#move</span> then pick the dedicated copy variant, with no temporary. With several <span class="code-inline">#fwd</span> parameters, a mixed call picks whichever variant matches best; the <span class="code-inline">#move</span> arguments are honored either way — through the move variant's parameter, or through a by-value move into the copy variant's parameter.</p>
+<p>A named function can avoid that extra copy by declaring the parameter with <span class="code-inline">#fwd</span> instead: the compiler emits two overloads, a copy variant (the parameter behaves like a plain value) and a move variant (the parameter behaves like <span class="code-inline">#move</span>). Inside the body, <span class="code-inline">#fwd</span> forwards the parameter with the mode of the selected variant. Calls without <span class="code-inline">#move</span> then pick the dedicated copy variant, with no temporary. A temporary nobody else owns, a struct literal or the result of a call returning by value, picks the move variant instead: it is handed over without a copy. With several <span class="code-inline">#fwd</span> parameters, a mixed call picks whichever variant matches best; the <span class="code-inline">#move</span> arguments are honored either way — through the move variant's parameter, or through a by-value move into the copy variant's parameter.</p>
 <p>If the type is not copyable (marked with <span class="code-inline">#[Swag.NoCopy]</span>), the copy paths are automatically discarded at overload resolution: only a <span class="code-inline">#move</span> call is accepted.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -7152,6 +7152,44 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SFct">assign</span>(&amp;b, <span class="SItr">#move</span> a)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b.x == <span class="SNum">3</span> <span class="SLgc">and</span> b.y == <span class="SNum">4</span> <span class="SLgc">and</span> b.z == <span class="SNum">5</span>)           <span class="SCmt">// +2 via 'opPostMove'.</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a.x == <span class="SNum">666</span> <span class="SLgc">and</span> a.y == <span class="SNum">666</span> <span class="SLgc">and</span> a.z == <span class="SNum">666</span>)     <span class="SCmt">// 'a' reset to defaults after move.</span>
+}
+
+<span class="SKwd">var</span> g_forwardCopies: <span class="STpe">s32</span>
+
+<span class="SKwd">struct</span> <span class="SCst">Forwarded</span>
+{
+    value: <span class="STpe">s32</span>
+}
+
+<span class="SKwd">impl</span> <span class="SCst">Forwarded</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">opPostCopy</span>()
+    {
+        g_forwardCopies += <span class="SNum">1</span>
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SCmt">// A temporary passed to a '#fwd' parameter is moved, never copied.</span>
+    <span class="SKwd">func</span> <span class="SFct">keep</span>(store: *<span class="SCst">Forwarded</span>, value: <span class="SItr">#fwd</span> <span class="SCst">Forwarded</span>)
+    {
+        store[] = <span class="SItr">#fwd</span> value
+    }
+
+    <span class="SKwd">func</span> <span class="SFct">make</span>(value: <span class="STpe">s32</span>)-&gt;<span class="SCst">Forwarded</span> =&gt; {value: value}
+
+    <span class="SKwd">var</span> stored: <span class="SCst">Forwarded</span>
+    <span class="SFct">keep</span>(&amp;stored, <span class="SCst">Forwarded</span>{<span class="SNum">1</span>})     <span class="SCmt">// A struct literal: no copy.</span>
+    <span class="SFct">keep</span>(&amp;stored, {<span class="SNum">2</span>})              <span class="SCmt">// An untyped literal takes the parameter type: no copy.</span>
+    <span class="SFct">keep</span>(&amp;stored, <span class="SFct">make</span>(<span class="SNum">3</span>))          <span class="SCmt">// A call result: no copy.</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(stored.value == <span class="SNum">3</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(g_forwardCopies == <span class="SNum">0</span>)
+
+    <span class="SKwd">var</span> named = <span class="SCst">Forwarded</span>{<span class="SNum">4</span>}
+    <span class="SFct">keep</span>(&amp;stored, named)     <span class="SCmt">// A named value picks the copy variant.</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(g_forwardCopies == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(named.value == <span class="SNum">4</span>)
 }
 
 <span class="SFct">#test</span>

@@ -68,11 +68,11 @@ namespace
 
         const TypeInfo& sourceType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), sourceTypeRef);
 
-        // A '#move' parameter accepts an UNSIZED literal: the argument is cast to the
-        // pointee value and materialized into the call-site temporary like a plain
-        // variable. Typed sources keep going through the copy-to-move cast path.
+        // A '#move' parameter accepts an UNSIZED literal or an aggregate literal: the argument
+        // is cast to the pointee value and materialized into the call-site temporary, which
+        // the callee then takes over. Typed sources keep going through the copy-to-move path.
         if (isMoveRefParam)
-            return sourceType.isScalarUnsized() ? pointeeTypeRef : TypeRef::invalid();
+            return sourceType.isScalarUnsized() || sourceType.isAggregateStruct() ? pointeeTypeRef : TypeRef::invalid();
 
         if (sourceType.isPointerOrReference())
             return TypeRef::invalid();
@@ -435,6 +435,39 @@ namespace
 
         const TokenId tokId = sema.token(unary->codeRef()).id;
         return tokId == TokenId::ModifierMove || tokId == TokenId::ModifierFwd;
+    }
+
+    // True when the argument is a value nobody else owns: an aggregate literal, or the result
+    // of a call returning by value. Passing it on hands it over; copying it would only make a
+    // second owner that the call site then destroys.
+    bool isFreshTemporaryArgument(Sema& sema, AstNodeRef argRef)
+    {
+        AstNodeRef valueRef = Match::resolveCallArgumentValueRef(sema, argRef);
+        while (valueRef.isValid())
+        {
+            const AstNode& node = sema.node(valueRef);
+            if (node.is(AstNodeId::ParenExpr))
+                valueRef = node.cast<AstParenExpr>().nodeExprRef;
+            else if (node.is(AstNodeId::ErrorManagementExpr))
+                valueRef = node.cast<AstErrorManagementExpr>().nodeExprRef;
+            else
+                break;
+        }
+
+        if (valueRef.isInvalid())
+            return false;
+
+        const AstNode& node = sema.node(valueRef);
+        if (node.is(AstNodeId::StructLiteral) || node.is(AstNodeId::StructInitializerList))
+            return true;
+        if (node.isNot(AstNodeId::CallExpr))
+            return false;
+
+        const SymbolFunction* calledFn = sema.viewStored(valueRef, SemaNodeViewPartE::Symbol).singleFunction();
+        if (!calledFn || !calledFn->returnTypeRef().isValid())
+            return false;
+
+        return !sema.typeMgr().get(calledFn->returnTypeRef()).isReference();
     }
 
     VariadicInfo getVariadicInfo(Sema& sema, const SymbolFunction& fn)
@@ -2054,6 +2087,11 @@ namespace
             if (argMovesToValue)
                 r = ConvRank::MoveToValue;
 
+            // A temporary passed to a '#fwd' parameter is handed over, as '#move' would be: the
+            // copy variant ranks below the move variant, which takes the temporary as it is.
+            else if (params[i]->hasExtraFlag(SymbolVariableFlagsE::FwdCopy) && isFreshTemporaryArgument(sema, argRef))
+                r = ConvRank::MoveToValue;
+
             outCandidate.perArg.push_back(r);
         }
 
@@ -2995,7 +3033,13 @@ namespace
         if (!sourceView.typeRef().isValid())
             return paramType.payloadTypeRef();
 
-        return SemaHelpers::aliasEnumType(sema, sourceView).typeRef();
+        // An aggregate literal is converted to the referenced type before it is stored: its
+        // provisional aggregate type does not have that type's layout.
+        const TypeInfo& sourceType = SemaHelpers::aliasEnumType(sema, sourceView);
+        if (sourceType.isAggregate())
+            return paramType.payloadTypeRef();
+
+        return sourceType.typeRef();
     }
 
     Result attachReferenceBindingRuntimeStorageIfNeeded(Sema& sema, TypeRef paramTypeRef, AstNodeRef argRef)

@@ -37,6 +37,19 @@ const ExplorerTilePreviewAspect: f32 = 0.8
 const ExplorerFilmPreviewAspect: f32 = 16.0 / 9.0
 const ExplorerFilmTileAspect:    f32 = 9.0 / 16.0
 
+private struct ExplorerListingSummary
+{
+    board:         ExplorerBoard
+    previewAspect: f32 = ExplorerTilePreviewAspect
+    boardFiles:    u64
+    films:         u64
+    tracks:        u64
+    albumFolders:  u64
+    albums:        u64
+    hasMedia:      bool
+    oneAlbum:      bool
+}
+
 // Reports whether `word` opens a declaration or a statement, which a code cell sets in Arc.
 func isCardKeyword(word: string)->bool
 {
@@ -219,6 +232,7 @@ struct Explorer
     previewSettings:     String
     previewEpoch:        u64
     previewAspect:       f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
+    listingBoardValue:   ExplorerBoard         = .Grid
     extraction:          ArchiveExtraction
     cacheClear:          ExplorerCacheClear
     clearingCaches:      bool
@@ -1825,32 +1839,7 @@ impl Explorer
 
     // Chooses the preview shape from the files listed, before any image arrives. A folder of films
     // uses wide cells whether its previews come from local frames or online artwork.
-    mtd listingPreviewAspect()->f32
-    {
-        var files, films: u64
-        for index in .shown
-        {
-            let entry = ref .entries[index]
-            if entry.directory
-            {
-                continue
-            }
-
-            files += 1
-            var pluginIndex: u64
-            if .window.index.namePlugin(entry.path, ref pluginIndex) and .window.index.plugins[pluginIndex].key == "video"
-            {
-                films += 1
-            }
-        }
-
-        if films * 2 > files
-        {
-            return ExplorerFilmPreviewAspect
-        }
-
-        return ExplorerTilePreviewAspect
-    }
+    mtd listingPreviewAspect()->f32 => .previewAspect
 
     // Returns the shape of the tiles, from what most of the folder holds: films whose posters are
     // looked up stand upright, pieces of music show their covers, or one album when they all
@@ -1882,9 +1871,18 @@ impl Explorer
             return .Covers
         }
 
-        var files, films, sounds: u64
-        var album: String
-        var oneAlbum = true
+        return .listingBoardValue
+    }
+
+    // Classifies the shown entries once. The result feeds the tile shape, the media controls and
+    // the foot count, so changing folders does not repeat extension and decoder lookups per row.
+    private mtd summarizeShown()->ExplorerListingSummary
+    {
+        var result: #returntype
+        result.oneAlbum = true
+        var namedFiles, videoPlugins: u64
+        var firstAlbum: String
+        var albums: HashTable!{String, u64}
         for index in .shown
         {
             let entry = ref .entries[index]
@@ -1893,57 +1891,88 @@ impl Explorer
                 continue
             }
 
-            files += 1
             if entry.directory
             {
                 if not entry.albumTrack.isEmpty()
                 {
-                    sounds += 1
+                    result.tracks       += 1
+                    result.albumFolders += 1
+                    result.hasMedia      = true
                 }
 
-                oneAlbum = false
+                result.boardFiles += 1
+                result.oneAlbum    = false
                 continue
             }
 
+            namedFiles       += 1
+            result.boardFiles += 1
             let kind = .theme().fileGlyph(entry.name, false, 16).index
+
+            var pluginIndex: u64
+            if .window.index.namePlugin(entry.path, ref pluginIndex) and .window.index.plugins[pluginIndex].key == "video"
+            {
+                videoPlugins += 1
+            }
+
+            let audioFile = albumAudio(entry.name)
+            if audioFile or Reader.canOpen(entry.name)
+            {
+                result.hasMedia = true
+            }
+
             if kind == cast(s32, ThemeIcons.FileVideo)
             {
-                films += 1
+                result.films += 1
             }
             else if kind == cast(s32, ThemeIcons.FileAudio)
             {
-                sounds += 1
+                result.tracks += 1
                 if entry.music.title.isEmpty()
                 {
-                    oneAlbum = false
+                    result.oneAlbum = false
                 }
-                else if album.isEmpty()
+
+                let album = entry.music.title.isEmpty() ? entry.name : entry.music.title
+                if not albums.tryFind(album)
                 {
-                    album = entry.music.title
+                    albums.add(album, 1)
+                    result.albums += 1
                 }
-                else if album != entry.music.title
+
+                if not entry.music.title.isEmpty()
                 {
-                    oneAlbum = false
+                    if firstAlbum.isEmpty()
+                    {
+                        firstAlbum = entry.music.title
+                    }
+                    else if firstAlbum != entry.music.title
+                    {
+                        result.oneAlbum = false
+                    }
                 }
             }
         }
 
-        if not files
+        if videoPlugins * 2 > namedFiles
         {
-            return .Grid
+            result.previewAspect = ExplorerFilmPreviewAspect
         }
 
-        if films * 2 > files
+        if result.films * 2 > result.boardFiles
         {
-            return .Posters
+            result.board = .Posters
+        }
+        else if result.tracks * 2 > result.boardFiles
+        {
+            result.board = result.oneAlbum and result.tracks >= 2 ? .Album : .Covers
+        }
+        else
+        {
+            result.board = .Grid
         }
 
-        if sounds * 2 > files
-        {
-            return oneAlbum and sounds >= 2 ? .Album : .Covers
-        }
-
-        return .Grid
+        return result
     }
 
     mtd entryIcon(index: u64, size: f32 = 16)->Icon
@@ -2072,20 +2101,10 @@ impl Explorer
             .selected = Swag.U64.Max
         }
 
-        .previewAspect = .listingPreviewAspect()
-        .holdsMedia    = false
-        for index in .shown
-        {
-            let entry = ref .entries[index]
-            if isFilmFile(entry) or
-               not entry.albumTrack.isEmpty() or
-               (not entry.directory and albumAudio(entry.name))
-            {
-                .holdsMedia = true
-                break
-            }
-        }
-
+        let summary = .summarizeShown()
+        .previewAspect     = summary.previewAspect
+        .listingBoardValue = summary.board
+        .holdsMedia        = summary.hasMedia
         let board = .listingBoard()
 
         var count: String
@@ -2100,54 +2119,21 @@ impl Explorer
         // presentation; the count must still describe every item left on the page.
         if .shown.count > 1 and not .forced
         {
-            var albums: Array!{String}
-            var tracks, albumFolders, films: u64
-            for index in .shown
+            if board == .Covers and summary.albumFolders == .shown.count
             {
-                let entry = ref .entries[index]
-                if isFilmFile(entry)
-                {
-                    films += 1
-                }
-
-                if not entry.albumTrack.isEmpty()
-                {
-                    albumFolders += 1
-                    continue
-                }
-
-                let kind = .theme().fileGlyph(entry.name, entry.directory, 16).index
-                if kind == cast(s32, ThemeIcons.FileAudio)
-                {
-                    tracks += 1
-                    var known = false
-                    for one in albums where deref one == entry.music.title
-                    {
-                        known = true
-                    }
-
-                    if not known
-                    {
-                        albums.add(entry.music.title.isEmpty() ? entry.name : entry.music.title)
-                    }
-                }
+                count = Format.toString(appStrings().explore_Albums, summary.albumFolders)
             }
-
-            if board == .Covers and albumFolders == .shown.count
+            else if board == .Covers and summary.tracks == .shown.count
             {
-                count = Format.toString(appStrings().explore_Albums, albumFolders)
+                count = Format.toString("% · %", Format.toString(appStrings().explore_Albums, summary.albums), Format.toString(appStrings().explore_Tracks, summary.tracks))
             }
-            else if board == .Covers and tracks == .shown.count
+            else if board == .Album and summary.tracks == .shown.count
             {
-                count = Format.toString("% · %", Format.toString(appStrings().explore_Albums, albums.count), Format.toString(appStrings().explore_Tracks, tracks))
+                count = Format.toString(appStrings().explore_Tracks, summary.tracks)
             }
-            else if board == .Album and tracks == .shown.count
+            else if board == .Posters and summary.films == .shown.count
             {
-                count = Format.toString(appStrings().explore_Tracks, tracks)
-            }
-            else if board == .Posters and films == .shown.count
-            {
-                count = Format.toString(appStrings().explore_Films, films)
+                count = Format.toString(appStrings().explore_Films, summary.films)
             }
         }
 
@@ -3283,9 +3269,6 @@ impl IWnd for Explorer
         }
     }
 }
-
-// Reports whether `entry` is a film file: what the video reader opens, apart from album audio.
-private func isFilmFile(entry: *const ExplorerEntry)->bool => not entry.directory and not albumAudio(entry.name) and Reader.canOpen(entry.name)
 
 private struct ExplorerNameScroll
 {

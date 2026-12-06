@@ -25,6 +25,12 @@ namespace
                 column = ((column - 1) / tabSize + 1) * tabSize + 1;
                 ptr++;
             }
+            else if (*ptr < 0x80)
+            {
+                // One-byte character: the common case needs no decoding.
+                column++;
+                ptr++;
+            }
             else
             {
                 // Each UTF-8 character counts as one column

@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns slice headers, reference lists, and prediction weights.
 //
 
@@ -79,6 +79,9 @@ struct Slice
     bits:    BitReader     // CAVLC entropy source, shared with the header.
     cabac:   CabacReader
     isCabac: bool
+
+    // Any explicit weight in either reference list changes a single-reference prediction.
+    hasNonDefaultUniWeight: bool
 
     refs:            [2, 32] RefPic
     refCount:        [2] u32
@@ -430,6 +433,7 @@ impl Slice
     // Fills the default explicit weights of every possible reference entry.
     private mtd initDefaultWeights()
     {
+        .hasNonDefaultUniWeight = false
         for list in 2_u64
         {
             for index in 32_u64
@@ -566,7 +570,10 @@ impl Slice
     // Parses the explicit prediction weights of both lists.
     internal mtd parseWeights(hasChroma: bool) fail
     {
-        let listCount = .header.type == SliceTypeB ? 2 : 1
+        let listCount     = .header.type == SliceTypeB ? 2 : 1
+        let defaultLuma   = 1_s32 << .lumaLog2Denom
+        let defaultChroma = 1_s32 << .chromaLog2Denom
+        var hasNonDefault: bool
         for list in listCount
         {
             for index in .header.refCount[list]
@@ -582,6 +589,11 @@ impl Slice
                        entry.lumaOffset > 127
                     {
                         fail InvalidFormatError{"H.264 slice declares an out-of-range luma weight"}
+                    }
+
+                    if entry.lumaWeight != defaultLuma or entry.lumaOffset != 0
+                    {
+                        hasNonDefault = true
                     }
                 }
 
@@ -602,6 +614,13 @@ impl Slice
                     {
                         fail InvalidFormatError{"H.264 slice declares an out-of-range chroma weight or offset"}
                     }
+
+                    if entry.cbWeight != defaultChroma or
+                       entry.crWeight != defaultChroma or
+                       entry.cbOffset != 0 or entry.crOffset != 0
+                    {
+                        hasNonDefault = true
+                    }
                 }
             }
         }
@@ -610,6 +629,8 @@ impl Slice
         {
             fail InvalidFormatError{"H.264 slice header is truncated"}
         }
+
+        .hasNonDefaultUniWeight = hasNonDefault
     }
 
     // Builds the implicit bidirectional weights, section 8.4.2.3.2.

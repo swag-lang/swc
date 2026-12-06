@@ -387,6 +387,10 @@ bool SemaHelpers::canUseContextualBinding(Sema& sema, AstNodeRef nodeRef)
         case AstNodeId::StructLiteral:
             return true;
 
+        // '.Case{...}' names a case of the tagged union the slot expects.
+        case AstNodeId::StructInitializerList:
+            return sema.node(node.cast<AstStructInitializerList>().nodeWhatRef).is(AstNodeId::AutoMemberAccessExpr);
+
         case AstNodeId::BinaryExpr:
         {
             const auto& binary = node.cast<AstBinaryExpr>();

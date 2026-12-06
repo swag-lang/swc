@@ -329,6 +329,461 @@ SWC_TEST_BEGIN(LoopUnroll_FloatElementwiseVectorizesAnyExpressionShape)
 }
 SWC_TEST_END()
 
+// A loop indexed by three times its counter walks an array of three-element groups. Three copies
+// of one computation, one per element and each on its own element, are the elementwise loop over
+// the flattened array: three packed registers carry whole groups and the original loop stays for
+// the rest. Bodies that differ between the copies or cross elements, and a build without
+// vectorization, keep the scalar loop alone.
+SWC_TEST_BEGIN(LoopUnroll_GroupsOfThreeFlattenIntoPackedLoop)
+{
+    constexpr MicroReg baseA = MicroReg::virtualIntReg(1);
+    constexpr MicroReg baseB = MicroReg::virtualIntReg(2);
+    constexpr MicroReg baseC = MicroReg::virtualIntReg(3);
+    constexpr MicroReg count = MicroReg::virtualIntReg(4);
+    constexpr MicroReg index = MicroReg::virtualIntReg(5);
+    constexpr MicroReg group = MicroReg::virtualIntReg(6);
+
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        const uint64_t elementSize = bits == MicroOpBits::B64 ? 8 : 4;
+        for (uint32_t control = 0; control < 5; ++control)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.vectorize = control != 1;
+            builder.setBackendBuildCfg(config);
+
+            const auto& conv   = CallConv::get(CallConvKind::Swag);
+            const auto  header = builder.createLabel();
+            const auto  exit   = builder.createLabel();
+            builder.emitLoadRegReg(baseA, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(baseB, conv.intArgRegs[1], MicroOpBits::B64);
+            builder.emitLoadRegReg(baseC, conv.intArgRegs[2], MicroOpBits::B64);
+            builder.emitLoadRegReg(count, conv.intArgRegs[3], MicroOpBits::B64);
+            builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+            builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+            builder.placeLabel(header);
+            builder.emitLoadAddressAmcRegMem(group, MicroOpBits::B64, index, index, 2, 0, MicroOpBits::B64);
+            for (uint32_t element = 0; element < 3; ++element)
+            {
+                const MicroReg left  = MicroReg::virtualFloatReg(1 + 2 * element);
+                const MicroReg right = MicroReg::virtualFloatReg(2 + 2 * element);
+                // Control 3 reads the first input from the next element of the group.
+                const uint32_t first = control == 3 ? (element + 1) % 3 : element;
+                builder.emitLoadAmcRegMem(left, bits, baseA, group, elementSize, first * elementSize, MicroOpBits::B64);
+                builder.emitLoadAmcRegMem(right, bits, baseB, group, elementSize, element * elementSize, MicroOpBits::B64);
+                // Control 2 multiplies where the last element adds.
+                builder.emitOpBinaryRegReg(left, right, control == 2 && element == 2 ? MicroOp::FloatMultiply : MicroOp::FloatAdd, bits);
+                // Control 4 stores into the first input's own array.
+                builder.emitLoadAmcMemReg(control == 4 ? baseA : baseC, group, elementSize, element * elementSize, MicroOpBits::B64, left, bits);
+            }
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+            builder.placeLabel(exit);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+            const bool vectorized = control == 0 || control == 4;
+
+            uint32_t packedLoads  = 0;
+            uint32_t packedStores = 0;
+            uint32_t operations   = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (!ops)
+                    continue;
+                const bool load  = inst.op == MicroInstrOpcode::LoadAmcRegMem;
+                const bool store = inst.op == MicroInstrOpcode::LoadAmcMemReg;
+                if ((load || store) && ops[load ? 3 : 4].opBits == MicroOpBits::B256)
+                {
+                    // Three registers per pass, each one register above the last.
+                    if (ops[5].valueU64 != elementSize || ops[6].valueU64 % 32 != 0 || ops[6].valueU64 > 64)
+                        return Result::Error;
+                    load ? ++packedLoads : ++packedStores;
+                }
+                else if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg)
+                {
+                    if (ops[3].opBits != MicroOpBits::B256)
+                        return Result::Error;
+                    ++operations;
+                }
+            }
+            if (packedLoads != (vectorized ? 6u : 0u) || packedStores != (vectorized ? 3u : 0u) || operations != (vectorized ? 3u : 0u))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Two stores in one body vectorize when no pair of accesses can meet at different iterations of
+// one group: the second store goes to its own row, to the first store's address, or a whole
+// group above it, or the row of an input at the same index. It stays scalar one element above or
+// below the first store.
+SWC_TEST_BEGIN(LoopUnroll_FloatElementwiseVectorizesSeveralStores)
+{
+    constexpr MicroReg baseA = MicroReg::virtualIntReg(1);
+    constexpr MicroReg baseB = MicroReg::virtualIntReg(2);
+    constexpr MicroReg baseC = MicroReg::virtualIntReg(3);
+    constexpr MicroReg baseD = MicroReg::virtualIntReg(4);
+    constexpr MicroReg count = MicroReg::virtualIntReg(5);
+    constexpr MicroReg index = MicroReg::virtualIntReg(6);
+    constexpr MicroReg left  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg right = MicroReg::virtualFloatReg(2);
+
+    for (const MicroOpBits bits : {MicroOpBits::B64, MicroOpBits::B32})
+    {
+        const uint64_t elementSize = bits == MicroOpBits::B64 ? 8 : 4;
+        for (uint32_t control = 0; control < 7; ++control)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.vectorize = true;
+            builder.setBackendBuildCfg(config);
+
+            const auto& conv   = CallConv::get(CallConvKind::Swag);
+            const auto  header = builder.createLabel();
+            const auto  exit   = builder.createLabel();
+            builder.emitLoadRegReg(baseA, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(baseB, conv.intArgRegs[1], MicroOpBits::B64);
+            builder.emitLoadRegReg(baseC, conv.intArgRegs[2], MicroOpBits::B64);
+            builder.emitLoadRegReg(baseD, conv.intArgRegs[3], MicroOpBits::B64);
+            builder.emitLoadRegReg(count, conv.intArgRegs[4], MicroOpBits::B64);
+            builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+            builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+            builder.placeLabel(header);
+            builder.emitLoadAmcRegMem(left, bits, baseA, index, elementSize, 0, MicroOpBits::B64);
+            builder.emitLoadAmcRegMem(right, bits, baseB, index, elementSize, 0, MicroOpBits::B64);
+            builder.emitOpBinaryRegReg(left, right, MicroOp::FloatAdd, bits);
+            // Control 0: the second store is another row. 1: one element above the first.
+            // 2: one element below. 3: the first store's address. 4: one group above. 5: the
+            // second input's row. 6: the first input's row.
+            builder.emitLoadAmcMemReg(baseC, index, elementSize, control == 1 ? elementSize : 0, MicroOpBits::B64, left, bits);
+            builder.emitOpBinaryRegReg(right, right, MicroOp::FloatMultiply, bits);
+            const MicroReg secondBase = control == 0 || control == 4 ? baseD : (control == 5 ? baseB : (control == 6 ? baseA : baseC));
+            uint64_t       secondDisp = 0;
+            if (control == 2)
+                secondDisp = static_cast<uint64_t>(-static_cast<int64_t>(elementSize));
+            else if (control == 4)
+                secondDisp = 4 * 32;
+            builder.emitLoadAmcMemReg(secondBase, index, elementSize, secondDisp, MicroOpBits::B64, right, bits);
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+            builder.placeLabel(exit);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+            // Controls 1 and 2 are rejected statically: the stores meet within a group.
+            const bool vectorized  = control != 1 && control != 2;
+            uint32_t   packedLoads = 0, packedStores = 0, packedOps = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (!ops)
+                    continue;
+                const bool load  = inst.op == MicroInstrOpcode::LoadAmcRegMem;
+                const bool store = inst.op == MicroInstrOpcode::LoadAmcMemReg;
+                if ((load || store) && ops[load ? 3 : 4].opBits == MicroOpBits::B256)
+                {
+                    ++(load ? packedLoads : packedStores);
+                    if (ops[5].valueU64 != elementSize)
+                        return Result::Error;
+                }
+                else if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256)
+                    ++packedOps;
+            }
+            if (vectorized ? (packedStores < 4 || packedStores % 2 != 0 || packedLoads < 4 || packedOps < 4) : (packedStores || packedLoads || packedOps))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// An integer register that takes `acc op= element` through a temporary becomes packed partial
+// results folded back into the register before the scalar remainder. The loop stays scalar when
+// the running value is stored each iteration, or the temporary escapes.
+SWC_TEST_BEGIN(LoopUnroll_IntegerReductionKeepsRunningValuesScalar)
+{
+    constexpr MicroReg base      = MicroReg::virtualIntReg(1);
+    constexpr MicroReg count     = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index     = MicroReg::virtualIntReg(3);
+    constexpr MicroReg acc       = MicroReg::virtualIntReg(4);
+    constexpr MicroReg temporary = MicroReg::virtualIntReg(5);
+    constexpr MicroReg out       = MicroReg::virtualIntReg(6);
+
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        const uint64_t elementSize = bits == MicroOpBits::B64 ? 8 : 4;
+        for (uint32_t control = 0; control < 3; ++control)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.vectorize = true;
+            builder.setBackendBuildCfg(config);
+
+            const auto& conv   = CallConv::get(CallConvKind::Swag);
+            const auto  header = builder.createLabel();
+            const auto  exit   = builder.createLabel();
+            builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+            builder.emitLoadRegReg(out, conv.intArgRegs[2], MicroOpBits::B64);
+            builder.emitLoadRegImm(acc, ApInt(0, 64), bits);
+            builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+            builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+            builder.placeLabel(header);
+            builder.emitLoadRegReg(temporary, acc, bits);
+            builder.emitOpBinaryRegAmcMem(temporary, base, index, elementSize, 0, MicroOp::Add, bits);
+            builder.emitLoadRegReg(acc, temporary, bits);
+            // Control 1 stores the running value; control 2 reads the temporary after the loop.
+            if (control == 1)
+                builder.emitLoadAmcMemReg(out, index, elementSize, 0, MicroOpBits::B64, acc, bits);
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+            builder.placeLabel(exit);
+            builder.emitLoadRegReg(conv.intReturn, control == 2 ? temporary : acc, bits);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+            uint32_t packedOps = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256)
+                    ++packedOps;
+            }
+
+            // 64-bit sums are already claimed by the dedicated sum vectorizer, which emits other forms.
+            if (control == 0 ? (bits == MicroOpBits::B32 && packedOps < 2) : packedOps != 0)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A compare and the conditional move that keeps the smaller or larger of a loaded lane and a
+// carried register become a packed minimum or maximum folded into the register. Signed and
+// unsigned orders, either operand order and both comparison senses pick the matching packed
+// operation. A 64-bit select, or anything between the compare and the move, stays scalar.
+SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg count = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index = MicroReg::virtualIntReg(3);
+    constexpr MicroReg acc   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg value = MicroReg::virtualIntReg(5);
+    constexpr MicroReg other = MicroReg::virtualIntReg(6);
+
+    struct Shape
+    {
+        MicroCond cond;
+        bool      valueFirst;
+        MicroOp   expected;
+    };
+    const Shape shapes[] = {
+        {MicroCond::Less, true, MicroOp::VecMinS32},
+        {MicroCond::Greater, false, MicroOp::VecMinS32},
+        {MicroCond::Greater, true, MicroOp::VecMaxS32},
+        {MicroCond::Less, false, MicroOp::VecMaxS32},
+        {MicroCond::Below, true, MicroOp::VecMinU32},
+        {MicroCond::Above, true, MicroOp::VecMaxU32},
+        {MicroCond::AboveOrEqual, false, MicroOp::VecMinU32},
+        {MicroCond::BelowOrEqual, false, MicroOp::VecMaxU32},
+    };
+
+    // Control 0 is the exact shape, 1 puts an instruction between compare and move, 2 widens the select.
+    for (const Shape& shape : shapes)
+    {
+        for (uint32_t control = 0; control < 3; ++control)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.vectorize = true;
+            builder.setBackendBuildCfg(config);
+
+            const MicroOpBits width  = control == 2 ? MicroOpBits::B64 : MicroOpBits::B32;
+            const auto&       conv   = CallConv::get(CallConvKind::Swag);
+            const auto        header = builder.createLabel();
+            const auto        exit   = builder.createLabel();
+            builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+            builder.emitLoadRegMem(acc, base, 0, width);
+            builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+            builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+            builder.placeLabel(header);
+            builder.emitLoadAmcRegMem(value, width, base, index, width == MicroOpBits::B64 ? 8 : 4, 0, MicroOpBits::B64);
+            if (shape.valueFirst)
+                builder.emitCmpRegReg(value, acc, width);
+            else
+                builder.emitCmpRegReg(acc, value, width);
+            if (control == 1)
+                builder.emitLoadRegImm(other, ApInt(7, 64), MicroOpBits::B32);
+            builder.emitLoadCondRegReg(acc, value, shape.cond, width);
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+            builder.placeLabel(exit);
+            builder.emitLoadRegReg(conv.intReturn, acc, width);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+            uint32_t wanted = 0;
+            uint32_t packed = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256)
+                {
+                    ++packed;
+                    if (ops[4].microOp == shape.expected)
+                        ++wanted;
+                }
+            }
+
+            if (control == 0 ? (wanted < 2 || packed != wanted) : packed != 0)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A lane clamped against an invariant bound or another lane is a packed minimum or maximum per
+// element, stored to the output. The clamp keeps the order of the two bounds.
+SWC_TEST_BEGIN(LoopUnroll_ClampSelectsBecomePackedMinMax)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg out   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg count = MicroReg::virtualIntReg(3);
+    constexpr MicroReg low   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg high  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg index = MicroReg::virtualIntReg(6);
+    constexpr MicroReg value = MicroReg::virtualIntReg(7);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.vectorize = true;
+    builder.setBackendBuildCfg(config);
+
+    const auto& conv   = CallConv::get(CallConvKind::Swag);
+    const auto  header = builder.createLabel();
+    const auto  exit   = builder.createLabel();
+    builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+    builder.emitLoadRegReg(out, conv.intArgRegs[1], MicroOpBits::B64);
+    builder.emitLoadRegReg(count, conv.intArgRegs[2], MicroOpBits::B64);
+    builder.emitLoadRegReg(low, conv.intArgRegs[3], MicroOpBits::B32);
+    builder.emitLoadRegReg(high, conv.intArgRegs[4], MicroOpBits::B32);
+    builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+    builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+    builder.placeLabel(header);
+    builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, 0, MicroOpBits::B64);
+    builder.emitCmpRegReg(value, low, MicroOpBits::B32);
+    builder.emitLoadCondRegReg(value, low, MicroCond::Less, MicroOpBits::B32);
+    builder.emitCmpRegReg(value, high, MicroOpBits::B32);
+    builder.emitLoadCondRegReg(value, high, MicroCond::Greater, MicroOpBits::B32);
+    builder.emitLoadAmcMemReg(out, index, 4, 0, MicroOpBits::B64, value, MicroOpBits::B32);
+    builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+    builder.placeLabel(exit);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+    uint32_t maxes = 0;
+    uint32_t mins  = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const auto* ops = inst.ops(builder.operands());
+        if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256)
+        {
+            maxes += ops[4].microOp == MicroOp::VecMaxS32;
+            mins += ops[4].microOp == MicroOp::VecMinS32;
+        }
+    }
+
+    if (maxes == 0 || mins == 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte loop `c[i] = a[i] + b[i]` over u8 arrays runs in the native 8-bit width. Its lanes
+// are single bytes, so the vector loop uses the packed byte add.
+SWC_TEST_BEGIN(LoopUnroll_ByteLanesBecomePackedByteAdd)
+{
+    constexpr MicroReg out   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg left  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg right = MicroReg::virtualIntReg(3);
+    constexpr MicroReg count = MicroReg::virtualIntReg(4);
+    constexpr MicroReg index = MicroReg::virtualIntReg(5);
+    constexpr MicroReg a     = MicroReg::virtualIntReg(6);
+    constexpr MicroReg b     = MicroReg::virtualIntReg(7);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.vectorize = true;
+    builder.setBackendBuildCfg(config);
+
+    const auto& conv   = CallConv::get(CallConvKind::Swag);
+    const auto  header = builder.createLabel();
+    const auto  exit   = builder.createLabel();
+    builder.emitLoadRegReg(out, conv.intArgRegs[0], MicroOpBits::B64);
+    builder.emitLoadRegReg(left, conv.intArgRegs[1], MicroOpBits::B64);
+    builder.emitLoadRegReg(right, conv.intArgRegs[2], MicroOpBits::B64);
+    builder.emitLoadRegReg(count, conv.intArgRegs[3], MicroOpBits::B64);
+    builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+    builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+    builder.placeLabel(header);
+    builder.emitLoadAmcRegMem(a, MicroOpBits::B8, left, index, 1, 0, MicroOpBits::B64);
+    builder.emitLoadAmcRegMem(b, MicroOpBits::B8, right, index, 1, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(a, b, MicroOp::Add, MicroOpBits::B8);
+    builder.emitLoadAmcMemReg(out, index, 1, 0, MicroOpBits::B64, a, MicroOpBits::B8);
+    builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+    builder.placeLabel(exit);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+    uint32_t adds = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const auto* ops = inst.ops(builder.operands());
+        if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256 && ops[4].microOp == MicroOp::VecAdd8)
+            ++adds;
+    }
+
+    if (adds == 0)
+    {
+        builder.printInstructions();
+        return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(LoopUnroll_NewlineScanVectorizesExactShapeAndKeepsScalarFallback)
 {
     const auto build = [](MicroBuilder& builder, const MicroCond boundCond, const MicroCond byteCond,

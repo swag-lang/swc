@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns reference-picture storage, cropping, planar export, and display conversion.
 //
 #global namespace H264
@@ -27,7 +27,7 @@ const FrameProgressFailed = -1_s32
 struct ColMotion
 {
     mv:      [2] s16
-    ref:     s8
+    refIdx:  s8
     poc:     s32
     isShort: bool
 }

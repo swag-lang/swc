@@ -425,11 +425,12 @@ private func inverseVerticalDct8!{High: bool}(rows: *const ([8] Simd.U16x8))->[8
 #[Swag.Inline]
 private func addDctPrediction8(residual0, residual1: Simd.U32x4, pixels: [*] u8)
 {
-    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, pixels)[0]))
-    let wide  = Simd.widenLow(bytes)
-    let low   = ((cast #bit(Simd.S32x4, residual0) + 16) >> 5) + cast #bit(Simd.S32x4, Simd.widenLow(wide))
-    let high  = ((cast #bit(Simd.S32x4, residual1) + 16) >> 5) + cast #bit(Simd.S32x4, Simd.widenHigh(wide))
-    let words = Simd.packSigned(low, high)
+    let bytes      = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, pixels)[0]))
+    let prediction = cast #bit(Simd.S16x8, Simd.widenLow(bytes))
+    let low        = (cast #bit(Simd.S32x4, residual0) + 16) >> 5
+    let high       = (cast #bit(Simd.S32x4, residual1) + 16) >> 5
+    // Any narrowed residual beyond signed-word range already clips for every byte predictor.
+    let words = Simd.addSaturating(Simd.packSigned(low, high), prediction)
     Simd.storeLow8(pixels, Simd.packUnsigned(words, words))
 }
 

@@ -341,10 +341,10 @@ public:
     void noteInitFlowCandidate() { hasInitFlowCandidates_ = true; }
     bool hasInitFlowCandidates() const { return hasInitFlowCandidates_; }
 
-    ConstantManager&         cstMgr();
-    const ConstantManager&   cstMgr() const;
-    TypeManager&             typeMgr();
-    const TypeManager&       typeMgr() const;
+    ConstantManager&         cstMgr() { return compiler().cstMgr(); }
+    const ConstantManager&   cstMgr() const { return compiler().cstMgr(); }
+    TypeManager&             typeMgr() { return compiler().typeMgr(); }
+    const TypeManager&       typeMgr() const { return compiler().typeMgr(); }
     TypeGen&                 typeGen();
     const TypeGen&           typeGen() const;
     IdentifierManager&       idMgr();
@@ -361,8 +361,8 @@ public:
     Sema*              tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef = AstNodeRef::invalid(), const NodePayload* declPayloadContext = nullptr);
     bool               usesOwningNodePayloadContext(SourceViewRef srcViewRef) const;
 
-    Ast&              ast();
-    const Ast&        ast() const;
+    Ast&              ast() { return nodePayloadContext_->ast(); }
+    const Ast&        ast() const { return nodePayloadContext_->ast(); }
     AstNode&          node(AstNodeRef nodeRef) { return ast().node(nodeRef); }
     const AstNode&    node(AstNodeRef nodeRef) const { return ast().node(nodeRef); }
     const Token&      token(const SourceCodeRef& codeRef) const { return srcView(codeRef.srcViewRef).token(codeRef.tokRef); }

@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns normative in-loop edge filtering.
 //
 
@@ -661,16 +661,17 @@ private func filterChroma422Edge!{Vertical: bool}(dec: *Decoder, frame: *Frame, 
 // rounds up, and a byte minimum and maximum. Widening to 16-bit lanes to obtain signed arithmetic
 // halves the samples a register holds and pays an unpack and a pack around every one of them.
 
+#[Swag.Inline]
+private func deblockDistance(a, b: Simd.U8x16)->Simd.U8x16
+    => Simd.subSaturating(a, b) | Simd.subSaturating(b, a)
+
 // All ones in each byte whose two samples lie within `limit` of each other.
 //
 // One of the two saturating differences is zero and the other is the distance between the
 // samples, and a third takes the limit off it, leaving zero exactly where the test passes.
 #[Swag.Inline]
 private func within(a, b, limit: Simd.U8x16)->Simd.U8x16
-{
-    let distance = Simd.subSaturating(a, b) | Simd.subSaturating(b, a)
-    return Simd.subSaturating(distance, limit) == Simd.splat(0_u8)
-}
+    => Simd.subSaturating(deblockDistance(a, b), limit) == Simd.splat(0_u8)
 
 // The exact half-sum of two bytes: the rounding average less the bit it rounded away.
 #[Swag.Inline]
@@ -780,90 +781,72 @@ private func chromaWeakDelta(p1, p0, q0, q1: Simd.S16x8, strengths: *const EdgeS
     return Simd.select(active, delta, Simd.splat(0_s16))
 }
 
+// A tree of rounded averages is either exact or one above the weighted result.
+// A byte sum preserves the low bits needed to distinguish the two answers.
+#[Swag.Inline]
+private func correctDeblockAverage!{Shift: u32}(approximate, biasedSum: Simd.U8x16)->Simd.U8x16
+{
+    // Only the low bit of each byte is read, so a word shift cannot mix its result with a neighbour.
+    let parity = cast #bit(Simd.U8x16, cast #bit(Simd.U16x8, biasedSum) >> Shift)
+    return approximate - ((approximate ^ parity) & Simd.splat(1_u8))
+}
+
 // Filters every strong luma lane of one horizontal edge. Weak lanes are applied first when
 // present; the strong mask then leaves them untouched while sharing the same packed rows.
 func filterLumaStrongHorizontal(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
-    let bs0 = cast(s16, strengths.bs[0])
-    let bs1 = cast(s16, strengths.bs[1])
-    let bs2 = cast(s16, strengths.bs[2])
-    let bs3 = cast(s16, strengths.bs[3])
-    if (0 < bs0 and bs0 < 4) or (0 < bs1 and bs1 < 4) or (0 < bs2 and bs2 < 4) or (0 < bs3 and bs3 < 4)
+    let lanes = weakStrengthLanes(strengths, 4)
+    if Simd.anyTrue(Simd.shuffle(WeakStrengths, lanes))
     {
         filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
     }
 
-    let p0Bytes = Simd.load(pix - stride)
-    let q0Bytes = Simd.load(pix)
-    let p1Bytes = Simd.load(pix - 2 * stride)
-    let q1Bytes = Simd.load(pix + stride)
-    let p2Bytes = Simd.load(pix - 3 * stride)
-    let q2Bytes = Simd.load(pix + 2 * stride)
-    let p3Bytes = Simd.load(pix - 4 * stride)
-    let q3Bytes = Simd.load(pix + 3 * stride)
-    let bsLow   = cast(Simd.S16x8, [bs0, bs0, bs0, bs0, bs1, bs1, bs1, bs1])
-    let bsHigh  = cast(Simd.S16x8, [bs2, bs2, bs2, bs2, bs3, bs3, bs3, bs3])
-    let fours   = Simd.splat(4_s16)
-    let alphas  = Simd.splat(cast(s16, alpha))
-    let betas   = Simd.splat(cast(s16, beta))
-    let shorts  = Simd.splat(cast(s16, ((alpha >> 2) + 2)))
+    let p0 = Simd.load(pix - stride)
+    let q0 = Simd.load(pix)
+    let p1 = Simd.load(pix - 2 * stride)
+    let q1 = Simd.load(pix + stride)
+    let p2 = Simd.load(pix - 3 * stride)
+    let q2 = Simd.load(pix + 2 * stride)
+    let p3 = Simd.load(pix - 4 * stride)
+    let q3 = Simd.load(pix + 3 * stride)
+    let alphas = Simd.splat(cast(u8, alpha))
+    let betas  = Simd.splat(cast(u8, beta))
+    let shorts = Simd.splat(cast(u8, (alpha >> 2) + 2))
+    let zero   = Simd.splat(0_u8)
+    let d0     = deblockDistance(p0, q0)
+    let strong = (lanes == Simd.splat(4_u8)) & (Simd.subSaturating(alphas, d0) != zero) &
+                 (Simd.subSaturating(betas, deblockDistance(p1, p0)) != zero) &
+                 (Simd.subSaturating(betas, deblockDistance(q1, q0)) != zero)
+    let wide  = strong & (Simd.subSaturating(shorts, d0) != zero)
+    let wideP = wide & (Simd.subSaturating(betas, deblockDistance(p2, p0)) != zero)
+    let wideQ = wide & (Simd.subSaturating(betas, deblockDistance(q2, q0)) != zero)
 
-    let p0Low     = cast #bit(Simd.S16x8, Simd.widenLow(p0Bytes))
-    let q0Low     = cast #bit(Simd.S16x8, Simd.widenLow(q0Bytes))
-    let p1Low     = cast #bit(Simd.S16x8, Simd.widenLow(p1Bytes))
-    let q1Low     = cast #bit(Simd.S16x8, Simd.widenLow(q1Bytes))
-    let p2Low     = cast #bit(Simd.S16x8, Simd.widenLow(p2Bytes))
-    let q2Low     = cast #bit(Simd.S16x8, Simd.widenLow(q2Bytes))
-    let p3Low     = cast #bit(Simd.S16x8, Simd.widenLow(p3Bytes))
-    let q3Low     = cast #bit(Simd.S16x8, Simd.widenLow(q3Bytes))
-    let strongLow = (bsLow == fours) &
-                    (Math.abs(p0Low - q0Low) < alphas) &
-                    (Math.abs(p1Low - p0Low) < betas) &
-                    (Math.abs(q1Low - q0Low) < betas)
-    let widePLow    = strongLow & (Math.abs(p0Low - q0Low) < shorts) & (Math.abs(p2Low - p0Low) < betas)
-    let wideQLow    = strongLow & (Math.abs(p0Low - q0Low) < shorts) & (Math.abs(q2Low - q0Low) < betas)
-    let narrowP0Low = (2 * p1Low + p0Low + q1Low + 2) >> 2
-    let narrowQ0Low = (2 * q1Low + q0Low + p1Low + 2) >> 2
-    let wideP0Low   = (p2Low + 2 * p1Low + 2 * p0Low + 2 * q0Low + q1Low + 4) >> 3
-    let wideQ0Low   = (q2Low + 2 * q1Low + 2 * q0Low + 2 * p0Low + p1Low + 4) >> 3
-    let newP0Low    = Simd.select(strongLow, Simd.select(widePLow, wideP0Low, narrowP0Low), p0Low)
-    let newQ0Low    = Simd.select(strongLow, Simd.select(wideQLow, wideQ0Low, narrowQ0Low), q0Low)
-    let newP1Low    = Simd.select(widePLow, (p2Low + p1Low + p0Low + q0Low + 2) >> 2, p1Low)
-    let newQ1Low    = Simd.select(wideQLow, (q2Low + q1Low + q0Low + p0Low + 2) >> 2, q1Low)
-    let newP2Low    = Simd.select(widePLow, (2 * p3Low + 3 * p2Low + p1Low + p0Low + q0Low + 4) >> 3, p2Low)
-    let newQ2Low    = Simd.select(wideQLow, (2 * q3Low + 3 * q2Low + q1Low + q0Low + p0Low + 4) >> 3, q2Low)
+    let middle    = Simd.average(p0, q0)
+    let middleSum = p0 + q0
+    let innerPSum = p2 + p1 + middleSum
+    let innerQSum = q2 + q1 + middleSum
+    let filteredP1 = correctDeblockAverage!{2}(Simd.average(Simd.average(p2, p1), middle), innerPSum + 2_u8)
+    let filteredQ1 = correctDeblockAverage!{2}(Simd.average(Simd.average(q2, q1), middle), innerQSum + 2_u8)
 
-    let p0High     = cast #bit(Simd.S16x8, Simd.widenHigh(p0Bytes))
-    let q0High     = cast #bit(Simd.S16x8, Simd.widenHigh(q0Bytes))
-    let p1High     = cast #bit(Simd.S16x8, Simd.widenHigh(p1Bytes))
-    let q1High     = cast #bit(Simd.S16x8, Simd.widenHigh(q1Bytes))
-    let p2High     = cast #bit(Simd.S16x8, Simd.widenHigh(p2Bytes))
-    let q2High     = cast #bit(Simd.S16x8, Simd.widenHigh(q2Bytes))
-    let p3High     = cast #bit(Simd.S16x8, Simd.widenHigh(p3Bytes))
-    let q3High     = cast #bit(Simd.S16x8, Simd.widenHigh(q3Bytes))
-    let strongHigh = (bsHigh == fours) &
-                     (Math.abs(p0High - q0High) < alphas) &
-                     (Math.abs(p1High - p0High) < betas) &
-                     (Math.abs(q1High - q0High) < betas)
-    let widePHigh    = strongHigh & (Math.abs(p0High - q0High) < shorts) & (Math.abs(p2High - p0High) < betas)
-    let wideQHigh    = strongHigh & (Math.abs(p0High - q0High) < shorts) & (Math.abs(q2High - q0High) < betas)
-    let narrowP0High = (2 * p1High + p0High + q1High + 2) >> 2
-    let narrowQ0High = (2 * q1High + q0High + p1High + 2) >> 2
-    let wideP0High   = (p2High + 2 * p1High + 2 * p0High + 2 * q0High + q1High + 4) >> 3
-    let wideQ0High   = (q2High + 2 * q1High + 2 * q0High + 2 * p0High + p1High + 4) >> 3
-    let newP0High    = Simd.select(strongHigh, Simd.select(widePHigh, wideP0High, narrowP0High), p0High)
-    let newQ0High    = Simd.select(strongHigh, Simd.select(wideQHigh, wideQ0High, narrowQ0High), q0High)
-    let newP1High    = Simd.select(widePHigh, (p2High + p1High + p0High + q0High + 2) >> 2, p1High)
-    let newQ1High    = Simd.select(wideQHigh, (q2High + q1High + q0High + p0High + 2) >> 2, q1High)
-    let newP2High    = Simd.select(widePHigh, (2 * p3High + 3 * p2High + p1High + p0High + q0High + 4) >> 3, p2High)
-    let newQ2High    = Simd.select(wideQHigh, (2 * q3High + 3 * q2High + q1High + q0High + p0High + 4) >> 3, q2High)
+    // The outer pair can be halved first. Its parity cannot change the final division by eight.
+    let outerP0  = halfSum(p2, q1)
+    let outerQ0  = halfSum(q2, p1)
+    let wideP0   = correctDeblockAverage!{2}(Simd.average(Simd.average(outerP0, p1), middle), outerP0 + p1 + middleSum + 2_u8)
+    let wideQ0   = correctDeblockAverage!{2}(Simd.average(Simd.average(outerQ0, q1), middle), outerQ0 + q1 + middleSum + 2_u8)
+    let narrowP0 = Simd.average(p1, halfSum(p0, q1))
+    let narrowQ0 = Simd.average(q1, halfSum(q0, p1))
 
-    Simd.store(pix - 3 * stride, Simd.packUnsigned(newP2Low, newP2High))
-    Simd.store(pix - 2 * stride, Simd.packUnsigned(newP1Low, newP1High))
-    Simd.store(pix - stride, Simd.packUnsigned(newP0Low, newP0High))
-    Simd.store(pix, Simd.packUnsigned(newQ0Low, newQ0High))
-    Simd.store(pix + stride, Simd.packUnsigned(newQ1Low, newQ1High))
-    Simd.store(pix + 2 * stride, Simd.packUnsigned(newQ2Low, newQ2High))
+    let outerPSum  = p3 + p2
+    let outerQSum  = q3 + q2
+    let filteredP2 = correctDeblockAverage!{3}(Simd.average(Simd.average(p3, p2), filteredP1), outerPSum + outerPSum + innerPSum + 4_u8)
+    let filteredQ2 = correctDeblockAverage!{3}(Simd.average(Simd.average(q3, q2), filteredQ1), outerQSum + outerQSum + innerQSum + 4_u8)
+
+    Simd.store(pix - 3 * stride, Simd.select(wideP, filteredP2, p2))
+    Simd.store(pix - 2 * stride, Simd.select(wideP, filteredP1, p1))
+    Simd.store(pix - stride, Simd.select(strong, Simd.select(wideP, wideP0, narrowP0), p0))
+    Simd.store(pix, Simd.select(strong, Simd.select(wideQ, wideQ0, narrowQ0), q0))
+    Simd.store(pix + stride, Simd.select(wideQ, filteredQ1, q1))
+    Simd.store(pix + 2 * stride, Simd.select(wideQ, filteredQ2, q2))
 }
 
 // Filters every strong chroma lane of one horizontal edge, preserving zero and weak lanes.

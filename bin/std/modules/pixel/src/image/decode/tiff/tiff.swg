@@ -830,8 +830,8 @@ impl Decoder
             return result
         }
 
-        // Large true-color LZW strips cost enough to amortize the worker dispatch.
-        const MinParallelLzwBytes = 2 * 1024 * 1024
+        // Multi-sample LZW images need enough output to amortize worker dispatch.
+        const MinParallelLzwBytes = 256 * 1024
         const MaxLzwLanes         = 4
         var lanes = 1_u64
         if compression == COMPRESSION_LZW and

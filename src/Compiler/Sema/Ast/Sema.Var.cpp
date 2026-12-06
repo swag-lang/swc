@@ -200,13 +200,21 @@ namespace
                 storageKind = DataSegmentKind::GlobalZero;
         }
 
+        // A global of at least one cache line starts on one. Wide vector accesses over it then
+        // never straddle two lines: a 32-byte load at a 16-byte aligned base splits every other
+        // access, which costs a reduction over an array in L2 about a fifth of its time.
+        constexpr uint32_t K_BULK_GLOBAL_SIZE      = 64;
+        constexpr uint32_t K_BULK_GLOBAL_ALIGNMENT = 64;
+        if (!isCompilerGlobal && !symVar.isDeclaredThreadLocal() && size >= K_BULK_GLOBAL_SIZE && alignment < K_BULK_GLOBAL_ALIGNMENT)
+            alignment = K_BULK_GLOBAL_ALIGNMENT;
+
         DataSegment& segment = globalStorageSegment(ctx.compiler(), storageKind);
         uint32_t     offset  = 0;
         if (hasInitializerData)
         {
             if (storageKind == DataSegmentKind::GlobalInit && !hasMaterializedUnionInitializer)
             {
-                SWC_RESULT(ConstantLower::materializeStaticPayload(sema, offset, segment, storageTypeInfo, loweredBytes.span()));
+                SWC_RESULT(ConstantLower::materializeStaticPayload(sema, offset, segment, storageTypeInfo, loweredBytes.span(), alignment));
             }
             else
             {

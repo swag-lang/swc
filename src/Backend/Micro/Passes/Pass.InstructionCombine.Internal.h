@@ -330,6 +330,8 @@ namespace InstructionCombine
     bool tryDropRedundantZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldLoadIntoExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryLoadDirectlyIntoFloat(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
+    bool tryStoreLaneFromVectorRegister(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst);
+    bool tryReturnLaneWithoutGeneralRegister(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
     bool tryCommuteFloatConstantLhs(Context& ctx, MicroInstrRef binRef, const MicroInstr& binInst);
     bool tryBuildScalarFromStores(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryFoldLoadIntoRegCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);

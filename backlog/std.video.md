@@ -21,6 +21,10 @@ within the two-worker budget. File-backed output also matches byte for byte.
 The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures at luma
 QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
 NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.
+The same 8-bit High 4:4:4 Predictive transform bypass covers monochrome, 4:2:2,
+and jointly coded 4:4:4. Six CABAC Annex B and CAVLC MP4 controls preserve all
+189,440 visible source samples against FFmpeg 9.1. The reader also preserves
+neutral monochrome chroma and decoded planes across nonmonotone seeks.
 
 The H.264 reader also accepts progressive 8-bit monochrome with CAVLC and CABAC.
 The 51 × 35 fixtures cover weighted prediction, reordering and seeks in MP4 and
@@ -305,6 +309,16 @@ ms with a maximum per-sample difference of one level.
   picture. The two Baseline clips together use 2.99% less CPU against 1.90%
   A/A drift. The textured Baseline and High CABAC results stay within their
   individual controls.
+- Landed: an explicit table that gives every reference its identity weight uses
+  direct single-reference prediction. Two five-bracket High 1080p Release
+  runs use 5.52% and 5.95% less CPU, with nine paired wins out of ten. A/A
+  drift is 3.08% and 8.44%. The first run measures 6.486/4.530 ms CPU per
+  picture for Swag/FFmpeg 9.1. The camera 4K and genuine mixed-chroma 4:2:2
+  fade show no repeatable slowdown. All 830 packed pictures agree, with
+  explicit and implicit bidirectional weighting and reused tables covered.
+  The current integration uses 1.44% less CPU in seven High brackets,
+  with six wins and 3.86% A/A drift. Swag and FFmpeg 9.1 take
+  6.637 and 4.674 ms CPU per picture on this run.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -486,6 +500,27 @@ ms with a maximum per-sample difference of one level.
   WPP fixtures change by −5.29% and −3.25% whole-picture CPU, within A/A.
   The zero-SAO camera guard also stays within drift. All 335 packed reference
   pictures agree with FFmpeg 9.1, and 63 focused native Release tests pass on the current compiler.
+- Landed: HEVC sample-adaptive offset splits sufficiently large pictures at a
+  coding-tree row boundary. The owner and one task write disjoint rows and
+  share the immutable deblocked samples. Seven WPP brackets reduce elapsed
+  time by 7.19% with two workers and 8.96% with four, against 2.62% and 2.67%
+  A/A drift. The two-worker candidate and FFmpeg 9.1 take 2.98 and 1.49 ms per
+  picture. At four workers they take 2.85 and 1.34 ms. CPU changes stay within
+  their controls. Four-worker synthetic Main10 4K changes elapsed time by
+  −5.87% against 5.70% A/A, and the one-worker WPP control stays within drift.
+  The 144 packed WPP, 4K and scaled Main12 pictures agree with FFmpeg 9.1. On
+  a directed 720p test, edge offsets at the split read the original sample
+  from the other half, and a plane without offsets keeps its storage. The
+  integration passes 143 Video native Release tests.
+- HEVC derives merge candidates only up to the decoded index. It keeps five
+  entries and skips unused spatial, temporal, combined, and zero candidates.
+  The full-list model agrees on 23,040 selections. All 180 WPP, camera 4K,
+  synthetic Main10 and scaled Main12 pictures agree with FFmpeg 9.1, and 149
+  native Release tests pass. Two one-worker WPP brackets change paired CPU
+  by −3.22% and −3.71% in seven trials each, with 3.47% and 2.57% A/A
+  variation. The confirmation gives 4.41 ms CPU per picture for Swag against
+  2.30 ms for FFmpeg. Camera 4K changes by −1.19% with 1.64% A/A. The
+  four-worker WPP control also stays within its repeat-run variation.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -604,14 +639,24 @@ ms with a maximum per-sample difference of one level.
   4×4. Unequal depths, separate colour planes, GBR video and additional tools such as
   explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
   prediction and per-unit chroma offsets remain outside the video decoder's coverage.
+- Landed: 12-bit video applies the PPS sample-adaptive offset scales to the luma
+  and chroma offsets before filtering. The Main 12 I/P/B fixture uses distinct
+  scales and matches FFmpeg 9.1 on 110,592 native samples. MP4 and Annex B
+  also agree after planar rounding and nonmonotone seeks.
+- Landed: 12-bit 4:4:4 accepts transform skip at 8×8. Two pictures encoded by
+  HM 16.8 exercise 126 skipped blocks on each plane. All 24,576 native samples
+  match HM and FFmpeg 9.1. MP4 and Annex B agree after rounding and seeks.
+  The 8- and 10-bit controls exercise the same block size and match both decoders.
+  The integration passes 198 native Video Release tests on compiler source
+  `4914609ec9`.
 - Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
   12 bits. Widening its interpolation before shifting matches all 149,299,200 native
   samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per
   picture; FFmpeg returns its native 12-bit surfaces in 19.69 ms. Nine paired runs
   report 10.5% lower CPU time for Swag with one worker. MP4 and Annex B public
   planes also match after rounding, including six nonmonotone seeks per reader.
-- Landed: 12-bit 4:2:2 and 4:4:4 progressive YCbCr use the same range extension
-  limits. Two nine-picture I/P/B fixtures match all 351,477 native samples against
+- Landed: 12-bit 4:2:2 and 4:4:4 progressive YCbCr. Two nine-picture I/P/B
+  fixtures match all 351,477 native samples against
   FFmpeg. MP4, Matroska and Annex B preserve the decoded geometry, rounded planes
   and seeks across IDR groups.
 - Measurement: two 24-picture camera runs in 1080p 12-bit 4:2:2 and 4:4:4 match FFmpeg
@@ -896,6 +941,14 @@ ms with a maximum per-sample difference of one level.
   1.30% A/A drift. All 49,152 direct cases and 1,231,747 decoded samples agree,
   including the fallback and controls. The current compiler passes 69 focused
   native Release tests.
+- Landed: the 8 by 8 inverse transform narrows rounded residuals before a
+  saturating signed word add with the prediction. All 16,384 direct tests
+  agree, including signed limits and untouched padding. The isolated DCT
+  kernel takes 45.07 ns instead of 47.52, a paired 7.12% CPU reduction in
+  19 of 21 brackets against 3.17% A/A drift. The 512 by 288 key takes
+  1,066.63/882.61 microseconds for Swag/FFmpeg 9.1, with its elapsed change
+  within repeat-run drift. The six-fixture CPU mix also stays within drift.
+  All 1,231,747 reference samples agree and 70 native Release tests pass.
 - Landed: the sixteen-sample DC-only inverse transform uses packed saturating
   residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven
@@ -1014,7 +1067,40 @@ ms with a maximum per-sample difference of one level.
   FFmpeg and libvpx, and 70 native Release tests pass with one and two workers.
   Late entropy failures in either column preserve the previous reference and
   permit an exact retry.
-- Next: retain segmentation across inter pictures, then
+- Landed: error-resilient lossless Profile 0 inter pictures can add 4 by 4
+  residuals to zero-motion predictions from one unscaled LAST reference. Two
+  libvpx clips and a directed coefficient-update clip match all 188,640
+  visible samples against FFmpeg 9.1 and libvpx 1.15.0. All-skip pictures and
+  coded blocks without coefficients reuse their plane storage. The existing
+  compact resilient path changes by +2.84% CPU against 5.21% A/A drift, with
+  identical planes and reference storage. Late truncation preserves the old
+  reference and permits an exact retry.
+- Evidence: a filtered 1025 by 193 libvpx key with four tile columns and
+  two tile rows matches all 297,347 visible samples against FFmpeg 9.1 and
+  libvpx 1.15.0. One, two and four active workers give the same output.
+  Seven Release brackets reduce elapsed time by 41.93% at two workers and
+  61.85% at four. Swag/FFmpeg 9.1 elapsed medians are 11.746/10.416,
+  6.559/5.578 and 4.402/3.199 ms per picture. Four-worker process CPU
+  rises 7.99% relative to one worker, against 4.38% A/A drift.
+- Landed: for large multicolumn Profile 0 keys, one job filters the two chroma
+  planes while the decoder filters luma. Each plane retains its own edge order.
+  After seven two-worker Release brackets, elapsed time falls 13.68% on the
+  varying segment-filter fixture and 6.49% on the dense two-column fixture.
+  The Swag and FFmpeg 9.1 elapsed medians are 0.734/0.387 and 3.793/3.466 ms
+  per picture. Process CPU changes by +5.85% and −4.58% respectively. The
+  dense four-column, filter-disabled and one-worker controls stay within
+  their repeat-run drift. Padded planes and all reference fixtures stay exact.
+- Evidence: ordinary lossless Profile 0 inter pictures can add 4 by 4
+  residuals to zero-motion predictions from one unscaled LAST reference
+  when frame-parallel mode is enabled or the saved entropy context stays
+  unchanged. A libvpx clip and a directed context-refresh sequence match
+  102,528 visible samples against FFmpeg 9.1 and libvpx 1.15.0. Late rejection
+  preserves the saved probabilities and reference surfaces and permits an
+  exact retry. In seven paired one-worker brackets, the compact resilient
+  control uses 7.25% less CPU against 1.48% repeat-run drift. The ordinary
+  compact and dense key controls stay within drift.
+- Next: adapt coefficients in nonparallel refreshing lossless inter pictures,
+  retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.
@@ -1585,7 +1671,38 @@ ms with a maximum per-sample difference of one level.
 ### std.video.020 — Keep H.264 pixel kernels in the narrowest profitable lane shape
 
 - Evidence: H.264 kernels widen byte samples to 16-bit lanes even where the operation has a byte-lane form in the SIMD API and backend. This halves the samples processed per vector; the luma six-tap filter already fuses loads with widening, so rewriting it may trade instructions for register pressure.
-- Next: profile the current decode lane, optimize the largest remaining pixel kernel, and compare emitted instructions and lane samples on the same fixture. Revisit the luma six-tap byte path only if it reduces `interpolateLuma` cost without adding spills.
+- Validated: the strong luma deblock kernel uses 16 unsigned byte lanes for the
+  threshold tests and six filtered rows. Correcting the parity of rounded
+  averages preserves every weighted result. The body shrinks from 1,685 to
+  1,267 bytes. Seven same-binary kernel brackets take 34.75 to 31.29 ns CPU per
+  edge, a paired reduction of 9.84% against 1.95% A/A variation, with six wins.
+  The matched one-worker Release builds on `ca90b97011` match FFmpeg 9.1 on all
+  120 High and 48 six-slice 4K camera pictures. The integration passes 171
+  Video native Release tests. Seven camera brackets reduce
+  CPU by 1.44% and elapsed time by 1.73%, with six wins and 0.64% CPU A/A
+  flank variation. Camera CPU is 36.49 to 36.11 ms per picture, with FFmpeg at
+  22.00 ms. High CPU changes by −2.64% against 3.53% A/A, with 6.42 ms per
+  picture against 4.73 ms for FFmpeg.
+- Sharing the packed boundary strengths accelerates weak-lane dispatch and
+  strong-lane filtering. Relative to the byte kernel, nine same-binary
+  brackets reduce CPU by 30.60% for all strong lanes, 13.49% across mixed
+  strengths, and 29.32% with inactive lanes. A/A variation is 3.32–3.76%.
+  The matched Release builds on `03414605fe` agree with FFmpeg 9.1 on all 168
+  High and camera 4K pictures, and 143 integration tests pass. Across seven
+  camera brackets, CPU changes by −2.31% against 1.52% A/A flank variation,
+  with five wins. Swag and FFmpeg use 36.81 and 21.54 ms per camera picture.
+  The High CPU change of +1.46% stays within 4.96% A/A flank variation.
+- The 16-wide horizontal six-tap filter uses unsigned-byte and signed-byte
+  multiply-add pairs. Two loads read the 21 tap bytes, and the six pair
+  operations replace the 12 widening loads without spilling. In four sets
+  of nine same-binary brackets, direct and averaged kernels use 23.37–26.10%
+  less CPU against 0.86–3.85% A/A variation in the confirmation sets. Both
+  Release builds match all 204 High, camera and fractal pictures against
+  FFmpeg 9.1, and 149 native Release tests pass. On the camera, seven
+  one-worker brackets change CPU by −1.10%
+  with 0.66% A/A flank variation, with Swag/FFmpeg at 35.55/21.36 ms per
+  picture. High CPU changes by −0.21% against 4.97% A/A.
+- Next: profile the largest remaining pixel kernels and compare narrower lanes on the same fixtures, including residual widths and vertical interpolation.
 - Done when: prediction, residual, reconstruction, and deblocking stay byte-exact and fit the measured pixel budget on the maintained fixture; delete the entry if profiling shows no viable improvement.
 
 ### std.video.035 — Matroska signed discard padding is not trimmed per packet

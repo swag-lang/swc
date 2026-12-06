@@ -175,6 +175,25 @@ Named parameters allow calling functions with arguments in any order.
 }
 
 /**
+# Parameters That Need Their Name
+
+A named argument is optional at the call site, so two parameters of one type can still be
+swapped by a positional call. `#[Swag.Named]` on a parameter closes that door: the parameter binds
+only an argument written with its name. A positional value is rejected with a hint, a parameter
+with a default value can still be left out, and the rule holds through overloads, methods and
+generic functions. A call through a function pointer or a closure carries no parameter names,
+so it cannot honor the rule.
+*/
+#test
+{
+    func transfer(source: s32, #[Swag.Named] amount: s32 = 1) => source * 10 + amount
+
+    Swag.require(transfer(2, amount: 3) == 23)
+    Swag.require(transfer(source: 2, amount: 3) == 23)
+    Swag.require(transfer(2) == 21)
+}
+
+/**
 # Returning Multiple Values with Anonymous Structs
 
 Functions can return anonymous structs to conveniently hold multiple values.

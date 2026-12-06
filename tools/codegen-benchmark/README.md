@@ -1,6 +1,6 @@
 # Code generation benchmark
 
-Compares the code `swc` generates with gcc, clang, rustc and Go on fourteen kernels, and the
+Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen kernels, and the
 compile time of `swc` with the same compilers on one generated file. Every kernel is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
 Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
@@ -18,10 +18,14 @@ result is visible.
 | `fib` | Recursive calls |
 | `spectral` | f64 loops calling a small function |
 | `saxpy` | Unit-stride f32 update with a constant scalar over a 4 MB array |
+| `cmul` | In-place f32 complex rotation over split real and imaginary arrays: two stores per iteration |
+| `imix` | u32 elementwise multiply, add, shift, xor and subtract over three global arrays |
 | `qsort` | Recursive partitioning of 10M u32 |
 | `fnv` | A byte loop with a 64-bit multiply |
 | `particles` | Small structs of three f32 passed and returned by value |
 | `trialdiv` | 64-bit remainder by a runtime divisor |
+| `reduce` | Wrapping s32 sum with signed and unsigned min and max reductions over two 64 KB arrays |
+| `bytes` | u8 elementwise xor, add and subtract with an invariant key over three 16 KB arrays |
 
 Run from a Linux checkout, with a Release `swc` that has `runtime` beside it:
 

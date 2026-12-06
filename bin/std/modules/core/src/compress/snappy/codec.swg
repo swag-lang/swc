@@ -411,21 +411,25 @@ private func writeLiterals(result: *Array!{u8}, literals: [..] const u8)
     }
 
     let lengthField = cast(u32, literals.count - 1)
-    if lengthField < 60
+    let width = lengthField < 60 ? 0_u32 : (39 - Math.leadingZeros(lengthField)) / 8
+    let size  = 1 + width + literals.count
+    result.grow(result.count + size)
+    let output = result.storage() + result.count
+    if not width
     {
-        result.add(cast(u8, lengthField << 2))
+        output[0] = cast(u8, lengthField << 2)
     }
     else
     {
-        let width = (39 - Math.leadingZeros(lengthField)) / 8
-        result.add(cast(u8, (59 + width) << 2))
+        output[0] = cast(u8, (59 + width) << 2)
         for index in width
         {
-            result.add(Math.byteAt(lengthField, index))
+            output[1 + index] = Math.byteAt(lengthField, index)
         }
     }
 
-    result.add(literals)
+    Memory.copy(output + 1 + width, literals.buffer, literals.count)
+    result.count += size
 }
 
 #[Swag.Inline]

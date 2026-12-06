@@ -168,6 +168,9 @@ namespace
     constexpr uint64_t K_MEMORY_KEY_BASE      = 0x1000;
     constexpr uint64_t K_RELOCATED_MEMORY_KEY = 0x2000;
 
+    // Stands for an absent address base in a key; SSA value ids are 32 bits, so no value collides.
+    constexpr uint64_t K_NO_BASE_KEY = uint64_t{1} << 40;
+
     bool numberingShapeFor(const MicroInstrOpcode op, NumberingShape& outShape)
     {
         switch (op)
@@ -923,6 +926,16 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
             if (ripLoad && slot == shape.useSlots[0])
                 continue;
             const MicroReg useReg = ops[slot].reg;
+
+            // `&[index*scale + d]`, the address of an element a scale past eight splits into: its
+            // missing base is a constant of the key, not an operand to track. The same address
+            // built for each field and each array of one element shares one register.
+            if (inst->op == MicroInstrOpcode::LoadAddrAmcRegMem && slot == 1 && useReg.isNoBase())
+            {
+                key.push_back(K_NO_BASE_KEY);
+                continue;
+            }
+
             if (!isNumberableReg(useReg))
             {
                 usable = false;
@@ -970,6 +983,10 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         {
             const NumberingEntry& cand = table.entries[candIndex];
             if (cand.key.size() != key.size() || !std::equal(cand.key.begin(), cand.key.end(), key.begin()))
+                continue;
+            // An index product kept across a call needs a saved register or a spill; its
+            // address is one lea to rebuild from the index, which is already kept.
+            if (inst->op == MicroInstrOpcode::LoadAddrAmcRegMem && ops[1].reg.isNoBase() && cand.callCount != callCount)
                 continue;
             if (shape.readsMemory && !constantPoolLoad && cand.epoch != memoryEpoch)
             {

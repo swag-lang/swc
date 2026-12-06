@@ -275,16 +275,16 @@ impl SequenceDecoder
         let matchEntries = .match.preset orelse .match.entries.buffer
         var bits: ReverseBits
         try bits.init(source[cursor to])
-        var litState   = try bits.read(.literal.log)
-        var offState   = try bits.read(.offset.log)
-        var matchState = try bits.read(.match.log)
+        let litState   = try bits.read(.literal.log)
+        let offState   = try bits.read(.offset.log)
+        let matchState = try bits.read(.match.log)
+        var litEntry   = litEntries[litState]
+        var offEntry   = offEntries[offState]
+        var matchEntry = matchEntries[matchState]
         var written    = history
         var literalAt  = 0_u64
         for index in count
         {
-            let litEntry   = litEntries[litState]
-            let offEntry   = offEntries[offState]
-            let matchEntry = matchEntries[matchState]
             let litBits    = cast(u32, (litEntry >> ExtraBitsShift) & WidthMask)
             let matchBits  = cast(u32, (matchEntry >> ExtraBitsShift) & WidthMask)
             let lengthBits = litBits + matchBits
@@ -342,6 +342,21 @@ impl SequenceDecoder
                 try failBlockCapacity(limited)
             }
 
+            var nextLitEntry:   u64
+            var nextOffEntry:   u64
+            var nextMatchEntry: u64
+            if hasNext
+            {
+                let nextLitState = cast(u32, (litEntry & StateBaseMask)) + (states >> lowAndMid)
+                let nextMatchState = cast(u32, (matchEntry & StateBaseMask)) +
+                                     ((states >> lowBits) & ((1_u32 << midBits) - 1))
+                let nextOffState = cast(u32, (offEntry & StateBaseMask)) +
+                                   (states & ((1_u32 << lowBits) - 1))
+                nextLitEntry   = litEntries[nextLitState]
+                nextOffEntry   = offEntries[nextOffState]
+                nextMatchEntry = matchEntries[nextMatchState]
+            }
+
             if litBytes
             {
                 let target    = output.buffer + written
@@ -393,9 +408,9 @@ impl SequenceDecoder
 
             if hasNext
             {
-                litState   = cast(u32, (litEntry & StateBaseMask)) + (states >> lowAndMid)
-                matchState = cast(u32, (matchEntry & StateBaseMask)) + ((states >> lowBits) & ((1_u32 << midBits) - 1))
-                offState   = cast(u32, (offEntry & StateBaseMask)) + (states & ((1_u32 << lowBits) - 1))
+                litEntry   = nextLitEntry
+                offEntry   = nextOffEntry
+                matchEntry = nextMatchEntry
             }
         }
 

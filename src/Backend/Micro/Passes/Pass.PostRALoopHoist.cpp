@@ -2727,7 +2727,7 @@ Result MicroPostRaLoopHoistPass::run(MicroPassContext& context)
         context.passChanged = true;
     }
     if (context.optimizerStats)
-        context.optimizerStats->observeBudget("post-ra-hoist-levels", levels, K_MAX_LEVELS, stopped);
+        context.optimizerStats->observeBudget("post-ra-hoist-levels", levels, K_MAX_LEVELS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
 
     while (hoistFoldedBitwiseOperand(context, conv))
         context.passChanged = true;

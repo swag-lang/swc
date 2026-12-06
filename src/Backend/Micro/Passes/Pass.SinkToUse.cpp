@@ -28,6 +28,7 @@ namespace
     // materialize-everything-then-compute runs a block is emitted as; a bound
     // keeps the barrier scans linear in practice.
     using MicroOptimizationLimits::SinkToUse::K_MAX_SINK_DISTANCE;
+    using MicroOptimizationLimits::SinkToUse::K_MAX_TREE_DEPTH;
 
     struct RegCounts
     {
@@ -56,6 +57,7 @@ namespace
         FlatKeySet                    relocationRefs;
         std::vector<Move>             moves;
         MicroPeephole::LazyU32Set     foldedConsumers;
+        std::vector<uint32_t>         treeRoots;
     };
 
     thread_local SinkScratch sinkScratch;
@@ -242,6 +244,35 @@ namespace
         MicroReg                   frameBase;
         bool                       frameBaseReady = false;
 
+        // The instruction a chain of single-use, single-definition values ends in: the first one
+        // that is not itself a definition this pass may move. Every operand chain feeding one
+        // consumer shares its root, wherever its members sit in the listing.
+        scratch.treeRoots.assign(n, UINT32_MAX);
+        const auto treeRootOf = [&](const uint32_t start) {
+            uint32_t index = start;
+            for (uint32_t depth = 0; depth < K_MAX_TREE_DEPTH; ++depth)
+            {
+                if (scratch.treeRoots[index] != UINT32_MAX)
+                {
+                    index = scratch.treeRoots[index];
+                    break;
+                }
+                const MicroInstr*       member    = storage.ptr(instructionRefs[index]);
+                const MicroInstrUseDef& memberDef = scratch.useDefs[index];
+                if (!member || !isSinkableDefinition(*member, memberDef))
+                    break;
+                const uint32_t denseIndex = scratch.virtualRegs.find(memberDef.defs[0]);
+                if (denseIndex == MicroDenseRegIndex::K_INVALID_INDEX)
+                    break;
+                const RegCounts& counts = scratch.regCounts[denseIndex];
+                if (counts.definitions != 1 || counts.uses != 1 || counts.onlyUseIndex <= index || scratch.blockIds[counts.onlyUseIndex] != scratch.blockIds[index])
+                    break;
+                index = counts.onlyUseIndex;
+            }
+            scratch.treeRoots[start] = index;
+            return index;
+        };
+
         for (uint32_t i = 0; i < n; ++i)
         {
             const MicroInstr* inst = storage.ptr(instructionRefs[i]);
@@ -392,18 +423,10 @@ namespace
                 if (blocked)
                     break;
 
+                // Crossing a member of the same operand tree reorders the cluster without
+                // bringing the definition closer to anything the tree does not share.
                 if (!meaningfulGap)
-                {
-                    const MicroReg betweenDef      = betweenUseDef->defs.size() == 1 ? betweenUseDef->defs[0] : MicroReg::invalid();
-                    const uint32_t betweenDenseIdx = scratch.virtualRegs.find(betweenDef);
-
-                    const bool feedsSameConsumer = betweenDenseIdx != MicroDenseRegIndex::K_INVALID_INDEX &&
-                                                   scratch.regCounts[betweenDenseIdx].definitions == 1 &&
-                                                   scratch.regCounts[betweenDenseIdx].uses == 1 &&
-                                                   scratch.regCounts[betweenDenseIdx].onlyUseIndex == useIdx;
-
-                    meaningfulGap = !feedsSameConsumer;
-                }
+                    meaningfulGap = treeRootOf(k) != treeRootOf(i);
             }
             if (blocked)
                 continue;
@@ -498,7 +521,7 @@ Result MicroSinkToUsePass::run(MicroPassContext& context)
         changedAny = true;
     }
     if (context.optimizerStats)
-        context.optimizerStats->observeBudget("sink-to-use-rounds", rounds, K_MAX_ROUNDS, stopped);
+        context.optimizerStats->observeBudget("sink-to-use-rounds", rounds, K_MAX_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
 
     changedAny |= hoistCopiesAcrossCalls(context);
     if (changedAny)

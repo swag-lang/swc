@@ -12,6 +12,21 @@
 
 SWC_BEGIN_NAMESPACE();
 
+namespace
+{
+    // One transformation of the pass, without the rounds that follow it in a pipeline.
+    Result runSingleRound(MicroBuilder& builder)
+    {
+        MicroPostRaLoopRotatePass pass;
+        pass.maxRounds = 1;
+        MicroPassManager passManager;
+        passManager.addStartPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind = CallConvKind::Swag;
+        return builder.runPasses(passManager, nullptr, passContext);
+    }
+}
+
 SWC_TEST_BEGIN(PostRALoopRotate_IndependentHeadersRotate)
 {
     MicroBuilder               builder(ctx);
@@ -310,6 +325,40 @@ SWC_TEST_BEGIN(PostRALoopRotate_RotatesLatchConnectors)
 }
 SWC_TEST_END()
 
+// Each transformation edits one loop and returns, so a function with several loops that need one
+// would keep an unrotated tail per sweep. One invocation settles every loop.
+SWC_TEST_BEGIN(PostRALoopRotate_RotatesEveryLatchConnectorLoopInOnePass)
+{
+    constexpr uint32_t K_LOOPS = 12;
+    constexpr MicroReg value   = MicroReg::intReg(8);
+    constexpr MicroReg source  = MicroReg::intReg(9);
+
+    MicroBuilder               builder(ctx);
+    SmallVector<MicroInstrRef> backEdges;
+    for (uint32_t i = 0; i < K_LOOPS; ++i)
+    {
+        const MicroLabelRef top     = builder.createLabel();
+        const MicroLabelRef done    = builder.createLabel();
+        const MicroReg      counter = MicroReg::intReg(10 + i % 4);
+        builder.placeLabel(top);
+        builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(counter, ApInt(10, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B64, done);
+        builder.emitLoadRegReg(value, source, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B64, top);
+        backEdges.push_back(builder.instructions().lastInstructionRef());
+        builder.placeLabel(done);
+    }
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopRotatePass>(builder));
+    for (const MicroInstrRef backRef : backEdges)
+        if (builder.instructions().ptr(backRef) != nullptr)
+            return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRALoopRotate_ThreadsRepeatedIndexedZeroTestOnlyOnProvenPaths)
 {
     constexpr MicroReg base  = MicroReg::intReg(12);
@@ -534,7 +583,7 @@ SWC_TEST_BEGIN(PostRALoopRotate_PlacesShortComparisonStepOnFallthrough)
         builder.placeLabel(stop);
         builder.emitRet();
 
-        SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopRotatePass>(builder));
+        SWC_RESULT(runSingleRound(builder));
         const MicroInstr* second = builder.instructions().ptr(secondRef);
         if (!second || second->op != MicroInstrOpcode::JumpCond)
             return Result::Error;

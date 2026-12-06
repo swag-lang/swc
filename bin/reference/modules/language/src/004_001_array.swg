@@ -165,13 +165,14 @@ each number represents a dimension.
 /**
 # C/C++ Style Nested Arrays
 
-Nested array syntax is also accepted, similar to C/C++, and '[i, j]' indexing
-works on it just as well.
+Nested array syntax is also accepted, similar to C/C++. A bracket indexes the dimensions
+of one array, so a nested array takes one bracket per level: '[i][j]'.
 
 > WARNING:
 > The two spellings are **not** the same type. '[2, 2] s32' is one array with two
 > dimensions, while '[2][2] s32' is a one-dimensional array of '[2] s32'. They do
-> not convert to each other, so pick one spelling per API and keep it.
+> not convert to each other. '[i, j]' indexes only the first, and '[i][j]' indexes
+> the nested one; the compiler rejects a comma list that crosses into an element array.
 */
 #test
 {
@@ -181,12 +182,12 @@ works on it just as well.
     array[1, 0] = 3
     array[1, 1] = 4
 
-    // A different type from 'array', even though it indexes the same way.
+    // A different type from 'array': one bracket per level.
     var array1: [2][2] s32
-    array1[0, 0] = 1
-    array1[0, 1] = 2
-    array1[1, 0] = 3
-    array1[1, 1] = 4
+    array1[0][0] = 1
+    array1[0][1] = 2
+    array1[1][0] = 3
+    array1[1][1] = 4
 }
 
 /**

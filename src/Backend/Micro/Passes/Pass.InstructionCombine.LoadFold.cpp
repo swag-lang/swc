@@ -1693,6 +1693,112 @@ namespace InstructionCombine
         ctx.emitErase(copyRef);
         return true;
     }
+
+    namespace
+    {
+        // The vector register a general register was copied from, when `reg` read at `useRef` is
+        // that copy of one scalar lane and the vector register still holds the same value there.
+        bool findLaneSource(Context& ctx, const MicroInstrRef useRef, const MicroReg reg, const MicroOpBits bits, MicroReg& outSource, MicroInstrRef& outSourceDef)
+        {
+            if (!ctx.ssa || !ctx.builder || !reg.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+                return false;
+            const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, useRef);
+            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg || ctx.isRelocated(def.instRef))
+                return false;
+            const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
+            if (!copyOps || copyOps[0].reg != reg || !copyOps[1].reg.isVirtualFloat() || copyOps[2].opBits != bits)
+                return false;
+            if (ctx.builder->shouldPreserveVirtualCopy(reg) || ctx.builder->shouldPreserveVirtualCopy(copyOps[1].reg))
+                return false;
+            if (!ctx.ssa->sameValueAt(copyOps[1].reg, def.instRef, useRef))
+                return false;
+            // The vector register's own definition is kept as it is by every other rule of this
+            // sweep: one that dropped it would leave the new read without a value.
+            const MicroSsaState::ReachingDef sourceDef = ctx.ssa->reachingDef(copyOps[1].reg, useRef);
+            if (!sourceDef.valid())
+                return false;
+            outSource    = copyOps[1].reg;
+            outSourceDef = sourceDef.isPhi ? MicroInstrRef::invalid() : sourceDef.instRef;
+            return true;
+        }
+    }
+
+    // A lane moved into a general register and stored later is stored from the vector register,
+    // wherever the store sits after the move. tryFoldLaneCopyIntoStore does this for the adjacent
+    // pair before register allocation; a value copied once and stored among other stores of a
+    // struct is out of its reach. The scalar store writes the low bytes of the register, which
+    // are the lane. The move stays for dead-code elimination, in case another reader remains.
+    bool tryStoreLaneFromVectorRegister(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
+    {
+        if (ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef))
+            return false;
+        const MicroInstrOperand* ops = storeInst.ops(*ctx.operands);
+        if (!ops)
+            return false;
+
+        uint32_t valueIndex = 1;
+        uint32_t bitsIndex  = 2;
+        if (storeInst.op == MicroInstrOpcode::LoadAmcMemReg)
+        {
+            valueIndex = 2;
+            bitsIndex  = 4;
+        }
+        else if (storeInst.op != MicroInstrOpcode::LoadMemReg)
+            return false;
+
+        const MicroReg value = ops[valueIndex].reg;
+        if (ops[0].reg == value || (storeInst.op == MicroInstrOpcode::LoadAmcMemReg && ops[1].reg == value))
+            return false;
+
+        MicroReg      source;
+        MicroInstrRef sourceDef;
+        if (!findLaneSource(ctx, storeRef, value, ops[bitsIndex].opBits, source, sourceDef))
+            return false;
+        if (!(sourceDef.isValid() ? ctx.claimAll({storeRef, sourceDef}) : ctx.claimAll({storeRef})))
+            return false;
+
+        MicroInstrOperand rewritten[Action::K_MAX_OPS];
+        std::copy_n(ops, storeInst.numOperands, rewritten);
+        rewritten[valueIndex].reg = source;
+        ctx.emitRewrite(storeRef, storeInst.op, std::span{rewritten, storeInst.numOperands});
+        return true;
+    }
+
+    // A lane that leaves a vector register for a general register and comes back is copied
+    // between the two vector registers. MOVD from the general register clears the upper lanes,
+    // so the copy follows a clear of its destination, the pair the front end writes for the same
+    // meaning; post-register-allocation cleanup drops the clear where nothing reads those lanes.
+    // The round trip costs two cross-domain moves and keeps a general register live.
+    bool tryReturnLaneWithoutGeneralRegister(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
+    {
+        if (ctx.isClaimed(copyRef) || ctx.isRelocated(copyRef))
+            return false;
+        const MicroInstrOperand* ops = copyInst.ops(*ctx.operands);
+        if (!ops || !ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualInt())
+            return false;
+        if (ctx.builder && ctx.builder->shouldPreserveVirtualCopy(ops[0].reg))
+            return false;
+
+        MicroReg      source;
+        MicroInstrRef sourceDef;
+        if (!findLaneSource(ctx, copyRef, ops[1].reg, ops[2].opBits, source, sourceDef) || source == ops[0].reg)
+            return false;
+        if (!(sourceDef.isValid() ? ctx.claimAll({copyRef, sourceDef}) : ctx.claimAll({copyRef})))
+            return false;
+
+        const MicroOpBits bits = ops[2].opBits;
+        MicroInstrOperand clearOps[2];
+        clearOps[0].reg    = ops[0].reg;
+        clearOps[1].opBits = bits;
+        ctx.emitInsertBefore(copyRef, MicroInstrOpcode::ClearReg, clearOps);
+
+        MicroInstrOperand moveOps[3];
+        moveOps[0].reg    = ops[0].reg;
+        moveOps[1].reg    = source;
+        moveOps[2].opBits = bits;
+        ctx.emitRewrite(copyRef, MicroInstrOpcode::LoadRegReg, moveOps);
+        return true;
+    }
 }
 
 SWC_END_NAMESPACE();

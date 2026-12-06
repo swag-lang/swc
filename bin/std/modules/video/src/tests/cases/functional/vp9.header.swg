@@ -1936,3 +1936,146 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
     Swag.require(retry.info.decodeIndex == 1 and retry.frame().width == 513 and retry.frame().height == 193)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "41F6A5D5324FC9153E18800341361627")
 }
+
+// An edited lossless P picture owns its residuals while unchanged repeats reuse LAST.
+#test
+{
+    const Names   = ["vp9-profile0-lossless-inter-planes.ivf", "vp9-profile0-lossless-inter-one.ivf", "vp9-profile0-lossless-inter-directed-empty.ivf", "vp9-profile0-lossless-inter-ordinary.ivf"]
+    const Width   = [128_s32, 128, 24, 128]
+    const Height  = [96_s32, 96, 24, 96]
+    const Digests = ["1B8CEF3FA93FF357A56C630101E605E5", "2A4C1FC2EDA90D3E193E09426EED4B59", "019EB2488A118327E511F2D29D0D954A", "1B8CEF3FA93FF357A56C630101E605E5"]
+    for fixture in Names.count
+    {
+        let source          = expect File.readAllBytes(videoFixturePath(Names[fixture]))
+        var decoder: Vp9.Decoder
+        var visible: Array!{u8}
+        let key             = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+        let keyPixels       = packedVp9Frame(key.frame())
+        let keyStorage      = [key.frame().luma.storage(), key.frame().chromaB.storage(), key.frame().chromaR.storage()]
+        let keyDigest       = Hash.Md5.toString(Hash.Md5.compute(keyPixels.toSlice()))
+        let matrix          = key.frame().matrix
+        let studio          = key.frame().studioRange
+        var previousStorage = keyStorage
+        visible.add(keyPixels.toSlice())
+
+        if not fixture
+        {
+            var rejected: Array!{u8}
+            rejected.add(expect ivfPacket(source.toSlice(), 1))
+            rejected[1] = 0xFF     // A successful submission would refresh every slot.
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(rejected.toSlice()[until 35]) into outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+            let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+            Swag.require(retained.info.decodeIndex == 0 and retained.frame().luma.storage() == keyStorage[0])
+            Swag.require(retained.frame().chromaB.storage() == keyStorage[1] and retained.frame().chromaR.storage() == keyStorage[2])
+            let retainedPixels = packedVp9Frame(retained.frame())
+            Swag.require(Hash.Md5.toString(Hash.Md5.compute(retainedPixels.toSlice())) == keyDigest)
+        }
+
+        for index in 1_u64 until 5
+        {
+            let frame = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), index)))
+            Swag.require(frame.info.decodeIndex == index)
+            Swag.require(frame.frame().width == Width[fixture] and frame.frame().height == Height[fixture])
+            Swag.require(frame.frame().matrix == matrix and frame.frame().studioRange == studio)
+            let storage = [frame.frame().luma.storage(), frame.frame().chromaB.storage(), frame.frame().chromaR.storage()]
+            for plane in 3_u32
+            {
+                Swag.require((storage[plane] != previousStorage[plane]) == ((index & 1) != 0))
+            }
+
+            previousStorage = storage
+            visible.add(packedVp9Frame(frame.frame()).toSlice())
+        }
+
+        let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+        Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == keyStorage[0])
+        Swag.require(old.frame().chromaB.storage() == keyStorage[1] and old.frame().chromaR.storage() == keyStorage[2])
+        let oldPixels = packedVp9Frame(old.frame())
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(oldPixels.toSlice())) == keyDigest)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == Digests[fixture])
+    }
+}
+
+// A clipped intra block in an otherwise stationary P picture remains unsupported.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-inter-crop.ivf"))
+    var decoder: Vp9.Decoder
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    Swag.require(key.frame().width == 129 and key.frame().height == 97)
+    let original = packedVp9Frame(key.frame())
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(expect ivfPacket(source.toSlice(), 1)) into outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(retained.info.decodeIndex == 0 and retained.frame().luma.storage() == luma)
+    let pixels = packedVp9Frame(retained.frame())
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(pixels.toSlice())) == Hash.Md5.toString(Hash.Md5.compute(original.toSlice())))
+}
+
+// A clipped 4:2:0 key with four tile columns and two tile rows keeps all seams exact.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-key-four-columns.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    Swag.require(layout.tileColumns == 4 and layout.tileRows == 2 and layout.loopFilter.level == 3)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    let packed = packedVp9Frame(ref frame)
+    Swag.require(frame.width == 1025 and frame.height == 193 and packed.count == 297347)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "46A9DD55A0544342222B580DDC4F6190")
+}
+
+// Forward 4×4 inter probabilities persist only in the selected VP9 entropy context.
+// The residual after frame seven uses context two as it stood before that all-skip frame.
+#test
+{
+    const Truncated = [0x86_u8, 0x3F, 0xC0, 0x02, 0x1E, 0x00, 0x00, 0x00,
+                       0x00, 0x14, 0x4A, 0x5F, 0x5E, 0x27, 0x30, 0xA0,
+                       0x00, 0x00, 0x00, 0x00, 0x7C, 0xFA, 0xFC, 0x83]
+    const Backward = [0x86_u8, 0x3F, 0xC0, 0x02, 0x1A, 0x00, 0x00, 0x00,
+                      0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x7C, 0xC2,
+                      0xAD, 0x24, 0x70, 0x25, 0x9A, 0xC0, 0x00, 0x00]
+    const Repeated = [false, false, false, false, false, true, false, true, false, false, true, false]
+    let source       = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-inter-contexts.ivf"))
+    var decoder: Vp9.Decoder
+    var visible: Array!{u8}
+    let key          = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let keyLuma      = key.frame().luma.storage()
+    let keyBytes     = packedVp9Frame(key.frame())
+    var previousLuma = keyLuma
+    visible.add(keyBytes.toSlice())
+
+    for index in 1_u64 until Repeated.count
+    {
+        if index == 9
+        {
+            // Both failed packets request a refresh of every reference slot.
+            var badTile:     Swag.Error
+            var unsupported: Swag.Error
+            discard catch decoder.decodeFrame(Truncated) into badTile
+            Swag.require(badTile.value() is InvalidFormatError)
+            discard catch decoder.decodeFrame(Backward) into unsupported
+            Swag.require(unsupported.value() is UnsupportedFormatError)
+
+            let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+            Swag.require(retained.info.decodeIndex == index - 1 and retained.frame().luma.storage() == previousLuma)
+            let other = unwrap (expect decoder.decodeFrame([0x89_u8]))
+            Swag.require(other.info.decodeIndex == 0 and other.frame().luma.storage() == keyLuma)
+            let original = packedVp9Frame(other.frame())
+            Swag.require(Hash.Md5.toString(Hash.Md5.compute(original.toSlice())) == Hash.Md5.toString(Hash.Md5.compute(keyBytes.toSlice())))
+        }
+
+        let frame = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), index)))
+        Swag.require(frame.info.decodeIndex == index and frame.frame().width == 24 and frame.frame().height == 24)
+        let luma = frame.frame().luma.storage()
+        Swag.require((luma == previousLuma) == Repeated[index])
+        previousLuma = luma
+        visible.add(packedVp9Frame(frame.frame()).toSlice())
+    }
+
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "E2A45AA15833EEA6802644481A423CA4")
+}

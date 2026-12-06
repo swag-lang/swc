@@ -2077,7 +2077,7 @@ namespace PostRaPeephole
                     return false;
             }
             const bool commute        = !fused && consumerOps[leftIndex].reg == loaded;
-            const bool integerCommute = isPackedIntegerAddMicroOp(op) || op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor;
+            const bool integerCommute = isPackedIntegerAddMicroOp(op) || op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor || op == MicroOp::VecMaddS16;
             if (commute && !integerCommute && ((op != MicroOp::FloatAdd && op != MicroOp::FloatMultiply && op != MicroOp::VecAddF32 && op != MicroOp::VecAddF64 && op != MicroOp::VecMulF32 && op != MicroOp::VecMulF64) || !ctx.builder || !ctx.builder->backendBuildCfg().math.noNaN || !areFloatUpperLanesDeadAfter(ctx, opRef, consumerOps[0].reg, opBits)))
                 return false;
             if (consumerOps[0].reg != loaded)

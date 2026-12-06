@@ -58,6 +58,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   median absolute control drift. The HEVC prototype preserves 264 pictures against
   FFmpeg 9.1. The Linux Release native SIMD suite passes 87 tests, and the 256-bit
   JIT suite passes eight tests, including observing both halves across two updates.
+- Landed: the x64 peephole folds a single-use vector load into signed `vpmaddwd`
+  and commutes its operands subject to the existing memory and register checks.
+  The unchanged HEVC XMM interpolation kernel saves 7.50% CPU at 1920 × 96 and
+  6.39% at 64 × 64 in 21 brackets, against 1.07% and 2.67% median absolute A/A drift.
+  The decoded planes match FFmpeg 9.1 on 312 HEVC and 288 AVC pictures. Whole HEVC
+  camera, synthetic and WPP deltas stay within their A/A controls. The 87 native
+  SIMD tests, a targeted overlapping-store test, 54 JPEG and 15 Opus tests pass.
 - Next: dump the current Release functions and measure per-segment time. Attribute each remaining spill to register pressure or a missed allocation/hoist opportunity before changing the backend.
 - Done when: current evidence identifies a profitable change with byte-exact decoder output, or shows the remaining frame traffic is necessary and the entry is removed.
 

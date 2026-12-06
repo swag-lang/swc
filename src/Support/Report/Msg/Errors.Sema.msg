@@ -214,6 +214,8 @@ SWC_DIAG_DEF(sema_err_named_argument_unknown, Error, "unknown named argument '{v
 SWC_DIAG_DEF(sema_err_named_argument_unknown, Error, "unknown named argument '{value}' in call to '{sym}'")
 SWC_DIAG_DEF(sema_err_named_argument_duplicate, Error, "argument '{value}' is already specified")
 SWC_DIAG_DEF(sema_err_named_argument_duplicate, Error, "argument '{value}' is already specified in call to '{sym}'")
+SWC_DIAG_DEF(sema_err_argument_needs_name, Error, "parameter '{value}' needs a named argument; [help] write '{value}: <value>'")
+SWC_DIAG_DEF(sema_err_argument_needs_name, Error, "parameter '{value}' of '{sym}' needs a named argument; [help] write '{value}: <value>'")
 SWC_DIAG_DEF(sema_err_invalid_attribute_parameter_type, Error, "parameter type '{type}' is not allowed in an attribute; [help] use bool, char, string, integer, float, rune, enum, typeinfo, type, or a typed variadic of one of those")
 SWC_DIAG_DEF(sema_err_pointer_arithmetic_value_ptr, Error, "pointer arithmetic needs an arithmetic pointer, found value pointer '{type}'")
 SWC_DIAG_DEF(sema_err_pointer_arithmetic_void_ptr, Error, "pointer arithmetic is not allowed on a pointer to void of type '{type}'")

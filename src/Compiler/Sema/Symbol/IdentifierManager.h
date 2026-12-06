@@ -97,6 +97,7 @@ public:
         Implicit,
         EnumFlags,
         Incomplete,
+        Named,
         ReservedEnumAttribute,
         NoDuplicate,
         FullInit,

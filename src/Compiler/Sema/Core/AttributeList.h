@@ -50,6 +50,7 @@ enum class RtAttributeFlagsE : uint64_t
     NoReturn       = 1 << 30,
     Signal         = 1ull << 31,
     Incomplete     = 1ull << 32,
+    Named          = 1ull << 33,
 };
 using RtAttributeFlags = EnumFlags<RtAttributeFlagsE>;
 

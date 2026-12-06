@@ -252,25 +252,28 @@ private func sccV2Add(record: *Value, id: u32, value: Value) fail
 
     // ReleaseSafe rejects a zero-length dynamic payload whose null backing store overlaps
     // the destination record during the move. Give empty values independent backing first.
-    if owned.kind == .Text
+    if owned.valueKind() == .Text
     {
-        if owned.textValue.count == 0
+        let text = owned.textBuffer()
+        if text.count == 0
         {
-            owned.textValue.reserve(1)
+            text.reserve(1)
         }
     }
-    else if owned.kind == .Bytes
+    else if owned.valueKind() == .Bytes
     {
-        if owned.bytesValue.count == 0
+        let bytes = owned.bytesBuffer()
+        if bytes.count == 0
         {
-            owned.bytesValue.reserve(1)
+            bytes.reserve(1)
         }
     }
-    else if owned.kind == .Array
+    else if owned.valueKind() == .Array
     {
-        if owned.items.count == 0
+        let items = owned.arrayBuffer()
+        if items.count == 0
         {
-            owned.items.reserve(1)
+            items.reserve(1)
         }
     }
 
@@ -963,7 +966,7 @@ impl Writer
         .chunkIndices.clear()
         .header.containerKind = containerKind
         .header.containerId   = Guid128.random()
-        .limits               = limits
+        .limits = limits
     }
 
     // Checks that `major` matches the SCC version written by [[Core.Scc.Writer.saveAtomic]].

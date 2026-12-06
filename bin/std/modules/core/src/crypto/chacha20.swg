@@ -12,6 +12,23 @@ const ChaCha20NonceSize = 12
 // Size in bytes of one ChaCha20 key-stream block.
 const ChaCha20BlockSize = 64
 
+internal func chacha20BuffersOverlap(input: [..] const u8, output: [..] u8)->bool
+{
+    if not input.count or not output.count
+    {
+        return false
+    }
+
+    let source      = cast(u64, input.buffer)
+    let destination = cast(u64, output.buffer)
+    return source <= destination ? destination - source < input.count : source - destination < output.count
+}
+
+internal func chacha20HasPartialOverlap(input: [..] const u8, output: [..] u8)->bool
+{
+    return chacha20BuffersOverlap(input, output) and input.buffer != output.buffer
+}
+
 // Reads a little-endian word without assuming byte-buffer alignment.
 #[Swag.Inline]
 private func load32(data: [*] const u8)->u32
@@ -450,13 +467,13 @@ private func chacha20WideQuarterRound!{PackedRotate: bool}(a, c: *ChaChaWide, b,
     var wordB = b[0]
     deref a += wordB
     let firstD = chacha20RotateWideLeft!{PackedRotate, 16}(d[0] ^ deref a)
-    deref c   += firstD
-    wordB = chacha20RotateWideLeft!{PackedRotate, 12}(wordB ^ deref c)
-    deref a   += wordB
+    deref c += firstD
+    wordB   = chacha20RotateWideLeft!{PackedRotate, 12}(wordB ^ deref c)
+    deref a += wordB
     let secondD = chacha20RotateWideLeft!{PackedRotate, 8}(firstD ^ deref a)
-    deref c  += secondD
-    b[0] = chacha20RotateWideLeft!{PackedRotate, 7}(wordB ^ deref c)
-    d[0] = secondD
+    deref c += secondD
+    b[0]    = chacha20RotateWideLeft!{PackedRotate, 7}(wordB ^ deref c)
+    d[0]    = secondD
 }
 
 #[Swag.Inline]
@@ -860,15 +877,24 @@ internal func validateChaCha20Xor(key, nonce: [..] const u8, sourceSize, destina
 // XORs `source` with the IETF ChaCha20 key stream into `destination`.
 //
 // The first block uses the key-stream counter `initialCounter`. Source and destination can be
-// the same slice; other overlapping ranges are not supported. Large inputs share the runtime
-// worker pool, and all output is complete before the call returns.
+// the same slice; partial overlap is not supported. Destination must be disjoint from the key
+// and nonce. Large inputs share the runtime worker pool, and all output is complete before the
+// call returns.
 //
 // Fails with [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes, `nonce` 12,
-// or `destination` as many bytes as `source`, and with [[Core.Errors.OverflowError]] when the
+// or `destination` as many bytes as `source`, when source and destination partially overlap, or
+// when destination overlaps the key or nonce, and with [[Core.Errors.OverflowError]] when the
 // input needs more blocks than the counter range starting at `initialCounter` provides.
 func chacha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, initialCounter = 0_u32) fail
 {
     try validateChaCha20Xor(key, nonce, source.count, destination.count, initialCounter)
+
+    if chacha20HasPartialOverlap(source, destination) or
+       chacha20BuffersOverlap(key, destination) or
+       chacha20BuffersOverlap(nonce, destination)
+    {
+        fail Errors.BadParameterError{"ChaCha20 destination overlaps another input buffer"}
+    }
 
     #static if not #safety(Swag.SafetyWhat.ValueBorrow)
     {

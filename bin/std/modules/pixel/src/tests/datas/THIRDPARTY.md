@@ -158,3 +158,34 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### ORF FileSamples fixture and reference raster
+
+`filesamples-sample.orf` is `files/sample.orf` from the
+[image-extension-dataset](https://github.com/Shin-Aska/image-extension-dataset)
+at revision `501d37367cceafbeaa0aff739ec29cc1d8c1dd2f`. The dataset is licensed
+under the MIT License, copyright © 2025 Richard Orilla (see the license above).
+The 14,127,616-byte fixture has SHA-256
+`38ce618311387cd081be3ea74e338043f86a3327082b7b802e239aec8e40c6bf`.
+
+The decoder selects the 160 × 120 JPEG preview at offset 12,896, which is 10,689
+bytes through its JPEG EOI marker. That JPEG was extracted from the fixture and
+decoded with ImageMagick 7.1.1-43 to an independent 57,600-byte RGB8 raster. The
+rows were flipped to match Pixel's bottom-up storage. `filesamples-sample.orf.rgb`
+has SHA-256 `c0271f9ee9d53b62247509a933fc6208bbf5fb0c4865ee634f6b99c56f025ea9`.
+The test allows a per-channel error up to 32 for JPEG IDCT rounding and caps mean
+absolute error at 2. ImageMagick is used only to generate the committed oracle,
+not as a runtime dependency.
+
+### TIFF FileSamples-derived multi-strip LZW fixture
+
+`filesamples-sample-multistrip-lzw.tif` is a 320 × 300 crop of
+`files/sample.tiff` from the [image-extension-dataset](https://github.com/Shin-Aska/image-extension-dataset)
+at revision `501d37367cceafbeaa0aff739ec29cc1d8c1dd2f`. The dataset is licensed
+under the MIT License, copyright © 2025 Richard Orilla (see the license above).
+The 207,216-byte derivative uses LZW, horizontal Predictor=2 and four strips of
+75 rows. The source TIFF SHA-256 is `099732f6173b5e0e3466067d2c914e8e27ffb3f6a349aea2ac5233172ee3b8f4`;
+the fixture SHA-256 is `869cd7e9159f8e4526195fa5508b3f563a72b79f6e502ba6b1f51a788f48d10d`.
+Its independent ImageMagick/LibTIFF raster is bottom-up RGB8 and has CRC64
+`12727689610835356241`. ImageMagick and LibTIFF are used only for fixture and
+oracle generation, not as runtime dependencies.

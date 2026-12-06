@@ -36,6 +36,15 @@ public func xchacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] co
         fail Errors.BadParameterError{"XChaCha20-Poly1305 needs matching plaintext and ciphertext lengths"}
     }
 
+    if chacha20HasPartialOverlap(plaintext, ciphertext) or
+       chacha20BuffersOverlap(key, ciphertext) or
+       chacha20BuffersOverlap(nonce, ciphertext) or
+       chacha20BuffersOverlap(associatedData, ciphertext) or
+       chacha20BuffersOverlap(tag, ciphertext)
+    {
+        fail Errors.BadParameterError{"XChaCha20-Poly1305 ciphertext overlaps another buffer"}
+    }
+
     var subkey = try hchacha20(key, nonce[0 until 16])
     defer secureClear(subkey)
     var shortNonce: [ChaCha20NonceSize] u8
@@ -57,7 +66,8 @@ public func xchacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] co
 // Verifies and decrypts XChaCha20-Poly1305 ciphertext.
 //
 // Returns false for an invalid tag, a wrong tag size, or a plaintext buffer of another length;
-// destination bytes are untouched when authentication fails. Fails with
+// destination bytes are untouched when authentication fails. Plaintext may be the same slice
+// as ciphertext or disjoint; partial overlap is unsupported. Fails with
 // [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes or `nonce` 24.
 public func xchacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [..] const u8, plaintext: [..] u8)->bool fail
 {
@@ -70,6 +80,11 @@ public func xchacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [
     if tag.count != XChaCha20Poly1305TagSize or ciphertext.count != plaintext.count
     {
         return false
+    }
+
+    if chacha20HasPartialOverlap(ciphertext, plaintext)
+    {
+        fail Errors.BadParameterError{"XChaCha20-Poly1305 plaintext partially overlaps ciphertext"}
     }
 
     var subkey = try hchacha20(key, nonce[0 until 16])

@@ -84,6 +84,15 @@ ships; history lives in Git, not here.
 - Evidence: Release measurements on the 5,184 × 3,456 BMP and TIFF samples under Windows put a
   1,037 × 692 overview at about 8 ms and a 512 × 512 region below 1 ms (seven-run medians with a
   warm source for the overview and region). Full decode takes about 37 ms for BMP and 49 ms for TIFF.
+- Evidence: lowering the TIFF strip-parallel threshold to 256 KiB cuts four-worker LZW/Predictor=2
+  multi-strip decode wall time by 51–61% on 288–818 KiB inputs in 15 paired runs, with exact
+  output pixels. The 818 KiB sample takes 0.885 ms in Swag versus 3.171 ms for direct LibTIFF
+  `TIFFReadEncodedStrip` calls; the latter excludes image allocation and conversion. An 818 KiB
+  single-strip control is unchanged; a 196 KiB multi-strip control and the 288 KiB sample at one
+  worker are also within 1.5% of baseline. A FileSamples-derived 320 × 300, four-strip LZW fixture
+  exercises the public `Image.load` route and matches an independent ImageMagick/LibTIFF raster
+  exactly. On a generated 320 × 300 RGBA8 LZW image with Predictor=2 and four strips, 21 paired
+  runs reduce median wall time from 0.645 to 0.316 ms, with identical CRC-64 in every run.
 - Evidence: an external manuscript gallery embeds JPEG photographs in roughly 1 MiB SVGs.
   Preparing two such drawings takes roughly 1–2 seconds each in devmode even for a 280-pixel
   thumbnail; `Svg.Parser.loadImage` always decodes the photograph at its full resolution.
@@ -797,8 +806,18 @@ ships; history lives in Git, not here.
   10,471 to 763 in a 21-pair run. Warm CPU is 61.17 versus 60.74 ms and
   resident memory is about 46 MiB in both cases. Nine decoded fixtures match
   libwebp 1.6.0 with nearest chroma.
-- Next: profile vertical deblocking and coefficient parsing against libwebp. Profile the
-  VP8L noisy RGBA fixture and rerun the original Windows comparison.
+- Evidence: keeping VP8 range, bit reservoir and bit count in macroblock-local state
+  across residual coefficient blocks lowers Release decode CPU by 1.82% on the
+  4275 x 2451 FileSamples image and 2.24% on a 2048 x 1536 noisy VP8 fixture
+  (45 paired runs, five decodes per run; bootstrap 95% ratio intervals 0.973–0.989
+  and 0.972–0.985). Baseline and candidate RGBA outputs match byte for byte. Swag
+  also matches libwebp 1.5.0 exactly when `no_fancy_upsampling=1`; the ordinary
+  libwebp default uses fancy chroma upsampling and is not a matching pixel mode.
+  Against the no-fancy API with caller-owned output, Swag takes 61.55 versus
+  64.97 ms on FileSamples and 103.90 versus 101.61 ms on noisy VP8.
+- Next: profile vertical deblocking and remaining residual-parser work on
+  photographic and high-entropy inputs. Decide whether fancy chroma upsampling
+  should be exposed separately from the fast, pixel-compatible mode.
 - Evidence: SIMD matte readback
   brings the public SVG with an embedded 16-bit PNG from 23 to 16 ms,
   and leaves all 24 SVG rasters identical. Dense stroke coverage still dominates
@@ -833,6 +852,14 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.059 — Reduce JPEG 2000 encoding time at matched fidelity
 
+- Evidence: on a deterministic 2048 × 1536 RGB fixture, one-core in-memory Swag quality 75
+  encodes in a median 1,521.5 ms (95% bootstrap interval 1,508.7–1,528.2 ms) and writes
+  8,937,782 bytes. ImageMagick 7.1.1 Q16 / OpenJPEG 2.5.3 at quality 58 takes 1,621.9 ms
+  (1,610.1–1,637.0 ms) and writes 9,502,236 bytes. The measured PSNRs are 52.483 dB for
+  Swag and 52.380 dB for OpenJPEG; the bootstrap interval for OpenJPEG's relative time is
+  5.55–7.95% slower. This is a synthetic fixture and a single matched operating point.
+- Evidence: a flags-reuse encoder optimization is prepared, but the Pixel candidate rebuild
+  was killed by the host memory limit, so no candidate result is available yet.
 - Evidence: the native 9/7 forward transform processes four columns at a time
   and lifts contiguous rows with SIMD. In a one-core paired Release comparison,
   both FileSamples-derived photos at quality 25 encode 41–44% faster. A 16-bit
@@ -869,3 +896,15 @@ ships; history lives in Git, not here.
   code generation defect, then reduce the failing packet.
 - Done when: the test passes natively on Linux, or the compiler defect it exposes is recorded and
   fixed in its own entry.
+
+### std.pixel.image.062 — TIFF grayscale-alpha samples are unsupported
+
+- Evidence: a 640 × 512 8-bit grayscale-alpha TIFF with two samples per pixel, four LZW strips,
+  and horizontal Predictor=2 is rejected with `unsupported samples per pixel`. ImageMagick
+  identifies the generated fixture as `graya`; its 8,146-byte compressed file expands to 640 KiB.
+  The decoder currently accepts one, three, or four samples per pixel.
+- Next: expand grayscale and alpha into RGBA8 for full images and regions, honoring WhiteIsZero,
+  predictor reconstruction, and associated versus unassociated alpha metadata.
+- Done when: uncompressed, LZW, and PackBits grayscale-alpha fixtures preserve their alpha and
+  match independent decoded rasters, including odd widths, multiple strips, regions, and both
+  byte orders.

@@ -130,7 +130,7 @@ struct Decoder
     ctbTsToRs:     Array!{u32}
     tileId:        Array!{u16}
     ctbSliceAddr:  Array!{u32}
-    ctbSliceIndex: Array!{u16}
+    ctbSliceIndex: Array!{u32}
     sliceParams:   Array!{SliceDeblock}
 
     // Per-block state of the picture being decoded.

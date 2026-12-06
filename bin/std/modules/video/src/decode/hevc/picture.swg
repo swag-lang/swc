@@ -307,7 +307,7 @@ impl Decoder
 
         .ctbSliceIndex.resize(cast(u64, sps.sizeInCtbs))
         Memory.set(.ctbSliceAddr.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
-        Memory.set(.ctbSliceIndex.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u16))
+        Memory.set(.ctbSliceIndex.storage(), 0, cast(u64, sps.sizeInCtbs) * #sizeof(u32))
     }
 
     // Finishes the open picture: loop filters, edge extension, and publication.
@@ -474,7 +474,7 @@ impl Decoder
         }
         else
         {
-            .cabac.initContexts(.header.initType, .header.sliceQp)
+            .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
         }
 
         for
@@ -529,7 +529,7 @@ impl Decoder
             try .startSubstream(ref substream, ref bounds)
             if newTile
             {
-                .cabac.initContexts(.header.initType, .header.sliceQp)
+                .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
             }
             else if .wppState.valid and .aboveRightAvailable(nextRs, sps)
             {
@@ -537,7 +537,7 @@ impl Decoder
             }
             else
             {
-                .cabac.initContexts(.header.initType, .header.sliceQp)
+                .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
             }
 
             .qpYPrev      = .header.sliceQp
@@ -553,7 +553,7 @@ impl Decoder
     {
         .ctbAddrRs = .ctbTsToRs[.ctbAddrTs]
         .ctbSliceAddr[.ctbAddrRs]  = .sliceAddrRs
-        .ctbSliceIndex[.ctbAddrRs] = cast(u16, .sliceIndex)
+        .ctbSliceIndex[.ctbAddrRs] = .sliceIndex
     }
 
     // Reports whether the block above and to the right of a coding tree block was decoded, which
@@ -821,7 +821,7 @@ impl Decoder
         }
         else
         {
-            .cabac.initContexts(.header.initType, .header.sliceQp)
+            .cabac.initContexts(.header.initType, .header.sliceQp, .activeSps!.explicitRdpcm)
         }
 
         for column in job.width

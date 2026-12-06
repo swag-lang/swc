@@ -52,6 +52,12 @@ func sameFontSample(a, b: *const FontSample)->bool
 // Separate renderers share a face, but their glyph pixels and metrics must match serial rendering.
 #test
 {
+    // Test JIT executors run tasks inline, so workers cannot reach the two-party barrier.
+    if Swag.jit()
+    {
+        return
+    }
+
     let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
     for mode in [FontRenderMode.Bitmap, .Msdf]
     {

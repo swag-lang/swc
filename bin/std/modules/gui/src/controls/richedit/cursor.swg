@@ -575,33 +575,46 @@ impl RichEditCtrl
             return
         }
 
-        let line = unwrap .lines[cp.lineIndex]
-        var i    = cast(s32, cp.charPosInLine)
-
-        var firstBlank: bool
-        if not i
+        var index = cp.lineIndex
+        while index > 0 and .lines[index]!.wordWrap
         {
-            firstBlank = true
+            index -= 1
         }
-        else
+
+        var firstBlank = not cp.charPosInLine
+        if cp.charPosInLine
         {
             firstBlank = false
-            i -= 1
-            while i >= 0
+            var scanIndex = cp.lineIndex
+            var scanPos   = cp.charPosInLine
+            while true
             {
-                if not Unicode.isSpace(line.chars[i])
+                let scanLine = unwrap .lines[scanIndex]
+                while scanPos
                 {
-                    firstBlank = true
+                    scanPos -= 1
+                    if not Unicode.isSpace(scanLine.chars[scanPos])
+                    {
+                        firstBlank = true
+                        break
+                    }
+                }
+
+                if firstBlank or scanIndex == index
+                {
                     break
                 }
 
-                i -= 1
+                scanIndex -= 1
+                scanPos = .lines[scanIndex]!.length()
             }
         }
 
+        cp.lineIndex     = index
         cp.charPosInLine = 0
         if firstBlank
         {
+            let line = unwrap .lines[index]
             while cp.charPosInLine < line.length() and Unicode.isSpace(line.chars[cp.charPosInLine])
             {
                 cp.charPosInLine += 1
@@ -615,6 +628,11 @@ impl RichEditCtrl
         if .lines.isEmpty()
         {
             return
+        }
+
+        while cp.lineIndex + 1 < .lines.count and .lines[cp.lineIndex + 1]!.wordWrap
+        {
+            cp.lineIndex += 1
         }
 
         cp.charPosInLine = .lines[cp.lineIndex]!.length()

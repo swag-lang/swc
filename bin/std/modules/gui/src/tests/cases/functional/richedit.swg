@@ -654,6 +654,33 @@ impl IRichEditLexer for CountingLexer
     Swag.require(cursor.lineIndex == 1 and cursor.charPosInLine == 0)
 }
 
+// Home and End address the authored line even when the caret is on a wrapped continuation.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 160)
+
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 140})
+    ed.setFlags(.WordWrap)
+    var text: Core.String = "  "
+    for 80
+    {
+        text += "a"
+    }
+
+    ed.setText(text.toString())
+    host.root.applyLayout()
+    discard host.render(ed)
+    Swag.require(ed.lines.count > 1 and ed.lines[1]!.wordWrap)
+
+    ed.setCursorPos({1, 1})
+    ed.executeCommand(.CursorEndLine)
+    Swag.require(ed.cursorLogicalCharPos() == 82)
+
+    ed.executeCommand(.CursorStartLine)
+    Swag.require(ed.cursorLogicalCharPos() == 2)
+}
+
 // The caret reports each new place once, whether a call, a command, an edit or an undo moved it,
 // and its place reads as a logical line and rune offset.
 #test

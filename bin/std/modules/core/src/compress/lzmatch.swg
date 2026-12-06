@@ -21,7 +21,7 @@ func hasRepeatedWordSample(buffer: const [..] u8)->bool
     {
         let at   = cast(u64, sample) * stride
         let word = cast(const [*] u32, buffer.buffer + at)[0]
-        var slot = (word * 0x9E3779B1_u32) >> (32 - 10)
+        var slot = (word * #wrap 0x9E3779B1_u32) >> (32 - 10)
         while seen[slot]
         {
             let previousAt = cast(u64, seen[slot] - 1) * stride
@@ -60,7 +60,7 @@ func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
         let wordInRegion = sample % SampleWordsPerRegion
         let at           = cast(u64, region) * regionStride + cast(u64, wordInRegion) * 4
         let word         = cast(const [*] u32, buffer.buffer + at)[0]
-        var slot         = (word * 0x9E3779B1_u32) >> (32 - 8)
+        var slot         = (word * #wrap 0x9E3779B1_u32) >> (32 - 8)
         while seen[slot]
         {
             let previous             = seen[slot] - 1
@@ -101,7 +101,7 @@ impl LzBlockMatchFinder
     }
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    mtd const hash(word: u32)->u32 => (word * 0x9E3779B1_u32) >> .shift
+    mtd const hash(word: u32)->u32 => (word * #wrap 0x9E3779B1_u32) >> .shift
 
     // The block bounds every returned match field to 32 bits.
     #[Swag.Inline]

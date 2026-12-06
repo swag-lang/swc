@@ -1,4 +1,5 @@
 const MaxRecent = 15
+const RecentSpinnerDelay: Time.Duration = 200_ms
 
 // Air between two thumbnails, and around the strip. It holds the selection ring the shared
 // file tile draws outside the picture (`fileTile_RingWidth` and `fileTile_RingGap`).
@@ -38,7 +39,6 @@ struct RecentInfos
 {
     hot:            bool
     selected:       bool
-    loading:        bool
     linkedUpToDate: bool
     linked:         string = ""
     showLinked:     bool   = true
@@ -50,11 +50,12 @@ struct RecentView
 {
     using wnd: Wnd
 
-    late main:      *MainWnd
-    late recentWnd: *RecentWnd
-    items:          ArrayPtr!{RecentItem}
-    selected:       u64 = Swag.U64.Max
-    hotItem:        u64 = Swag.U64.Max
+    late main:           *MainWnd
+    late recentWnd:      *RecentWnd
+    late loadingSpinner: *Spinner
+    items:               ArrayPtr!{RecentItem}
+    selected:            u64 = Swag.U64.Max
+    hotItem:             u64 = Swag.U64.Max
 }
 
 impl RecentView
@@ -212,14 +213,9 @@ impl RecentView
         var content: Gui.FileTile.Content
         content.texture = texture
         content.icon    = parent.theme().icon(.FileImage, parent.themeMetrics().menuPopup_IconSize)
-        if infos.loading
-        {
-            content.badge = appStrings().ui_Loading
-        }
-
         var options: Gui.FileTile.Options
         options.fit         = .Contain
-        options.hovered     = infos.hot or infos.loading
+        options.hovered     = infos.hot
         options.selected    = infos.selected
         options.showCaption = false
         let sampling = painter.interpolationMode()
@@ -274,8 +270,10 @@ impl IWnd for RecentView
     {
         let painter    = evt.paintContext.painter
         let clientRect = .paddedClientRect()
+        let requested  = .recentWnd.selectionSpinnerTimer ? "" : .recentWnd.requestedFile.toString()
 
-        var x = clientRect.x
+        var x       = clientRect.x
+        var loading = false
         for item, idx in .items
         {
             let it = unwrap item
@@ -288,14 +286,32 @@ impl IWnd for RecentView
             {
                 .hot            = idx == me.hotItem
                 .selected       = idx == me.selected
-                .loading        = me.recentWnd.requestedFile == it.file
                 .linkedUpToDate = it.linkedUpToDate
                 .linked         = it.linked
                 .duration       = it.duration
             }
 
             RecentView.paintRecent(me, painter, it.preview, rect, infos)
+            if requested.count != 0 and it.file == requested
+            {
+                let size = Math.min(.themeMetrics().spinner_Size, rect.height)
+                .loadingSpinner.setPosition(rect.horzCenter() - size * 0.5,
+                                            rect.vertCenter() - size * 0.5,
+                                            size, size, computeLayout: false)
+                loading = true
+            }
+
             x = rect.right() + RecentPadding
+        }
+
+        if not loading
+        {
+            .loadingSpinner.hide()
+        }
+        else if not .loadingSpinner.isLocallyVisible()
+        {
+            let duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+            discard .app().animator.fadeIn(.loadingSpinner, duration)
         }
 
         .recentWnd.setScrollSize(x, 0)
@@ -311,6 +327,7 @@ struct RecentWnd
     timer:                 maybe *Gui.Timer
     loadTimer:             maybe *Gui.Timer
     selectionTimer:        maybe *Gui.Timer
+    selectionSpinnerTimer: maybe *Gui.Timer
     loadJob:               maybe *CaptureLoadJob
     captureCache:          RecentCaptureCache
     readyCapture:          maybe *Capture
@@ -337,6 +354,7 @@ impl IWnd for RecentWnd
         .stopTimer(ref .timer)
         .stopTimer(ref .loadTimer)
         .stopTimer(ref .selectionTimer)
+        .stopTimer(ref .selectionSpinnerTimer)
         if .readyCapture
         {
             Memory.delete(.readyCapture)
@@ -363,6 +381,13 @@ impl IWnd for RecentWnd
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if evt.timer == .selectionSpinnerTimer
+        {
+            .stopTimer(ref .selectionSpinnerTimer)
+            .recentView.invalidate()
+            return
+        }
+
         if evt.timer == .selectionTimer
         {
             .stopTimer(ref .selectionTimer)
@@ -492,7 +517,7 @@ impl IWnd for RecentWnd
             .main.libWnd.view.imgSpin.hide()
         }
 
-        .requestedFile.clear()
+        .clearRequestedFile()
         .requestedMenu  = false
         .returnToEditor = false
         .invalidate()
@@ -524,6 +549,12 @@ impl IWnd for RecentWnd
 
 impl RecentWnd
 {
+    private mtd clearRequestedFile()
+    {
+        .stopTimer(ref .selectionSpinnerTimer)
+        .requestedFile.clear()
+    }
+
     private mtd discardReadyCapture()
     {
         if .readyCapture
@@ -551,7 +582,7 @@ impl RecentWnd
         }
 
         .startupSelection.clear()
-        .requestedFile.clear()
+        .clearRequestedFile()
         .requestedMenu  = false
         .returnToEditor = false
         .stopTimer(ref .selectionTimer)
@@ -560,6 +591,17 @@ impl RecentWnd
 
     mtd requestSelection(file: string, contextMenu: bool, pos: Math.Point, startup = false, returnToEditor = false)
     {
+        // Let short opens finish before announcing a wait. Another click on the same
+        // capture leaves its timer and visible indicator in place.
+        if .requestedFile != file
+        {
+            .stopTimer(ref .selectionSpinnerTimer)
+            if file.count != 0
+            {
+                .selectionSpinnerTimer = .addTimer(RecentSpinnerDelay)
+            }
+        }
+
         if .loadJob and .loadJob.file != file
         {
             .loadJob.task.cancel()
@@ -734,7 +776,7 @@ impl RecentWnd
         .readyFile.clear()
         .readyRevision = {}
         .stopTimer(ref .selectionTimer)
-        .requestedFile.clear()
+        .clearRequestedFile()
         .startupSelection.clear()
         let openMenu = .requestedMenu
         .requestedMenu = false
@@ -782,6 +824,13 @@ impl RecentWnd
             .recentView.main      = main
             .recentView.recentWnd = recent
             .view.backgroundStyle = .Transparent
+
+            with .recentView.loadingSpinner = Spinner.create(.recentView)
+            {
+                .backgroundStyle = .Transparent
+                .enable(false) // Clicks belong to the thumbnail under the spinner.
+                .hide()
+            }
         }
 
         return recent

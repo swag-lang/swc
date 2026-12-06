@@ -18,6 +18,8 @@ file. Use `decode` for a caller-provided output buffer and `decode-owned` for al
 tools/.output/compression-benchmark_*/compression-benchmark encode snappy-fastest input.bin packed.bin 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode snappy-fastest packed.bin decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned lz4-fast packed.lz4 decoded.bin 1048576 100
+tools/.output/compression-benchmark_*/compression-benchmark encode lz4-fastest input.bin packed.lz4 0 100
+tools/.output/compression-benchmark_*/compression-benchmark decode-owned lz4-fastest packed.lz4 decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned zstd-fast packed.zst decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark encode zstd-fast input.bin packed.zst 0 100
 tools/.output/compression-benchmark_*/compression-benchmark encode zstd-balanced input.bin packed.zst 0 100
@@ -31,7 +33,8 @@ tools/.output/compression-benchmark_*/compression-benchmark decode-owned zlib pa
 
 The `encode` size argument is ignored. The decode size must be the exact decoded byte count.
 Check output bytes outside the timed run when comparing implementations. Swag-only results are in
-the [Snappy Fastest](reports/2026-12-05-snappy-fastest.md) and [LZ4 preset](reports/2026-12-05-lz4-presets.md)
+the [Snappy Fastest](reports/2026-12-05-snappy-fastest.md), [LZ4 preset](reports/2026-12-05-lz4-presets.md),
+[LZ4 Fastest](reports/2026-12-06-lz4-fastest.md), and [Snappy throughput](reports/2026-12-06-snappy-fastest.md)
 reports. External libraries appear only as comparison references in the [LZ4 decode](reports/2026-12-05-lz4-decode-comparison.md),
 [LZ4 compression reference](reports/2026-12-05-lz4-native-compression.md),
 [Zstandard Fast decode](reports/2026-12-05-zstd-fast-decode-comparison.md),

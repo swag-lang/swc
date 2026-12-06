@@ -233,6 +233,33 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 7.1.5. The High path accounts for 2.9% of sampled time; seven long
   A/B/A triplets show a 2.25% median speedup with six wins, below 6.09% median
   absolute A/A drift. Keep it out of production.
+- Evidence: a Release 1186 replay with identical packed 8-bit output puts Swag and
+  FFmpeg 9.1 at 4.52 and 2.28 ms CPU per 1080p Baseline picture and 7.35 and 4.56 ms
+  on 1080p High. The 960 × 540 textured Baseline uses 3.80 and 1.86 ms. Each uses
+  one worker and 114 timed pictures after six warm-up pictures.
+- Experiment: fusing narrow diagonal quarter-sample interpolation and moving blended
+  chroma motion compensation out of the unweighted path preserve 368 pictures exactly
+  against FFmpeg 9.1. Seven same-module brackets with three samples each put the chroma
+  outline at +0.81%, −4.09%, and −2.82% CPU on 1080p Baseline, textured Baseline,
+  and High, within median absolute A/A drift of 11.05%, 4.42%, and 8.94%.
+  The diagonal candidate also stays within its controls. Keep both out of production.
+- Experiment: initializing each H.264 entropy neighbor only once removes redundant
+  stores while preserving 296 pictures against FFmpeg 9.1. Five brackets put the
+  candidate at −2.35% CPU on 1080p Baseline and +2.56% on six-slice 4K camera,
+  against 6.61% and 2.62% median absolute A/A drift. The gain is not repeatable.
+- Experiment: skipping entropy neighbor slice ID loads in the slice that starts
+  at macroblock zero preserves 296 FFmpeg-exact pictures and passes all 49 focused
+  native Release cases. It grows `resolveNeighbors` from 632 to 716 bytes and
+  uses 11.03% more CPU on 1080p Baseline against 5.71% median absolute control
+  drift. Reject the extra branches.
+- Experiment: rounded signed Q15 multiplication changes the eight-lane half-pel
+  add and shift into one `vpmulhrsw` at nine sites, at the same function sizes.
+  The 128-bit and 256-bit intrinsic prototypes pass native and language tests.
+  With the same Release 1186 compiler and 110 timed frames per sample, the High
+  branch is 1.84% faster across seven brackets and textured Baseline is 0.02%
+  slower across five. Median absolute control variation is 2.70% and 3.21%.
+  All 240 pictures match FFmpeg 9.1. The earlier apparent High gain does not
+  reproduce beyond the controls, so keep the intrinsic and consumer as prototypes.
 - Experiment: replacing the two CABAC refill byte reads with an endian-correct
   16-bit load preserves all 120 High pictures against the baseline and FFmpeg
   7.1.5. Seven one-worker A/B/A triplets put the candidate 0.07% slower at the
@@ -279,6 +306,21 @@ ms with a maximum per-sample difference of one level.
   Linux Release test pins one core and uses bilinear chroma interpolation in both decoders.
   Swag preserves the RGB8 checksum on all five tested stills at one and four participants.
   [iPhone 13 fixture](https://github.com/mmgreiner/heif-image)
+- Evidence: a Release 1186 replay with equal packed 8-bit output puts Swag and
+  FFmpeg 9.1 at 40.29 and 31.43 ms CPU per camera Main10 4K picture, and 48.49
+  and 28.45 ms on synthetic Main10 3840 × 2076. Both use one worker.
+- Landed: HEVC planar 8-bit output lets the unsigned narrowing pack clamp the
+  rounded high-bit-depth samples. This removes two `vpminuw` instructions per
+  16 outputs and preserves all 264 compared pictures. In 21 in-process CPU
+  triplets the cached 1918 × 96 plane improves 8.30% with 21 wins, against 7.34%
+  median absolute A/A drift. The 3838 × 2160 plane changes by −1.45% against
+  4.65% A/A drift. The camera and synthetic 4K file decodes also stay within
+  their end-to-end controls.
+- Experiment: fixed reduction shifts, unsigned indexing and a four-output, two-load
+  luma interpolation preserve all 264 tested pictures against FFmpeg 9.1, including
+  Main 8, Main 10, Main 12 and a monochrome control. Neither fixture establishes
+  an end-to-end speedup beyond A/A drift, which is 7.11% and 15.61% on the two
+  4K clips. Keep the variants out of production.
 - Experiment: hoisting a shared significance-context base preserves decoded
   samples against FFmpeg 7.1.5 on synthetic intra and motion streams, but seven
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four
@@ -335,6 +377,12 @@ ms with a maximum per-sample difference of one level.
   the identical-baseline control shifts by 0.56% median, with a −2.86% to
   +3.22% interquartile range. The candidate does not separate from A/A noise
   and stays out of production.
+- Experiment: `vpmulhrsw` performs the unbiased rounded prediction shift in one
+  instruction instead of a saturating add and a shift. Camera Main10 and Main12
+  give 84 exact pictures against FFmpeg 9.1. Specializing the biased and unbiased
+  paths grows `combinePrediction` from 1,506 to 2,302 bytes. Main10 4K CPU time
+  changes by +3.08% in seven brackets with 12.70% median absolute control drift.
+  Keep this HEVC use out of production.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -592,13 +640,19 @@ ms with a maximum per-sample difference of one level.
   missing implementation belongs to the video module. Internal `parseFrameHeader` recognizes
   key pictures, inter headers through refresh flags, reference slots and coded/render sizes, and
   show-existing slot indexes; `parseKeyFrameHeader` remains a key-picture compatibility wrapper.
-  FFmpeg/libvpx profile-zero key, alt-reference and FFmpeg-accepted show-existing fixtures cover
-  these header forms. The parser does not resolve reference sizes, parse compressed headers or
-  reconstruct pixels, and does not add a readable VP9 stream format.
-- Next: resolve parsed reference slots into bounded VP9 frame state, then implement reconstruction
-  through the existing picture/plane and seek contract. Keep unsupported intra-only and compressed
-  header syntax rejected until their parsing and reference behavior are covered. Advertise WebM
-  when pictures decode and retain the existing Opus/Vorbis audio integration.
+  The parser stops at the first selected size reference and reads the render dimensions from
+  the next bit. The bounded packet index separates coded frames without copying payloads, and
+  reference slots resolve geometry and show-existing identity before a caller refreshes them.
+  The libvpx alt-reference fixture matches all 26 coded packet sizes from FFmpeg's superframe
+  splitter and all 24 displayed dimensions from FFprobe. A separate fixture covers show-existing.
+- Evidence: extracting bounded fields a byte at a time gives 15.45% lower paired CPU time
+  in nine one-worker triplets of 6.5 million header parses. The same 26 coded fixture frames
+  preserve their checksum, with 8/9 wins and 3.28% median absolute A/A drift. The
+  Release 1186 tests cover fields of zero to 32 bits and the unchanged cursor on truncation.
+- Next: parse the remaining uncompressed syntax and the compressed header, then use the
+  reference slots for pixel reconstruction through the existing picture/plane and seek contract.
+  Keep unsupported intra-only paths rejected until their parsing and reference behavior are
+  covered. Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,
   malformed input respects decoder limits, audio remains synchronized, and Scope discovers the
   supported format automatically while keeping its separate binary structure viewer.

@@ -551,7 +551,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2120</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2121</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Core_Hash_Adler32_compute">Adler32.compute</a></li>
@@ -1425,6 +1425,7 @@
 <li><a href="#Core_Compress_Lz4_compress">Lz4.compress</a></li>
 <li><a href="#Core_Compress_Lz4_compressCompact">Lz4.compressCompact</a></li>
 <li><a href="#Core_Compress_Lz4_compressFast">Lz4.compressFast</a></li>
+<li><a href="#Core_Compress_Lz4_compressFastest">Lz4.compressFastest</a></li>
 <li><a href="#Core_Compress_Lz4_decompress">Lz4.decompress</a></li>
 <li><a href="#Core_Compress_Lz4_decompressInto">Lz4.decompressInto</a></li>
 <li><a href="#Core_Compress_Lz4Frame_compress">Lz4Frame.compress</a></li>
@@ -5745,7 +5746,9 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_Lz4_compressCompact">Lz4.compressCompact</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a deeper match search.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Compress_Lz4_compressFast">Lz4.compressFast</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a match index capped at 8,192 entries.</p>
+<tr><td class="code-type"><a href="#Core_Compress_Lz4_compressFast">Lz4.compressFast</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a match index capped at 4,096 entries.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lz4_compressFastest">Lz4.compressFastest</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block with sparse match searches for higher throughput.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_Lz4_decompress">Lz4.decompress</a></td><td><p>Decodes one independent LZ4 block into an owned array of exactly <span class="code-inline">outputSize</span> bytes.</p>
 </td></tr>
@@ -8549,7 +8552,9 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_Lz4_compressCompact">Lz4.compressCompact</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a deeper match search.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Compress_Lz4_compressFast">Lz4.compressFast</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a match index capped at 8,192 entries.</p>
+<tr><td class="code-type"><a href="#Core_Compress_Lz4_compressFast">Lz4.compressFast</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a match index capped at 4,096 entries.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Lz4_compressFastest">Lz4.compressFastest</a></td><td><p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block with sparse match searches for higher throughput.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_Lz4_decompress">Lz4.decompress</a></td><td><p>Decodes one independent LZ4 block into an owned array of exactly <span class="code-inline">outputSize</span> bytes.</p>
 </td></tr>
@@ -26161,7 +26166,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPrefix</span>(prefix: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Lz4_compress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.compress</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_compress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L17">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Lz4_compress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.compress</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_compress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L20">src</a></div>
 <p>Compresses <span class="code-inline">buffer</span> into an owned, independent LZ4 block.</p>
 <p>The block carries no decoded size, checksum, or frame header. Store the decoded byte count separately for <a href="#Core_Compress_Lz4_decompress">Core.Compress.Lz4.decompress</a>. Inputs above <span class="code-inline">0x7E000000</span> bytes fail with <a href="#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>. Empty input produces a one-byte block.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> source = <span class="SKwd">cast</span>(<span class="SKwd">const</span> [..] <span class="STpe">u8</span>, <span class="SStr">"hello, hello, hello"</span>)
@@ -26170,25 +26175,31 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compress</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Lz4_compressCompact" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.compressCompact</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_compressCompact" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L44">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Lz4_compressCompact" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.compressCompact</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_compressCompact" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L63">src</a></div>
 <p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a deeper match search.</p>
 <p>Uses more CPU time and up to 384 KiB for the match index to look for longer matches. The block and its size limit follow <a href="#Core_Compress_Lz4_compress">Core.Compress.Lz4.compress</a> and the result decodes with <a href="#Core_Compress_Lz4_decompress">Core.Compress.Lz4.decompress</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compressCompact</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Lz4_compressFast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.compressFast</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_compressFast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L27">src</a></div>
-<p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a match index capped at 8,192 entries.</p>
+<div class="api-item api-item-func"><span id="Core_Compress_Lz4_compressFast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.compressFast</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_compressFast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L30">src</a></div>
+<p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block using a match index capped at 4,096 entries.</p>
 <p>For inputs of at least 16 KiB, a sample with no repeated words skips match indexing. This can improve speed and produce larger output than <a href="#Core_Compress_Lz4_compress">Core.Compress.Lz4.compress</a>. The block uses the same format and decodes with <a href="#Core_Compress_Lz4_decompress">Core.Compress.Lz4.decompress</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compressFast</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Lz4_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L87">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Lz4_compressFastest" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.compressFastest</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_compressFastest" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L41">src</a></div>
+<p>Compresses <span class="code-inline">buffer</span> into an owned LZ4 block with sparse match searches for higher throughput.</p>
+<p>Inputs larger than 8 KiB with no repeated sampled words skip match indexing. Other inputs use a match index capped at 4,096 entries with a sparser search than <a href="#Core_Compress_Lz4_compressFast">Core.Compress.Lz4.compressFast</a>. This can produce larger output. The block follows the size limit and format of <a href="#Core_Compress_Lz4_compress">Core.Compress.Lz4.compress</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compressFastest</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Lz4_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L106">src</a></div>
 <p>Decodes one independent LZ4 block into an owned array of exactly <span class="code-inline">outputSize</span> bytes.</p>
 <p>Use a trusted size or check it against an allocation limit before calling. A malformed block or a decoded size mismatch fails with <a href="#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompress</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, outputSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Lz4_decompressInto" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.decompressInto</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_decompressInto" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L110">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Lz4_decompressInto" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Lz4.decompressInto</span> <a class="api-item-permalink" href="#Core_Compress_Lz4_decompressInto" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/lz4.swg#L129">src</a></div>
 <p>Decodes one independent LZ4 block into an exactly sized output slice.</p>
 <p>Input and output must be disjoint. Overlap fails with <a href="#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>. A malformed block or size mismatch fails with <a href="#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a> and can leave a partially written output.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompressInto</span>(output: [..] <span class="STpe">u8</span>, buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>) <span class="SKwd">fail</span></span></div>
@@ -35810,7 +35821,8 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 "f|Core.Compress.Inflate.decompress|Core_Compress_Inflate_decompress|Decompresses the Deflate data in buf and appends it to result.",
 "f|Core.Compress.Lz4.compress|Core_Compress_Lz4_compress|Compresses buffer into an owned, independent LZ4 block.",
 "f|Core.Compress.Lz4.compressCompact|Core_Compress_Lz4_compressCompact|Compresses buffer into an owned LZ4 block using a deeper match search.",
-"f|Core.Compress.Lz4.compressFast|Core_Compress_Lz4_compressFast|Compresses buffer into an owned LZ4 block using a match index capped at 8,192 entries.",
+"f|Core.Compress.Lz4.compressFast|Core_Compress_Lz4_compressFast|Compresses buffer into an owned LZ4 block using a match index capped at 4,096 entries.",
+"f|Core.Compress.Lz4.compressFastest|Core_Compress_Lz4_compressFastest|Compresses buffer into an owned LZ4 block with sparse match searches for higher throughput.",
 "f|Core.Compress.Lz4.decompress|Core_Compress_Lz4_decompress|Decodes one independent LZ4 block into an owned array of exactly outputSize bytes.",
 "f|Core.Compress.Lz4.decompressInto|Core_Compress_Lz4_decompressInto|Decodes one independent LZ4 block into an exactly sized output slice.",
 "f|Core.Compress.Lz4Frame.compress|Core_Compress_Lz4Frame_compress|Compresses buffer into an owned LZ4 frame with independent 256 KiB blocks.",

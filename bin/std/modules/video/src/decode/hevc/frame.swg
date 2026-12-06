@@ -422,7 +422,8 @@ impl Frame
         let rounding       = 1_u32 << (shift - 1)
         let maximum        = cast(u32, ((1_u32 << .bitDepth) - 1))
         let packedRounding = Simd.splat(cast(u16, rounding))
-        let packedMaximum  = Simd.splat(cast(u16, maximum))
+
+        // Packing to bytes also clips samples that round up to 256.
         for row in height
         {
             let line   = origin + cast(u64, row) * sourceStride
@@ -430,8 +431,8 @@ impl Frame
             var column = 0_s32
             while column + 16 <= width
             {
-                let low  = cast #bit(Simd.S16x8, (Math.min(Simd.load(line + column) + packedRounding, packedMaximum) >> shift))
-                let high = cast #bit(Simd.S16x8, (Math.min(Simd.load(line + column + 8) + packedRounding, packedMaximum) >> shift))
+                let low  = cast #bit(Simd.S16x8, (Simd.load(line + column) + packedRounding) >> shift)
+                let high = cast #bit(Simd.S16x8, (Simd.load(line + column + 8) + packedRounding) >> shift)
                 Simd.store(out + column, Simd.packUnsigned(low, high))
                 column += 16
             }

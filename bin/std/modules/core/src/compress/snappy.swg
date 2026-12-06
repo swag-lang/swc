@@ -8,7 +8,7 @@ private alias WideMatchFinder = LzWindowMatchFinder!{22_u32, u32}
 // The default Snappy search favors a smaller table for throughput.
 private alias SnappyMatchFinder        = LzBlockMatchFinder!{32, true, 8192}
 private alias SnappyFastMatchFinder    = LzBlockMatchFinder!{32, true, 16384, 4}
-private alias SnappyFastestMatchFinder = LzBlockMatchFinder!{32, true, 16384, 3}
+private alias SnappyFastestMatchFinder = LzBlockMatchFinder!{32, true, 16384, 1}
 
 // Compresses `buffer` into an owned Snappy raw block with a decoded-size preamble.
 //

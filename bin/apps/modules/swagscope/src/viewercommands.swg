@@ -1086,7 +1086,7 @@ impl ViewerWindow
 
         case ViewerCommands.Outline:
             name   = outlineTitle()
-            icon   = .commandGlyph(.Outline)
+            icon   = .scopeIcon(.DocumentOutline)
             hidden = true
             toggle = true
             if .currentSidePanelButton

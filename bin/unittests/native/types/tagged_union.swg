@@ -270,3 +270,46 @@ func twice(v: s32)->s32 => v * 2
         Swag.require(first.number == 1)
     }
 }
+
+// A case is a call argument wherever the parameter names the union: direct, method, named,
+// defaulted and overloaded calls, and the braces run once.
+var CaseArgumentEffects = 0
+
+func caseArgumentValue()->s32
+{
+    CaseArgumentEffects += 1
+    return 7
+}
+
+struct CaseArgumentAccumulator
+{
+    total: s32
+}
+
+impl CaseArgumentAccumulator
+{
+    mtd add(value: Value, scale: s32 = 1)
+    {
+        total += sum(value) * scale
+    }
+}
+
+func caseArgumentKind(_: Value)->s32 => 1
+func caseArgumentKind(_: s32)->s32 => 2
+
+#test
+{
+    Swag.require(sum(.Number{3}) == 3)
+    Swag.require(sum(.Point{x: 1, y: 2}) == 3)
+    Swag.require(sum(.None) == 0)
+    Swag.require(sum(value: .Number{caseArgumentValue()}) == 7)
+    Swag.require(CaseArgumentEffects == 1)
+
+    var acc: CaseArgumentAccumulator
+    acc.add(.Number{4})
+    acc.add(.Point{x: 1, y: 1}, 3)
+    Swag.require(acc.total == 10)
+
+    Swag.require(caseArgumentKind(.Number{1}) == 1)
+    Swag.require(caseArgumentKind(1) == 2)
+}

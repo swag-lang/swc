@@ -369,7 +369,7 @@ private
         let powers = [NextEight[0], NextEight[1], NextEight[0], NextEight[1]]
         var lanes: [4] Pair
         Memory.copy(cast([*] void, ref lanes), cast([*] const void, bytes), #sizeof(lanes))
-        lanes[0, 0] ^= cast(u64, crcReg)
+        lanes[0][0] ^= cast(u64, crcReg)
 
         var offset = 128_u64
         while length - offset >= 128
@@ -437,7 +437,7 @@ private
         let state   = cast(*FoldQuadState, address)
         state.factors = [LowPower, HighPower, LowPower, HighPower, LowPower, HighPower, LowPower, HighPower]
         Memory.copy(cast([*] void, ref state.lanes), cast([*] const void, bytes), #sizeof(state.lanes))
-        state.lanes[0, 0] ^= cast(u64, crcReg)
+        state.lanes[0][0] ^= cast(u64, crcReg)
 
         var offset = length & ~255_u64
         #static if Resident

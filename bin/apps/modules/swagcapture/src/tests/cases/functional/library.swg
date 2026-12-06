@@ -84,8 +84,12 @@ impl IAllocator for LibraryRejectAllocator
         item.visible = false
     }
 
+    // The first tile on screen is last in the index.
+    view.items.swap(0, 99)
     expect view.startLoading()
     defer view.stopLoading()
+    Swag.require(not view.priorityItems.isEmpty())
+    Swag.require(view.priorityItems[0] == view.allItems[99])
     var visible: u64
     for item in view.items where item.visible
     {
@@ -276,6 +280,16 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(view.items[0] == big)
     Swag.require(view.items[1] == dirty)
     Swag.require(view.items[2] == old)
+
+    old.capture!.capturedAt = testDate(4)
+    let wasUpdating = g_UpdatingLib
+    defer g_UpdatingLib = wasUpdating
+    g_UpdatingLib = true
+    view.sort()
+    Swag.require(view.items[0] == big)
+    g_UpdatingLib = false
+    view.sort()
+    Swag.require(view.items[0] == old)
 
     lib.showUnSavedLinkedImage = false
     view.filter()

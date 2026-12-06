@@ -181,7 +181,7 @@ private func buildSignificanceMasks()->[2][4] SignificanceColumnMasks
                 group.right  |= 0x01_u64 << below
             }
 
-            masks[negative, row] = group
+            masks[negative][row] = group
         }
     }
 
@@ -197,7 +197,7 @@ internal func updateSignificance(flag: [*] u16, negative, row, stride: u32, vert
 
     // Merge the neighbors on this stripe using one word per column.
     let columns = cast([*] u64, flag - row)
-    let group   = SignificanceMasks[negative, row]
+    let group   = SignificanceMasks[negative][row]
     (columns - 1)[0] |= group.left
     columns[0]       |= group.middle
     columns[1]       |= group.right

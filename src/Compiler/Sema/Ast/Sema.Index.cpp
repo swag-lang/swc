@@ -612,6 +612,14 @@ Result AstIndexListExpr::semaPostNode(Sema& sema)
                 diag.report(sema.ctx());
                 return Result::Error;
             }
+
+            // A bracket indexes the dimensions of one array. Continuing into an element that is itself
+            // an array or a slice needs its own bracket, so '[i, j]' keeps naming only multi-dimensional arrays.
+            auto diag = SemaError::report(sema, DiagnosticId::sema_err_index_nested_one_bracket, children[directIndexCount]);
+            diag.addArgument(Diagnostic::ARG_COUNT, directIndexCount);
+            diag.addArgument(Diagnostic::ARG_VALUE, static_cast<uint32_t>(children.size()));
+            diag.report(sema.ctx());
+            return Result::Error;
         }
     }
 

@@ -13,6 +13,6 @@
 
     #assert(#typeof(values) == [2][2] s64)
     #assert(#typeof(values[1]) == [2] s64)
-    Swag.require(values[0, 1] == 2)
-    Swag.require(values[1, 0] == 5_000_000_000)
+    Swag.require(values[0][1] == 2)
+    Swag.require(values[1][0] == 5_000_000_000)
 }

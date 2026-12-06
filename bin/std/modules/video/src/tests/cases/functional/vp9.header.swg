@@ -823,6 +823,45 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 }
 
+// A clipped chroma edge filters four rows without changing inactive lanes or padding.
+#test
+{
+    const Samples: [4, 8] u8 = [[100, 100, 100, 100, 112, 112, 112, 112],
+                            [108, 106, 108, 100, 112, 112, 116, 112],
+                            [30, 30, 30, 30, 230, 230, 230, 230],
+                            [0, 0, 24, 0, 0, 0, 0, 0]]
+    const Expected: [4, 8] u8 = [[100, 100, 103, 104, 107, 109, 112, 112],
+                            [108, 106, 108, 104, 108, 112, 116, 112],
+                            [30, 30, 30, 30, 230, 230, 230, 230],
+                            [0, 0, 24, 3, 0, 0, 0, 0]]
+    const Padding = 104_u8
+    var frame: PlanarFrame
+    frame.resize(32, 16)
+    Memory.set(frame.chromaB.storage(), Padding, frame.chromaB.count)
+    Memory.set(frame.chromaR.storage(), 73, frame.chromaR.count)
+    for row in 4_u64
+    {
+        for column in 8_u64
+        {
+            frame.chromaB[row * frame.strideChroma + column + 4] = Samples[row, column]
+        }
+    }
+
+    var masks: Vp9.KeyLoopMasks
+    masks.luma.resize(6, 2)
+    masks.chroma.resize(3, 1)
+    masks.chroma.vertical[2] = cast(u8, Vp9.LoopWidth.Four)
+    let filter = Vp9.LoopFilter{level: 24}
+    Vp9.filterKeyPicture(&frame, 3, 1, &filter, &masks)
+    for sample in frame.chromaB.count
+    {
+        let row    = sample / frame.strideChroma
+        let column = sample % frame.strideChroma
+        let value  = row < 4 and column >= 4 and column < 12 ? Expected[row, column - 4] : Padding
+        Swag.require(frame.chromaB[sample] == value and frame.chromaR[sample] == 73)
+    }
+}
+
 // Sharpness limits protect local contrast near a transform edge.
 #test
 {

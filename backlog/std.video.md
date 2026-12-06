@@ -1683,7 +1683,17 @@ ms with a maximum per-sample difference of one level.
   camera brackets, CPU changes by −2.31% against 1.52% A/A flank variation,
   with five wins. Swag and FFmpeg use 36.81 and 21.54 ms per camera picture.
   The High CPU change of +1.46% stays within 4.96% A/A flank variation.
-- Next: profile the current decode lane, optimize the largest remaining pixel kernel, and compare emitted instructions and lane samples on the same fixture. Revisit the luma six-tap byte path only if it reduces `interpolateLuma` cost without adding spills.
+- The 16-wide horizontal six-tap filter uses unsigned-byte and signed-byte
+  multiply-add pairs. Two loads read the 21 tap bytes, and the six pair
+  operations replace the 12 widening loads without spilling. In four sets
+  of nine same-binary brackets, direct and averaged kernels use 23.37–26.10%
+  less CPU against 0.86–3.85% A/A variation in the confirmation sets. Both
+  Release builds match all 204 High, camera and fractal pictures against
+  FFmpeg 9.1, and 149 native Release tests pass. On the camera, seven
+  one-worker brackets change CPU by −1.10%
+  with 0.66% A/A flank variation, with Swag/FFmpeg at 35.55/21.36 ms per
+  picture. High CPU changes by −0.21% against 4.97% A/A.
+- Next: profile the largest remaining pixel kernels and compare narrower lanes on the same fixtures, including residual widths and vertical interpolation.
 - Done when: prediction, residual, reconstruction, and deblocking stay byte-exact and fit the measured pixel budget on the maintained fixture; delete the entry if profiling shows no viable improvement.
 
 ### std.video.035 — Matroska signed discard padding is not trimmed per packet

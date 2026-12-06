@@ -241,7 +241,7 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
     var image = Image.create(7, 5, .RGB8)
     for i in image.pixels.count
     {
-        image.pixels[i] = cast(u8, 21 + i * 19)
+        image.pixels[i] = cast(u8, (21 + i * 19) & 255)
     }
 
     var orientation: ImageMetadata
@@ -273,7 +273,7 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
         {
             for c in 3_u32
             {
-                let expected = cast(u8, 27 * x + 31 * y + c * (19 + x))
+                let expected = cast(u8, (27 * x + 31 * y + c * (19 + x)) & 255)
                 Swag.require(image.pixels[((22 - y) * 37 + x) * 3 + c] == expected)
             }
         }

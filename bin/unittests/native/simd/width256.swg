@@ -96,6 +96,40 @@ func reorder(value: Quad)->Quad
 alias Half = #simd [4] u32
 
 #[Swag.NoInline]
+func accumulateHalves(source: const [*] Octet, dest: [*] Half)
+{
+    var total = source[0]
+    total += source[1]
+    let previous = cast #bit([2] Half, total)
+    dest[0] = previous[0]
+    dest[1] = previous[1]
+
+    total += source[2]
+    let current = cast #bit([2] Half, total)
+    dest[2] = current[0]
+    dest[3] = current[1]
+}
+
+#test
+{
+    var input: [3] Octet = [[5, 11, 17, 29, 101, 103, 109, 113],
+                           [1, 2, 3, 4, 10, 20, 30, 40],
+                           [100, 200, 300, 400, 5, 7, 9, 11]]
+    var actual: [4] Half
+    accumulateHalves(input.buffer, actual.buffer)
+
+    const Expected: [4] Half = [[6, 13, 20, 33], [111, 123, 139, 153],
+                                [106, 213, 320, 433], [116, 130, 148, 164]]
+    for half in 4
+    {
+        for lane in 4
+        {
+            Swag.require(actual[half][lane] == Expected[half][lane])
+        }
+    }
+}
+
+#[Swag.NoInline]
 func transformBits(source: const *[2] Half, dest: *[2] Half)
 {
     const Mask: Quad = [0x629F6FBED82C07CD, 0xE3E70682C2094CAC, 0x0A5D2F346BAA9455, 0xF728B4FA42485E3A]

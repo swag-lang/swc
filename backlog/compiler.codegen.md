@@ -50,8 +50,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   pictures against FFmpeg 9.1, but Release 1186 writes both 256-bit accumulators
   to stack slots at each update. The emitted `vpaddd` consumes those slots and
   the pack reads four 128-bit halves from the frame. The eight-output control
-  keeps accumulators in XMM registers. Reduce the two mutable sums and their
-  split reads before changing the allocator or adding a narrowing intrinsic.
+  keeps accumulators in XMM registers.
+- Landed: straight-line promotion now associates each aligned 128-bit half read and
+  full-width read with its preceding 256-bit write. The mutable HEVC kernel drops all
+  accumulator frame references. In 21 one-worker A/B/A triplets the exact kernel is
+  56.22% faster at 1920 × 96 and 57.52% faster at 64 × 64, against 2.22% and 2.41%
+  median absolute control drift. The HEVC prototype preserves 264 pictures against
+  FFmpeg 9.1. The Linux Release native SIMD suite passes 87 tests, and the 256-bit
+  JIT suite passes eight tests, including observing both halves across two updates.
 - Next: dump the current Release functions and measure per-segment time. Attribute each remaining spill to register pressure or a missed allocation/hoist opportunity before changing the backend.
 - Done when: current evidence identifies a profitable change with byte-exact decoder output, or shows the remaining frame traffic is necessary and the entry is removed.
 

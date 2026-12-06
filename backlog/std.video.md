@@ -252,6 +252,14 @@ ms with a maximum per-sample difference of one level.
   native Release cases. It grows `resolveNeighbors` from 632 to 716 bytes and
   uses 11.03% more CPU on 1080p Baseline against 5.71% median absolute control
   drift. Reject the extra branches.
+- Experiment: rounded signed Q15 multiplication changes the eight-lane half-pel
+  add and shift into one `vpmulhrsw` at nine sites, at the same function sizes.
+  The 128-bit and 256-bit intrinsic prototypes pass native and language tests.
+  With the same Release 1186 compiler and 110 timed frames per sample, the High
+  branch is 1.84% faster across seven brackets and textured Baseline is 0.02%
+  slower across five. Median absolute control variation is 2.70% and 3.21%.
+  All 240 pictures match FFmpeg 9.1. The earlier apparent High gain does not
+  reproduce beyond the controls, so keep the intrinsic and consumer as prototypes.
 - Experiment: replacing the two CABAC refill byte reads with an endian-correct
   16-bit load preserves all 120 High pictures against the baseline and FFmpeg
   7.1.5. Seven one-worker A/B/A triplets put the candidate 0.07% slower at the

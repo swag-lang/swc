@@ -223,6 +223,46 @@ private func memcmpDifferenceIndex(difference: u64, width: u32)->u64
     }
 }
 
+// Tells whether two blocks of 1 to 32 bytes hold the same bytes. Equality needs no ordering, so
+// each size class reads the head and the tail of both blocks, overlapping when `size` is not a
+// multiple of the chunk, and tests the combined difference once instead of walking to the first
+// differing byte. Both loads of a class precede the test, and nothing outside the blocks is read.
+#[Swag.Inline]
+func __memoryEqualSmall(left, right: const [*] void, size: u64)->bool
+{
+    let leftBytes  = cast(const [*] u8, left)
+    let rightBytes = cast(const [*] u8, right)
+    if size >= MemoryVectorSize
+    {
+        let leftHead  = cast(const *MemoryVector, leftBytes)[]
+        let rightHead = cast(const *MemoryVector, rightBytes)[]
+        let leftTail  = cast(const *MemoryVector, (leftBytes + size - MemoryVectorSize))[]
+        let rightTail = cast(const *MemoryVector, (rightBytes + size - MemoryVectorSize))[]
+        let headEqual = Swag.vecMask(leftHead == rightHead)
+        let tailEqual = Swag.vecMask(leftTail == rightTail)
+        return (headEqual & tailEqual) == 0xFFFF
+    }
+
+    if size >= MemoryWordSize
+    {
+        let head = cast(const *u64, leftBytes)[] ^ cast(const *u64, rightBytes)[]
+        let tail = cast(const *u64, (leftBytes + size - MemoryWordSize))[] ^ cast(const *u64, (rightBytes + size - MemoryWordSize))[]
+        return (head | tail) == 0
+    }
+
+    if size >= 4
+    {
+        let head = cast(const *u32, leftBytes)[] ^ cast(const *u32, rightBytes)[]
+        let tail = cast(const *u32, (leftBytes + size - 4))[] ^ cast(const *u32, (rightBytes + size - 4))[]
+        return (head | tail) == 0
+    }
+
+    // One to three bytes: the first, the middle and the last cover every position.
+    let middle = size >> 1
+    let last   = size - 1
+    return ((leftBytes[0] ^ rightBytes[0]) | (leftBytes[middle] ^ rightBytes[middle]) | (leftBytes[last] ^ rightBytes[last])) == 0
+}
+
 #[Swag.ReadOnly]
 func memcmp(left, right: const [*] void, size: u64)->s32
 {

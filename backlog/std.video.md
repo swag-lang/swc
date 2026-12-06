@@ -727,6 +727,17 @@ ms with a maximum per-sample difference of one level.
   exercises all four transform combinations, and a 96 by 64 fixture exercises updated
   probabilities on textured input. Their 96 and 9,216 visible samples match FFmpeg.
   The 25 focused native Release tests pass, including rejection of an 8 by 8 transform.
+- Evidence: a five-bracket FFmpeg 9.1 replay gives Swag/FFmpeg elapsed medians of
+  144.68/139.83 microseconds on the 96 by 64 lossless fixture, 1,328.74/1,073.36 on
+  the odd high-entropy fixture, and 517.99/352.18 on the lossy textured fixture.
+  The branchless range decision improves the latter two by 4.60% and 6.54%, but the
+  first slows 21.19% and mixed process CPU rises 4.31%. Moving intra mode dispatch
+  outside its sample loop changes mixed CPU by −1.45% against 1.97% A/A drift.
+  Keep both variants outside production while localizing the gains.
+- Evidence: unfiltered single-tile Profile 0 keys also reconstruct 8 by 8 transforms.
+  Three lossy libvpx fixtures cover 8 by 8, 32 by 24 and odd 97 by 65 dimensions,
+  with 96, 1,152 and 9,539 visible samples matching FFmpeg 9.1. The 25 focused
+  native Release tests pass across the 4 by 4, 8 by 8 and lossless cases.
 - Next: add larger transforms, loop filtering and segmentation, then complete inter-picture
   syntax and use the reference slots through the existing picture/plane and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

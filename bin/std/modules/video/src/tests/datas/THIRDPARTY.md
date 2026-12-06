@@ -1097,8 +1097,22 @@ parameters. Both use planar `yuv420p`.
 
 `vp9-profile0-lossy-tx8.ivf` uses the same encoder controls with quantizers set to
 8. The 8×8 input uses the Y, Cb and Cr formulas of the lossless odd fixture. Its
-luma block selects an 8×8 transform. The IVF is 108 bytes, SHA-256
+luma block selects an 8×8 transform. FFmpeg 9.1 decodes all 96 visible samples
+with MD5 `649390048b4c5dc0f8d57126e5e0a40c`. The IVF is 108 bytes, SHA-256
 `411001898b973d6125b291be51856d97bba28bb206f2464e3fc9d9ac3484a769`.
+
+The 32×24 and 97×65 input patterns use the same seeded luma cell and chroma
+sample generation as `vp9-profile0-lossy-tx4-texture.ivf`. The encoder controls
+are unchanged except for the quantizer, set to 7 and 2, respectively. Their
+single unfiltered tiles use both 4×4 and 8×8 transforms. The odd dimensions
+exercise clipped prediction and chroma edges.
+
+- `vp9-profile0-lossy-tx8-texture.ivf`, 951 bytes, SHA-256
+  `d7223f259abafc5383c13dc92be70b53627e2a4d3aa9ad4bf45bf3719d85a3d6`.
+  The 1,152 visible samples have MD5 `61ccc2c47e34630e11851986a15402de`.
+- `vp9-profile0-lossy-tx8-odd.ivf`, 8,566 bytes, SHA-256
+  `66b96a757843de727014c6ebb7bdf7542f1d69b081aed36681626395a349ae50`.
+  The 9,539 visible samples have MD5 `a1589748a7a4e8ba2057177b77905aac`.
 
 These fixtures exercise VP9 headers, probability updates, partition bounds and key block
 modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet

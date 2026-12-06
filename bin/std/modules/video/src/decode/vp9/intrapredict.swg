@@ -38,19 +38,20 @@ private func interpolate3(a, b, c: u8)->u8
     return cast(u8, (cast(u32, a) + 2 * cast(u32, b) + c + 2) >> 2)
 }
 
-private func predictIntraSample4(mode: IntraMode, edge: const [*] u8, x, y: s32)->u8
+private func(Size: u32) predictIntraSample(mode: IntraMode, edge: const [*] u8, x, y: s32)->u8
 {
     // The corner sits between the reversed left edge and the top edge.
-    let top  = edge + 5
-    let left = edge + 3
+    let last = cast(s32, Size) - 1
+    let top  = edge + (Size + 1)
+    let left = edge + last
     switch mode
     {
     case .TrueMotion:
-        return cast(u8, Math.clamp(cast(s32, top[x]) + left[-y] - edge[4], 0, 255))
+        return cast(u8, Math.clamp(cast(s32, top[x]) + left[-y] - edge[Size], 0, 255))
 
     case .D45:
         let at = x + y
-        return at == 6 ? top[7] : interpolate3(top[at], top[at + 1], top[at + 2])
+        return at == 2 * last ? top[2 * last + 1] : interpolate3(top[at], top[at + 1], top[at + 2])
 
     case .D63:
         let at = x + y / 2
@@ -58,81 +59,85 @@ private func predictIntraSample4(mode: IntraMode, edge: const [*] u8, x, y: s32)
 
     case .D207:
         let at = y + x / 2
-        let b  = left[-Math.min(3, at + 1)]
-        let a  = left[-Math.min(3, at)]
-        return x & 1 ? interpolate3(a, b, left[-Math.min(3, at + 2)]) : interpolate2(a, b)
+        let b  = left[-Math.min(last, at + 1)]
+        let a  = left[-Math.min(last, at)]
+        return x & 1 ? interpolate3(a, b, left[-Math.min(last, at + 2)]) : interpolate2(a, b)
 
     case .D135:
-        let at = 4 + x - y
+        let at = cast(s32, Size) + x - y
         return interpolate3(edge[at - 1], edge[at], edge[at + 1])
 
     case .D117, .D153:
-        let along = mode == .D117 ? x : y
-        let down  = mode == .D117 ? y : x
-        let step  = mode == .D117 ? 1_s32 : -1_s32
-        let at    = 4 + step * (not along and down >= 2 ? 1 - down : along - down / 2)
-        return (down & 1) or (not along and down >= 2) ? interpolate3(edge[at - step], edge[at], edge[at + step]) : interpolate2(edge[at], edge[at + step])
+        let along    = mode == .D117 ? x : y
+        let down     = mode == .D117 ? y : x
+        let step     = mode == .D117 ? 1_s32 : -1_s32
+        let diagonal = Size == 4 ? (along ? down / 2 : 0_s32) : Math.min(along, down / 2)
+        let row      = down - 2 * diagonal
+        let at       = cast(s32, Size) + step * (row >= 2 ? 1 - row : along - diagonal)
+        return row ? interpolate3(edge[at - step], edge[at], edge[at + step]) : interpolate2(edge[at], edge[at + step])
 
     default:
-        return 0
+        unreachable
     }
 }
 
-func predictIntra4(dst: [*] u8, stride: u32, mode: IntraMode, hasAbove, hasLeft, hasRight: bool)
+func(Size: u32) predictIntraSquare(dst: [*] u8, stride, availableWidth, availableHeight: u32, mode: IntraMode, hasAbove, hasLeft, hasRight: bool)
 {
-    var edge: [13] u8
-    let above = edge.buffer + 5
-    let left  = edge.buffer + 3
+    var edge: [3 * Size + 1] u8
+    let above = edge.buffer + (Size + 1)
+    let left  = edge.buffer + (Size - 1)
     if hasAbove
     {
-        Memory.copy(above, dst - stride, hasRight ? 8_u64 : 4_u64)
-        if not hasRight
+        let width = Size == 4 ? (hasRight ? 8_u32 : 4_u32) : Math.min(availableWidth, Size)
+        Memory.copy(above, dst - stride, width)
+        if width < Size * 2
         {
-            Memory.set(above + 4, above[3], 4)
+            Memory.set(above + width, above[width - 1], Size * 2 - width)
         }
     }
     else
     {
-        Memory.set(above, 127, 8)
+        Memory.set(above, 127, Size * 2)
     }
 
-    for y in 4_s32
+    for y in cast(s32, Size)
     {
-        left[-y] = hasLeft ? (dst + cast(u64, y) * stride - 1)[0] : 129_u8
+        let availableY = Size == 4 ? cast(u64, y) : Math.min(cast(u64, y), availableHeight - 1)
+        left[-y] = hasLeft ? (dst + availableY * stride - 1)[0] : 129_u8
     }
 
     if mode == .Dc
     {
-        let top      = Swag.makeSlice(cast(const [*] u8, above), hasAbove ? 4_u64 : 0_u64)
-        let leftEdge = Swag.makeSlice(cast(const [*] u8, edge.buffer), hasLeft ? 4_u64 : 0_u64)
-        predictIntraDc8(dst, stride, 4, 4, top, leftEdge)
+        let top      = Swag.makeSlice(cast(const [*] u8, above), hasAbove ? cast(u64, Size) : 0_u64)
+        let leftEdge = Swag.makeSlice(cast(const [*] u8, edge.buffer), hasLeft ? cast(u64, Size) : 0_u64)
+        predictIntraDc8(dst, stride, Size, Size, top, leftEdge)
         return
     }
 
     if mode == .Horizontal or mode == .Vertical
     {
-        for y in 4_s32
+        for y in cast(s32, Size)
         {
             let row = dst + cast(u64, y) * stride
             if mode == .Horizontal
             {
-                Memory.set(row, left[-y], 4)
+                Memory.set(row, left[-y], Size)
             }
             else
             {
-                Memory.copy(row, above, 4)
+                Memory.copy(row, above, Size)
             }
         }
 
         return
     }
 
-    edge[4] = hasAbove ? (hasLeft ? (dst - stride - 1)[0] : 129_u8) : 127_u8
-    for y in 4_s32
+    edge[Size] = hasAbove ? (hasLeft ? (dst - stride - 1)[0] : 129_u8) : 127_u8
+    for y in cast(s32, Size)
     {
-        for x in 4_s32
+        for x in cast(s32, Size)
         {
-            dst[cast(u64, y) * stride + cast(u64, x)] = predictIntraSample4(mode, edge.buffer, x, y)
+            dst[cast(u64, y) * stride + cast(u64, x)] = predictIntraSample!{Size}(mode, edge.buffer, x, y)
         }
     }
 }

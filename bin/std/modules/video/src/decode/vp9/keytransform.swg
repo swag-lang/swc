@@ -1,4 +1,4 @@
-//! Format: 8-bit VP9 quantized intra coefficients with 4x4 transforms.
+//! Format: 8-bit VP9 quantized intra coefficients with 4x4 and 8x8 transforms.
 //! Role: Applies the picture quantizers and adds the inverse transform to the predictor.
 //
 #global namespace Vp9
@@ -6,7 +6,7 @@
 
 using Core.Math
 
-enum InverseTransform4
+enum IntraTransform
 {
     DctDct
     AdstDct     // Vertical ADST.
@@ -14,13 +14,13 @@ enum InverseTransform4
     AdstAdst
 }
 
-struct Quantizer4
+struct KeyQuantizer
 {
     dc: s32
     ac: s32
 }
 
-func keyTransform4(mode: IntraMode, chroma: bool)->InverseTransform4
+func keyTransformType(mode: IntraMode, chroma: bool)->IntraTransform
 {
     if chroma
     {
@@ -36,7 +36,7 @@ func keyTransform4(mode: IntraMode, chroma: bool)->InverseTransform4
     }
 }
 
-func keyQuantizer4(quantization: const *Quantization, chroma: bool)->Quantizer4
+func keyQuantizer(quantization: const *Quantization, chroma: bool)->KeyQuantizer
 {
     const Dc: [256] s32 = [
         4, 8, 8, 9, 10, 11, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19,
@@ -79,17 +79,17 @@ func keyQuantizer4(quantization: const *Quantization, chroma: bool)->Quantizer4
 }
 
 #[Swag.Inline]
-private func roundTransform4(value: s64)->s32 => cast(s32, (value + 8192) >> 14)
+private func roundTransform(value: s64)->s32 => cast(s32, (value + 8192) >> 14)
 
 private func inverseDctLine4(x0, x1, x2, x3: s64)->[4] s32
 {
     const Cos8  = 15137_s64
     const Cos16 = 11585_s64
     const Cos24 = 6270_s64
-    let evenSum  = roundTransform4((x0 + x2) * Cos16)
-    let evenDiff = roundTransform4((x0 - x2) * Cos16)
-    let oddDiff  = roundTransform4(x1 * Cos24 - x3 * Cos8)
-    let oddSum   = roundTransform4(x1 * Cos8 + x3 * Cos24)
+    let evenSum  = roundTransform((x0 + x2) * Cos16)
+    let evenDiff = roundTransform((x0 - x2) * Cos16)
+    let oddDiff  = roundTransform(x1 * Cos24 - x3 * Cos8)
+    let oddSum   = roundTransform(x1 * Cos8 + x3 * Cos24)
     return [evenSum + oddSum, evenDiff + oddDiff, evenDiff - oddDiff, evenSum - oddSum]
 }
 
@@ -103,11 +103,11 @@ private func inverseAdstLine4(x0, x1, x2, x3: s64)->[4] s32
     let second = Sin2 * x0 - Sin1 * x2 - Sin4 * x3
     let middle = Sin3 * x1
     let third  = Sin3 * (x0 - x2 + x3)
-    return [roundTransform4(first + middle), roundTransform4(second + middle),
-            roundTransform4(third), roundTransform4(first + second - middle)]
+    return [roundTransform(first + middle), roundTransform(second + middle),
+            roundTransform(third), roundTransform(first + second - middle)]
 }
 
-func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: Quantizer4, transform: InverseTransform4)
+func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
 {
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
@@ -139,6 +139,106 @@ func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, qu
         {
             let offset = row * stride + column
             dst[offset] = cast(u8, clamp(cast(s32, dst[offset]) + ((line[row] + 8) >> 4), 0, 255))
+        }
+    }
+}
+
+private func inverseDctLine8(source: const [*] s64)->[8] s32
+{
+    const Cos4  = 16069_s64
+    const Cos12 = 13623_s64
+    const Cos16 = 11585_s64
+    const Cos20 = 9102_s64
+    const Cos28 = 3196_s64
+    let even   = inverseDctLine4(source[0], source[2], source[4], source[6])
+    let first  = roundTransform(source[1] * Cos28 - source[7] * Cos4)
+    let second = roundTransform(source[5] * Cos12 - source[3] * Cos20)
+    let third  = roundTransform(source[5] * Cos20 + source[3] * Cos12)
+    let last   = roundTransform(source[1] * Cos4 + source[7] * Cos28)
+    let diff0  = first - second
+    let diff1  = last - third
+    let outer0 = first + second
+    let inner0 = roundTransform(cast(s64, diff1 - diff0) * Cos16)
+    let inner1 = roundTransform(cast(s64, diff0 + diff1) * Cos16)
+    let outer1 = last + third
+    return [even[0] + outer1, even[1] + inner1, even[2] + inner0, even[3] + outer0,
+            even[3] - outer0, even[2] - inner0, even[1] - inner1, even[0] - outer1]
+}
+
+private func adstRotation(value, other, cosine, sine: s64)->[2] s64
+{
+    return [value * cosine + other * sine, value * sine - other * cosine]
+}
+
+private func inverseAdstLine8(source: const [*] s64)->[8] s32
+{
+    // The asymmetric sine transform rotates four pairs before combining their rounded sums.
+    let r0    = adstRotation(source[7], source[0], 16305, 1606)
+    let r1    = adstRotation(source[5], source[2], 14449, 7723)
+    let r2    = adstRotation(source[3], source[4], 10394, 12665)
+    let r3    = adstRotation(source[1], source[6], 4756, 15679)
+    let low0  = roundTransform(r0[0] + r2[0])
+    let low1  = roundTransform(r0[1] + r2[1])
+    let low2  = roundTransform(r1[0] + r3[0])
+    let low3  = roundTransform(r1[1] + r3[1])
+    let high0 = roundTransform(r0[0] - r2[0])
+    let high1 = roundTransform(r0[1] - r2[1])
+    let high2 = roundTransform(r1[0] - r3[0])
+    let high3 = roundTransform(r1[1] - r3[1])
+
+    let r4        = adstRotation(high0, high1, 15137, 6270)
+    let r5        = adstRotation(high3, high2, 6270, 15137)
+    let outer0    = low0 + low2
+    let outer1    = low1 + low3
+    let outer2    = roundTransform(r4[0] + r5[1])
+    let outer3    = roundTransform(r4[1] + r5[0])
+    let lowDiff0  = low0 - low2
+    let lowDiff1  = low1 - low3
+    let highDiff0 = roundTransform(r4[0] - r5[1])
+    let highDiff1 = roundTransform(r4[1] - r5[0])
+    const Cos16 = 11585_s64
+    let inner0 = roundTransform(cast(s64, lowDiff0 + lowDiff1) * Cos16)
+    let inner1 = roundTransform(cast(s64, lowDiff0 - lowDiff1) * Cos16)
+    let inner2 = roundTransform(cast(s64, highDiff0 + highDiff1) * Cos16)
+    let inner3 = roundTransform(cast(s64, highDiff0 - highDiff1) * Cos16)
+    return [outer0, -outer2, inner2, -inner0, inner1, -inner3, outer3, -outer1]
+}
+
+func addLossyResidual8(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
+{
+    let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
+    let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
+    var rows:   [64] s32
+    var source: [8] s64
+    let ac = cast(s64, quantizer.ac)
+    for row in 8_u32
+    {
+        let dc = cast(s64, row ? quantizer.ac : quantizer.dc)
+        source[0] = coefficients[row * 8] * dc
+        for column in 1_u32 until 8
+        {
+            source[column] = coefficients[row * 8 + column] * ac
+        }
+
+        let line = horizontalAdst ? inverseAdstLine8(source.buffer) : inverseDctLine8(source.buffer)
+        for column in 8_u32
+        {
+            rows[row * 8 + column] = line[column]
+        }
+    }
+
+    for column in 8_u32
+    {
+        for row in 8_u32
+        {
+            source[row] = rows[row * 8 + column]
+        }
+
+        let line = verticalAdst ? inverseAdstLine8(source.buffer) : inverseDctLine8(source.buffer)
+        for row in 8_u32
+        {
+            let offset = row * stride + column
+            dst[offset] = cast(u8, clamp(cast(s32, dst[offset]) + ((line[row] + 16) >> 5), 0, 255))
         }
     }
 }

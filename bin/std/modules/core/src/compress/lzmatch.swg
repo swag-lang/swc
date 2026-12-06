@@ -4,6 +4,7 @@
 alias LzMatchFinder      = LzBlockMatchFinder!{32, true}
 alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
+#[Swag.Safety(.Overflow, false)]
 func hasRepeatedWordSample(buffer: const [..] u8)->bool
 {
     const SampleCount = 512
@@ -21,6 +22,7 @@ func hasRepeatedWordSample(buffer: const [..] u8)->bool
     {
         let at   = cast(u64, sample) * stride
         let word = cast(const [*] u32, buffer.buffer + at)[0]
+        // The multiplicative hash intentionally wraps at the word width.
         var slot = (word * 0x9E3779B1_u32) >> (32 - 10)
         while seen[slot]
         {
@@ -39,6 +41,7 @@ func hasRepeatedWordSample(buffer: const [..] u8)->bool
     return false
 }
 
+#[Swag.Safety(.Overflow, false)]
 func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
 {
     const SampleRegions        = 16
@@ -60,6 +63,7 @@ func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
         let wordInRegion = sample % SampleWordsPerRegion
         let at           = cast(u64, region) * regionStride + cast(u64, wordInRegion) * 4
         let word         = cast(const [*] u32, buffer.buffer + at)[0]
+        // The multiplicative hash intentionally wraps at the word width.
         var slot         = (word * 0x9E3779B1_u32) >> (32 - 8)
         while seen[slot]
         {

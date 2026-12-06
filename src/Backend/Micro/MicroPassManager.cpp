@@ -381,7 +381,7 @@ namespace
 
         context.isFirstOptimizationSweep = true;
         if (context.optimizerStats)
-            context.optimizerStats->observeBudget("post-ra-sweeps", sweeps, maxIterations, stopped);
+            context.optimizerStats->observeBudget("post-ra-sweeps", sweeps, maxIterations, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
 
         return Result::Continue;
     }
@@ -488,7 +488,7 @@ namespace
         }
 
         if (context.optimizerStats)
-            context.optimizerStats->observeBudget(settings.name, sweeps, settings.maxIterations, !reachedFixedPoint);
+            context.optimizerStats->observeBudget(settings.name, sweeps, settings.maxIterations, !reachedFixedPoint, !reachedFixedPoint && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
         if (!reachedFixedPoint)
         {
             context.ssaState = nullptr;

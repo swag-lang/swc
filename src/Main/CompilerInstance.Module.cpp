@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Main/CompilerInstance.h"
 #include "Backend/Linker/Linker.h"
+#include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Native/NativeArtifactBuilder.h"
 #include "Backend/Native/NativeBackendBuilder.h"
 #include "Backend/RuntimeName.h"
@@ -3702,6 +3703,8 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             SWC_SCHED_PHASE(global().jobMgr(), "module command");
             moduleCompiler->processCommand();
         }
+        if (optimizerStats_ && moduleCompiler->optimizerStats())
+            optimizerStats_->merge(*moduleCompiler->optimizerStats());
         if (moduleCompiler->flushGeneratedSourceDumps(moduleCtx) != Result::Continue)
             return Result::Error;
         moduleStage.setStat(formatWorkspaceModuleStageStat(moduleCtx, *moduleCompiler, moduleStage.delta()));

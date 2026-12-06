@@ -155,6 +155,14 @@ namespace PostRaPeephole
             }
         };
 
+        // Set while the backward walk passes over an instruction that one of its own rewrites
+        // claimed. A separated product with a memory operand reserves every instruction up to its
+        // accumulation, and those stay in place and are walked next, so their claim is no unknown
+        // rewrite: the demand is the one of the instruction itself. Treating it as unknown resets
+        // the demand of every register, which hides the next product above from fusion until the
+        // following sweep, and a run of contractions then settles one per sweep.
+        thread_local bool g_walkOwnClaim = false;
+
         void transferFloatLaneDemand(FloatLaneDemand& demand, const Context& ctx, MicroInstrRef ref)
         {
             const MicroInstr& inst = *ctx.storage->ptr(ref);
@@ -204,7 +212,7 @@ namespace PostRaPeephole
                 }
                 return;
             }
-            if (ctx.isClaimed(ref) ||
+            if ((ctx.isClaimed(ref) && !g_walkOwnClaim) ||
                 (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) && !info.flags.has(MicroInstrFlagsE::JumpInstruction)))
             {
                 demand.reset();
@@ -1312,6 +1320,10 @@ namespace PostRaPeephole
             return;
 
         thread_local LoopCarriedAccumulations loop;
+        // Claims made before the walk are rewrites of unknown shape; only the walk's own count.
+        std::vector<uint8_t> claimedBefore(ctx.storage->slotCount(), 0);
+        for (const auto ref : refs)
+            claimedBefore[ref.get()] = ctx.isClaimed(ref);
         for (const auto& block : analysis.blocks)
         {
             auto demand = analysis.outputDemand(block);
@@ -1319,7 +1331,7 @@ namespace PostRaPeephole
                 loop.build(ctx, analysis, block.begin, block.end);
             for (uint32_t i = block.end; i > block.begin;)
             {
-                const auto  ref  = refs[--i];
+                const auto ref = refs[--i];
                 const auto* inst = ctx.storage->ptr(ref);
                 const auto* ops  = inst->ops(*ctx.operands);
 
@@ -1379,12 +1391,20 @@ namespace PostRaPeephole
                     ops[0].reg.isFloat() && ops[1].reg.isFloat() && ops[0].reg != ops[1].reg &&
                     (ops[2].opBits == MicroOpBits::B32 || ops[2].opBits == MicroOpBits::B64))
                     widen = !(demand.lanes[ops[0].reg.index()] & ~FloatLaneDemand::mask(ops[2].opBits));
+                g_walkOwnClaim = ctx.isClaimed(ref) && !claimedBefore[ref.get()];
                 transferFloatLaneDemand(demand, ctx, ref);
+                g_walkOwnClaim = false;
                 if (widen && ctx.claimAll({ref}))
                 {
                     MicroInstrOperand wide[3] = {ops[0], ops[1], ops[2]};
                     wide[2].opBits            = MicroOpBits::B128;
                     ctx.emitRewrite(ref, inst->op, wide);
+                    // The walk goes backwards over the instructions as they were. A widened copy
+                    // writes every lane, so nothing before it is observed through the lanes the
+                    // narrow copy kept. Without this the demand a narrow copy passes up hides the
+                    // widening of the copy before it until the next sweep, and a run of such
+                    // copies settles one per sweep.
+                    demand.clear(ops[0].reg);
                 }
             }
         }

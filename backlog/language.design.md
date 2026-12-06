@@ -115,23 +115,6 @@ in its module backlog; a general request for better names is not a missing langu
 - Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
   contract is documented, and the resulting migration plus compiler and module tests agree.
 
-### language.design.044 — Declare parameters that need named arguments
-
-- Evidence: [named arguments](../bin/reference/modules/language/src/007_001_declaration.swg)
-  are optional at the call site. An API with two same-typed parameters can give them distinct
-  names, but its declaration cannot prevent a positional call that reverses their roles.
-- Elsewhere: Python supports keyword-only parameters after `*`
-  ([PEP 3102](https://peps.python.org/pep-3102/)).
-- Next: prototype an opt-in parameter attribute such as `#[Swag.Named]` using the existing
-  parameter-attribute syntax. Have argument matching reject a positional binding to a marked
-  parameter and point to the required label. Define how a defaulted parameter may be omitted,
-  how the rule affects overload selection, and how exported signatures and indirect calls
-  carry the requirement. Compare the prototype with a named-field request record.
-- Done when: there is a documented decision on declaration-side enforcement. If adopted,
-  executable cases cover positional rejection, named calls, omission with defaults, overloads,
-  and calls through imported or indirect signatures.
-- Related: std.core.041.
-
 ---
 
 ## Generic contracts and execution semantics
@@ -312,24 +295,9 @@ with exactly one language and keeps deliberately.
   encoder and decoder to write the tag and the active member, and migrate `Scc.MetadataValue`.
 - Done when: a tagged union round-trips through TagBin with only its active member, a forged tag
   is rejected on decode, and `Scc.MetadataValue` is a tagged union.
-- Related: language.design.056, std.gui.pdf.043, std.core.036. compiler.safety.010 owns forged tags coming
+- Related: std.gui.pdf.043, std.core.036. compiler.safety.010 owns forged tags coming
   from `Swag.memcpy`, `#relocate`, a binary read or a `#[Foreign]` call: the `!` check and the
   Switch guard catch them only when safety is enabled.
-
-### language.design.056 — Pass a tagged-union case as a call argument
-
-- Evidence: `f(.Circle{radius: 2})` does not resolve. A call argument has no binding type before
-  overload resolution, and the deferred resolution of leading-dot arguments (`probeAutoEnumArg` in
-  [Match.Func.cpp](../src/Compiler/Sema/Match/Match.Func.cpp)) only knows payload-less enum values.
-  This is why `Painter.newCommand` returns a slot the caller then assigns:
-  `.newCommand(.Clear).op = .Clear{color}`
-  ([painter.swg](../bin/std/modules/pixel/src/painter/painter.swg)).
-- Proposed contract: once the overload is selected, a leading-dot argument whose parameter is a
-  tagged union names a case of it, with or without braces, exactly as in a typed initializer.
-- Next: resolve `.Case` and `.Case{...}` arguments against a tagged-union parameter in the
-  deferred argument pass, then let `Painter.newCommand` take its case.
-- Done when: a case reaches a tagged-union parameter in a direct, a method and a UFCS call, and
-  `Painter.newCommand` takes the case it records.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
 
@@ -504,26 +472,3 @@ with exactly one language and keeps deliberately.
   names, source locations, generated docs and visibility before generalizing to all syntax.
 - Done when: the reflected-field transformation uses checked declarations, errors identify both the
   generator and source member, and the implementation does not add a competing macro language.
-
-### language.design.066 — `[2, 2] T` and `[2][2] T` are different types indexed the same way
-
-- Evidence: the two spellings produce unrelated types that do not convert to each other, and the
-  reference warns about it
-  ([004_001_array.swg](../bin/reference/modules/language/src/004_001_array.swg)).
-  What makes it a trap rather than a choice is that `[i, j]` indexes both. The one place a reader
-  could notice which type they have — the use site — reads identically for the two, so the
-  distinction is visible only in the declaration and only if it is nearby. The advice the page gives
-  is to "pick one spelling per API and keep it", which is the shape of a rule the compiler could
-  enforce and does not.
-- Evidence: the reference's own example declares `[2, 2] s32` and `[2][2] s32` side by side and
-  indexes both with `array[0, 1]`.
-- Elsewhere: C# distinguishes rectangular and jagged arrays in both declaration and indexing syntax
-  ([C# arrays](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/arrays)).
-  Their reference-storage representation is not the same as two Swag fixed-array layouts.
-- Next: measure before proposing anything: count `[a, b] T` versus `[a][b] T` declarations in
-  `bin/`. Use composition and generation tasks in repo.tooling.013 to decide whether to
-  migrate. If one form is vestigial, converge on the other. If both earn their place,
-  diagnose ambiguous exposure in public APIs where it causes incorrect use.
-- Done when: both multidimensional-array forms are measured in implementation and public APIs,
-  and their compatibility or intentionally distinct use-site contract is documented and enforced.
-

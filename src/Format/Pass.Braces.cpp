@@ -779,6 +779,12 @@ namespace
         }
     }
 
+    bool followsTaggedCaseLabel(const FormatModel& model, const uint32_t piece)
+    {
+        const uint32_t prev = model.prevPiece(piece);
+        return prev != INVALID_PIECE && model.piece(prev).hasRole(FormatRoleE::TaggedCaseColon);
+    }
+
     void normalizeAggregateMembers(FormatModel& model)
     {
         if (!model.options().oneEnumValuePerLine.value_or(false) && !model.options().oneStructFieldPerLine.value_or(false))
@@ -800,7 +806,8 @@ namespace
             for (uint32_t i = block.openPiece + 1; i < block.closePiece; ++i)
             {
                 const FormatPiece& piece = model.piece(i);
-                if (!piece.removed && piece.depth == innerDepth && piece.hasRole(memberRole))
+                // The member of a tagged union case stays on its label's line: 'case .A: a: T' is one declaration.
+                if (!piece.removed && piece.depth == innerDepth && piece.hasRole(memberRole) && !followsTaggedCaseLabel(model, i))
                     members.push_back(i);
             }
 

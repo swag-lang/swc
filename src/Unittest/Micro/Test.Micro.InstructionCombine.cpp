@@ -6731,6 +6731,45 @@ SWC_TEST_BEGIN(InstCombine_WideAddressScaleSplitsIntoShiftedIndex)
 }
 SWC_TEST_END()
 
+// The element of an array of 12-byte structs: the factor of three is one lea of its own, so the
+// field addresses of one element, and the same element of other arrays, share the product and
+// keep a scale the address mode encodes. Scales that are powers of two stay as they were.
+SWC_TEST_BEGIN(InstCombine_OddAddressScaleSplitsIntoSharedProduct)
+{
+    for (const uint64_t scale : {uint64_t{12}, uint64_t{24}, uint64_t{40}})
+    {
+        constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+        constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+        constexpr MicroReg address = MicroReg::virtualIntReg(3);
+
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, scale, 4, MicroOpBits::B64);
+        builder.emitLoadRegReg(MicroReg::intReg(0), address, MicroOpBits::B64);
+        builder.emitRet();
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const uint64_t product = scale == 40 ? 5 : 3;
+        bool           built   = false;
+        bool           scaled  = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                continue;
+            if (ops[0].reg == address)
+                scaled = ops[1].reg == base && ops[2].reg != index && ops[5].valueU64 == scale / product && ops[6].valueU64 == 4;
+            else
+                built = ops[1].reg == index && ops[2].reg == index && ops[5].valueU64 == product - 1 && ops[6].valueU64 == 0;
+        }
+        if (!built || !scaled)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The constant a single-use index adds moves into the displacement of the address that scales
 // it, so `row[j + 1]` and `row[j + 2]` compute one index.
 SWC_TEST_BEGIN(InstCombine_AddressIndexConstantMovesIntoDisplacement)

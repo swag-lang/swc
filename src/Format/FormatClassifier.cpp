@@ -1546,6 +1546,10 @@ namespace
 
                 case AstNodeId::AttributeList:
                 {
+                    // An attribute in a parameter list stays in front of its parameter, on the same line.
+                    if (parentNode == AstNodeId::FunctionParamList)
+                        break;
+
                     classifyAttributeList(node, span);
 
                     // The annotated declaration starts its own statement.

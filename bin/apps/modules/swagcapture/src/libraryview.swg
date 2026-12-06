@@ -55,6 +55,8 @@ func paintLibraryFacts(host: *Wnd, painter: *Painter, rect: Math.Rectangle, date
 const LibraryCellGap  = 32.0     // Air between two cells of a row.
 const LibraryRowGap   = 12.0     // Air between two rows of cells.
 const LibraryCellRing = 4.0      // Room kept around the grid for the ring of a chosen thumbnail.
+// Smallest useful first page when the window has not received its first layout yet.
+const LibraryInitialVisibleItems = 32
 
 // How often the visible set is rebuilt while the previews are still streaming in. Each
 // loaded capture marks the list dirty, so without a cadence the rebuild runs on every
@@ -66,9 +68,8 @@ const ListRefreshDelay = 200
 // again the pixel it comes back, which is what a scroll does continuously.
 const TextureKeepBand = 0.5
 
-// How many thumbnails one paint is allowed to upload. A scroll brings a whole row into view on
-// the same frame. The cells left over are uploaded by the frames that follow.
-const MaxThumbnailUploadsPerPaint = 3
+// Bound preview work per paint. Ready thumbnails can upload together when uploads are cheap.
+const ThumbnailUploadBudgetUs = 4_000
 
 // Whether a library entry is a capture document or a plain image.
 enum LibraryItemKind
@@ -150,19 +151,20 @@ struct LibraryView
         mainWnd:   *MainWnd
     }
 
-    allItems:     ArrayPtr!{LibraryItem}
-    items:        Array!{*LibraryItem}
-    mutexLoaded:  Swag.Mutex
-    thread:       Thread
-    hotItem:      u32 = Swag.U32.Max
-    focusItem:    u32 = Swag.U32.Max
-    selModel:     SelModel
-    filterYear:   u64
-    filterMonth:  u64
-    filterDay:    u64
-    listRefresh:  Time.Stopwatch
-    nameTimer:    maybe *Gui.Timer
-    nameTick:     u64
+    allItems:      ArrayPtr!{LibraryItem}
+    items:         Array!{*LibraryItem}
+    priorityItems: Array!{*LibraryItem}
+    mutexLoaded:   Swag.Mutex
+    thread:        Thread
+    hotItem:       u32 = Swag.U32.Max
+    focusItem:     u32 = Swag.U32.Max
+    selModel:      SelModel
+    filterYear:    u64
+    filterMonth:   u64
+    filterDay:     u64
+    listRefresh:   Time.Stopwatch
+    nameTimer:     maybe *Gui.Timer
+    nameTick:      u64
     late imgSpin: *Spinner
 }
 
@@ -366,7 +368,7 @@ impl IWnd for LibraryView
         {
             size = Format.toString("% × %", capture.width, capture.height)
         }
-        else if it.image.isValid()
+        else if itemLoaded and it.image.isValid()
         {
             size = Format.toString("% × %", it.image.width, it.image.height)
         }
@@ -378,14 +380,24 @@ impl IWnd for LibraryView
         content.detail      = size
         content.badge       = it.kind == .Image ? appStrings().ui_ImageBadge : ""
         content.placeholder = ""
-        content.icon        = .theme().icon(.HourGlass, 32)
-        if itemLoaded and it.kind == .Image and not it.image.isValid()
+        if not content.texture.isValid()
         {
-            content.icon = .theme().icon(.Warning, 32)
-        }
-        else if itemLoaded and (not capture or capture.previewBytes.isEmpty())
-        {
-            content.icon = .mainWnd.icon(.Archive, 32)
+            // Reuse the chrome's icon atlas. A new atlas size would rasterize every glyph
+            // on the first frame just to show a temporary placeholder.
+            if itemLoaded and it.kind == .Image and not it.image.isValid()
+            {
+                content.icon = .theme().icon(.Warning)
+            }
+            else if itemLoaded and (not capture or capture.previewBytes.isEmpty())
+            {
+                content.icon = .mainWnd.icon(.Archive)
+            }
+            else
+            {
+                content.icon = .theme().icon(.HourGlass)
+            }
+
+            content.icon.sizeX, content.icon.sizeY = 32
         }
 
         var options: FileTile.Options
@@ -427,37 +439,23 @@ impl IWnd for LibraryView
         }
     }
 
-    // Uploads the thumbnail of a visible capture, then releases the transient pixels. `previewBudget`
-    // rations both PNG decoding and texture uploads, so a newly visible row streams over a few paints.
-    // Returns false when the budget defers this thumbnail to a later paint.
-    mtd uploadThumbnail(it: *LibraryItem, capture: *Capture, renderer: IRenderer, previewBudget: *s32)->bool
+    // Uploads the thumbnail of a visible capture and releases the transient pixels.
+    private mtd uploadThumbnail(it: *LibraryItem, capture: *Capture, renderer: IRenderer)
     {
-        if capture.preview.isValid() or not capture.previewBytes.isEmpty()
+        if not capture.preview.isValid()
         {
-            if deref previewBudget == 0
-            {
-                return false
-            }
-
-            deref previewBudget -= 1
-            if not capture.preview.isValid()
-            {
-                catch capture.materializePreview()
-            }
-
-            // Bytes this build cannot turn into a picture. Drop them, so the cell settles on
-            // the preview-less icon instead of paying the decoder again on every paint.
-            if not capture.preview.isValid()
-            {
-                capture.previewBytes.clear()
-                return true
-            }
-
-            it.texture = renderer.addImage(capture.preview)
-            capture.preview = {}
+            catch capture.materializePreview()
         }
 
-        return true
+        // A bad preview settles on the archive glyph without retrying its decoder every paint.
+        if not capture.preview.isValid()
+        {
+            capture.previewBytes.clear()
+            return
+        }
+
+        it.texture = renderer.addImage(capture.preview)
+        capture.preview = {}
     }
 
     mtd impl onPaint(evt: *PaintEvent)
@@ -506,9 +504,9 @@ impl IWnd for LibraryView
         let keepTop    = viewTop - .position.height * TextureKeepBand
         let keepBottom = viewBottom + .position.height * TextureKeepBand
 
-        var previewBudget = MaxThumbnailUploadsPerPaint
         var uploadsRemain = false
         var animateNames  = false
+        var uploadUs: u64
 
         let cellHeight = h + FileTile.captionHeight(me)
         for it, i in .items
@@ -549,19 +547,23 @@ impl IWnd for LibraryView
             // The loader writes the image before it marks the item loaded, and never again after,
             // so a loaded item's image is read in place: a copy would duplicate its pixels on
             // every frame the cell is shown.
-            if capture and not it.texture.isValid()
+            let captureReady = capture and (capture.preview.isValid() or not capture.previewBytes.isEmpty())
+            let imageReady   = it.kind == .Image and itemLoaded and it.image.isValid()
+            if not it.texture.isValid() and (captureReady or imageReady)
             {
-                if not .uploadThumbnail(it, capture, evt.paintContext.renderer, ref previewBudget)
+                if uploadUs < ThumbnailUploadBudgetUs
                 {
-                    uploadsRemain = true
-                }
-            }
-            else if it.kind == .Image and itemLoaded and not it.texture.isValid() and it.image.isValid()
-            {
-                if previewBudget > 0
-                {
-                    previewBudget -= 1
-                    it.texture = evt.paintContext.renderer.addImage(it.image)
+                    let uploadAt = Time.monotonicMicroseconds()
+                    if capture
+                    {
+                        .uploadThumbnail(it, capture, evt.paintContext.renderer)
+                    }
+                    else
+                    {
+                        it.texture = evt.paintContext.renderer.addImage(it.image)
+                    }
+
+                    uploadUs += Time.monotonicMicroseconds() - uploadAt
                 }
                 else
                 {
@@ -659,7 +661,11 @@ impl LibraryView
     mtd startLoading() fail
     {
         .markVisibleItems()
-
+        .priorityItems.clear()
+        for item in .items where item.visible and not item.loaded
+        {
+            .priorityItems.add(item)
+        }
         var hasPending: bool
         for it in .allItems where not it!.loaded
         {
@@ -690,6 +696,17 @@ impl LibraryView
     // between fill() and startLoading(), so relying on onPaint() leaves every new item off-screen.
     private mtd markVisibleItems()
     {
+        // LibraryWnd.fill() can start the loader before the first window layout. In that case
+        // there is no viewport height to measure, so prioritize the first page in display order.
+        if .position.height <= 0
+        {
+            for item, index in .items
+            {
+                item.visible = index < LibraryInitialVisibleItems
+            }
+            return
+        }
+
         let clientRect = .paddedClientRect()
         let {h}        = .getPreviewSize()
         let columns    = .numImagesPerLine()
@@ -1043,7 +1060,7 @@ impl LibraryView
 
     // Loads what the grid shows for one item: the capture and its preview, or the image, with the
     // features similarity sorting compares. Runs on the loading thread.
-    mtd loadOne(it: *LibraryItem)
+    mtd loadOne(it: *LibraryItem, keepPreview = false)
     {
         if it.kind == .Capture
         {
@@ -1057,7 +1074,7 @@ impl LibraryView
                 if capture.preview.isValid()
                 {
                     haar = ImageStatistics.quickExtractHaarFeatures(capture.preview, 32)
-                    if not it.visible and not capture.previewBytes.isEmpty()
+                    if not keepPreview and not capture.previewBytes.isEmpty()
                     {
                         capture.preview = {}
                     }
@@ -1100,40 +1117,30 @@ impl LibraryView
         g_DirtyList = true
     }
 
-    // The loading thread: loads every visible item not loaded yet, until all are or `th` is asked
-    // to end.
+    // The loading thread serves the initial viewport in display order, then reads the rest of
+    // the index. Only the UI changes the display order and visibility as previews arrive.
     mtd loadFiles(th: *const Thread)
     {
-        // Work on a copy, as `items` can be changed by sorting during loading
-        var copy: Array!{*LibraryItem}
-        for it in .allItems
-        {
-            copy.add(unwrap it)
-        }
-
-        for it in copy
+        for it in .priorityItems
         {
             if th.requestEnd.isRaised()
             {
                 break
             }
 
-            if it.loaded or not it.visible
-            {
-                continue
-            }
-
-            .loadOne(it)
+            .loadOne(it, keepPreview: true)
             .postInvalidateEvent()
         }
 
-        for it, index in copy
+        // The UI joins the loader before it changes the index or deletes an item.
+        for entry, index in .allItems
         {
             if th.requestEnd.isRaised()
             {
                 break
             }
 
+            let it = unwrap entry
             if it.loaded
             {
                 continue
@@ -1148,8 +1155,8 @@ impl LibraryView
 
         // The last refresh rebuilds the list even when a refresh during the load already took
         // the last preview: a sort deferred until the end of the load runs there.
-        g_DirtyList   = true
         g_UpdatingLib = false
+        g_DirtyList   = true
         .postInvalidateEvent()
     }
 
@@ -1230,7 +1237,11 @@ impl LibraryView
             }
         }
 
-        .items.sort(func|libWnd = me.libWnd|(a, b)
+        // While the index is still loading, using the capture date for just the files
+        // already read can move their thumbnails out of view and put placeholders back.
+        // The final refresh sorts the complete grid by capture date.
+        let useCaptureDate = not g_UpdatingLib
+        .items.sort(func|libWnd = me.libWnd, useCaptureDate|(a, b)
         {
             var value: s32
 
@@ -1240,8 +1251,8 @@ impl LibraryView
             switch libWnd.sortMethod
             {
             case .Recent:
-                let capturedA = captureA and captureA.capturedAt.isValid() ? captureA.capturedAt : a.fi.lastWriteTime
-                let capturedB = captureB and captureB.capturedAt.isValid() ? captureB.capturedAt : b.fi.lastWriteTime
+                let capturedA = useCaptureDate and captureA and captureA.capturedAt.isValid() ? captureA.capturedAt : a.fi.lastWriteTime
+                let capturedB = useCaptureDate and captureB and captureB.capturedAt.isValid() ? captureB.capturedAt : b.fi.lastWriteTime
                 value = capturedB <=> capturedA
 
             case .Modified:

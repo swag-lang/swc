@@ -134,3 +134,16 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: a script whose top-level `#run` calls a later function of the same script either
   compiles and runs, or is rejected with a diagnostic that names the setup rule, and the
   reference states the rule that holds; a `bin/unittests/workspace` script stage covers it.
+
+### compiler.frontend.013 — An inline call mishandles a type value passed through an aggregate argument
+
+- Evidence: with `#[Swag.Inline] func take(u: P)` and `struct P { n: s32, type: typeinfo }`,
+  the call `take(P{n: 1, type: f32})` is rejected with `sema_err_cannot_cast` ("has type 'f32',
+  but the field needs 'typeinfo'"). The untyped `take({n: 1, type: f32})` form ends in an
+  internal "Sema returned an error without a diagnostic". The same calls compile when `take` is
+  not inline. A tagged-union case argument such as `put(.SetShaderParam{param: p, type: f32})`
+  takes the same path, which is why `Painter.putCommand` is not marked `Swag.Inline`.
+- Next: find where the inline binding analyzes the cloned argument without the field's `typeinfo`
+  binding type, and give it the context that the real call pass gives.
+- Done when: both spellings compile and run for an inline and a non-inline callee, a
+  `bin/unittests/sema` case covers them, and `Painter.putCommand` can be inline again.

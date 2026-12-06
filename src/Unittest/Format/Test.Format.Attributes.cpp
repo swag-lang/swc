@@ -24,6 +24,18 @@ SWC_TEST_BEGIN(FormatAttributes_OwnLine)
 }
 SWC_TEST_END()
 
+// An attribute on a parameter stays in front of its parameter, whatever the placement of the others.
+SWC_TEST_BEGIN(FormatAttributes_ParameterStaysInline)
+{
+    static constexpr std::string_view SOURCE =
+        "func foo(a: s32, #[Swag.Named] b: s32) {}\n";
+
+    FormatOptions options;
+    options.attributePlacement = FormatAttributePlacement::OwnLine;
+    return FormatRewriteCheck::check(ctx, SOURCE, SOURCE, options);
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(FormatAttributes_Inline)
 {
     static constexpr std::string_view SOURCE =

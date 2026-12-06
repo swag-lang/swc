@@ -53,6 +53,22 @@ SWC_TEST_BEGIN(FormatStatements_OneStatementPerLine)
 }
 SWC_TEST_END()
 
+// A named tagged union keeps each case's member on the line of its label.
+SWC_TEST_BEGIN(FormatBraces_TaggedUnionCaseStaysOnOneLine)
+{
+    static constexpr std::string_view SOURCE =
+        "union U(Kind)\n"
+        "{\n"
+        "    case .A: a: s32\n"
+        "    case .B, .C: b: {w, h: f32}\n"
+        "}\n";
+
+    FormatOptions options;
+    options.oneStructFieldPerLine = true;
+    return FormatRewriteCheck::check(ctx, SOURCE, SOURCE, options);
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(FormatStatements_UsingFieldPrefixStaysTogether)
 {
     static constexpr std::string_view SOURCE =

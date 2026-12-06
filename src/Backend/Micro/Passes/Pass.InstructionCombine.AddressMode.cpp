@@ -747,6 +747,51 @@ namespace InstructionCombine
 
         const MicroReg index = ops[2].reg;
         const uint64_t scale = ops[5].valueU64;
+
+        // An element of 12, 20, 24, 36 or 40 bytes: the factor of 3, 5 or 9 is one lea of its own
+        // (`X = &[I + I*2]`), the rest a scale the address encodes. The field addresses of one
+        // element, and the same element of every array indexed alike, then share the product `X`.
+        uint64_t product = 0;
+        uint64_t rest    = 0;
+        for (const uint64_t candidate : {uint64_t{8}, uint64_t{4}, uint64_t{2}, uint64_t{1}})
+        {
+            if (scale % candidate)
+                continue;
+            const uint64_t factor = scale / candidate;
+            if (factor == 3 || factor == 5 || factor == 9)
+            {
+                product = factor;
+                rest    = candidate;
+                break;
+            }
+        }
+        if (index.isVirtualInt() && product)
+        {
+            if (!ctx.ensureAvailableVirtualIntReg())
+                return false;
+            if (!ctx.claimAll({ref}))
+                return false;
+            const MicroReg productIndex = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+
+            MicroInstrOperand lea[7] = {};
+            lea[0].reg               = productIndex;
+            lea[1].reg               = index;
+            lea[2].reg               = index;
+            lea[3].opBits            = MicroOpBits::B64;
+            lea[4].opBits            = MicroOpBits::B64;
+            lea[5].valueU64          = product - 1;
+            lea[6].valueU64          = 0;
+            ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadAddrAmcRegMem, lea);
+
+            MicroInstrOperand address[8] = {};
+            for (uint32_t i = 0; i < inst.numOperands; ++i)
+                address[i] = ops[i];
+            address[2].reg      = productIndex;
+            address[5].valueU64 = rest;
+            ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, std::span{address, inst.numOperands}, true);
+            return true;
+        }
+
         if (!index.isVirtualInt() || scale <= 8 || scale > (uint64_t{1} << 30) || !std::has_single_bit(scale))
             return false;
 

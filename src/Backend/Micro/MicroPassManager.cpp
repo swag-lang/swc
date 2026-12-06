@@ -533,6 +533,7 @@ MicroPassManager::MicroPassManager()
     branchSimplifyPass_        = std::make_unique<MicroBranchSimplifyPass>();
     lateBranchSimplifyPass_    = std::make_unique<MicroBranchSimplifyPass>(true);
     loopUnrollPass_            = std::make_unique<MicroLoopUnrollPass>();
+    loopVectorizePass_         = std::make_unique<MicroLoopUnrollPass>(true);
     slpVectorizePass_          = std::make_unique<MicroSlpVectorizePass>();
     storeForwardSplitPass_     = std::make_unique<MicroStoreForwardSplitPass>();
     webRenamePass_             = std::make_unique<MicroWebRenamePass>();
@@ -642,6 +643,8 @@ void MicroPassManager::configureDefaultPipeline(const Runtime::BuildCfgBackend& 
         // scalar IR. Self-gated on the build configuration's vectorization
         // policy; when it rewrites something, the pre-RA loop runs again to
         // clean up the dead scalar chains.
+        if (costly)
+            addVectorizePass(*loopVectorizePass_);
         addVectorizePass(*slpVectorizePass_);
         // Last of the passes that create 16-byte loads: one that narrower stores of its
         // loop wrote would wait for them to reach the cache, so it reads two halves.

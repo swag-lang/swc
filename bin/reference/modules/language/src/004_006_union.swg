@@ -140,6 +140,38 @@ like any other, which a function takes, returns or stores.
 }
 
 /**
+A parameter that names a tagged union is a position that expects one too, so a call argument
+builds its case the same way. The argument is written once, whether the call is direct, a method
+call or a named argument, and among overloads only the parameters that name a tagged union compete
+for it.
+*/
+
+#test
+{
+    enum Kind { None, Circle, Rect }
+
+    union Shape(Kind)
+    {
+        case .Circle: circle: struct{ radius: f32 }
+        case .Rect:   rect:   struct{ w, h: f32 }
+    }
+
+    func area(shape: Shape)->f32
+    {
+        switch shape
+        {
+        case .Circle: return 3 * shape.circle.radius * shape.circle.radius
+        case .Rect:   return shape.rect.w * shape.rect.h
+        default:      return 0
+        }
+    }
+
+    Swag.require(area(.Rect{w: 2, h: 5}) == 10)
+    Swag.require(area(shape: .Circle{radius: 1}) == 3)
+    Swag.require(area(.None) == 0)
+}
+
+/**
 # Reading the Case
 
 `switch` on a tagged union selects on its tag, and `u is .Circle` tests one case.

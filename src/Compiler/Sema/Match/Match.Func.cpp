@@ -668,6 +668,12 @@ namespace
             while (nextPos < numParams && outMapping.paramArgs[nextPos].argRef.isValid())
                 ++nextPos;
 
+            if (nextPos < numParams && params[nextPos] && params[nextPos]->attributes().hasRtFlag(RtAttributeFlagsE::Named))
+            {
+                recordCallArgFailure(sema, fn, outFail, ufcsArg, userIndex, argRef, DiagnosticId::sema_err_argument_needs_name, params[nextPos]->idRef(), nextPos);
+                return false;
+            }
+
             if (nextPos < numParams)
             {
                 outMapping.paramArgs[nextPos].argRef       = argRef;

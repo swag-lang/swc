@@ -324,6 +324,11 @@ AstNodeRef Parser::parseVarDecl(bool isParameter)
 
         if (!is(TokenId::SymComma))
             break;
+
+        // An attribute opens the next parameter: the list of parameters takes it from here.
+        if (isParameter && nextId() == TokenId::SymAttrStart)
+            break;
+
         consume();
     }
 

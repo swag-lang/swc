@@ -100,6 +100,13 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Function)]
     attr Implicit()
 
+    // Requires every call to name the argument for the parameter that carries it.
+    //
+    // A positional value cannot bind a named-only parameter, so two parameters of one type
+    // cannot swap roles unnoticed. A parameter with a default value may still be left out.
+    #[AttrUsage(AttributeUsage.FunctionParameter)]
+    attr Named()
+
     // Asserts that an opaque 'opSet' body fully initializes its destination.
     //
     // Ordinary Swag bodies are inferred automatically. Reserve this assertion for bodies

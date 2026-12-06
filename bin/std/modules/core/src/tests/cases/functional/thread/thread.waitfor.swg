@@ -57,7 +57,7 @@ func emptyThread(_: *const Threading.Thread) {}
 #test
 {
     var thread: Threading.Thread
-    expect thread.init(&emptyThread)
+    expect thread.init(ref emptyThread)
     expect thread.start()
 
     var finished = false

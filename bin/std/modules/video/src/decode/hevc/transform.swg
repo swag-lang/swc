@@ -387,7 +387,7 @@ impl Decoder
             return
         }
 
-        var intermediate: [32 * 32] s32
+        var intermediate: [32 * 32] s16
 
         // Only significant coefficients contribute to the first pass, and only their columns
         // contribute to the second. Quantized large blocks are sparse even when one high-frequency
@@ -404,8 +404,6 @@ impl Decoder
         // scalar form was loading anyway.
         let step   = 32 >> log2Size
         let matrix = cast([*] s16, &.transformMatrix[0])
-        let minima = Simd.splat(CoeffMin)
-        let maxima = Simd.splat(CoeffMax)
 
         var activeColumns = .coefficientColumns
         while activeColumns
@@ -443,8 +441,7 @@ impl Decoder
                     high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
                 }
 
-                Simd.store(&intermediate[column + sample], Math.max(Math.min((low + 64) >> 7, maxima), minima))
-                Simd.store(&intermediate[column + sample + 4], Math.max(Math.min((high + 64) >> 7, maxima), minima))
+                Simd.store(&intermediate[column + sample], Simd.packSigned((low + 64) >> 7, (high + 64) >> 7))
 
                 sample += 8
             }
@@ -470,13 +467,13 @@ impl Decoder
                     if activeBasis
                     {
                         second      = Math.trailingZeros(activeBasis)
-                        secondValue = cast(s16, intermediate[second * size + y])
+                        secondValue = intermediate[second * size + y]
                         activeBasis &= activeBasis - 1
                     }
 
                     let rowA   = Simd.load(matrix + first * step * 32 + sample)
                     let rowB   = Simd.load(matrix + second * step * 32 + sample)
-                    let values = coefficientPair(cast(s16, intermediate[first * size + y]), secondValue)
+                    let values = coefficientPair(intermediate[first * size + y], secondValue)
                     low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
                     high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
                 }

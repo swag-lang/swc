@@ -326,6 +326,13 @@ ms with a maximum per-sample difference of one level.
   median absolute A/A drift. The 3838 × 2160 plane changes by −1.45% against
   4.65% A/A drift. The camera and synthetic 4K file decodes also stay within
   their end-to-end controls.
+- Landed: the 16 by 16 and 32 by 32 inverse DCTs pack the first-pass results into
+  their signed 16-bit range and halve the intermediate buffer from 4 KiB to 2 KiB.
+  Four sparse and dense kernel cases use 5.99–15.99% less process CPU in 20
+  brackets each, with 1.35–2.47% median absolute A/A drift. All 312 pictures match
+  FFmpeg 9.1 and 153 focused native tests pass. Whole-decode CPU changes on
+  monochrome Main10, all-intra Main12, and Main10 camera 4K are −0.34%, −2.11%,
+  and +2.33%, within their respective A/A controls.
 - Experiment: fixed reduction shifts, unsigned indexing and a four-output, two-load
   luma interpolation preserve all 264 tested pictures against FFmpeg 9.1, including
   Main 8, Main 10, Main 12 and a monochrome control. Neither fixture establishes

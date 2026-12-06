@@ -679,18 +679,121 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
 // Lossy pictures mix transform sizes and crop visible planes after edge reconstruction.
 #test
 {
-    const Names   = ["vp9-profile0-lossy-tx8.ivf", "vp9-profile0-lossy-tx8-texture.ivf", "vp9-profile0-lossy-tx8-odd.ivf"]
-    const Widths  = [8_s32, 32, 97]
-    const Heights = [8_s32, 24, 65]
-    const Md5     = ["649390048B4C5DC0F8D57126E5E0A40C", "61CCC2C47E34630E11851986A15402DE", "A1589748A7A4E8BA2057177B77905AAC"]
-    for i in 3_u32
+    const Names         = ["vp9-profile0-lossy-tx8.ivf", "vp9-profile0-lossy-tx8-texture.ivf", "vp9-profile0-lossy-tx8-odd.ivf", "vp9-profile0-lossy-tx8-chroma-clip.ivf"]
+    const Widths        = [8_s32, 32, 97, 65]
+    const Heights       = [8_s32, 24, 65, 24]
+    const Strides       = [16_u32, 32, 112, 80]
+    const PaddedHeights = [16_u32, 32, 80, 32]
+    const Md5           = ["649390048B4C5DC0F8D57126E5E0A40C", "61CCC2C47E34630E11851986A15402DE", "A1589748A7A4E8BA2057177B77905AAC", "F3857106089BF142600FCA58AB114EEE"]
+    for i in 4_u32
     {
         let source = expect File.readAllBytes(videoFixturePath(Names[i]))
         let packet = expect ivfPacket(source.toSlice(), 0)
         let frame  = expect Vp9.decodeKeyPicture(packet)
         Swag.require(frame.isValid() and frame.width == Widths[i] and frame.height == Heights[i])
+        let paddedSamples = Strides[i] * PaddedHeights[i]
+        Swag.require(frame.strideLuma == Strides[i] and frame.strideChroma == Strides[i] / 2)
+        Swag.require(frame.luma.count == paddedSamples and
+                     frame.chromaB.count == paddedSamples / 4 and
+                     frame.chromaR.count == paddedSamples / 4)
         let packed = packedVp9Frame(&frame)
         let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
         Swag.require(hash == Md5[i])
     }
+}
+
+// Change only the six filter-level bits in a textured key picture that uses 4x4 transforms.
+#test
+{
+    const Levels = [24_u8, 32]
+    const Hashes = ["14069EA97677EAA528995E2E397B70F0", "F774AB4F102F7374E2C9169695F3495D"]
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx4-texture.ivf"))
+    var packet: Array!{u8}
+    packet.add(expect ivfPacket(source.toSlice(), 0))
+    for i in 2_u32
+    {
+        packet[9] = (packet[9] & 0x81) | (Levels[i] << 1)
+        let layout = expect Vp9.parseKeyFrameLayout(packet.toSlice())
+        Swag.require(layout.loopFilter.level == Levels[i])
+        let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
+        let packed = packedVp9Frame(&frame)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Hashes[i])
+    }
+}
+
+// A flat edge at column 32 uses the wider filter and adjusts three samples on each side.
+#test
+{
+    var frame: PlanarFrame
+    frame.resize(64, 8)
+    for row in 8_u64
+    {
+        let pixels = frame.luma.storage() + row * frame.strideLuma
+        Memory.set(pixels, 100, 32)
+        Memory.set(pixels + 32, 108, 32)
+    }
+
+    let filter = Vp9.LoopFilter{level: 24}
+    Vp9.filterKeyPicture4(&frame, 8, 1, &filter)
+    const Expected = [100_u8, 101, 102, 103, 105, 106, 107, 108]
+    for row in 8_u64
+    {
+        let at      = row * frame.strideLuma + 28
+        let decoded = cast(const [..] u8, frame.luma.toSlice()[at until at + 8])
+        Swag.require(decoded == Expected)
+    }
+}
+
+// Sharpness limits protect local contrast near a transform edge.
+#test
+{
+    const Samples = [100_u8, 100, 104, 104, 108, 108, 108, 108]
+    var frame: PlanarFrame
+    frame.resize(64, 8)
+    for row in 8_u64
+    {
+        let pixels = frame.luma.storage() + row * frame.strideLuma
+        Memory.set(pixels, 100, 32)
+        Memory.set(pixels + 32, 108, 32)
+        Memory.copy(pixels + 28, Samples.buffer, Samples.count)
+    }
+
+    let filter = Vp9.LoopFilter{level: 24, sharpness: 7}
+    Vp9.filterKeyPicture4(&frame, 8, 1, &filter)
+    for row in 8_u64
+    {
+        let at      = row * frame.strideLuma + 28
+        let decoded = cast(const [..] u8, frame.luma.toSlice()[at until at + Samples.count])
+        Swag.require(decoded == Samples)
+    }
+}
+
+// A nonzero filter level requires all decoded transforms to be 4x4 in this decoder.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx8.ivf"))
+    var packet: Array!{u8}
+    packet.add(expect ivfPacket(source.toSlice(), 0))
+    packet[9] = (packet[9] & 0x81) | (24 << 1)
+    var outcome: Swag.Error
+    discard catch Vp9.decodeKeyPicture(packet.toSlice()) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+}
+
+// A selected 8x8 transform changes the next leaf's transform probability from 100 to 66.
+#test
+{
+    // Synthetic 16x8 profile-0 key packet with two unskipped DC leaves. The second
+    // selector crosses the threshold only with the left leaf's recorded size.
+    const Packet = [
+        0x82_u8, 0x49, 0x83, 0x42, 0x20, 0x00, 0xF0, 0x00, 0x72, 0x00, 0x1F, 0xE0, 0x00, 0x04,
+        0x70, 0x00, 0x00, 0x00,
+        0x2C, 0xD2, 0x38, 0x00, 0x00, 0x00]
+    let frame = expect Vp9.decodeKeyPicture(Packet)
+    Swag.require(frame.isValid() and frame.width == 16 and frame.height == 8)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 192)
+
+    // FFmpeg 9.1 software decode yields luma 149 then 128 on each row, and neutral chroma.
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "13522CC92F793CDD3C273CA78B4C88BD")
 }

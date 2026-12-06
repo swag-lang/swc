@@ -353,6 +353,17 @@ ms with a maximum per-sample difference of one level.
   absolute A/A drift. The WPP control, which keeps the second unescape pass, improves in only
   four of seven triplets. The reuse path stays outside production. Swag and FFmpeg use
   41.37 and 30.83 ms CPU per camera picture and 43.49 and 26.74 ms per synthetic picture.
+- Experiment: a SIMD mask detects complete emulation-prevention triplets in the shared NAL
+  reader and avoids zeroing the destination before copying. The isolated unescape stage uses
+  28.25–42.36% less CPU on three real packet corpora. All 368 H.264 and 282 H.265 pictures
+  match FFmpeg 9.1, and 161 focused native tests pass. On pre-ABI Release 1186, seven paired
+  brackets change whole-decode CPU by +0.84% on AVC Baseline texture, +0.61% on AVC High,
+  and −7.16%, +1.48%, and −1.41% on Main10 camera 4K, synthetic 4K, and Main WPP.
+  All results fall within their A/A controls, which vary by 4.43–17.37%.
+- Experiment: scanning 16 edge flags at a time skips unmarked positions in HEVC deblocking.
+  All 282 pictures match FFmpeg 9.1. The same three HEVC comparisons change CPU by
+  −4.68%, −1.50%, and −3.99%, within their respective A/A controls. Keep both SIMD
+  prototypes outside production pending a repeatable gain on the current compiler.
 - Experiment: decoding groups of five to sixteen CABAC bypass bins by a reciprocal
   quotient instead of one comparison per bin preserves 264 exact FFmpeg 9.1 pictures.
   A 1.32 million-state native proof covers refill and overrun. In seven whole-decode
@@ -747,8 +758,19 @@ ms with a maximum per-sample difference of one level.
   The third fixture improves in all seven brackets and takes 1.789 ms per Swag
   picture versus 1.451 ms for FFmpeg 9.1. All 345,600 visible samples agree on
   that fixture, and the 26 focused native Release tests pass with the 8 by 8 path.
-- Next: add larger transforms, loop filtering and segmentation, then complete inter-picture
-  syntax and use the reference slots through the existing picture/plane and seek contract.
+- Landed: transform-size selection now keeps the signalled sizes of neighboring key blocks.
+  A 16 by 8 regression packet selects 8 by 8 transforms in two adjacent blocks and matches
+  all 192 visible samples against FFmpeg 9.1 and libvpx 1.15.0. The earlier decoder fails
+  the new assertion. All 27 focused native tests pass with pre-ABI Release 1186.
+- Landed: loop filtering for single-tile key pictures whose transforms are all 4 by 4.
+  The level 24 and 32 variants change 157 and 335 of 9,216 samples respectively, with
+  every output sample matching FFmpeg 9.1. The native tests also check wide edges,
+  sharpness, and rejection of filter levels on larger transforms. A separate 65 by 24
+  fixture exercises clipped 8 by 8 chroma reconstruction and matches all 2,352 visible
+  samples. All 31 focused native tests pass with pre-ABI Release 1186.
+- Next: add larger transforms, filtering across mixed transform sizes and segmentation, then
+  complete inter-picture syntax and use the reference slots through the existing picture/plane
+  and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.
   Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,

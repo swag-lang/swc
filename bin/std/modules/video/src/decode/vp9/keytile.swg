@@ -10,6 +10,7 @@ private struct KeyTileNeighbor
 {
     span: u32
     skip: bool
+    transformSize: u8
     mode: [2] IntraMode
 }
 
@@ -100,8 +101,10 @@ impl KeyTile
     {
         let above     = .above[column]
         let left      = .left[row]
-        let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != 0, aboveSkip: above.skip,
-                                          leftSkip: left.skip, aboveY: above.mode, leftY: left.mode}
+        let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != 0,
+                                          aboveSkip: above.skip, leftSkip: left.skip,
+                                          aboveTransform: above.transformSize, leftTransform: left.transformSize,
+                                          aboveY: above.mode, leftY: left.mode}
         let block   = try readKeyBlockModes(&.reader, log2Width, log2Height, &.layout, &.updates, &neighbors)
         let width   = 1_u32 << max(0, cast(s32, log2Width) - 3)
         let columns = min(.columns - column, width)
@@ -110,6 +113,11 @@ impl KeyTile
         if not Lossless and block.transformSize > 1
         {
             fail UnsupportedFormatError{"VP9 key picture reconstruction supports 4x4 and 8x8 transforms"}
+        }
+
+        if not Lossless and block.transformSize and .layout.loopFilter.level
+        {
+            fail UnsupportedFormatError{"VP9 loop filtering supports only 4x4 transforms"}
         }
 
         if Lossless or block.transformSize == 0
@@ -132,14 +140,17 @@ impl KeyTile
             try .readPlane!{false, 2}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, &block)
         }
 
+        let transformSize = cast(u8, block.transformSize)
         for x in column until column + columns
         {
-            .above[x] = KeyTileNeighbor{span: log2Width, skip: block.skip, mode: [block.yModes[1, 0], block.yModes[1, 1]]}
+            .above[x] = KeyTileNeighbor{span: log2Width, skip: block.skip, transformSize: transformSize,
+                                        mode: [block.yModes[1, 0], block.yModes[1, 1]]}
         }
 
         for y in row until row + rows
         {
-            .left[y] = KeyTileNeighbor{span: log2Height, skip: block.skip, mode: [block.yModes[0, 1], block.yModes[1, 1]]}
+            .left[y] = KeyTileNeighbor{span: log2Height, skip: block.skip, transformSize: transformSize,
+                                       mode: [block.yModes[0, 1], block.yModes[1, 1]]}
         }
     }
 
@@ -187,12 +198,11 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
     let layout = try parseKeyFrameLayout(bytes)
     let header = layout.header
     if header.profile != 0 or
-       layout.loopFilter.level or
        layout.segmentation.enabled or
        layout.tileColumns != 1 or
        layout.tileRows != 1
     {
-        fail UnsupportedFormatError{"VP9 key picture reconstruction needs one 8-bit 4:2:0 tile without filtering or segmentation"}
+        fail UnsupportedFormatError{"VP9 key picture reconstruction needs one 8-bit 4:2:0 tile without segmentation"}
     }
 
     if header.width > 4096 or header.height > 4096
@@ -247,6 +257,11 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
                 try tile.readPartition!{false}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
             }
         }
+    }
+
+    if layout.loopFilter.level
+    {
+        filterKeyPicture4(&tile.frame, tile.columns, tile.rows, &layout.loopFilter)
     }
 
     tile.frame.width  = cast(s32, header.width)

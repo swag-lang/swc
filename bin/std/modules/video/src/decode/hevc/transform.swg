@@ -27,6 +27,7 @@ struct TransformBlock
     isIntra:       bool
     transformSkip: bool
     bypass:        bool
+    rdpcmMode:     RdpcmMode
     qp:            s32
     lastX:         u32     // Highest column holding a coefficient, for the column pass.
     lastY:         u32     // Highest row holding a coefficient, for the row pass.
@@ -178,6 +179,35 @@ private func skippedResidual(coefficients: [*] const s16, residual: [*] s32, cou
         Simd.store(residual + index, low)
         Simd.store(residual + index + 4, high)
         index += 8
+    }
+}
+
+// Recovers the horizontal or vertical residual prefix sums of clause 8.6.5.
+#[Swag.NoInline]
+private func restoreRdpcm(residual: [*] s32, size: u32, mode: RdpcmMode)
+{
+    if mode == .Horizontal
+    {
+        for y in size
+        {
+            let row = residual + y * size
+            for x in 1_u32 until size
+            {
+                row[x] += row[x - 1]
+            }
+        }
+
+        return
+    }
+
+    for y in 1_u32 until size
+    {
+        let row      = residual + y * size
+        let previous = row - size
+        for x in size
+        {
+            row[x] += previous[x]
+        }
     }
 }
 
@@ -341,6 +371,11 @@ impl Decoder
         if block.bypass
         {
             bypassResidual(ref .coefficients[0], ref .residual[0], size * size)
+            if block.rdpcmMode != .None
+            {
+                restoreRdpcm(ref .residual[0], size, block.rdpcmMode)
+            }
+
             return
         }
 
@@ -359,6 +394,11 @@ impl Decoder
             // A skipped transform only rescales, clause 8-298.
             let tsShift = 5 + cast(s32, block.log2Size)
             skippedResidual(ref .coefficients[0], ref .residual[0], size * size, tsShift, bdShift)
+            if block.rdpcmMode != .None
+            {
+                restoreRdpcm(ref .residual[0], size, block.rdpcmMode)
+            }
+
             return
         }
 

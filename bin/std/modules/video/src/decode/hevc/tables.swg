@@ -12,7 +12,7 @@
 // each table names the clause it comes from and nothing here is tuned.
 
 // The number of context variables one slice keeps.
-const ContextCount = 157_u32
+const ContextCount = 161_u32
 
 // The offset of each syntax element's context group in the flat context array.
 const CtxSaoMergeFlag              = 0_u32
@@ -46,6 +46,8 @@ const CtxSigCoeffFlag              = 83_u32
 const CtxSigCoeffFlagTransformSkip = 125_u32
 const CtxCoeffAbsLevelGreater1Flag = 127_u32
 const CtxCoeffAbsLevelGreater2Flag = 151_u32
+const CtxExplicitRdpcmFlag         = 157_u32
+const CtxExplicitRdpcmDirFlag      = 159_u32
 
 // A group whose syntax element cannot occur in a slice of that initialization type.
 const NoInit = 0xFFFF_u16
@@ -60,11 +62,12 @@ struct ContextGroup
 }
 
 // Table 9-4: the association of context indices and syntax elements per initialization type.
-const ContextGroups: [31] ContextGroup = [ContextGroup{0, 1, [0, 1, 2]}, ContextGroup{1, 1, [3, 4, 5]}, ContextGroup{2, 3, [6, 9, 12]}, ContextGroup{5, 1, [15, 16, 17]}, ContextGroup{6, 3, [NoInit, 18, 21]}, ContextGroup{9, 1, [NoInit, 24, 25]}, ContextGroup{10, 4, [26, 27, 31]}, ContextGroup{14, 1, [35, 36, 37]}, ContextGroup{15, 1, [38, 39, 40]}, ContextGroup{16, 1, [NoInit, 41, 42]}, ContextGroup{17, 1, [NoInit, 43, 44]}, ContextGroup{18, 1, [NoInit, 45, 46]}, ContextGroup{19, 5, [NoInit, 47, 52]}, ContextGroup{24, 2, [NoInit, 57, 59]}, ContextGroup{26, 1, [NoInit, 61, 62]}, ContextGroup{27, 3, [63, 66, 69]}, ContextGroup{30, 2, [72, 74, 76]}, ContextGroup{32, 4, [78, 82, 86]}, ContextGroup{36, 1, [90, 91, 92]}, ContextGroup{37, 1, [NoInit, 93, 95]}, ContextGroup{38, 1, [NoInit, 94, 96]}, ContextGroup{39, 2, [97, 99, 101]}, ContextGroup{41, 1, [103, 104, 105]}, ContextGroup{42, 1, [106, 107, 108]}, ContextGroup{43, 18, [109, 127, 145]}, ContextGroup{61, 18, [163, 181, 199]}, ContextGroup{79, 4, [217, 221, 225]}, ContextGroup{83, 42, [229, 271, 313]}, ContextGroup{125, 2, [355, 357, 359]}, ContextGroup{127, 24, [361, 385, 409]}, ContextGroup{151, 6, [433, 439, 445]}]
+const ContextGroups: [33] ContextGroup = [ContextGroup{0, 1, [0, 1, 2]}, ContextGroup{1, 1, [3, 4, 5]}, ContextGroup{2, 3, [6, 9, 12]}, ContextGroup{5, 1, [15, 16, 17]}, ContextGroup{6, 3, [NoInit, 18, 21]}, ContextGroup{9, 1, [NoInit, 24, 25]}, ContextGroup{10, 4, [26, 27, 31]}, ContextGroup{14, 1, [35, 36, 37]}, ContextGroup{15, 1, [38, 39, 40]}, ContextGroup{16, 1, [NoInit, 41, 42]}, ContextGroup{17, 1, [NoInit, 43, 44]}, ContextGroup{18, 1, [NoInit, 45, 46]}, ContextGroup{19, 5, [NoInit, 47, 52]}, ContextGroup{24, 2, [NoInit, 57, 59]}, ContextGroup{26, 1, [NoInit, 61, 62]}, ContextGroup{27, 3, [63, 66, 69]}, ContextGroup{30, 2, [72, 74, 76]}, ContextGroup{32, 4, [78, 82, 86]}, ContextGroup{36, 1, [90, 91, 92]}, ContextGroup{37, 1, [NoInit, 93, 95]}, ContextGroup{38, 1, [NoInit, 94, 96]}, ContextGroup{39, 2, [97, 99, 101]}, ContextGroup{41, 1, [103, 104, 105]}, ContextGroup{42, 1, [106, 107, 108]}, ContextGroup{43, 18, [109, 127, 145]}, ContextGroup{61, 18, [163, 181, 199]}, ContextGroup{79, 4, [217, 221, 225]}, ContextGroup{83, 42, [229, 271, 313]}, ContextGroup{125, 2, [355, 357, 359]}, ContextGroup{127, 24, [361, 385, 409]}, ContextGroup{151, 6, [433, 439, 445]},
+    ContextGroup{157, 2, [NoInit, 451, 451]}, ContextGroup{159, 2, [NoInit, 451, 451]}]
 
 // Tables 9-5 to 9-31: the 8-bit initialization value of every context variable, concatenated in
 // table order. `ContextGroups` indexes into this.
-const ContextInitValues: [451] u8 = [
+const ContextInitValues: [453] u8 = [
     153, 153, 153, 200, 185, 160, 139, 141, 157, 107, 139, 126, 107, 139, 126, 154,
     154, 154, 197, 185, 201, 197, 185, 201, 149, 134, 184, 154, 139, 154, 154, 154,
     139, 154, 154, 184, 154, 183, 63, 152, 152, 79, 79, 110, 154, 122, 137, 95,
@@ -93,7 +96,7 @@ const ContextInitValues: [451] u8 = [
     137, 169, 194, 166, 167, 154, 167, 137, 182, 154, 196, 167, 167, 154, 152, 167,
     182, 182, 134, 149, 136, 153, 121, 136, 122, 169, 208, 166, 167, 154, 152, 167,
     182, 138, 153, 136, 167, 152, 152, 107, 167, 91, 122, 107, 167, 107, 167, 91,
-    107, 107, 167]
+    107, 107, 167, 139, 139]
 
 // Table 8-5: the angle of each directional intra prediction mode, in thirty-seconds of a sample
 // per row. Modes 0 and 1 are planar and DC, which have no angle.

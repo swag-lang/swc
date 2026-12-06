@@ -34,12 +34,12 @@ namespace
                node.is(AstNodeId::CompilerCallOne);
     }
 
-    TypeRef unwrapFunctionReturnTypeIfCall(const NodePayload& payloadContext, const TaskContext& ctx, AstNodeRef nodeRef, const AstNode& node, TypeRef typeRef)
+    TypeRef unwrapFunctionReturnTypeIfCall(const NodePayload& payloadContext, const TaskContext& ctx, AstNodeRef nodeRef, const AstNode& queryNode, const AstNode& node, TypeRef typeRef)
     {
         if (!typeRef.isValid())
             return typeRef;
 
-        const bool shouldUnwrap = isCallLikeNode(node) || payloadContext.hasResolvedCallArguments(nodeRef);
+        const bool shouldUnwrap = isCallLikeNode(node) || payloadContext.hasResolvedCallArguments(nodeRef, queryNode);
         if (!shouldUnwrap)
             return typeRef;
 
@@ -610,7 +610,7 @@ TypeRef NodePayload::getTypeRef(const TaskContext& ctx, AstNodeRef nodeRef) cons
         expression = &ast().node(getSubstituteRef(childRef));
     }
 
-    return unwrapFunctionReturnTypeIfCall(*this, ctx, nodeRef, *expression, value);
+    return unwrapFunctionReturnTypeIfCall(*this, ctx, nodeRef, node, *expression, value);
 }
 
 void NodePayload::setType(AstNodeRef nodeRef, TypeRef ref)
@@ -803,6 +803,17 @@ void NodePayload::setResolvedCallArguments(AstNodeRef nodeRef, std::span<const R
     shard->resolvedCallArgsByNode[nodeRef].assign(args.begin(), args.end());
     shard->resolvedCallArgsCount.store(static_cast<uint32_t>(shard->resolvedCallArgsByNode.size()), std::memory_order_release);
     markSideTable(ast(), nodeRef, SIDE_TABLE_CALL_ARGS);
+}
+
+bool NodePayload::hasResolvedCallArguments(AstNodeRef nodeRef, const AstNode& node) const
+{
+    // The caller already holds the node, so its side-table bit answers without
+    // validating the reference again. Most nodes never own call arguments.
+    SWC_ASSERT(nodeRef.isValid() && &node == &ast().node(nodeRef));
+    if (!node.maySideTable(SIDE_TABLE_CALL_ARGS))
+        return false;
+
+    return hasResolvedCallArguments(nodeRef);
 }
 
 bool NodePayload::hasResolvedCallArguments(AstNodeRef nodeRef) const

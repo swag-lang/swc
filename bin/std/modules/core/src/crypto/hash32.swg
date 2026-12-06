@@ -108,7 +108,7 @@ internal func(T) hashInteger32(value: T)->u32
 // [[Core.Hash.IHash32]] or [[Core.Hash.IHash64]] supplies its own hash; another struct hashes
 // its bytes and string fields by content, skipping dynamic identity slots. Integers use a
 // multiplicative hash, and other values hash their bits.
-#[ConstExpr, Safety(.All, false)]
+#[ConstExpr, Inline, Safety(.All, false)]
 public func(T) hash32(value: T)->u32
 {
     #static if Reflection.isString(T)

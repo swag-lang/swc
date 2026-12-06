@@ -737,16 +737,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.085 — Reduce call overhead in short-key comparisons
 
-- Evidence: string `==` lowers to a direct call of `Swag.stringCmp` at codegen, after sema
-  inlining, so no inline rule reaches it. A `HashTable!{string, u32}` probe of 4 to 20 byte keys
-  still runs at about 12 to 14 ns on a hit, against about 5 ns for an equivalent C probe (gcc and
-  clang -O2, same hash and layout), with about 138 instructions against 90. Four calls remain on
-  the hit path: `tryFind`, `Hash.hash32` into `hashBytes32`, `Swag.stringCmp`, and the loop's
-  caller. `Hash.hash32` cannot take `#[Inline]`: the copy of a `#[NoCopy]` key into the inlined
-  parameter breaks the `HashTable!{NoCopy key, ...}` specializations.
-- Next: lower string `==` with the length test and pointer identity inline at the compare site
-  and call out of line only for the byte comparison, sharing the cold continuation; let a generic
-  `#[Inline]` callee borrow its parameter instead of copying it, then inline `Hash.hash32`.
+- Evidence: a `HashTable!{string, u32}` probe of 4 to 20 byte keys in separate buffers runs about
+  148 instructions per hit (callgrind), against about 90 for an equivalent C probe (gcc and clang
+  -O2, same hash and layout). Three calls remain on the hit path: `tryFind`, `hashBytes32`, and
+  `Swag.stringCmp`, whose size-class compare of 1 to 32 bytes is about 27 instructions.
+  A hash hit compares equal lengths almost always, so lowering string `==` with the length and
+  pointer-identity tests inline at the compare site only moved that work out of the callee and
+  raised the hit path by 8 to 11 instructions; that lowering helps unequal lengths and shared
+  buffers only, and is not worth its call-site code on the table path.
+- Next: attack the cost of the remaining string-compare call on a hit: the 4 to 8 byte result
+  materialization (`setne` then a second test) after the call, and the spills `tryFind` keeps
+  around it; or compare a short equal-length pair at the site for a bounded size class.
   Keep equal, unequal and long (over 32 byte) inputs among the controls.
 - Done when: a short-key probe is within about 1.5 times a C equivalent, or the remaining gap is
   attributed to a named mechanism.

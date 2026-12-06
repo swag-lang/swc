@@ -24,6 +24,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
+#include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Compiler/SourceFile.h"
 #include "Main/Command/CommandLine.h"
@@ -2002,8 +2003,13 @@ namespace
         const bool      valueAggregate = valueType.isStructOrAggregateStruct() || valueType.isStringOrSlice() || valueType.isInterface() || valueType.isAny() || valueType.isLambdaClosure();
         if (context.isOrdinaryInline && valueAggregate)
         {
-            const auto abi    = ABITypeNormalize::normalize(sema.ctx(), CallConv::get(context.fn->callConvKind()), paramType, ABITypeNormalize::Usage::Argument);
-            mat.borrowedValue = abi.isIndirect && context.fn->callConvKind() == CallConvKind::Swag;
+            const auto abi = ABITypeNormalize::normalize(sema.ctx(), CallConv::get(context.fn->callConvKind()), paramType, ABITypeNormalize::Usage::Argument);
+
+            // A value the language refuses to copy has no local copy to make: the body reads the
+            // caller's storage through the same address home an indirect argument gets, whatever
+            // register image the ABI would pass it in.
+            const bool cannotCopy = !TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), param.typeRef()).canCopy;
+            mat.borrowedValue     = (abi.isIndirect || cannotCopy) && context.fn->callConvKind() == CallConvKind::Swag;
         }
         if (mat.borrowedValue)
             mat.homesAddress = true;
